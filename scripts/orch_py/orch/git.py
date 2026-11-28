@@ -37,7 +37,8 @@ remote-tracking reflog with its unix dates, a commit's existence
 container's entrypoint reads the clone's shadowing local keys through
 config_regexp_entries, every match in order and None for an unreadable
 config, and the gh fake's clone leaves its repository through
-init_with_origin.
+init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
+checkout's short commit (short_head_at) and status (status_at).
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -147,6 +148,7 @@ COULD_NOT: Dict[str, Any] = {
     "newest_merge_commit": None,
     "second_parent": None,
     "status_at": GitFailure(1, ""),
+    "short_head_at": None,
     "merge_in_progress_at": False,
     "merge_abort_at": False,
     "reset_hard_at": False,
@@ -876,6 +878,11 @@ class Git:
             return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
         return run.stdout.decode("utf-8", "surrogateescape")
 
+    def short_head_at(self, path: str) -> Optional[str]:
+        """`git -C <path> rev-parse --short HEAD`, the checkout's commit
+        abbreviated; None when it cannot be read."""
+        return self._output(["-C", path, "rev-parse", "--short", "HEAD"])
+
     def merge_in_progress_at(self, path: str) -> bool:
         """Whether a merge is in progress in the checkout at <path>: whether
         its MERGE_HEAD names a commit."""
@@ -1194,6 +1201,9 @@ class FakeGit:
 
     def status_at(self, path: str) -> Union[str, GitFailure]:
         return self._answer("status_at", path)
+
+    def short_head_at(self, path: str) -> Optional[str]:
+        return self._answer("short_head_at", path)
 
     def merge_in_progress_at(self, path: str) -> bool:
         return self._answer("merge_in_progress_at", path)

@@ -1461,6 +1461,14 @@ def test_a_checkout_s_status_reads_the_same_from_a_real_repo_and_the_fake(landin
     assert alike(git, "status_at", str(wt)) == " M b.txt\n?? new.txt\n"
 
 
+def test_a_checkout_s_short_head_reads_the_same_from_a_real_repo_and_the_fake(landing, tmp_path):
+    main, _ = landing
+    git = Git(cwd=str(tmp_path))
+
+    assert alike(git, "short_head_at", str(main)) == run_git(main, "rev-parse", "--short", "HEAD")
+    assert fails_alike(git, "short_head_at", str(tmp_path)) is None
+
+
 def test_a_status_that_cannot_run_gives_git_s_status_and_stderr(tmp_path):
     failed = Git().status_at(str(tmp_path))
 

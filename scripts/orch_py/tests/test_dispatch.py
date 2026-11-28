@@ -949,6 +949,20 @@ def test_autopilot_container_py_below_python_3_9_refuses_naming_the_version_it_n
         b"", b"orch: autopilot_container.py needs python3 3.9 or newer\n", 1)
 
 
+def test_autopilot_up_py_below_python_3_9_refuses_before_any_docker_call(tmp_path):
+    store = tmp_path / "docker-store"
+    run = subprocess.run(
+        ["sh", "-c", 'python3 "$1"', "sh", str(SCRIPTS / "autopilot-up.py")],
+        env=dict(os.environ, PATH=py38_script_path(tmp_path), ORCH_DOCKER_FAKE_STORE=str(store)),
+        stdin=subprocess.DEVNULL, cwd=str(tmp_path), stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=30,
+    )
+
+    assert (run.stdout, run.stderr, run.returncode) == (
+        b"", b"orch: autopilot-up.py needs python3 3.9 or newer\n", 1)
+    assert not store.exists()
+
+
 def test_agent_roles_prints_the_canonical_roles_through_the_python_noun(tmp_path, repo, seed):
     answer = orch_sh(tmp_path, repo, seed, "agent", "roles", path=python3_shim(tmp_path),
                      unset=GLOBAL_CONFIG)

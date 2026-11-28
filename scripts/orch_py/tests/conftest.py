@@ -248,6 +248,18 @@ def checkout(tmp_path, doc=None):
     return FakeGit(toplevel=str(root))
 
 
+def imported_roots(path):
+    """The top-level name of every module <path> imports."""
+    tree = ast.parse(path.read_text())
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names.add(node.module.split(".")[0])
+    return names
+
+
 def git_repo(path, origin=None, object_format=None):
     """A fresh repository at <path>, with <origin> as its origin remote when
     one is given, its objects named by <object_format> (sha1 or sha256) when
