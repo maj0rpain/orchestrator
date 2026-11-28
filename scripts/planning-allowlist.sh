@@ -8,15 +8,15 @@
 # under .orchestrator/ (never nested checkouts; the guard denies the flow state
 # through flow_state_file). The records - the glossary and ADRs - are not on it:
 # planning records a glossary or ADR change as spec wording, word for word, not
-# as an edit, so it lands with the change it describes. The edit guard
-# (hook-guard.sh) sources this file and denies edits outside the allowlist
-# during planning, using the records list to choose the redirect message;
-# hook-grilling.sh sources it too and prints the allowlist into the planning
-# message on both hosts. The flow-start working-tree check, which refuses to
-# start when changes fall outside the allowlist (ADR-0013), reads the Python
-# copy, scripts/orch_py/orch/planning_allowlist.py, which
+# as an edit, so it lands with the change it describes. hook-grilling.sh
+# sources this file and prints the allowlist into the planning message on both
+# hosts. The edit guard (scripts/orch_py/orch/hooks/guard.py), which denies
+# edits outside the allowlist during planning, using the records list to
+# choose the redirect message, and the flow-start working-tree check, which
+# refuses to start when changes fall outside the allowlist (ADR-0013), read the
+# Python module, scripts/orch_py/orch/planning_allowlist.py, which
 # scripts/orch_py/tests/test_planning_allowlist.py pins to this file so the
-# check and the guard can never disagree: change both together.
+# message and the guard can never disagree: change both together.
 # Sourced, not executed on its own.
 
 # Entries ending in "/" are directory prefixes; the rest are exact paths.

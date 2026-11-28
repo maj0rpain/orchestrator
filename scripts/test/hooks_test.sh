@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 #
-# Tests for the bash hook scripts. The hooks ported to Python, session_start
-# and quick_implement, are pytest's (scripts/orch_py/tests/test_hooks_*.py and
-# test_hook_entry.py); the cross-hook cases below run hook.py session_start.
+# Tests for the bash hook scripts. The hooks ported to Python, session_start,
+# quick_implement and the edit guard, are pytest's
+# (scripts/orch_py/tests/test_hooks_*.py and test_hook_entry.py); the
+# cross-hook cases below run hook.py session_start and hook.py guard.
 #
 # The failure modes worth catching: the grilling hook firing on skills that
 # aren't planning, firing twice in one session, or staying silent when it should
-# speak; the edit guard blocking the planning artifacts planning legitimately
-# writes, or letting a planning record (glossary, ADR) through; and the paste
-# guard letting a spec review ask before the view is shown, or blocking a
-# session that is not mid-review.
+# speak; and the paste guard letting a spec review ask before the view is
+# shown, or blocking a session that is not mid-review.
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=git_env.sh
@@ -24,7 +23,8 @@ source "$DIR/test/fails.sh"
 # shellcheck source=test_jobs.sh
 source "$DIR/test/test_jobs.sh"
 GRILL="$DIR/hook-grilling.sh"
-GUARD="$DIR/hook-guard.sh"
+# guard_hook: hook.py guard, the Python edit guard, on the payload on stdin.
+guard_hook() { python3 "$DIR/orch_py/hook.py" guard; }
 PASTE="$DIR/hook-paste-guard.sh"
 BASH_HOOK="$DIR/hook-bash.sh"
 STOP="$DIR/hook-paste-stop-guard.sh"
@@ -74,7 +74,7 @@ tally_init
 
 # >>> checks
 REPO="$(mktemp -d)"
-NOGIT="$(mktemp -d)"  # a directory in no git repository, for the grilling, Junie and edit-guard no-git cases
+NOGIT="$(mktemp -d)"  # a directory in no git repository, for the grilling and Junie no-git cases
 git -C "$REPO" init -q
 mkdir -p "$REPO/docs/agents" "$REPO/docs/adr"
 
@@ -82,17 +82,14 @@ skill_event() {
   jq -n --arg s "$1" --arg sid "$2" --arg cwd "$REPO" \
     '{hook_event_name:"PostToolUse", tool_name:"Skill", session_id:$sid, cwd:$cwd, tool_input:{skill:$s}}'
 }
-# edit_event_at <file> <session> <cwd>: an Edit payload, the cwd chosen.
-edit_event_at() {
-  jq -n --arg f "$1" --arg sid "$2" --arg cwd "$3" \
+# edit_event <file> <session>: an Edit payload, its cwd $REPO.
+edit_event() {
+  jq -n --arg f "$1" --arg sid "$2" --arg cwd "$REPO" \
     '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:$sid, cwd:$cwd, tool_input:{file_path:$f}}'
 }
-edit_event() { edit_event_at "$1" "$2" "$REPO"; }
 # bash_hook_decision OUTPUT: the permissionDecision the hook wrote.
 bash_hook_decision() { jq -r '.hookSpecificOutput.permissionDecision' <<<"$1"; }
 bash_hook_reason() { jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$1"; }
-# write_event <file> <session>: a Write payload for $REPO.
-write_event() { edit_event_at "$1" "$2" "$REPO" | jq '.tool_name="Write"'; }
 
 echo "hook tests"
 echo
@@ -278,7 +275,7 @@ ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
 assert_contains "fires on Skill(orchestrator:orch-interview)" "$out" "Do NOT offer to implement"
 check_no_pointer "on the orch-interview entry point" "$ctx"
 assert_eq "orch-interview arms the guard, which denies a source edit" \
-  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" p1 | "$GUARD")")" "deny"
+  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" p1 | guard_hook)")" "deny"
 rm -f "$TMPDIR/orchestrator-grilling-p1"
 # The old name is removed outright, with no alias.
 assert_empty "ignores the removed Skill(orchestrator:orch-plan)" \
@@ -292,7 +289,7 @@ assert_empty "a grilling load outside any git repo sends nothing" \
   "$(nogit_skill_event grilling ng1 | "$GRILL")"
 assert_marker_absent "a grilling load outside any git repo leaves no marker" grilling ng1
 assert_empty "a source edit after a non-git grilling load is allowed" \
-  "$(edit_event "$REPO/src/main.ts" ng1 | "$GUARD")"
+  "$(edit_event "$REPO/src/main.ts" ng1 | guard_hook)"
 assert_contains "a later grilling load from inside the repo delivers the message" \
   "$(skill_event grilling ng1 | "$GRILL")" "Do NOT offer to implement"
 assert_marker_present "the delivering load writes the grilling marker" grilling ng1
@@ -427,14 +424,14 @@ ctx="$(prompt_event '$orch-interview x' jo2 | "$GRILL" | jq -r '.additionalConte
 check_no_pointer "on Junie's orch-interview skill" "$ctx"
 
 # On Junie the guard does not arm (ADR-0025): the marker that keeps the
-# message to once per session is named so hook-guard.sh never reads it, and a
+# message to once per session is named so the edit guard never reads it, and a
 # Junie-style Edit in the same session, with no project_path, is allowed.
 assert_marker_present "a Junie grilling prompt writes the planning marker" planning j1
 assert_marker_absent "a Junie grilling prompt writes no guard marker" grilling j1
 junie_same_session_edit="$(jq -n --arg f "$REPO/src/main.ts" \
   '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"j1", tool_input:{file_path:$f}}')"
 assert_empty "a source edit after a Junie grilling prompt is allowed" \
-  "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | "$GUARD")"
+  "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | guard_hook)"
 
 n=0
 for p in '/grilling' '$grill-me x' 'please $wayfinder now' '/improve-codebase-architecture' '/mattpocock-skills:grilling' \
@@ -632,340 +629,18 @@ assert_contains "hooks.json runs the grilling hook on UserPromptSubmit" \
   "$(jq -r '.hooks.UserPromptSubmit[]?.hooks[]?.command' "$DIR/../hooks/hooks.json")" "hook-grilling.sh"
 
 echo
-echo "edit guard"
+echo "hook.py guard across the bash grilling hook"
 
-assert_empty "ignores sessions that were never planning" \
-  "$(edit_event "$REPO/src/main.ts" never-planned | "$GUARD")"
-
-# Regression check for the quick-implement change: hook-guard.sh itself is
-# untouched by it, so it must still block on the marker exactly as before.
-: >"$TMPDIR/orchestrator-grilling-s1"
-out="$(edit_event "$REPO/src/main.ts" s1 | "$GUARD")"
-assert_eq "denies a source edit during planning" \
-  "$(bash_hook_decision "$out")" "deny"
-assert_contains "explains what to do instead" "$out" "orchestrator:orch-flow"
-assert_contains "names the blocked file" "$out" "src/main.ts"
-# One JSON object serves both hosts: Junie reads the top-level decision/reason.
-# "block" is Claude Code's legacy top-level value; Junie accepting it is
-# unverified (#121).
-assert_eq "carries Junie's top-level block decision" \
-  "$(printf '%s' "$out" | jq -r '.decision')" "block"
-assert_contains "carries Junie's top-level reason" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "src/main.ts"
-
-for f in docs/agents/domain.md docs/agents/x.md .scratch/ticket.md .scratch/x.md .orchestrator/handoff/01-plan.md .orchestrator/x; do
-  assert_empty "allows planning artifact: $f" "$(edit_event "$REPO/$f" s1 | "$GUARD")"
-done
-
-# The flow state and nested checkouts sit under .orchestrator/ but stay guarded.
-out="$(write_event "$REPO/.orchestrator/state.json" s1 | "$GUARD")"
-assert_eq "denies a write of the flow state file" \
-  "$(bash_hook_decision "$out")" "deny"
-assert_contains "flow state denial names the path" "$out" ".orchestrator/state.json"
-assert_contains "flow state denial says only orch.sh writes it" "$out" "written only by orch.sh"
-assert_contains "flow state denial points at orch-flow" "$out" 'call the Skill tool with \"orchestrator:orch-flow\"'
-for f in .orchestrator/checkouts/x/src/a.ts .orchestrator/worktrees/t1/src/a.ts; do
-  out="$(edit_event "$REPO/$f" s1 | "$GUARD")"
-  assert_eq "denies another checkout's file: $f" \
-    "$(bash_hook_decision "$out")" "deny"
-  assert_contains "other-checkout denial names $f" "$out" "$f"
-  assert_contains "other-checkout denial redirects for $f" "$out" "Edit it from a session opened in that checkout"
-done
-
-# The glossary and ADRs are planning records: planning never changes them in
-# place, and the denial redirects the wording into the plan instead (#186).
-# The legacy CONTEXT names stay records for repos not yet renamed (#461).
-for f in GLOSSARY.md GLOSSARY-MAP.md CONTEXT.md CONTEXT-MAP.md docs/adr/0001-x.md docs/adr/../adr/x.md; do
-  out="$(edit_event "$REPO/$f" s1 | "$GUARD")"
-  assert_eq "denies planning record: $f" \
-    "$(bash_hook_decision "$out")" "deny"
-  assert_contains "gives the records reason for $f" "$(printf '%s' "$out" | jq -r '.reason')" \
-    "is a record of decisions, and planning does not change records in place. Write the exact wording you intended - the new or replaced text, and where it goes - into the plan, so the spec carries it verbatim as an Implementation Decision and it lands with the change it describes. For a quick implementation, put it in the linked issue's body."
-done
-records_reason="$(edit_event "$REPO/GLOSSARY.md" s1 | "$GUARD" | jq -r '.reason')"
-assert_contains "records reason names the blocked record" "$records_reason" "'GLOSSARY.md' is a record"
-assert_not_contains "records denial does not point at the flow" "$records_reason" "orchestrator:orch-flow"
-assert_not_contains "records denial does not list planning artifacts" "$records_reason" "Planning artifacts you may still edit"
-source_reason="$(edit_event "$REPO/src/x.ts" s1 | "$GUARD" | jq -r '.reason')"
-assert_contains "source denial keeps today's reason" "$source_reason" \
-  "this is a planning session and no flow has
-started, so 'src/x.ts' should not be edited yet."
-assert_contains "source denial still lists planning artifacts" "$source_reason" "Planning artifacts you may still edit"
-# The guard arms only on Claude Code (ADR-0025), so the source denial names
-# the Skill lift alone, and no Read lift.
-assert_contains "source denial names the quick-implement Skill lift" "$source_reason" \
-  'call the Skill tool with "orchestrator:orch-quick-implement"'
-assert_not_contains "source denial names no SKILL.md" "$source_reason" "SKILL.md"
-assert_not_contains "source denial names no Read tool" "$source_reason" "Read tool"
-
-# NotebookEdit and MultiEdit are judged as a Write to the same path is (#1935).
-# nb_event_at <file> <session> <cwd>: a NotebookEdit payload, the cwd chosen.
-nb_event_at() {
-  edit_event_at "$1" "$2" "$3" \
-    | jq '.tool_name="NotebookEdit" | .tool_input={notebook_path:.tool_input.file_path}'
-}
-src_deny='this is a planning session and no flow has'
-out="$(nb_event_at "$REPO/analysis/model.ipynb" s1 "$REPO" | "$GUARD")"
-assert_eq "denies a NotebookEdit of a repo source notebook" "$(bash_hook_decision "$out")" "deny"
-assert_empty "allows a NotebookEdit of a planning-allowlist path" \
-  "$(nb_event_at "$REPO/docs/agents/n.ipynb" s1 "$REPO" | "$GUARD")"
-assert_contains "redirects a NotebookEdit of an ADR to the records reason" \
-  "$(nb_event_at "$REPO/docs/adr/0001-x.md" s1 "$REPO" | "$GUARD" | jq -r '.reason')" "is a record of decisions"
-assert_contains "redirects a NotebookEdit of GLOSSARY.md to the records reason" \
-  "$(nb_event_at "$REPO/GLOSSARY.md" s1 "$REPO" | "$GUARD" | jq -r '.reason')" "'GLOSSARY.md' is a record of decisions"
-out="$(nb_event_at "$REPO/docs/agents/n.ipynb" s1 "$REPO" | jq --arg f "$REPO/src/x.ts" '.tool_input.file_path=$f' | "$GUARD")"
-assert_contains "judges a payload with file_path and notebook_path by file_path" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "$src_deny"
-out="$(edit_event "$REPO/src/x.ts" s1 | jq '.tool_name="MultiEdit"' | "$GUARD")"
-assert_eq "denies a MultiEdit of a repo source file" "$(bash_hook_decision "$out")" "deny"
-assert_eq "hooks.json registers hook-guard.sh under PreToolUse with matcher Edit|Write|MultiEdit|NotebookEdit" \
-  "$(jq -r '[.hooks.PreToolUse[]? | select(.matcher == "Edit|Write|MultiEdit|NotebookEdit") | .hooks[]?.command | select(test("hook-guard\\.sh"))] | length' "$DIR/../hooks/hooks.json")" 1
-
-# A repo reached through a symlink is judged by where the write lands (#1919).
-SL="$(mktemp -d)"
-LINK="$SL/link"
-ln -s "$REPO" "$LINK"
-OUTSIDE="$(mktemp -d)"
-mkdir -p "$REPO/docs/agents" "$REPO/src"
-ln -s "$OUTSIDE" "$REPO/src/out"
-ln -s ../../src/real.ts "$REPO/docs/agents/toSrc.ts"
-ln -s ../../src/notyet.ts "$REPO/docs/agents/dangling.ts"
-ln -s loop "$REPO/src/loop"
-out="$(edit_event_at "$LINK/src/x.ts" s1 "$LINK" | "$GUARD")"
-assert_eq "denies a source edit via a symlinked repo, cwd the link" \
-  "$(bash_hook_decision "$out")" "deny"
-assert_contains "names the repo-relative path, not the link spelling" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "so 'src/x.ts' should not be edited yet"
-out="$(edit_event_at "$LINK/src/x.ts" s1 "$REPO" | "$GUARD")"
-assert_eq "denies a source edit via a symlinked repo, cwd the physical repo" \
-  "$(bash_hook_decision "$out")" "deny"
-out="$(edit_event_at "$LINK/nodir/deeper/new.ts" s1 "$LINK" | "$GUARD")"
-assert_eq "denies a new file in a missing directory via the link" \
-  "$(bash_hook_decision "$out")" "deny"
-assert_empty "allows a planning artifact via the link" \
-  "$(edit_event_at "$LINK/docs/agents/domain.md" s1 "$LINK" | "$GUARD")"
-out="$(edit_event_at "$LINK/docs/adr/0001-x.md" s1 "$LINK" | "$GUARD")"
-assert_contains "denies an ADR via the link with the records reason" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "is a record of decisions"
-assert_empty "allows an edit through an in-repo symlink to outside the repo" \
-  "$(edit_event_at "$LINK/src/out/f.ts" s1 "$LINK" | "$GUARD")"
-out="$(edit_event_at "$LINK/docs/agents/toSrc.ts" s1 "$LINK" | "$GUARD")"
-assert_contains "denies an allowlisted name symlinked to source, as source" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "$src_deny"
-out="$(edit_event_at "src/x.ts" s1 "$LINK" | "$GUARD")"
-assert_eq "denies a relative source path with cwd the link" \
-  "$(bash_hook_decision "$out")" "deny"
-out="$(edit_event_at "$LINK/src/loop" s1 "$LINK" | "$GUARD")"
-assert_contains "denies a symlink loop under src as source" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "$src_deny"
-out="$(edit_event_at "$LINK/docs/agents/dangling.ts" s1 "$LINK" | "$GUARD")"
-assert_contains "denies an allowlisted dangling symlink to missing source as source" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "$src_deny"
-mkdir -p "$REPO/src/deep"
-ln -s ../../src/deep "$REPO/docs/agents/sub"
-ln -s ../g.ts "$REPO/src/deep/f.ts"
-out="$(edit_event_at "$LINK/docs/agents/sub/f.ts" s1 "$LINK" | "$GUARD")"
-assert_contains "denies a file symlink under a directory symlink, its target taken from the physical directory" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "$src_deny"
-out="$(nb_event_at "$LINK/analysis/model.ipynb" s1 "$LINK" | "$GUARD")"
-assert_eq "denies a NotebookEdit of a source notebook via the link" "$(bash_hook_decision "$out")" "deny"
-assert_contains "redirects a NotebookEdit of GLOSSARY.md via the link to the records reason" \
-  "$(nb_event_at "$LINK/GLOSSARY.md" s1 "$LINK" | "$GUARD" | jq -r '.reason')" "'GLOSSARY.md' is a record of decisions"
-rm -rf "$SL" "$OUTSIDE" "$REPO/src/deep" "$REPO/docs/agents/sub" "$REPO/src/out" "$REPO/src/loop" "$REPO/docs/agents/toSrc.ts" "$REPO/docs/agents/dangling.ts"
-
-# The guard checks the session is armed before it resolves the file path, so an
-# unguarded session pays for no path work (#2557). A readlink stub on PATH logs
-# each call: the resolution follows a symlink hop through it.
-RL="$(counting_bin readlink)"
-ln -s real.ts "$REPO/src/armlink.ts"
-# rl_guard <payload>: runs the guard on a payload with the stub first on PATH,
-# clearing the log; prints the guard's output.
-rl_guard() { : >"$RL/readlink.log"; printf '%s' "$1" | PATH="$RL:$PATH" "$GUARD"; }
-out="$(rl_guard "$(edit_event "$REPO/src/armlink.ts" rl-unarmed)")"
-assert_empty "allows an edit through a symlink in an unarmed session" "$out"
-assert_eq "an unarmed session's edit never calls readlink" "$(counting_starts "$RL" readlink)" "0"
-out="$(rl_guard "$(edit_event "$REPO/src/armlink.ts" '' | jq 'del(.session_id)')")"
-assert_empty "allows an edit through a symlink with no session_id" "$out"
-assert_eq "an edit with no session_id never calls readlink" "$(counting_starts "$RL" readlink)" "0"
-: >"$TMPDIR/orchestrator-grilling-rl-armed"
-out="$(rl_guard "$(edit_event "$REPO/src/armlink.ts" rl-armed)")"
-assert_eq "denies the same edit through a symlink in an armed session" "$(bash_hook_decision "$out")" "deny"
-assert_eq "an armed session's edit calls readlink" "$([ "$(counting_starts "$RL" readlink)" -gt 0 ] && echo yes)" "yes"
-out="$(rl_guard "$(edit_event "$REPO/src/armlink.ts" rl-armed | jq 'del(.tool_input.file_path)')")"
-assert_empty "allows an armed session's edit that names no path" "$out"
-assert_eq "an armed session's edit naming no path never calls readlink" "$(counting_starts "$RL" readlink)" "0"
-rm -f "$TMPDIR/orchestrator-grilling-rl-armed" "$REPO/src/armlink.ts"
-rm -rf "$RL"
-
-# The guard polices the file's own working tree, whatever the cwd (#1933).
-NEST="$REPO/vendor/lib"
-mkdir -p "$NEST" "$REPO/.orchestrator/checkouts" "$REPO/.orchestrator/worktrees"
-git -C "$NEST" init -q
-git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
-git -C "$REPO" worktree add -q -b side "$REPO/.orchestrator/checkouts/foo"
-git -C "$REPO" worktree add -q -b tkt "$REPO/.orchestrator/worktrees/t1"
-SIDE="$REPO/.orchestrator/checkouts/foo"
-REPO_P="$(cd "$REPO" && pwd -P)"
-mkdir -p "$SIDE/src" "$SIDE/docs/adr" "$SIDE/docs/agents" "$NEST/src"
-assert_eq "denies main source with cwd in a nested repo" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO/src/x.ts" s1 "$NEST" | "$GUARD")")" "deny"
-assert_eq "denies main source with cwd in a side checkout" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO/src/x.ts" s1 "$SIDE" | "$GUARD")")" "deny"
-assert_eq "denies main source with cwd /" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO/src/x.ts" s1 / | "$GUARD")")" "deny"
-assert_eq "denies a side checkout's source from the main cwd" \
-  "$(bash_hook_decision "$(edit_event_at "$SIDE/src/x.ts" s1 "$REPO" | "$GUARD")")" "deny"
-assert_eq "denies a ticket worktree's source from the main cwd" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO/.orchestrator/worktrees/t1/src/x.ts" s1 "$REPO" | "$GUARD")")" "deny"
-assert_eq "denies a source edit inside a nested repo" \
-  "$(bash_hook_decision "$(edit_event_at "$NEST/src/x.ts" s1 "$REPO" | "$GUARD")")" "deny"
-assert_eq "denies a new file in a missing directory, cwd /" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO_P/nodir/deeper/new.ts" s1 / | "$GUARD")")" "deny"
-assert_eq "denies an edit of a hook under the repo's .git, cwd /" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO_P/.git/hooks/pre-commit" s1 / | "$GUARD")")" "deny"
-git -C "$REPO" -c protocol.file.allow=always -c user.email=t@t -c user.name=t submodule add -q "$NEST" lib >/dev/null 2>&1
-assert_eq "denies an edit of a hook under a submodule's git dir, cwd /" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO_P/.git/modules/lib/hooks/pre-commit" s1 / | "$GUARD")")" "deny"
-SL2="$(mktemp -d)"; ln -s "$REPO" "$SL2/link"
-assert_eq "denies via a symlinked repo with cwd in the nested repo" \
-  "$(bash_hook_decision "$(edit_event_at "$SL2/link/src/x.ts" s1 "$NEST" | "$GUARD")")" "deny"
-rm -rf "$SL2"
-assert_contains "denies a side checkout ADR with the records reason" \
-  "$(edit_event_at "$SIDE/docs/adr/0001-x.md" s1 "$REPO" | "$GUARD" | jq -r '.reason')" "is a record of decisions"
-assert_empty "allows a side checkout's allowlisted file" \
-  "$(edit_event_at "$SIDE/docs/agents/x.md" s1 "$REPO" | "$GUARD")"
-assert_empty "allows a file outside any git repo" \
-  "$(edit_event_at "$NOGIT/x.ts" s1 "$REPO" | "$GUARD")"
-SEPWT="$(mktemp -d)"; SEPGD="$(mktemp -d)/store.git"
-git -C "$SEPWT" init -q --separate-git-dir "$SEPGD"
-assert_empty "allows a file inside a separate git dir outside the working tree (#2335)" \
-  "$(edit_event_at "$(cd "$SEPGD" && pwd -P)/hooks/pre-commit" s1 "$REPO" | "$GUARD")"
-rm -rf "$SEPWT" "${SEPGD%/*}"
-SEPWT="$(mktemp -d)"; SEPIN="$REPO/store.git"
-git -C "$SEPWT" init -q --separate-git-dir "$SEPIN"
-assert_eq "denies a hook inside a separate git dir placed in a repo's working tree" \
-  "$(bash_hook_decision "$(edit_event_at "$(cd "$SEPIN" && pwd -P)/hooks/pre-commit" s1 / | "$GUARD")")" "deny"
-rm -rf "$SEPWT" "$SEPIN"
-# A repo whose toplevel is / is guarded like any other. A stub git first on
-# PATH answers rev-parse --show-toplevel with / and hands the rest to real git.
-ROOTGIT="$(mktemp -d)"
-REAL_GIT="$(command -v git)"
-cat >"$ROOTGIT/git" <<STUB
-#!/usr/bin/env bash
-case "\$*" in *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac
-exec "$REAL_GIT" "\$@"
-STUB
-chmod +x "$ROOTGIT/git"
-out="$(edit_event_at "/orch-rootrepo-nodir/src/x.ts" s1 / | PATH="$ROOTGIT:$PATH" "$GUARD")"
-assert_eq "denies a source edit in a repo at /" "$(bash_hook_decision "$out")" "deny"
-assert_contains "names a repo-at-/ file's path with no leading /" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "'orch-rootrepo-nodir/src/x.ts'"
-out="$(edit_event_at "/.orchestrator/state.json" s1 / | PATH="$ROOTGIT:$PATH" "$GUARD")"
-assert_contains "denies the flow state file of a repo at / as flow state" \
-  "$(printf '%s' "$out" | jq -r '.reason')" "written only by orch.sh"
-rm -rf "$ROOTGIT"
-# A repo whose core.worktree names another directory: a file under the repo
-# but outside that working tree is somebody else's business.
-CWT="$(mktemp -d)"; CWT_OTHER="$(mktemp -d)"
-git -C "$CWT" init -q
-git -C "$CWT" config core.worktree "$CWT_OTHER"
-mkdir -p "$CWT/outside"
-assert_empty "allows a file outside the core.worktree working tree" \
-  "$(edit_event_at "$(cd "$CWT" && pwd -P)/outside/x.ts" s1 / | "$GUARD")"
-rm -rf "$CWT" "$CWT_OTHER"
-assert_empty "allows a file under a missing top-level directory" \
-  "$(edit_event_at "/orch-no-such-top-dir/x.ts" s1 / | "$GUARD")"
-write_flow_state_at "$SIDE" slug x phase implement issue null
-assert_empty "allows the side checkout's source when its flow is active" \
-  "$(edit_event_at "$SIDE/src/x.ts" s1 "$REPO" | "$GUARD")"
-assert_eq "denies main source while only a side checkout's flow is active" \
-  "$(bash_hook_decision "$(edit_event_at "$REPO/src/x.ts" s1 "$SIDE" | "$GUARD")")" "deny"
-git -C "$REPO" worktree remove --force "$SIDE"
-git -C "$REPO" worktree remove --force "$REPO/.orchestrator/worktrees/t1"
-rm -rf "$REPO/vendor" "$REPO/.orchestrator"
-
-# Junie's PreToolUse payload carries no cwd, and its bundled docs show no
-# session_id either, though build 3419.7 sends one. No session
-# means "not guarded", even if a stale marker for a defaulted id exists.
-: >"$TMPDIR/orchestrator-grilling-unknown"
-: >"$TMPDIR/orchestrator-grilling-"
-junie_edit='{"hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"'"$REPO"'/src/main.ts"}}'
-out="$(cd "$REPO" && printf '%s' "$junie_edit" | "$GUARD")"; rc=$?
-assert_eq "exits cleanly on a payload with no session_id or cwd" "$rc" "0"
-assert_empty "does not deny without a session_id" "$out"
-rm -f "$TMPDIR/orchestrator-grilling-unknown" "$TMPDIR/orchestrator-grilling-"
-
-# Junie's Edit/Write input may name the file under `path` rather than
-# `file_path`, and may give it relative to the working directory.
-path_edit="$(jq -n --arg f "$REPO/src/main.ts" --arg cwd "$REPO" \
-  '{hook_event_name:"PreToolUse", tool_name:"Write", session_id:"s1", cwd:$cwd, tool_input:{path:$f}}')"
-assert_eq "denies a source edit named under tool_input.path" \
-  "$(printf '%s' "$path_edit" | "$GUARD" | jq -r '.decision')" "block"
-rel_edit="$(jq -n --arg cwd "$REPO" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"s1", cwd:$cwd, tool_input:{path:"src/main.ts"}}')"
-assert_eq "denies a source edit given as a relative path" \
-  "$(printf '%s' "$rel_edit" | "$GUARD" | jq -r '.decision')" "block"
-rel_ok="$(jq -n --arg cwd "$REPO" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"s1", cwd:$cwd, tool_input:{path:".scratch/y.md"}}')"
-assert_empty "allows a planning artifact given as a relative path" \
-  "$(printf '%s' "$rel_ok" | "$GUARD")"
-# A ".." climbing out of an allowlisted directory lands in source, and must
-# be judged by where it lands, not by the prefix it starts with.
-dotdot="$(jq -n --arg cwd "$REPO" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"s1", cwd:$cwd, tool_input:{path:"docs/adr/../../src/main.ts"}}')"
-assert_eq "denies a source edit reached through .. from an allowlisted dir" \
-  "$(printf '%s' "$dotdot" | "$GUARD" | jq -r '.decision')" "block"
-dotdot_abs="$(edit_event "$REPO/.scratch/../src/main.ts" s1 | "$GUARD" | jq -r '.decision')"
-assert_eq "denies an absolute source path reached through .." "$dotdot_abs" "block"
-outside="$(jq -n --arg cwd "$REPO" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"s1", cwd:$cwd, tool_input:{path:"../sibling/x.ts"}}')"
-assert_empty "ignores a relative path that climbs out of the repo" \
-  "$(printf '%s' "$outside" | "$GUARD")"
-no_cwd="$(jq -n --arg f "$REPO/src/main.ts" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"s1", tool_input:{file_path:$f}}')"
-assert_eq "falls back to the process working directory without cwd" \
-  "$(cd "$REPO" && printf '%s' "$no_cwd" | "$GUARD" | jq -r '.decision')" "block"
-
-assert_contains "lists every allowlisted planning artifact" \
-  "$(edit_event "$REPO/src/main.ts" s1 | "$GUARD" | jq -r '.reason')" \
-  "docs/agents/, .scratch/, .orchestrator/"
-assert_not_contains "does not allow a lookalike of an allowlisted file" \
-  "$(edit_event "$REPO/docs/CONTEXT.md" s1 | "$GUARD" | jq -r '.decision')" "null"
-assert_not_contains "a nested docs/GLOSSARY.md is not a record" \
-  "$(edit_event "$REPO/docs/GLOSSARY.md" s1 | "$GUARD" | jq -r '.reason')" "is a record of decisions"
-
-assert_empty "ignores files outside the repo" "$(edit_event "/etc/hosts" s1 | "$GUARD")"
-
+# The edit guard is Python, tested in scripts/orch_py/tests/test_hooks_guard.py;
+# this case checks it reads the marker the bash grilling hook writes. End to
+# end, no hand-seeded marker: grilling arms the guard in a checkout whose flow
+# is done, and the guard then denies a glossary edit.
 mkdir -p "$REPO/.orchestrator"
-echo '{"slug":"x","phase":"implement"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the edit guard on state with no issue" "$GUARD" < <(edit_event "$REPO/src/main.ts" s1)
-assert_empty "stops guarding once a flow is running" "$hook_out"
-echo '{"slug":"x"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the edit guard on state with no phase" "$GUARD" < <(edit_event "$REPO/src/main.ts" s1)
-assert_empty "stands down for a state.json with no phase" "$hook_out"
-echo 'not json' >"$REPO/.orchestrator/state.json"
-run_tolerant "the edit guard on unreadable state" "$GUARD" < <(edit_event "$REPO/src/main.ts" s1)
-assert_empty "stands down for an unreadable state.json" "$hook_out"
-# A done flow is no flow: its lingering state.json must not switch the guard
-# off for the next planning session (#186, extending ADR-0009 to the hooks).
 echo '{"slug":"x","phase":"done"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the edit guard on a done flow" "$GUARD" < <(edit_event "$REPO/CONTEXT.md" s1)
-out="$(printf '%s' "$hook_out" | jq -r '.reason')"
-assert_contains "denies a legacy-named record with the records reason when the flow is done" "$out" \
-  "'CONTEXT.md' is a record of decisions"
-out="$(edit_event "$REPO/GLOSSARY.md" s1 | "$GUARD" | jq -r '.reason')"
-assert_contains "denies the glossary with the records reason when the flow is done" "$out" \
-  "'GLOSSARY.md' is a record of decisions"
-out="$(edit_event "$REPO/src/main.ts" s1 | "$GUARD" | jq -r '.reason')"
-assert_contains "denies source with the source reason when the flow is done" "$out" \
-  "so 'src/main.ts' should not be edited yet"
-
-# End to end, no hand-seeded marker: grilling arms the guard in a checkout
-# whose flow is done, and the guard then denies a glossary edit.
 rm -f "$TMPDIR/orchestrator-grilling-e2e"
 skill_event "mattpocock-skills:grilling" e2e | "$GRILL" >/dev/null
 assert_marker_present "grilling arms the marker when the flow is done" grilling e2e
-out="$(edit_event "$REPO/GLOSSARY.md" e2e | "$GUARD" | jq -r '.reason')"
+out="$(edit_event "$REPO/GLOSSARY.md" e2e | guard_hook | jq -r '.reason')"
 assert_contains "the armed guard denies GLOSSARY.md with the records reason" "$out" \
   "'GLOSSARY.md' is a record of decisions, and planning does not change records in place."
 rm -rf "$REPO/.orchestrator"
@@ -1008,10 +683,10 @@ assert_contains "on Junie, after SessionStart clear the planning message is sent
 # End to end across the guard: planning arms it, clear disarms it.
 skill_event "mattpocock-skills:grilling" ss7 | "$GRILL" >/dev/null
 assert_eq "the planning hook arms the guard on a source file" \
-  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" ss7 | "$GUARD")")" "deny"
+  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" ss7 | guard_hook)")" "deny"
 start_event clear ss7 | session_start_hook >/dev/null
 assert_empty "after SessionStart clear, the edit guard allows the source edit" \
-  "$(edit_event "$REPO/src/main.ts" ss7 | "$GUARD")"
+  "$(edit_event "$REPO/src/main.ts" ss7 | guard_hook)"
 rm -f "$TMPDIR"/orchestrator-*-ss*
 
 
@@ -1663,27 +1338,19 @@ assert_eq "hooks.json registers hook-paste-stop-guard.sh under Stop" \
   "$(jq -r '[.hooks.Stop[]? | .hooks[]?.command | select(test("hook-paste-stop-guard\\.sh"))] | length' "$DIR/../hooks/hooks.json")" 1
 echo
 echo "one jq per payload (#2556)"
-JQT="$(mktemp -d)"
 assert_eq "grilling hook on a Claude Code UserPromptSubmit starts one jq" \
   "$(jq -n --arg c "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:"jq1",cwd:$c,prompt:"hi"}' | jq_count "$GRILL")" 1
 assert_eq "grilling hook on an unrelated skill starts one jq" \
   "$(skill_event "mattpocock-skills:tdd" jq2 | jq_count "$GRILL")" 1
 assert_eq "grilling hook on a Junie prompt naming no entry point starts one jq" \
   "$(jq -n --arg c "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:"jq3",project_path:$c,prompt:"hello"}' | jq_count "$GRILL")" 1
-assert_eq "edit guard in an unarmed session starts one jq" \
-  "$(edit_event "$REPO/src/x.ts" jq4 | jq_count "$GUARD")" 1
-: >"$TMPDIR/orchestrator-grilling-jq5"
-assert_eq "edit guard in an armed session on a file in no git repo starts one jq" \
-  "$(edit_event "$JQT/x.ts" jq5 | jq_count "$GUARD")" 1
-rm -f "$TMPDIR/orchestrator-grilling-jq5"
 assert_eq "AskUserQuestion paste guard on another tool name starts one jq" \
   "$(jq -n '{tool_name:"Bash",transcript_path:"/nope"}' | jq_count "$PASTE")" 1
 assert_eq "Stop guard with stop_hook_active set starts one jq" \
   "$(jq -n '{stop_hook_active:true,transcript_path:"/nope"}' | jq_count "$STOP")" 1
-rm -rf "$JQT"
 
 # A payload that is not a JSON object fails open: exit 0, no output, no stderr.
-for hook_name in GRILL GUARD PASTE STOP; do
+for hook_name in GRILL PASTE STOP; do
   for bad_payload in 'not json' '[1,2]'; do
     run_tolerant "$hook_name on '$bad_payload'" "${!hook_name}" < <(printf '%s' "$bad_payload")
     assert_empty "$hook_name on '$bad_payload' prints nothing" "$hook_out"
@@ -1712,7 +1379,7 @@ find "$PLUGIN_644/scripts" \( -name '*.sh' -o -name '*.py' \) -exec chmod 644 {}
 while IFS= read -r cmd; do
   name="${cmd#*/scripts/}"; name="${name//\"/}"
   case "$name" in
-    hook-guard.sh) exec_payload="$(edit_event "$REPO/src/x.ts" exec644)" ;;
+    "orch_py/hook.py guard") exec_payload="$(edit_event "$REPO/src/x.ts" exec644)" ;;
     *)             exec_payload="$(skill_event "mattpocock-skills:tdd" exec644)" ;;
   esac
   printf '%s' "$exec_payload" | CLAUDE_PLUGIN_ROOT="$PLUGIN_644" sh -c "$cmd" >/dev/null 2>&1
@@ -2408,8 +2075,8 @@ assert_eq "hook-bash-stdin.sh and hook-bash-poll.sh no longer exist" \
   "$(ls "$DIR"/hook-bash-stdin.sh "$DIR"/hook-bash-poll.sh 2>/dev/null | wc -l | tr -d ' ')" 0
 assert_eq "CONTRIBUTING.md, host-capabilities.md and bash-walk.sh name neither old script" \
   "$(grep -lE 'hook-bash-(stdin|poll)' "$ROOT/CONTRIBUTING.md" "$ROOT/docs/host-capabilities.md" "$DIR/bash-walk.sh" | wc -l | tr -d ' ')" 0
-assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the five bash hooks" \
-  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the five bash hooks (session start and quick implement are orch/hooks/'); hook-bash.sh"
+assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the four bash hooks" \
+  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the four bash hooks (session start, quick implement and the edit guard are orch/hooks/'); hook-bash.sh"
 assert_eq "both host-capabilities Bash rows name hook-bash.sh" \
   "$(grep -E '^\| (A stray stdin read in a Bash call ends instead of hanging|A process poll or kill by pattern is refused) \|' "$ROOT/docs/host-capabilities.md" | grep -c 'hook-bash\.sh')" 2
 

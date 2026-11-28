@@ -77,7 +77,7 @@ fi
 # No session_id, no marker: there is nothing to key the guard to, so it stays
 # unarmed and the once-per-session check cannot apply. On Claude Code the
 # marker also arms the edit guard. On Junie it does not (ADR-0025): the marker
-# is named orchestrator-planning-<session>, a name hook-guard.sh never reads,
+# is named orchestrator-planning-<session>, a name the edit guard never reads,
 # and only keeps the message to once per session and gates the plan
 # confirmation. The guard cannot skip Junie itself, because Junie's PreToolUse
 # may lack project_path.

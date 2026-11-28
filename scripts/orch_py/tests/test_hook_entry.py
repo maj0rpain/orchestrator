@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import path_without
+from conftest import git_repo, path_without
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -42,7 +42,7 @@ EXPECTED_HOOKS = {
     "UserPromptSubmit": [(None, [bash_hook("hook-grilling.sh")])],
     "SessionStart": [("clear", [python_hook("session_start")])],
     "PreToolUse": [
-        ("Edit|Write|MultiEdit|NotebookEdit", [bash_hook("hook-guard.sh")]),
+        ("Edit|Write|MultiEdit|NotebookEdit", [python_hook("guard")]),
         ("Bash", [bash_hook("hook-bash.sh")]),
         ("AskUserQuestion", [bash_hook("hook-paste-guard.sh")]),
     ],
@@ -112,6 +112,20 @@ def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path
                       path=path_without(tmp_path, "jq"))
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
+
+
+def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path):
+    (tmp_path / "orchestrator-grilling-e3").write_text("")
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit",
+                          "session_id": "e3", "cwd": str(repo),
+                          "tool_input": {"file_path": str(repo / "src" / "x.ts")}})
+
+    out, err, status = run_line(command_of("guard"), payload, tmp_path)
+
+    assert (json.loads(out or "{}").get("hookSpecificOutput", {}).get("permissionDecision"),
+            err, status) == ("deny", "", 0)
 
 
 def run_entry(tmp_path, *argv):

@@ -1,7 +1,6 @@
-"""The planning allowlist concept's module: the Python copy of the bash
-module scripts/planning-allowlist.sh, which stays the one definition the edit
-guard (hook-guard.sh) and the grilling hook source, since hooks stay bash
-(ADR-0067).
+"""The planning allowlist concept's module, which the edit guard
+(orch.hooks.guard) and the flow-start check read. The bash grilling hook
+sources its bash copy, scripts/planning-allowlist.sh.
 
 The allowlist holds the files a planning session may write; the exclusions
 are paths under an allowlisted prefix that stay guarded, other checkouts'
@@ -9,7 +8,7 @@ source; the planning records - the glossary and ADRs - are decisions planning
 never changes in place. The flow-start check refuses to start when changes
 fall outside the allowlist (ADR-0013), choosing its redirect by the records.
 tests/test_planning_allowlist.py pins the lists, texts and matcher to the bash
-module's, so the check and the guard never disagree.
+copy's, so the planning message and the guard never disagree.
 
 Every entry is relative to the repo root: one ending in "/" is a directory
 prefix, any other an exact path.

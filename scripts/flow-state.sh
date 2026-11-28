@@ -1,8 +1,9 @@
 # shellcheck shell=bash
 # flow-state.sh - the Flow state module: the one owner of the state format of
-# a checkout's flow, .orchestrator/state.json - its keys, their defaults,
-# reading (one key per jq, or several in one) and the active-flow check -
-# sourced by hook-common.sh, for the hooks. It writes nothing: the Python
+# a checkout's flow, .orchestrator/state.json - its keys, their defaults and
+# reading (one key per jq, or several in one) - sourced by hook-common.sh, for
+# the bash hooks; the edit guard's active-flow check is the Python module's
+# flow_state_active. It writes nothing: the Python
 # package's Flow state module, scripts/orch_py/orch/flow_state.py, makes every
 # write of the file, copies flow_state_get_many's rules and the key table's
 # key, default and seed columns, and writes a new flow's seed for Python init,
@@ -21,9 +22,6 @@
 # - Key lookups (flow_state_key_field, and flow_state_get before it reads):
 #   1 for a key outside the table, 2 for a programming error such as an
 #   unknown column.
-# - Predicates (flow_state_active): 0 or 1 is the answer,
-#   never an error; jq is silenced, so an absent or unparseable file prints
-#   nothing.
 # - flow_state_get on a file jq cannot parse: jq's own error and status pass
 #   through unchanged.
 # - flow_state_get_many: 1 for a key outside the table and 2 for a malformed
@@ -218,13 +216,4 @@ flow_state_get_many() {
   for ((__fsgm_i = 0; __fsgm_i < __fsgm_n; __fsgm_i++)); do
     printf -v "${__fsgm_vars[$__fsgm_i]}" '%s' "${__fsgm_vals[$__fsgm_i]}"
   done
-}
-
-# flow_state_active <file>: whether <file> names an active flow. An absent
-# file means no flow, and so does phase exactly "done": finished work waiting
-# for the next init to archive it (ADR-0009). Anything else - an unreadable
-# file, or one with no phase - is a running flow.
-flow_state_active() {
-  [ -f "$1" ] || return 1
-  [ "$(flow_state_get "$1" phase 2>/dev/null)" != "done" ]
 }

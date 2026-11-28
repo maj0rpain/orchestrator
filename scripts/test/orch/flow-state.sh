@@ -114,12 +114,6 @@ assert_eq "flow_state_key_field prints a key's column" \
 status 0"
 assert_ne "flow_state_get on an unparseable file returns non-zero" \
   "$(fs_run 'flow_state_get invalid.json slug >/dev/null 2>&1' | tail -n 1)" "status 0"
-printf '{"phase":"done"}' >"$fs_dir/done.json"
-printf '{"phase":"review"}' >"$fs_dir/review.json"
-for pair in absent:1 done:1 review:0 invalid:0; do
-  assert_eq "flow_state_active answers ${pair#*:} for a ${pair%%:*} file, printing nothing" \
-    "$(fs_run "flow_state_active ${pair%%:*}.json")" "status ${pair#*:}"
-done
 # The golden state.json files the Python Flow state reader's tests read too,
 # with the same expected values: each under read/ reads every key its
 # .expected file lists, <key><TAB><value> a line, as that file says, and each
@@ -163,7 +157,4 @@ status 0"
 assert_eq "flow_state_get reads one key of it" \
   "$(fs_run 'flow_state_get python-seeded/state.json base')" "rélease/2.0
 status 0"
-assert_eq "flow_state_active answers yes for it" \
-  "$(fs_run 'flow_state_active python-seeded/state.json')" \
-  "status 0"
 restore_suite_env

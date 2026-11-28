@@ -14,7 +14,8 @@ saying which. The golden state.json files of tests/flow_state/ pin the two
 sides to each other (ADR-0067): those under read/ and refused/ the readers,
 and those under seed/ the seed Python writes to the bytes bash init wrote.
 
-Beside the reader sit the refusals and guards built on it: flow_holding_phase,
+Beside the reader sit the refusals and guards built on it: flow_state_active,
+the edit guard's flow check (orch.hooks.guard), flow_holding_phase,
 the guard a branch or issue an active flow holds answers to (ADR-0029),
 STATE_UNREADABLE_MSG, the refusal an unreadable state.json earns,
 require_state_exists, the refusal when there is no flow, require_state, the
@@ -275,6 +276,17 @@ def flow_state_get(path: str, key: str) -> Optional[str]:
         return None
     value = state.get(key)
     return _DEFAULTS[key] if value is None else _tostring(value)
+
+
+def flow_state_active(path: str) -> bool:
+    """Whether the state file at <path> names a running flow, the edit
+    guard's flow check. No file is no flow, and nor is phase exactly "done":
+    finished work waiting for the next init to archive it (ADR-0009).
+    Anything else - an unreadable file, or one with no phase - is a running
+    flow."""
+    if not os.path.isfile(path):
+        return False
+    return flow_state_get(path, "phase") != "done"
 
 
 class Hold(NamedTuple):

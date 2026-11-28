@@ -677,7 +677,7 @@ the change it describes (ADR-0022). This holds even when `domain-modeling` or
 `improve-codebase-architecture` asks to update them inline. A third
 `PostToolUse` hook on the same `Skill` matcher lifts the guard for a quick
 implementation: it deletes the session's marker file when
-`orchestrator:orch-quick-implement` fires, without `hook-guard.sh` itself
+`orchestrator:orch-quick-implement` fires, without the edit guard itself
 changing. The guard does not arm on Junie (ADR-0025): there the planning
 message and the snippet's standing planning section steer planning away from
 source edits, and `orch.sh init`'s working-tree check catches any at flow

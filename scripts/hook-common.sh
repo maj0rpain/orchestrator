@@ -11,7 +11,7 @@
 # The one host detector, shared with orch.sh (#281).
 source "$(dirname "${BASH_SOURCE[0]}")/host.sh"
 # The one owner of the flow state format, shared with orch.sh (#1023): the
-# hooks read state.json and decide whether a flow is active through it alone.
+# bash hooks read state.json through it alone.
 source "$(dirname "${BASH_SOURCE[0]}")/flow-state.sh"
 
 # Reads the raw hook JSON from stdin with one jq and sets, in the caller's

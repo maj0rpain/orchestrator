@@ -1,5 +1,5 @@
 """The planning allowlist in Python: its lists, texts and matcher pinned to
-the bash module the edit guard sources, and the dirty-path scan the
+the bash module the grilling hook sources, and the dirty-path scan the
 flow-start check refuses with."""
 from __future__ import annotations
 

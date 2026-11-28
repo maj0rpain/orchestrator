@@ -190,7 +190,7 @@ def normalize_path(path: str) -> str:
     return out or "/"
 
 
-def _existing_ancestor(path: str) -> str:
+def existing_ancestor(path: str) -> str:
     """<path> itself when it exists as a directory, else its deepest
     ancestor that does, or / when none does."""
     directory = path
@@ -216,7 +216,7 @@ def physical_path(path: str) -> str:
     be entered keeps its lexical form."""
     hops = 0
     while True:
-        directory = _existing_ancestor(path)
+        directory = existing_ancestor(path)
         tail = "" if path == directory else path[len(directory.rstrip("/")):]
         resolved = _physical_directory(directory)
         path = (resolved.rstrip("/") if resolved != "/" else "") + tail or "/"
