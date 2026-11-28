@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from conftest import start_event
+from conftest import hook_marker, start_event
 from orch.hooks import session_start
 
 KINDS = ("grilling", "planning")
@@ -17,12 +17,12 @@ KINDS = ("grilling", "planning")
 def make_markers(tmp_path, session):
     """Writes both of <session>'s markers into tmp_path."""
     for kind in KINDS:
-        (tmp_path / ("orchestrator-%s-%s" % (kind, session))).write_text("")
+        hook_marker(tmp_path, kind, session).write_text("")
 
 
 def markers_present(tmp_path, session):
     """How many of <session>'s two markers are in tmp_path."""
-    return sum((tmp_path / ("orchestrator-%s-%s" % (kind, session))).exists() for kind in KINDS)
+    return sum(hook_marker(tmp_path, kind, session).exists() for kind in KINDS)
 
 
 def test_clear_removes_the_session_s_grilling_and_planning_markers(tmp_path):

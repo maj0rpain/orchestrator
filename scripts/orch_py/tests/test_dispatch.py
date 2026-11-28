@@ -37,6 +37,7 @@ from conftest import (
     git_repo,
     gone,
     hold_flow,
+    hook_marker,
     labels_of,
     origin_clone,
     path_without,
@@ -925,7 +926,7 @@ def py38_script_path(tmp_path):
 
 @pytest.mark.parametrize("hook", ["nope", "session_start"])
 def test_hook_py_below_python_3_9_exits_0_doing_nothing(tmp_path, hook):
-    markers = [tmp_path / ("orchestrator-%s-old" % kind) for kind in ("grilling", "planning")]
+    markers = [hook_marker(tmp_path, kind, "old") for kind in ("grilling", "planning")]
     for marker in markers:
         marker.write_text("")
     run = subprocess.run(

@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import edit_event, path_without, prompt_event, skill_event, start_event
+from conftest import (edit_event, hook_marker, path_without, prompt_event, skill_event,
+                      start_event)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -83,7 +84,7 @@ def run_line(command, stdin_text, tmp_path, path=None, env=None):
 
 
 def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
-    grilling = tmp_path / "orchestrator-grilling-e1"
+    grilling = hook_marker(tmp_path, "grilling", "e1")
     grilling.write_text("")
     payload = skill_event("orchestrator:orch-quick-implement", "e1")
 
@@ -93,7 +94,7 @@ def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
 
 
 def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path):
-    markers = [tmp_path / ("orchestrator-%s-e2" % kind) for kind in ("grilling", "planning")]
+    markers = [hook_marker(tmp_path, kind, "e2") for kind in ("grilling", "planning")]
     for marker in markers:
         marker.write_text("")
     payload = start_event("clear", "e2")
@@ -105,7 +106,7 @@ def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path
 
 
 def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_repo):
-    (tmp_path / "orchestrator-grilling-e3").write_text("")
+    hook_marker(tmp_path, "grilling", "e3").write_text("")
     payload = edit_event(hook_repo / "src" / "x.ts", hook_repo, "e3")
 
     out, err, status = run_line(command_of("guard"), payload, tmp_path)
@@ -124,7 +125,7 @@ def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_p
 
     assert (json.loads(out)["hookSpecificOutput"]["hookEventName"],
             "Do NOT offer to implement" in json.loads(out)["additionalContext"], err, status,
-            (tmp_path / ("orchestrator-%s-e3" % kind)).exists()) == (event, True, "", 0, True)
+            hook_marker(tmp_path, kind, "e3").exists()) == (event, True, "", 0, True)
 
 
 def armed_transcript(tmp_path):

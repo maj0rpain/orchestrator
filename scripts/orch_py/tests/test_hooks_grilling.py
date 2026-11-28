@@ -159,6 +159,16 @@ def test_a_load_outside_any_git_repo_sends_nothing_and_arms_nothing(tmp_path, ho
     assert marker(hook_env, "grilling", "ng1").exists()
 
 
+def test_a_load_with_no_git_on_the_hook_s_path_sends_nothing_and_arms_nothing(
+        tmp_path, hook_repo, hook_env):
+    empty = tmp_path / "nobin"
+    empty.mkdir()
+    env = dict(hook_env, PATH=str(empty))
+
+    assert grilling.main(skill_event("grilling", "np1", hook_repo), env) == ("", "", 0)
+    assert not marker(hook_env, "grilling", "np1").exists()
+
+
 def test_the_repo_root_is_found_by_the_git_the_hook_s_environment_names(
         tmp_path, hook_repo, hook_env):
     # A git first on the hook env's PATH that places every directory in

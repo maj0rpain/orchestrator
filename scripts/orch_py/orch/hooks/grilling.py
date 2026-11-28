@@ -155,7 +155,11 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     elif marker and os.path.exists(marker):
         return core.Result()
 
-    root = Git(env=env).toplevel_at(payload.cwd)
+    try:
+        root = Git(env=env).toplevel_at(payload.cwd)
+    except OSError:
+        # git cannot start in <env>: as no repository, nothing is sent.
+        return core.Result()
     if root is None:
         return core.Result()
 

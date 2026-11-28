@@ -7,13 +7,13 @@ import os
 
 import pytest
 
-from conftest import skill_event
+from conftest import hook_marker, skill_event
 from orch.hooks import quick_implement
 
 
 def marker(tmp_path, kind="grilling", session="s1"):
     """The <kind> marker of <session> in tmp_path, written."""
-    path = tmp_path / ("orchestrator-%s-%s" % (kind, session))
+    path = hook_marker(tmp_path, kind, session)
     path.write_text("")
     return path
 

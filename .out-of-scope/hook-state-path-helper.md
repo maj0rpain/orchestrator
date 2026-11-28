@@ -1,11 +1,23 @@
 # A shared state.json path or reader for the hooks
 
-This project does not extract a shared helper, such as a `hook_state_file`
+**Retired by #4324.** The hooks are Python now, and both places that read
+`.orchestrator/state.json` share the Flow state module: the edit guard
+(`scripts/orch_py/orch/hooks/guard.py`) and the planning message
+(`scripts/orch_py/orch/hooks/grilling.py`) build the path through
+`orch.flow_state.flow_state_file` and read it through that module's
+readers (`flow_state_active`, `flow_state_get_many`). The reasoning below
+rested on two bash scripts each building the path in one line and reading
+it with jq, which no longer holds. It is kept for the record only. Do not
+cite it to reject a request.
+
+## Former reasoning
+
+This project did not extract a shared helper, such as a `hook_state_file`
 path function or a common state reader, for the two places the hooks read
 `.orchestrator/state.json`: `hook_flow_active` in `scripts/hook-common.sh`
 and the active-flow block of `scripts/hook-grilling.sh`.
 
-## Why this is out of scope
+### Why it was out of scope
 
 - **The path is one line at each site.** Both build
   `$1/.orchestrator/state.json` (the grilling hook as
