@@ -33,7 +33,12 @@ discard sequence (orch.checkout). A ticket branch's ref verify is
 branch_exists, and the toplevel read at its worktree's path toplevel_at.
 `review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
 remote-tracking reflog with its unix dates, a commit's existence
-(has_commit) and a full-tree name listing under a path.
+(has_commit) and a full-tree name listing under a path. The autopilot
+container's entrypoint reads the clone's shadowing local keys through
+config_regexp_entries, every match in order and None for an unreadable
+config, and the gh fake's clone leaves its repository through
+init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
+checkout's short commit (short_head_at) and status (status_at).
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -134,6 +139,7 @@ COULD_NOT: Dict[str, Any] = {
     "dirty_paths": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
     "worktree_delete": GitFailure(1, ""),
+    "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
     "rebase_abort_at": GitFailure(1, ""),
     "unmerged_paths_at": [],
@@ -142,6 +148,7 @@ COULD_NOT: Dict[str, Any] = {
     "newest_merge_commit": None,
     "second_parent": None,
     "status_at": GitFailure(1, ""),
+    "short_head_at": None,
     "merge_in_progress_at": False,
     "merge_abort_at": False,
     "reset_hard_at": False,
@@ -647,7 +654,7 @@ class Git:
         return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     # The claim delete's operation, run where the adapter runs, as bash's
-    # git_push runs in orch.sh's directory.
+    # git_push ran in orch.sh's directory.
 
     def push(self, remote: str, refspec: str) -> Optional[str]:
         """`git push <remote> <refspec>` - bash git_push: None when it
@@ -788,6 +795,13 @@ class Git:
         None when it was added, else git's status and stderr."""
         return self._failure(["worktree", "add", "-q", path, branch])
 
+    def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
+        """`git init -q <path>`, then <url> added as its origin remote: the
+        repository the gh fake's clone leaves. None when both ran, else the
+        failing one's status and stderr."""
+        return (self._failure(["init", "-q", path])
+                or self._failure(["-C", path, "remote", "add", "origin", url]))
+
     def worktree_delete(self, path: str) -> Optional[GitFailure]:
         """`git worktree remove <path>` where the adapter runs, never with
         force - the ticket worktree teardown's and add's back-out, which hand
@@ -864,6 +878,11 @@ class Git:
             return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
         return run.stdout.decode("utf-8", "surrogateescape")
 
+    def short_head_at(self, path: str) -> Optional[str]:
+        """`git -C <path> rev-parse --short HEAD`, the checkout's commit
+        abbreviated; None when it cannot be read."""
+        return self._output(["-C", path, "rev-parse", "--short", "HEAD"])
+
     def merge_in_progress_at(self, path: str) -> bool:
         """Whether a merge is in progress in the checkout at <path>: whether
         its MERGE_HEAD names a commit."""
@@ -885,27 +904,35 @@ class Git:
         return self._run(["-C", path, "clean", "-fdq"]).returncode == 0
 
     # Scoped git config operations for the agent noun, run where the adapter
-    # runs, as bash's git_config_unset runs.
+    # runs, as bash's git_config_unset ran.
 
     def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
         """The keys at <scope> ('local' or 'global') matching <pattern>, read
         from `git config --<scope> -z --get-regexp <pattern>`: leading and
         trailing spaces kept, a key with no value mapped to '', internal
         newlines kept, trailing newlines stripped, the last entry winning on
-        duplicate keys, and an empty mapping when no key matches."""
+        duplicate keys, and an empty mapping when no key matches or git cannot
+        read the config."""
+        return dict(self.config_regexp_entries(scope, pattern) or [])
+
+    def config_regexp_entries(self, scope: str, pattern: str
+                              ) -> Optional[List[Tuple[str, str]]]:
+        """Every entry at <scope> ('local' or 'global') whose key matches
+        <pattern>, in the config's order, a duplicate key once per value, read
+        as config_regexp reads each; none where no key matches (git's exit
+        1), and None where git cannot read the config - for a caller that
+        must not take an unreadable config for one with no match."""
         _check_config_scope(scope)
         run = self._run(["config", "--" + scope, "-z", "--get-regexp", "--", pattern])
+        if run.returncode == 1:
+            return []
         if run.returncode != 0:
-            return {}
-        out: Dict[str, str] = {}
+            return None
+        out: List[Tuple[str, str]] = []
         for rec in run.stdout.decode("utf-8", "surrogateescape").split("\0"):
-            if not rec:
-                continue
-            if "\n" in rec:
-                key, value = rec.split("\n", 1)
-                out[key] = value.rstrip("\n")
-            else:
-                out[rec] = ""
+            if rec:
+                key, _, value = rec.partition("\n")
+                out.append((key, value.rstrip("\n")))
         return out
 
     def config_set(self, scope: str, key: str, value: str) -> Optional[GitFailure]:
@@ -1136,6 +1163,9 @@ class FakeGit:
     def worktree_delete(self, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_delete", path)
 
+    def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
+        return self._answer("init_with_origin", path, url)
+
     def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
         return self._answer("rebase_at", path, onto)
 
@@ -1159,6 +1189,9 @@ class FakeGit:
 
     def status_at(self, path: str) -> Union[str, GitFailure]:
         return self._answer("status_at", path)
+
+    def short_head_at(self, path: str) -> Optional[str]:
+        return self._answer("short_head_at", path)
 
     def merge_in_progress_at(self, path: str) -> bool:
         return self._answer("merge_in_progress_at", path)
@@ -1251,14 +1284,15 @@ class FakeGit:
     def remote_delete(self, remote: str, ref: str) -> Optional[str]:
         return self._answer("remote_delete", remote, ref)
 
-    def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
+    def config_regexp_entries(self, scope: str, pattern: str
+                              ) -> Optional[List[Tuple[str, str]]]:
         _check_config_scope(scope)
         rx = re.compile(pattern)
-        out: Dict[str, str] = {}
-        for key, value in self._config[scope]:
-            if rx.search(key):
-                out[key] = "" if value is None else value.rstrip("\n")
-        return out
+        return [(key, "" if value is None else value.rstrip("\n"))
+                for key, value in self._config[scope] if rx.search(key)]
+
+    def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
+        return dict(self.config_regexp_entries(scope, pattern) or [])
 
     def _config_write_blocked(self, scope: str, key: str) -> bool:
         return scope in self.config_write_fails or (scope, key) in self.config_write_fails

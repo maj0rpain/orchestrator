@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# helpers.sh [--tests] [<file>]: the helper index. Prints every top-level
-# function of the bash module directory (scripts/orch/*.sh, common.sh alone),
-# or with --tests of the shared test setup, the gh fake's store layout, the
+# helpers.sh --tests | <file>: the helper index. Prints every top-level
+# function of the shared test setup, the gh fake's store layout, the
 # assertion tally, the bounded FIFO wait, the counting fixture and the
-# failing-command fixture, or of the one bash <file> named, each with the
-# first line of the comment directly above its definition.
+# failing-command fixture (--tests), or of the one bash <file> named, each with
+# the first line of the comment directly above its definition.
 #
 # Output, per file: a `# <path>` header - relative to the repo root, or <file>
 # as given - then one `<name><TAB><description>` line per function in file
@@ -15,11 +14,11 @@
 # or heredoc.
 #
 # A repo-development tool, not an orch.sh noun: it does not ship to users.
-# Usage errors exit 2.
+# Usage errors exit 2, a run with no arguments among them.
 set -euo pipefail
 
 usage() {
-  printf 'usage: %s [--tests] [<file>]\n' "${0##*/}" >&2
+  printf 'usage: %s --tests | <file>\n' "${0##*/}" >&2
   exit 2
 }
 
@@ -35,6 +34,7 @@ for arg in "$@"; do
   esac
 done
 [ "$tests" -eq 0 ] || [ -z "$file" ] || usage
+[ "$tests" -eq 1 ] || [ -n "$file" ] || usage
 [ -z "$file" ] || [ -f "$file" ] || usage
 
 # SHELL_CODE_AWK, the one rule of what counts as code in a shell file, loaded
@@ -114,9 +114,5 @@ if [ -n "$file" ]; then
   exit 0
 fi
 
-if [ "$tests" -eq 1 ]; then
-  files=("$ROOT"/scripts/test/orch/setup.sh "$ROOT"/scripts/test/gh_adapter_fake.sh "$ROOT"/scripts/test/tally.sh "$ROOT"/scripts/test/fifo.sh "$ROOT"/scripts/test/counting.sh "$ROOT"/scripts/test/fails.sh)
-else
-  files=("$ROOT"/scripts/orch/*.sh)
-fi
+files=("$ROOT"/scripts/test/orch/setup.sh "$ROOT"/scripts/test/gh_adapter_fake.sh "$ROOT"/scripts/test/tally.sh "$ROOT"/scripts/test/fifo.sh "$ROOT"/scripts/test/counting.sh "$ROOT"/scripts/test/fails.sh)
 index "$ROOT/" "${files[@]}"

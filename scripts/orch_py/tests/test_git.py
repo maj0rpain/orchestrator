@@ -1085,6 +1085,52 @@ def test_fake_git_can_fail_a_single_scoped_key_write():
     }
 
 
+def test_config_regexp_entries_lists_every_match_in_file_order_duplicates_kept(config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "user.name", "Stale")
+    run_git(root, "config", "--local", "--add", "orchestrator.model.dup", "first")
+    run_git(root, "config", "--local", "--add", "orchestrator.model.dup", "second")
+    run_git(root, "config", "--local", "other.section.key", "ignored")
+    fake = FakeGit(local_config=[("user.name", "Stale"), ("orchestrator.model.dup", "first"),
+                                 ("orchestrator.model.dup", "second"),
+                                 ("other.section.key", "ignored")])
+
+    want = [("user.name", "Stale"), ("orchestrator.model.dup", "first"),
+            ("orchestrator.model.dup", "second")]
+    pattern = r"^(orchestrator\.|user\.name$)"
+    assert real.config_regexp_entries("local", pattern) == want
+    assert fake.config_regexp_entries("local", pattern) == want
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_config_regexp_entries_lists_none_where_no_key_matches(config_env, scope):
+    _, _, real = config_env
+
+    assert real.config_regexp_entries(scope, r"^orchestrator\.") == []
+    assert FakeGit().config_regexp_entries(scope, r"^orchestrator\.") == []
+
+
+def test_config_regexp_entries_answers_none_where_git_cannot_read_the_config(config_env):
+    root, _, real = config_env
+    (root / ".git" / "config").write_text("[broken\n")
+
+    assert real.config_regexp_entries("local", r"^orchestrator\.") is None
+
+
+def test_init_with_origin_makes_a_repository_whose_origin_reads_back(tmp_path):
+    path = tmp_path / "new"
+
+    assert alike(Git(), "init_with_origin", str(path), ORIGIN) is None
+    assert Git(cwd=str(path)).origin_url() == ORIGIN
+
+
+def test_init_with_origin_where_a_file_stands_fails_with_git_s_status(tmp_path):
+    path = tmp_path / "file"
+    path.write_text("x")
+
+    assert alike(Git(), "init_with_origin", str(path), ORIGIN).code != 0
+
+
 def test_config_set_and_unset_reject_invalid_scope():
     real = Git()
     fake = FakeGit()
@@ -1413,6 +1459,14 @@ def test_a_checkout_s_status_reads_the_same_from_a_real_repo_and_the_fake(landin
 
     assert alike(git, "status_at", str(main)) == ""
     assert alike(git, "status_at", str(wt)) == " M b.txt\n?? new.txt\n"
+
+
+def test_a_checkout_s_short_head_reads_the_same_from_a_real_repo_and_the_fake(landing, tmp_path):
+    main, _ = landing
+    git = Git(cwd=str(tmp_path))
+
+    assert alike(git, "short_head_at", str(main)) == run_git(main, "rev-parse", "--short", "HEAD")
+    assert fails_alike(git, "short_head_at", str(tmp_path)) is None
 
 
 def test_a_status_that_cannot_run_gives_git_s_status_and_stderr(tmp_path):

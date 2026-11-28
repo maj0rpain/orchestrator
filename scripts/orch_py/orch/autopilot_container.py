@@ -1,0 +1,296 @@
+"""The autopilot container's entrypoint, run by its entry script
+scripts/orch_py/autopilot_container.py (the image's ENTRYPOINT): it checks
+the environment, sets git and `orchestrator.autopilot.*` up from it, clones
+the repo (or reuses the clone) and execs `orch.sh autopilot watch` in the
+clone, so the watcher is the container's main process. A port of the bash
+autopilot-container.sh, step for step, with its `orch:` lines, warnings and
+exit codes. Its tests: tests/test_autopilot_container.py.
+
+Environment: REPO (owner/name), GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or
+ANTHROPIC_API_KEY are required. ORCH_GIT_NAME, ORCH_GIT_EMAIL,
+ORCH_PERMISSION_MODE, one ORCH_<NAME> for each other setting `orch.sh
+autopilot settings` lists (the name upper-case, each `-` as `_`),
+ORCH_MODEL_<ROLE> and ORCH_EFFORT_<ROLE> (roles from `orch.sh agent roles`,
+upper-case) are optional. ORCH_CLONE_DIR (default CLONE_DIR_DEFAULT) is not an
+env-file setting: compose sets it to the repo volume's mount target and the
+tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
+A variable set to the empty string counts as unset. A setting variable is
+written to its global orchestrator.autopilot.<name> key; a role variable is
+that role's agent setting, written with `agent set --global`, and a role left
+unset inherits the phase session's model and effort. Unset clears: an unset
+setting or role variable clears its global key, so .env is the one source of
+truth; ORCH_PERMISSION_MODE defaults to bypassPermissions instead. Local keys
+in the clone would override .env, so each start removes the clone's local
+orchestrator.autopilot.* keys, agent-setting keys and user.name/user.email,
+warning for each. Once the clone exists the settings are written in it,
+`orch.sh autopilot show` validates them, and a refusal keeps what was written
+and never starts the watcher. The first failing step exits non-zero with an
+`orch:` line on stderr.
+
+The gh calls go through orch.gh's adapter on the env main is given, unpinned.
+The orch calls run in-process through orch.cli.main, looked up at each call:
+the nouns read os.environ and the working directory, so for each call main
+changes into the clone and sets os.environ to that call's env, restoring both
+after. Only the watcher is a process, started by watch, the one exec.
+"""
+from __future__ import annotations
+
+import io
+import os
+import shutil
+import sys
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from typing import Mapping, Sequence, Tuple
+
+from orch import cli
+from orch.common import (die, mkdir_p_or_die, nonempty_file, read_text, rm_f, subshell,
+                         text_file_write, warn)
+from orch.gh import GhFailed, Unparsed, adapter
+from orch.git import Git, git_failed
+
+# The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
+# target, one literal, which docs_lint.sh's scan_clone_dir reads.
+CLONE_DIR_DEFAULT = "/home/orch/repo"
+# What a refused clone's line ends with: the two ways out.
+CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
+             " (-p <name>) for the new repo")
+PERMISSION_MODE_DEFAULT = "bypassPermissions"
+
+# The clone's local keys that would shadow .env's global ones: the whole local
+# orchestrator.autopilot section (unknown keys too), each role's Claude Code
+# agent-setting keys and the commit identity. Junie's keys are not among them.
+SHADOW_PATTERN = r"^(orchestrator\.autopilot\.|orchestrator\.(model|effort)\.|user\.(name|email)$)"
+# The blanks the default IFS splits on and trims: space, tab and newline.
+IFS_BLANKS = " \t\n"
+# The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
+AGENT_KINDS = ("model", "effort")
+
+# How an orch call's stream is taken: let through, captured, or for stdout
+# sent to stderr (bash's >&2), for stderr thrown away (2>/dev/null).
+THROUGH, CAPTURE, TO_STDERR, DISCARD = "through", "capture", "to-stderr", "discard"
+
+
+def watch(command: Sequence[str], directory: str, env: Mapping[str, str]) -> None:
+    """Replaces this process with <command>, run in <directory> with <env>:
+    the watcher becomes the container's main process."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.chdir(directory)
+    os.execvpe(command[0], list(command), dict(env))
+
+
+def orch(argv: Sequence[str], directory: str, env: Mapping[str, str], stdout: str = THROUGH,
+         stderr: str = THROUGH) -> Tuple[int, str]:
+    """`orch.sh <argv>` run in-process through orch.cli.main, as bash ran it
+    in <directory> with <env> exported: the working directory and os.environ
+    are that call's for its length, PWD naming the directory and MISE_QUIET
+    set as orch.sh sets it, both restored after. Its exit status - a death
+    included - and its stdout where <stdout> is CAPTURE, else ""."""
+    captured = io.StringIO()
+    saved_cwd, saved_env = os.getcwd(), dict(os.environ)
+    with ExitStack() as streams:
+        if stdout == CAPTURE:
+            streams.enter_context(redirect_stdout(captured))
+        elif stdout == TO_STDERR:
+            streams.enter_context(redirect_stdout(sys.stderr))
+        if stderr == DISCARD:
+            streams.enter_context(redirect_stderr(io.StringIO()))
+        try:
+            os.chdir(directory)
+            os.environ.clear()
+            os.environ.update(env, PWD=directory, MISE_QUIET="1")
+            code = subshell(lambda: cli.main(list(argv)))
+            sys.stdout.flush()
+        finally:
+            os.environ.clear()
+            os.environ.update(saved_env)
+            os.chdir(saved_cwd)
+    return code, captured.getvalue()
+
+
+def _environment(env: Mapping[str, str]) -> None:
+    """Step 1: one `environment:` line per missing variable, then one exit."""
+    missing = False
+    for required in ("REPO", "GH_TOKEN"):
+        if not env.get(required):
+            warn("environment: %s is not set" % required)
+            missing = True
+    if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
+        warn("environment: neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set")
+        missing = True
+    if missing:
+        sys.exit(1)
+
+
+def _identity(env: Mapping[str, str], gh, git) -> None:
+    """Step 3: the commit identity, each key falling back on its own to the
+    token owner."""
+    name = env.get("ORCH_GIT_NAME", "")
+    email = env.get("ORCH_GIT_EMAIL", "")
+    if not name or not email:
+        try:
+            login, user_id = gh.api_user()
+        except GhFailed:
+            die("commit identity: gh api user failed")
+        except Unparsed:
+            login, user_id = "", ""
+        if not login or not user_id:
+            die("commit identity: gh api user returned no login or id")
+        name = name or login
+        email = email or "%s+%s@users.noreply.github.com" % (user_id, login)
+    for key, value in (("user.name", name), ("user.email", email)):
+        if git_failed(git.config_set("global", key, value)):
+            die("commit identity: cannot write " + key)
+
+
+def _listed(directory: str) -> bool:
+    """Whether <directory> holds an entry, as bash's `[ -n "$(ls -A)" ]`:
+    False for one that cannot be listed."""
+    try:
+        return bool(os.listdir(directory))
+    except OSError:
+        return False
+
+
+def _emptied(directory: str) -> None:
+    """Every entry under <directory> deleted, as `find -mindepth 1 -delete`
+    does, each failure ignored."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return
+    for name in names:
+        path = os.path.join(directory, name)
+        if os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            rm_f(path)
+
+
+def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
+    """Step 5: clone, or reuse the clone. A reused clone must be a clone of
+    REPO: its origin, read by orch's one parser (`repo show --name`, GH_REPO
+    removed), is compared case-insensitively, and an origin that is missing
+    or unparseable is refused too."""
+    if not orch_sh or not os.path.isfile(orch_sh):
+        die("clone: ORCH_SH does not name an orch.sh")
+    repo = env["REPO"]
+    if os.path.exists(os.path.join(clone_dir, ".git")):
+        unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
+        code, out = orch(["repo", "show", "--name"], clone_dir, unpinned, stdout=CAPTURE,
+                         stderr=DISCARD)
+        clone_repo = out.rstrip("\n")
+        if code != 0 or not clone_repo:
+            die("clone: %s has an unreadable origin, so it cannot be confirmed as REPO=%s; %s"
+                % (clone_dir, repo, CLONE_FIX))
+        if clone_repo.lower() != repo.lower():
+            die("clone: %s is a clone of %s, not REPO=%s; %s"
+                % (clone_dir, clone_repo, repo, CLONE_FIX))
+    elif not os.path.isdir(clone_dir) or not _listed(clone_dir):
+        try:
+            gh.repo_clone(repo, clone_dir)
+        except GhFailed:
+            if os.path.isdir(clone_dir):
+                _emptied(clone_dir)
+            die("clone: gh repo clone %s failed" % repo)
+    else:
+        die("clone: %s is not empty and is not a git clone" % clone_dir)
+    here = os.getcwd()
+    try:
+        os.chdir(clone_dir)
+    except OSError:
+        die("clone: cannot enter " + clone_dir)
+    os.chdir(here)
+
+
+def _shadows_removed(clone: Git) -> None:
+    """The local keys of the clone that would shadow .env removed, one
+    warning each: they are read before the global ones written after. The
+    warning names the value with its outer blanks trimmed, as the bash
+    entrypoint's `read -r key value` trimmed them under the default IFS."""
+    shadows = clone.config_regexp_entries("local", SHADOW_PATTERN)
+    if shadows is None:
+        die("autopilot settings: cannot read the local keys that would shadow .env")
+    for key, value in shadows:
+        if not clone.config_unset("local", key):
+            die("autopilot settings: cannot remove local " + key)
+        warn("removed local %s (%s) - docker/.env is the one source of truth"
+             % (key, value.strip(IFS_BLANKS)))
+
+
+def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
+    """Step 6: the other settings, from .env alone - a variable set is
+    written, one unset or empty clears its global key - then each role's
+    agent setting, then `autopilot show`'s validation. A refusal exits with
+    its `orch:` line, keeps what was already written and never reaches the
+    watcher."""
+    _shadows_removed(clone)
+    code, settings = orch(["autopilot", "settings"], clone_dir, env, stdout=CAPTURE)
+    if code != 0:
+        die("autopilot settings: autopilot settings failed")
+    for setting in settings.split():
+        if setting == "permission-mode":
+            continue
+        key = "orchestrator.autopilot." + setting
+        value = env.get("ORCH_" + setting.upper().replace("-", "_"), "")
+        if not value:
+            if not clone.config_unset("global", key):
+                die("autopilot settings: cannot clear " + key)
+        elif git_failed(clone.config_set("global", key, value)):
+            die("autopilot settings: cannot write " + key)
+    code, roles = orch(["agent", "roles"], clone_dir, env, stdout=CAPTURE)
+    if code != 0:
+        die("autopilot settings: agent roles failed")
+    for role in roles.split():
+        for kind in AGENT_KINDS:
+            value = env.get("ORCH_%s_%s" % (kind.upper(), role.upper()), "")
+            argv = (["agent", "set", role, "--" + kind, value, "--global"] if value
+                    else ["agent", "clear", role, "--" + kind, "--global"])
+            if orch(argv, clone_dir, env)[0] != 0:
+                sys.exit(1)
+    if orch(["autopilot", "show"], clone_dir, env, stdout=TO_STDERR)[0] != 0:
+        sys.exit(1)
+
+
+def _host_id(clone_dir: str) -> str:
+    """The claim identity: kept in the clone's volume, so a recreated
+    container keeps it and another project or machine has its own; written
+    once, again where the file is missing or empty."""
+    path = os.path.join(clone_dir, ".orchestrator", "autopilot", "host-id")
+    folder = os.path.dirname(path)
+    if not nonempty_file(path):
+        mkdir_p_or_die(folder, "host id: cannot create " + folder)
+        text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
+                        "host id: cannot write " + path)
+    host_id = (read_text(path) or "") if os.path.isfile(path) else ""
+    if not host_id:
+        die("host id: %s is empty" % path)
+    return host_id
+
+
+def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
+    """The container's start, on <env> - the process's environment, a copy:
+    os.environ is set aside for each orch call. Ends in watch; a refusal
+    dies with its `orch:` line."""
+    env = dict(env)
+    _environment(env)
+    gh = adapter(env)
+    try:
+        gh.auth_setup_git()
+    except GhFailed:
+        die("credential helper: gh auth setup-git failed")
+    git = Git(env=env)
+    _identity(env, gh, git)
+    # 4. The permission mode: a value only, `autopilot show` validates it.
+    if git_failed(git.config_set("global", "orchestrator.autopilot.permission-mode",
+                                 env.get("ORCH_PERMISSION_MODE") or PERMISSION_MODE_DEFAULT)):
+        die("autopilot settings: cannot write orchestrator.autopilot.permission-mode")
+    orch_sh = env.get("ORCH_SH", "")
+    clone_dir = env.get("ORCH_CLONE_DIR") or CLONE_DIR_DEFAULT
+    _clone(env, gh, orch_sh, clone_dir)
+    _settings(env, clone_dir, Git(cwd=clone_dir, env=env))
+    host_id = _host_id(clone_dir)
+    # 7. The watcher becomes the main process.
+    watch(["bash", orch_sh, "autopilot", "watch"], clone_dir,
+          dict(env, PWD=clone_dir, ORCH_HOST_ID=host_id))
+    return 0

@@ -30,9 +30,9 @@
 # The changed set is that range plus uncommitted changes, untracked files
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
-#   scripts/test/orch/<n>.sh          its own sections (common.sh's included)
-#   version-bump.sh, autopilot-container.sh, autopilot-up.sh, and the suites
-#   themselves, scripts/dev/lens-bench.sh and lens_bench_test.sh included
+#   scripts/test/orch/<n>.sh          its own sections
+#   version-bump.sh and the suites themselves,
+#   scripts/dev/lens-bench.sh and lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
 #   scripts/test/lens-bench/), markdown files included
@@ -40,7 +40,7 @@
 #   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests, dev files and hook
-#   entry included, and hooks/hooks.json
+#   entry included, scripts/autopilot-up.py and hooks/hooks.json
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
@@ -51,9 +51,10 @@
 #                                     the harness sections, plus the
 #                                     sections of scripts/test/orch/
 #                                     hook-edit-width.sh
-#   docker/, .dockerignore            autopilot_container_test.sh and
-#                                     autopilot_up_test.sh
-#   .claude-plugin/                   version_bump_test.sh, autopilot_up_test.sh
+#   docker/, .dockerignore            nothing beyond the always-run checks
+#                                     (the pytest suite holds both
+#                                     autopilot entry points' tests)
+#   .claude-plugin/                   version_bump_test.sh
 #   .antigravity-plugin/              version_bump_test.sh
 #   .shellcheckrc                     shellcheck over every scripts/**/*.sh,
 #                                     plus the harness sections
@@ -80,9 +81,8 @@
 # module with no section file of its own; no base, or no merge-base with it.
 # The core set is the sections of the harness section file and every suite
 # but orch_test.sh. It is selected, together with the rest of the diff's
-# selection, by orch.sh, orch/common.sh (plus its own section file),
-# orch_test.sh, all.sh, affected.sh, test_jobs.sh, report.sh, test_tree.sh,
-# git_env.sh, and a deleted module or section file.
+# selection, by orch.sh, orch_test.sh, all.sh, affected.sh, test_jobs.sh,
+# report.sh, test_tree.sh, git_env.sh, and a deleted module or section file.
 #
 # --row <path>...: runs nothing and prints "<path>", a tab, and "named" when a
 # row other than the catch-all takes the path, or "none" for a path only the
@@ -385,7 +385,7 @@ classify() {
   file_name="${f##*/}"
   # The core set: the harness section file's sections and every suite but
   # orch_test.sh, together with whatever the rest of the diff selects.
-  if listed "$f" "${CORE_FILES[@]}" scripts/orch/common.sh; then
+  if listed "$f" "${CORE_FILES[@]}"; then
     core=1
   else
     case "$f" in
@@ -406,19 +406,16 @@ classify() {
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
       scripts/version-bump.sh | scripts/test/version_bump_test.sh) want+=(version_bump_test.sh) ;;
-      scripts/autopilot-container.sh | scripts/test/autopilot_container_test.sh)
-        want+=(autopilot_container_test.sh) ;;
-      scripts/autopilot-up.sh | scripts/test/autopilot_up_test.sh) want+=(autopilot_up_test.sh) ;;
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
         want+=(lens_bench_test.sh) ;;
       scripts/dev/hook-edit-width.sh | scripts/dev/width.sh | scripts/test/shell_code.awk)
         sections_of harness hook-edit-width ;;
       scripts/dev/*) sections_of harness ;;
-      scripts/orch_py/* | hooks/hooks.json) return 0 ;;
+      scripts/orch_py/* | scripts/autopilot-up.py | hooks/hooks.json) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
-      docker/* | .dockerignore) want+=(autopilot_container_test.sh autopilot_up_test.sh) ;;
-      .claude-plugin/*) want+=(version_bump_test.sh autopilot_up_test.sh) ;;
+      docker/* | .dockerignore) return 0 ;;
+      .claude-plugin/*) want+=(version_bump_test.sh) ;;
       .antigravity-plugin/*) want+=(version_bump_test.sh) ;;
       .shellcheckrc) sc_all=1; sections_of harness ;;
       .github/workflows/* | .gitignore | .gitattributes | .ignore | LICENSE | .claude/settings.json) return 0 ;;

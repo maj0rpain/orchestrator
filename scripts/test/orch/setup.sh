@@ -51,7 +51,7 @@ chmod +x "$GH_GUARD_DIR/bin/gh" || exit 1
 PATH="$GH_GUARD_DIR/bin:$PATH"
 
 # The PATH every section starts from, which a section that changes PATH puts
-# back (common.sh's restore_suite_env, for one).
+# back.
 SUITE_PATH="$PATH"
 # No test waits out the real GitHub rate-limit backoff (60 and 300 seconds).
 export ORCH_GH_LIMIT_WAIT=0
@@ -62,9 +62,6 @@ assert_eq() {
 assert_contains() {
   case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "output did not contain '$3': $2" ;; esac
 }
-assert_status() {
-  if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1" "expected exit $3, got $2"; fi
-}
 # assert_lt <name> <a> <b>: passes when the integer <a> is below <b>.
 assert_lt() {
   if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 is not below $3"; fi
@@ -74,27 +71,6 @@ assert_lt() {
 assert_not_contains() {
   case "$2" in *"$3"*) bad "$1" "output contained '$3': $2" ;; *) ok "$1" ;; esac
 }
-# A fresh repo with one commit, an empty docs/agents/ for a labels doc and an
-# origin of https://github.com/o/r.git (so it resolves to the repo o/r), cwd
-# inside it. No setup is required of it (ADR-0028).
-new_repo() {
-  local d
-  d="$(mktemp -d)"
-  git -C "$d" init -q
-  git -C "$d" config user.email test@example.com
-  git -C "$d" config user.name Test
-  mkdir -p "$d/docs/agents"
-  echo "# repo" >"$d/README.md"
-  git -C "$d" add -A
-  git -C "$d" commit -qm init
-  git -C "$d" remote add origin https://github.com/o/r.git
-  cd "$d" || exit 1
-  printf '%s\n' "$d"
-}
-
-# on_disk <path>: present or absent, whether anything is at <path>.
-on_disk() { if [ -e "$1" ]; then echo present; else echo absent; fi; }
-
 # SHELL_CODE_AWK: the one rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'), kept in its own file, scripts/test/shell_code.awk,

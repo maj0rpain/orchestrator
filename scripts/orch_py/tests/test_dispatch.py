@@ -937,6 +937,32 @@ def test_hook_py_below_python_3_9_exits_0_doing_nothing(tmp_path, hook):
     assert [marker.exists() for marker in markers] == [True, True]
 
 
+def test_autopilot_container_py_below_python_3_9_refuses_naming_the_version_it_needs(tmp_path):
+    run = subprocess.run(
+        ["sh", "-c", 'python3 "$1"', "sh", str(SCRIPTS / "orch_py" / "autopilot_container.py")],
+        env=dict(os.environ, PATH=py38_script_path(tmp_path), REPO="owner/name"),
+        stdin=subprocess.DEVNULL, cwd=str(tmp_path), stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=30,
+    )
+
+    assert (run.stdout, run.stderr, run.returncode) == (
+        b"", b"orch: autopilot_container.py needs python3 3.9 or newer\n", 1)
+
+
+def test_autopilot_up_py_below_python_3_9_refuses_before_any_docker_call(tmp_path):
+    store = tmp_path / "docker-store"
+    run = subprocess.run(
+        ["sh", "-c", 'python3 "$1"', "sh", str(SCRIPTS / "autopilot-up.py")],
+        env=dict(os.environ, PATH=py38_script_path(tmp_path), ORCH_DOCKER_FAKE_STORE=str(store)),
+        stdin=subprocess.DEVNULL, cwd=str(tmp_path), stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, timeout=30,
+    )
+
+    assert (run.stdout, run.stderr, run.returncode) == (
+        b"", b"orch: autopilot-up.py needs python3 3.9 or newer\n", 1)
+    assert not store.exists()
+
+
 def test_agent_roles_prints_the_canonical_roles_through_the_python_noun(tmp_path, repo, seed):
     answer = orch_sh(tmp_path, repo, seed, "agent", "roles", path=python3_shim(tmp_path),
                      unset=GLOBAL_CONFIG)
@@ -1466,8 +1492,9 @@ AUTOPILOT_VALUES = {
 
 
 def test_autopilot_settings_and_show_round_trip_through_the_python_noun(tmp_path, repo, seed):
-    """scripts/autopilot-container.sh writes one git config key per name
-    `autopilot settings` prints, then has `autopilot show` validate them:
+    """The autopilot container's entrypoint (orch.autopilot_container)
+    writes one git config key per name `autopilot settings` prints, then has
+    `autopilot show` validate them:
     each name settings prints is a key show reads back, from the local
     config, in the same order."""
     path = python3_shim(tmp_path)

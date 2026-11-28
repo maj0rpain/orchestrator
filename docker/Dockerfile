@@ -58,4 +58,4 @@ ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 ENV CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1
 ENV ORCH_SH=/home/orch/orchestrator/scripts/orch.sh
 
-ENTRYPOINT ["/home/orch/orchestrator/scripts/autopilot-container.sh"]
+ENTRYPOINT ["python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]

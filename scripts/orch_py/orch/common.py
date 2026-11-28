@@ -15,13 +15,12 @@ rm -rf make, the move of named files aside into a folder, every name
 checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
 copy gone), the capture of a call's stderr and death that bash's capture
-makes, with the first-line quote bash's err_line made (its bash copy gone),
+made, with the first-line quote bash's err_line made (its bash copy gone),
 the status a call ends with that bash's subshell gives (subshell), and a
 JSON value as jq's tostring and string interpolation write it (jq_tostring).
 
-Every `orch: ` message goes through die or warn, as in the bash side's
-common.sh: die(message, 2) is the bash die2, for a command that reserves exit
-1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
+Every `orch: ` message goes through die or warn: die(message, 2) is the
+exit-2 death, for a command that reserves exit 1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
 the message comes ahead of it, as bash's unbuffered output does. Both build
 the line with message_line, which a message handed on rather than printed -
 the gh adapter's rate-limit failure - uses alone.
@@ -250,7 +249,7 @@ def _run_of(text: str, char: str) -> int:
 
 
 def fenced(lines: Iterable[str]) -> List[int]:
-    """The one markdown code-fence rule, as common.sh's FENCE_AWK was, over
+    """The one markdown code-fence rule, as bash's FENCE_AWK was, over
     <lines> in order: for each, 2 for a fence delimiter line (opening or
     closing), 1 for a line inside a fence and 0 otherwise. A fence opens on a
     line whose first non-space character, after at most three spaces of
@@ -292,6 +291,15 @@ def read_text(path: str) -> Optional[str]:
     drops them; None when it cannot be read."""
     text = read_raw(path)
     return None if text is None else text.rstrip("\n")
+
+
+def nonempty_file(path: str) -> bool:
+    """Whether <path> exists and is not empty, as bash's `[ -s <path> ]`
+    reads it: False when it cannot be read."""
+    try:
+        return os.stat(path).st_size > 0
+    except OSError:
+        return False
 
 
 def text_file_write(file: Union[str, int], text: str, unwritten: str) -> None:

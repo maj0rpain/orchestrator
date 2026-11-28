@@ -4,7 +4,6 @@ file and run in a subprocess as the host runs it, through `sh -c` with
 CLAUDE_PLUGIN_ROOT set to this checkout's root."""
 from __future__ import annotations
 
-import ast
 import json
 import os
 import shutil
@@ -14,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ask_payload, bash_event, edit_event, hook_marker, path_without,
-                      prompt_event, skill_event, start_event, stop_payload)
+from conftest import (ask_payload, bash_event, edit_event, hook_marker, imported_roots,
+                      path_without, prompt_event, skill_event, start_event, stop_payload)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -228,18 +227,6 @@ def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
                          env=dict(os.environ, TMPDIR=str(tmp_path)), timeout=30)
 
     assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
-
-
-def imported_roots(path):
-    """The top-level name of every module <path> imports."""
-    tree = ast.parse(path.read_text())
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            names.add(node.module.split(".")[0])
-    return names
 
 
 @pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")

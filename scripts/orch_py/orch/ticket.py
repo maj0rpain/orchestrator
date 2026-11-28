@@ -51,8 +51,8 @@ from orch.branch import branch_issue_of, branch_kind, discard_own_branch_work, f
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of, mkdir_p_or_die,
-                         plain_number, read_raw, require_clean_tree, rm_f_or_die, rm_rf_or_die,
-                         state_word, stdout_write, subshell, temp_text_file, without_cr)
+                         nonempty_file, plain_number, read_raw, require_clean_tree, rm_f_or_die,
+                         rm_rf_or_die, state_word, stdout_write, subshell, temp_text_file, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
@@ -568,14 +568,6 @@ def ticket_parent(args: List[str], gh_of, _root: str) -> None:
 REPORT_USAGE = "usage: orch.sh ticket report save <n> <file> | show <n>"
 
 
-def _nonempty_file(path: str) -> bool:
-    """Whether <path> exists and is not empty, as bash's `[ -s ]` reads it."""
-    try:
-        return os.stat(path).st_size > 0
-    except OSError:
-        return False
-
-
 def ticket_report(args: List[str], _gh_of, root: str) -> None:
     """`ticket report save <n> <file> | show <n>`: a returned ticket report
     outlives the driver session as .orchestrator/reports/<n>.md. A save
@@ -599,7 +591,7 @@ def ticket_report(args: List[str], _gh_of, root: str) -> None:
         stdout_write(text)
         return
     report = rest[1]
-    if not _nonempty_file(report):
+    if not nonempty_file(report):
         die("report file %s is missing or empty - nothing saved" % report)
     mkdir_p_or_die(directory, "could not create " + directory)
     unsaved = "could not save ticket #%s's report" % n

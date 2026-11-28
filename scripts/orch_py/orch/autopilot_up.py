@@ -1,0 +1,254 @@
+"""autopilot-up: `scripts/autopilot-up.py [--fresh] [--force] [name...]`
+brings the autopilot compose projects up from the plugin checkout: docker/.env
+as the default project and each docker/.env.<name> as project <name> (never
+.env.example). It creates a project not yet created and rebuilds one that
+exists, which is how a plugin update reaches autopilot: the plugin is baked
+into the image at build.
+
+  name     only these projects; `default` means docker/.env
+  --fresh  build with --pull --no-cache, refreshing the base image and
+           Claude Code
+  --force  recreate a project whose container is running a phase session or
+           a pickup in progress
+
+It prints an `engine:` line, then one summary line per project: env file,
+project name, outcome (created, rebuilt, skipped, failed) and the plugin
+version and checkout commit baked in. A failed project does not stop the
+others; the exit is non-zero when any failed. It runs no git command that
+changes anything, and warns when the checkout has uncommitted changes.
+
+After a project's rebuild succeeds it removes the images the project used
+before (its tag's old image and its container's old image), never forced; a
+refusal is a warning. It never prunes the shared build cache or images:
+`docker builder prune` and `docker image prune` are the manual reclaims.
+
+A port of the deleted autopilot-up.sh, output for output. Every docker call goes through
+orch.docker's adapter, picked from the env main is given.
+"""
+from __future__ import annotations
+
+import locale
+import os
+import re
+from typing import List, Mapping, Sequence
+
+from orch import docker as docker_adapter
+from orch.common import die, read_raw, stdout_write, subshell, warn
+from orch.docker import Compose, compose_of
+from orch.git import Git
+
+# The busy probe, run by plain sh inside the container so that it works against
+# an image built before this script existed: one "<issue> <phase>" line per
+# live issue. An issue's record is chosen as the Liveness module chooses
+# it: its run record when it has one, alive or not, else its tick record
+# (the record a pickup holds between the claim and the run record). The
+# alive test is the probe's own, not the Liveness module's: a record is
+# alive when it is a pid and start time matching field 22 of the pid's
+# /proc stat, or a bare pid that kill -0 accepts (kept for run records
+# from older images). A run's phase comes from the newest log beside
+# run/, or ?; a live tick record prints "pickup", since a pickup has no log yet.
+# Its text is autopilot-up.sh's, byte for byte.
+PROBE = '''d="${ORCH_CLONE_DIR:-/home/orch/repo}/.orchestrator/autopilot"
+alive() {
+  read -r p st x <"$1"
+  if [ -n "$st" ]; then
+    s=$(cat "/proc/$p/stat" 2>/dev/null) || return 1
+    s=${s##*) }
+    set -- $s
+    [ "${20}" = "$st" ] || return 1
+  else
+    kill -0 "$p" 2>/dev/null || return 1
+  fi
+}
+for f in "$d"/run/*.pid; do
+  [ -e "$f" ] || continue
+  alive "$f" || continue
+  i=$(basename "$f" .pid)
+  l=$(ls -t "$d"/logs/"$i"-*.log 2>/dev/null | sed -n 1p)
+  ph="?"
+  if [ -n "$l" ]; then
+    ph=${l##*/}
+    ph=${ph#"$i"-}
+    ph=${ph%%-*}
+  fi
+  echo "$i $ph"
+done
+for f in "$d"/run/*.tick; do
+  [ -e "$f" ] || continue
+  i=$(basename "$f" .tick)
+  [ -e "$d/run/$i.pid" ] && continue
+  alive "$f" || continue
+  echo "$i pickup"
+done'''
+
+# The manifest's version line, and the value autopilot-up.sh's sed took from
+# it; a version line not of that shape is read whole, as the sed printed it.
+SPACE = "[ \t\n\r\f\v]"
+VERSION_LINE = re.compile("^%s*\"version\"" % SPACE)
+VERSION_VALUE = re.compile("^%s*\"version\"%s*:%s*\"([^\"]*)\".*" % (SPACE, SPACE, SPACE))
+# A field separator of the probe's lines, as awk's default reads them.
+FIELDS = re.compile("[ \t]+")
+
+
+def plugin_version(root: str) -> str:
+    """The version the plugin manifest under <root> names; "" when it names
+    none or cannot be read."""
+    text = read_raw(os.path.join(root, ".claude-plugin", "plugin.json")) or ""
+    for line in text.split("\n"):
+        if VERSION_LINE.match(line):
+            return VERSION_VALUE.sub(r"\1", line, count=1)
+    return ""
+
+
+def project_names(docker_dir: str) -> List[str]:
+    """The projects docker/ holds: `default` for .env, then <name> for each
+    .env.<name> but .env.example, in the order autopilot-up.sh's .env.* glob
+    gave: the collation of the process's LC_COLLATE, which the entry script
+    takes from the environment (code points in the C locale)."""
+    names = ["default"] if os.path.isfile(os.path.join(docker_dir, ".env")) else []
+    try:
+        entries = sorted(os.listdir(docker_dir), key=locale.strxfrm)
+    except OSError:
+        entries = []
+    for entry in entries:
+        if entry.startswith(".env.") and os.path.isfile(os.path.join(docker_dir, entry)):
+            name = entry[len(".env."):]
+            if name != "example":
+                names.append(name)
+    return names
+
+
+def busy_list(live: str) -> str:
+    """The probe's "<issue> <phase>" lines as `#<issue> <phase>`, joined by
+    ", ", blank lines skipped."""
+    items = []
+    for line in live.split("\n"):
+        fields = [field for field in FIELDS.split(line) if field]
+        if fields:
+            items.append("#%s %s" % (fields[0], fields[1] if len(fields) > 1 else ""))
+    return ", ".join(items)
+
+
+class Up:
+    """One run's projects, each brought up on the adapter <docker> from
+    <docker_dir>, every summary naming <baked>."""
+
+    def __init__(self, docker, docker_dir: str, env: Mapping[str, str], baked: str,
+                 fresh: bool, force: bool) -> None:
+        self.docker = docker
+        self.docker_dir = docker_dir
+        self.env = env
+        self.baked = baked
+        self.fresh = fresh
+        self.force = force
+
+    def image_ids(self, compose: Compose) -> List[str]:
+        """The project's image IDs, `sha256:` stripped, duplicates dropped:
+        those its image names point to, then its containers' image IDs. A
+        lookup that fails or finds nothing adds none."""
+        ids: List[str] = []
+
+        def add(image_id: str) -> None:
+            if image_id.startswith("sha256:"):
+                image_id = image_id[len("sha256:"):]
+            if image_id.strip() and image_id not in ids:
+                ids.append(image_id)
+
+        for image in self.docker.image_names(compose):
+            for image_id in self.docker.image_ids(image, None, self.env):
+                add(image_id)
+        for image_id in self.docker.container_image_ids(compose):
+            add(image_id)
+        return ids
+
+    def remove_replaced(self, compose: Compose, old_ids: Sequence[str]) -> None:
+        """After a successful up, removes each of <old_ids> that is not one
+        of the project's new IDs, never forced; a refusal warns."""
+        new_ids = self.image_ids(compose)
+        if not new_ids:
+            return
+        for image_id in old_ids:
+            if image_id in new_ids:
+                continue
+            if not self.docker.image_rm(image_id, None, self.env):
+                warn("warning: could not remove image %s" % image_id)
+
+    def project(self, name: str) -> bool:
+        """Brings project <name> up: whether it did not fail."""
+        if name == "default":
+            file, project = ".env", None
+        else:
+            file, project = ".env." + name, name
+        if not os.path.isfile(os.path.join(self.docker_dir, file)) or name == "example":
+            stdout_write("%s  failed  no env file docker/%s\n" % (name, file))
+            return False
+        compose = compose_of(self.docker_dir, self.env, file, project)
+        pname = self.docker.project_name(compose) or project or "docker"
+
+        def summary_line(outcome: str, detail: str) -> None:
+            stdout_write("%-13s (%s)  %-8s %s\n" % (file, pname, outcome, detail))
+
+        existing = self.docker.has_containers(compose)
+        killed = ""
+        if self.docker.has_running(compose):
+            live = self.docker.probe(compose, PROBE)
+            if live is None:
+                if not self.force:
+                    summary_line("skipped", "busy: unknown (probe failed)")
+                    return True
+                killed = "forced: killed unknown (probe failed)"
+            elif live:
+                busy = busy_list(live)
+                if not self.force:
+                    summary_line("skipped", "busy: " + busy)
+                    return True
+                killed = "forced: killed " + busy
+        old_ids = self.image_ids(compose)
+        if self.fresh and not self.docker.build_fresh(compose):
+            summary_line("failed", self.baked)
+            return False
+        if not self.docker.up(compose, recreate=bool(killed)):
+            summary_line("failed", self.baked)
+            return False
+        summary_line("rebuilt" if existing else "created",
+                     self.baked + (" " + killed if killed else ""))
+        self.remove_replaced(compose, old_ids)
+        return True
+
+
+def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
+    fresh = force = False
+    names: List[str] = []
+    for arg in argv:
+        if arg == "--fresh":
+            fresh = True
+        elif arg == "--force":
+            force = True
+        elif arg.startswith("-"):
+            die("unknown option " + arg, 2)
+        else:
+            names.append(arg)
+    docker = docker_adapter.adapter(env)
+    engine = docker.engine(None, env)
+    if engine is None:
+        die("docker info failed; is Docker running?")
+    stdout_write("engine: %s\n" % engine)
+    git = Git(env=env)
+    commit = git.short_head_at(root) or "unknown"
+    baked = "orchestrator %s @ %s" % (plugin_version(root) or "unknown", commit)
+    status = git.status_at(root)
+    if isinstance(status, str) and status:
+        warn("warning: the checkout has uncommitted changes; the build uses the working tree")
+    docker_dir = os.path.join(root, "docker")
+    up = Up(docker, docker_dir, env, baked, fresh, force)
+    failed = False
+    for name in names or project_names(docker_dir):
+        if not up.project(name):
+            failed = True
+    return 1 if failed else 0
+
+
+def main(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
+    """autopilot-up's arguments <argv>, run in <env> on the plugin checkout
+    <root>: its exit status, a death's included."""
+    return subshell(lambda: run(argv, env, root))

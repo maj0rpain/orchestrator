@@ -20,9 +20,6 @@ when no planning close agreed the test seams.
 - `gh`, `git` and `python3` 3.9 or newer, with `gh` signed in to the
   repo's GitHub. `orch.sh doctor` checks the rest, and runs on that
   `python3`: without one, it dies naming the install.
-- bash, any version from 3.2: `orch.sh` runs under macOS's stock
-  `/bin/bash`. The autopilot's `scripts/autopilot-up.sh` alone needs bash 4.2
-  or newer (see [docs/how-it-works.md](docs/how-it-works.md#the-container)).
 - Little per-repo setup, all optional but the triage labels: the five
   canonical triage label names (`needs-triage`, `needs-info`,
   `ready-for-agent`, `ready-for-human`, `wontfix`), or the names a

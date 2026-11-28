@@ -13,10 +13,9 @@ Standards: `CONTRIBUTING.md#Develop`, `docs/agents/cli-conventions.md`,
 every argument to the standard-library package in `scripts/orch_py/orch/`, as
 `python3 -m orch <noun> ...` would run it, through a `-c` bootstrap. The
 package owns the noun list, each noun's code in the module of the concept it
-serves, its pytest tests beside it in `scripts/orch_py/tests/`. The bash module
-directory `scripts/orch/` holds only `common.sh`, the bash primitives no
-concept owns, which the autopilot scripts source. The hooks are Python too:
-each `hooks/hooks.json` line runs `scripts/orch_py/hook.py <hook>`, the entry to
+serves, its pytest tests beside it in `scripts/orch_py/tests/`. No script
+sources a bash module. The hooks are Python too: each `hooks/hooks.json` line
+runs `scripts/orch_py/hook.py <hook>`, the entry to
 the `orch.hooks` package.
 See CONTRIBUTING.md's Layout for the full map.
 There is no top-level `tests/`, and `hooks/` holds only `hooks.json`.
@@ -54,7 +53,7 @@ See `docs/agents/coding-standards.md`.
 
 While iterating, run only the section you are working on:
 `ORCH_TEST_ONLY=<section> ORCH_TEST_QUIET=1 scripts/test/orch_test.sh`,
-e.g. `ORCH_TEST_ONLY='^list_has$'`.
+e.g. `ORCH_TEST_ONLY='^isolation$'`.
 A session that adds or edits tests runs `scripts/dev/section-durations.sh
 --stale` before verifying and commits the durations file with its change.
 Run `scripts/test/affected.sh` before each commit. CI runs the whole suite on
@@ -64,7 +63,7 @@ Branch verification: scripts/test/affected.sh
 Full verification: scripts/test/all.sh
 orch_test.sh is only the runner: its `# ---` sections live in
 `scripts/test/orch/<name>.sh`, one file per bash file they test, named as it is
-(`common.sh`, `hook-edit-width.sh`), beside the
+(`hook-edit-width.sh`), beside the
 harness's `harness.sh` and the shared setup's `setup.sh`. A noun's tests are
 pytest in `scripts/orch_py/tests/`, every noun being Python. Sections
 run in parallel, so every section must pass on its own. The runners share one
@@ -75,20 +74,20 @@ test-helper placement section; its failure message states the rule. A test that
 writes out the whole body of a shared or preamble test helper it could call is
 failed by harness.sh's helper body copies section: call the helper, or mark a
 deliberate repeat with `# copy-of <helper>: <reason>`. Before writing or reusing
-a helper, run `scripts/dev/helpers.sh` (`scripts/orch/common.sh`),
-`scripts/dev/helpers.sh --tests` (the shared test setup, the gh fake's store
-layout, the tally, the FIFO wait, the counting and failing-command fixtures),
-or `scripts/dev/helpers.sh <file>` (any
-one bash file, e.g. `scripts/test/docs_lint.sh`) instead of grepping, and read
-CONTRIBUTING's Test helpers subsection: the fixtures to reach for first, running
-one section under `bash -x`, and the bash-version rule.
+a helper, run `scripts/dev/helpers.sh --tests` (the shared test setup, the gh
+fake's store layout, the tally, the FIFO wait, the counting and failing-command
+fixtures), or `scripts/dev/helpers.sh <file>` (any one bash file, e.g.
+`scripts/test/docs_lint.sh`) instead of grepping, and read CONTRIBUTING's Test
+helpers subsection: the fixtures to reach for first, running one section under
+`bash -x`, and the bash-version rule.
 The Python package's tests are pytest, run from `scripts/orch_py/`: `python3 -m
 pytest` (`-k <name>` for one test, `-n auto` for xdist), with the dev
 dependencies of `scripts/orch_py/requirements-dev.txt` installed (the image's
 `/opt/orch-dev` venv has them). They use `tmp_path`, `monkeypatch` and the
 in-process fakes (`orch.gh_fake`'s `FakeGh` and `FakeStore`, on the fake store
-`scripts/test/gh_adapter_fake.sh` documents; `orch.git`'s `FakeGit`), never the
-bash fixtures. `all.sh` and `affected.sh` run the whole pytest suite through
+`scripts/test/gh_adapter_fake.sh` documents; `orch.git`'s `FakeGit`;
+`orch.docker_fake`'s `FakeDocker` and `DockerStore`), never the bash fixtures.
+`all.sh` and `affected.sh` run the whole pytest suite through
 `scripts/test/orch_py_test.sh`, outside the durations file.
 See CONTRIBUTING.md's Develop section.
 

@@ -118,6 +118,18 @@
 #                     issue numbers, one per line, whose dependency summary
 #                     GitHub leaves off: adapter_issue_open_blockers answers
 #                     nothing for them
+#   user              the token owner read's answer (gh api user's JSON);
+#                     absent, {"login":"octo","id":4242}
+#   clone             the repo clone's canned failure, one word: leftover
+#                     (the directory left with a file in it, failing), notadir
+#                     (a file left at the target, answering) or stuck (a file
+#                     left in a read-only directory under the target, so the
+#                     clone's emptying cannot delete it, failing); absent, the
+#                     clone is a git repository whose origin is
+#                     https://github.com/<repo>.git
+#   gh_calls          one line per unpinned call the Python fake answered
+#                     (auth setup-git, api user, repo clone <repo> <dir>), its
+#                     gh arguments, a failed call included
 #   no_sub_issues     present, the sub-issues endpoint refuses every issue
 #   no_comment_url    present, the Python fake's issue comment URL post
 #                     answers no URL
