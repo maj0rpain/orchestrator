@@ -43,13 +43,13 @@ def last_part(match: str) -> str:
 
 def built_entries(scripts: Path) -> set:
     """Every top-level .orchestrator/<name> the code under <scripts> builds:
-    in orch.sh, flow-state.sh and orch/*.sh as $ORCH/<name>,
+    in orch.sh and orch/*.sh as $ORCH/<name>,
     $ORCH_DIR_NAME/<name>, $home/<name>, or a printf format '%s/<name>' or
     '%s/%s/<name>' on a line naming $ORCH or $ORCH_DIR_NAME; in the Python
     package's orch_py/orch/*.py as a join's ORCH_DIR_NAME, "<name>", a format
     "%s/%s/<name>" on a line naming ORCH_DIR_NAME, or orch_dir + "/<name>",
     the orchestrator directory handed in."""
-    bash = [scripts / "orch.sh", scripts / "flow-state.sh", *sorted((scripts / "orch").glob("*.sh"))]
+    bash = [scripts / "orch.sh", *sorted((scripts / "orch").glob("*.sh"))]
     python = sorted((scripts / "orch_py" / "orch").glob("*.py"))
     found = set()
     for line in source_lines(p for p in bash if p.is_file()):
@@ -81,9 +81,7 @@ def scripts_copy(tmp_path: Path) -> Path:
     root = tmp_path / "scripts"
     (root / "orch").mkdir(parents=True)
     (root / "orch_py" / "orch").mkdir(parents=True)
-    for name in ("orch.sh", "flow-state.sh"):
-        if (SCRIPTS / name).is_file():
-            shutil.copy(SCRIPTS / name, root / name)
+    shutil.copy(SCRIPTS / "orch.sh", root / "orch.sh")
     for f in (SCRIPTS / "orch").glob("*.sh"):
         shutil.copy(f, root / "orch" / f.name)
     for f in (SCRIPTS / "orch_py" / "orch").glob("*.py"):

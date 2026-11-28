@@ -6,7 +6,7 @@
 # disagree on how much of the machine a test run may use, or on how they stop
 # their children when signalled; by scripts/dev/lens-bench.sh, for the child
 # start and its stop (a signal stops its running `claude -p`); and by the
-# suites that own a temp root (hooks_test.sh, version_bump_test.sh,
+# suites that own a temp root (version_bump_test.sh,
 # lens_bench_test.sh), for that stop alone; and by orch_py_test.sh, the pytest
 # suite, for its pool slots and its child's stop. Runs nothing; the job pool
 # below keeps its state in TEST_JOBS_* variables of the sourcing shell.

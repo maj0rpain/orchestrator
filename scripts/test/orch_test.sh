@@ -4,8 +4,8 @@
 #
 # This file is the suite's runner and its one entry point; it holds no test.
 # The tests live under scripts/test/orch/: every `# ---` section in the file
-# named for the bash file it tests (common.sh, flow-state.sh, host.sh,
-# triage-labels.sh), the harness's own sections in harness.sh, and the shared
+# named for the bash file it tests (common.sh, hook-edit-width.sh), the
+# harness's own sections in harness.sh, and the shared
 # setup and the summary in setup.sh. Every orch.sh noun is Python, its tests
 # pytest in scripts/orch_py/tests/, and a new section file is picked up by the
 # runner with no edit here. A section file holds

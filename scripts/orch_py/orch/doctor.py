@@ -30,7 +30,6 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import subprocess
 import sys
 import time
 from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, TypeVar,
@@ -76,10 +75,6 @@ GH_UNREACHABLE = "GitHub is not reachable"
 # signal gh offers telling "could not connect" from "not authenticated".
 UNREACHABLE_WORDS = ("dial tcp", "lookup ", "connection refused", "network is unreachable",
                      "imeout")
-# The trim orch.sh hands the running bash's version through, and the probe
-# of the bash on PATH where it handed none.
-RUNNING_BASH = "ORCH_RUNNING_BASH"
-BASH_VERSION_PROBE = 'printf "%s\\n" "${BASH_VERSION%%(*}"'
 PACKAGE_REMEDY = "brew install %s    # or your platform's package manager"
 # The plugin root doctor reports from, three directories above this package,
 # as orch.sh's ORCH_PLUGIN names it: the path the package was loaded by, not
@@ -107,7 +102,7 @@ class Doctor:
         self._gh_of = gh_of
         self._gh_adapter = None
         self.oks = self.warns = self.fails = self.groups = 0
-        self.gh_skipped = self.jq_skipped = 0
+        self.gh_skipped = 0
         # "ok", or the reason GitHub could not be asked; "" until probed.
         self.gh_answer = ""
         # The GitHub host the probe asked about.
@@ -117,7 +112,6 @@ class Doctor:
         self.repo_reason = ""
         # The default branch as GitHub reports it, when a valid branch name.
         self.repo_branch = ""
-        self.jq = self.installed("jq")
         # The flow's values (FLOW_KEYS, the budget after its fallback) from
         # the one state read, when state.json is exactly one JSON object.
         self.flow: Optional[Dict[str, str]] = None
@@ -161,11 +155,10 @@ class Doctor:
             self.warn("%d %s %s skipped: %s" % (n, noun, "check" if n == 1 else "checks", cause))
 
     def skip_report(self) -> None:
-        if not self.gh_skipped + self.jq_skipped:
+        if not self.gh_skipped:
             return
         self.head("skipped")
         self.skip_line(self.gh_skipped, "GitHub", self.gh_answer)
-        self.skip_line(self.jq_skipped, "flow", "jq is not installed")
 
     def run(self, registry: Sequence["Entry"]) -> None:
         """Runs each entry of <registry> in order: a header opens its group,
@@ -180,12 +173,6 @@ class Doctor:
                 self.warn("%s could not run." % entry.name)
 
     # --- the probe ---
-
-    def side_state(self, state_file: str, keys: Sequence[str]) -> Optional[Dict[str, str]]:
-        """A side checkout's state values, read through
-        flow_state_get_many: with jq missing, none, as for a file that will
-        not parse."""
-        return flow_state_get_many(state_file, keys) if self.jq else None
 
     def installed(self, command: str) -> bool:
         """Whether <command> is an executable on the PATH doctor runs
@@ -276,7 +263,7 @@ class Doctor:
         the flow checks use. The flow scope reaches gh through gh_gate,
         which probes on first use, so a run that needs no GitHub answer
         costs no round trip."""
-        if scope != "env" and self.jq:
+        if scope != "env":
             self.flow = flow_state_get_many(flow_state_file(self.root), FLOW_KEYS)
             if self.flow is not None:
                 self.flow["budget"] = review_budget_fallback(self.flow["budget"])
@@ -381,38 +368,10 @@ def check_gh(d: Doctor) -> None:
     tool_check(d, "gh", "gh not found - the spec phase publishes the issue and the PR through it.")
 
 
-def check_jq(d: Doctor) -> None:
-    """The hooks read the flow state through the bash Flow state module, which
-    needs jq, so "jq is missing" is the one message that has to survive
-    without it."""
-    tool_check(d, "jq", "jq not found - orch.sh reads and writes state.json with it.")
-
-
 def check_python3(d: Doctor) -> None:
     """The running python3, as an ok line only: the entry point's version
     gate stops every python3 below 3.9 before doctor can run."""
     d.ok("python3 %d.%d.%d" % tuple(sys.version_info[:3]))
-
-
-def running_bash(env: Mapping[str, str]) -> str:
-    """The bash that ran orch.sh, as orch.sh hands it on; else - doctor run
-    directly - the bash on PATH. Raises where there is none to ask."""
-    version = env.get(RUNNING_BASH, "")
-    if version:
-        return version
-    bash = shutil.which("bash", path=env.get("PATH"))
-    if bash is None:
-        raise OSError("no bash on PATH")
-    probe = subprocess.run([bash, "-c", BASH_VERSION_PROBE], env=dict(env),
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.DEVNULL, check=True)
-    return probe.stdout.decode("utf-8", "replace").split("\n", 1)[0]
-
-
-def check_bash(d: Doctor) -> None:
-    """The running bash, as an ok line only: orch.sh's version guard stops
-    every command below bash 4.2 before doctor can run."""
-    d.ok("bash " + running_bash(d.env))
 
 
 # --- auth & remotes -------------------------------------------------------------
@@ -1031,8 +990,7 @@ def check_side_checkouts_finished(d: Doctor) -> None:
         return
     for path in sides:
         name = os.path.basename(path)
-        verdict = side_checkout_finished(d.gh, d.git, path, lambda: default_known(d),
-                                         d.side_state)
+        verdict = side_checkout_finished(d.gh, d.git, path, lambda: default_known(d))
         if verdict.code == FINISHED:
             d.warn("side checkout %s is finished - its PR is merged, and it is still standing at"
                    " %s." % (name, path))
@@ -1078,8 +1036,8 @@ def check_autopilot_side_flows(d: Doctor) -> None:
     a side checkout other than this one: the watcher makes those, so a plain
     doctor in the main checkout is where a label that disagrees with a side
     checkout's recorded phase is seen. One whose marker records no issue,
-    with no flow, or whose state file will not parse - every one, with jq
-    missing - is passed over, and so is one whose issue cannot be read."""
+    with no flow, or whose state file will not parse is passed over, and so
+    is one whose issue cannot be read."""
     found = checkouts(d.git)
     here = os.path.realpath(d.root)
     for checkout in found or ():
@@ -1088,7 +1046,7 @@ def check_autopilot_side_flows(d: Doctor) -> None:
         issue = side_checkout_marker_issue(d.git, checkout.path)
         if issue is None:
             continue
-        state = d.side_state(flow_state_file(checkout.path), ("phase",))
+        state = flow_state_get_many(flow_state_file(checkout.path), ("phase",))
         if state is None:
             continue
         if not d.gh_gate():
@@ -1107,7 +1065,7 @@ FLOW_HEAD = "flow state"
 # The env checks, in report order.
 ENV_CHECKS: List[Entry] = [
     Head("tools"),
-    *checks(check_git, check_gh, check_jq, check_python3, check_bash),
+    *checks(check_git, check_gh, check_python3),
     Head("auth & remotes"),
     *checks(check_origin, check_gh_auth, check_gh_repo, check_default_branch),
     Head("plugin environment"),
@@ -1122,9 +1080,9 @@ ENV_CHECKS: List[Entry] = [
 
 # --- flow state -----------------------------------------------------------------
 # The checks below read the values the probe read from state.json in one read
-# (Doctor.flow), never state.json itself, so a missing jq and a file that will
-# not parse each settle all of them at once, in flow_scope, before any runs:
-# reaching a check at all is the proof that its preconditions held.
+# (Doctor.flow), never state.json itself, so a file that will not parse
+# settles all of them at once, in flow_scope, before any runs: reaching a check
+# at all is the proof that its preconditions held.
 
 
 def check_state_phase(d: Doctor) -> None:
@@ -1479,34 +1437,24 @@ def flow_scope(d: Doctor, scope: str) -> None:
     if not os.path.isfile(state_file):
         d.head(FLOW_HEAD)
         d.ok("no active flow")
-    elif scope == "flow" and not d.jq:
-        # --flow never runs the tools group, so nothing else here would
-        # report the jq every flow check needs: skipping them all and still
-        # exiting 0 is the one answer a diagnostic must never give -
-        # /orchestrator:next gates on exactly that exit code.
-        d.run([Head(FLOW_HEAD), *checks(check_jq)])
     else:
         run_flow(d)
-    # On every path here - no flow, a broken state file, no jq - because it
+    # On every path here - no flow, a broken state file - because it
     # reads git alone (#673): a quick implementation has no flow, and its
     # leftover is reported here or nowhere.
     d.run(checks(check_ticket_worktrees_left))
 
 
 def run_flow(d: Doctor) -> None:
-    """The flow checks that apply at the flow's phase, once jq and the state
-    file both held; else, under the flow header, the skip of every flow
-    check or the state file's one FAIL."""
-    if d.jq and d.flow is not None:
+    """The flow checks that apply at the flow's phase, once the state file
+    held; else, under the flow header, the state file's one FAIL."""
+    if d.flow is not None:
         d.run(entries_at(FLOW_CHECKS, d.flow["phase"]))
         # Outside the registry: it reads git alone and prints nothing when
         # clean, so a flow with a clean tree reports exactly what it did.
         d.run(checks(check_flow_worktree_clean))
         return
     d.head(FLOW_HEAD)
-    if not d.jq:
-        d.jq_skipped += sum(1 for entry in FLOW_CHECKS if isinstance(entry, Check))
-        return
     # One problem earns one FAIL: every check reads this file, so there is
     # nothing left to say about it and nothing that could be said honestly.
     d.fail("%s/state.json is not exactly one JSON object." % ORCH_DIR_NAME)

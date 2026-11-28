@@ -1,25 +1,21 @@
-"""The Flow state module's Python side, pinned to the bash Flow state module
-(scripts/flow-state.sh) by the golden state.json files in flow_state/: each
-file under read/ reads, key for key, as its .expected file says - the same
-files and expected values the bash flow-state section reads through
-flow_state_get_many - each under refused/ is a failed read, and each under
-seed/, which only these tests read, is the state.json bash init wrote, which
-Python's seed, create and phase write reproduce byte for byte. Its key table
-is checked against the bash state key table's keys, defaults and seed
-column, read through a bash child process."""
+"""The Flow state module, orch.flow_state, the one definition of state.json's
+keys, defaults and reading, pinned by the golden state.json files in
+flow_state/: each file under read/ reads, key for key, as its .expected file
+says, each under refused/ is a failed read, and each under seed/ is the
+state.json the bash init wrote before it was deleted, which Python's seed,
+create and phase write reproduce byte for byte."""
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
 
-from orch.flow_state import (STATE_KEYS, flow_state_create, flow_state_get_many,
-                             flow_state_seed, phase_write, phase_write_try, require_value,
+from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
+                             flow_state_get_many, flow_state_seed, phase_write, phase_write_try, require_value,
                              state_write_many)
-from conftest import bash_sourced, died_of
+from conftest import died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
-BASH_MODULE = Path(__file__).resolve().parents[2] / "flow-state.sh"
 KEYS = [key for key, _, _, _ in STATE_KEYS]
 
 
@@ -67,24 +63,30 @@ def test_a_nul_inside_a_value_is_dropped(tmp_path):
     assert flow_state_get_many(str(state), ["slug", "issue"]) == {"slug": "xy", "issue": "z"}
 
 
-def bash_state_rows():
-    """The data rows of the bash state key table, STATE_KEYS in
-    scripts/flow-state.sh, as its one reader state_rows prints them in a bash
-    child process: (key, default, seed) each, in table order."""
-    return [tuple(line.split("|", 2))
-            for line in bash_sourced(BASH_MODULE, "state_rows").splitlines()]
+@pytest.mark.parametrize("text, active", [
+    (None, False),
+    ('{"phase":"done"}', False),
+    ('{"phase":"review"}', True),
+    ('{"slug":"x"}', True),
+    ('{"phase":null}', True),
+    ('{"phase":"Done"}', True),
+    ("not json", True),
+    ("[1]", True),
+    ("", True),
+], ids=["absent", "done", "review", "no-phase", "null-phase", "other-case", "unparseable",
+        "array", "empty"])
+def test_only_no_file_or_a_done_phase_is_no_running_flow(tmp_path, text, active):
+    state = tmp_path / "state.json"
+    if text is not None:
+        state.write_text(text)
+
+    assert flow_state_active(str(state)) is active
 
 
-@pytest.mark.skipif(not BASH_MODULE.exists(), reason="the bash Flow state module is gone")
-def test_the_key_table_s_keys_and_defaults_equal_the_bash_state_key_table_s():
-    assert [(key, default) for key, default, _, _ in STATE_KEYS] == \
-        [row[:2] for row in bash_state_rows()]
+def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
+    (tmp_path / "state.json").mkdir()
 
-
-@pytest.mark.skipif(not BASH_MODULE.exists(), reason="the bash Flow state module is gone")
-def test_the_key_table_s_seed_column_equals_the_bash_state_key_table_s():
-    assert [(key, seed) for key, _, seed, _ in STATE_KEYS] == \
-        [(row[0], row[2]) for row in bash_state_rows()]
+    assert flow_state_active(str(tmp_path / "state.json")) is False
 
 
 # The clock the seed golden files were made with: 2026-01-02T03:04:05Z.

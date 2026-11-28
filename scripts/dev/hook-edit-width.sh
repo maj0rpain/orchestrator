@@ -77,7 +77,9 @@ dirty_hashes() {
     printf 'rc=%s\0' "$?")
   [ "$status_rc" = 0 ] || return 1
   [ "$n" -gt 0 ] || return 0
-  hashes="$(printf '%s' "$quoted_paths" |
+  # A hash run that fails before reading its stdin leaves printf an EPIPE
+  # where SIGPIPE is ignored; its message is discarded, the failure is not.
+  hashes="$(printf '%s' "$quoted_paths" 2>/dev/null |
     git -C "$root" hash-object --stdin-paths 2>/dev/null)" || return 1
   while IFS= read -r hash; do
     [ -n "$hash" ] && [ "$i" -lt "$n" ] || return 1
@@ -156,8 +158,10 @@ findings=""
 if [ -n "$new" ]; then
   # One grep (-a: a name invalid in the locale is still a line): the listed
   # lines absent from the snapshot. Status 1 selects no
-  # line, the normal case of a call that changed no listed file.
-  changed="$(printf '%s\n' "$new" | grep -a -vxFf "$snap" 2>/dev/null)"
+  # line, the normal case of a call that changed no listed file. printf's
+  # EPIPE, from a grep that fails before reading, is discarded as the hash
+  # run's is.
+  changed="$(printf '%s\n' "$new" 2>/dev/null | grep -a -vxFf "$snap" 2>/dev/null)"
   if [ "$?" -gt 1 ]; then
     drop_snapshot_and_exit "$snap"
   fi

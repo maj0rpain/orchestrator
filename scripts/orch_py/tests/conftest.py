@@ -264,6 +264,100 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(path))
 
 
+@pytest.fixture
+def hook_env(tmp_path):
+    """A hook's environment, as orch.hooks hands it to a hook's main: TMPDIR,
+    where the planning markers live, a directory of its own, and PATH."""
+    markers = tmp_path / "tmp"
+    markers.mkdir()
+    return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
+
+
+def hook_marker(directory, kind, session):
+    """The <kind> planning marker of <session> in <directory>, the hook's
+    TMPDIR, a Path: written out here, independent of core.marker_path."""
+    return Path(directory) / ("orchestrator-%s-%s" % (kind, session))
+
+
+@pytest.fixture
+def hook_repo(tmp_path):
+    """A fresh git repository at tmp_path/repo, physical, as a hook resolves
+    a repo root: its Path."""
+    root = tmp_path / "repo"
+    git_repo(root)
+    return root.resolve()
+
+
+def skill_event(skill, session, cwd=None):
+    """A Claude Code PostToolUse payload of a Skill call loading <skill>: no
+    session_id when <session> is None, no cwd when <cwd> is None."""
+    fields = {"hook_event_name": "PostToolUse", "tool_name": "Skill",
+              "tool_input": {"skill": skill}}
+    if session is not None:
+        fields["session_id"] = session
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return json.dumps(fields)
+
+
+def edit_event(path, cwd, session="s1", tool="Edit", key="file_path"):
+    """A PreToolUse payload of <tool> naming <path> under tool_input's <key>,
+    its cwd <cwd> (none when None), its session_id <session> (none when
+    None)."""
+    fields = {"hook_event_name": "PreToolUse", "tool_name": tool,
+              "tool_input": {key: str(path)}}
+    if session is not None:
+        fields["session_id"] = session
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return json.dumps(fields)
+
+
+def ask_payload(transcript, use_id="toolu_now", tool="AskUserQuestion"):
+    """A PreToolUse payload of an AskUserQuestion call (or <tool>'s) with no
+    questions, its tool_use_id <use_id>, reading <transcript>."""
+    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "pg", "cwd": "/tmp",
+                       "transcript_path": str(transcript), "tool_use_id": use_id,
+                       "tool_name": tool, "tool_input": {"questions": []}})
+
+
+def stop_payload(transcript, active=False):
+    """A Stop payload reading <transcript>, its stop_hook_active <active>."""
+    return json.dumps({"hook_event_name": "Stop", "session_id": "sg", "cwd": "/tmp",
+                       "transcript_path": str(transcript), "stop_hook_active": active})
+
+
+def bash_event(command, mode="default", agent="orch-implementer"):
+    """A Bash PreToolUse payload running <command> under permission mode
+    <mode> (None leaves it out), from agent type <agent> (None leaves it
+    out)."""
+    fields = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+              "tool_input": {"command": command, "timeout": 5000, "description": "d"}}
+    if mode is not None:
+        fields["permission_mode"] = mode
+    if agent is not None:
+        fields["agent_type"] = agent
+    return json.dumps(fields)
+
+
+def start_event(source, session, **more):
+    """A SessionStart payload of <source>, its session_id <session> (none
+    when None), with <more>'s fields added."""
+    fields = {"hook_event_name": "SessionStart", "source": source}
+    if session is not None:
+        fields["session_id"] = session
+    fields.update(more)
+    return json.dumps(fields)
+
+
+def prompt_event(prompt, session, project):
+    """A Junie UserPromptSubmit hook payload: the repo in project_path, its
+    cwd ~/.junie, not the project."""
+    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                       "cwd": "/home/u/.junie", "project_path": str(project),
+                       "prompt": prompt})
+
+
 def origin_clone(origin, root, branch=None):
     """A fresh bare repository at <origin>, its initial branch <branch> when
     one is given, else git's default, and a fresh repository at <root> with
@@ -314,16 +408,6 @@ def exclude_orchestrator(root):
     init's exclude keeps it."""
     with open(str(root / ".git" / "info" / "exclude"), "a") as exclude:
         exclude.write(".orchestrator/\n")
-
-
-def bash_sourced(module, script, *args):
-    """The stdout, decoded, of <script> run in a bash child process with the
-    bash module at <module> sourced, <args> its positional parameters. A
-    failure raises."""
-    return subprocess.run(
-        ["bash", "-c", 'source "$1"; shift\n' + script, "_", str(module), *map(str, args)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=30, check=True,
-    ).stdout.decode()
 
 
 def worktree_add(main, path, *how):

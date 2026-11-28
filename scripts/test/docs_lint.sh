@@ -640,7 +640,8 @@ check "the rule index lists every scan_* function in file order" \
 # left in a skill, command, hook, or doc points a model at a skill that no
 # longer exists. CHANGELOG, changelog.d/ fragments (CHANGELOG prose not yet
 # merged), ADRs, and .out-of-scope/ record history and may name the old ones;
-# scripts/test/ feeds old names in deliberately as negative cases. The spec
+# scripts/test/ and the pytest suite, scripts/orch_py/tests/, feed old names
+# in deliberately as negative cases. The spec
 # review's command and skill were renamed spec-review in 2.0.0 (#235), so the
 # review-spec names, command included, are old names too.
 # The old review skill's directory and name line remain old names. The planning
@@ -676,7 +677,7 @@ scan_old_names() {
   local r="$1"
   tracked_pattern_lines "$r" "old skill or command name" "$old_names" \
     ':(exclude)CHANGELOG.md' ':(exclude)changelog.d' ':(exclude)docs/adr' \
-    ':(exclude)scripts/test' ':(exclude).out-of-scope'
+    ':(exclude)scripts/test' ':(exclude)scripts/orch_py/tests' ':(exclude).out-of-scope'
   local p
   for p in commands/review-spec.md commands/plan.md commands/review.md \
     commands/status.md commands/doctor.md commands/improve-tests.md; do
@@ -698,9 +699,10 @@ printf 'name: orch-review-spec\n' >"$fixture/commands/e.md"
 printf 'Run `/orchestrator:spec-review 12`.\nCall `orchestrator:orch-spec-review`.\nskills/orch-spec-review/\n' >"$fixture/commands/new.md"
 printf -- '---\nname: orch-spec-review\n---\n' >"$fixture/skills/orch-spec-review/SKILL.md"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/docs/adr/0001-x.md"
-mkdir -p "$fixture/scripts/test" "$fixture/.out-of-scope"
+mkdir -p "$fixture/scripts/test" "$fixture/scripts/orch_py/tests" "$fixture/.out-of-scope"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/CHANGELOG.md"
 printf '# Call `orchestrator:review-spec`.\n' >"$fixture/scripts/test/x_test.sh"
+printf '"$orch-plan"\n' >"$fixture/scripts/orch_py/tests/test_x.py"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/.out-of-scope/x.md"
 # The old review skill's directory and name stay old.
 printf 'See skills/review/SKILL.md.\n' >"$fixture/commands/f.md"
@@ -761,6 +763,8 @@ spares "the changelog may name the old ones" \
   "$out" '^CHANGELOG\.md'
 spares "tests may name the old ones" \
   "$out" '^scripts/test/'
+spares "the pytest suite may name the old ones" \
+  "$out" '^scripts/orch_py/tests/'
 spares "out-of-scope notes may name the old ones" \
   "$out" '^\.out-of-scope/'
 mkdir -p "$fixture/skills/orch-review-spec"
@@ -864,7 +868,7 @@ check "no command is named after a host built-in" "$(scan_builtin_command_names 
 # CONTEXT-MAP.md became GLOSSARY-MAP.md (#461). Like the old skill names, an
 # old glossary name in a skill or agent points a model at a file that no
 # longer exists. Only skills/ and agents/ are scanned: the Junie snippet
-# docs/junie/AGENTS.md and planning-allowlist.sh still list the legacy names,
+# docs/junie/AGENTS.md and orch.planning_allowlist still list the legacy names,
 # which the planning guard keeps protecting.
 echo
 echo "glossary names (#461)"
@@ -2530,8 +2534,10 @@ echo
 echo "Junie planning snippet (ADR-0025)"
 # docs/junie/AGENTS.md is pasted between one begin and one end marker, and its
 # planning section restates the allowlist and the records, whose one
-# definition is scripts/planning-allowlist.sh, the list the hooks print from.
-# scan_junie_planning <plugin root>: each way the snippet is off the rule.
+# definition is the Python orch.planning_allowlist, the lists the hooks print.
+# scan_junie_planning <plugin root>: each way the snippet is off the rule. The
+# texts are read from <plugin root>'s own package: its directory goes first
+# on sys.path, so no other orch is imported.
 scan_junie_planning() {
   local r="$1" doc="docs/junie/AGENTS.md" n which text body
   for which in begin end; do
@@ -2540,20 +2546,25 @@ scan_junie_planning() {
   done
   body="$(flat_text "$r/$doc" 2>/dev/null)"
   for which in records allowlist; do
-    text="($(source "$r/scripts/planning-allowlist.sh" && "planning_${which}_text"))"
+    text="($(python3 -c 'import sys; sys.path.insert(0, sys.argv[1])
+from orch import planning_allowlist
+sys.stdout.write(getattr(planning_allowlist, "planning_%s_text" % sys.argv[2])())' \
+      "$r/scripts/orch_py" "$which"))"
     case "$body" in
       *"$text"*) ;;
-      *) echo "$doc: does not list the planning $which as planning-allowlist.sh does: $text" ;;
+      *) echo "$doc: does not list the planning $which as orch.planning_allowlist does: $text" ;;
     esac
   done
   return 0
 }
 fixture="$(new_fixture)"
-mkdir -p "$fixture/scripts" "$fixture/docs/junie"
-printf '%s\n' 'PLANNING_ALLOWLIST=(docs/agents/ .scratch/)' 'PLANNING_RECORDS=(GLOSSARY.md docs/adr/)' \
-  'planning_allowlist_text() { local IFS=,; printf "%s" "${PLANNING_ALLOWLIST[*]}" | sed "s/,/, /g"; }' \
-  'planning_records_text() { local IFS=,; printf "%s" "${PLANNING_RECORDS[*]}" | sed "s/,/, /g"; }' \
-  >"$fixture/scripts/planning-allowlist.sh"
+mkdir -p "$fixture/scripts/orch_py/orch" "$fixture/docs/junie"
+: >"$fixture/scripts/orch_py/orch/__init__.py"
+printf '%s\n' 'PLANNING_ALLOWLIST = ("docs/agents/", ".scratch/")' \
+  'PLANNING_RECORDS = ("GLOSSARY.md", "docs/adr/")' \
+  'def planning_allowlist_text(): return ", ".join(PLANNING_ALLOWLIST)' \
+  'def planning_records_text(): return ", ".join(PLANNING_RECORDS)' \
+  >"$fixture/scripts/orch_py/orch/planning_allowlist.py"
 printf '%s\n' '<!-- orchestrator:begin -->' 'Records (GLOSSARY.md) are recorded.' \
   'Artifacts (docs/agents/,' '.scratch/) are fine.' '<!-- orchestrator:begin -->' >"$fixture/docs/junie/AGENTS.md"
 out="$(scan_junie_planning "$fixture")"
@@ -2561,11 +2572,11 @@ flags "a snippet with two begin markers is flagged" \
   "$out" "docs/junie/AGENTS.md: has 2 begin markers, not 1"
 flags "a snippet with no end marker is flagged" \
   "$out" "docs/junie/AGENTS.md: has 0 end markers, not 1"
-flags "a snippet whose records drift from planning-allowlist.sh is flagged" \
-  "$out" "docs/junie/AGENTS.md: does not list the planning records as planning-allowlist.sh does: (GLOSSARY.md, docs/adr/)"
+flags "a snippet whose records drift from orch.planning_allowlist is flagged" \
+  "$out" "docs/junie/AGENTS.md: does not list the planning records as orch.planning_allowlist does: (GLOSSARY.md, docs/adr/)"
 spares "an allowlist that matches across a line break is not flagged" \
   "$out" 'planning allowlist'
-check "the Junie snippet is marked once and lists planning-allowlist.sh's lists" \
+check "the Junie snippet is marked once and lists orch.planning_allowlist's lists" \
   "$(scan_junie_planning "$PLUGIN_ROOT")"
 
 # --- host capability table ----------------------------------------------------

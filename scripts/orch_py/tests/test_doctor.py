@@ -26,9 +26,8 @@ from orch.review import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
 
 ORIGIN = "https://github.com/acme/widgets.git"
-RUNNING_BASH = "5.2.21"
 INDENT = "      "
-TOOLS = ("git", "gh", "jq")
+TOOLS = ("git", "gh")
 # The plugin root a run reports from, under the HOME it runs with, and the
 # setup doc its remedies name.
 HOME = "home"
@@ -38,17 +37,13 @@ EXCLUDED = ".orchestrator/\n.scratch/\n"
 STATE_JSON = ".orchestrator/state.json"
 
 
-def stub_path(tmp_path, *names, bash_prints=None):
-    """A PATH holding only an executable stub for each of <names>, and a
-    `bash` printing <bash_prints> when one is given."""
+def stub_path(tmp_path, *names):
+    """A PATH holding only an executable stub for each of <names>."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    stubs = {name: "exit 0" for name in names}
-    if bash_prints is not None:
-        stubs["bash"] = "printf '%%s\\n' '%s'" % bash_prints
-    for name, body in stubs.items():
+    for name in names:
         stub = bin_dir / name
-        stub.write_text("#!/bin/sh\n%s\n" % body)
+        stub.write_text("#!/bin/sh\nexit 0\n")
         stub.chmod(0o755)
     return str(bin_dir)
 
@@ -84,10 +79,9 @@ def healthy(seed):
 
 
 def doctor_env(tmp_path, *tools, **extra):
-    """The environment a run takes: a PATH of stubs for <tools> (git, gh and
-    jq when none are named), the bash orch.sh ran under, HOME, and <extra>."""
-    env = {"PATH": stub_path(tmp_path, *(tools or TOOLS)), "ORCH_RUNNING_BASH": RUNNING_BASH,
-           "HOME": str(tmp_path / HOME)}
+    """The environment a run takes: a PATH of stubs for <tools> (git and gh
+    when none are named), HOME, and <extra>."""
+    env = {"PATH": stub_path(tmp_path, *(tools or TOOLS)), "HOME": str(tmp_path / HOME)}
     env.update(extra)
     return env
 
@@ -209,22 +203,21 @@ def python3_line():
     return "ok    python3 " + platform.python_version()
 
 
-def test_the_tools_group_finds_git_gh_jq_python3_and_the_running_bash(capsys, seed, tmp_path):
+def test_the_tools_group_finds_git_gh_and_python3_naming_neither_jq_nor_bash(
+        capsys, seed, tmp_path):
     healthy(seed)
+    env = doctor_env(tmp_path, *TOOLS, "jq", "bash")
 
-    assert orch_doctor(capsys, seed, tmp_path).group("tools") == "\n".join([
+    assert orch_doctor(capsys, seed, tmp_path, env=env).group("tools") == "\n".join([
         "tools",
         "ok    git present",
         "ok    gh present",
-        "ok    jq present",
         python3_line(),
-        "ok    bash " + RUNNING_BASH,
     ]) + "\n"
 
 
 def test_each_missing_tool_fails_with_its_install_remedy(capsys, seed, tmp_path):
-    env = {"PATH": stub_path(tmp_path), "ORCH_RUNNING_BASH": RUNNING_BASH,
-           "HOME": str(tmp_path / HOME)}
+    env = {"PATH": stub_path(tmp_path), "HOME": str(tmp_path / HOME)}
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", env=env)
 
@@ -234,22 +227,9 @@ def test_each_missing_tool_fails_with_its_install_remedy(capsys, seed, tmp_path)
         INDENT + "brew install git    # or your platform's package manager",
         "FAIL  gh not found - the spec phase publishes the issue and the PR through it.",
         INDENT + "brew install gh    # or your platform's package manager",
-        "FAIL  jq not found - orch.sh reads and writes state.json with it.",
-        INDENT + "brew install jq    # or your platform's package manager",
         python3_line(),
-        "ok    bash " + RUNNING_BASH,
     ]) + "\n"
     assert run.code == 1
-
-
-def test_the_bash_check_asks_the_bash_on_path_when_orch_sh_named_none(capsys, seed, tmp_path):
-    healthy(seed)
-    env = doctor_env(tmp_path, *TOOLS, PATH=stub_path(tmp_path, *TOOLS, bash_prints="4.4.23"))
-    del env["ORCH_RUNNING_BASH"]
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", env=env)
-
-    assert run.group("tools").endswith("ok    bash 4.4.23\n")
 
 
 # --- auth & remotes -------------------------------------------------------------
@@ -318,7 +298,7 @@ def test_offline_the_github_checks_are_skipped_on_one_line_never_failed(
 
 
 def test_without_gh_the_github_checks_are_skipped_naming_it(capsys, seed, tmp_path):
-    env = doctor_env(tmp_path, "git", "jq")
+    env = doctor_env(tmp_path, "git")
 
     run = orch_doctor(capsys, seed, tmp_path, env=env)
 
@@ -1095,7 +1075,7 @@ def test_a_set_base_branch_is_checked_on_origin(capsys, seed, tmp_path, on_origi
 def verification(capsys, seed, tmp_path, files, *tools):
     """The verification lines' report, every line from the Ticket
     verification's to the agent settings check's first, with <files> written
-    to the checkout and <tools> stubs on PATH beside git, gh and jq."""
+    to the checkout and <tools> stubs on PATH beside git and gh."""
     for name, text in files.items():
         write(tmp_path, name, raw=text)
     run = orch_doctor(capsys, seed, tmp_path, "--env",
@@ -1370,18 +1350,23 @@ def flow_lines(run):
     return run.group("flow state").split("\n")[1:-1]
 
 
-def test_a_fresh_flow_at_spec_is_healthy(capsys, seed, tmp_path):
+# The flow state group of a fresh flow at spec, every check passing.
+FRESH_FLOW_LINES = [
+    "ok    phase: spec",
+    "ok    issue: not recorded yet",
+    "ok    branch: not created yet",
+    "ok    PR: not opened yet",
+    "ok    handoff 01-plan.md complete",
+]
+
+
+def test_a_fresh_flow_at_spec_is_healthy_with_no_jq_on_path(capsys, seed, tmp_path):
+    # flow_env's PATH holds a stub for each of TOOLS, git and gh, alone: no jq.
     flow(tmp_path)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
-    assert flow_lines(run) == [
-        "ok    phase: spec",
-        "ok    issue: not recorded yet",
-        "ok    branch: not created yet",
-        "ok    PR: not opened yet",
-        "ok    handoff 01-plan.md complete",
-    ]
+    assert flow_lines(run) == FRESH_FLOW_LINES
     assert run.code == 0
 
 
@@ -1413,29 +1398,13 @@ def test_a_state_file_that_is_no_json_object_is_one_fail_with_the_abort_remedy(
     assert run.code == 1
 
 
-def test_without_jq_bare_doctor_counts_every_flow_check_skipped(capsys, seed, tmp_path):
+def test_with_no_jq_on_path_bare_doctor_runs_every_flow_check(capsys, seed, tmp_path):
     healthy(seed)
     flow(tmp_path)
 
     run = orch_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path, "git", "gh"))
 
-    assert run.group("flow state") == "flow state\n"
-    assert "warn  11 flow checks skipped: jq is not installed\n" in run.group("skipped")
-    assert run.code == 1
-
-
-def test_without_jq_doctor_flow_fails_on_its_jq_check(capsys, seed, tmp_path):
-    flow(tmp_path)
-
-    run = flow_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path, "git", "gh"))
-
-    assert run.group("flow state") == "\n".join([
-        "flow state",
-        "FAIL  jq not found - orch.sh reads and writes state.json with it.",
-        INDENT + "brew install jq    # or your platform's package manager",
-    ]) + "\n"
-    assert "skipped" not in run.out
-    assert run.code == 1
+    assert (flow_lines(run), "skipped" in run.out) == (FRESH_FLOW_LINES, False)
 
 
 @pytest.mark.parametrize("phase", ["nonsense", "spec implement", ""])
@@ -2242,20 +2211,20 @@ def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, t
     assert run.code == 1
 
 
-@pytest.mark.parametrize("argv, prepare, tools", [
-    ([], lambda tmp_path: None, TOOLS),
-    ([], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json"), TOOLS),
-    (["--flow"], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json"), TOOLS),
-    ([], flow, ("git", "gh")),
-    (["--flow"], flow, ("git", "gh")),
+@pytest.mark.parametrize("argv, prepare", [
+    ([], lambda tmp_path: None),
+    ([], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json")),
+    (["--flow"], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json")),
+    ([], flow),
+    (["--flow"], flow),
 ])
 def test_the_ticket_worktree_check_runs_whatever_the_flow_s_state(
-        capsys, seed, tmp_path, argv, prepare, tools):
+        capsys, seed, tmp_path, argv, prepare):
     healthy(seed)
     prepare(tmp_path)
 
     run = orch_doctor(capsys, seed, tmp_path, *argv, git=worktrees_git(tmp_path),
-                      env=flow_env(tmp_path, *tools))
+                      env=flow_env(tmp_path))
 
     assert flow_lines(run)[-2:] == leftover(tmp_path)
     assert run.code == 1
@@ -2615,24 +2584,6 @@ def test_checkouts_that_cannot_be_listed_fail_the_finished_check(capsys, seed, t
     assert run.code == 1
 
 
-def test_without_jq_a_side_checkout_holding_a_flow_could_not_be_checked(
-        capsys, seed, tmp_path):
-    healthy(seed)
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    dflow = sides.add("dflow", "orch/dflow-flow")
-    hold_flow(Path(dflow), slug="dflow-flow", phase="done", branch="orch/dflow-flow", pr="62")
-    sides.merged(seed, 62, "orch/dflow-flow", sha_of("dflow"))
-    sides.add("dfin", "quick/20-dfin")
-    sides.merged(seed, 60, "quick/20-dfin", sha_of("dfin"))
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git,
-                      env=doctor_env(tmp_path, "git", "gh"))
-
-    assert finished_lines(run) == [
-        "warn  side checkout dflow could not be checked: could not read"
-        " %s/.orchestrator/state.json" % dflow] + finished_warn(tmp_path, "dfin")
-
-
 def skipped_github(run):
     found = re.search(r"^warn  (\d+) GitHub checks? skipped", run.out, re.M)
     return int(found.group(1)) if found else 0
@@ -2879,19 +2830,6 @@ def test_side_flows_that_cannot_be_judged_are_passed_over_silently(capsys, seed,
     assert "misread" not in run.out
     assert "parse error" not in run.out
     assert "could not run" not in run.out
-
-
-def test_without_jq_side_flows_are_passed_over_unread(capsys, seed, tmp_path):
-    healthy(seed)
-    seed.issue(7, "open", "orch:implement")
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    side_flow(tmp_path, sides)
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git,
-                      env=flow_env(tmp_path, "git", "gh"), gh_class=GhReads)
-
-    assert side_label_lines(run) == []
-    assert "issue_state_labels" not in run.gh.asked
 
 
 def test_doctor_in_a_side_checkout_leaves_its_own_flow_to_the_flow_checks(

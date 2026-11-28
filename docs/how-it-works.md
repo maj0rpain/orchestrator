@@ -416,8 +416,9 @@ committed or baked into the image.
 
 **Updating the plugin.** The plugin is baked into the image at build, so a
 container does not see a newer plugin until it is rebuilt. Pull the checkout
-and run `scripts/autopilot-up.sh`: it brings up `docker/.env` as the default
-project and each `docker/.env.<name>` as project `<name>` (never
+and run `scripts/autopilot-up.sh`, which needs bash 4.2 or newer (macOS ships
+3.2 as `/bin/bash`: run `brew install bash`): it brings up `docker/.env` as
+the default project and each `docker/.env.<name>` as project `<name>` (never
 `.env.example`), creating a project not yet created and rebuilding one that
 exists, so it is also how a new project starts. Name projects to limit it
 (`scripts/autopilot-up.sh work`; `default` means `.env`). `--fresh` builds
@@ -650,7 +651,7 @@ opened there picks the issue up without being told. `side-checkout list`
 appends `quick #N` to each side checkout that records one.
 
 `/clear` (and Junie's `/new`) resets the once-per-session marker: a
-`SessionStart` hook on source `clear`, `hook-session-start.sh`, deletes the
+`SessionStart` hook on source `clear`, `hook.py session_start`, deletes the
 session's planning markers, so the next planning run in the fresh context
 gets the message again and the edit guard is no longer armed. Compaction
 keeps them.
@@ -669,15 +670,16 @@ Code the `UserPromptSubmit` entry exits silently.
 A `PreToolUse` hook on `Edit`/`Write` enforces that: during a planning
 session with no flow started, or with only a `done` flow, source edits are
 denied. Agent docs, scratch and flow-state files stay writable - the paths
-listed in `scripts/planning-allowlist.sh`. The glossary and ADRs - the paths
-its `PLANNING_RECORDS` lists - are records, and planning never changes them
-in place: an edit to one is denied with a redirect, and the exact wording
-goes into the plan instead, so the spec carries it verbatim and it lands with
-the change it describes (ADR-0022). This holds even when `domain-modeling` or
-`improve-codebase-architecture` asks to update them inline. A third
+listed in `scripts/orch_py/orch/planning_allowlist.py`. The glossary and
+ADRs, the paths its `PLANNING_RECORDS` lists, are records, and planning never
+changes them in place: an edit to one is denied with a redirect, and the
+exact wording goes into the plan instead, so the spec carries it verbatim
+and it lands with the change it describes (ADR-0022). This holds even when
+`domain-modeling` or `improve-codebase-architecture` asks to update them
+inline. A third
 `PostToolUse` hook on the same `Skill` matcher lifts the guard for a quick
 implementation: it deletes the session's marker file when
-`orchestrator:orch-quick-implement` fires, without `hook-guard.sh` itself
+`orchestrator:orch-quick-implement` fires, without the edit guard itself
 changing. The guard does not arm on Junie (ADR-0025): there the planning
 message and the snippet's standing planning section steer planning away from
 source edits, and `orch.sh init`'s working-tree check catches any at flow

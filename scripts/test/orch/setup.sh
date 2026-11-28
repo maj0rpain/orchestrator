@@ -7,11 +7,6 @@
 # The `# ---` blocks inside the shared setup are setup, not sections.
 # >>> shared setup
 
-# The host signals doctor reads: the shell running the tests is often itself
-# a Claude Code, Junie or Antigravity session. Each test names its host.
-unset ORCHESTRATOR_HOST CLAUDECODE JUNIE_EXTENSION_ROOT JUNIE_SHIM_PATH \
-  ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
-
 # The caller's ORCH_* knobs: a suite started from an autopilot session exports
 # ORCH_AUTOPILOT, ORCH_SH, ORCH_MODEL*, ORCH_EFFORT* and more. Every exported
 # ORCH_* goes, by prefix, but ORCH_TEST_*, the suite's own knobs.
@@ -37,11 +32,11 @@ export HOME="$SUITE_HOME"
 unset CLAUDE_PLUGIN_ROOT XDG_CONFIG_HOME GIT_CONFIG_GLOBAL GH_REPO GH_HOST
 
 # The real-gh guard: a stub gh, first on PATH before SUITE_PATH is captured so
-# restore_suite_env keeps it, that appends its arguments to GH_GUARD_LOG, in
-# this setup's own temp directory, and exits 1. It is a guard, not a fake: it
-# answers nothing, so a section that reaches gh without a gh of its own ahead
-# of it on PATH fails, and the summary turns each logged call into one FAIL
-# naming it.
+# a section restoring PATH keeps it, that appends its arguments to
+# GH_GUARD_LOG, in this setup's own temp directory, and exits 1. It is a
+# guard, not a fake: it answers nothing, so a section that reaches gh without
+# a gh of its own ahead of it on PATH fails, and the summary turns each logged
+# call into one FAIL naming it.
 GH_GUARD_DIR="$(mktemp -d)" && mkdir "$GH_GUARD_DIR/bin" &&
   GH_GUARD_LOG="$GH_GUARD_DIR/calls.log" && : >"$GH_GUARD_LOG" || {
   echo "orch_test.sh: cannot create the real-gh guard's log" >&2; exit 1; }
@@ -55,29 +50,29 @@ GH
 chmod +x "$GH_GUARD_DIR/bin/gh" || exit 1
 PATH="$GH_GUARD_DIR/bin:$PATH"
 
-# The environment every section starts from. A section that exports HOME,
-# CLAUDE_PLUGIN_ROOT or GH_REPO, or changes PATH, ends with restore_suite_env,
-# leaving the next section the environment it had. A section that exported
-# more names passes them to restore_suite_env to unset them too.
+# The PATH every section starts from, which a section that changes PATH puts
+# back (common.sh's restore_suite_env, for one).
 SUITE_PATH="$PATH"
 # No test waits out the real GitHub rate-limit backoff (60 and 300 seconds).
 export ORCH_GH_LIMIT_WAIT=0
-restore_suite_env() {
-  unset CLAUDE_PLUGIN_ROOT GH_REPO "$@"
-  HOME="$SUITE_HOME"; PATH="$SUITE_PATH"
-}
 
 assert_eq() {
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi
-}
-assert_ne() {
-  if [ "$2" != "$3" ]; then ok "$1"; else bad "$1" "expected anything but '$3'"; fi
 }
 assert_contains() {
   case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "output did not contain '$3': $2" ;; esac
 }
 assert_status() {
   if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1" "expected exit $3, got $2"; fi
+}
+# assert_lt <name> <a> <b>: passes when the integer <a> is below <b>.
+assert_lt() {
+  if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 is not below $3"; fi
+}
+# assert_not_contains <name> <text> <needle>: passes when <text> holds no
+# <needle>.
+assert_not_contains() {
+  case "$2" in *"$3"*) bad "$1" "output contained '$3': $2" ;; *) ok "$1" ;; esac
 }
 # A fresh repo with one commit, an empty docs/agents/ for a labels doc and an
 # origin of https://github.com/o/r.git (so it resolves to the repo o/r), cwd

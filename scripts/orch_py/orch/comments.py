@@ -11,12 +11,11 @@ dropped (orch.trust) before anything else reads them.
 """
 from __future__ import annotations
 
-import json
 import re
 from typing import List, Optional, Tuple
 
 from orch import trust
-from orch.common import die, lines_of
+from orch.common import die, jq_tostring, lines_of
 from orch.gh import GhFailed, Unparsed, gh_die, gh_reason
 
 FIELDS = ("createdAt", "body", "url")
@@ -81,22 +80,14 @@ def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
     return kept
 
 
-def _interpolated(value: object) -> str:
-    """<value> as jq's string interpolation writes it: a string as it is,
-    anything else as its JSON."""
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def render(comments: List[dict]) -> str:
     """The rendered shape: each comment opened by a marker line naming its
     author and its timestamp, one blank line between comments, bodies as
     they are; "" for none."""
     return "\n\n".join(
         "<!-- comment @%s %s -->\n%s" % (
-            _interpolated(c.get("author")), _interpolated(c.get("createdAt")),
-            _interpolated(c.get("body")),
+            jq_tostring(c.get("author")), jq_tostring(c.get("createdAt")),
+            jq_tostring(c.get("body")),
         )
         for c in comments
     )

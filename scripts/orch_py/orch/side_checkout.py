@@ -20,7 +20,7 @@ import shutil
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
+from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
                     Tuple)
 
 from orch.base import base_in_effect, default_branch, recorded_base_of
@@ -180,20 +180,15 @@ def _not_finished(reason: str) -> Verdict:
     return Verdict(NOT_FINISHED, reason)
 
 
-# A state file's reader, flow_state_get_many's shape: the values of the keys
-# asked, or None for a file that cannot be read.
-StateRead = Callable[[str, Sequence[str]], Optional[Dict[str, str]]]
-
-
-def finished_flow(gh, state_file: str, default: Callable[[], str], read_state: StateRead
+def finished_flow(gh, state_file: str, default: Callable[[], str]
                   ) -> Tuple[Verdict, str, List[str]]:
     """Whether the flow at <state_file> is finished, as bash finished_flow
     judged it: at done, and its recorded PR merged into its own base branch
-    (the default branch <default> names where the flow recorded none), its
-    state read by <read_state> and GitHub through the gh adapter <gh>. With
+    (the default branch <default> names where the flow recorded none),
+    GitHub read through the gh adapter <gh>. With
     the verdict, the flow's branch and the one merged PR line - its number,
     a tab, its head SHA - the branch tip is judged against."""
-    state = read_state(state_file, ("phase", "slug", "branch", "pr", "base"))
+    state = flow_state_get_many(state_file, ("phase", "slug", "branch", "pr", "base"))
     if state is None:
         return Verdict(UNREAD, "could not read " + state_file), "", []
     branch, pr = state["branch"], state["pr"]
@@ -253,17 +248,16 @@ def tip_covered(git, branch: str, prs: List[str]) -> Verdict:
                          % (branch, first_n, first_head[:7]))
 
 
-def side_checkout_finished(gh, git, path: str, default: Callable[[], str],
-                           read_state: StateRead) -> Verdict:
+def side_checkout_finished(gh, git, path: str, default: Callable[[], str]) -> Verdict:
     """Whether the side checkout at <path> is finished, as bash
     side_checkout_finished judged it - the sweep's own test and the glossary's
     **Finished**: the verdict side_checkout_verdict gives, without its
     branch."""
-    return side_checkout_verdict(gh, git, path, default, read_state)[0]
+    return side_checkout_verdict(gh, git, path, default)[0]
 
 
-def side_checkout_verdict(gh, git, path: str, default: Callable[[], str],
-                          read_state: StateRead) -> Tuple[Verdict, str]:
+def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
+                          ) -> Tuple[Verdict, str]:
     """Whether the side checkout at <path> is finished, and the branch the
     sweep deletes when it is - "" where none was read: a clean tree, and
     either a finished flow (finished_flow, its recorded branch), or no flow
@@ -271,16 +265,16 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str],
     recorded for it (recorded_base_of, the default branch <default> names) -
     and the branch's tip held by a merged PR (tip_covered), so the sweep's
     branch -D never drops a commit. Read through the gh adapter <gh> and the
-    git adapter <git>, a flow's state by <read_state>. A git status that
-    cannot run is unread, as an unreadable GitHub is, so nothing is removed
-    on a tree that could not be read."""
+    git adapter <git>. A git status that cannot run is unread, as an
+    unreadable GitHub is, so nothing is removed on a tree that could not be
+    read."""
     status, why = tree_status(git, path)
     if status is None:
         return Verdict(UNREAD, why), ""
     if status:
         return _not_finished("uncommitted changes or untracked files"), ""
     if checkout_has_flow(path):
-        verdict, branch, merged = finished_flow(gh, flow_state_file(path), default, read_state)
+        verdict, branch, merged = finished_flow(gh, flow_state_file(path), default)
         if verdict.code != FINISHED:
             return verdict, branch
         return tip_covered(git, branch, merged), branch
@@ -574,11 +568,9 @@ def side_checkout_prune(argv: Sequence[str], gh, git, env: Mapping[str, str], ro
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(gh, flow_state_file(checkout.path), default,
-                                                   flow_state_get_many)
+                verdict, branch, _ = finished_flow(gh, flow_state_file(checkout.path), default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(gh, git, checkout.path, default,
-                                                        flow_state_get_many)
+                verdict, branch = side_checkout_verdict(gh, git, checkout.path, default)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)

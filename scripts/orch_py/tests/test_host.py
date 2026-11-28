@@ -71,3 +71,13 @@ def test_print_next_block_on_antigravity(capsys):
         "Paused.\n\n  Next: /clear, then ask for the next phase with /orch-flow\n",
         "",
     )
+
+
+@pytest.mark.parametrize("project_path, expected", [
+    ("/p", "junie"),
+    (" ", "junie"),
+    ("", "claude"),
+], ids=["path", "blank-but-non-empty", "empty"])
+def test_host_from_project_path_is_junie_only_for_a_non_empty_project_path(
+        project_path, expected):
+    assert host.host_from_project_path(project_path) == expected

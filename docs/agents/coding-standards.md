@@ -27,11 +27,14 @@ a judgement call.
 Never write a hand-rolled `printf 'orch: ...' >&2`. `die` and `die2` print the
 message and exit; `warn` prints it and returns, for a non-fatal message.
 The exceptions are the checks that run before `die` can be loaded, each
-printing its own `orch: ` line: the bash version guard at the top of `orch.sh`
-and its `python3` check (`orch_python_require`), since `orch.sh` sources
+printing its own `orch: ` line: `orch.sh`'s `python3` check
+(`orch_python_require`), since `orch.sh` sources
 nothing, and `require_python` in the Python entry point
 (`scripts/orch_py/orch/__main__.py`), which runs before `orch.common`'s `die`
-is imported.
+is imported. The hooks are the other: `scripts/orch_py/hook.py` writes its
+unknown-hook line by hand for the same reason, and each hook in
+`scripts/orch_py/orch/hooks/` returns its stderr, `orch: ` lines included, in
+its result for `hook.py` to write, never printing it.
 
 A command that reserves exit 1 for a meaningful "no" exits 1 only for that "no"
 and exits 2 on every other failure: each death that is not the "no" itself goes

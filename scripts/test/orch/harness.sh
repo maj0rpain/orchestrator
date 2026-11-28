@@ -42,7 +42,7 @@ SOURCEABLE_TEST_HELPERS=(gh_adapter_fake.sh tally.sh fifo.sh counting.sh fails.s
 # harness file's non-gate sections (in planted order) and the core set.
 TR_GATE="$PYTEST_SUITE,orch_test.sh,test-helper placement (#1006),helper body copies (#3170)"
 TR_HARNESS="isolation,the parallel runner (#780)"
-TR_CORE="$TR_HARNESS,hooks_test.sh,docs_lint.sh,version_bump_test.sh,autopilot_container_test.sh,autopilot_up_test.sh,lens_bench_test.sh"
+TR_CORE="$TR_HARNESS,docs_lint.sh,version_bump_test.sh,autopilot_container_test.sh,autopilot_up_test.sh,lens_bench_test.sh"
 tr_git() { local dir="$1"; shift; git -C "$dir" -c user.name=t -c user.email=t@example.com "$@"; }
 tr_put() {
   local dir="$1" path="$2"
@@ -74,17 +74,17 @@ tr_commit() {
   tr_git "$1" update-ref refs/remotes/origin/main HEAD
 }
 
+# assert_ne <name> <a> <b>: passes when <a> differs from <b>.
+assert_ne() {
+  if [ "$2" != "$3" ]; then ok "$1"; else bad "$1" "expected anything but '$3'"; fi
+}
+
 # count_lines [<grep flag>...] <pattern> <text>: prints how many lines of
 # <text> match <pattern>. Every argument before the last two goes to grep
 # as-is.
 count_lines() {
   local pattern="${*: -2:1}" text="${!#}"
   printf '%s\n' "$text" | grep -c "${@:1:$#-2}" "$pattern"
-}
-
-# assert_lt <name> <a> <b>: passes when the integer <a> is below <b>.
-assert_lt() {
-  if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 is not below $3"; fi
 }
 
 # slot_hold <pool> <slot>: creates <pool> and holds <slot>'s lock in a
@@ -172,7 +172,7 @@ planted_minimal_tree() {
   mkdir -p "$t/orch" "$dir/scripts/dev" || return 1
   (cd "$PLUGIN_ROOT/scripts/test" && cp "${ALL_RUNNER_FILES[@]}" orch_test.sh \
     git_env.sh "${SOURCEABLE_TEST_HELPERS[@]}" shell_code.awk "$t/" && cp orch/setup.sh "$t/orch/" &&
-    cp ../flow-state.sh "$dir/scripts/" && cp ../dev/section-durations.sh "$dir/scripts/dev/") || return 1
+    cp ../dev/section-durations.sh "$dir/scripts/dev/") || return 1
   printf '%s\n' '# --- isolation ---' 'echo; echo isolation; ok "isolation ran"' >"$t/orch/harness.sh" || return 1
   printf '#!/usr/bin/env bash\necho; echo "1 passed, 0 failed"\n' >"$t/$PYTEST_SUITE" || return 1
   plant_file "$t/orch" zz-planted.sh || return 1
@@ -493,12 +493,6 @@ term_run() {
   kill -TERM "$pid"
   wait "$pid"; term_st=$?
   term_secs=$((SECONDS - t0))
-}
-
-# assert_not_contains <name> <text> <needle>: passes when <text> holds no
-# <needle>.
-assert_not_contains() {
-  case "$2" in *"$3"*) bad "$1" "output contained '$3': $2" ;; *) ok "$1" ;; esac
 }
 
 # col0_names <file>: the names of the functions defined at column 0 of <file>.
@@ -1051,7 +1045,7 @@ rm -rf "$ord_dir"
 # section and five planted sections - over planted durations: CPU tenths 50,
 # 40, 30 and 20 for s1 to s4, s5 unlisted (so it weighs the median of the
 # listed sections, 30: the lower of the middle 30 and 40), 70 for
-# hooks_test.sh and 10 for shellcheck, which group 1 starts with (80). The wall
+# docs_lint.sh and 10 for shellcheck, which group 1 starts with (80). The wall
 # tenths differ on purpose (10, 30, 20, 5, 9, 9): a dealing by wall gives other
 # groups. The line of 99 for a section that no longer exists is not counted in
 # the median (counting it would make it 40). Two groups deal, heaviest first (s3
@@ -1074,7 +1068,7 @@ for sh_s in "${SUITES[@]}"; do
   [ -e "$sh_t/$sh_s" ] || echo 'echo; echo "1 passed, 0 failed"' >"$sh_t/$sh_s"
 done
 printf '%s\n' "10	50	shard s1" "30	40	shard s2" "20	30	shard s3" "5	20	shard s4" \
-  "9	70	hooks_test.sh" "9	10	shellcheck" "1	99	a section that no longer exists" \
+  "9	70	docs_lint.sh" "9	10	shellcheck" "1	99	a section that no longer exists" \
   >"$sh_t/section-durations.tsv"
 sh_log="$sh_dir/log"
 sh_seen="$sh_dir/seen"
@@ -1099,7 +1093,7 @@ assert_eq "its sections start unlisted first, then by wall though the CPU order 
 # The same planted durations with a fingerprint column on every line but the
 # one for the lint step deal and start the same.
 printf '%s\n' "10	50	shard s1	fp" "30	40	shard s2	fp" "20	30	shard s3	fp" "5	20	shard s4	fp" \
-  "9	70	hooks_test.sh	fp" "9	10	shellcheck" "1	99	a section that no longer exists	fp" \
+  "9	70	docs_lint.sh	fp" "9	10	shellcheck" "1	99	a section that no longer exists	fp" \
   >"$sh_t/section-durations.tsv"
 sh_run 1/2
 assert_eq "a four-column file gives group 1 the same sections" "$sh_printed" "isolation,s3,s4,"
@@ -1132,7 +1126,7 @@ assert_eq "and its sections start unlisted first, then by wall" "$sh_started" "s
 # group 2.
 sh_case "a suite and a shellcheck line with 0 CPU weigh 0" "isolation,s1,s3,s5," \
   "9	10	shard s1" "9	10	shard s2" "9	10	shard s3" "9	10	shard s4" "9	10	shard s5" \
-  "99	0	hooks_test.sh" "99	0	shellcheck"
+  "99	0	docs_lint.sh" "99	0	shellcheck"
 # Ties: s1 and s2 weigh 20, s3 and s4 10, s5 0. Of s1 and s2 the earlier is
 # dealt first, to group 1, so s3 lands there on the 20-20 tie, s4 in group 2,
 # and s5 in group 1 on the 30-30 tie. The reverse walk order flips both ties
@@ -1156,7 +1150,7 @@ sh_case "an odd count of listed sections: each of two unlisted weighs the middle
 # that no longer exists is covered by the default planted file, whose 99-CPU
 # line would make the median 40 if counted.
 sh_case "a line for another suite or for shellcheck is not counted in the median" "isolation,s1,s5," \
-  "1	40	shard s1" "1	30	shard s2" "1	20	shard s3" "1	0	hooks_test.sh" "1	0	shellcheck"
+  "1	40	shard s1" "1	30	shard s2" "1	20	shard s3" "1	0	docs_lint.sh" "1	0	shellcheck"
 # s5 is listed at 0 (median 30 of 50, 40, 30, 20, 0): it weighs 0, so it comes
 # last and lands in group 1 on the 70-70 tie, with s1 and s4. Weighed as the
 # unlisted 30 it would give group 1 s1 and s5.
@@ -1245,7 +1239,7 @@ sh_all 1/2
 assert_status "all.sh in group 1 passes" "$sh_st" 0
 assert_eq "group 1 runs every suite" "$(log_count "$sh_all_dir/scripts/test/log")" "${#SUITES[@]}"
 assert_contains "orch_test.sh gets the setting" "$(cat "$sh_all_dir/scripts/test/log")" "orch_test.sh shard=1/2"
-assert_contains "no other suite does" "$(cat "$sh_all_dir/scripts/test/log")" "hooks_test.sh shard=unset"
+assert_contains "no other suite does" "$(cat "$sh_all_dir/scripts/test/log")" "docs_lint.sh shard=unset"
 assert_eq "group 1 runs shellcheck" "$([ -s "$sh_all_dir/sc.log" ] && echo yes || echo no)" "yes"
 assert_eq "and its verdict counts every part, the pytest suite's included" "$(printf '%s\n' "$sh_out" | tail -n 1)" \
   "all.sh: PASS ($((${#SUITES[@]} + 2)) parts)"
@@ -1966,7 +1960,7 @@ fi
 # an entry. A passing run's leaks are
 # all.sh's check: it runs every suite in one fresh TMPDIR and fails the run on
 # anything left behind. Here, only TERM mid-run.
-for root_suite in hooks_test.sh version_bump_test.sh lens_bench_test.sh; do
+for root_suite in version_bump_test.sh lens_bench_test.sh; do
   root_script="$(dirname "$SUITE_SCRIPT")/$root_suite"
   root_fresh
   TMPDIR="$root_tmp" ORCH_TEST_QUIET=1 bash "$root_script" >/dev/null 2>&1 &
@@ -2133,7 +2127,7 @@ assert_status "the reader succeeds over the real all.sh" "$st" 0
 for all_case in none two empty missing; do
   case "$all_case" in
     none) all_text='suites_list=(a.sh)' ;;
-    two) all_text="$(printf 'suites=(orch_test.sh)\nsuites=(hooks_test.sh)')" ;;
+    two) all_text="$(printf 'suites=(orch_test.sh)\nsuites=(docs_lint.sh)')" ;;
     empty) all_text='suites=()' ;;
     missing) all_text='suites=(orch_test.sh no_such_suite.sh)' ;;
   esac
@@ -2303,9 +2297,9 @@ assert_eq "a suite that exits non-zero after a valid summary is named in the FAI
 # Leftover temp files and shellcheck findings together: both are named, in
 # the order their messages print.
 all_sc_stub 1 "$all_finding1"
-all_swap hooks_test.sh ': >"$TMPDIR/left_behind"'
+all_swap version_bump_test.sh ': >"$TMPDIR/left_behind"'
 out="$(all_run 2>&1)"; st=$?
-all_restore hooks_test.sh
+all_restore version_bump_test.sh
 all_sc_stub 0
 assert_status "leftover temp files and a shellcheck finding fail the run" "$st" 1
 assert_eq "leftover temp files and shellcheck findings end exactly on both names" \
@@ -2361,9 +2355,9 @@ rm -f "$all_dir/log"
 out="$(all_run 2>&1)"
 assert_eq "leaves an unset ORCH_TEST_JOBS unset" "$(grep -c 'jobs=unset ' "$all_dir/log")" "$all_n"
 
-all_swap hooks_test.sh 'echo "a stub stderr line" >&2'
+all_swap version_bump_test.sh 'echo "a stub stderr line" >&2'
 all_run >"$all_root/stdout" 2>"$all_root/stderr"
-all_restore hooks_test.sh
+all_restore version_bump_test.sh
 assert_eq "passes a suite's stderr through to stderr" \
   "$(grep -c 'a stub stderr line' "$all_root/stderr")" "1"
 assert_eq "keeps a suite's stderr off stdout" \
@@ -2419,24 +2413,25 @@ assert_eq "a missing shellcheck in CI ends on a FAIL verdict naming shellcheck" 
   "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (shellcheck)"
 
 # A suite that dies before its summary (#626): orch_test.sh's stub fails
-# after a FAIL line and ends on a line that is no summary, hooks_test.sh's
-# prints nothing, and docs_lint.sh exits 0 on a stray last line (#2260). Last,
-# so the stubs are overwritten outright and never restored.
+# after a FAIL line and ends on a line that is no summary,
+# version_bump_test.sh's prints nothing, and docs_lint.sh exits 0 on a stray
+# last line (#2260). Last, so the stubs are overwritten outright and never
+# restored.
 printf '%s\n' '#!/usr/bin/env bash' \
   "printf '  FAIL a dying failure\\n     its dying detail\\nsomething went wrong\\n'" \
   'exit 3' >"$all_dir/orch_test.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'exit 4' >"$all_dir/hooks_test.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 4' >"$all_dir/version_bump_test.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "a stray last line"' >"$all_dir/docs_lint.sh"
 out="$(all_run 2>&1)"; st=$?
 assert_status "a suite that died before its summary fails the run" "$st" 1
 assert_contains "says a suite died before its summary, after its FAIL lines" "$out" \
   "$(printf '  FAIL a dying failure\n     its dying detail\norch_test.sh: died before its summary (exit 3)')"
 assert_contains "says a suite that printed nothing died before its summary" "$out" \
-  "hooks_test.sh: died before its summary (exit 4)"
+  "version_bump_test.sh: died before its summary (exit 4)"
 assert_contains "says a suite that exited 0 on a non-summary last line died before its summary" "$out" \
   "docs_lint.sh: died before its summary (exit 0)"
 assert_eq "suites that died before their summary are named in the FAIL verdict" \
-  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, hooks_test.sh, docs_lint.sh)"
+  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, docs_lint.sh, version_bump_test.sh)"
 # A header then a summary line passes: the last line is read, not any line.
 printf '%s\n' '#!/usr/bin/env bash' 'echo "a section header"' 'echo; echo "3 passed, 0 failed"' \
   >"$all_dir/docs_lint.sh"
@@ -2445,7 +2440,7 @@ assert_contains "a suite with a header then a summary line passes" "$out" \
   "docs_lint.sh: 3 passed, 0 failed"
 assert_not_contains "and is not said to have died" "$out" "docs_lint.sh: died"
 assert_eq "and is left out of the FAIL verdict" \
-  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, hooks_test.sh)"
+  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, version_bump_test.sh)"
 rm -rf "$all_root"
 
 # --- all.sh's suite list holds every runner (#1941) ---------------------------
@@ -2734,7 +2729,7 @@ cp "$jp_tests/affected.sh" "$jp_tree/scripts/test/"
 git -C "$jp_tree" init -q -b main
 git -C "$jp_tree" add -A
 git -C "$jp_tree" -c user.name=t -c user.email=t@example.com commit -qm init
-echo '# changed' >>"$jp_tree/scripts/test/hooks_test.sh"
+echo '# changed' >>"$jp_tree/scripts/test/autopilot_container_test.sh"
 echo '# changed' >>"$jp_tree/scripts/test/version_bump_test.sh"
 : >"$jp_log"
 jp_runner "$jp_dir/cpu2" "$jp_dir/pool21" 4 affected.sh HEAD; jp_s1=$?
@@ -2742,7 +2737,7 @@ assert_status "affected.sh over a failing stub suite exits 1" "$jp_s1" 1
 assert_eq "affected.sh on a 2-slot pool runs at most 2 jobs at once" "$(log_peak "$jp_log")" "2"
 assert_eq "its selected stub suites all ran" "$(grep -c '^+ ' "$jp_log")" "3"
 assert_eq "its report keeps the selection order" \
-  "$(grep -oE '^[a-z_]+\.sh: [0-9]+ passed' "$jp_dir/out" | cut -d: -f1 | tr '\n' ' ')" "$PYTEST_SUITE orch_test.sh hooks_test.sh docs_lint.sh version_bump_test.sh "
+  "$(grep -oE '^[a-z_]+\.sh: [0-9]+ passed' "$jp_dir/out" | cut -d: -f1 | tr '\n' ' ')" "$PYTEST_SUITE orch_test.sh docs_lint.sh version_bump_test.sh autopilot_container_test.sh "
 assert_contains "the verdict names the failing suite" "$(tail -n 1 "$jp_dir/out")" "affected.sh: FAIL (docs_lint.sh"
 assert_eq "affected.sh starts its other suites before any orch_test.sh section" \
   "$(awk '/^\+ / { n++ } /^\+$/ { print n + 0; exit }' "$jp_log")" "3"
@@ -4205,16 +4200,15 @@ tr_init "$af"
 tr_put "$af" scripts/test/orch/branch.sh 'x=1' '# --- branch create ---' '# --- branch (x.y) retire ---'
 tr_put "$af" scripts/test/orch/planted.sh '# --- planted ---'
 tr_put "$af" scripts/test/orch/common.sh '# --- common one ---'
-for af_f in flow-state host init redo review triage-labels; do
+for af_f in init redo review; do
   tr_put "$af" "scripts/test/orch/$af_f.sh" "# --- $af_f s ---"
 done
+tr_put "$af" scripts/test/orch/hook-edit-width.sh '# --- edit width s ---'
 for af_f in scripts/orch.sh scripts/orch/common.sh scripts/orch/branch.sh \
   scripts/orch/planted.sh scripts/test/orch/setup.sh \
-  scripts/test/gh_adapter_fake.sh scripts/hook-guard.sh \
+  scripts/test/gh_adapter_fake.sh \
   scripts/version-bump.sh scripts/autopilot-container.sh scripts/autopilot-up.sh \
-  scripts/dev/lens-bench.sh scripts/dev/other.sh \
-  scripts/flow-state.sh scripts/host.sh scripts/bash-walk.sh scripts/paste-guard.sh \
-  scripts/planning-allowlist.sh scripts/triage-labels.sh scripts/dev/hook-edit-width.sh \
+  scripts/dev/lens-bench.sh scripts/dev/other.sh scripts/dev/hook-edit-width.sh \
   scripts/dev/width.sh scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
   tr_put "$af" "$af_f"
@@ -4299,10 +4293,8 @@ af_row() {
   tr_put "$af" "$2" changed
   assert_eq "$1" "$(tr_plan "$af" origin/rel)" "$3"
 }
-af_row "a hook script selects hooks_test.sh" scripts/hook-guard.sh \
-  "$TR_GATE,hooks_test.sh,docs_lint.sh,scripts/hook-guard.sh"
-af_row "hooks.json selects hooks_test.sh, with nothing to shellcheck" hooks/hooks.json \
-  "$TR_GATE,hooks_test.sh,docs_lint.sh"
+af_row "hooks.json selects nothing more, the pytest suite testing it" hooks/hooks.json \
+  "$TR_GATE,docs_lint.sh"
 af_row "version-bump.sh selects its test file" scripts/version-bump.sh \
   "$TR_GATE,docs_lint.sh,version_bump_test.sh,scripts/version-bump.sh"
 af_row "autopilot-container.sh selects its test file" scripts/autopilot-container.sh \
@@ -4319,8 +4311,8 @@ af_row "a markdown lens-bench fixture selects the lens bench suite" scripts/dev/
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
 af_row "a markdown lens-bench test fixture selects the lens bench suite" scripts/test/lens-bench/run-1/map.md \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
-af_row "a Python package module selects the hooks suite, not the full suite" \
-  scripts/orch_py/orch/cli.py "$TR_GATE,hooks_test.sh,docs_lint.sh"
+af_row "a Python package module selects nothing more, not the full suite" \
+  scripts/orch_py/orch/cli.py "$TR_GATE,docs_lint.sh"
 af_row "the pytest suite's wrapper selects the harness sections, and shellchecks itself" \
   "scripts/test/$PYTEST_SUITE" "$TR_GATE,$TR_HARNESS,docs_lint.sh,scripts/test/$PYTEST_SUITE"
 af_row "a skill selects nothing more" skills/s/SKILL.md "$TR_GATE,docs_lint.sh"
@@ -4364,25 +4356,15 @@ assert_eq "the common module's section file selects its own sections alone" "$(t
   "$TR_GATE,common one,common two,docs_lint.sh,scripts/test/orch/common.sh"
 
 # The new rows (#3548).
-af_hooks_s="hooks_test.sh,docs_lint.sh"
-af_row "flow-state.sh selects the core set and the flow-state sections" scripts/flow-state.sh \
-  "$TR_GATE,flow-state s,$TR_HARNESS,$af_core_s,scripts/flow-state.sh"
-af_row "host.sh selects the core set and the host sections" scripts/host.sh \
-  "$TR_GATE,$TR_HARNESS,host s,$af_core_s,scripts/host.sh"
-af_row "bash-walk.sh selects the hooks suite" scripts/bash-walk.sh "$TR_GATE,$af_hooks_s,scripts/bash-walk.sh"
-af_row "paste-guard.sh selects the hooks suite" scripts/paste-guard.sh "$TR_GATE,$af_hooks_s,scripts/paste-guard.sh"
-af_row "planning-allowlist.sh selects the hooks suite" scripts/planning-allowlist.sh \
-  "$TR_GATE,$af_hooks_s,scripts/planning-allowlist.sh"
-af_row "triage-labels.sh selects the hooks suite and the triage-labels sections" scripts/triage-labels.sh \
-  "$TR_GATE,triage-labels s,$af_hooks_s,scripts/triage-labels.sh"
+af_width_s="$TR_HARNESS,edit width s,docs_lint.sh"
 af_row "a dev script other than the lens bench selects the harness sections" scripts/dev/other.sh \
   "$TR_GATE,$TR_HARNESS,docs_lint.sh,scripts/dev/other.sh"
-af_row "the edit width hook selects the harness sections and the hooks suite" scripts/dev/hook-edit-width.sh \
-  "$TR_GATE,$TR_HARNESS,$af_hooks_s,scripts/dev/hook-edit-width.sh"
-af_row "width.sh selects the harness sections and the hooks suite" scripts/dev/width.sh \
-  "$TR_GATE,$TR_HARNESS,$af_hooks_s,scripts/dev/width.sh"
-af_row "the shell-code awk program selects the harness sections and the hooks suite" scripts/test/shell_code.awk \
-  "$TR_GATE,$TR_HARNESS,$af_hooks_s"
+af_row "the edit width hook selects the harness and width hook sections" scripts/dev/hook-edit-width.sh \
+  "$TR_GATE,$af_width_s,scripts/dev/hook-edit-width.sh"
+af_row "width.sh selects the harness and width hook sections" scripts/dev/width.sh \
+  "$TR_GATE,$af_width_s,scripts/dev/width.sh"
+af_row "the shell-code awk program selects the harness and width hook sections" scripts/test/shell_code.awk \
+  "$TR_GATE,$af_width_s"
 af_row "a docker file selects the container and up suites" docker/Dockerfile \
   "$TR_GATE,docs_lint.sh,autopilot_container_test.sh,autopilot_up_test.sh"
 af_row ".dockerignore selects the container and up suites" .dockerignore \
@@ -4403,19 +4385,19 @@ assert_eq ".shellcheckrc selects the harness sections and shellchecks every scri
 # The line order, with every kind of change at once.
 af_reset
 for af_f in scripts/dev/lens-bench.sh scripts/autopilot-up.sh scripts/autopilot-container.sh \
-  scripts/version-bump.sh scripts/hook-guard.sh scripts/orch/planted.sh; do
+  scripts/version-bump.sh scripts/orch/planted.sh; do
   tr_put "$af" "$af_f" changed
 done
 tr_put "$af" scripts/test/orch/branch.sh 'x=2' '# --- branch create ---' '# --- branch (x.y) retire ---'
 assert_eq "the suites in all.sh's order, sections after orch_test.sh, shellcheck last" \
   "$(tr_plan "$af" origin/rel)" \
-  "$TR_GATE,branch create,branch (x.y) retire,planted,hooks_test.sh,docs_lint.sh,version_bump_test.sh,autopilot_container_test.sh,autopilot_up_test.sh,lens_bench_test.sh,scripts/autopilot-container.sh,scripts/autopilot-up.sh,scripts/dev/lens-bench.sh,scripts/hook-guard.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh,scripts/version-bump.sh"
+  "$TR_GATE,branch create,branch (x.y) retire,planted,docs_lint.sh,version_bump_test.sh,autopilot_container_test.sh,autopilot_up_test.sh,lens_bench_test.sh,scripts/autopilot-container.sh,scripts/autopilot-up.sh,scripts/dev/lens-bench.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh,scripts/version-bump.sh"
 
 # Deletions.
 af_reset
-rm "$af/scripts/hook-guard.sh"
+rm "$af/scripts/dev/lens-bench.sh"
 assert_eq "a deleted shell file is not shellchecked" "$(tr_plan "$af" origin/rel)" \
-  "$TR_GATE,hooks_test.sh,docs_lint.sh"
+  "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
 rm "$af/scripts/orch/planted.sh"
 assert_eq "a deleted module selects the core set" "$(tr_plan "$af" origin/rel)" "$TR_GATE,$TR_CORE"
 af_reset
@@ -4424,11 +4406,11 @@ assert_eq "a deleted section file selects the core set" "$(tr_plan "$af" origin/
 
 # The ref.
 af_reset
-tr_put "$af" scripts/hook-guard.sh changed
+tr_put "$af" scripts/dev/lens-bench.sh changed
 tr_git "$af" add -A
-tr_git "$af" commit -qm hook
+tr_git "$af" commit -qm bench
 assert_eq "a given ref bounds the range" "$(tr_plan "$af" HEAD~1)" \
-  "$TR_GATE,hooks_test.sh,docs_lint.sh,scripts/hook-guard.sh"
+  "$TR_GATE,docs_lint.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh"
 assert_eq "--plan takes the ref after it, as a run takes it alone" \
   "$(cd "$af" && bash scripts/test/affected.sh HEAD~1 --plan | paste -sd, -)" \
   "$(tr_plan "$af" HEAD~1)"
@@ -4514,7 +4496,7 @@ done
 tr_git "$af" add -A
 tr_git "$af" commit -qm stubs
 af_feat="$(tr_git "$af" rev-parse HEAD)"
-tr_put "$af" scripts/hook-guard.sh 'echo ok'
+tr_put "$af" scripts/dev/lens-bench.sh 'echo ok'
 # A shellcheck stub, first on PATH for the runs meant to have shellcheck: one
 # gcc-format line per argument file containing $(ls), exit 1 if it printed any.
 af_sc="$af.sc"
@@ -4533,7 +4515,7 @@ STUB
 chmod +x "$af_sc/shellcheck"
 # The first run's shellcheck counts its starts (#3955): it logs each start's
 # arguments, then runs the stub. Two shell files changed, both selecting
-# hooks_test.sh.
+# lens_bench_test.sh.
 af_cnt="$af.sc-count"
 mkdir -p "$af_cnt"
 cat >"$af_cnt/shellcheck" <<STUB
@@ -4542,19 +4524,19 @@ printf '%s\n' "\$*" >>"$af_cnt/shellcheck.log"
 exec "$af_sc/shellcheck" "\$@"
 STUB
 chmod +x "$af_cnt/shellcheck"
-tr_put "$af" scripts/bash-walk.sh 'echo walk'
+tr_put "$af" scripts/dev/lens-bench/case.sh 'echo case'
 af_out="$(cd "$af" && env -u ORCH_TEST_JOBS PATH="$af_cnt:$PATH" bash scripts/test/affected.sh HEAD 2>&1)"; st=$?
 assert_status "a passing run exits 0" "$st" 0
 assert_eq "shellcheck starts once per selected file, each given exactly one file" \
   "$(LC_ALL=C sort "$af_cnt/shellcheck.log")" \
-  "-S warning -f gcc scripts/bash-walk.sh
--S warning -f gcc scripts/hook-guard.sh"
+  "-S warning -f gcc scripts/dev/lens-bench.sh
+-S warning -f gcc scripts/dev/lens-bench/case.sh"
 rm -rf "$af_cnt"
 assert_eq "printing each part's summary in order, the pytest suite's first, shellcheck last" "$af_out" \
   "$PYTEST_SUITE: 7 passed, 0 failed
 orch_test.sh: 7 passed, 0 failed
-hooks_test.sh: 7 passed, 0 failed
 docs_lint.sh: 7 passed, 0 failed
+lens_bench_test.sh: 7 passed, 0 failed
 shellcheck: 0 findings
 affected.sh: PASS (5 parts)"
 assert_contains "orch_test.sh got the placement sections as its filter" \
@@ -4625,7 +4607,7 @@ assert_eq "and runs no suite" "$(log_count "$af.log")" "0"
 if command -v flock >/dev/null 2>&1; then
   pool_cpu_file "$af.cpu" 1
   slot_hold "$af.pool" 1 || bad "holds the slot"
-  tr_put "$af" scripts/hook-guard.sh 'echo ok'
+  tr_put "$af" scripts/dev/lens-bench.sh 'echo ok'
   (cd "$af" && env -u CI -u ORCH_TEST_POOL_PERCENT PATH="$af_sc:$PATH" ORCH_TEST_CPU_MAX_FILE="$af.cpu" ORCH_TEST_POOL_DIR="$af.pool" \
     timeout 30 bash scripts/test/affected.sh HEAD >/dev/null 2>"$af.err") &
   af_pid=$!
@@ -4639,22 +4621,22 @@ if command -v flock >/dev/null 2>&1; then
 else
   skip "a shellcheck run with the pool's slot held waits and says so" "flock is not installed"
 fi
-tr_put "$af" scripts/test/hooks_test.sh 'printf "  FAIL a thing\n     its detail\n"' \
+tr_put "$af" scripts/test/lens_bench_test.sh 'printf "  FAIL a thing\n     its detail\n"' \
   'echo; echo "1 passed, 1 failed"; exit 1'
-tr_put "$af" scripts/hook-guard.sh 'for f in $(ls); do echo "$f"; done'
+tr_put "$af" scripts/dev/lens-bench.sh 'for f in $(ls); do echo "$f"; done'
 af_out="$(cd "$af" && env -u ORCH_TEST_JOBS PATH="$af_sc:$PATH" bash scripts/test/affected.sh HEAD 2>&1)"; st=$?
 assert_status "a failing part makes the run exit 1" "$st" 1
 assert_contains "printing its FAIL lines and its summary" "$af_out" \
   "  FAIL a thing
      its detail
-hooks_test.sh: 1 passed, 1 failed"
+lens_bench_test.sh: 1 passed, 1 failed"
 assert_contains "and shellcheck's findings" "$af_out" "shellcheck: 1 findings"
 assert_eq "ending on a FAIL verdict naming the failing parts" "$(printf '%s\n' "$af_out" | tail -n 1)" \
-  "affected.sh: FAIL (hooks_test.sh, shellcheck)"
+  "affected.sh: FAIL (lens_bench_test.sh, shellcheck)"
 
 # A failing pytest suite fails the run, whatever the selection.
-tr_put "$af" scripts/test/hooks_test.sh 'echo; echo "7 passed, 0 failed"'
-tr_put "$af" scripts/hook-guard.sh 'echo ok'
+tr_put "$af" scripts/test/lens_bench_test.sh 'echo; echo "7 passed, 0 failed"'
+tr_put "$af" scripts/dev/lens-bench.sh 'echo ok'
 tr_put "$af" "scripts/test/$PYTEST_SUITE" 'printf "  FAIL tests/test_a.py::test_one\n"' \
   'echo "0 passed, 1 failed"; exit 1'
 af_out="$(cd "$af" && env -u ORCH_TEST_JOBS PATH="$af_sc:$PATH" bash scripts/test/affected.sh HEAD 2>&1)"; st=$?
@@ -4666,14 +4648,14 @@ assert_eq "ending on a FAIL verdict naming it" "$(printf '%s\n' "$af_out" | tail
 tr_git "$af" checkout -q -- "scripts/test/$PYTEST_SUITE"
 
 # A suite that exits 0 on a header, with no summary line, died before it.
-tr_put "$af" scripts/test/hooks_test.sh 'echo "a section header"'
-tr_put "$af" scripts/hook-guard.sh 'echo ok'
+tr_put "$af" scripts/test/lens_bench_test.sh 'echo "a section header"'
+tr_put "$af" scripts/dev/lens-bench.sh 'echo ok'
 af_out="$(cd "$af" && env -u ORCH_TEST_JOBS PATH="$af_sc:$PATH" bash scripts/test/affected.sh HEAD 2>&1)"; st=$?
 assert_status "a suite that exited 0 without its summary makes the run exit 1" "$st" 1
 assert_contains "and is reported as died before its summary" "$af_out" \
-  "hooks_test.sh: died before its summary (exit 0)"
+  "lens_bench_test.sh: died before its summary (exit 0)"
 assert_eq "ending on a FAIL verdict naming only that suite" "$(printf '%s\n' "$af_out" | tail -n 1)" \
-  "affected.sh: FAIL (hooks_test.sh)"
+  "affected.sh: FAIL (lens_bench_test.sh)"
 
 # The verdict line (the last stdout line), on a PATH without shellcheck: its
 # links are the tools the runners and the fixture need.
@@ -4695,7 +4677,7 @@ af_verdict_run() {
   st=$?
 }
 # A passing selection: the passing stub back, shellcheck skipped.
-tr_put "$af" scripts/test/hooks_test.sh 'echo; echo "7 passed, 0 failed"'
+tr_put "$af" scripts/test/lens_bench_test.sh 'echo; echo "7 passed, 0 failed"'
 af_verdict_run -- HEAD
 assert_status "a passing selection exits 0 without shellcheck outside CI" "$st" 0
 assert_contains "a missing shellcheck outside CI prints its skipped line" "$af_out" \
@@ -4708,7 +4690,7 @@ assert_eq "a missing shellcheck under CI ends on a FAIL verdict naming shellchec
   "$(printf '%s\n' "$af_out" | tail -n 1)" "affected.sh: FAIL (shellcheck)"
 # No shell file changed: shellcheck's own line still counts.
 tr_git "$af" checkout -q -f -- . 2>/dev/null
-rm -f "$af/scripts/hook-guard.sh"
+rm -rf "$af/scripts/dev/lens-bench/"
 tr_git "$af" reset -q --hard "$af_feat"
 af_verdict_run -- HEAD
 assert_eq "a selection with no changed shell file counts shellcheck's line" \
@@ -4724,8 +4706,8 @@ af_verdict_run -- --bogus
 assert_status "a usage error exits 2" "$st" 2
 assert_eq "a usage error prints no verdict on stdout" "$af_out" ""
 # A TERM stop prints no verdict.
-tr_put "$af" scripts/test/hooks_test.sh "echo \$\$ >'$af.pid'" 'sleep 30'
-tr_put "$af" scripts/hook-guard.sh 'echo ok'
+tr_put "$af" scripts/test/lens_bench_test.sh "echo \$\$ >'$af.pid'" 'sleep 30'
+tr_put "$af" scripts/dev/lens-bench.sh 'echo ok'
 term_run "$af.stdout" /dev/null "$af.pid" -- \
   bash -c 'cd "$1" && shift && exec "$@"' _ "$af" \
   env -u CI PATH="$af_bin" bash scripts/test/affected.sh HEAD
@@ -4734,7 +4716,7 @@ assert_status "TERM to affected.sh exits 130" "$term_st" 130
 assert_eq "TERM to affected.sh prints no verdict" "$(grep -c ': \(PASS\|FAIL\) (' "$af.stdout")" "0"
 # A set ORCH_TEST_SHARD never narrows a ticket verification: the suites see it
 # unset on the mapped path and on the full-suite fallback.
-tr_put "$af" scripts/test/hooks_test.sh 'echo; echo "7 passed, 0 failed"'
+tr_put "$af" scripts/test/lens_bench_test.sh 'echo; echo "7 passed, 0 failed"'
 tr_put "$af" scripts/test/orch_test.sh "echo \"shard=\${ORCH_TEST_SHARD:-unset}\" >>'$af.log'" \
   'echo; echo "7 passed, 0 failed"'
 : >"$af.log"
@@ -4759,14 +4741,14 @@ unset -f af_reset af_row
 echo
 echo "the row rule (#3549)"
 af_script="$PLUGIN_ROOT/scripts/test/affected.sh"
-out="$(bash "$af_script" --row scripts/orch/common.sh scripts/flow-state.sh scripts/dev/helpers.sh \
-  scripts/test/hooks_test.sh scripts/test/orch/setup.sh scripts/test/section-durations.tsv \
+out="$(bash "$af_script" --row scripts/orch/common.sh scripts/version-bump.sh scripts/dev/helpers.sh \
+  scripts/test/version_bump_test.sh scripts/test/orch/setup.sh scripts/test/section-durations.tsv \
   scripts/nothing.txt scripts/orch/zz-no-section.sh scripts/orch/zz-gone.sh </dev/null)"; st=$?
 assert_status "--row exits 0 whether it prints named or none" "$st" 0
 assert_eq "--row prints named for each kind of row and none for an unnamed path" "$out" "scripts/orch/common.sh	named
-scripts/flow-state.sh	named
+scripts/version-bump.sh	named
 scripts/dev/helpers.sh	named
-scripts/test/hooks_test.sh	named
+scripts/test/version_bump_test.sh	named
 scripts/test/orch/setup.sh	named
 scripts/test/section-durations.tsv	named
 scripts/nothing.txt	none
@@ -4802,7 +4784,7 @@ echo
 echo "the shared test support, function by function (#3550)"
 sf="$(mktemp -d)"
 tr_init "$sf"
-tr_put "$sf" scripts/test/hooks_test.sh 'fifo_probe' 'fails_bin'
+tr_put "$sf" scripts/test/version_bump_test.sh 'fifo_probe' 'fails_bin'
 tr_put "$sf" scripts/test/orch/setup.sh '# helper_a is called by branch.sh.' \
   'helper_a() { echo a; }' \
   'helper_b() {' '  # calls helper_a' '  helper_a' '}' \
@@ -4833,11 +4815,11 @@ assert_eq "a removed helper selects the files that still call it" \
 tr_reset "$sf"
 tr_put "$sf" scripts/test/fifo.sh 'fifo_probe() { :; :; }'
 assert_eq "a changed helper selects the suites that call it" \
-  "$(tr_plan "$sf" origin/main)" "$TR_GATE,hooks_test.sh,docs_lint.sh,scripts/test/fifo.sh"
+  "$(tr_plan "$sf" origin/main)" "$TR_GATE,docs_lint.sh,version_bump_test.sh,scripts/test/fifo.sh"
 tr_reset "$sf"
 tr_put "$sf" scripts/test/fails.sh 'fails_bin() { :; :; }'
 assert_eq "a changed fails_bin selects a section reaching it through a setup wrapper and the suite calling it directly" \
-  "$(tr_plan "$sf" origin/main)" "$TR_GATE,wrap one,hooks_test.sh,docs_lint.sh,scripts/test/fails.sh"
+  "$(tr_plan "$sf" origin/main)" "$TR_GATE,wrap one,docs_lint.sh,version_bump_test.sh,scripts/test/fails.sh"
 tr_reset "$sf"
 tr_put "$sf" "$sf_setup" '# helper_a is called by branch.sh.' \
   'helper_a() { echo a; }' \

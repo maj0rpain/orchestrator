@@ -1,72 +1,33 @@
-"""The planning allowlist in Python: its lists, texts and matcher pinned to
-the bash module the edit guard sources, and the dirty-path scan the
-flow-start check refuses with."""
+"""The planning allowlist, the one definition the edit guard, the planning
+message, the docs lint's Junie planning snippet check and the flow-start
+check read: its matcher, and the dirty-path scan the flow-start check refuses
+with."""
 from __future__ import annotations
 
-from pathlib import Path
+import pytest
 
-from conftest import bash_sourced, committed, died_of, git_repo, run_git, write_staged
+from conftest import committed, died_of, git_repo, run_git, write_staged
 from orch import planning_allowlist
 from orch.git import FakeGit, Git
-
-PLANNING_ALLOWLIST_SH = Path(__file__).resolve().parents[2] / "planning-allowlist.sh"
-
-
-def bash_lines(script, *args):
-    """The NUL-separated fields <script> prints with the bash planning
-    allowlist module sourced, <args> its positional parameters."""
-    return bash_sourced(PLANNING_ALLOWLIST_SH, script, *args).split("\0")[:-1]
-
-
-def test_the_lists_and_texts_are_the_bash_module_s():
-    bash = bash_lines(
-        'printf "%s\\0" "${PLANNING_ALLOWLIST[*]}" "${PLANNING_EXCLUSIONS[*]}" '
-        '"${PLANNING_RECORDS[*]}" "$(planning_allowlist_text)" "$(planning_records_text)" '
-        '"$(planning_record_redirect)"\n'
-    )
-
-    python = [
-        " ".join(entries) for entries in (
-            planning_allowlist.PLANNING_ALLOWLIST, planning_allowlist.PLANNING_EXCLUSIONS,
-            planning_allowlist.PLANNING_RECORDS)
-    ] + [
-        planning_allowlist.planning_allowlist_text(),
-        planning_allowlist.planning_records_text(),
-        planning_allowlist.PLANNING_RECORD_REDIRECT,
-    ]
-    assert python == bash
 
 
 # A directory prefix, an exact path, an excluded path and a planning record,
 # with the near misses each rule must refuse: a prefix's name without its
-# slash, and an exact path's longer cousin.
-JUDGED_PATHS = [
-    "docs/agents/issue-tracker.md", "docs/agents", ".scratch/plan.md",
-    "GLOSSARY.md", "GLOSSARY.md.bak", "src/GLOSSARY.md",
-    ".orchestrator/worktrees/t3/src.sh", ".orchestrator/checkouts/side/a.md",
-    ".orchestrator/handoffs/spec.md",
-    "docs/adr/0013-the-edit-guard.md", "CONTEXT-MAP.md",
-    "scripts/orch.sh",
-]
-
-
-def python_judgement(path):
-    return "%d%d%d" % (planning_allowlist.planning_allowlisted(path),
+# slash, and an exact path's longer cousin. Each path's judgement is
+# allowlisted, excluded and record, 1 for yes, as the bash matcher judged it
+# before it was deleted.
+@pytest.mark.parametrize("path, judgement", [
+    ("docs/agents/issue-tracker.md", "100"), ("docs/agents", "000"),
+    (".scratch/plan.md", "100"), ("GLOSSARY.md", "001"), ("GLOSSARY.md.bak", "000"),
+    ("src/GLOSSARY.md", "000"), (".orchestrator/worktrees/t3/src.sh", "010"),
+    (".orchestrator/checkouts/side/a.md", "010"), (".orchestrator/handoffs/spec.md", "100"),
+    ("docs/adr/0013-the-edit-guard.md", "001"), ("CONTEXT-MAP.md", "001"),
+    ("scripts/orch.sh", "000"),
+])
+def test_the_matcher_judges_a_path_allowlisted_excluded_or_a_record(path, judgement):
+    assert "%d%d%d" % (planning_allowlist.planning_allowlisted(path),
                        planning_allowlist.planning_excluded(path),
-                       planning_allowlist.planning_record(path))
-
-
-def test_the_matcher_judges_each_path_as_the_bash_one_does():
-    bash = bash_lines(
-        'judge() { "$@" && printf 1 || printf 0; }\n'
-        'for path; do\n'
-        '  judge planning_allowlisted "$path"; judge planning_excluded "$path"\n'
-        '  judge planning_record "$path"; printf "\\0"\n'
-        'done\n',
-        *JUDGED_PATHS,
-    )
-
-    assert [python_judgement(path) for path in JUDGED_PATHS] == bash
+                       planning_allowlist.planning_record(path)) == judgement
 
 
 def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_move(tmp_path):

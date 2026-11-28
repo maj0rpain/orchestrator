@@ -11,26 +11,14 @@
 # (ADR-0067), run from the orch package in scripts/orch_py/ as `python3 -m orch
 # <noun> ...` would run it, through the -c bootstrap below. The package owns
 # the noun list, the unknown-command death and the death outside a git
-# repository; this file keeps only what must run before Python can: the bash
-# version guard, the python3 check and the handoff. It is run, never sourced.
+# repository; this file keeps only what must run before Python can: the
+# python3 check and the handoff. It is run, never sourced, and stays bash
+# 3.2-compatible, so macOS's /bin/bash runs it: no [[ -v ]], declare -g,
+# ${x,,}, mapfile, declare -A or namerefs.
 #
 # Usage: orch.sh <command> [args]   (run `orch.sh help` for the list)
 
 set -euo pipefail
-
-# The bash version guard: the first lines after the options, because the hooks
-# and doctor still need bash 4.2, and an older bash would die on a raw error
-# instead. It depends on no other file, so it prints its own line - a
-# hand-written `orch: ` message (Coding Standards, section 2) - and stays bash
-# 3.2-compatible: no [[ -v ]], declare -g or ${x,,}. ORCH_BASH_VERSION
-# ("<major>.<minor>") fakes the running bash, because BASH_VERSINFO is
-# readonly; unset or empty, the real version is read.
-ORCH_BASH_JUDGED="${ORCH_BASH_VERSION:-${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}}"
-if [ "${ORCH_BASH_JUDGED%%.*}" -lt 4 ] || { [ "${ORCH_BASH_JUDGED%%.*}" -eq 4 ] && [ "${ORCH_BASH_JUDGED#*.}" -lt 2 ]; }; then
-  printf 'orch: bash %s is too old - orch.sh needs bash 4.2 or newer: brew install bash\n' "$ORCH_BASH_JUDGED" >&2
-  exit 1
-fi
-unset ORCH_BASH_JUDGED
 
 # A tool manager's shim (mise) can print a status line on stdout ahead of the
 # tool's own output, which then lands in every `$(gh ...)` capture (#465).
@@ -73,8 +61,9 @@ runpy.run_module("orch", run_name="__main__", alter_sys=True)
 # a "no", the carve-out in coding-standards rule 2). The refusal points at
 # orch.sh doctor, but for doctor and health themselves, which name the install
 # instead, as the package's entry point does on the other side: it checks the
-# 3.9+ version itself. Printed here, in the `orch: ` shape, as the version
-# guard prints its own line, since this file sources nothing.
+# 3.9+ version itself. Printed here, in the `orch: ` shape - a hand-written
+# `orch: ` message (Coding Standards, section 2) - since this file sources
+# nothing.
 orch_python_require() {
   if ! command -v python3 >/dev/null 2>&1; then
     local remedy="run orch.sh doctor"
@@ -87,10 +76,6 @@ orch_python_require() {
 }
 
 orch_python_require "${1:-help}" || exit 1
-# Doctor's bash check reports the bash running this script, which Python
-# cannot see: it is handed on as ORCH_RUNNING_BASH, trimmed of its
-# "(1)-release" tail.
-case "${1:-}" in doctor|health) export ORCH_RUNNING_BASH="${BASH_VERSION%%(*}" ;; esac
 # exec, so stdin, stdout, stderr and exit code are the noun's own, and the
 # process `orch.sh autopilot watch` or `orch.sh autopilot run` starts keeps its
 # pid, which the watch pidfile and the run records name.

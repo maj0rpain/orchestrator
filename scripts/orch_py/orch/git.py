@@ -12,12 +12,13 @@ writer (orch.common) appends under, the current branch a review pass
 starts on, the worktree list, another checkout's branch and its git folder
 the checkout scan (orch.checkout) reads, the worktree removal a side
 checkout's teardown (orch.side_checkout) makes, and the base fetch and
-detached worktree add that side-checkout add makes, the push the gh
-adapter's claim delete makes, the empty commit and its lease push the claim
-create makes, branch retire's local branch reads and rename, origin probe,
-tracking push and remote
-delete (orch.branch), the dirty paths the planning allowlist's flow-start scan
-judges, the scoped git config reads, writes and unsets
+detached worktree add that side-checkout add makes, the git-dir probes
+the edit guard (orch.hooks.guard) makes at a file's directory - whether it
+is inside a git dir, whether the repo is bare, its absolute common
+directory - the push the gh adapter's claim delete makes, the empty commit
+and its lease push the claim create makes, branch retire's local branch reads
+and rename, origin probe, tracking push and remote delete (orch.branch), the
+dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
 (`config_regexp`, `config_set`, `config_unset`) the agent noun uses, branch
 off's and branch create's fork (a new branch checked out with no tracking)
 and branch create's restart (an existing branch checked out), branch sync's
@@ -33,6 +34,8 @@ branch_exists, and the toplevel read at its worktree's path toplevel_at.
 `review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
 remote-tracking reflog with its unix dates, a commit's existence
 (has_commit) and a full-tree name listing under a path.
+A hook's adapter runs git in the environment the hook was handed, never
+os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
@@ -44,7 +47,8 @@ from __future__ import annotations
 
 import re
 import subprocess
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple, Union
+from typing import (Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set,
+                    Tuple, Union)
 
 from orch.common import ORCH_DIR_NAME, stderr_write, trim
 
@@ -111,6 +115,9 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_list": None,
     "branch_at": None,
     "absolute_git_dir_at": None,
+    "inside_git_dir_at": False,
+    "bare_at": None,
+    "absolute_git_common_dir_at": None,
     "git_common_dir": None,
     "current_branch": None,
     "push": "git gave no reason",
@@ -185,10 +192,12 @@ def _config_entries(
 
 class Git:
     """The real operations, each a `git` run in <cwd> (the current directory
-    when None)."""
+    when None) and in the environment <env> (this process's when None)."""
 
-    def __init__(self, cwd: Optional[str] = None) -> None:
+    def __init__(self, cwd: Optional[str] = None,
+                 env: Optional[Mapping[str, str]] = None) -> None:
         self.cwd = cwd
+        self.env = None if env is None else dict(env)
         self._top_level: Optional[str] = None
 
     def _run(
@@ -199,6 +208,7 @@ class Git:
         return subprocess.run(
             ["git", *args],
             cwd=self.cwd if cwd is None else cwd,
+            env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             **source,
@@ -560,6 +570,28 @@ class Git:
         rev-parse --absolute-git-dir` prints it; None where <path> is in no
         checkout."""
         return self._output(["-C", path, "rev-parse", "--absolute-git-dir"])
+
+    # The edit guard's operations (orch.hooks.guard), each at the directory
+    # it names, as the bash guard's `git -C "$dir" rev-parse` ran.
+
+    def inside_git_dir_at(self, path: str) -> bool:
+        """Whether <path> is inside a git dir, as `git -C <path> rev-parse
+        --is-inside-git-dir` answers it; False where git cannot say."""
+        return self._output(["-C", path, "rev-parse", "--is-inside-git-dir"]) == "true"
+
+    def bare_at(self, path: str) -> Optional[bool]:
+        """Whether the repository holding <path> is bare, as `git -C <path>
+        rev-parse --is-bare-repository` answers it; None where git cannot
+        say."""
+        answer = self._output(["-C", path, "rev-parse", "--is-bare-repository"])
+        return {"true": True, "false": False}.get(answer or "")
+
+    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
+        """The common directory of the repository holding <path>, as `git -C
+        <path> rev-parse --path-format=absolute --git-common-dir` prints it;
+        None where <path> is in no repository."""
+        return self._output(
+            ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
 
     # The side checkout's teardown (orch.side_checkout), run in the checkout
     # it names, as bash's `git -C "$main_root" worktree remove`.
@@ -1078,6 +1110,15 @@ class FakeGit:
 
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_dir_at", path)
+
+    def inside_git_dir_at(self, path: str) -> bool:
+        return self._answer("inside_git_dir_at", path)
+
+    def bare_at(self, path: str) -> Optional[bool]:
+        return self._answer("bare_at", path)
+
+    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
+        return self._answer("absolute_git_common_dir_at", path)
 
     def worktree_remove(self, checkout: str, path: str) -> Optional[str]:
         return self._answer("worktree_remove", checkout, path)
