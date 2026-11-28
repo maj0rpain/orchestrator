@@ -293,6 +293,15 @@ def read_text(path: str) -> Optional[str]:
     return None if text is None else text.rstrip("\n")
 
 
+def nonempty_file(path: str) -> bool:
+    """Whether <path> exists and is not empty, as bash's `[ -s <path> ]`
+    reads it: False when it cannot be read."""
+    try:
+        return os.stat(path).st_size > 0
+    except OSError:
+        return False
+
+
 def text_file_write(file: Union[str, int], text: str, unwritten: str) -> None:
     """Writes <text> to <file> - a path, or an open descriptor it closes -
     as UTF-8, surrogateescape, so bytes read that way go back as they were.

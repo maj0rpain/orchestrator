@@ -43,7 +43,8 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import die, read_text, rm_f, subshell, warn
+from orch.common import (die, mkdir_p_or_die, nonempty_file, read_text, rm_f, subshell,
+                         text_file_write, warn)
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
 
@@ -252,28 +253,14 @@ def _host_id(clone_dir: str) -> str:
     once, again where the file is missing or empty."""
     path = os.path.join(clone_dir, ".orchestrator", "autopilot", "host-id")
     folder = os.path.dirname(path)
-    if not _sized(path):
-        try:
-            os.makedirs(folder, exist_ok=True)
-        except OSError:
-            die("host id: cannot create " + folder)
-        try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("autopilot-%s\n" % os.urandom(6).hex())
-        except OSError:
-            die("host id: cannot write " + path)
+    if not nonempty_file(path):
+        mkdir_p_or_die(folder, "host id: cannot create " + folder)
+        text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
+                        "host id: cannot write " + path)
     host_id = (read_text(path) or "") if os.path.isfile(path) else ""
     if not host_id:
         die("host id: %s is empty" % path)
     return host_id
-
-
-def _sized(path: str) -> bool:
-    """bash's `[ -s <path> ]`: it exists and is not empty."""
-    try:
-        return os.path.getsize(path) > 0
-    except OSError:
-        return False
 
 
 def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
