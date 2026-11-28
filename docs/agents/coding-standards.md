@@ -48,9 +48,8 @@ Python entry point): the verb never started, so the death comes before any
 ## 3. No variable named after a file-level helper
 
 A variable - a function's local or a test section's top-level one - never takes
-the name of a function defined at file level - for example `note`, `die`,
-`now`, `warn` or tally's `bad`. The shadowing reads as a call where there is
-none.
+the name of a function defined at file level - for example `die`, `now`,
+`warn` or tally's `bad`. The shadowing reads as a call where there is none.
 
 ## 4. One meaning per variable
 
