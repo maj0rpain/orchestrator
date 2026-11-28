@@ -34,7 +34,9 @@ nothing, and `require_python` in the Python entry point
 is imported. The hooks are the other: `scripts/orch_py/hook.py` writes its
 unknown-hook line by hand for the same reason, and each hook in
 `scripts/orch_py/orch/hooks/` returns its stderr, `orch: ` lines included, in
-its result for `hook.py` to write, never printing it.
+its result for `hook.py` to write, never printing it. The autopilot
+container's entry script, `scripts/orch_py/autopilot_container.py`, writes its
+below-3.9 line by hand for the same reason.
 
 A command that reserves exit 1 for a meaningful "no" exits 1 only for that "no"
 and exits 2 on every other failure: each death that is not the "no" itself goes

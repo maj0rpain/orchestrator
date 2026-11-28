@@ -17,6 +17,9 @@ The real adapter, Gh, reproduces the bash gh adapter's guard: every call is
 pinned to the repo (orch.repo), dying with the remedy when none resolves, and
 a failed call goes through the rate-limit handling, Limits, which the fake's
 injected failures go through too.
+The three calls the autopilot container makes before any clone exists - the
+credential helper setup, the token owner read and the clone - are the
+exception: unpinned, they never read the pin, and run outside that handling.
 
 adapter() is the factory: the fake (orch.gh_fake) whenever ORCH_GH_FAKE_STORE
 is set, else the real adapter.
@@ -27,6 +30,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from typing import (
     Callable,
@@ -478,6 +482,18 @@ def jq_text(value) -> str:
     if isinstance(value, str):
         return value
     return "null" if value is None else json.dumps(value)
+
+
+def parse_user(text: str) -> Tuple[str, str]:
+    """`gh api user`'s answer as the bash entrypoint's `jq -r '.login //
+    empty'` and `'.id // empty'` read it: the login and the id, each "" where
+    it is absent, null or false, and both "" for an answer that is no object.
+    Unparsed where it is not JSON."""
+    answer = _json(text)
+    if not isinstance(answer, dict):
+        return "", ""
+    login, user_id = (jq_text(_jq_or(answer.get(key), "")) for key in ("login", "id"))
+    return login, user_id
 
 
 def parse_checks(text: str) -> List[Check]:
@@ -1401,6 +1417,41 @@ class Gh:
         checks every account on every host otherwise, and one stale account
         fails it."""
         self._gh(["auth", "status", "--active", "--hostname", host])
+
+    # --- the autopilot container's unpinned operations ---
+    # Made before any clone exists, so none names the checkout's repo: each
+    # runs gh with the adapter's env, never reading the pin, and outside the
+    # rate-limit handling, as the bash entrypoint ran them.
+
+    def _run_unpinned(self, args: Sequence[str], capture: bool) -> str:
+        """gh run once with <args> and the adapter's env, unpinned: its
+        stdout captured when <capture>, else passed through, and its stderr
+        passed through either way. A failure raises GhFailed carrying no
+        stderr: gh's report has already gone through."""
+        sys.stdout.flush()
+        sys.stderr.flush()
+        run = subprocess.run(
+            ["gh", *args],
+            env=dict(self.env),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE if capture else None,
+        )
+        if run.returncode != 0:
+            raise GhFailed("")
+        return _text(run.stdout) if capture else ""
+
+    def auth_setup_git(self) -> None:
+        """Sets gh up as git's HTTPS credential helper, its output passed
+        through."""
+        self._run_unpinned(["auth", "setup-git"], capture=False)
+
+    def api_user(self) -> Tuple[str, str]:
+        """The token owner's login and id (parse_user)."""
+        return parse_user(self._run_unpinned(["api", "user"], capture=True))
+
+    def repo_clone(self, repo: str, directory: str) -> None:
+        """Clones <repo> into <directory>, gh's output passed through."""
+        self._run_unpinned(["repo", "clone", repo, directory], capture=False)
 
     # --- sub-issue and dependency operations ---
 

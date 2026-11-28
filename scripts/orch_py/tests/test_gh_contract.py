@@ -812,6 +812,74 @@ def test_a_failed_auth_status_passes_gh_s_report_through(fixture_gh):
     assert (failed.value.stdout, failed.value.stderr) == ("github.com\n", report)
 
 
+# --- the autopilot container's unpinned calls ----------------------------------
+
+SETUP_GIT = ["auth", "setup-git"]
+API_USER = ["api", "user"]
+REPO_CLONE = ["repo", "clone", "owner/name", "/home/orch/repo"]
+
+
+def test_the_credential_helper_setup_runs_unpinned_its_output_passed_through(fixture_gh, capfd):
+    fixture_gh.reply(SETUP_GIT, "set up\n", stderr="a note\n")
+
+    assert real_gh(fixture_gh, origin=None).auth_setup_git() is None
+    assert (capfd.readouterr(), fixture_gh.calls()) == (("set up\n", "a note\n"),
+                                                        [(None, None, SETUP_GIT)])
+
+
+def test_a_failed_credential_helper_setup_raises_its_report_already_passed_through(
+        fixture_gh, capfd):
+    fixture_gh.reply(SETUP_GIT, stderr="no token\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, origin=None).auth_setup_git()
+    assert (failed.value.stderr, capfd.readouterr().err) == ("", "no token\n")
+
+
+@pytest.mark.parametrize("answer, user", [
+    ('{"login":"octo","id":4242}\n', ("octo", "4242")),
+    ('{"id":4242}\n', ("", "4242")),
+    ('{"login":"octo","id":null}\n', ("octo", "")),
+    ("[1]\n", ("", "")),
+], ids=["login-and-id", "no-login", "null-id", "no-object"])
+def test_the_token_owner_is_read_unpinned_as_its_login_and_id(fixture_gh, answer, user):
+    fixture_gh.reply(API_USER, answer)
+
+    assert real_gh(fixture_gh, origin=None).api_user() == user
+    assert fixture_gh.calls() == [(None, None, API_USER)]
+
+
+def test_a_token_owner_answer_that_is_not_json_is_unparsed(fixture_gh):
+    fixture_gh.reply(API_USER, "<html>\n")
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh, origin=None).api_user()
+
+
+def test_a_failed_token_owner_read_raises_its_report_already_passed_through(fixture_gh, capfd):
+    fixture_gh.reply(API_USER, stderr="HTTP 401: Bad credentials\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, origin=None).api_user()
+    assert (failed.value.stderr, capfd.readouterr().err) == ("", "HTTP 401: Bad credentials\n")
+
+
+def test_the_clone_runs_unpinned_into_the_directory_its_output_passed_through(fixture_gh, capfd):
+    fixture_gh.reply(REPO_CLONE, stderr="Cloning into '/home/orch/repo'...\n")
+
+    assert real_gh(fixture_gh, origin=None).repo_clone("owner/name", "/home/orch/repo") is None
+    assert (capfd.readouterr().err, fixture_gh.calls()) == (
+        "Cloning into '/home/orch/repo'...\n", [(None, None, REPO_CLONE)])
+
+
+def test_a_failed_clone_raises_its_report_already_passed_through(fixture_gh, capfd):
+    fixture_gh.reply(REPO_CLONE, stderr="repository not found\n", exit=1)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, origin=None).repo_clone("owner/name", "/home/orch/repo")
+    assert (failed.value.stderr, capfd.readouterr().err) == ("", "repository not found\n")
+
+
 def labels_argv(limit):
     return ["label", "list", "--limit", str(limit), "--json", "name", "--jq", ".[].name"]
 

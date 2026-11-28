@@ -33,7 +33,11 @@ discard sequence (orch.checkout). A ticket branch's ref verify is
 branch_exists, and the toplevel read at its worktree's path toplevel_at.
 `review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
 remote-tracking reflog with its unix dates, a commit's existence
-(has_commit) and a full-tree name listing under a path.
+(has_commit) and a full-tree name listing under a path. The autopilot
+container's entrypoint reads the clone's shadowing local keys through
+config_regexp_entries, every match in order and None for an unreadable
+config, and the gh fake's clone leaves its repository through
+init_with_origin.
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -134,6 +138,7 @@ COULD_NOT: Dict[str, Any] = {
     "dirty_paths": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
     "worktree_delete": GitFailure(1, ""),
+    "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
     "rebase_abort_at": GitFailure(1, ""),
     "unmerged_paths_at": [],
@@ -788,6 +793,13 @@ class Git:
         None when it was added, else git's status and stderr."""
         return self._failure(["worktree", "add", "-q", path, branch])
 
+    def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
+        """`git init -q <path>`, then <url> added as its origin remote: the
+        repository the gh fake's clone leaves. None when both ran, else the
+        failing one's status and stderr."""
+        return (self._failure(["init", "-q", path])
+                or self._failure(["-C", path, "remote", "add", "origin", url]))
+
     def worktree_delete(self, path: str) -> Optional[GitFailure]:
         """`git worktree remove <path>` where the adapter runs, never with
         force - the ticket worktree teardown's and add's back-out, which hand
@@ -906,6 +918,26 @@ class Git:
                 out[key] = value.rstrip("\n")
             else:
                 out[rec] = ""
+        return out
+
+    def config_regexp_entries(self, scope: str, pattern: str
+                              ) -> Optional[List[Tuple[str, str]]]:
+        """Every entry at <scope> ('local' or 'global') whose key matches
+        <pattern>, in the config's order, a duplicate key once per value, read
+        as config_regexp reads each; none where no key matches (git's exit
+        1), and None where git cannot read the config - for a caller that
+        must not take an unreadable config for one with no match."""
+        _check_config_scope(scope)
+        run = self._run(["config", "--" + scope, "-z", "--get-regexp", "--", pattern])
+        if run.returncode == 1:
+            return []
+        if run.returncode != 0:
+            return None
+        out: List[Tuple[str, str]] = []
+        for rec in run.stdout.decode("utf-8", "surrogateescape").split("\0"):
+            if rec:
+                key, _, value = rec.partition("\n")
+                out.append((key, value.rstrip("\n")))
         return out
 
     def config_set(self, scope: str, key: str, value: str) -> Optional[GitFailure]:
@@ -1136,6 +1168,9 @@ class FakeGit:
     def worktree_delete(self, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_delete", path)
 
+    def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
+        return self._answer("init_with_origin", path, url)
+
     def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
         return self._answer("rebase_at", path, onto)
 
@@ -1250,6 +1285,13 @@ class FakeGit:
 
     def remote_delete(self, remote: str, ref: str) -> Optional[str]:
         return self._answer("remote_delete", remote, ref)
+
+    def config_regexp_entries(self, scope: str, pattern: str
+                              ) -> Optional[List[Tuple[str, str]]]:
+        _check_config_scope(scope)
+        rx = re.compile(pattern)
+        return [(key, "" if value is None else value.rstrip("\n"))
+                for key, value in self._config[scope] if rx.search(key)]
 
     def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
         _check_config_scope(scope)

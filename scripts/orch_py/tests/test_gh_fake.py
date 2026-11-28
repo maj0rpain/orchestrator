@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import until
+from conftest import until, writable_after
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import RepoPin
 
 SECONDARY = "You have exceeded a secondary rate limit."
@@ -1183,6 +1183,93 @@ def test_a_pr_create_carrying_a_label_gives_up_at_a_first_secondary_limit(seed, 
 
     assert sleeps == []
     assert not (store / "prs").exists()
+
+
+# --- the autopilot container's unpinned calls -----------------------------------
+
+
+def unpinned(store, tmp_path):
+    """The fake as the container reaches it: through the factory, in a
+    directory that is no checkout, so a call reading the pin would find no
+    repo."""
+    return adapter({"ORCH_GH_FAKE_STORE": str(store), "PATH": os.environ["PATH"]},
+                   cwd=str(tmp_path))
+
+
+def test_the_unpinned_calls_answer_by_default_and_are_recorded_in_order(seed, store, tmp_path):
+    gh = unpinned(store, tmp_path)
+    clone = tmp_path / "clone"
+
+    answers = (gh.auth_setup_git(), gh.api_user(), gh.repo_clone("owner/name", str(clone)))
+
+    assert answers == (None, ("octo", "4242"), None)
+    assert seed.gh_calls() == ["auth setup-git", "api user", "repo clone owner/name %s" % clone]
+
+
+def test_the_default_clone_is_a_git_repository_with_a_github_origin(store, tmp_path):
+    clone = tmp_path / "clone"
+
+    unpinned(store, tmp_path).repo_clone("owner/name", str(clone))
+
+    assert Git(cwd=str(clone)).origin_url() == "https://github.com/owner/name.git"
+
+
+@pytest.mark.parametrize("answer, user", [
+    ('{"id":4242}', ("", "4242")),
+    ('{"login":"octo"}', ("octo", "")),
+], ids=["no-login", "no-id"])
+def test_a_seeded_token_owner_answer_is_read_as_gh_s(seed, store, tmp_path, answer, user):
+    seed.user(answer)
+
+    assert unpinned(store, tmp_path).api_user() == user
+
+
+@pytest.mark.parametrize("operation, call", [
+    ("adapter_auth_setup_git", lambda gh, d: gh.auth_setup_git()),
+    ("adapter_api_user", lambda gh, d: gh.api_user()),
+    ("adapter_repo_clone", lambda gh, d: gh.repo_clone("owner/name", str(d / "clone"))),
+], ids=["setup-git", "api-user", "repo-clone"])
+def test_a_failed_unpinned_call_passes_its_report_through_and_is_still_recorded(
+        seed, store, tmp_path, capsys, operation, call):
+    seed.fail(operation, "fake gh: no")
+
+    with pytest.raises(GhFailed) as failed:
+        call(unpinned(store, tmp_path), tmp_path)
+
+    assert (failed.value.stderr, capsys.readouterr().err, len(seed.gh_calls())) == (
+        "", "fake gh: no\n", 1)
+
+
+def test_a_clone_failing_with_a_leftover_leaves_the_directory_with_a_file(seed, store, tmp_path):
+    seed.clone_fails("leftover")
+    clone = tmp_path / "clone"
+
+    with pytest.raises(GhFailed):
+        unpinned(store, tmp_path).repo_clone("owner/name", str(clone))
+
+    assert os.listdir(str(clone)) == ["leftover"]
+
+
+def test_a_clone_leaving_a_non_directory_answers_as_a_success(seed, store, tmp_path):
+    seed.clone_fails("notadir")
+    clone = tmp_path / "clone"
+
+    assert unpinned(store, tmp_path).repo_clone("owner/name", str(clone)) is None
+    assert clone.is_file()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes from a read-only directory")
+def test_a_clone_failing_stuck_leaves_a_file_that_cannot_be_deleted(seed, store, tmp_path,
+                                                                  request):
+    seed.clone_fails("stuck")
+    clone = tmp_path / "clone"
+    writable_after(request, clone / "stuck")
+
+    with pytest.raises(GhFailed):
+        unpinned(store, tmp_path).repo_clone("owner/name", str(clone))
+
+    with pytest.raises(PermissionError):
+        os.remove(str(clone / "stuck" / "leftover"))
 
 
 # --- the factory and the pin ---------------------------------------------------

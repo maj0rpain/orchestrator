@@ -2938,15 +2938,16 @@ check "docker/.env.example names the variable of every autopilot setting" \
 
 # The clone is always on the repo volume: the autopilot service pins
 # ORCH_CLONE_DIR in its environment to the volume's mount target, and the
-# entrypoint's default and the directory the image creates are that path
-# (#3046). scan_clone_dir <plugin root>: one line per break of that rule.
+# entrypoint's default (orch/autopilot_container.py's CLONE_DIR_DEFAULT, one
+# literal) and the directory the image creates are that path (#3046).
+# scan_clone_dir <plugin root>: one line per break of that rule.
 scan_clone_dir() {
   local r="$1" pin mount def img svc
   svc="$(awk '/^  autopilot:/ { ins = 1; next } ins && /^(  )?[^ ]/ { ins = 0 } ins' \
     "$r/docker/compose.yaml")"
   pin="$(compose_block environment <<<"$svc" | sed -n '/^ *ORCH_CLONE_DIR: */{s///p;q}')"
   mount="$(sed -n '/^ *- *repo:/{s/^[^:]*:\([^: ]*\).*$/\1/p;q}' <<<"$svc")"
-  def="$(sed -n '/ORCH_CLONE_DIR:-/{s/.*ORCH_CLONE_DIR:-\([^}]*\)}.*/\1/p;q}' "$r/scripts/autopilot-container.sh")"
+  def="$(sed -n 's/^CLONE_DIR_DEFAULT = "\([^"]*\)"$/\1/p' "$r/scripts/orch_py/orch/autopilot_container.py")"
   img="$(sed -n '/mkdir -p \/home/{s/.*mkdir -p \([^ ]*\).*/\1/p;q}' "$r/docker/Dockerfile")"
   [ -n "$pin" ] || echo "docker/compose.yaml: autopilot does not pin ORCH_CLONE_DIR in its environment"
   [ -n "$mount" ] || echo "docker/compose.yaml: autopilot does not mount the repo volume"
@@ -2955,18 +2956,18 @@ scan_clone_dir() {
   [ -z "$pin" ] || [ -z "$mount" ] || [ "$pin" = "$mount" ] ||
     echo "docker/compose.yaml: ORCH_CLONE_DIR ($pin) is not the repo volume's mount target ($mount)"
   [ -z "$pin" ] || [ "$def" = "$pin" ] ||
-    echo "scripts/autopilot-container.sh: the ORCH_CLONE_DIR default (${def:-none}) is not the pinned $pin"
+    echo "scripts/orch_py/orch/autopilot_container.py: the ORCH_CLONE_DIR default, CLONE_DIR_DEFAULT (${def:-none}), is not the pinned $pin"
   [ -z "$pin" ] || [ "$img" = "$pin" ] ||
     echo "docker/Dockerfile: the directory the image creates (${img:-none}) is not the pinned $pin"
   return 0
 }
 fixture="$(new_fixture)"
-mkdir -p "$fixture/docker" "$fixture/scripts"
+mkdir -p "$fixture/docker" "$fixture/scripts/orch_py/orch"
 # write_clone_dir_fixture <environment> <mount> <entrypoint default> <image dir>
 write_clone_dir_fixture() {
   printf 'services:\n  autopilot:\n    env_file: .env\n%s    volumes:\n      - repo:%s\n' \
     "$1" "$2" >"$fixture/docker/compose.yaml"
-  printf 'clone_dir="${ORCH_CLONE_DIR:-%s}"\n' "$3" >"$fixture/scripts/autopilot-container.sh"
+  printf 'CLONE_DIR_DEFAULT = "%s"\n' "$3" >"$fixture/scripts/orch_py/orch/autopilot_container.py"
   printf 'RUN useradd x \\\n && mkdir -p %s \\\n && chown -R orch:orch /home/orch\n' "$4" \
     >"$fixture/docker/Dockerfile"
 }
@@ -2988,7 +2989,12 @@ flags "a pin that is not the mount target is flagged" \
   "$(scan_clone_dir "$fixture")" "is not the repo volume's mount target"
 write_clone_dir_fixture "$pin_env" /home/r /home/other /home/r
 flags "an entrypoint default that is not the pin is flagged" \
-  "$(scan_clone_dir "$fixture")" "default (/home/other) is not the pinned"
+  "$(scan_clone_dir "$fixture")" "CLONE_DIR_DEFAULT (/home/other), is not the pinned"
+write_clone_dir_fixture "$pin_env" /home/r /home/r /home/r
+printf 'CLONE_DIR_DEFAULT = os.environ.get("D", "/home/r")\n' \
+  >"$fixture/scripts/orch_py/orch/autopilot_container.py"
+flags "an entrypoint default that is not one literal is flagged" \
+  "$(scan_clone_dir "$fixture")" "CLONE_DIR_DEFAULT (none), is not the pinned"
 write_clone_dir_fixture "$pin_env" /home/r /home/r /home/other
 flags "an image directory that is not the pin is flagged" \
   "$(scan_clone_dir "$fixture")" "image creates (/home/other) is not the pinned"

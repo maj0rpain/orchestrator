@@ -30,8 +30,9 @@ import time
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import file_lines, plain_number, read_raw, read_text
+from orch.common import file_lines, plain_number, read_raw, read_text, stderr_write
 from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
+from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
 COMMENT_AUTHOR = "fake-gh"
@@ -41,6 +42,9 @@ NOAUTH = "HTTP 401: Bad credentials (https://api.github.com/graphql)\n"
 # What the auth status says under noauth, where every other operation answers
 # NOAUTH.
 NOAUTH_STATUS = "You are not logged into any GitHub hosts. To log in, run: gh auth login\n"
+# What the token owner read answers where the store holds no user answer, as
+# the bash fake answered it.
+DEFAULT_USER = '{"login":"octo","id":4242}\n'
 # What the store answers for an issue's creation or a PR's merge time it does
 # not hold, and for a PR's head SHA.
 EPOCH = "1970-01-01T00:00:00Z"
@@ -617,6 +621,55 @@ class FakeGh:
         """Answers, as a logged-in gh does, unless the store fails it -
         offline, noauth or a seeded failure."""
         self._failing("adapter_auth_status")
+
+    # --- the autopilot container's unpinned operations ---
+
+    def _unpinned(self, operation: str, args: Sequence[str]) -> None:
+        """Records gh's <args> in gh_calls, then fails as the store fails
+        <operation>, read before it touches anything else and outside the
+        rate-limit handling, as the real unpinned calls run: the stderr
+        passed through, as gh's is, and GhFailed carrying none. The pin is
+        never read."""
+        _write(_store_path(self.store, "gh_calls"), " ".join(args) + "\n", "ab")
+        self._hold(operation)
+        stderr = self._seeded_failure(operation)
+        if stderr is not None:
+            stderr_write(stderr)
+            raise GhFailed("")
+
+    def auth_setup_git(self) -> None:
+        self._unpinned("adapter_auth_setup_git", ["auth", "setup-git"])
+
+    def api_user(self) -> Tuple[str, str]:
+        """The stored user answer, read as gh's; absent, DEFAULT_USER."""
+        self._unpinned("adapter_api_user", ["api", "user"])
+        answer = read_raw(_store_path(self.store, "user"))
+        return real.parse_user(DEFAULT_USER if answer is None else answer)
+
+    def repo_clone(self, repo: str, directory: str) -> None:
+        """Acts on disk as the bash fake's clone did, by the stored clone
+        shape: absent, a git repository at <directory> with
+        https://github.com/<repo>.git as its origin; leftover, the directory
+        with a file in it, failing; notadir, a file at <directory>,
+        answering; stuck, a file the clone's emptying cannot delete, in a
+        read-only directory under it, failing."""
+        self._unpinned("adapter_repo_clone", ["repo", "clone", repo, directory])
+        shape = _first_line(_store_path(self.store, "clone"))
+        if shape == "notadir":
+            shutil.rmtree(directory, ignore_errors=True)
+            _write(directory, "notadir\n")
+            return
+        if shape in ("leftover", "stuck"):
+            leftover = os.path.join(directory, *(["stuck"] if shape == "stuck" else []))
+            _write(os.path.join(leftover, "leftover"), "partial\n")
+            if shape == "stuck":
+                os.chmod(leftover, 0o555)
+            raise GhFailed("")
+        failure = Git(env=self.env).init_with_origin(
+            directory, "https://github.com/%s.git" % repo)
+        if failure is not None:
+            stderr_write(failure.stderr)
+            raise GhFailed("")
 
     # --- sub-issue and dependency operations ---
 
@@ -1291,6 +1344,20 @@ class FakeStore:
         """gh is not authenticated: the auth status fails saying so, every
         other operation as unauthorised; online undoes it."""
         _write(_store_path(self.store, "noauth"), "")
+
+    def user(self, answer: str) -> None:
+        """The token owner read's answer, gh api user's JSON."""
+        _write(_store_path(self.store, "user"), answer + "\n")
+
+    def clone_fails(self, shape: str) -> None:
+        """The clone's canned failure: leftover, notadir or stuck (see
+        FakeGh.repo_clone)."""
+        _write(_store_path(self.store, "clone"), shape + "\n")
+
+    def gh_calls(self) -> List[str]:
+        """The unpinned calls the fake answered, each its gh arguments, in
+        order."""
+        return file_lines(_store_path(self.store, "gh_calls"))
 
     def online(self) -> None:
         for name in ("offline", "noauth", "ratelimit"):

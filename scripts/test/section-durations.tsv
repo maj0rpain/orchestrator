@@ -1,35 +1,35 @@
-2	2	isolation	e8b931f5e02bfd3edef757eb2e9a7929f4d3ca0d
-3	4	isolation under a git hook (#1905)	0ee91bab8b0906fc34c632165d83c68756eb5e00
-18	20	the section filter (ORCH_TEST_ONLY, #612)	8c9e7f7e115f75bae03993d034c17ffe07a1b08d
-8	10	quiet mode (ORCH_TEST_QUIET, #614)	d8b66ead0b14a3f33e40b63f71c9a84d3c34dffd
-231	66	the parallel runner (ORCH_TEST_JOBS, #780)	79f946424949100c080038ef481d526d1319aa3b
-19	31	the parallel runner's start order (#2857)	bea30fadfdfed521b988a510aa649815cec81df4
-125	118	the shard setting (#2859)	fdc837a9cf8e77ded82657f6c06f707b30a6c6c4
-306	229	section durations (ORCH_TEST_DURATIONS, section-durations.sh, #2858)	e813fb0e23cba8098c2c0ed0f020bee100c187f7
-4	5	assertions in a subshell (#1904)	4fea42d791e57add2e2eb9bed273fcb5f1714586
-2	3	the standalone suites' tally (#1904)	9aec290311ac41d67ea10a14087b3ceeb71846fe
-16	23	the section files (#932)	426517e98f517cd2939cb1a22d0501ebcd45c32b
-357	41	the suite's temp root (#807)	001b8752d830c1437b9175e9d9ecc950264155f0
-2	3	the real-gh guard (#779)	935d7c674524ffd691791d384add926c9e479077
-56	43	all.sh, the single entry point (#615)	e496fc559fabed6ada06088a0762fd7d245366de
-1	2	all.sh's suite list holds every runner (#1941)	27810de2b0abefa732d6c5a9673eb21494dd6c4d
-509	154	the job pool (#2022)	bfe1951c8dce78174faa7db25183fcc581c09ede
-1	1	the slot fd contract (#2300)	65a042becbe8d8e31a21230e56b412d9d7ceb15d
-69	28	the test runners' CPU load (#1586)	2938ee1254a452ac7e81bd8b244a4301b0b72bf3
-2	2	shell code (#1411)	c62bb458cb0883cd23d5420512b8a3627ee9bf0d
-13	14	test-helper placement (#1006)	12df409ddbffcfc6f8681cdc09d8011131efbbd8
-6	7	helper body copies (#3170)	c8d28bae420b8e4a7a099982de97c1037f1b5d81
-2	2	declaration substitutions (#1327)	a698c1652b713df2aca18f3f0e46f51a107a32bb
-5	7	the helper index (#1144)	7f7497ec5e134827a40b50a0ff975497c2d5bc3c
-1	1	git env clear (#1905)	b5e45a86964af3af7f320aa422e79d9334f2c343
-3	4	runner git isolation (#1905)	0bccf439057875fd46646be76efc6df5ea98ede2
-0	1	the background child start (#3025)	89dd20938db032e81485b8be7553ad682d14d165
-2	1	the suite start (#3582)	2b297a5149e1a937fdfe6deeffcf6534f9a38788
-9	9	the pytest suite (#3912)	06ba7f3d8662635f314cc62170a8a6e86f4d9e2f
-2	3	the counting fixture's stdin counter (#3434)	795b818dc52e9cea3620b33d52346fd1d134fddf
-89	107	affected.sh, the ticket verification (#2023)	9ab7098e1b2dbaa0dc527d92842e6b6570d7b2dc
-6	7	the row rule (#3549)	fb3115d99e0c5892e0aceaabeba92d939e4c95c4
-8	11	the shared test support, function by function (#3550)	85d2bd978d4faf2d345f5432514cb0b62d8ec331
+1	2	isolation	3fa032ed35767e24942f58ed9e535007039f8217
+3	3	isolation under a git hook (#1905)	e9811404a12d51acb7b1e1cddc6aeb2db30ddba2
+18	20	the section filter (ORCH_TEST_ONLY, #612)	c9a49d5be91294acaf17a86b07444b04ed343ecc
+8	10	quiet mode (ORCH_TEST_QUIET, #614)	47931f1e5a0f0aa8dcf8d26ce3a19c875b70b61b
+240	64	the parallel runner (ORCH_TEST_JOBS, #780)	680e8c7d428a80dc8f3f9cb1fc465ee695fba38a
+20	29	the parallel runner's start order (#2857)	fe60c5309b37015aa3b752e5e0255cf5100746db
+122	114	the shard setting (#2859)	f26df492a99ee559b6dbfda998ca6ce6ce532216
+314	226	section durations (ORCH_TEST_DURATIONS, section-durations.sh, #2858)	dbbd7f59b1a2512ad25cdfb3c541616c9e6122e8
+3	5	assertions in a subshell (#1904)	af616473d68b6f3373e937b257385178fa3e8db7
+2	2	the standalone suites' tally (#1904)	d1a9bed5fcaeab8115a7dc523be91f3d9b2de977
+17	22	the section files (#932)	31d2ff8e219e977c78a4c6bb0aec835f5394fc7d
+368	40	the suite's temp root (#807)	31038271944b3b4ba70ae93d6a32a8bf9a00c29b
+2	2	the real-gh guard (#779)	f65bd0416375e022f32ac533b94aec2ac338947c
+56	41	all.sh, the single entry point (#615)	7b41dbaf790dfcf9baaa695f719d4285bcf45c7c
+1	2	all.sh's suite list holds every runner (#1941)	7fa1d092d2b1856c16ad87049b466297d4784754
+504	147	the job pool (#2022)	269f3df0164d4f119abb282e6d744eb6e3941181
+1	1	the slot fd contract (#2300)	561679b06d32c0c79e8df98a9b44a68b5f421818
+65	27	the test runners' CPU load (#1586)	3353d8796415fd701a98161ff85f7d8fe0431c41
+2	2	shell code (#1411)	0cd04a33955d1616a85b65251eaa1521d174595b
+11	12	test-helper placement (#1006)	da70e5806a9d1205770da888ec4e6c4f45297a4d
+5	6	helper body copies (#3170)	2513af03600dbd300539caa3f68f29fc7d6bd3e9
+2	2	declaration substitutions (#1327)	7462553f21d4ad28da7b77fd0b3447471d0dc30d
+5	7	the helper index (#1144)	80637ae8683963dd8bf4220f5c0bda47be30ac19
+1	1	git env clear (#1905)	4f6a4a49c08d4968e2a63b9798eeb9ce2596015a
+3	3	runner git isolation (#1905)	778edafccdbe6b0296d41496b5a57470ccc01345
+0	1	the background child start (#3025)	f4bcc510687590bceb4ee1b465764185a3417ff2
+2	1	the suite start (#3582)	db656fa4509293990751d70ecc6d777019f70a84
+8	8	the pytest suite (#3912)	4d53e0de58edf57b1c3b5b6aa846abde8792d126
+2	3	the counting fixture's stdin counter (#3434)	b0af7e2adbd8cb1ade66ba691b2b40660096c88f
+87	103	affected.sh, the ticket verification (#2023)	bdb5e820ae5b2b4959d69a2503751c762486471d
+5	6	the row rule (#3549)	fc6beca39393c7d819213cd438baf9a9e27c1b64
+8	10	the shared test support, function by function (#3550)	8f7196fead4311884769edb124eacd5a129158c1
 2	3	exclude_line	abcea384c8f5ddd2490918f6d409878dd873dadf
 1	1	list_has	4198beb7cb4f7ef42150596730aae3fde79ccb49
 1	1	list_join	0eaadd12ccec745875ba1e0c162608d3f2cdf598
@@ -40,9 +40,8 @@
 1	1	die_hinted and die_opt_check	0cab9bc963c295a7d121fc3b92440846181296cf
 6	7	edit width hook (scripts/dev/hook-edit-width.sh)	17738e7ce90faf4bd00cbfa5f8691ae77bf3f44b
 43	46	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	494cf09f863604b04578fd0d2d064d6d3ac544d4
-213	167	docs_lint.sh	f0c96e4cc44eb538aa087e9d7bff807ffb7c53f8
+213	267	docs_lint.sh	fa9ea5feea9eee541193caa15c2214d3ffa25920
 24	30	version_bump_test.sh	13c6acda626586d9df9be1d51a465dd889fdc723
-74	81	autopilot_container_test.sh	c2ee3c70644066d178983072ba4d5d0110e544bf
 34	38	autopilot_up_test.sh	68a84aa80b2feb5cc7dddc8103eb23c82b0c5155
 21	25	lens_bench_test.sh	ffb52c95b18f2076683217dffc8d27f1d03a136d
 88	206	shellcheck

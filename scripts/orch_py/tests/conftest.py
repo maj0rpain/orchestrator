@@ -8,6 +8,7 @@ teardown fails the test naming each logged call.
 """
 from __future__ import annotations
 
+import ast
 import builtins
 import calendar
 import json
@@ -382,6 +383,25 @@ def origin_main_clone(tmp_path, files):
     run_git(root, "fetch", "-q", "origin")
     run_git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     return root, first
+
+
+def writable_after(request, path):
+    """<path>, a directory a test leaves read-only, made writable again at
+    the test's teardown, so the run's temp directory can be removed."""
+    request.addfinalizer(lambda: path.chmod(0o755) if path.is_dir() else None)
+    return path
+
+
+def imported_roots(path):
+    """The top-level name of every module <path> imports."""
+    tree = ast.parse(path.read_text())
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names.add(node.module.split(".")[0])
+    return names
 
 
 def run_git(root, *args, env=None):

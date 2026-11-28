@@ -31,8 +31,8 @@
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
 #   scripts/test/orch/<n>.sh          its own sections (common.sh's included)
-#   version-bump.sh, autopilot-container.sh, autopilot-up.sh, and the suites
-#   themselves, scripts/dev/lens-bench.sh and lens_bench_test.sh included
+#   version-bump.sh, autopilot-up.sh, and the suites themselves,
+#   scripts/dev/lens-bench.sh and lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
 #   scripts/test/lens-bench/), markdown files included
@@ -51,8 +51,7 @@
 #                                     the harness sections, plus the
 #                                     sections of scripts/test/orch/
 #                                     hook-edit-width.sh
-#   docker/, .dockerignore            autopilot_container_test.sh and
-#                                     autopilot_up_test.sh
+#   docker/, .dockerignore            autopilot_up_test.sh
 #   .claude-plugin/                   version_bump_test.sh, autopilot_up_test.sh
 #   .antigravity-plugin/              version_bump_test.sh
 #   .shellcheckrc                     shellcheck over every scripts/**/*.sh,
@@ -406,8 +405,6 @@ classify() {
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
       scripts/version-bump.sh | scripts/test/version_bump_test.sh) want+=(version_bump_test.sh) ;;
-      scripts/autopilot-container.sh | scripts/test/autopilot_container_test.sh)
-        want+=(autopilot_container_test.sh) ;;
       scripts/autopilot-up.sh | scripts/test/autopilot_up_test.sh) want+=(autopilot_up_test.sh) ;;
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
@@ -417,7 +414,7 @@ classify() {
       scripts/dev/*) sections_of harness ;;
       scripts/orch_py/* | hooks/hooks.json) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
-      docker/* | .dockerignore) want+=(autopilot_container_test.sh autopilot_up_test.sh) ;;
+      docker/* | .dockerignore) want+=(autopilot_up_test.sh) ;;
       .claude-plugin/*) want+=(version_bump_test.sh autopilot_up_test.sh) ;;
       .antigravity-plugin/*) want+=(version_bump_test.sh) ;;
       .shellcheckrc) sc_all=1; sections_of harness ;;
