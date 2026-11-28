@@ -31,8 +31,8 @@
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
 #   scripts/test/orch/<n>.sh          its own sections
-#   version-bump.sh and the suites themselves,
-#   scripts/dev/lens-bench.sh and lens_bench_test.sh included
+#   the suites themselves, scripts/dev/lens-bench.sh and
+#   lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
 #   scripts/test/lens-bench/), markdown files included
@@ -40,7 +40,8 @@
 #   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests, dev files and hook
-#   entry included, scripts/autopilot-up.py and hooks/hooks.json
+#   entry included, scripts/autopilot-up.py, scripts/version-bump.py and
+#   hooks/hooks.json
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
@@ -54,8 +55,10 @@
 #   docker/, .dockerignore            nothing beyond the always-run checks
 #                                     (the pytest suite holds both
 #                                     autopilot entry points' tests)
-#   .claude-plugin/                   version_bump_test.sh
-#   .antigravity-plugin/              version_bump_test.sh
+#   .claude-plugin/, .antigravity-plugin/
+#                                     nothing beyond the always-run checks
+#                                     (docs_lint.sh and the pytest suite,
+#                                     which hold the manifests' checks)
 #   .shellcheckrc                     shellcheck over every scripts/**/*.sh,
 #                                     plus the harness sections
 #   skills, agents, docs, markdown, changelog fragments, the durations file
@@ -405,18 +408,17 @@ classify() {
         fi ;;
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
-      scripts/version-bump.sh | scripts/test/version_bump_test.sh) want+=(version_bump_test.sh) ;;
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
         want+=(lens_bench_test.sh) ;;
       scripts/dev/hook-edit-width.sh | scripts/dev/width.sh | scripts/test/shell_code.awk)
         sections_of harness hook-edit-width ;;
       scripts/dev/*) sections_of harness ;;
-      scripts/orch_py/* | scripts/autopilot-up.py | hooks/hooks.json) return 0 ;;
+      scripts/orch_py/* | scripts/autopilot-up.py | scripts/version-bump.py | hooks/hooks.json)
+        return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
       docker/* | .dockerignore) return 0 ;;
-      .claude-plugin/*) want+=(version_bump_test.sh) ;;
-      .antigravity-plugin/*) want+=(version_bump_test.sh) ;;
+      .claude-plugin/* | .antigravity-plugin/*) return 0 ;;
       .shellcheckrc) sc_all=1; sections_of harness ;;
       .github/workflows/* | .gitignore | .gitattributes | .ignore | LICENSE | .claude/settings.json) return 0 ;;
       scripts/test/docs_lint.sh) ;;

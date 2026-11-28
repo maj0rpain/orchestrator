@@ -1,0 +1,269 @@
+"""version-bump: `scripts/version-bump.py` gathers the changelog fragments of
+a checkout into one version bump. Run from the checkout's root, with no
+arguments; the version-bump Action runs it on every push to main.
+
+A fragment is changelog.d/<issue>.md, <issue> all digits: its first line is
+exactly "bump: patch", "bump: minor" or "bump: major", and the rest, after any
+blank lines, is the CHANGELOG prose, non-empty and holding no heading line (a
+line of # marks at column 0 followed by whitespace or nothing).
+changelog.d/.gitkeep, tracked so the directory survives a release, is not a
+fragment: it is never refused, read or deleted, and the directory is never
+removed. Any other entry under changelog.d/, dotfiles included, is refused.
+
+With no fragment it changes nothing, prints nothing and exits 0. Otherwise it
+bumps .claude-plugin/plugin.json and .antigravity-plugin/plugin.json in
+lockstep by the highest level among the fragments, editing only each file's
+"version" line; inserts "## <new version>", a blank line and the fragments'
+prose, in ascending issue-number order and each followed by a blank line,
+above CHANGELOG.md's top ## heading; deletes the fragments; and prints the new
+version. It does not commit.
+
+A port of the deleted version-bump.sh, byte for byte: files are read and
+written as bytes, the lines split on newlines alone as awk and sed split them,
+and a blank line is one holding nothing outside awk's POSIX [[:space:]].
+"""
+from __future__ import annotations
+
+import locale
+import os
+import re
+from typing import List, NamedTuple, Optional, Tuple
+
+from orch.common import stderr_write, stdout_write
+
+PLUGIN_JSON = ".claude-plugin/plugin.json"
+PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
+CHANGELOG = "CHANGELOG.md"
+FRAGMENTS = "changelog.d"
+KEEP = ".gitkeep"
+# Each first line a fragment may have, and the level it bumps by.
+LEVELS = {b"bump: patch": 1, b"bump: minor": 2, b"bump: major": 3}
+
+# awk's POSIX [[:space:]]: space, tab, newline, vertical tab, form feed and
+# carriage return.
+_SPACE = b" \t\n\v\f\r"
+FRAGMENT_NAME = re.compile(r"[0-9]+\.md")
+NOT_A_FRAGMENT = b"not a fragment: changelog.d/ holds only <issue>.md files"
+BAD_FIRST_LINE = b"its first line is not 'bump: patch', 'bump: minor' or 'bump: major'"
+NOT_BLANK = re.compile(b"[^" + _SPACE + b"]")
+HEADING = re.compile(b"#+([" + _SPACE + b"]|\\Z)")
+_SPACES = b"[" + _SPACE + b"]*"
+SEMVER_LINE = re.compile(_SPACES + b'"version"' + _SPACES + b":" + _SPACES
+                         + br'"([0-9]+)\.([0-9]+)\.([0-9]+)"' + _SPACES + b",?" + _SPACES)
+
+
+def byte_lines(data: bytes) -> List[bytes]:
+    """<data>'s lines as awk reads its records: split on newlines, a final
+    newline ending the last line rather than starting an empty one."""
+    lines = data.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    return lines
+
+
+def printed(lines: List[bytes]) -> bytes:
+    """<lines> as awk's print writes them, each ending in one newline."""
+    return b"".join(line + b"\n" for line in lines)
+
+
+def read_bytes(path: str) -> bytes:
+    """The bytes of the file at <path>; none when it cannot be read, as head,
+    grep and awk read no line of it."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
+class Manifest(NamedTuple):
+    """A plugin manifest: its path under the checkout, its lines split on
+    newlines alone, and the index of its one "version" line."""
+
+    path: str
+    lines: List[bytes]
+    version: int
+
+
+class Stopped(Exception):
+    """A run stopped, by a refusal or a failed write: its stderr line naming
+    <file> and <problem>, bytes."""
+
+    def __init__(self, file: str, problem: bytes) -> None:
+        super().__init__(file, problem)
+        self.line = b"version-bump: %s: %s\n" % (os.fsencode(file), problem)
+
+
+def prose_of(data: bytes) -> List[bytes]:
+    """A fragment's prose: every line after the first, leading and trailing
+    blank lines dropped and each inner blank line made empty."""
+    prose: List[bytes] = []
+    held = 0
+    for line in byte_lines(data)[1:]:
+        if NOT_BLANK.search(line):
+            prose.extend([b""] * held)
+            held = 0
+            prose.append(line)
+        elif prose:
+            held += 1
+    return prose
+
+
+def heading_of(data: bytes) -> Optional[Tuple[int, bytes]]:
+    """A fragment's first heading line after its first line, by its line
+    number, and the line; None when it has none."""
+    for k, line in enumerate(byte_lines(data)[1:], 2):
+        if HEADING.match(line):
+            return k, line
+    return None
+
+
+def fragment_entries(root: str) -> List[str]:
+    """The names of the entries under <root>'s changelog.d/ but .gitkeep, in
+    the order bash's glob gave them: the collation of the process's
+    LC_COLLATE, which the entry script takes from the environment."""
+    try:
+        entries = os.listdir(os.path.join(root, FRAGMENTS))
+    except OSError:
+        return []
+    return sorted((name for name in entries if name != KEEP), key=locale.strxfrm)
+
+
+def issue_order(names: List[str]) -> List[str]:
+    """<names>, all <digits>.md, in ascending issue-number order, ties in byte
+    order, as `LC_ALL=C sort -n` gives."""
+    return sorted(names, key=lambda name: (int(name[:-len(".md")]), os.fsencode(name)))
+
+
+def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[bytes]]]:
+    """The highest level among the fragments <entries> name, and their prose
+    in issue order. Refuses the first entry that is no fragment, then the
+    first fragment that is malformed."""
+    for name in entries:
+        if not (FRAGMENT_NAME.fullmatch(name) and os.path.isfile(os.path.join(root, FRAGMENTS,
+                                                                              name))):
+            raise Stopped(FRAGMENTS + "/" + name, NOT_A_FRAGMENT)
+    max_level = 0
+    proses = []
+    for name in issue_order(entries):
+        file = FRAGMENTS + "/" + name
+        data = read_bytes(os.path.join(root, file))
+        level = LEVELS.get(data.split(b"\n", 1)[0])
+        if level is None:
+            raise Stopped(file, BAD_FIRST_LINE)
+        max_level = max(max_level, level)
+        prose = prose_of(data)
+        if not prose:
+            raise Stopped(file, b"it has no prose after its bump: line")
+        heading = heading_of(data)
+        if heading is not None:
+            raise Stopped(file, b"line %d is a heading ('%s'); its prose holds no heading,"
+                          b" since the release adds the entry's one ## heading" % heading)
+        proses.append(prose)
+    return max_level, proses
+
+
+def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
+    """The version the manifests share, as its three parts, and each
+    manifest. Refuses the first manifest missing, without a single "version"
+    line, with no MAJOR.MINOR.PATCH version, or drifted from the first."""
+    parts: List[bytes] = []
+    manifests = []
+    for pj in PLUGIN_JSONS:
+        path = os.path.join(root, pj)
+        if not os.path.isfile(path):
+            raise Stopped(pj, b"missing")
+        lines = read_bytes(path).split(b"\n")
+        found = [i for i, line in enumerate(lines) if b'"version"' in line]
+        if len(found) != 1:
+            raise Stopped(pj, b'it has no single "version" line')
+        match = SEMVER_LINE.fullmatch(lines[found[0]])
+        if not match:
+            raise Stopped(pj, b'its "version" line holds no MAJOR.MINOR.PATCH version')
+        if not parts:
+            parts = list(match.groups())
+        elif list(match.groups()) != parts:
+            raise Stopped(pj, b"version %s does not match %s (%s)" % (
+                b".".join(match.groups()), os.fsencode(PLUGIN_JSON), b".".join(parts)))
+        manifests.append(Manifest(pj, lines, found[0]))
+    return parts, manifests
+
+
+def checked_changelog(root: str) -> Tuple[List[bytes], int]:
+    """CHANGELOG.md's lines and the index of its first ## heading. Refuses
+    one missing or with no ## heading."""
+    path = os.path.join(root, CHANGELOG)
+    if not os.path.isfile(path):
+        raise Stopped(CHANGELOG, b"missing")
+    log = byte_lines(read_bytes(path))
+    top = next((i for i, line in enumerate(log) if line.startswith(b"## ")), None)
+    if top is None:
+        raise Stopped(CHANGELOG, b"it has no ## heading to insert the entry above")
+    return log, top
+
+
+def bumped(parts: List[bytes], level: int) -> str:
+    """The version <parts> bump to at <level>, each part read as a base-10
+    integer, as bash's 10# reads it."""
+    major, minor, patch = (int(part) for part in parts)
+    if level == 3:
+        return "%d.0.0" % (major + 1)
+    if level == 2:
+        return "%d.%d.0" % (major, minor + 1)
+    return "%d.%d.%d" % (major, minor, patch + 1)
+
+
+def written(root: str, file: str, data: bytes) -> None:
+    """Writes <data> over <root>'s <file> in place. Stops the run naming the
+    file and the error when it cannot be written."""
+    try:
+        with open(os.path.join(root, file), "wb") as f:
+            f.write(data)
+    except OSError as error:
+        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
+
+
+def removed(root: str, file: str) -> None:
+    """rm -f <root>'s <file>: nothing there is no failure. Stops the run
+    naming the file and the error when it cannot be removed."""
+    try:
+        os.remove(os.path.join(root, file))
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
+
+
+def bump(root: str, entries: List[str]) -> str:
+    """Bumps the checkout at <root> from the fragments <entries> name: the new
+    version. Every check runs before the first write; a refusal, or a write or
+    delete that fails, stops the run at once, what it wrote left written."""
+    level, proses = checked_fragments(root, entries)
+    parts, manifests = checked_manifests(root)
+    log, top = checked_changelog(root)
+    new = bumped(parts, level)
+    old, quoted = b'"%s"' % b".".join(parts), b'"%s"' % new.encode()
+    for pj in manifests:
+        pj.lines[pj.version] = pj.lines[pj.version].replace(old, quoted, 1)
+        written(root, pj.path, b"\n".join(pj.lines))
+    entry = b"## %s\n\n" % new.encode() + b"".join(printed(prose) + b"\n" for prose in proses)
+    written(root, CHANGELOG, printed(log[:top]) + entry + printed(log[top:]))
+    for name in entries:
+        removed(root, FRAGMENTS + "/" + name)
+    return new
+
+
+def main(root: str) -> int:
+    """Bumps the version of the checkout at <root> from its fragments, printing
+    the new version: the exit status. With no fragment it prints nothing and
+    exits 0; a stopped run prints its one line on stderr and exits 1."""
+    entries = fragment_entries(root)
+    if not entries:
+        return 0
+    try:
+        new = bump(root, entries)
+    except Stopped as stopped:
+        stderr_write(stopped.line.decode("utf-8", "surrogateescape"))
+        return 1
+    stdout_write(new + "\n")
+    return 0

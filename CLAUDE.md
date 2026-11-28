@@ -104,7 +104,7 @@ ticket subagent when the breakdown collapsed onto the issue, else by the session
 driving the flow or quick implementation after its last ticket lands; no other
 ticket subagent writes or edits it. Use semver judgment: patch for fixes/docs,
 minor for new features, major for breaking changes. On merge, the version-bump
-Action runs `scripts/version-bump.sh`, which bumps the version and writes the
+Action runs `scripts/version-bump.py`, which bumps the version and writes the
 CHANGELOG entry from the fragments. CI (`scripts/test/docs_lint.sh`) enforces
 the rule; a pure CI or repo-hygiene PR carries the `no-version-bump` label and
 adds no fragment.

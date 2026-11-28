@@ -68,7 +68,7 @@ SOURCEABLE_TEST_HELPERS=(gh_adapter_fake.sh tally.sh fifo.sh counting.sh fails.s
 # harness file's non-gate sections (in planted order) and the core set.
 TR_GATE="$PYTEST_SUITE,orch_test.sh,test-helper placement (#1006),helper body copies (#3170)"
 TR_HARNESS="isolation,the parallel runner (#780)"
-TR_CORE="$TR_HARNESS,docs_lint.sh,version_bump_test.sh,lens_bench_test.sh"
+TR_CORE="$TR_HARNESS,docs_lint.sh,lens_bench_test.sh"
 tr_git() { local dir="$1"; shift; git -C "$dir" -c user.name=t -c user.email=t@example.com "$@"; }
 tr_put() {
   local dir="$1" path="$2"
@@ -1713,13 +1713,13 @@ done
 rm -rf "$sub_dir"
 
 # --- the standalone suites' tally (#1904) -------------------------------------
-# A tiny standalone suite sourcing tally.sh the way the hooks, docs lint,
-# version bump, lens bench and autopilot suites do, with one failing assertion
-# in ( ... ) and one passing outside it, counts both and exits non-zero. A
-# structural check then holds the suites to the shared tally: no suite defines
-# an ok, bad or skip of its own (all seven, setup.sh included for orch_test.sh);
+# A tiny standalone suite sourcing tally.sh the way the docs lint and lens
+# bench suites do, with one failing assertion in ( ... ) and one passing
+# outside it, counts both and exits non-zero. A structural check then holds
+# all.sh's suites to the shared tally: no suite defines an ok, bad or skip of
+# its own (each one in all.sh's list, setup.sh included for orch_test.sh);
 # orch_test.sh alone is checked for sourcing tally.sh and calling tally_read,
-# as the quiet-mode run proves both for the six standalone suites.
+# as the quiet-mode run proves both for the standalone suites.
 echo
 echo "the standalone suites' tally (#1904)"
 tally_dir="$(mktemp -d)"
@@ -1993,24 +1993,21 @@ else
   assert_eq "a run sent INT leaves its TMPDIR empty" "$(ls -A "$root_tmp")" ""
 fi
 
-# The suites that own a TERM-trapped temp root - a property of each suite, so
-# a subset of all.sh's list, kept explicit - each sent TERM once its TMPDIR has
-# an entry. A passing run's leaks are
-# all.sh's check: it runs every suite in one fresh TMPDIR and fails the run on
-# anything left behind. Here, only TERM mid-run.
-for root_suite in version_bump_test.sh lens_bench_test.sh; do
-  root_script="$(dirname "$SUITE_SCRIPT")/$root_suite"
-  root_fresh
-  TMPDIR="$root_tmp" ORCH_TEST_QUIET=1 bash "$root_script" >/dev/null 2>&1 &
-  root_pid=$!
-  root_i=0
-  while [ -z "$(ls -A "$root_tmp")" ] && [ "$root_i" -lt 100 ]; do sleep 0.05; root_i=$((root_i + 1)); done
-  assert_eq "$root_suite's TMPDIR gains an entry while it runs" \
-    "$([ -n "$(ls -A "$root_tmp")" ] && echo yes)" "yes"
-  kill -TERM "$root_pid" 2>/dev/null
-  wait "$root_pid"
-  assert_eq "$root_suite sent TERM leaves its TMPDIR empty" "$(ls -A "$root_tmp")" ""
-done
+# The suite that owns a TERM-trapped temp root - a property of the suite, so
+# kept explicit beside all.sh's list - sent TERM once its TMPDIR has an entry.
+# A passing run's leaks are all.sh's check: it runs every suite in one fresh
+# TMPDIR and fails the run on anything left behind. Here, only TERM mid-run.
+root_script="$(dirname "$SUITE_SCRIPT")/lens_bench_test.sh"
+root_fresh
+TMPDIR="$root_tmp" ORCH_TEST_QUIET=1 bash "$root_script" >/dev/null 2>&1 &
+root_pid=$!
+root_i=0
+while [ -z "$(ls -A "$root_tmp")" ] && [ "$root_i" -lt 100 ]; do sleep 0.05; root_i=$((root_i + 1)); done
+assert_eq "lens_bench_test.sh's TMPDIR gains an entry while it runs" \
+  "$([ -n "$(ls -A "$root_tmp")" ] && echo yes)" "yes"
+kill -TERM "$root_pid" 2>/dev/null
+wait "$root_pid"
+assert_eq "lens_bench_test.sh sent TERM leaves its TMPDIR empty" "$(ls -A "$root_tmp")" ""
 
 # all.sh checks every full run for leaks: a copy of it beside a stub for each
 # suite in its list and for the pytest suite, all passing, run on a PATH
@@ -2335,9 +2332,9 @@ assert_eq "a suite that exits non-zero after a valid summary is named in the FAI
 # Leftover temp files and shellcheck findings together: both are named, in
 # the order their messages print.
 all_sc_stub 1 "$all_finding1"
-all_swap version_bump_test.sh ': >"$TMPDIR/left_behind"'
+all_swap lens_bench_test.sh ': >"$TMPDIR/left_behind"'
 out="$(all_run 2>&1)"; st=$?
-all_restore version_bump_test.sh
+all_restore lens_bench_test.sh
 all_sc_stub 0
 assert_status "leftover temp files and a shellcheck finding fail the run" "$st" 1
 assert_eq "leftover temp files and shellcheck findings end exactly on both names" \
@@ -2393,9 +2390,9 @@ rm -f "$all_dir/log"
 out="$(all_run 2>&1)"
 assert_eq "leaves an unset ORCH_TEST_JOBS unset" "$(grep -c 'jobs=unset ' "$all_dir/log")" "$all_n"
 
-all_swap version_bump_test.sh 'echo "a stub stderr line" >&2'
+all_swap lens_bench_test.sh 'echo "a stub stderr line" >&2'
 all_run >"$all_root/stdout" 2>"$all_root/stderr"
-all_restore version_bump_test.sh
+all_restore lens_bench_test.sh
 assert_eq "passes a suite's stderr through to stderr" \
   "$(grep -c 'a stub stderr line' "$all_root/stderr")" "1"
 assert_eq "keeps a suite's stderr off stdout" \
@@ -2452,24 +2449,24 @@ assert_eq "a missing shellcheck in CI ends on a FAIL verdict naming shellcheck" 
 
 # A suite that dies before its summary (#626): orch_test.sh's stub fails
 # after a FAIL line and ends on a line that is no summary,
-# version_bump_test.sh's prints nothing, and docs_lint.sh exits 0 on a stray
+# lens_bench_test.sh's prints nothing, and docs_lint.sh exits 0 on a stray
 # last line (#2260). Last, so the stubs are overwritten outright and never
 # restored.
 printf '%s\n' '#!/usr/bin/env bash' \
   "printf '  FAIL a dying failure\\n     its dying detail\\nsomething went wrong\\n'" \
   'exit 3' >"$all_dir/orch_test.sh"
-printf '%s\n' '#!/usr/bin/env bash' 'exit 4' >"$all_dir/version_bump_test.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 4' >"$all_dir/lens_bench_test.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "a stray last line"' >"$all_dir/docs_lint.sh"
 out="$(all_run 2>&1)"; st=$?
 assert_status "a suite that died before its summary fails the run" "$st" 1
 assert_contains "says a suite died before its summary, after its FAIL lines" "$out" \
   "$(printf '  FAIL a dying failure\n     its dying detail\norch_test.sh: died before its summary (exit 3)')"
 assert_contains "says a suite that printed nothing died before its summary" "$out" \
-  "version_bump_test.sh: died before its summary (exit 4)"
+  "lens_bench_test.sh: died before its summary (exit 4)"
 assert_contains "says a suite that exited 0 on a non-summary last line died before its summary" "$out" \
   "docs_lint.sh: died before its summary (exit 0)"
 assert_eq "suites that died before their summary are named in the FAIL verdict" \
-  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, docs_lint.sh, version_bump_test.sh)"
+  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, docs_lint.sh, lens_bench_test.sh)"
 # A header then a summary line passes: the last line is read, not any line.
 printf '%s\n' '#!/usr/bin/env bash' 'echo "a section header"' 'echo; echo "3 passed, 0 failed"' \
   >"$all_dir/docs_lint.sh"
@@ -2478,7 +2475,7 @@ assert_contains "a suite with a header then a summary line passes" "$out" \
   "docs_lint.sh: 3 passed, 0 failed"
 assert_not_contains "and is not said to have died" "$out" "docs_lint.sh: died"
 assert_eq "and is left out of the FAIL verdict" \
-  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, version_bump_test.sh)"
+  "$(printf '%s\n' "$out" | tail -n 1)" "all.sh: FAIL (orch_test.sh, lens_bench_test.sh)"
 rm -rf "$all_root"
 
 # --- all.sh's suite list holds every runner (#1941) ---------------------------
@@ -2761,24 +2758,23 @@ assert_eq "the waiting notice appears once" "$(grep -c 'all.sh: waiting for a jo
 assert_eq "the other suites start before any orch_test.sh section" \
   "$(awk '/^\+ / { n++ } /^\+$/ { print n + 0; exit }' "$jp_log")" "$((${#SUITES[@]} - 1))"
 # affected.sh holds a slot for each suite it starts besides orch_test.sh: in a
-# git copy of the planted tree, with docs_lint.sh and two changed suites
+# git copy of the planted tree, with docs_lint.sh and a changed suite
 # selected, the same 2-slot pool is never exceeded.
 cp "$jp_tests/affected.sh" "$jp_tree/scripts/test/"
 git -C "$jp_tree" init -q -b main
 git -C "$jp_tree" add -A
 git -C "$jp_tree" -c user.name=t -c user.email=t@example.com commit -qm init
 echo '# changed' >>"$jp_tree/scripts/test/lens_bench_test.sh"
-echo '# changed' >>"$jp_tree/scripts/test/version_bump_test.sh"
 : >"$jp_log"
 jp_runner "$jp_dir/cpu2" "$jp_dir/pool21" 4 affected.sh HEAD; jp_s1=$?
 assert_status "affected.sh over a failing stub suite exits 1" "$jp_s1" 1
 assert_eq "affected.sh on a 2-slot pool runs at most 2 jobs at once" "$(log_peak "$jp_log")" "2"
-assert_eq "its selected stub suites all ran" "$(grep -c '^+ ' "$jp_log")" "3"
+assert_eq "its selected stub suites all ran" "$(grep -c '^+ ' "$jp_log")" "2"
 assert_eq "its report keeps the selection order" \
-  "$(grep -oE '^[a-z_]+\.sh: [0-9]+ passed' "$jp_dir/out" | cut -d: -f1 | tr '\n' ' ')" "$PYTEST_SUITE orch_test.sh docs_lint.sh version_bump_test.sh lens_bench_test.sh "
+  "$(grep -oE '^[a-z_]+\.sh: [0-9]+ passed' "$jp_dir/out" | cut -d: -f1 | tr '\n' ' ')" "$PYTEST_SUITE orch_test.sh docs_lint.sh lens_bench_test.sh "
 assert_contains "the verdict names the failing suite" "$(tail -n 1 "$jp_dir/out")" "affected.sh: FAIL (docs_lint.sh"
 assert_eq "affected.sh starts its other suites before any orch_test.sh section" \
-  "$(awk '/^\+ / { n++ } /^\+$/ { print n + 0; exit }' "$jp_log")" "3"
+  "$(awk '/^\+ / { n++ } /^\+$/ { print n + 0; exit }' "$jp_log")" "2"
 # ORCH_TEST_JOBS narrows a pooled run's slot range to min(N, the pool's size),
 # nested runners included, so the whole all.sh run fits within N jobs.
 # The above-the-pool half is the ORCH_TEST_JOBS=4 case on the cpu2 pool above.
@@ -2796,7 +2792,7 @@ printf '#!/usr/bin/env bash\necho "+ docs_lint.sh" >>%q\nsleep 0.3\necho - >>%q\
   "$jp_log" "$jp_log" >"$jp_tree/scripts/test/docs_lint.sh"
 : >"$jp_log"
 jp_runner "$jp_dir/cpu2" "$jp_dir/pool23" abc affected.sh HEAD
-assert_eq "affected.sh with ORCH_TEST_JOBS=abc still starts its other suites" "$(grep -c '^+ ' "$jp_log")" "3"
+assert_eq "affected.sh with ORCH_TEST_JOBS=abc still starts its other suites" "$(grep -c '^+ ' "$jp_log")" "2"
 assert_eq "affected.sh with ORCH_TEST_JOBS=abc runs at most 2 jobs at once" "$(log_peak "$jp_log")" "2"
 assert_eq "affected.sh with ORCH_TEST_JOBS=abc ends on the orch_test.sh failure alone" \
   "$(tail -n 1 "$jp_dir/out")" "affected.sh: FAIL (orch_test.sh)"
@@ -4239,7 +4235,7 @@ tr_put "$af" scripts/test/orch/hook-edit-width.sh '# --- edit width s ---'
 for af_f in scripts/orch.sh scripts/orch/branch.sh \
   scripts/orch/planted.sh scripts/test/orch/setup.sh \
   scripts/test/gh_adapter_fake.sh \
-  scripts/version-bump.sh scripts/autopilot-up.py \
+  scripts/version-bump.py scripts/autopilot-up.py \
   scripts/dev/lens-bench.sh scripts/dev/other.sh scripts/dev/hook-edit-width.sh \
   scripts/dev/width.sh scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
@@ -4327,8 +4323,8 @@ af_row() {
 }
 af_row "hooks.json selects nothing more, the pytest suite testing it" hooks/hooks.json \
   "$TR_GATE,docs_lint.sh"
-af_row "version-bump.sh selects its test file" scripts/version-bump.sh \
-  "$TR_GATE,docs_lint.sh,version_bump_test.sh,scripts/version-bump.sh"
+af_row "version-bump.py selects nothing more, the pytest suite testing it" scripts/version-bump.py \
+  "$TR_GATE,docs_lint.sh"
 af_row "autopilot-up.py selects nothing more, the pytest suite testing it" scripts/autopilot-up.py \
   "$TR_GATE,docs_lint.sh"
 af_row "the lens-bench script selects its test file" scripts/dev/lens-bench.sh \
@@ -4393,10 +4389,10 @@ af_row "a docker file selects nothing more, the pytest suite testing the entry p
   "$TR_GATE,docs_lint.sh"
 af_row ".dockerignore selects nothing more" .dockerignore \
   "$TR_GATE,docs_lint.sh"
-af_row "a plugin manifest file selects the version bump suite" .claude-plugin/plugin.json \
-  "$TR_GATE,docs_lint.sh,version_bump_test.sh"
-af_row "an Antigravity plugin manifest selects the version bump suite" .antigravity-plugin/plugin.json \
-  "$TR_GATE,docs_lint.sh,version_bump_test.sh"
+af_row "a plugin manifest file selects nothing more, docs_lint.sh and the pytest suite reading it" \
+  .claude-plugin/plugin.json "$TR_GATE,docs_lint.sh"
+af_row "an Antigravity plugin manifest selects nothing more, as the plugin manifest" \
+  .antigravity-plugin/plugin.json "$TR_GATE,docs_lint.sh"
 for af_f in .github/workflows/test.yml .gitignore .gitattributes .ignore LICENSE .claude/settings.json; do
   af_row "$af_f selects nothing more" "$af_f" "$TR_GATE,docs_lint.sh"
 done
@@ -4408,14 +4404,13 @@ assert_eq ".shellcheckrc selects the harness sections and shellchecks every scri
 
 # The line order, with every kind of change at once.
 af_reset
-for af_f in scripts/dev/lens-bench.sh \
-  scripts/version-bump.sh scripts/orch/planted.sh; do
+for af_f in scripts/dev/lens-bench.sh scripts/orch/planted.sh; do
   tr_put "$af" "$af_f" changed
 done
 tr_put "$af" scripts/test/orch/branch.sh 'x=2' '# --- branch create ---' '# --- branch (x.y) retire ---'
 assert_eq "the suites in all.sh's order, sections after orch_test.sh, shellcheck last" \
   "$(tr_plan "$af" origin/rel)" \
-  "$TR_GATE,branch create,branch (x.y) retire,planted,docs_lint.sh,version_bump_test.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh,scripts/version-bump.sh"
+  "$TR_GATE,branch create,branch (x.y) retire,planted,docs_lint.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh"
 
 # Deletions.
 af_reset
@@ -4765,14 +4760,14 @@ unset -f af_reset af_row
 echo
 echo "the row rule (#3549)"
 af_script="$PLUGIN_ROOT/scripts/test/affected.sh"
-out="$(bash "$af_script" --row scripts/orch.sh scripts/version-bump.sh scripts/dev/helpers.sh \
-  scripts/test/version_bump_test.sh scripts/test/orch/setup.sh scripts/test/section-durations.tsv \
+out="$(bash "$af_script" --row scripts/orch.sh scripts/version-bump.py scripts/dev/helpers.sh \
+  scripts/test/lens_bench_test.sh scripts/test/orch/setup.sh scripts/test/section-durations.tsv \
   scripts/nothing.txt scripts/orch/zz-no-section.sh scripts/orch/zz-gone.sh </dev/null)"; st=$?
 assert_status "--row exits 0 whether it prints named or none" "$st" 0
 assert_eq "--row prints named for each kind of row and none for an unnamed path" "$out" "scripts/orch.sh	named
-scripts/version-bump.sh	named
+scripts/version-bump.py	named
 scripts/dev/helpers.sh	named
-scripts/test/version_bump_test.sh	named
+scripts/test/lens_bench_test.sh	named
 scripts/test/orch/setup.sh	named
 scripts/test/section-durations.tsv	named
 scripts/nothing.txt	none
@@ -4808,7 +4803,7 @@ echo
 echo "the shared test support, function by function (#3550)"
 sf="$(mktemp -d)"
 tr_init "$sf"
-tr_put "$sf" scripts/test/version_bump_test.sh 'fifo_probe' 'fails_bin'
+tr_put "$sf" scripts/test/lens_bench_test.sh 'fifo_probe' 'fails_bin'
 tr_put "$sf" scripts/test/orch/setup.sh '# helper_a is called by branch.sh.' \
   'helper_a() { echo a; }' \
   'helper_b() {' '  # calls helper_a' '  helper_a' '}' \
@@ -4839,11 +4834,11 @@ assert_eq "a removed helper selects the files that still call it" \
 tr_reset "$sf"
 tr_put "$sf" scripts/test/fifo.sh 'fifo_probe() { :; :; }'
 assert_eq "a changed helper selects the suites that call it" \
-  "$(tr_plan "$sf" origin/main)" "$TR_GATE,docs_lint.sh,version_bump_test.sh,scripts/test/fifo.sh"
+  "$(tr_plan "$sf" origin/main)" "$TR_GATE,docs_lint.sh,lens_bench_test.sh,scripts/test/fifo.sh"
 tr_reset "$sf"
 tr_put "$sf" scripts/test/fails.sh 'fails_bin() { :; :; }'
 assert_eq "a changed fails_bin selects a section reaching it through a setup wrapper and the suite calling it directly" \
-  "$(tr_plan "$sf" origin/main)" "$TR_GATE,wrap one,docs_lint.sh,version_bump_test.sh,scripts/test/fails.sh"
+  "$(tr_plan "$sf" origin/main)" "$TR_GATE,wrap one,docs_lint.sh,lens_bench_test.sh,scripts/test/fails.sh"
 tr_reset "$sf"
 tr_put "$sf" "$sf_setup" '# helper_a is called by branch.sh.' \
   'helper_a() { echo a; }' \

@@ -1,7 +1,7 @@
 name: version-bump
 
 # On every push to main, gathers the changelog fragments under changelog.d/
-# into one version bump with scripts/version-bump.sh, which holds every
+# into one version bump with scripts/version-bump.py, which holds every
 # versioning decision, and pushes it as a "Release <version>" commit. A push
 # made with the default GITHUB_TOKEN triggers no workflow, so this never
 # loops. No git tag.
@@ -32,7 +32,7 @@ jobs:
         id: bump
         run: |
           set -euo pipefail
-          version="$(scripts/version-bump.sh)"
+          version="$(python3 scripts/version-bump.py)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
       # A push rejected because another merge landed meanwhile exits 0: that
       # merge queued its own run, which takes these fragments. Any other
