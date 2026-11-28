@@ -23,7 +23,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     # The source check also stands guard for a host that ignores the matcher.
     if not payload.session or payload.start_source != "clear":
         return core.Result()
-    for kind in ("grilling", "planning"):
+    for kind in (core.GRILLING, core.PLANNING):
         try:
             os.remove(core.marker_path(env, kind, payload.session))
         except OSError:

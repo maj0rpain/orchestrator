@@ -120,11 +120,6 @@ def _get(value, key):
     raise _Unreadable(key)
 
 
-def _or(value, default):
-    """<value>, or <default> when it is None or false."""
-    return default if value is None or value is False else value
-
-
 def _content(entry):
     return _get(_get(entry, "message"), "content")
 
@@ -152,9 +147,9 @@ def _apply_ids(entry) -> list:
     content = _content(entry)
     if not isinstance(content, list):
         return []
-    return [_or(use.get("id"), "") for use in _objects(content, "tool_use")
+    return [core.jq_alternative(use.get("id"), "") for use in _objects(content, "tool_use")
             if use.get("name") == "Bash"
-            and APPLY in jq_tostring(_or(_get(use.get("input"), "command"), ""))]
+            and APPLY in jq_tostring(core.jq_alternative(_get(use.get("input"), "command"), ""))]
 
 
 def _result_text(content) -> str:
@@ -164,8 +159,8 @@ def _result_text(content) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return "\n".join(jq_tostring(text) for text in
-                     (_or(block.get("text"), "") for block in _objects(content, "text")))
+    return "\n".join(jq_tostring(core.jq_alternative(block.get("text"), ""))
+                     for block in _objects(content, "text"))
 
 
 def _decode(raw: bytes):
@@ -221,7 +216,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                     disarmed = True
                 elif entry.get("type") == "user" and isinstance(_content(entry), list):
                     for result in _objects(_content(entry), "tool_result"):
-                        answers = _or(result.get("tool_use_id"), None)
+                        answers = core.jq_alternative(result.get("tool_use_id"), None)
                         if answers is not None and answers in applied:
                             continue
                         for text in _result_text(result.get("content")).split("\n"):
@@ -246,7 +241,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                 return None
             content = _content(entry)
             if entry.get("type") == "assistant" and isinstance(content, list):
-                blocks += [jq_tostring(_or(block.get("text"), ""))
+                blocks += [jq_tostring(core.jq_alternative(block.get("text"), ""))
                            for block in _objects(content, "text")]
     return view, blocks
 

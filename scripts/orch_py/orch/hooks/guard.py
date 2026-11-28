@@ -89,7 +89,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     # guard does not arm there - ADR-0025.
     if not payload.session:
         return core.Result()
-    if not os.path.exists(core.marker_path(env, "grilling", payload.session)):
+    if not os.path.exists(core.marker_path(env, core.GRILLING, payload.session)):
         return core.Result()
     # The file being written, absolute and physical. Resolved only once the
     # session is armed: an unguarded session pays for no path work.

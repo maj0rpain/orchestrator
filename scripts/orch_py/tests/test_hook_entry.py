@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import edit_event, path_without, skill_event, start_event
+from conftest import edit_event, path_without, prompt_event, skill_event, start_event
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -114,19 +114,13 @@ def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_
             err, status) == ("deny", "", 0)
 
 
-@pytest.mark.parametrize("event, payload", [
-    ("PostToolUse", {"hook_event_name": "PostToolUse", "tool_name": "Skill", "session_id": "e3",
-                     "tool_input": {"skill": "mattpocock-skills:grilling"}}),
-    ("UserPromptSubmit", {"hook_event_name": "UserPromptSubmit", "session_id": "e3",
-                          "cwd": "/home/u/.junie", "prompt": "$grill-me x"}),
+@pytest.mark.parametrize("event, kind, payload_of", [
+    ("PostToolUse", "grilling", lambda repo: skill_event("mattpocock-skills:grilling", "e3", repo)),
+    ("UserPromptSubmit", "planning", lambda repo: prompt_event("$grill-me x", "e3", repo)),
 ], ids=["skill", "junie-prompt"])
 def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_path, hook_repo,
-                                                                           event, payload):
-    where = "project_path" if event == "UserPromptSubmit" else "cwd"
-    payload = dict(payload, **{where: str(hook_repo)})
-    kind = "planning" if event == "UserPromptSubmit" else "grilling"
-
-    out, err, status = run_line(command_of("grilling"), json.dumps(payload), tmp_path)
+                                                                           event, kind, payload_of):
+    out, err, status = run_line(command_of("grilling"), payload_of(hook_repo), tmp_path)
 
     assert (json.loads(out)["hookSpecificOutput"]["hookEventName"],
             "Do NOT offer to implement" in json.loads(out)["additionalContext"], err, status,

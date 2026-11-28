@@ -157,7 +157,7 @@ def test_each_output_is_one_json_object_on_one_newline_ended_text():
     ({}, "/tmp/orchestrator-grilling-s1"),
 ], ids=["tmpdir", "empty-tmpdir", "no-tmpdir"])
 def test_a_marker_lives_in_tmpdir_else_tmp_keyed_to_kind_and_session(env, expected):
-    assert core.marker_path(env, "grilling", "s1") == expected
+    assert core.marker_path(env, core.GRILLING, "s1") == expected
 
 
 # --- tool path ----------------------------------------------------------------

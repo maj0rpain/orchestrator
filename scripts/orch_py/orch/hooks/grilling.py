@@ -148,7 +148,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     # asks on every confirmation.
     marker = ""
     if payload.session:
-        marker = core.marker_path(env, "planning" if junie else "grilling", payload.session)
+        marker = core.marker_path(env, core.PLANNING if junie else core.GRILLING, payload.session)
     if plan_confirmed:
         if not marker or not os.path.exists(marker):
             return core.Result()

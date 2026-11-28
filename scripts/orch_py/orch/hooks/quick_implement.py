@@ -28,7 +28,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         return core.Result()
     if not payload.session:
         return core.Result()
-    marker = core.marker_path(env, "grilling", payload.session)
+    marker = core.marker_path(env, core.GRILLING, payload.session)
     try:
         os.remove(marker)
     except FileNotFoundError:

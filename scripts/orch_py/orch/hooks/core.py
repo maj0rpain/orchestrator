@@ -45,13 +45,17 @@ class Payload(NamedTuple):
     host: str
 
 
+def jq_alternative(value, default):
+    """<value>, or <default> when it is None or False: jq's `value // default`,
+    which the bash hooks read their payloads with."""
+    return default if value is None or value is False else value
+
+
 def _text(value) -> str:
     """A payload value as the hooks read it: "" for a missing, null or false
     value, a string as it is, anything else as its compact JSON text; any NUL
     dropped."""
-    if value is None or value is False:
-        return ""
-    return jq_tostring(value).replace("\x00", "")
+    return jq_tostring(jq_alternative(value, "")).replace("\x00", "")
 
 
 def _fields(stdin_text: str) -> dict:
@@ -85,7 +89,7 @@ def read_payload(stdin_text: str) -> Payload:
     project = _text(data.get("project_path"))
     named_path = ""
     for key in ("file_path", "notebook_path", "path"):
-        if tool_input.get(key) is not None and tool_input[key] is not False:
+        if jq_alternative(tool_input.get(key), None) is not None:
             named_path = _text(tool_input[key])
             break
     return Payload(
@@ -153,13 +157,18 @@ def context(event: str, text: str) -> str:
     })
 
 
+# The two marker kinds: grilling, which arms the edit guard, and planning,
+# Junie's, which the guard never reads (ADR-0025).
+GRILLING = "grilling"
+PLANNING = "planning"
+
+
 def marker_path(env: Mapping[str, str], kind: str, session: str) -> str:
     """The session's marker of <kind>, $TMPDIR (else /tmp) /
-    orchestrator-<kind>-<session>: grilling, the marker that arms the edit
-    guard, or planning, Junie's marker the guard never reads (ADR-0025).
-    Every hook that names a marker goes through here, so a rename cannot
-    silently re-arm or disarm the guard. <session> is never empty: a hook
-    with no session_id names no marker."""
+    orchestrator-<kind>-<session>, <kind> GRILLING or PLANNING. Every hook
+    that names a marker goes through here, passing one of those constants,
+    so a rename cannot silently re-arm or disarm the guard. <session> is
+    never empty: a hook with no session_id names no marker."""
     return "%s/orchestrator-%s-%s" % (env.get("TMPDIR") or "/tmp", kind, session)
 
 
