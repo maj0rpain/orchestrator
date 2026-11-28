@@ -41,7 +41,7 @@
 9	9	the Flow state module, sourced alone	0de00ff2e8e9fb480ab9d04f646abb448a32039a
 0	2	host detection (host.sh, #281)	0eb656a59df724be17fd299d5199fc0198026796
 316	220	hooks_test.sh	f53a8df03bfa2a9b560c3ba5a8b8a98dc48ba343
-301	375	docs_lint.sh	ba1a55210fcb7887fda29382e5de7097b7125050
+297	233	docs_lint.sh	abcda01d7efaea44994b11f62d76f3cb2753bb2c
 40	30	version_bump_test.sh	13c6acda626586d9df9be1d51a465dd889fdc723
 66	68	autopilot_container_test.sh	c2ee3c70644066d178983072ba4d5d0110e544bf
 39	41	autopilot_up_test.sh	68a84aa80b2feb5cc7dddc8103eb23c82b0c5155

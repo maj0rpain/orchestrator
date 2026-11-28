@@ -640,7 +640,8 @@ check "the rule index lists every scan_* function in file order" \
 # left in a skill, command, hook, or doc points a model at a skill that no
 # longer exists. CHANGELOG, changelog.d/ fragments (CHANGELOG prose not yet
 # merged), ADRs, and .out-of-scope/ record history and may name the old ones;
-# scripts/test/ feeds old names in deliberately as negative cases. The spec
+# scripts/test/ and the pytest suite, scripts/orch_py/tests/, feed old names
+# in deliberately as negative cases. The spec
 # review's command and skill were renamed spec-review in 2.0.0 (#235), so the
 # review-spec names, command included, are old names too.
 # The old review skill's directory and name line remain old names. The planning
@@ -676,7 +677,7 @@ scan_old_names() {
   local r="$1"
   tracked_pattern_lines "$r" "old skill or command name" "$old_names" \
     ':(exclude)CHANGELOG.md' ':(exclude)changelog.d' ':(exclude)docs/adr' \
-    ':(exclude)scripts/test' ':(exclude).out-of-scope'
+    ':(exclude)scripts/test' ':(exclude)scripts/orch_py/tests' ':(exclude).out-of-scope'
   local p
   for p in commands/review-spec.md commands/plan.md commands/review.md \
     commands/status.md commands/doctor.md commands/improve-tests.md; do
@@ -698,9 +699,10 @@ printf 'name: orch-review-spec\n' >"$fixture/commands/e.md"
 printf 'Run `/orchestrator:spec-review 12`.\nCall `orchestrator:orch-spec-review`.\nskills/orch-spec-review/\n' >"$fixture/commands/new.md"
 printf -- '---\nname: orch-spec-review\n---\n' >"$fixture/skills/orch-spec-review/SKILL.md"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/docs/adr/0001-x.md"
-mkdir -p "$fixture/scripts/test" "$fixture/.out-of-scope"
+mkdir -p "$fixture/scripts/test" "$fixture/scripts/orch_py/tests" "$fixture/.out-of-scope"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/CHANGELOG.md"
 printf '# Call `orchestrator:review-spec`.\n' >"$fixture/scripts/test/x_test.sh"
+printf '"$orch-plan"\n' >"$fixture/scripts/orch_py/tests/test_x.py"
 printf 'Renamed `orchestrator:review-spec`.\n' >"$fixture/.out-of-scope/x.md"
 # The old review skill's directory and name stay old.
 printf 'See skills/review/SKILL.md.\n' >"$fixture/commands/f.md"
@@ -761,6 +763,8 @@ spares "the changelog may name the old ones" \
   "$out" '^CHANGELOG\.md'
 spares "tests may name the old ones" \
   "$out" '^scripts/test/'
+spares "the pytest suite may name the old ones" \
+  "$out" '^scripts/orch_py/tests/'
 spares "out-of-scope notes may name the old ones" \
   "$out" '^\.out-of-scope/'
 mkdir -p "$fixture/skills/orch-review-spec"
