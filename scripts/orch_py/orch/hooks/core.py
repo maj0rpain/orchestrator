@@ -1,6 +1,6 @@
 """What every hook shares: the payload reader, the deny, block and context
-output both hosts read, marker paths, the tool-path handling and the plugin
-root.
+output both hosts read, the Bash hook's rewriting allow, marker paths, the
+tool-path handling and the plugin root.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -122,6 +122,16 @@ def deny(reason: str) -> str:
         "decision": "block",
         "reason": reason,
     })
+
+
+def allow(updated_input) -> str:
+    """A PreToolUse allow with the tool's input replaced by <updated_input>,
+    in Claude Code's hookSpecificOutput shape."""
+    return _json({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "allow",
+        "updatedInput": updated_input,
+    }})
 
 
 def block(reason: str) -> str:

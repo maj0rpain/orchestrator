@@ -24,6 +24,7 @@ import importlib  # noqa: E402 - after the version check, as every import here
 import os  # noqa: E402
 
 HOOKS = {
+    "bash_guard": ("bash_guard", "main"),
     "grilling": ("grilling", "main"),
     "guard": ("guard", "main"),
     "paste_guard": ("paste_guard", "main"),

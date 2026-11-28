@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Tests for the bash hook scripts. The hooks ported to Python, grilling,
-# session_start, quick_implement, the edit guard and both paste guards, are
-# pytest's (scripts/orch_py/tests/test_hooks_*.py and test_hook_entry.py); the
+# Tests for the hooks' shared bash module, hook-common.sh, and the dev width
+# hook. Every plugin hook is Python, tested by pytest
+# (scripts/orch_py/tests/test_hooks_*.py and test_hook_entry.py); the
 # cross-hook cases below run them through hook.py.
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,7 +22,6 @@ source "$DIR/test/test_jobs.sh"
 grill_hook() { python3 "$DIR/orch_py/hook.py" grilling; }
 # guard_hook: hook.py guard, the Python edit guard, on the payload on stdin.
 guard_hook() { python3 "$DIR/orch_py/hook.py" guard; }
-BASH_HOOK="$DIR/hook-bash.sh"
 COMMON="$DIR/hook-common.sh"
 
 assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
@@ -80,7 +79,6 @@ edit_event() {
 }
 # bash_hook_decision OUTPUT: the permissionDecision the hook wrote.
 bash_hook_decision() { jq -r '.hookSpecificOutput.permissionDecision' <<<"$1"; }
-bash_hook_reason() { jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$1"; }
 
 echo "hook tests"
 echo
@@ -190,24 +188,6 @@ junie_same_session_edit="$(jq -n --arg f "$REPO/src/main.ts" \
 assert_empty "a source edit after a Junie grilling prompt is allowed" \
   "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | guard_hook)"
 rm -f "$TMPDIR/orchestrator-planning-j1"
-
-# The jq counter the Bash hook cost check reads.
-JQC="$(counting_bin jq)"
-# jq_count <cmd> [args...]: how many jq processes <cmd> starts, run with JQC
-# first on PATH (on the payload on stdin, if any) and its output dropped.
-jq_count() {
-  : >"$JQC/jq.log"
-  PATH="$JQC:$PATH" "$@" >/dev/null 2>&1
-  counting_starts "$JQC" jq
-}
-
-# The Bash hook's code lives in the module of the concept it serves (#2153).
-assert_eq "hook-common.sh defines no hook_bash_ function and no HOOK_BASH_SCOPE" \
-  "$(grep -cE '^(hook_bash_[a-z_]*\(\)|HOOK_BASH_SCOPE=)' "$COMMON")" 0
-assert_eq "bash-walk.sh defines hook_bash_walk and no HOOK_BASH_SCOPE; hook-bash.sh defines HOOK_BASH_SCOPE" \
-  "$(grep -cE '^hook_bash_walk\(\)' "$DIR/bash-walk.sh")$(grep -cE '^HOOK_BASH_SCOPE=' "$DIR/bash-walk.sh")$(grep -cE '^HOOK_BASH_SCOPE=' "$DIR/hook-bash.sh")" 101
-assert_eq "no script names hook_bash_stdin_reader, hook_bash_stdin_hit or hook_bash_poll_hit" \
-  "$(grep -rlE 'hook_bash_stdin_reader|hook_bash_stdin_hit|hook_bash_poll_hit' "$DIR" --include='*.sh' --exclude=hooks_test.sh | wc -l | tr -d ' ')" 0
 
 echo
 echo "hook.py guard across hook.py grilling"
@@ -749,248 +729,6 @@ for bw_fail in "hash run fails:$BW_FAILGIT" "comparison grep fails:$BW_FAILGREP"
 done
 rm -rf "$BW_FAILGIT" "$BW_FAILGREP" "$BW_EMPTYGIT" "$BW_STATGIT" "$BW_TMP3"
 rm -rf "$BW" "$BW2" "$BW_TMP" "$BW_FILE" "$NOREPO" "$NOSC_NOJQ" "$BW_GC" "$BW_GREPC"
-
-# --- bash hook, stdin guard (scripts/hook-bash.sh, #2001)
-# bash_hook_event MODE AGENT_TYPE COMMAND: a Bash PreToolUse payload; an empty
-# AGENT_TYPE leaves the field out.
-bash_hook_event() {
-  jq -n --arg m "$1" --arg a "$2" --arg c "$3" \
-    '{hook_event_name:"PreToolUse", tool_name:"Bash", permission_mode:$m, tool_input:{command:$c, timeout:5000, description:"d"}}
-     + (if $a == "" then {} else {agent_type:$a} end)'
-}
-# bash_hook_run AUTOPILOT: $BASH_HOOK on stdin with ORCH_AUTOPILOT set to
-# AUTOPILOT (empty: unset).
-bash_hook_run() {
-  if [ -n "$1" ]; then ORCH_AUTOPILOT="$1" bash "$BASH_HOOK"; else env -u ORCH_AUTOPILOT bash "$BASH_HOOK"; fi
-}
-# bash_hook_scan MODE COMMAND: the hook's output for COMMAND from an in-scope
-# agent under MODE.
-bash_hook_scan() { bash_hook_event "$1" orch-implementer "$2" | bash_hook_run ""; }
-BS_PREFIX=$'exec </dev/null\n'
-for scope in "orchestrator:orch-implementer|" "orch-implementer|" "|1"; do
-  bs_agent="${scope%|*}"; bs_auto="${scope#*|}"
-  bs_label="agent_type '$bs_agent' autopilot '$bs_auto'"
-  bs_out="$(bash_hook_event bypassPermissions "$bs_agent" 'cat; echo done' | bash_hook_run "$bs_auto")"
-  assert_eq "bash hook stdin guard: $bs_label rewrites the command" \
-    "$(jq -r '.hookSpecificOutput.updatedInput.command' <<<"$bs_out")" "${BS_PREFIX}cat; echo done"
-  assert_eq "bash hook stdin guard: $bs_label keeps the other tool_input fields" \
-    "$(jq -c '.hookSpecificOutput.updatedInput | del(.command)' <<<"$bs_out")" '{"timeout":5000,"description":"d"}'
-  assert_eq "bash hook stdin guard: $bs_label allows" \
-    "$(bash_hook_decision "$bs_out")" allow
-done
-bs_out="$(bash_hook_event bypassPermissions orch-implementer "${BS_PREFIX}cat; echo done" | bash_hook_run "")"
-assert_eq "bash hook stdin guard: an already-prefixed command is not prefixed twice" \
-  "$(jq -r '.hookSpecificOutput.updatedInput.command' <<<"$bs_out")" "${BS_PREFIX}cat; echo done"
-assert_eq "bash hook stdin guard: an already-prefixed command is still allowed" \
-  "$(bash_hook_decision "$bs_out")" allow
-for mode in bypassPermissions default; do
-  for bs_agent in "" Explore; do
-    bs_out="$(bash_hook_event "$mode" "$bs_agent" 'pgrep x; cat' | bash_hook_run "")"; bs_rc=$?
-    assert_empty "bash hook stdin guard: out of scope '$bs_agent' under $mode prints nothing" "$bs_out"
-    assert_eq "bash hook stdin guard: out of scope '$bs_agent' under $mode exits 0" "$bs_rc" 0
-  done
-done
-# Deny of plain stdin reads under a non-bypass mode (#2002).
-for bs_cmd in 'cat' 'cat -' 'read x' 'python' 'python3' 'python3 -' 'node' 'node -' 'bash -s' 'sh -s' \
-  'python3 - x' 'node - --flag' 'python3 -u' 'node --input-type=module' 'python3 -v' 'cat -n' 'FOO=1 cat' 'echo a; cat' 'true && cat' 'false || read x' $'echo a\ncat' \
-  'cat >out' 'cat > f' 'cat 2>/dev/null' 'python3 >log' 'cat &>o' 'cat >> f' '>o cat' 'cat >& out' 'cat 2>& f' \
-  $'\ncat' $'cd x &&\ncat' $'echo a;\n\ncat' 'cat;' '>o; cat' \
-  'cat | grep x' 'python3 | tee log' 'bash -s | tee log' 'cat 2>&1 | grep x' 'cat |& grep x' \
-  $'cat |\n  grep x' "cat | grep '<'" 'cat | grep x < f' 'read x | true' 'true && cat | grep x' \
-  'echo a; cat | grep x' $'echo a\ncat | grep x' \
-  'node --test-only' 'node --print=1+1' 'node -p' 'node --print' 'node -e1' 'node -p1' 'node -pe1' \
-  'python3 -ic1' 'python3 -Wc1' 'python3 -Xc1' 'python3 - -c1' 'python3 - --help' 'node - --test'; do
-  bs_out="$(bash_hook_scan default "$bs_cmd")"
-  assert_eq "bash hook stdin guard: default denies '${bs_cmd//$'\n'/\\n}'" \
-    "$(bash_hook_decision "$bs_out")" deny
-done
-bs_out="$(bash_hook_event acceptEdits orch-fixer 'node --test' | bash_hook_run "")"
-assert_empty "bash hook stdin guard: acceptEdits passes 'node --test' for orch-fixer" "$bs_out"
-bs_out="$(bash_hook_event default "" 'node --test' | bash_hook_run 1)"
-assert_empty "bash hook stdin guard: autopilot passes 'node --test'" "$bs_out"
-bs_out="$(bash_hook_scan acceptEdits cat)"
-assert_eq "bash hook stdin guard: acceptEdits denies 'cat'" \
-  "$(bash_hook_decision "$bs_out")" deny
-bs_out="$(bash_hook_scan default 'echo a; cat -')"
-assert_contains "bash hook stdin guard: the deny reason names the matched part" \
-  "$(bash_hook_reason "$bs_out")" "'cat -'"
-assert_contains "bash hook stdin guard: the deny reason says how to supply input" \
-  "$(jq -r '.reason' <<<"$bs_out")" 'heredoc, <<<, a pipe or </dev/null'
-bs_out="$(bash_hook_scan default 'cat | grep x')"
-assert_contains "bash hook stdin guard: the deny reason names the whole pipeline" \
-  "$(bash_hook_reason "$bs_out")" "'cat | grep x'"
-for bs_cmd in $'cat <<EOF\nx\nEOF' 'cat <<< x' 'echo x | cat' 'cat < f | grep x' 'echo "a|b" | cat' $'cat <<EOF | grep x\nbody\nEOF' 'cat <<< x | grep x' 'cat < f' 'cat file' \
-  'python3 script.py' $'cat <<EOF\ncat\nread x\nEOF' $'echo "a\ncat\nb"' 'echo "a; cat"' \
-  "git commit -m 'x && read'" 'git status' 'read x </dev/null' 'echo a # ; cat' 'cat file -n' $'echo a \\\n  cat' \
-  $'echo x |\n  cat' $'git log |\n  read x' 'cat >out file' $'cat <<\\EOF\ncat\nEOF' 'cat --help' 'cat --version' 'cat -n --help' \
-  'python3 -h' 'python3 -V' 'python3 --help' 'python3 --version' 'node -h' 'node -v' 'node --help' 'node --version' \
-  "python3 -c 'print(1)'" 'python3 -m json.tool f' \
-  'node --test' 'node --test --test-reporter=dot' 'node --eval=1' 'node --run=x' 'node --v8-options' 'node --completion-bash' \
-  'python3 -c1' "python3 -c'print(1)'" 'python3 -mpytest' 'python3 -Ic1' 'python3 -Bmpytest' 'python3 -c -1' 'python3 -c1 -' \
-  'python3 -VV' 'python3 -?' 'python3 --help-all' 'python3 --help-env' 'python3 --help-xoptions' 'python3 -c' 'python3 -m' \
-  'python3 -OOc1' 'python3 -mjson.tool' "python -c'print(1)'"; do
-  bs_out="$(bash_hook_scan default "$bs_cmd")"
-  assert_empty "bash hook stdin guard: default passes '${bs_cmd//$'\n'/\\n}'" "$bs_out"
-done
-# Heredoc delimiters are bash's whole word; << in arithmetic shifts (#2575).
-# The case whose arithmetic spans two lines ($'x=$((1 +\n1<<n))\ncat') is kept
-# apart from the poll guard's on purpose: each guard's own decision is tested
-# at the hook's seam (#2902).
-for bs_cmd in $'x=$((1<<n))\ncat' $'x=$((1 +\n1<<n))\ncat' $'cat <<\'END-NOTES\'\nx\nEND-NOTES\ncat'; do
-  bs_out="$(bash_hook_scan default "$bs_cmd")"
-  assert_eq "bash hook stdin guard: default denies '${bs_cmd//$'\n'/\\n}'" "$(bash_hook_decision "$bs_out")" deny
-done
-bs_out="$(bash_hook_scan default $'cat <<END-NOTES\ncat\nEND-NOTES')"
-assert_empty "bash hook stdin guard: default passes a hyphenated heredoc body" "$bs_out"
-# A reader inside a still-open compound command is not judged (#3049).
-bs_loop=$'while read -r k; do\n  IFS= read -r value\n  echo "$k $value"\ndone < pairs.txt'
-for bs_cmd in '{ read -r a; read -r b; } < file' 'time { read -r a; read -r b; } < file' '! { read -r a; read -r b; } < file' \
-  'echo x | { echo start; cat; }' "$bs_loop" \
-  $'until false; do echo a; read -r v; done < file' $'for x in 1 2; do echo a; read -r v; done < file' \
-  $'select x in a b; do echo a; read -r v; done < file' \
-  $'while echo a; read -r v; do :; done < file' $'if echo a; read -r v; then :; fi < file' \
-  $'{\n  read -r a\n  read -r b\n} < file' $'echo x | {\n  read -r a\n  cat\n}' \
-  '{ echo start; cat; }' 'echo x | ( echo a; cat )' '( read -r a; cat ) < file' \
-  'echo x | ( echo a; cat; echo b )' '( read -r a; cat; echo b ) < file' $'echo x | (\n  echo a\n  cat\n  echo b\n)' \
-  'sleep 1 & { read -r a; read -r b; } < file' \
-  $'if a; then echo 1; elif b; then echo 2; read -r v; else :; fi < file' \
-  $'case $x in\n  a) echo 1; read -r v ;;\n  *) echo 2 ;;\nesac < file' \
-  $'f() {\n  cat\n}\necho x | f' $'function f {\n  cat\n}\necho x | f' \
-  $'{ case $x in a) echo 1; cat ;; esac; read -r v; } < file' $'{ while a; do b; done; read -r v; } < file' \
-  $'while a; do\n  echo done\n  echo ${x}\n  echo {a,b}\n  echo $(date)\n  find . -exec echo {} \;\n  read -r v\ndone < file'; do
-  bs_out="$(bash_hook_scan default "$bs_cmd")"
-  assert_empty "bash hook stdin guard: default passes a reader inside a compound '${bs_cmd//$'\n'/\\n}'" "$bs_out"
-done
-for bs_cmd in '{ echo a; }; cat' '(cd a && ls); cat' 'while read l; do :; done; cat' \
-  $'if a; then b; elif c; then d; fi; cat' $'case $x in a) echo 1 ;; esac; cat' \
-  'echo ${x}; cat' 'echo {a,b}; cat' 'echo $(date); cat' 'arr=(a b); cat' 'find . -exec echo {} \; ; cat' \
-  'echo if; cat' 'for x in if fi; do :; done; cat' 'echo \(; cat' "echo '('; cat" $'echo a # (\ncat' \
-  $'cat <<EOF\n{\nEOF\ncat' 'cat | { read a; }' 'echo x | ( y=${z%)}; cat'; do
-  bs_out="$(bash_hook_scan default "$bs_cmd")"
-  assert_eq "bash hook stdin guard: default still denies '${bs_cmd//$'\n'/\\n}'" "$(bash_hook_decision "$bs_out")" deny
-done
-for bs_cmd in '{ read -r a; read -r b; } < file' "$bs_loop"; do
-  bs_out="$(bash_hook_event default "" "$bs_cmd" | bash_hook_run 1)"
-  assert_empty "bash hook stdin guard: autopilot passes a fed compound '${bs_cmd//$'\n'/\\n}'" "$bs_out"
-done
-bs_out="$(bash_hook_event default "" cat | bash_hook_run 1)"
-assert_eq "bash hook stdin guard: autopilot 'cat' under default is denied" \
-  "$(bash_hook_decision "$bs_out")" deny
-bs_out="$(bash_hook_event bypassPermissions orch-implementer cat | jq 'del(.tool_input.command)' | bash_hook_run "")"; bs_rc=$?
-assert_empty "bash hook stdin guard: no command prints nothing" "$bs_out"
-assert_eq "bash hook stdin guard: no command exits 0" "$bs_rc" 0
-bs_out="$(echo 'not json {' | bash_hook_run 1)"; bs_rc=$?
-assert_empty "bash hook stdin guard: a non-JSON payload prints nothing" "$bs_out"
-assert_eq "bash hook stdin guard: a non-JSON payload exits 0" "$bs_rc" 0
-# Seam 2: the rewritten command, run by bash with stdin held open.
-# bs_rewritten COMMAND: the command the hook rewrites COMMAND into.
-bs_rewritten() {
-  bash_hook_event bypassPermissions orch-implementer "$1" | bash_hook_run "" | jq -r '.hookSpecificOutput.updatedInput.command'
-}
-# bs_run_rewritten COMMAND: prints the rewrite of COMMAND run under timeout 3
-# with stdin held open on the section's FIFO; leaves bash's exit status.
-bs_fifo="$TMPDIR/bs-open.fifo"; mkfifo "$bs_fifo"
-bs_run_rewritten() { timeout 3 bash -c "$(bs_rewritten "$1")" <>"$bs_fifo"; }
-bs_run_out="$(bs_run_rewritten 'cat; echo done')"; bs_rc=$?
-assert_eq "bash hook stdin guard: rewritten 'cat; echo done' returns with stdin held open" "$bs_rc" 0
-assert_eq "bash hook stdin guard: rewritten 'cat; echo done' prints done" "$bs_run_out" "done"
-assert_eq "bash hook stdin guard: a heredoc still reaches cat" "$(bs_run_rewritten $'cat <<EOT\nheredoc\nEOT')" heredoc
-assert_eq "bash hook stdin guard: a here-string still reaches cat" "$(bs_run_rewritten 'cat <<<here-string')" here-string
-assert_eq "bash hook stdin guard: piped input still reaches cat" "$(bs_run_rewritten 'echo piped | cat')" piped
-
-# --- bash hook, poll guard (scripts/hook-bash.sh, #2085)
-bp_poll='until ! pgrep -f x; do sleep 5; done'
-for mode in default acceptEdits plan dontAsk bypassPermissions; do
-  bp_out="$(bash_hook_scan "$mode" "$bp_poll")"
-  assert_eq "bash hook poll guard: $mode denies a pgrep poll" "$(bash_hook_decision "$bp_out")" deny
-done
-bp_out="$(bash_hook_event default orch-implementer "$bp_poll" | jq 'del(.permission_mode)' | bash_hook_run "")"
-assert_eq "bash hook poll guard: no permission_mode denies a pgrep poll" "$(bash_hook_decision "$bp_out")" deny
-for bp_cmd in 'pkill -f y' 'echo $(pgrep x)' 'echo `pgrep x`' 'ls | xargs pkill' 'timeout 5 pkill y' \
-  'while pgrep x; do sleep 5; done' 'true|pgrep x' '/usr/bin/pgrep x' '/usr/local/bin/pkill x' 'grep -n pgrep file' \
-  $'echo a\npgrep x' 'pgrep'; do
-  bp_out="$(bash_hook_scan default "$bp_cmd")"
-  assert_eq "bash hook poll guard: denies '${bp_cmd//$'\n'/\\n}'" "$(bash_hook_decision "$bp_out")" deny
-done
-bp_out="$(bash_hook_scan default 'pgrep x')"
-assert_contains "bash hook poll guard: the reason tells a re-callable command to be run again" \
-  "$(bash_hook_reason "$bp_out")" 'run the same command again'
-assert_contains "bash hook poll guard: the reason gives the foreground rerun" \
-  "$(bash_hook_reason "$bp_out")" 'timeout: 600000'
-assert_contains "bash hook poll guard: the reason names the completion notice" \
-  "$(jq -r '.reason' <<<"$bp_out")" 'completion notice'
-# A pgrep or pkill word inside a compound is still denied (#3049).
-for bp_cmd in $'while a; do\n  pgrep x\ndone < file' '{ echo a; pgrep x; } < file'; do
-  bp_out="$(bash_hook_scan default "$bp_cmd")"
-  assert_eq "bash hook poll guard: denies inside a compound '${bp_cmd//$'\n'/\\n}'" "$(bash_hook_decision "$bp_out")" deny
-done
-for bp_cmd in 'grep "pgrep -f" file' $'cat <<EOF\npgrep x\nEOF' 'ls -l' 'killall x' "bash -c 'pgrep x'" \
-  '[ -n "$(pgrep -f x)" ]' '[ -n "`pgrep -f x`" ]' 'sleep 5 # pgrep'; do
-  bp_out="$(bash_hook_scan default "$bp_cmd")"; bp_rc=$?
-  assert_empty "bash hook poll guard: passes '${bp_cmd//$'\n'/\\n}'" "$bp_out"
-  assert_eq "bash hook poll guard: '${bp_cmd//$'\n'/\\n}' exits 0" "$bp_rc" 0
-done
-# Heredoc delimiters are bash's whole word; << in arithmetic shifts (#2575).
-for bp_cmd in $'cat >n <<\'END-NOTES\'\nx\nEND-NOTES\npgrep -f x' $'cat <<END-NOTES\nx\nEND-NOTES\npgrep x' \
-  $'cat <<END.TXT\nx\nEND.TXT\npgrep x' $'cat <<"a b"\nx\na b\npgrep x' $'cat <<E"N"D\nx\nEND\npgrep x' \
-  $'x=$((1<<n))\necho\npgrep x' $'(( y = 1<<n ))\npgrep x' $'cat <<\\EOF\nx\nEOF\npgrep x' $'cat <<$X\nx\n$X\npgrep x' \
-  $'x=$((1 +\n1<<n))\npgrep x' $'((y = 1 +\n1<<n))\npgrep x' $'for ((i=0; i<<2; i++)); do :; done\npgrep x' \
-  $'(( a && 1<<n ))\n(( a || 1<<n ))\npgrep x' $'(cd a && (ls))\nx=$((1<<n))\npgrep x' \
-  $'cat <<<word\npgrep x' $'cat <<"a\\"b"\nx\na"b\npgrep x' $'cat <<"a\\\\b"\nx\na\\b\npgrep x'; do
-  bp_out="$(bash_hook_scan default "$bp_cmd")"
-  assert_eq "bash hook poll guard: denies '${bp_cmd//$'\n'/\\n}'" "$(bash_hook_decision "$bp_out")" deny
-done
-for bp_cmd in $'cat <<END-NOTES\npgrep x\nEND-NOTES' $'x=$((1)); cat <<END-NOTES\npgrep x\nEND-NOTES' \
-  $'cat <<-END.TXT\n\tpgrep x\n\tEND.TXT' $'let x=1<<n\npgrep x\nn' $'cat <<\'\'\npgrep x\n' $'cat <<""\npgrep x\n' $'( (cat <<EOF\npgrep x\nEOF\n) )' \
-  $'echo $((1+\n2)); cat <<EOF\npgrep x\nEOF'; do
-  bp_out="$(bash_hook_scan default "$bp_cmd")"
-  assert_empty "bash hook poll guard: passes '${bp_cmd//$'\n'/\\n}'" "$bp_out"
-done
-bp_out="$(bash_hook_scan default "$(printf 'echo %9000s; pgrep x' '')")"; bp_rc=$?
-assert_empty "bash hook poll guard: a command over 8 KB is not scanned" "$bp_out"
-assert_eq "bash hook poll guard: a command over 8 KB exits 0" "$bp_rc" 0
-
-# --- bash hook, one decision (scripts/hook-bash.sh, #2567)
-hb_out="$(bash_hook_scan bypassPermissions 'pgrep x')"
-assert_eq "bash hook: bypassPermissions denies 'pgrep x' with no updatedInput" \
-  "$(bash_hook_decision "$hb_out")|$(jq -r '.hookSpecificOutput.updatedInput // "none"' <<<"$hb_out")" "deny|none"
-hb_out="$(bash_hook_scan bypassPermissions 'cat; pgrep x')"
-assert_eq "bash hook: bypassPermissions denies 'cat; pgrep x' with no updatedInput" \
-  "$(bash_hook_decision "$hb_out")|$(jq -r '.hookSpecificOutput.updatedInput // "none"' <<<"$hb_out")" "deny|none"
-for hb_cmd in 'cat; pgrep x' 'pgrep x; cat'; do
-  hb_out="$(bash_hook_scan default "$hb_cmd")"
-  assert_eq "bash hook: default '$hb_cmd' denies with the pgrep reason" \
-    "$(bash_hook_decision "$hb_out")|$(bash_hook_reason "$hb_out" | grep -c 'holds an unquoted pgrep or pkill word')" "deny|1"
-done
-hb_out="$(bash_hook_scan default 'cat -; read x')"
-assert_contains "bash hook: the reader reason names the first reader part" "$(bash_hook_reason "$hb_out")" "'cat -'"
-hb_out="$(bash_hook_scan bypassPermissions "$(printf 'echo %9000s; pgrep x' '')")"
-assert_eq "bash hook: bypassPermissions rewrites a command over 8 KB holding pgrep" \
-  "$(bash_hook_decision "$hb_out")|$(jq -r '.hookSpecificOutput.updatedInput.command' <<<"$hb_out" | grep -c -x -F 'exec </dev/null')" "allow|1"
-assert_eq "bash hook: an out-of-scope payload costs 1 jq call" "$(bash_hook_event default Explore 'cat' | ORCH_AUTOPILOT='' jq_count "$BASH_HOOK")" 1
-assert_eq "bash hook: an in-scope payload with no command costs 1 jq call" \
-  "$(bash_hook_event default orch-implementer cat | jq 'del(.tool_input.command)' | ORCH_AUTOPILOT='' jq_count "$BASH_HOOK")" 1
-assert_eq "bash hook: a non-JSON payload costs 1 jq call" "$(echo 'not json {' | ORCH_AUTOPILOT='' jq_count "$BASH_HOOK")" 1
-for mode in default bypassPermissions; do
-  for hb_cmd in 'cat; echo done' 'pgrep x' 'echo hi' $'{\n  read -r a\n  cat\n} < f'; do
-    hb_n="$(bash_hook_event "$mode" orch-implementer "$hb_cmd" | ORCH_AUTOPILOT='' jq_count "$BASH_HOOK")"
-    assert_eq "bash hook: an in-scope '$hb_cmd' under $mode costs at most 2 jq calls" "$([ "$hb_n" -le 2 ] && echo yes || echo "no ($hb_n)")" yes
-  done
-done
-hb_n="$(bash_hook_event default orch-implementer 'python3 -Bmpytest' | ORCH_AUTOPILOT='' jq_count "$BASH_HOOK")"
-assert_eq "bash hook: an in-scope 'python3 -Bmpytest' under default costs at most 2 jq calls" "$([ "$hb_n" -le 2 ] && echo yes || echo "no ($hb_n)")" yes
-rm -rf "$JQC"
-# Registration and docs.
-assert_eq "hooks.json's Bash matcher has exactly one command, hook-bash.sh" \
-  "$(jq -r '[.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command] | map(select(test("^bash \"\\$\\{CLAUDE_PLUGIN_ROOT\\}/scripts/hook-bash\\.sh\"$"))) | length' "$ROOT/hooks/hooks.json")|$(jq -r '[.hooks.PreToolUse[]? | select(.matcher == "Bash") | .hooks[]?] | length' "$ROOT/hooks/hooks.json")" "1|1"
-assert_eq "hook-bash-stdin.sh and hook-bash-poll.sh no longer exist" \
-  "$(ls "$DIR"/hook-bash-stdin.sh "$DIR"/hook-bash-poll.sh 2>/dev/null | wc -l | tr -d ' ')" 0
-assert_eq "CONTRIBUTING.md, host-capabilities.md and bash-walk.sh name neither old script" \
-  "$(grep -lE 'hook-bash-(stdin|poll)' "$ROOT/CONTRIBUTING.md" "$ROOT/docs/host-capabilities.md" "$DIR/bash-walk.sh" | wc -l | tr -d ' ')" 0
-assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the one bash hook" \
-  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the one bash hook (the grilling hook, session start, quick implement, the edit guard and both paste guards are orch/hooks/'); hook-bash.sh"
-assert_eq "both host-capabilities Bash rows name hook-bash.sh" \
-  "$(grep -E '^\| (A stray stdin read in a Bash call ends instead of hanging|A process poll or kill by pattern is refused) \|' "$ROOT/docs/host-capabilities.md" | grep -c 'hook-bash\.sh')" 2
 
 # >>> summary
 tally_summary

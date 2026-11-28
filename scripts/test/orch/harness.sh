@@ -4213,7 +4213,7 @@ for af_f in scripts/orch.sh scripts/orch/common.sh scripts/orch/branch.sh \
   scripts/test/gh_adapter_fake.sh scripts/hook-guard.sh \
   scripts/version-bump.sh scripts/autopilot-container.sh scripts/autopilot-up.sh \
   scripts/dev/lens-bench.sh scripts/dev/other.sh \
-  scripts/flow-state.sh scripts/host.sh scripts/bash-walk.sh \
+  scripts/flow-state.sh scripts/host.sh \
   scripts/planning-allowlist.sh scripts/dev/hook-edit-width.sh \
   scripts/dev/width.sh scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
@@ -4369,7 +4369,6 @@ af_row "flow-state.sh selects the core set and the flow-state sections" scripts/
   "$TR_GATE,flow-state s,$TR_HARNESS,$af_core_s,scripts/flow-state.sh"
 af_row "host.sh selects the core set and the host sections" scripts/host.sh \
   "$TR_GATE,$TR_HARNESS,host s,$af_core_s,scripts/host.sh"
-af_row "bash-walk.sh selects the hooks suite" scripts/bash-walk.sh "$TR_GATE,$af_hooks_s,scripts/bash-walk.sh"
 af_row "planning-allowlist.sh selects the hooks suite" scripts/planning-allowlist.sh \
   "$TR_GATE,$af_hooks_s,scripts/planning-allowlist.sh"
 af_row "a dev script other than the lens bench selects the harness sections" scripts/dev/other.sh \
@@ -4539,13 +4538,13 @@ printf '%s\n' "\$*" >>"$af_cnt/shellcheck.log"
 exec "$af_sc/shellcheck" "\$@"
 STUB
 chmod +x "$af_cnt/shellcheck"
-tr_put "$af" scripts/bash-walk.sh 'echo walk'
+tr_put "$af" scripts/planning-allowlist.sh 'echo allowlist'
 af_out="$(cd "$af" && env -u ORCH_TEST_JOBS PATH="$af_cnt:$PATH" bash scripts/test/affected.sh HEAD 2>&1)"; st=$?
 assert_status "a passing run exits 0" "$st" 0
 assert_eq "shellcheck starts once per selected file, each given exactly one file" \
   "$(LC_ALL=C sort "$af_cnt/shellcheck.log")" \
-  "-S warning -f gcc scripts/bash-walk.sh
--S warning -f gcc scripts/hook-guard.sh"
+  "-S warning -f gcc scripts/hook-guard.sh
+-S warning -f gcc scripts/planning-allowlist.sh"
 rm -rf "$af_cnt"
 assert_eq "printing each part's summary in order, the pytest suite's first, shellcheck last" "$af_out" \
   "$PYTEST_SUITE: 7 passed, 0 failed

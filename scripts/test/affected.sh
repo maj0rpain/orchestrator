@@ -41,8 +41,7 @@
 #   flow-state.sh                     the core set, plus the flow-state
 #                                     sections
 #   host.sh                           the core set, plus the host sections
-#   bash-walk.sh, planning-allowlist.sh
-#                                     hooks_test.sh
+#   planning-allowlist.sh             hooks_test.sh
 #   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests and dev files included
@@ -405,7 +404,7 @@ classify() {
     case "$f" in
       scripts/flow-state.sh) core=1; sections_of flow-state ;;
       scripts/host.sh) core=1; sections_of host ;;
-      scripts/bash-walk.sh | scripts/planning-allowlist.sh) want+=(hooks_test.sh) ;;
+      scripts/planning-allowlist.sh) want+=(hooks_test.sh) ;;
       scripts/orch/*.sh)
         if [ "$state" != deleted ]; then
           [ -f "scripts/test/orch/$file_name" ] || unnamed

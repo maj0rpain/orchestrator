@@ -27,7 +27,7 @@
 2	2	the suite start (#3582)	433f9faa2d1784d310246f984742e0a85f24310e
 10	11	the pytest suite (#3912)	6368944e3c7f54e249fe7cbb71e77a8d286d0c99
 2	4	the counting fixture's stdin counter (#3434)	f24a029765c7e3e025edd1824fbe34858d99a052
-118	143	affected.sh, the ticket verification (#2023)	0ccb632a419c6cc82e6743f7ecbc74b3d1b2140e
+115	140	affected.sh, the ticket verification (#2023)	e27d26f4c7eae20b962db4631e6f188153c05f73
 7	7	the row rule (#3549)	aee607614d6796d7076ffb5fb22a475d46546739
 10	13	the shared test support, function by function (#3550)	4072b23e3a633e9574bf4a6bb68395259c7897f2
 2	4	exclude_line	4e24feb9218d28e9cc5f8622da9cf281d462adda
@@ -40,7 +40,7 @@
 1	1	die_hinted and die_opt_check	77b3d461e3e7fd34dd30fa05a6add7f30ba9b875
 9	9	the Flow state module, sourced alone	0de00ff2e8e9fb480ab9d04f646abb448a32039a
 0	2	host detection (host.sh, #281)	0eb656a59df724be17fd299d5199fc0198026796
-181	209	hooks_test.sh	65f22f6b1f44a7c6913184c1558d1e3b847fb552
+74	82	hooks_test.sh	3461bf30b29e5e7b23759d8ae2b77629e45567de
 297	233	docs_lint.sh	abcda01d7efaea44994b11f62d76f3cb2753bb2c
 40	30	version_bump_test.sh	13c6acda626586d9df9be1d51a465dd889fdc723
 66	68	autopilot_container_test.sh	c2ee3c70644066d178983072ba4d5d0110e544bf

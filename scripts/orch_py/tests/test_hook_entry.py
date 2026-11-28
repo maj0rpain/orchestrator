@@ -1,10 +1,7 @@
 """The hook entry, scripts/orch_py/hook.py <hook>, and its wiring in
 hooks/hooks.json, end to end: each hooks.json command line is read from the
 file and run in a subprocess as the host runs it, through `sh -c` with
-CLAUDE_PLUGIN_ROOT set to this checkout's root.
-
-The later hook tickets extend this harness: each switches its own hooks.json
-lines to hook.py, in EXPECTED_HOOKS, and adds its line's run beside these."""
+CLAUDE_PLUGIN_ROOT set to this checkout's root."""
 from __future__ import annotations
 
 import ast
@@ -28,11 +25,6 @@ def python_hook(hook):
     return 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py" %s' % hook
 
 
-def bash_hook(script):
-    """The hooks.json command running a bash hook script not yet ported."""
-    return 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/%s"' % script
-
-
 # Every event of hooks.json, each with its matchers (None for none) and the
 # commands under each, in order: each command names the <hook> argument of the
 # bash script it ran before (hook-<name>.sh is hook.py <name>, but
@@ -43,7 +35,7 @@ EXPECTED_HOOKS = {
     "SessionStart": [("clear", [python_hook("session_start")])],
     "PreToolUse": [
         ("Edit|Write|MultiEdit|NotebookEdit", [python_hook("guard")]),
-        ("Bash", [bash_hook("hook-bash.sh")]),
+        ("Bash", [python_hook("bash_guard")]),
         ("AskUserQuestion", [python_hook("paste_guard")]),
     ],
     "Stop": [(None, [python_hook("paste_stop_guard")])],
@@ -186,6 +178,19 @@ def test_the_paste_stop_guard_line_blocks_a_turn_end_before_the_view_is_pasted(t
 
     assert (json.loads(out)["decision"], err, status) == ("block", "", 0)
     assert str(view) in json.loads(out)["reason"]
+
+
+def test_the_bash_guard_line_denies_a_subagent_s_unfed_stdin_read(tmp_path):
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                          "agent_type": "orchestrator:orch-implementer",
+                          "permission_mode": "default", "tool_input": {"command": "echo a; cat"}})
+
+    out, err, status = run_line(command_of("bash_guard"), payload, tmp_path,
+                                env={"ORCH_AUTOPILOT": ""})
+
+    assert (json.loads(out)["reason"], err, status) == (
+        "This Bash call reads stdin, which nothing will feed, so it would hang: 'cat'."
+        " Supply input with a heredoc, <<<, a pipe or </dev/null.", "", 0)
 
 
 def run_entry(tmp_path, *argv):
