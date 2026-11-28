@@ -12,22 +12,10 @@ import subprocess
 
 import pytest
 
+from conftest import bash_event
 from orch.hooks import bash_guard
 
 PREFIX = "exec </dev/null\n"
-
-
-def bash_event(command, mode="default", agent="orch-implementer"):
-    """A Bash PreToolUse payload running <command> under permission mode
-    <mode> (None leaves it out), from agent type <agent> (None leaves it
-    out)."""
-    fields = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
-              "tool_input": {"command": command, "timeout": 5000, "description": "d"}}
-    if mode is not None:
-        fields["permission_mode"] = mode
-    if agent is not None:
-        fields["agent_type"] = agent
-    return json.dumps(fields)
 
 
 def guard(command, mode="default", agent="orch-implementer", env=None):

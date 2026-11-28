@@ -313,6 +313,33 @@ def edit_event(path, cwd, session="s1", tool="Edit", key="file_path"):
     return json.dumps(fields)
 
 
+def ask_payload(transcript, use_id="toolu_now", tool="AskUserQuestion"):
+    """A PreToolUse payload of an AskUserQuestion call (or <tool>'s) with no
+    questions, its tool_use_id <use_id>, reading <transcript>."""
+    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "pg", "cwd": "/tmp",
+                       "transcript_path": str(transcript), "tool_use_id": use_id,
+                       "tool_name": tool, "tool_input": {"questions": []}})
+
+
+def stop_payload(transcript, active=False):
+    """A Stop payload reading <transcript>, its stop_hook_active <active>."""
+    return json.dumps({"hook_event_name": "Stop", "session_id": "sg", "cwd": "/tmp",
+                       "transcript_path": str(transcript), "stop_hook_active": active})
+
+
+def bash_event(command, mode="default", agent="orch-implementer"):
+    """A Bash PreToolUse payload running <command> under permission mode
+    <mode> (None leaves it out), from agent type <agent> (None leaves it
+    out)."""
+    fields = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+              "tool_input": {"command": command, "timeout": 5000, "description": "d"}}
+    if mode is not None:
+        fields["permission_mode"] = mode
+    if agent is not None:
+        fields["agent_type"] = agent
+    return json.dumps(fields)
+
+
 def start_event(source, session, **more):
     """A SessionStart payload of <source>, its session_id <session> (none
     when None), with <more>'s fields added."""

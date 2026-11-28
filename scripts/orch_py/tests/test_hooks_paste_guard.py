@@ -16,7 +16,7 @@ import os
 
 import pytest
 
-from conftest import orch_spec_review
+from conftest import ask_payload, orch_spec_review, stop_payload
 from orch.hooks import paste_guard
 from orch.spec_review import NUDGE
 
@@ -104,17 +104,6 @@ def armed(tmp_path, views):
     """A transcript armed by a batch check, its view never pasted."""
     return Transcript(tmp_path / "armed.jsonl").text("Running the lenses.").check(
         "toolu_c1", "batch", views["batch"])
-
-
-def ask_payload(transcript, use_id="toolu_now", tool="AskUserQuestion"):
-    return json.dumps({"hook_event_name": "PreToolUse", "session_id": "pg", "cwd": "/tmp",
-                       "transcript_path": str(transcript), "tool_use_id": use_id,
-                       "tool_name": tool, "tool_input": {"questions": []}})
-
-
-def stop_payload(transcript, active=False):
-    return json.dumps({"hook_event_name": "Stop", "session_id": "sg", "cwd": "/tmp",
-                       "transcript_path": str(transcript), "stop_hook_active": active})
 
 
 def decided(result):

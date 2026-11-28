@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (edit_event, hook_marker, path_without, prompt_event, skill_event,
-                      start_event)
+from conftest import (ask_payload, bash_event, edit_event, hook_marker, path_without,
+                      prompt_event, skill_event, start_event, stop_payload)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -143,11 +143,7 @@ def armed_transcript(tmp_path):
 
 def test_the_paste_guard_line_denies_an_ask_before_the_view_is_pasted(tmp_path):
     transcript, view = armed_transcript(tmp_path)
-    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
-                          "session_id": "e3", "transcript_path": str(transcript),
-                          "tool_input": {"questions": []}})
-
-    out, err, status = run_line(command_of("paste_guard"), payload, tmp_path,
+    out, err, status = run_line(command_of("paste_guard"), ask_payload(transcript), tmp_path,
                                 env={"ORCH_PASTE_GUARD_WAIT": "0"})
 
     assert (json.loads(out)["hookSpecificOutput"]["permissionDecision"], err, status) == \
@@ -157,10 +153,7 @@ def test_the_paste_guard_line_denies_an_ask_before_the_view_is_pasted(tmp_path):
 
 def test_the_paste_stop_guard_line_blocks_a_turn_end_before_the_view_is_pasted(tmp_path):
     transcript, view = armed_transcript(tmp_path)
-    payload = json.dumps({"hook_event_name": "Stop", "session_id": "e4",
-                          "transcript_path": str(transcript), "stop_hook_active": False})
-
-    out, err, status = run_line(command_of("paste_stop_guard"), payload, tmp_path,
+    out, err, status = run_line(command_of("paste_stop_guard"), stop_payload(transcript), tmp_path,
                                 env={"ORCH_PASTE_GUARD_WAIT": "0"})
 
     assert (json.loads(out)["decision"], err, status) == ("block", "", 0)
@@ -168,9 +161,7 @@ def test_the_paste_stop_guard_line_blocks_a_turn_end_before_the_view_is_pasted(t
 
 
 def test_the_bash_guard_line_denies_a_subagent_s_unfed_stdin_read(tmp_path):
-    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash",
-                          "agent_type": "orchestrator:orch-implementer",
-                          "permission_mode": "default", "tool_input": {"command": "echo a; cat"}})
+    payload = bash_event("echo a; cat", agent="orchestrator:orch-implementer")
 
     out, err, status = run_line(command_of("bash_guard"), payload, tmp_path,
                                 env={"ORCH_AUTOPILOT": ""})
