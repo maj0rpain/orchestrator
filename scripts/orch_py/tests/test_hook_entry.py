@@ -44,9 +44,9 @@ EXPECTED_HOOKS = {
     "PreToolUse": [
         ("Edit|Write|MultiEdit|NotebookEdit", [python_hook("guard")]),
         ("Bash", [bash_hook("hook-bash.sh")]),
-        ("AskUserQuestion", [bash_hook("hook-paste-guard.sh")]),
+        ("AskUserQuestion", [python_hook("paste_guard")]),
     ],
-    "Stop": [(None, [bash_hook("hook-paste-stop-guard.sh")])],
+    "Stop": [(None, [python_hook("paste_stop_guard")])],
 }
 
 
@@ -75,12 +75,12 @@ def command_of(hook):
     return lines.pop()
 
 
-def run_line(command, stdin_text, tmp_path, path=None):
+def run_line(command, stdin_text, tmp_path, path=None, env=None):
     """<command> run as the host runs a hook: `sh -c`, CLAUDE_PLUGIN_ROOT the
-    plugin root, TMPDIR tmp_path, the payload on stdin. Its stdout, stderr
-    and exit status."""
+    plugin root, TMPDIR tmp_path, the payload on stdin, <env> added to the
+    environment. Its stdout, stderr and exit status."""
     env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
-               PYTHONDONTWRITEBYTECODE="1")
+               PYTHONDONTWRITEBYTECODE="1", **(env or {}))
     if path is not None:
         env["PATH"] = path
     run = subprocess.run(["sh", "-c", command], input=stdin_text.encode(), env=env,
@@ -147,6 +147,45 @@ def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_p
     assert (json.loads(out)["hookSpecificOutput"]["hookEventName"],
             "Do NOT offer to implement" in json.loads(out)["additionalContext"], err, status,
             (tmp_path / ("orchestrator-%s-e3" % kind)).exists()) == (event, True, "", 0, True)
+
+
+def armed_transcript(tmp_path):
+    """A transcript armed by a passing spec-review check, its view never
+    pasted, with the view.md it names."""
+    view = tmp_path / "round" / "view.md"
+    view.parent.mkdir()
+    view.write_text("## The batch\n\n1. Fidelity: name the seam\n")
+    result = "batch.md passes: 1 items; it is saved in %s" % view
+    transcript = tmp_path / "armed.jsonl"
+    transcript.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_c", "content": result}]}}) + "\n")
+    return transcript, view
+
+
+def test_the_paste_guard_line_denies_an_ask_before_the_view_is_pasted(tmp_path):
+    transcript, view = armed_transcript(tmp_path)
+    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                          "session_id": "e3", "transcript_path": str(transcript),
+                          "tool_input": {"questions": []}})
+
+    out, err, status = run_line(command_of("paste_guard"), payload, tmp_path,
+                                env={"ORCH_PASTE_GUARD_WAIT": "0"})
+
+    assert (json.loads(out)["hookSpecificOutput"]["permissionDecision"], err, status) == \
+        ("deny", "", 0)
+    assert str(view) in json.loads(out)["reason"]
+
+
+def test_the_paste_stop_guard_line_blocks_a_turn_end_before_the_view_is_pasted(tmp_path):
+    transcript, view = armed_transcript(tmp_path)
+    payload = json.dumps({"hook_event_name": "Stop", "session_id": "e4",
+                          "transcript_path": str(transcript), "stop_hook_active": False})
+
+    out, err, status = run_line(command_of("paste_stop_guard"), payload, tmp_path,
+                                env={"ORCH_PASTE_GUARD_WAIT": "0"})
+
+    assert (json.loads(out)["decision"], err, status) == ("block", "", 0)
+    assert str(view) in json.loads(out)["reason"]
 
 
 def run_entry(tmp_path, *argv):

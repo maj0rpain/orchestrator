@@ -238,8 +238,8 @@ CHECK_USAGE = "usage: orch.sh spec-review check <dir> [--tickets | --full <n>...
 # the turn on one plain-text reply holding the view word for word and the
 # question, with no tool call (ADR-0051), and the view.md it was saved to, by
 # absolute path. The bash spec_review_nudge's words, unchanged: the paste guards
-# (scripts/paste-guard.sh) arm on a pass line ending "; it is saved in
-# <path>/view.md", their PASTE_GUARD_NEEDLE.
+# (orch/hooks/paste_guard.py) arm on a pass line ending "; it is saved in
+# <path>/view.md", their NEEDLE.
 NUDGE = (" - end your turn on one plain-text reply, no tool call: the view above word for word,"
          " then the question with its answer words spelled out; it is saved in %s")
 

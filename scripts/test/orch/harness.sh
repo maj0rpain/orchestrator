@@ -4213,7 +4213,7 @@ for af_f in scripts/orch.sh scripts/orch/common.sh scripts/orch/branch.sh \
   scripts/test/gh_adapter_fake.sh scripts/hook-guard.sh \
   scripts/version-bump.sh scripts/autopilot-container.sh scripts/autopilot-up.sh \
   scripts/dev/lens-bench.sh scripts/dev/other.sh \
-  scripts/flow-state.sh scripts/host.sh scripts/bash-walk.sh scripts/paste-guard.sh \
+  scripts/flow-state.sh scripts/host.sh scripts/bash-walk.sh \
   scripts/planning-allowlist.sh scripts/dev/hook-edit-width.sh \
   scripts/dev/width.sh scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
@@ -4370,7 +4370,6 @@ af_row "flow-state.sh selects the core set and the flow-state sections" scripts/
 af_row "host.sh selects the core set and the host sections" scripts/host.sh \
   "$TR_GATE,$TR_HARNESS,host s,$af_core_s,scripts/host.sh"
 af_row "bash-walk.sh selects the hooks suite" scripts/bash-walk.sh "$TR_GATE,$af_hooks_s,scripts/bash-walk.sh"
-af_row "paste-guard.sh selects the hooks suite" scripts/paste-guard.sh "$TR_GATE,$af_hooks_s,scripts/paste-guard.sh"
 af_row "planning-allowlist.sh selects the hooks suite" scripts/planning-allowlist.sh \
   "$TR_GATE,$af_hooks_s,scripts/planning-allowlist.sh"
 af_row "a dev script other than the lens bench selects the harness sections" scripts/dev/other.sh \

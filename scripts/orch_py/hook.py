@@ -26,6 +26,8 @@ import os  # noqa: E402
 HOOKS = {
     "grilling": ("grilling", "main"),
     "guard": ("guard", "main"),
+    "paste_guard": ("paste_guard", "main"),
+    "paste_stop_guard": ("paste_guard", "stop_main"),
     "quick_implement": ("quick_implement", "main"),
     "session_start": ("session_start", "main"),
 }
