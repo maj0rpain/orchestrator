@@ -2,16 +2,18 @@
 
 **Retired by #202.** There is no second copy left to share a source with.
 `guidelines/orch-planning.md` is deleted: Junie now receives the planning
-message from `scripts/hook-grilling.sh` itself, through a `UserPromptSubmit`
-hook, and only the sentence on how to run the next skill differs between the
-hosts. The reasoning below rested on the Junie copy being always loaded and
-so having to state its own condition, which no longer holds. It is kept for
-the record only. Do not cite it to reject a request.
+message from the grilling hook itself, through a `UserPromptSubmit` hook -
+`hook.py grilling` (`scripts/orch_py/orch/hooks/grilling.py`) since #4324,
+which retired `scripts/hook-grilling.sh` - and only the sentence on how to
+run the next skill differs between the hosts. The reasoning below rested
+on the Junie copy being always loaded and so having to state its own
+condition, which no longer holds. It is kept for the record only. Do not
+cite it to reject a request.
 
 ## Former reasoning
 
-This project did not generate the planning message that
-`scripts/hook-grilling.sh` injected on Claude Code and the one
+This project did not generate the planning message that the grilling hook,
+then `scripts/hook-grilling.sh`, injected on Claude Code and the one
 `guidelines/orch-planning.md` carried for Junie from one shared source. The
 two copies were close in content but not in wording: the hook's message was
 injected only when grilling ran with no active flow, so it could state its

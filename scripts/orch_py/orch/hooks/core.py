@@ -32,7 +32,6 @@ class Payload(NamedTuple):
     hook reads its payload itself - each a string ("" when missing or null),
     but stop_active, True only when stop_hook_active is JSON true."""
     session: str
-    project: str
     cwd: str
     event: str
     tool: str
@@ -51,11 +50,16 @@ def jq_alternative(value, default):
     return default if value is None or value is False else value
 
 
+def jq_text_or_empty(value) -> str:
+    """<value> as jq's `(value // "") | tostring` writes it: "" for None or
+    False, a string as it is, anything else as its compact JSON text."""
+    return jq_tostring(jq_alternative(value, ""))
+
+
 def _text(value) -> str:
-    """A payload value as the hooks read it: "" for a missing, null or false
-    value, a string as it is, anything else as its compact JSON text; any NUL
+    """A payload value as the hooks read it: jq_text_or_empty's text, any NUL
     dropped."""
-    return jq_tostring(jq_alternative(value, "")).replace("\x00", "")
+    return jq_text_or_empty(value).replace("\x00", "")
 
 
 def _fields(stdin_text: str) -> dict:
@@ -94,7 +98,6 @@ def read_payload(stdin_text: str) -> Payload:
             break
     return Payload(
         session=_text(data.get("session_id")),
-        project=project,
         cwd=project or _text(data.get("cwd")) or os.getcwd(),
         event=_text(data.get("hook_event_name")),
         tool=_text(data.get("tool_name")),

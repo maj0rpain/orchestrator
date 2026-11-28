@@ -26,18 +26,20 @@ def test_the_reader_reads_every_field_a_hook_reads():
         tool_name="Skill", tool_input={"skill": "mattpocock-skills:grilling", "file_path": "/f"},
         transcript_path="/t.jsonl", stop_hook_active=True, source="clear", prompt="hi"))
 
-    assert (read.session, read.project, read.event, read.tool, read.skill, read.tool_path,
-            read.transcript, read.stop_active, read.start_source, read.prompt) == (
-        "abc123", "/p", "PostToolUse", "Skill", "mattpocock-skills:grilling", "/f",
+    assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
+            read.tool_path, read.transcript, read.stop_active, read.start_source,
+            read.prompt) == (
+        "abc123", "/p", "junie", "PostToolUse", "Skill", "mattpocock-skills:grilling", "/f",
         "/t.jsonl", True, "clear", "hi")
 
 
 def test_every_absent_field_reads_empty():
     read = core.read_payload("{}")
 
-    assert (read.session, read.project, read.event, read.tool, read.skill, read.tool_path,
-            read.transcript, read.stop_active, read.start_source, read.prompt) == (
-        "", "", "", "", "", "", "", False, "", "")
+    assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
+            read.tool_path, read.transcript, read.stop_active, read.start_source,
+            read.prompt) == (
+        "", os.getcwd(), "claude", "", "", "", "", "", False, "", "")
 
 
 def test_null_fields_read_empty():

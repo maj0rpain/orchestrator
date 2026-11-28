@@ -349,13 +349,13 @@ def test_a_separate_git_dir_inside_a_working_tree_is_that_tree_s(repo, hook_env,
 
 def test_a_file_outside_the_core_worktree_working_tree_is_allowed(hook_env, tmp_path):
     arm(hook_env, "s1")
-    repo, other = tmp_path / "cwt", tmp_path / "cwt-other"
-    git_repo(repo)
+    cwt, other = tmp_path / "cwt", tmp_path / "cwt-other"
+    git_repo(cwt)
     other.mkdir()
-    run_git(repo, "config", "core.worktree", str(other))
-    (repo / "outside").mkdir()
+    run_git(cwt, "config", "core.worktree", str(other))
+    (cwt / "outside").mkdir()
 
-    assert judged(hook_env, repo.resolve() / "outside/x.ts", "/") is None
+    assert judged(hook_env, cwt.resolve() / "outside/x.ts", "/") is None
 
 
 @pytest.mark.parametrize("bare", ["bare.git", "repo/vendor/bare.git"],
