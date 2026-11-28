@@ -144,15 +144,22 @@ def test_a_converted_verb_dies_before_doing_anything_without_python3(tmp_path, r
     assert not (Path(seed.store) / "issues" / "12" / "comments").exists()
 
 
+def python3_on_path(tmp_path, name, body):
+    """A python3 in tmp_path/<name>, a `#!/bin/sh` script running body, first
+    on PATH: that PATH."""
+    shim_dir = tmp_path / name
+    shim_dir.mkdir(exist_ok=True)
+    shim = shim_dir / "python3"
+    shim.write_text("#!/bin/sh\n" + body)
+    shim.chmod(0o755)
+    return "%s%s%s" % (shim_dir, os.pathsep, os.environ["PATH"])
+
+
 def python3_shim(tmp_path):
     """A python3 first on PATH that logs `ran` to tmp_path/shim.log and runs
     this interpreter with site-packages disabled: that PATH."""
-    shim = tmp_path / "python3-S" / "python3"
-    shim.parent.mkdir()
-    shim.write_text('#!/bin/sh\necho ran >>"%s"\nexec "%s" -S "$@"\n'
-                    % (tmp_path / "shim.log", sys.executable))
-    shim.chmod(0o755)
-    return "%s%s%s" % (shim.parent, os.pathsep, os.environ["PATH"])
+    return python3_on_path(tmp_path, "python3-S", 'echo ran >>"%s"\nexec "%s" -S "$@"\n'
+                           % (tmp_path / "shim.log", sys.executable))
 
 
 def test_a_converted_verb_runs_with_site_packages_disabled(tmp_path, repo, seed):
@@ -892,18 +899,13 @@ def test_help_lists_the_glossary_verbs_and_the_entry_grammar(tmp_path, repo, see
 def py38_path(tmp_path):
     """A python3 first on PATH that fakes sys.version_info 3.8.10 before
     running `-c <code>` on this interpreter: that PATH."""
-    shim_dir = tmp_path / "py38"
-    shim_dir.mkdir(exist_ok=True)
-    shim = shim_dir / "python3"
-    shim.write_text(
-        '#!/bin/sh\n'
+    return python3_on_path(
+        tmp_path, "py38",
         'code="$2"\n'
         'shift 2\n'
         'exec "%s" -c \'import sys; sys.version_info = (3, 8, 10, "final", 0);'
         ' exec(sys.argv.pop(1))\' "$code" "$@"\n' % sys.executable
     )
-    shim.chmod(0o755)
-    return "%s%s%s" % (shim_dir, os.pathsep, os.environ["PATH"])
 
 
 def py38_script_path(tmp_path):
@@ -911,17 +913,12 @@ def py38_script_path(tmp_path):
     running `<script> <args>` on this interpreter through runpy.run_path,
     sys.argv the script and its arguments: that PATH. py38_path's shim runs
     only `-c`."""
-    shim_dir = tmp_path / "py38-script"
-    shim_dir.mkdir(exist_ok=True)
-    shim = shim_dir / "python3"
-    shim.write_text(
-        '#!/bin/sh\n'
+    return python3_on_path(
+        tmp_path, "py38-script",
         'exec "%s" -c \'import runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
         ' sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")\''
         ' "$@"\n' % sys.executable
     )
-    shim.chmod(0o755)
-    return "%s%s%s" % (shim_dir, os.pathsep, os.environ["PATH"])
 
 
 @pytest.mark.parametrize("hook", ["nope", "session_start"])
