@@ -27,7 +27,7 @@ from __future__ import annotations
 import locale
 import os
 import re
-from typing import List, Optional, Tuple
+from typing import List, NamedTuple, Optional, Tuple
 
 from orch.common import stderr_write, stdout_write
 
@@ -52,7 +52,7 @@ SEMVER_LINE = re.compile(_SPACES + b'"version"' + _SPACES + b":" + _SPACES
                          + br'"([0-9]+)\.([0-9]+)\.([0-9]+)"' + _SPACES + b",?" + _SPACES)
 
 
-def lines_of(data: bytes) -> List[bytes]:
+def byte_lines(data: bytes) -> List[bytes]:
     """<data>'s lines as awk reads its records: split on newlines, a final
     newline ending the last line rather than starting an empty one."""
     lines = data.split(b"\n")
@@ -66,7 +66,7 @@ def printed(lines: List[bytes]) -> bytes:
     return b"".join(line + b"\n" for line in lines)
 
 
-def read(path: str) -> bytes:
+def read_bytes(path: str) -> bytes:
     """The bytes of the file at <path>; none when it cannot be read, as head,
     grep and awk read no line of it."""
     try:
@@ -74,6 +74,15 @@ def read(path: str) -> bytes:
             return f.read()
     except OSError:
         return b""
+
+
+class Manifest(NamedTuple):
+    """A plugin manifest: its path under the checkout, its lines split on
+    newlines alone, and the index of its one "version" line."""
+
+    path: str
+    lines: List[bytes]
+    version: int
 
 
 class Stopped(Exception):
@@ -90,7 +99,7 @@ def prose_of(data: bytes) -> List[bytes]:
     blank lines dropped and each inner blank line made empty."""
     prose: List[bytes] = []
     held = 0
-    for line in lines_of(data)[1:]:
+    for line in byte_lines(data)[1:]:
         if NOT_BLANK.search(line):
             prose.extend([b""] * held)
             held = 0
@@ -103,7 +112,7 @@ def prose_of(data: bytes) -> List[bytes]:
 def heading_of(data: bytes) -> Optional[Tuple[int, bytes]]:
     """A fragment's first heading line after its first line, by its line
     number, and the line; None when it has none."""
-    for k, line in enumerate(lines_of(data)[1:], 2):
+    for k, line in enumerate(byte_lines(data)[1:], 2):
         if HEADING.match(line):
             return k, line
     return None
@@ -138,7 +147,7 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
     proses = []
     for name in issue_order(entries):
         file = FRAGMENTS + "/" + name
-        data = read(os.path.join(root, file))
+        data = read_bytes(os.path.join(root, file))
         level = LEVELS.get(data.split(b"\n", 1)[0])
         if level is None:
             raise Stopped(file, BAD_FIRST_LINE)
@@ -154,23 +163,21 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
     return max_level, proses
 
 
-def checked_manifests(root: str) -> Tuple[List[bytes], List[List[bytes]], List[int]]:
-    """The version the manifests share, as its three parts, each manifest's
-    lines split on newlines alone, and the index of its "version" line.
-    Refuses the first manifest missing, without a single "version" line, with
-    no MAJOR.MINOR.PATCH version, or drifted from the first."""
+def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
+    """The version the manifests share, as its three parts, and each
+    manifest. Refuses the first manifest missing, without a single "version"
+    line, with no MAJOR.MINOR.PATCH version, or drifted from the first."""
     parts: List[bytes] = []
-    texts = []
-    line_nos = []
+    manifests = []
     for pj in PLUGIN_JSONS:
         path = os.path.join(root, pj)
         if not os.path.isfile(path):
             raise Stopped(pj, b"missing")
-        text = read(path).split(b"\n")
-        found = [i for i, line in enumerate(text) if b'"version"' in line]
+        lines = read_bytes(path).split(b"\n")
+        found = [i for i, line in enumerate(lines) if b'"version"' in line]
         if len(found) != 1:
             raise Stopped(pj, b'it has no single "version" line')
-        match = SEMVER_LINE.fullmatch(text[found[0]])
+        match = SEMVER_LINE.fullmatch(lines[found[0]])
         if not match:
             raise Stopped(pj, b'its "version" line holds no MAJOR.MINOR.PATCH version')
         if not parts:
@@ -178,9 +185,8 @@ def checked_manifests(root: str) -> Tuple[List[bytes], List[List[bytes]], List[i
         elif list(match.groups()) != parts:
             raise Stopped(pj, b"version %s does not match %s (%s)" % (
                 b".".join(match.groups()), os.fsencode(PLUGIN_JSON), b".".join(parts)))
-        texts.append(text)
-        line_nos.append(found[0])
-    return parts, texts, line_nos
+        manifests.append(Manifest(pj, lines, found[0]))
+    return parts, manifests
 
 
 def checked_changelog(root: str) -> Tuple[List[bytes], int]:
@@ -189,7 +195,7 @@ def checked_changelog(root: str) -> Tuple[List[bytes], int]:
     path = os.path.join(root, CHANGELOG)
     if not os.path.isfile(path):
         raise Stopped(CHANGELOG, b"missing")
-    log = lines_of(read(path))
+    log = byte_lines(read_bytes(path))
     top = next((i for i, line in enumerate(log) if line.startswith(b"## ")), None)
     if top is None:
         raise Stopped(CHANGELOG, b"it has no ## heading to insert the entry above")
@@ -233,13 +239,13 @@ def bump(root: str, entries: List[str]) -> str:
     version. Every check runs before the first write; a refusal, or a write or
     delete that fails, stops the run at once, what it wrote left written."""
     level, proses = checked_fragments(root, entries)
-    parts, texts, line_nos = checked_manifests(root)
+    parts, manifests = checked_manifests(root)
     log, top = checked_changelog(root)
     new = bumped(parts, level)
-    old = b".".join(parts)
-    for pj, text, line_no in zip(PLUGIN_JSONS, texts, line_nos):
-        text[line_no] = text[line_no].replace(b'"%s"' % old, b'"%s"' % new.encode(), 1)
-        written(root, pj, b"\n".join(text))
+    old, quoted = b'"%s"' % b".".join(parts), b'"%s"' % new.encode()
+    for pj in manifests:
+        pj.lines[pj.version] = pj.lines[pj.version].replace(old, quoted, 1)
+        written(root, pj.path, b"\n".join(pj.lines))
     entry = b"## %s\n\n" % new.encode() + b"".join(printed(prose) + b"\n" for prose in proses)
     written(root, CHANGELOG, printed(log[:top]) + entry + printed(log[top:]))
     for name in entries:

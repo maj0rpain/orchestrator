@@ -124,6 +124,8 @@ def test_a_bump_steps_a_part_numerically_resetting_the_parts_below(
 
 def test_a_bump_leaves_the_preamble_the_entry_and_the_older_entries_byte_for_byte(
         tmp_path, capsysbinary):
+    # Pins too the facts docs_lint.sh's CHANGELOG check reads: the top heading
+    # is the printed version, appears once and heads a non-empty entry.
     root = checkout(tmp_path)
     fragment(root, "12.md", "bump: patch", "", "", "First line of the prose.", "Second line.", "")
 
@@ -134,20 +136,6 @@ def test_a_bump_leaves_the_preamble_the_entry_and_the_older_entries_byte_for_byt
         "CHANGELOG.md": b"# Changelog\n\nAll notable changes.\n\n## 4.5.7\n\n"
                         b"First line of the prose.\nSecond line.\n\n## 4.5.6\n\n"
                         b"The latest change.\n\n## 0.0.1\n\nThe first change.\n"}
-
-
-def test_the_new_heading_is_the_printed_version_appearing_once_over_a_non_empty_entry(
-        tmp_path, capsysbinary):
-    # The facts docs_lint.sh's CHANGELOG check reads.
-    root = checkout(tmp_path)
-    fragment(root, "12.md", "bump: patch", "", "The prose.")
-
-    out = bump(root, capsysbinary)[1].decode().rstrip("\n")
-    log = (root / "CHANGELOG.md").read_text().split("\n")
-
-    assert (top_heading(root), version_of(root), log.count("## " + out)) == (
-        "## " + out, out, 1)
-    assert log[log.index("## " + out) + 1:log.index("## 4.5.6")] == ["", "The prose.", ""]
 
 
 def test_several_fragments_make_one_bump_at_the_highest_level_their_prose_in_issue_order(

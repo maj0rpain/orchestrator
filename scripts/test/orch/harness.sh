@@ -1713,13 +1713,13 @@ done
 rm -rf "$sub_dir"
 
 # --- the standalone suites' tally (#1904) -------------------------------------
-# A tiny standalone suite sourcing tally.sh the way the hooks, docs lint,
-# version bump, lens bench and autopilot suites do, with one failing assertion
-# in ( ... ) and one passing outside it, counts both and exits non-zero. A
-# structural check then holds the suites to the shared tally: no suite defines
-# an ok, bad or skip of its own (all seven, setup.sh included for orch_test.sh);
+# A tiny standalone suite sourcing tally.sh the way the docs lint and lens
+# bench suites do, with one failing assertion in ( ... ) and one passing
+# outside it, counts both and exits non-zero. A structural check then holds
+# all.sh's suites to the shared tally: no suite defines an ok, bad or skip of
+# its own (each one in all.sh's list, setup.sh included for orch_test.sh);
 # orch_test.sh alone is checked for sourcing tally.sh and calling tally_read,
-# as the quiet-mode run proves both for the six standalone suites.
+# as the quiet-mode run proves both for the standalone suites.
 echo
 echo "the standalone suites' tally (#1904)"
 tally_dir="$(mktemp -d)"
