@@ -43,7 +43,7 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import die, read_text, subshell, warn
+from orch.common import die, read_text, rm_f, subshell, warn
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
 
@@ -161,10 +161,7 @@ def _emptied(directory: str) -> None:
         if os.path.isdir(path) and not os.path.islink(path):
             shutil.rmtree(path, ignore_errors=True)
         else:
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+            rm_f(path)
 
 
 def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:

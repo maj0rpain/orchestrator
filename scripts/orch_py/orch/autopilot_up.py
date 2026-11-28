@@ -27,6 +27,7 @@ orch.docker's adapter, picked from the env main is given.
 """
 from __future__ import annotations
 
+import locale
 import os
 import re
 from typing import List, Mapping, Sequence
@@ -101,10 +102,12 @@ def plugin_version(root: str) -> str:
 
 def project_names(docker_dir: str) -> List[str]:
     """The projects docker/ holds: `default` for .env, then <name> for each
-    .env.<name> but .env.example, in name order."""
+    .env.<name> but .env.example, in the order autopilot-up.sh's .env.* glob
+    gave: the collation of the process's LC_COLLATE, which the entry script
+    takes from the environment (code points in the C locale)."""
     names = ["default"] if os.path.isfile(os.path.join(docker_dir, ".env")) else []
     try:
-        entries = sorted(os.listdir(docker_dir))
+        entries = sorted(os.listdir(docker_dir), key=locale.strxfrm)
     except OSError:
         entries = []
     for entry in entries:

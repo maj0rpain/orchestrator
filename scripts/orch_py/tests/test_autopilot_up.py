@@ -6,6 +6,7 @@ those of the bash suite it replaces, the deleted autopilot_up_test.sh,
 carried over."""
 from __future__ import annotations
 
+import locale
 import os
 import shutil
 import subprocess
@@ -654,9 +655,13 @@ exit 0
 '''
 
 
-def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
+def entry_checkout(tmp_path, *env_files):
+    """A plugin checkout at tmp_path/plugin holding <env_files>, this tree's
+    autopilot-up.py and orch package, and an orch package beside the script
+    that must not shadow orch_py's, all of it committed: the checkout and its
+    short commit."""
     root = tmp_path / "plugin"
-    plugin_tree(root, ".env")
+    plugin_tree(root, *env_files)
     (root / "scripts").mkdir()
     shutil.copy2(SCRIPTS / "autopilot-up.py", root / "scripts" / "autopilot-up.py")
     shutil.copytree(SCRIPTS / "orch_py" / "orch", root / "scripts" / "orch_py" / "orch",
@@ -667,25 +672,60 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
     (root / "scripts" / "orch" / "__init__.py").write_text('raise SystemExit("shadowed")\n')
     run_git(root, "add", "-A")
     run_git(root, "commit", "-qm", "scripts")
-    commit = run_git(root, "rev-parse", "--short", "HEAD")
+    return root, run_git(root, "rev-parse", "--short", "HEAD")
+
+
+def run_entry(tmp_path, root, *argv, **env):
+    """Runs <root>'s autopilot-up.py on <argv> from tmp_path, with <env> over
+    the environment and a docker logging to tmp_path/docker.log first on PATH:
+    the finished process."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "docker").write_text(FAKE_DOCKER)
     (bin_dir / "docker").chmod(0o755)
-    log = tmp_path / "docker.log"
-
-    run = subprocess.run(
-        [str(root / "scripts" / "autopilot-up.py"), "--force"], cwd=str(tmp_path),
+    return subprocess.run(
+        [str(root / "scripts" / "autopilot-up.py")] + list(argv), cwd=str(tmp_path),
         env=dict(os.environ, PATH="%s%s%s" % (bin_dir, os.pathsep, os.environ["PATH"]),
-                 DOCKER_LOG=str(log), PYTHONDONTWRITEBYTECODE="1"),
+                 DOCKER_LOG=str(tmp_path / "docker.log"), PYTHONDONTWRITEBYTECODE="1", **env),
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+
+
+def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
+    root, commit = entry_checkout(tmp_path, ".env")
+
+    run = run_entry(tmp_path, root, "--force")
 
     assert (run.stdout.decode(), run.stderr.decode(), run.returncode) == (
         "engine: e2e-engine\n"
         ".env          (docker)  created  orchestrator %s @ %s\n" % (VERSION, commit),
         "up output\n", 0)
     assert "compose --env-file .env up -d --build|%s|.env" % (root / "docker") in \
-        log.read_text().split("\n")
+        (tmp_path / "docker.log").read_text().split("\n")
+
+
+def has_locale(name):
+    """Whether this host can collate by locale <name>."""
+    saved = locale.setlocale(locale.LC_COLLATE)
+    try:
+        locale.setlocale(locale.LC_COLLATE, name)
+    except locale.Error:
+        return False
+    locale.setlocale(locale.LC_COLLATE, saved)
+    return True
+
+
+@pytest.mark.skipif(not has_locale("en_US.UTF-8"), reason="needs the en_US.UTF-8 locale")
+def test_discovered_projects_run_in_the_locale_s_collation_order_as_the_shell_glob_gave(
+        tmp_path):
+    # autopilot-up.sh's .env.* glob sorted by the locale's collation:
+    # en_US.UTF-8 puts a before B, where code points put B (0x42) first.
+    root, commit = entry_checkout(tmp_path, ".env.B", ".env.a")
+
+    run = run_entry(tmp_path, root, LC_ALL="en_US.UTF-8")
+
+    assert run.stdout.decode().split("\n")[1:3] == [
+        ".env.a        (a)  created  orchestrator %s @ %s" % (VERSION, commit),
+        ".env.B        (B)  created  orchestrator %s @ %s" % (VERSION, commit)]
 
 
 @pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")

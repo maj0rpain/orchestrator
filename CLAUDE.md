@@ -85,8 +85,9 @@ pytest` (`-k <name>` for one test, `-n auto` for xdist), with the dev
 dependencies of `scripts/orch_py/requirements-dev.txt` installed (the image's
 `/opt/orch-dev` venv has them). They use `tmp_path`, `monkeypatch` and the
 in-process fakes (`orch.gh_fake`'s `FakeGh` and `FakeStore`, on the fake store
-`scripts/test/gh_adapter_fake.sh` documents; `orch.git`'s `FakeGit`), never the
-bash fixtures. `all.sh` and `affected.sh` run the whole pytest suite through
+`scripts/test/gh_adapter_fake.sh` documents; `orch.git`'s `FakeGit`;
+`orch.docker_fake`'s `FakeDocker` and `DockerStore`), never the bash fixtures.
+`all.sh` and `affected.sh` run the whole pytest suite through
 `scripts/test/orch_py_test.sh`, outside the durations file.
 See CONTRIBUTING.md's Develop section.
 
