@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.14.0
+
+The autopilot scripts now run in Python. Bring the autopilot compose projects
+up with the new `scripts/autopilot-up.py` (or `python3
+scripts/autopilot-up.py`, including from PowerShell with Windows' own Python),
+which takes the same `[--fresh] [--force] [name...]` arguments and prints the
+same `engine:` line, summary lines, warnings and messages; it needs Python 3.9
+or newer and no bash, so the README drops its bash 4.2 requirement and the
+macOS `brew install bash` step. `scripts/autopilot-up.sh` is gone. The
+autopilot image's entrypoint is now `scripts/orch_py/autopilot_container.py`,
+which runs its orch calls in-process instead of about 30 `bash orch.sh`
+processes per container start, reads `gh api user` without jq, and still
+execs the watcher as the container's main process. Every docker call goes
+through the new `orch.docker` adapter. `common.sh` and the bash module
+directory `scripts/orch/` are deleted, and `scripts/dev/helpers.sh` with no
+arguments is now a usage error.
+
 ## 6.13.0
 
 The plugin's hooks now run in Python, from the new `orch.hooks` package,
