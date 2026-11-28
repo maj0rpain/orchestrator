@@ -89,19 +89,6 @@ echo "hook-common"
 # shellcheck source=../hook-common.sh
 source "$COMMON"
 
-# run_tolerant <name> <hook>: runs <hook> on the payload on stdin and sets
-# hook_out to its stdout, asserting it exits 0 with empty stderr - what a hook
-# must do whatever state.json holds. Feed it with < <(...), not a pipe, so
-# hook_out and the counts survive.
-run_tolerant() {
-  local errf rc=0
-  errf="$(mktemp)"
-  hook_out="$("$2" 2>"$errf")" || rc=$?
-  assert_eq "$1 exits 0" "$rc" "0"
-  assert_empty "$1 writes nothing to stderr" "$(cat "$errf")"
-  rm -f "$errf"
-}
-
 # The one reader, hook_read_payload, sets every field any hook reads.
 hook_read_payload < <(skill_event "mattpocock-skills:grilling" abc123)
 assert_eq "extracts skill from tool_input.skill" "$skill" "mattpocock-skills:grilling"
