@@ -935,6 +935,40 @@ def py38_path(tmp_path):
     return "%s%s%s" % (shim_dir, os.pathsep, os.environ["PATH"])
 
 
+def py38_script_path(tmp_path):
+    """A python3 first on PATH that fakes sys.version_info 3.8.10 before
+    running `<script> <args>` on this interpreter through runpy.run_path,
+    sys.argv the script and its arguments: that PATH. py38_path's shim runs
+    only `-c`."""
+    shim_dir = tmp_path / "py38-script"
+    shim_dir.mkdir(exist_ok=True)
+    shim = shim_dir / "python3"
+    shim.write_text(
+        '#!/bin/sh\n'
+        'exec "%s" -c \'import runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
+        ' sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")\''
+        ' "$@"\n' % sys.executable
+    )
+    shim.chmod(0o755)
+    return "%s%s%s" % (shim_dir, os.pathsep, os.environ["PATH"])
+
+
+@pytest.mark.parametrize("hook", ["nope", "session_start"])
+def test_hook_py_below_python_3_9_exits_0_doing_nothing(tmp_path, hook):
+    markers = [tmp_path / ("orchestrator-%s-old" % kind) for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+    run = subprocess.run(
+        ["sh", "-c", 'python3 "$1" "$2"', "sh", str(SCRIPTS / "orch_py" / "hook.py"), hook],
+        input=json.dumps({"session_id": "old", "source": "clear"}).encode(),
+        env=dict(os.environ, PATH=py38_script_path(tmp_path), TMPDIR=str(tmp_path)),
+        cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
+    )
+
+    assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
+    assert [marker.exists() for marker in markers] == [True, True]
+
+
 def test_agent_roles_prints_the_canonical_roles_through_the_python_noun(tmp_path, repo, seed):
     answer = orch_sh(tmp_path, repo, seed, "agent", "roles", path=python3_shim(tmp_path),
                      unset=GLOBAL_CONFIG)

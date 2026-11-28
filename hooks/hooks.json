@@ -5,7 +5,7 @@
         "matcher": "Skill",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-grilling.sh\"" },
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-quick-implement.sh\"" }
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" quick_implement" }
         ]
       }
     ],
@@ -20,7 +20,7 @@
       {
         "matcher": "clear",
         "hooks": [
-          { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/hook-session-start.sh\"" }
+          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" session_start" }
         ]
       }
     ],

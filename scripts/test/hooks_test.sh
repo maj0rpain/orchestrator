@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 #
-# Tests for the seven hook scripts.
+# Tests for the bash hook scripts. The hooks ported to Python, session_start
+# and quick_implement, are pytest's (scripts/orch_py/tests/test_hooks_*.py and
+# test_hook_entry.py); the cross-hook cases below run hook.py session_start.
 #
 # The failure modes worth catching: the grilling hook firing on skills that
 # aren't planning, firing twice in one session, or staying silent when it should
 # speak; the edit guard blocking the planning artifacts planning legitimately
-# writes, or letting a planning record (glossary, ADR) through; and the
-# quick-implement hook touching a marker it should leave alone; and the paste
+# writes, or letting a planning record (glossary, ADR) through; and the paste
 # guard letting a spec review ask before the view is shown, or blocking a
 # session that is not mid-review.
 
@@ -24,8 +25,6 @@ source "$DIR/test/fails.sh"
 source "$DIR/test/test_jobs.sh"
 GRILL="$DIR/hook-grilling.sh"
 GUARD="$DIR/hook-guard.sh"
-QUICK="$DIR/hook-quick-implement.sh"
-START="$DIR/hook-session-start.sh"
 PASTE="$DIR/hook-paste-guard.sh"
 BASH_HOOK="$DIR/hook-bash.sh"
 STOP="$DIR/hook-paste-stop-guard.sh"
@@ -972,111 +971,25 @@ assert_contains "the armed guard denies GLOSSARY.md with the records reason" "$o
 rm -rf "$REPO/.orchestrator"
 
 echo
-echo "hook-quick-implement"
-
-: >"$TMPDIR/orchestrator-grilling-s1"
-out="$(skill_event "orchestrator:orch-quick-implement" s1 | "$QUICK")"
-assert_empty "prints nothing" "$out"
-assert_marker_absent "deletes the session's marker" grilling s1
-
-: >"$TMPDIR/orchestrator-grilling-s2"
-skill_event "mattpocock-skills:tdd" s2 | "$QUICK" >/dev/null
-assert_marker_present "leaves another skill's marker alone" grilling s2
-
-skill_event "orchestrator:orch-quick-implement" s3 | "$QUICK" >/dev/null
-ok "does not fail when no marker exists for the session"
-
-# ADR-0014 renamed the skill; the old unprefixed name must not lift the guard.
-: >"$TMPDIR/orchestrator-grilling-s4"
-skill_event "orchestrator:quick-implement" s4 | "$QUICK" >/dev/null
-assert_marker_present "ignores the old unprefixed quick-implement name" grilling s4
-
-# The Read lift is gone (ADR-0025): the guard does not arm on Junie, so
-# nothing needs lifting there, and a Read of the installed SKILL.md is no
-# longer a trigger.
-QUICK_SKILL="$(cd "$DIR/.." && pwd)/skills/orch-quick-implement/SKILL.md"
-: >"$TMPDIR/orchestrator-grilling-r1"
-jq -n --arg f "$QUICK_SKILL" \
-  '{hook_event_name:"PreToolUse", tool_name:"Read", session_id:"r1", tool_input:{file_path:$f}}' \
-  | "$QUICK" >/dev/null
-assert_marker_present "a PreToolUse Read of the installed SKILL.md leaves the marker" grilling r1
-rm -f "$TMPDIR/orchestrator-grilling-r1"
-
-assert_empty "hooks.json has no PreToolUse Read matcher" \
-  "$(jq -r '.hooks.PreToolUse[]? | select(.matcher == "Read") | .matcher' "$DIR/../hooks/hooks.json")"
-
-echo
-echo "hook-session-start"
+echo "hook.py session_start across the bash hooks"
 
 # /clear on Claude Code, /new on Junie: SessionStart with source "clear" keeps
 # the session ID but wipes the context, so the session's planning markers go
-# with it. compact, startup and resume keep them.
+# with it. The hook is Python, tested in
+# scripts/orch_py/tests/test_hooks_session_start.py; these cases check the bash
+# hooks read the markers it deletes.
 start_event() {
   jq -n --arg src "$1" --arg sid "$2" --arg cwd "$REPO" \
     '{hook_event_name:"SessionStart", session_id:$sid, cwd:$cwd, source:$src}'
 }
-markers_present() {
-  local n=0
-  [ -e "$TMPDIR/orchestrator-grilling-$1" ] && n=$((n + 1))
-  [ -e "$TMPDIR/orchestrator-planning-$1" ] && n=$((n + 1))
-  echo "$n"
-}
-
-make_markers ss1
-out="$(start_event clear ss1 | "$START")"; st=$?
-assert_eq "clear exits 0" "$st" 0
-assert_empty "clear emits no context" "$out"
-assert_eq "clear removes the session's grilling and planning markers" "$(markers_present ss1)" 0
-
-for src in compact startup resume; do
-  make_markers "ss-$src"
-  out="$(start_event "$src" "ss-$src" | "$START")"; st=$?
-  assert_eq "$src exits 0" "$st" 0
-  assert_empty "$src emits nothing" "$out"
-  assert_eq "$src leaves both markers in place" "$(markers_present "ss-$src")" 2
-  remove_markers "ss-$src"
-done
-
-# With no session_id the marker path would end in "-": nothing may be removed.
-make_markers ""
-make_markers ss2
-out="$(jq -n --arg cwd "$REPO" '{hook_event_name:"SessionStart", cwd:$cwd, source:"clear"}' | "$START")"; st=$?
-assert_eq "no session_id exits 0" "$st" 0
-assert_empty "no session_id exits silently" "$out"
-assert_eq "no session_id removes no marker" \
-  "$(( $(markers_present "") + $(markers_present ss2) ))" 4
-remove_markers ""
-
-out="$(start_event clear ss2 | "$START")"
-assert_eq "only the named session's markers are removed" "$(markers_present ss1)$(markers_present ss2)" "00"
-make_markers ss3
-start_event clear ss4 | "$START" >/dev/null
-assert_eq "another session's markers stay in place" "$(markers_present ss3)" 2
-remove_markers ss3
-
-out="$(start_event clear ss-none | "$START")"; st=$?
-assert_eq "clear with no marker present exits 0" "$st" 0
-assert_empty "clear with no marker present prints nothing" "$out"
-
-# A marker in a TMPDIR that cannot be written cannot be deleted: still exit 0.
-if [ "$(id -u)" -eq 0 ]; then
-  ok "a failed deletion still exits 0 (skipped as root)"
-else
-  RO_TMP="$(mktemp -d)"
-  : >"$RO_TMP/orchestrator-grilling-ro1"; : >"$RO_TMP/orchestrator-planning-ro1"
-  chmod 500 "$RO_TMP"
-  out="$(start_event clear ro1 | TMPDIR="$RO_TMP" "$START" 2>&1)"; st=$?
-  chmod 700 "$RO_TMP"
-  assert_eq "a failed deletion still exits 0" "$st" 0
-  assert_empty "a failed deletion prints nothing" "$out"
-  rm -rf "$RO_TMP"
-fi
+# session_start_hook: hook.py session_start, on the payload on stdin.
+session_start_hook() { python3 "$DIR/orch_py/hook.py" session_start; }
 
 # After a clear, the same session gets the planning message again.
 skill_event "mattpocock-skills:grilling" ss5 | "$GRILL" >/dev/null
 assert_empty "a second planning call before clear is silent" \
   "$(skill_event "mattpocock-skills:grilling" ss5 | "$GRILL")"
-start_event clear ss5 | "$START" >/dev/null
+start_event clear ss5 | session_start_hook >/dev/null
 assert_contains "after a clear, a planning skill call gets the planning message again" \
   "$(skill_event "mattpocock-skills:grilling" ss5 | "$GRILL" | jq -r '.additionalContext')" \
   "Do NOT offer to implement"
@@ -1087,7 +1000,7 @@ assert_empty "on Junie, the same planning prompt before clear is silent" \
   "$(prompt_event '$grill-me probe' ss6 | "$GRILL")"
 jq -n --arg sid ss6 --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
   '{hook_event_name:"SessionStart", session_id:$sid, cwd:$cwd, project_path:$pp, source:"clear"}' \
-  | "$START" >/dev/null
+  | session_start_hook >/dev/null
 assert_contains "on Junie, after SessionStart clear the planning message is sent again" \
   "$(prompt_event '$grill-me probe' ss6 | "$GRILL" | jq -r '.additionalContext')" \
   "Do NOT offer to implement"
@@ -1096,13 +1009,11 @@ assert_contains "on Junie, after SessionStart clear the planning message is sent
 skill_event "mattpocock-skills:grilling" ss7 | "$GRILL" >/dev/null
 assert_eq "the planning hook arms the guard on a source file" \
   "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" ss7 | "$GUARD")")" "deny"
-start_event clear ss7 | "$START" >/dev/null
+start_event clear ss7 | session_start_hook >/dev/null
 assert_empty "after SessionStart clear, the edit guard allows the source edit" \
   "$(edit_event "$REPO/src/main.ts" ss7 | "$GUARD")"
 rm -f "$TMPDIR"/orchestrator-*-ss*
 
-assert_eq "hooks.json registers hook-session-start.sh under SessionStart with matcher clear" \
-  "$(jq -r '[.hooks.SessionStart[]? | select(.matcher == "clear") | .hooks[]?.command | select(test("hook-session-start\\.sh"))] | length' "$DIR/../hooks/hooks.json")" 1
 
 echo
 echo "hook-paste-guard (#1287, #1350)"
@@ -1765,12 +1676,6 @@ assert_eq "edit guard in an unarmed session starts one jq" \
 assert_eq "edit guard in an armed session on a file in no git repo starts one jq" \
   "$(edit_event "$JQT/x.ts" jq5 | jq_count "$GUARD")" 1
 rm -f "$TMPDIR/orchestrator-grilling-jq5"
-assert_eq "quick-implement hook on an unrelated skill starts one jq" \
-  "$(skill_event "mattpocock-skills:tdd" jq6 | jq_count "$QUICK")" 1
-assert_eq "session-start hook on a source other than clear starts one jq" \
-  "$(jq -n '{session_id:"jq7",source:"startup"}' | jq_count "$START")" 1
-assert_eq "session-start hook on clear starts one jq" \
-  "$(jq -n '{session_id:"jq8",source:"clear"}' | jq_count "$START")" 1
 assert_eq "AskUserQuestion paste guard on another tool name starts one jq" \
   "$(jq -n '{tool_name:"Bash",transcript_path:"/nope"}' | jq_count "$PASTE")" 1
 assert_eq "Stop guard with stop_hook_active set starts one jq" \
@@ -1778,7 +1683,7 @@ assert_eq "Stop guard with stop_hook_active set starts one jq" \
 rm -rf "$JQT"
 
 # A payload that is not a JSON object fails open: exit 0, no output, no stderr.
-for hook_name in GRILL GUARD QUICK PASTE STOP START; do
+for hook_name in GRILL GUARD PASTE STOP; do
   for bad_payload in 'not json' '[1,2]'; do
     run_tolerant "$hook_name on '$bad_payload'" "${!hook_name}" < <(printf '%s' "$bad_payload")
     assert_empty "$hook_name on '$bad_payload' prints nothing" "$hook_out"
@@ -1791,20 +1696,21 @@ echo "execute bit (docs/host-capabilities.md, \"Execute bit\")"
 ROOT="$(cd "$DIR/.." && pwd)"
 EXEC_BIT_DOC="see docs/host-capabilities.md, \"Execute bit\""
 
-bare_hooks="$(jq -r '.. | objects | select(.type? == "command") | .command | select(startswith("bash ") | not)' "$ROOT/hooks/hooks.json")"
+bare_hooks="$(jq -r '.. | objects | select(.type? == "command") | .command | select(startswith("bash ") or startswith("python3 ") | not)' "$ROOT/hooks/hooks.json")"
 if [ -z "$bare_hooks" ]; then
-  ok "every hooks.json command runs through bash"
+  ok "every hooks.json command runs through bash or python3"
 else
-  bad "every hooks.json command runs through bash" "not run through bash ($EXEC_BIT_DOC): $bare_hooks"
+  bad "every hooks.json command runs through bash or python3" \
+    "not run through bash or python3 ($EXEC_BIT_DOC): $bare_hooks"
 fi
 
 # A host that drops the execute bit leaves the scripts at 644. Run each
 # hooks.json command, as written, against such a copy.
 PLUGIN_644="$(mktemp -d)"
 cp -r "$ROOT/scripts" "$PLUGIN_644/scripts"
-find "$PLUGIN_644/scripts" -name '*.sh' -exec chmod 644 {} +
+find "$PLUGIN_644/scripts" \( -name '*.sh' -o -name '*.py' \) -exec chmod 644 {} +
 while IFS= read -r cmd; do
-  name="${cmd##*/}"; name="${name%\"}"
+  name="${cmd#*/scripts/}"; name="${name//\"/}"
   case "$name" in
     hook-guard.sh) exec_payload="$(edit_event "$REPO/src/x.ts" exec644)" ;;
     *)             exec_payload="$(skill_event "mattpocock-skills:tdd" exec644)" ;;
@@ -2502,8 +2408,8 @@ assert_eq "hook-bash-stdin.sh and hook-bash-poll.sh no longer exist" \
   "$(ls "$DIR"/hook-bash-stdin.sh "$DIR"/hook-bash-poll.sh 2>/dev/null | wc -l | tr -d ' ')" 0
 assert_eq "CONTRIBUTING.md, host-capabilities.md and bash-walk.sh name neither old script" \
   "$(grep -lE 'hook-bash-(stdin|poll)' "$ROOT/CONTRIBUTING.md" "$ROOT/docs/host-capabilities.md" "$DIR/bash-walk.sh" | wc -l | tr -d ' ')" 0
-assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the seven hooks" \
-  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" 'the seven hooks; hook-bash.sh'
+assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the five bash hooks" \
+  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the five bash hooks (session start and quick implement are orch/hooks/'); hook-bash.sh"
 assert_eq "both host-capabilities Bash rows name hook-bash.sh" \
   "$(grep -E '^\| (A stray stdin read in a Bash call ends instead of hanging|A process poll or kill by pattern is refused) \|' "$ROOT/docs/host-capabilities.md" | grep -c 'hook-bash\.sh')" 2
 

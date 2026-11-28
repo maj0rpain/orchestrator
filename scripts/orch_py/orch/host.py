@@ -1,5 +1,6 @@
-"""The host orch.sh runs under, by the rule the bash side's host.sh holds, kept
-to what the Python nouns use: the plugin commands a message names for it
+"""The host orch.sh runs under (host_detect) and the host a hook payload names
+(host_from_project_path, the payload rule the hooks read), kept to what the
+Python nouns and hooks use: the plugin commands a message names for it
 (plugin_cmd), a flow command's among them (flow_cmd), their bash copies gone
 from common.sh, and the block that ends a session naming the fresh one to start
 in the host's own words (next_phase_cmd and print_next_block, whose bash
@@ -36,6 +37,16 @@ def host_detect(env: Mapping[str, str]) -> str:
     if env.get("CLAUDECODE", "") == "1" or env.get("CLAUDE_PLUGIN_ROOT", ""):
         return "claude"
     return ""
+
+
+def host_from_project_path(project_path: str) -> str:
+    """The payload host rule: "junie" for a non-empty project_path, which
+    Claude Code's payload never carries, and "claude" otherwise (no key, "",
+    null, an empty or unreadable payload, as the hook reader already read
+    it). ORCHESTRATOR_HOST is ignored: a hook must behave identically
+    whatever the shell exports, and a stray export in a user's profile must
+    not disarm the edit guard."""
+    return "junie" if project_path else "claude"
 
 
 def plugin_cmd(env: Mapping[str, str], command: str, fallback: str) -> str:

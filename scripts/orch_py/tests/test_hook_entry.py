@@ -1,0 +1,161 @@
+"""The hook entry, scripts/orch_py/hook.py <hook>, and its wiring in
+hooks/hooks.json, end to end: each hooks.json command line is read from the
+file and run in a subprocess as the host runs it, through `sh -c` with
+CLAUDE_PLUGIN_ROOT set to this checkout's root.
+
+The later hook tickets extend this harness: each switches its own hooks.json
+lines to hook.py, in EXPECTED_HOOKS, and adds its line's run beside these."""
+from __future__ import annotations
+
+import ast
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from conftest import path_without
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
+HOOKS_JSON = PLUGIN_ROOT / "hooks" / "hooks.json"
+
+
+def python_hook(hook):
+    """The hooks.json command running hook.py <hook>."""
+    return 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py" %s' % hook
+
+
+def bash_hook(script):
+    """The hooks.json command running a bash hook script not yet ported."""
+    return 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/%s"' % script
+
+
+# Every event of hooks.json, each with its matchers (None for none) and the
+# commands under each, in order: each command names the <hook> argument of the
+# bash script it ran before (hook-<name>.sh is hook.py <name>, but
+# hook-paste-stop-guard.sh, paste_stop_guard, and hook-bash.sh, bash_guard).
+EXPECTED_HOOKS = {
+    "PostToolUse": [("Skill", [bash_hook("hook-grilling.sh"), python_hook("quick_implement")])],
+    "UserPromptSubmit": [(None, [bash_hook("hook-grilling.sh")])],
+    "SessionStart": [("clear", [python_hook("session_start")])],
+    "PreToolUse": [
+        ("Edit|Write|MultiEdit|NotebookEdit", [bash_hook("hook-guard.sh")]),
+        ("Bash", [bash_hook("hook-bash.sh")]),
+        ("AskUserQuestion", [bash_hook("hook-paste-guard.sh")]),
+    ],
+    "Stop": [(None, [bash_hook("hook-paste-stop-guard.sh")])],
+}
+
+
+def wiring():
+    """hooks.json as EXPECTED_HOOKS spells it: each event's matchers and the
+    command of each hook under them."""
+    events = json.loads(HOOKS_JSON.read_text())["hooks"]
+    return {
+        event: [(group.get("matcher"),
+                 [entry["command"] for entry in group["hooks"] if entry["type"] == "command"])
+                for group in groups]
+        for event, groups in events.items()
+    }
+
+
+def test_each_event_and_matcher_runs_the_hook_argument_of_the_script_it_ran_before():
+    assert wiring() == EXPECTED_HOOKS
+
+
+def command_of(hook):
+    """The one hooks.json command line running hook.py <hook>, read from the
+    file."""
+    lines = {command for groups in wiring().values() for _, commands in groups
+             for command in commands if command.endswith("/hook.py\" " + hook)}
+    assert len(lines) == 1, lines
+    return lines.pop()
+
+
+def run_line(command, stdin_text, tmp_path, path=None):
+    """<command> run as the host runs a hook: `sh -c`, CLAUDE_PLUGIN_ROOT the
+    plugin root, TMPDIR tmp_path, the payload on stdin. Its stdout, stderr
+    and exit status."""
+    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
+               PYTHONDONTWRITEBYTECODE="1")
+    if path is not None:
+        env["PATH"] = path
+    run = subprocess.run(["sh", "-c", command], input=stdin_text.encode(), env=env,
+                         cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         timeout=30)
+    return run.stdout.decode(), run.stderr.decode(), run.returncode
+
+
+def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
+    grilling = tmp_path / "orchestrator-grilling-e1"
+    grilling.write_text("")
+    payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Skill",
+                          "session_id": "e1",
+                          "tool_input": {"skill": "orchestrator:orch-quick-implement"}})
+
+    answer = run_line(command_of("quick_implement"), payload, tmp_path)
+
+    assert (answer, grilling.exists()) == (("", "", 0), False)
+
+
+def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path):
+    markers = [tmp_path / ("orchestrator-%s-e2" % kind) for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+    payload = json.dumps({"hook_event_name": "SessionStart", "session_id": "e2",
+                          "source": "clear"})
+
+    answer = run_line(command_of("session_start"), payload, tmp_path,
+                      path=path_without(tmp_path, "jq"))
+
+    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
+
+
+def run_entry(tmp_path, *argv):
+    """hook.py <argv> run on this interpreter, stdin empty: its stdout,
+    stderr and exit status."""
+    run = subprocess.run([sys.executable, str(HOOK_PY), *argv], stdin=subprocess.DEVNULL,
+                         cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), timeout=30)
+    return run.stdout.decode(), run.stderr.decode(), run.returncode
+
+
+@pytest.mark.parametrize("argv, named", [
+    ((), ""),
+    (("nope",), " nope"),
+    (("orch",), " orch"),
+    (("core",), " core"),
+], ids=["no-argument", "unknown", "package-name", "core-module"])
+def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(tmp_path, argv, named):
+    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown hook%s\n" % named, 1)
+
+
+def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
+    run = subprocess.run([sys.executable, str(HOOK_PY), "session_start"], input=b"\xff\xfe{",
+                         cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         env=dict(os.environ, TMPDIR=str(tmp_path)), timeout=30)
+
+    assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
+
+
+def imported_roots(path):
+    """The top-level name of every module <path> imports."""
+    tree = ast.parse(path.read_text())
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+def test_the_entry_and_the_hook_package_import_only_the_standard_library_and_orch():
+    files = [HOOK_PY, *sorted((HOOK_PY.parent / "orch" / "hooks").glob("*.py"))]
+
+    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
+            for path in files} == {path.name: [] for path in files}

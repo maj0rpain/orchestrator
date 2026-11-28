@@ -650,7 +650,7 @@ opened there picks the issue up without being told. `side-checkout list`
 appends `quick #N` to each side checkout that records one.
 
 `/clear` (and Junie's `/new`) resets the once-per-session marker: a
-`SessionStart` hook on source `clear`, `hook-session-start.sh`, deletes the
+`SessionStart` hook on source `clear`, `hook.py session_start`, deletes the
 session's planning markers, so the next planning run in the fresh context
 gets the message again and the edit guard is no longer armed. Compaction
 keeps them.
