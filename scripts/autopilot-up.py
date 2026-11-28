@@ -7,10 +7,11 @@ scripts/autopilot-up.py`; it needs Python 3.9 or newer and no bash.
 Below Python 3.9 it prints its one `orch:` line and exits 1 before it imports
 `orch`, so this file is in syntax every python3 compiles - no annotations,
 f-strings or `from __future__` imports - as hook.py and orch's __main__.py
-are, and writes that line by hand. It then puts scripts/orch_py/ first on
-sys.path, so `orch` is the package there, never the bash module directory
-scripts/orch/ beside this file, and hands main the plugin checkout: the
-directory above its own.
+are, and writes that line by hand. Python puts this file's directory,
+scripts/, on sys.path, not scripts/orch_py/ where the `orch` package lives,
+so it puts scripts/orch_py/ first on sys.path - `orch` then resolves to that
+package, never to anything named orch beside this file - and hands main the
+plugin checkout: the directory above its own.
 """
 import sys
 

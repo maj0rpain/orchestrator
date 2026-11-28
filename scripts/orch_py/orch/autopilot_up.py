@@ -29,11 +29,10 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 from typing import List, Mapping, Sequence
 
 from orch import docker as docker_adapter
-from orch.common import die, read_raw, stdout_write, warn
+from orch.common import die, read_raw, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
 
@@ -249,8 +248,4 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
 def main(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     """autopilot-up's arguments <argv>, run in <env> on the plugin checkout
     <root>: its exit status, a death's included."""
-    try:
-        return run(argv, env, root)
-    except SystemExit as death:
-        sys.stdout.flush()
-        return death.code if isinstance(death.code, int) else 1
+    return subshell(lambda: run(argv, env, root))

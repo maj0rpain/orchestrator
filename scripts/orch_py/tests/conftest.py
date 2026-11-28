@@ -404,18 +404,6 @@ def writable_after(request, path):
     return path
 
 
-def imported_roots(path):
-    """The top-level name of every module <path> imports."""
-    tree = ast.parse(path.read_text())
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.level == 0:
-            names.add(node.module.split(".")[0])
-    return names
-
-
 def run_git(root, *args, env=None):
     """git <args> in the repository at <root>, as a test author t with
     signing off, in <env> when given, else this process's environment: its

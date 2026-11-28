@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import imported_roots, run_git
+from conftest import git_repo, imported_roots, run_git
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -31,7 +31,7 @@ def plugin_tree(path, *env_files):
         '{\n  "name": "orchestrator",\n  "version": "%s"\n}\n' % VERSION)
     for name in env_files:
         (path / "docker" / name).write_text("")
-    subprocess.run(["git", "init", "-q", str(path)], check=True, stdin=subprocess.DEVNULL)
+    git_repo(path)
     run_git(path, "add", "-A")
     run_git(path, "commit", "-qm", "init")
     return run_git(path, "rev-parse", "--short", "HEAD")
@@ -661,8 +661,8 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
     shutil.copy2(SCRIPTS / "autopilot-up.py", root / "scripts" / "autopilot-up.py")
     shutil.copytree(SCRIPTS / "orch_py" / "orch", root / "scripts" / "orch_py" / "orch",
                     ignore=shutil.ignore_patterns("__pycache__"))
-    # The bash module directory beside it, holding a package that must not
-    # shadow orch_py's.
+    # An orch package beside the script, on the path Python gives it, that
+    # must not shadow orch_py's.
     (root / "scripts" / "orch").mkdir()
     (root / "scripts" / "orch" / "__init__.py").write_text('raise SystemExit("shadowed")\n')
     run_git(root, "add", "-A")

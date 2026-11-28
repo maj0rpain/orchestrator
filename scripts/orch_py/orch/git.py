@@ -911,21 +911,9 @@ class Git:
         from `git config --<scope> -z --get-regexp <pattern>`: leading and
         trailing spaces kept, a key with no value mapped to '', internal
         newlines kept, trailing newlines stripped, the last entry winning on
-        duplicate keys, and an empty mapping when no key matches."""
-        _check_config_scope(scope)
-        run = self._run(["config", "--" + scope, "-z", "--get-regexp", "--", pattern])
-        if run.returncode != 0:
-            return {}
-        out: Dict[str, str] = {}
-        for rec in run.stdout.decode("utf-8", "surrogateescape").split("\0"):
-            if not rec:
-                continue
-            if "\n" in rec:
-                key, value = rec.split("\n", 1)
-                out[key] = value.rstrip("\n")
-            else:
-                out[rec] = ""
-        return out
+        duplicate keys, and an empty mapping when no key matches or git cannot
+        read the config."""
+        return dict(self.config_regexp_entries(scope, pattern) or [])
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
@@ -1304,13 +1292,7 @@ class FakeGit:
                 for key, value in self._config[scope] if rx.search(key)]
 
     def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
-        _check_config_scope(scope)
-        rx = re.compile(pattern)
-        out: Dict[str, str] = {}
-        for key, value in self._config[scope]:
-            if rx.search(key):
-                out[key] = "" if value is None else value.rstrip("\n")
-        return out
+        return dict(self.config_regexp_entries(scope, pattern) or [])
 
     def _config_write_blocked(self, scope: str, key: str) -> bool:
         return scope in self.config_write_fails or (scope, key) in self.config_write_fails

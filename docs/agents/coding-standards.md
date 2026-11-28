@@ -22,10 +22,11 @@ A test's verbatim copy of a shared or preamble test helper's whole body is now
 enforced by the harness's helper body copies check; the rest of this rule stays
 a judgement call.
 
-## 2. Route every `orch: ` message through `die`, `die2` or `warn`
+## 2. Route every `orch: ` message through `die` or `warn`
 
-Never write a hand-rolled `printf 'orch: ...' >&2`. `die` and `die2` print the
-message and exit; `warn` prints it and returns, for a non-fatal message.
+Never write a hand-rolled `printf 'orch: ...' >&2`. `die` prints the message
+and exits, with status 1 or the code it is given (`die(message, 2)`); `warn`
+prints it and returns, for a non-fatal message.
 The exceptions are the checks that run before `die` can be loaded, each
 printing its own `orch: ` line: `orch.sh`'s `python3` check
 (`orch_python_require`), since `orch.sh` sources
@@ -41,11 +42,11 @@ below-3.9 line by hand for the same reason, and so does
 
 A command that reserves exit 1 for a meaningful "no" exits 1 only for that "no"
 and exits 2 on every other failure: each death that is not the "no" itself goes
-through `die2`, or through a helper's `--exit 2`, while a helper misused by its
-own caller may keep its option check's status 1. The gh guard's death for want
-of a Repo exits 1 whatever the command reserved, so such a command that reaches
-GitHub resolves the Repo itself before its first GitHub read
-(`if not gh.pin(): die(REPO_REMEDY, 2)`). Likewise every noun, being Python
+through `die(message, 2)`, or through a helper's `code=2`, while a helper
+misused by its own caller may keep its option check's status 1. The gh guard's
+death for want of a Repo exits 1 whatever the command reserved, so such a
+command that reaches GitHub resolves the Repo itself before its first GitHub
+read (`if not gh.pin(): die(REPO_REMEDY, 2)`). Likewise every noun, being Python
 (ADR-0067), dies exit 1, whatever its verb reserved, when it finds no python3
 or one below 3.9 (`orch_python_require` in `orch.sh`, `require_python` in the
 Python entry point): the verb never started, so the death comes before any
