@@ -4,23 +4,14 @@ context, so the session's planning markers go with it; compact, startup and
 resume keep them."""
 from __future__ import annotations
 
-import json
 import os
 
 import pytest
 
+from conftest import start_event
 from orch.hooks import session_start
 
 KINDS = ("grilling", "planning")
-
-
-def start_event(source, session="ss1", **more):
-    """A SessionStart payload."""
-    fields = {"hook_event_name": "SessionStart", "cwd": "/repo", "source": source}
-    if session is not None:
-        fields["session_id"] = session
-    fields.update(more)
-    return json.dumps(fields)
 
 
 def make_markers(tmp_path, session):
@@ -37,14 +28,14 @@ def markers_present(tmp_path, session):
 def test_clear_removes_the_session_s_grilling_and_planning_markers(tmp_path):
     make_markers(tmp_path, "ss1")
 
-    assert session_start.main(start_event("clear"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+    assert session_start.main(start_event("clear", "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert markers_present(tmp_path, "ss1") == 0
 
 
 def test_clear_on_junie_removes_the_markers_too(tmp_path):
     make_markers(tmp_path, "ss1")
 
-    session_start.main(start_event("clear", cwd="/home/u/.junie", project_path="/repo"),
+    session_start.main(start_event("clear", "ss1", cwd="/home/u/.junie", project_path="/repo"),
                        {"TMPDIR": str(tmp_path)})
 
     assert markers_present(tmp_path, "ss1") == 0
@@ -54,7 +45,7 @@ def test_clear_on_junie_removes_the_markers_too(tmp_path):
 def test_any_other_source_leaves_both_markers_and_prints_nothing(tmp_path, source):
     make_markers(tmp_path, "ss1")
 
-    assert session_start.main(start_event(source), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+    assert session_start.main(start_event(source, "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert markers_present(tmp_path, "ss1") == 2
 
 
@@ -62,7 +53,7 @@ def test_with_no_session_id_no_marker_is_removed(tmp_path):
     make_markers(tmp_path, "")
     make_markers(tmp_path, "ss2")
 
-    assert session_start.main(start_event("clear", session=None),
+    assert session_start.main(start_event("clear", None),
                               {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert markers_present(tmp_path, "") + markers_present(tmp_path, "ss2") == 4
 
@@ -70,13 +61,13 @@ def test_with_no_session_id_no_marker_is_removed(tmp_path):
 def test_another_session_s_markers_stay_in_place(tmp_path):
     make_markers(tmp_path, "ss3")
 
-    session_start.main(start_event("clear", session="ss4"), {"TMPDIR": str(tmp_path)})
+    session_start.main(start_event("clear", "ss4"), {"TMPDIR": str(tmp_path)})
 
     assert markers_present(tmp_path, "ss3") == 2
 
 
 def test_clear_with_no_marker_present_exits_0_silently(tmp_path):
-    assert session_start.main(start_event("clear"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+    assert session_start.main(start_event("clear", "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
@@ -84,7 +75,7 @@ def test_a_failed_deletion_still_exits_0_silently(tmp_path):
     make_markers(tmp_path, "ro1")
     tmp_path.chmod(0o500)
     try:
-        answer = session_start.main(start_event("clear", session="ro1"),
+        answer = session_start.main(start_event("clear", "ro1"),
                                     {"TMPDIR": str(tmp_path)})
     finally:
         tmp_path.chmod(0o700)

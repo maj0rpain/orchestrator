@@ -218,6 +218,5 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         return core.Result(out=core.deny(READER_REASON % scan.reader))
     if not bypass:
         return core.Result()
-    if not command.startswith(STDIN_CLOSE):
-        command = STDIN_CLOSE + command
-    return core.Result(out=core.allow(dict(data["tool_input"], command=command)))
+    rewritten = command if command.startswith(STDIN_CLOSE) else STDIN_CLOSE + command
+    return core.Result(out=core.allow(dict(data["tool_input"], command=rewritten)))

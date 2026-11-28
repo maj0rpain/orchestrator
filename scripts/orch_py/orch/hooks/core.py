@@ -28,8 +28,9 @@ class Result(NamedTuple):
 
 
 class Payload(NamedTuple):
-    """Every payload field any hook reads, each a string ("" when missing or
-    null), but stop_active, True only when stop_hook_active is JSON true."""
+    """Every payload field the hooks that use read_payload read - the Bash
+    hook reads its payload itself - each a string ("" when missing or null),
+    but stop_active, True only when stop_hook_active is JSON true."""
     session: str
     project: str
     cwd: str
@@ -69,7 +70,8 @@ def _fields(stdin_text: str) -> dict:
 
 
 def read_payload(stdin_text: str) -> Payload:
-    """The payload on stdin, every field any hook reads. A missing or null
+    """The payload on stdin, every field the hooks that use this reader read
+    (the Bash hook reads its own). A missing or null
     field reads empty, and so does every field of a payload that is not a JSON
     object. A missing session_id leaves `session` empty, which means "not
     guarded": no planning marker can be keyed to it. `tool_path` is

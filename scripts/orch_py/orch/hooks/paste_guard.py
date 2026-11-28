@@ -84,7 +84,7 @@ PASTE_GUARD_WAIT = 3
 
 # Reads per second of the wait, and the sleep between two of them.
 READS_PER_SECOND = 4
-READ_INTERVAL = 0.25
+READ_INTERVAL = 1 / READS_PER_SECOND
 
 # The tail every arming pass line ends with, before the view.md path. The scan's
 # search and its capture pattern both read it, and a transcript without it

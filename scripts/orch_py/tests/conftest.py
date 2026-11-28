@@ -282,6 +282,41 @@ def hook_repo(tmp_path):
     return root.resolve()
 
 
+def skill_event(skill, session, cwd=None):
+    """A Claude Code PostToolUse payload of a Skill call loading <skill>: no
+    session_id when <session> is None, no cwd when <cwd> is None."""
+    fields = {"hook_event_name": "PostToolUse", "tool_name": "Skill",
+              "tool_input": {"skill": skill}}
+    if session is not None:
+        fields["session_id"] = session
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return json.dumps(fields)
+
+
+def edit_event(path, cwd, session="s1", tool="Edit", key="file_path"):
+    """A PreToolUse payload of <tool> naming <path> under tool_input's <key>,
+    its cwd <cwd> (none when None), its session_id <session> (none when
+    None)."""
+    fields = {"hook_event_name": "PreToolUse", "tool_name": tool,
+              "tool_input": {key: str(path)}}
+    if session is not None:
+        fields["session_id"] = session
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return json.dumps(fields)
+
+
+def start_event(source, session, **more):
+    """A SessionStart payload of <source>, its session_id <session> (none
+    when None), with <more>'s fields added."""
+    fields = {"hook_event_name": "SessionStart", "source": source}
+    if session is not None:
+        fields["session_id"] = session
+    fields.update(more)
+    return json.dumps(fields)
+
+
 def prompt_event(prompt, session, project):
     """A Junie UserPromptSubmit hook payload: the repo in project_path, its
     cwd ~/.junie, not the project."""

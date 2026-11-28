@@ -9,31 +9,10 @@ import json
 
 import pytest
 
-from conftest import hold_flow, prompt_event
+from conftest import edit_event, hold_flow, prompt_event, skill_event, start_event
 from orch.hooks import grilling, guard, session_start
 
 RULES = "Do NOT offer to implement"
-
-
-def skill_event(skill, session, cwd):
-    """A Claude Code PostToolUse payload of a Skill call."""
-    return json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Skill",
-                       "session_id": session, "cwd": str(cwd), "tool_input": {"skill": skill}})
-
-
-def edit_event(path, session, cwd=None):
-    """An Edit payload naming <path>, with no cwd when <cwd> is None."""
-    fields = {"hook_event_name": "PreToolUse", "tool_name": "Edit", "session_id": session,
-              "tool_input": {"file_path": str(path)}}
-    if cwd is not None:
-        fields["cwd"] = str(cwd)
-    return json.dumps(fields)
-
-
-def clear_event(session, **more):
-    """A SessionStart payload with source clear."""
-    return json.dumps(dict({"hook_event_name": "SessionStart", "session_id": session,
-                            "source": "clear"}, **more))
 
 
 def plan(payload, hook_env):
@@ -56,7 +35,7 @@ def test_a_planning_skill_load_arms_the_guard_which_denies_a_source_edit(
     plan(skill_event(skill, "p1", hook_repo), hook_env)
 
     assert "should not be edited yet" in edit_reason(
-        edit_event(hook_repo / "src/main.ts", "p1", hook_repo), hook_env)
+        edit_event(hook_repo / "src/main.ts", hook_repo, "p1"), hook_env)
 
 
 def test_a_source_edit_after_a_grilling_load_outside_any_git_repo_is_allowed(
@@ -65,7 +44,7 @@ def test_a_source_edit_after_a_grilling_load_outside_any_git_repo_is_allowed(
     nogit.mkdir()
     plan(skill_event("grilling", "ng1", nogit), hook_env)
 
-    assert edit_reason(edit_event(hook_repo / "src/main.ts", "ng1", hook_repo), hook_env) is None
+    assert edit_reason(edit_event(hook_repo / "src/main.ts", hook_repo, "ng1"), hook_env) is None
 
 
 def test_a_source_edit_in_the_session_of_a_junie_planning_prompt_is_allowed(
@@ -73,7 +52,7 @@ def test_a_source_edit_in_the_session_of_a_junie_planning_prompt_is_allowed(
     plan(prompt_event("$grill-with-docs probe test", "j1", hook_repo), hook_env)
     monkeypatch.chdir(hook_repo)
 
-    assert edit_reason(edit_event(hook_repo / "src/main.ts", "j1"), hook_env) is None
+    assert edit_reason(edit_event(hook_repo / "src/main.ts", None, "j1"), hook_env) is None
 
 
 def test_a_done_flow_s_planning_load_arms_the_guard_which_denies_a_record_edit(hook_repo, hook_env):
@@ -82,14 +61,14 @@ def test_a_done_flow_s_planning_load_arms_the_guard_which_denies_a_record_edit(h
 
     assert "'GLOSSARY.md' is a record of decisions, and planning does not change records" \
         " in place." in edit_reason(
-            edit_event(hook_repo / "GLOSSARY.md", "e2e", hook_repo), hook_env)
+            edit_event(hook_repo / "GLOSSARY.md", hook_repo, "e2e"), hook_env)
 
 
 def test_after_a_clear_the_same_session_gets_the_planning_message_again(hook_repo, hook_env):
     load = skill_event("mattpocock-skills:grilling", "ss5", hook_repo)
     plan(load, hook_env)
     before = plan(load, hook_env)
-    session_start.main(clear_event("ss5", cwd=str(hook_repo)), hook_env)
+    session_start.main(start_event("clear", "ss5", cwd=str(hook_repo)), hook_env)
 
     assert (before, RULES in plan(load, hook_env)) == (None, True)
 
@@ -98,16 +77,16 @@ def test_after_a_junie_clear_the_same_planning_prompt_gets_the_message_again(hoo
     prompt = prompt_event("$grill-me probe", "ss6", hook_repo)
     plan(prompt, hook_env)
     before = plan(prompt, hook_env)
-    session_start.main(clear_event("ss6", cwd="/home/u/.junie", project_path=str(hook_repo)),
-                       hook_env)
+    session_start.main(start_event("clear", "ss6", cwd="/home/u/.junie",
+                                   project_path=str(hook_repo)), hook_env)
 
     assert (before, RULES in plan(prompt, hook_env)) == (None, True)
 
 
 def test_a_clear_disarms_the_guard_a_planning_load_armed(hook_repo, hook_env):
-    edit = edit_event(hook_repo / "src/main.ts", "ss7", hook_repo)
+    edit = edit_event(hook_repo / "src/main.ts", hook_repo, "ss7")
     plan(skill_event("mattpocock-skills:grilling", "ss7", hook_repo), hook_env)
     armed = edit_reason(edit, hook_env) is not None
-    session_start.main(clear_event("ss7", cwd=str(hook_repo)), hook_env)
+    session_start.main(start_event("clear", "ss7", cwd=str(hook_repo)), hook_env)
 
     assert (armed, edit_reason(edit, hook_env)) == (True, None)

@@ -7,16 +7,8 @@ import os
 
 import pytest
 
+from conftest import skill_event
 from orch.hooks import quick_implement
-
-
-def skill_event(skill, session="s1"):
-    """A PostToolUse payload of a Skill call."""
-    fields = {"hook_event_name": "PostToolUse", "tool_name": "Skill", "cwd": "/repo",
-              "tool_input": {"skill": skill}}
-    if session is not None:
-        fields["session_id"] = session
-    return json.dumps(fields)
 
 
 def marker(tmp_path, kind="grilling", session="s1"):
@@ -30,14 +22,14 @@ def marker(tmp_path, kind="grilling", session="s1"):
 def test_the_quick_implement_skill_deletes_the_session_s_grilling_marker(tmp_path, skill):
     grilling = marker(tmp_path)
 
-    assert quick_implement.main(skill_event(skill), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+    assert quick_implement.main(skill_event(skill, "s1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert not grilling.exists()
 
 
 def test_it_leaves_the_planning_marker_alone(tmp_path):
     planning = marker(tmp_path, "planning")
 
-    quick_implement.main(skill_event("orchestrator:orch-quick-implement"),
+    quick_implement.main(skill_event("orchestrator:orch-quick-implement", "s1"),
                          {"TMPDIR": str(tmp_path)})
 
     assert planning.exists()
@@ -46,7 +38,7 @@ def test_it_leaves_the_planning_marker_alone(tmp_path):
 def test_another_skill_leaves_the_marker_alone(tmp_path):
     grilling = marker(tmp_path)
 
-    assert quick_implement.main(skill_event("mattpocock-skills:tdd"),
+    assert quick_implement.main(skill_event("mattpocock-skills:tdd", "s1"),
                                 {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert grilling.exists()
 
@@ -54,20 +46,21 @@ def test_another_skill_leaves_the_marker_alone(tmp_path):
 def test_the_old_unprefixed_quick_implement_name_is_ignored(tmp_path):
     grilling = marker(tmp_path)
 
-    quick_implement.main(skill_event("orchestrator:quick-implement"), {"TMPDIR": str(tmp_path)})
+    quick_implement.main(skill_event("orchestrator:quick-implement", "s1"),
+                         {"TMPDIR": str(tmp_path)})
 
     assert grilling.exists()
 
 
 def test_no_marker_for_the_session_is_no_failure(tmp_path):
-    assert quick_implement.main(skill_event("orchestrator:orch-quick-implement"),
+    assert quick_implement.main(skill_event("orchestrator:orch-quick-implement", "s1"),
                                 {"TMPDIR": str(tmp_path)}) == ("", "", 0)
 
 
 def test_with_no_session_id_no_marker_is_removed(tmp_path):
     keyless = marker(tmp_path, session="")
 
-    assert quick_implement.main(skill_event("orchestrator:orch-quick-implement", session=None),
+    assert quick_implement.main(skill_event("orchestrator:orch-quick-implement", None),
                                 {"TMPDIR": str(tmp_path)}) == ("", "", 0)
     assert keyless.exists()
 
@@ -87,8 +80,8 @@ def test_a_failed_deletion_exits_1_naming_the_marker(tmp_path):
     grilling = marker(tmp_path)
     tmp_path.chmod(0o500)
     try:
-        out, err, status = quick_implement.main(skill_event("orchestrator:orch-quick-implement"),
-                                                {"TMPDIR": str(tmp_path)})
+        out, err, status = quick_implement.main(
+            skill_event("orchestrator:orch-quick-implement", "s1"), {"TMPDIR": str(tmp_path)})
     finally:
         tmp_path.chmod(0o700)
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, path_without
+from conftest import edit_event, path_without, skill_event, start_event
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -85,9 +85,7 @@ def run_line(command, stdin_text, tmp_path, path=None, env=None):
 def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
     grilling = tmp_path / "orchestrator-grilling-e1"
     grilling.write_text("")
-    payload = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Skill",
-                          "session_id": "e1",
-                          "tool_input": {"skill": "orchestrator:orch-quick-implement"}})
+    payload = skill_event("orchestrator:orch-quick-implement", "e1")
 
     answer = run_line(command_of("quick_implement"), payload, tmp_path)
 
@@ -98,8 +96,7 @@ def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path
     markers = [tmp_path / ("orchestrator-%s-e2" % kind) for kind in ("grilling", "planning")]
     for marker in markers:
         marker.write_text("")
-    payload = json.dumps({"hook_event_name": "SessionStart", "session_id": "e2",
-                          "source": "clear"})
+    payload = start_event("clear", "e2")
 
     answer = run_line(command_of("session_start"), payload, tmp_path,
                       path=path_without(tmp_path, "jq"))
@@ -107,13 +104,9 @@ def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
-def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path):
+def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_repo):
     (tmp_path / "orchestrator-grilling-e3").write_text("")
-    repo = tmp_path / "repo"
-    git_repo(repo)
-    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit",
-                          "session_id": "e3", "cwd": str(repo),
-                          "tool_input": {"file_path": str(repo / "src" / "x.ts")}})
+    payload = edit_event(hook_repo / "src" / "x.ts", hook_repo, "e3")
 
     out, err, status = run_line(command_of("guard"), payload, tmp_path)
 
@@ -127,12 +120,10 @@ def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path):
     ("UserPromptSubmit", {"hook_event_name": "UserPromptSubmit", "session_id": "e3",
                           "cwd": "/home/u/.junie", "prompt": "$grill-me x"}),
 ], ids=["skill", "junie-prompt"])
-def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_path, event,
-                                                                           payload):
-    repo = tmp_path / "repo"
-    git_repo(repo)
+def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_path, hook_repo,
+                                                                           event, payload):
     where = "project_path" if event == "UserPromptSubmit" else "cwd"
-    payload = dict(payload, **{where: str(repo)})
+    payload = dict(payload, **{where: str(hook_repo)})
     kind = "planning" if event == "UserPromptSubmit" else "grilling"
 
     out, err, status = run_line(command_of("grilling"), json.dumps(payload), tmp_path)

@@ -15,7 +15,7 @@ import stat
 import pytest
 
 from orch.hooks import guard
-from conftest import git_repo, hold_flow, run_git, worktree_add
+from conftest import edit_event, git_repo, hold_flow, run_git, worktree_add
 
 # Each denial's reason, as the bash guard worded it, for the path relative to
 # the repo root.
@@ -65,19 +65,6 @@ def repo(hook_repo, hook_env):
     return hook_repo
 
 
-def edit(path, cwd, session="s1", tool="Edit", key="file_path"):
-    """A PreToolUse payload of <tool> naming <path> under tool_input's <key>,
-    its cwd <cwd> (none when None), its session_id <session> (none when
-    None)."""
-    fields = {"hook_event_name": "PreToolUse", "tool_name": tool,
-              "tool_input": {key: str(path)}}
-    if session is not None:
-        fields["session_id"] = session
-    if cwd is not None:
-        fields["cwd"] = str(cwd)
-    return json.dumps(fields)
-
-
 def reason_of(result):
     """The reason the guard denied with, None when it allowed: a denial is
     one JSON object both hosts read, Claude Code's hookSpecificOutput and
@@ -99,7 +86,7 @@ def reason_of(result):
 def judged(hook_env, path, cwd, **how):
     """The reason the guard denies an edit of <path> from <cwd> with, None
     when it allows it."""
-    return reason_of(guard.main(edit(path, cwd, **how), hook_env))
+    return reason_of(guard.main(edit_event(path, cwd, **how), hook_env))
 
 
 def test_a_session_never_marked_as_planning_is_not_guarded(repo, hook_env):
@@ -180,8 +167,7 @@ def test_a_payload_with_no_session_id_is_never_guarded_whatever_stale_markers_ex
     arm(hook_env, "unknown")
     arm(hook_env, "")
     monkeypatch.chdir(repo)
-    payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit",
-                          "tool_input": {"file_path": str(repo / "src/main.ts")}})
+    payload = edit_event(repo / "src/main.ts", None, None)
 
     assert guard.main(payload, hook_env) == ("", "", 0)
 
