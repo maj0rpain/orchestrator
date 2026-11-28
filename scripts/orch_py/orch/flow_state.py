@@ -1,8 +1,7 @@
-"""The Flow state module's Python side: a checkout's flow state,
-.orchestrator/state.json, read by the rules of the bash Flow state module's
-readers (scripts/flow-state.sh's flow_state_get_many, and flow_state_get for
-the one key the state noun reads), which stays the state format's owner and
-writes nothing: every write of the file is made here. Python init writes a
+"""The Flow state module, the one definition of a checkout's flow state,
+.orchestrator/state.json: its keys, defaults and reading, read by the nouns
+and the hooks alike (the edit guard and the planning message), and every write
+of the file. Its bash copy, the hooks' readers, is gone. Python init writes a
 new flow's seed - built from the key table's seed column, created, and stamped
 with its spec phase - the multi-key writer (state_write_many, and
 state_write_many_try for a caller that words its own failure) sets several
@@ -10,9 +9,9 @@ keys in one write, each value coerced by flow_state_json unless its pair is
 marked a string, the phase writers (phase_write and phase_write_try) record a
 phase, with any further keys in the same write, and the state noun's `state
 set` (orch.state) writes one settable key, the key table's owner column
-saying which. The golden state.json files of tests/flow_state/ pin the two
-sides to each other (ADR-0067): those under read/ and refused/ the readers,
-and those under seed/ the seed Python writes to the bytes bash init wrote.
+saying which. The golden state.json files of tests/flow_state/ pin the format
+(ADR-0067): those under read/ and refused/ the readers, and those under seed/
+the seed Python writes to the bytes the deleted bash init wrote.
 
 Beside the reader sit the refusals and guards built on it: flow_state_active,
 the edit guard's flow check (orch.hooks.guard), flow_holding_phase,
@@ -39,29 +38,44 @@ from orch.base import default_branch
 from orch.common import ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, plain_number
 from orch.host import flow_cmd
 
-# Every flow state key, in table order, with its default, seed and owner. The
-# key, default and seed columns are the bash state key table's (STATE_KEYS in
-# scripts/flow-state.sh, where each key's row says why it is kept), which
-# pytest's golden tests pin them to. default: what a key reads as when it is
-# null or missing. seed: the JSON literal Python init writes, or arg where
-# init supplies the value at run time (flow_state_seed's _SEED_ARGS). owner:
-# - for a key `state set` may write; otherwise the reason it refuses, printed
-# as "state set refuses <key>: <owner>". Only the keys skill prose sets are
-# settable: every other key has a command that owns it, and that command's
-# guard is the point - a phase set here would skip the handoff phase advance
-# validates.
+# Every flow state key, in the order init seeds them into state.json, with its
+# default, seed and owner: the one key table, which pytest's golden tests pin.
+# Adding a key is one row here; an arg row also needs its value in
+# _SEED_ARGS, and without it init dies "could not build the state seed".
+# default: what a key reads as when it is null or missing - a flow started by
+# an older release lacks keys a fresh one seeds, and each reads back as its
+# default; a stored false is never replaced by it. seed: the JSON literal
+# Python init writes, or arg where init supplies the value at run time
+# (flow_state_seed's _SEED_ARGS). owner: - for a key `state set` may write;
+# otherwise the reason it refuses, printed as "state set refuses <key>:
+# <owner>". Only the keys skill prose sets are settable: every other key has a
+# command that owns it, and that command's guard is the point - a phase set
+# here would skip the handoff phase advance validates.
 STATE_KEYS = (
     ("slug", "", "arg", "init seeds it"),
+    # init records the spec phase straight after it seeds the file.
     ("phase", "", "null", "use phase advance (review ready and redo also move it)"),
+    # Seeded from --issue when given; state.json carries no field for whether
+    # it was adopted or published - nothing downstream needs that distinction
+    # recorded (ADR-0005).
     ("issue", "", "arg", "-"),
+    # When a flow base may change: see the docstring of set_flow in orch/base.py.
     ("base", "", "arg", "init seeds it"),
     ("branch", "", "null", "branch create records it"),
     ("pr", "", "null", "pr open records it"),
     ("base_sha", "", "null", "branch create records it"),
+    # Null until the review loop asks a human for one; review begin reads null
+    # as the default.
     ("budget", "", "null", "-"),
     ("iteration", "0", "0", "review begin counts it"),
+    # Seeded at flow level, because redo and a re-entry leave it alone and a
+    # later loop renews it: one per loop, spent or not, renewed by review begin
+    # at the first iteration of each loop, so that one refilled each iteration
+    # could not become an infinite retry loop.
     ("flake_rerun_used", "false", "false", "-"),
     ("redo_count", "0", "0", "a redo that retires a branch counts it"),
+    # Marks a flow whose handoffs must record Host fallbacks (handoff.py reads
+    # it); an older flow without it reads false.
     ("host_fallbacks", "false", "true", "init seeds it"),
     ("created", "", "arg", "init seeds it"),
     ("updated", "", "arg", "every state change stamps it"),

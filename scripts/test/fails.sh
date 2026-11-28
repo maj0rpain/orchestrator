@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# Sourced by orch_test.sh (the orch.sh suite's runner) and hooks_test.sh: the
-# failing-command fixture, a stub (in a directory its caller puts first on PATH)
-# that fails the calls matching a glob and runs the real command for the rest.
+# Sourced by orch_test.sh (the orch.sh suite's runner): the failing-command
+# fixture, a stub (in a directory its caller puts first on PATH) that fails the
+# calls matching a glob and runs the real command for the rest.
 # Sourcing it only defines functions.
 # Bash 4.2+, as the rest of the suite.
 

@@ -31,30 +31,26 @@
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
 #   scripts/test/orch/<n>.sh          its own sections (common.sh's included)
-#   hook-*.sh, hooks/hooks.json       hooks_test.sh
 #   version-bump.sh, autopilot-container.sh, autopilot-up.sh, and the suites
 #   themselves, scripts/dev/lens-bench.sh and lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
 #   scripts/test/lens-bench/), markdown files included
 #                                     lens_bench_test.sh (wins over *.md)
-#   flow-state.sh                     the core set, plus the flow-state
-#                                     sections
-#   host.sh                           the core set, plus the host sections
-#   planning-allowlist.sh             hooks_test.sh
 #   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
 #                                     the harness section file's sections
-#   the Python package (scripts/orch_py/), its tests and dev files included
-#                                     hooks_test.sh, which writes state
-#                                     through the Flow state module and runs
-#                                     hook.py session_start
-#                                     (the pytest suite, the .orchestrator
-#                                     entry classification with it, runs on
-#                                     every call)
+#   the Python package (scripts/orch_py/), its tests, dev files and hook
+#   entry included, and hooks/hooks.json
+#                                     nothing beyond the always-run checks
+#                                     (the pytest suite, the hooks and the
+#                                     .orchestrator entry classification with
+#                                     it, runs on every call)
 #   the pytest suite's wrapper (scripts/test/orch_py_test.sh)
 #                                     the harness section file's sections
 #   hook-edit-width.sh, width.sh, shell_code.awk
-#                                     the harness sections, plus hooks_test.sh
+#                                     the harness sections, plus the
+#                                     sections of scripts/test/orch/
+#                                     hook-edit-width.sh
 #   docker/, .dockerignore            autopilot_container_test.sh and
 #                                     autopilot_up_test.sh
 #   .claude-plugin/                   version_bump_test.sh, autopilot_up_test.sh
@@ -402,9 +398,6 @@ classify() {
     [ "$row" -eq 1 ] || support_select "$f" "$state"
   elif ! listed "$f" "${CORE_FILES[@]}"; then
     case "$f" in
-      scripts/flow-state.sh) core=1; sections_of flow-state ;;
-      scripts/host.sh) core=1; sections_of host ;;
-      scripts/planning-allowlist.sh) want+=(hooks_test.sh) ;;
       scripts/orch/*.sh)
         if [ "$state" != deleted ]; then
           [ -f "scripts/test/orch/$file_name" ] || unnamed
@@ -412,8 +405,6 @@ classify() {
         fi ;;
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
-      scripts/hook-*.sh | hooks/hooks.json) want+=(hooks_test.sh) ;;
-      scripts/test/hooks_test.sh) want+=(hooks_test.sh) ;;
       scripts/version-bump.sh | scripts/test/version_bump_test.sh) want+=(version_bump_test.sh) ;;
       scripts/autopilot-container.sh | scripts/test/autopilot_container_test.sh)
         want+=(autopilot_container_test.sh) ;;
@@ -422,9 +413,9 @@ classify() {
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
         want+=(lens_bench_test.sh) ;;
       scripts/dev/hook-edit-width.sh | scripts/dev/width.sh | scripts/test/shell_code.awk)
-        want+=(hooks_test.sh); sections_of harness ;;
+        sections_of harness hook-edit-width ;;
       scripts/dev/*) sections_of harness ;;
-      scripts/orch_py/*) want+=(hooks_test.sh) ;;
+      scripts/orch_py/* | hooks/hooks.json) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
       docker/* | .dockerignore) want+=(autopilot_container_test.sh autopilot_up_test.sh) ;;
       .claude-plugin/*) want+=(version_bump_test.sh autopilot_up_test.sh) ;;

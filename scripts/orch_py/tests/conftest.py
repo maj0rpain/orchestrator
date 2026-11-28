@@ -316,16 +316,6 @@ def exclude_orchestrator(root):
         exclude.write(".orchestrator/\n")
 
 
-def bash_sourced(module, script, *args):
-    """The stdout, decoded, of <script> run in a bash child process with the
-    bash module at <module> sourced, <args> its positional parameters. A
-    failure raises."""
-    return subprocess.run(
-        ["bash", "-c", 'source "$1"; shift\n' + script, "_", str(module), *map(str, args)],
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=30, check=True,
-    ).stdout.decode()
-
-
 def worktree_add(main, path, *how):
     """`git worktree add <how> <path>` in the repository at <main>, <path>'s
     parent made first: <path>."""

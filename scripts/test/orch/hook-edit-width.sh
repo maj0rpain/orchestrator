@@ -1,295 +1,36 @@
-#!/usr/bin/env bash
-#
-# Tests for the hooks' shared bash module, hook-common.sh, and the dev width
-# hook. Every plugin hook is Python, tested by pytest
-# (scripts/orch_py/tests/test_hooks_*.py and test_hook_entry.py); the
-# cross-hook cases below run them through hook.py.
+# shellcheck shell=bash
+# The guard below is never true - (( 0 )) is a keyword no variable or function
+# can redefine - so the line never runs; it points shellcheck at setup.sh's
+# definitions, which orch_test.sh evals before this file's sections.
+# shellcheck source=setup.sh
+(( 0 )) && source setup.sh
 
-DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# shellcheck source=git_env.sh
-source "$DIR/test/git_env.sh"
-test_git_env_clear || exit 1
-# shellcheck source=tally.sh
-source "$DIR/test/tally.sh"
-# shellcheck source=counting.sh
-source "$DIR/test/counting.sh"
-# shellcheck source=fails.sh
-source "$DIR/test/fails.sh"
-# shellcheck source=test_jobs.sh
-source "$DIR/test/test_jobs.sh"
-# grill_hook: hook.py grilling, the Python planning-message hook, on the
-# payload on stdin.
-grill_hook() { python3 "$DIR/orch_py/hook.py" grilling; }
-# guard_hook: hook.py guard, the Python edit guard, on the payload on stdin.
-guard_hook() { python3 "$DIR/orch_py/hook.py" guard; }
-COMMON="$DIR/hook-common.sh"
-
-assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
-assert_contains() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "missing '$3' in: $2" ;; esac; }
-assert_not_contains() { case "$2" in *"$3"*) bad "$1" "found '$3' in: $2" ;; *) ok "$1" ;; esac; }
-# count_of TEXT NEEDLE: how many times the fixed string NEEDLE occurs in TEXT.
-count_of() {
-  local text="$1" needle="$2" n=0
-  while [ -n "$needle" ] && case "$text" in *"$needle"*) true ;; *) false ;; esac; do
-    text="${text#*"$needle"}"
-    n=$((n + 1))
-  done
-  printf '%s' "$n"
-}
-assert_lt()       { if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 vs $3"; fi; }
-assert_empty()    { if [ -z "$2" ]; then ok "$1"; else bad "$1" "expected no output, got: $2"; fi; }
-# <kind> is grilling or planning: the marker $TMPDIR/orchestrator-<kind>-<id>.
-assert_marker_present() { if [ -e "$TMPDIR/orchestrator-$2-$3" ]; then ok "$1"; else bad "$1" "no orchestrator-$2-$3"; fi; }
-
-# The temp root, created before anything else: TMPDIR is exported as it, so
-# every mktemp below lands inside it, and the hooks' markers too. The EXIT trap
-# leaves the root, makes it writable again (a run killed while RO_TMP is mode
-# 500), removes it, and keeps the exit status. An INT or TERM first stops every
-# process below this shell (test_jobs_stop_descendants), then exits 130 through
-# that trap.
-hooks_root="$(mktemp -d)" || {
-  echo "hooks_test.sh: cannot create the suite's temp root" >&2; exit 1; }
-export TMPDIR="$hooks_root"
-hooks_remove_root() {
-  local status=$?
-  cd / || :
-  chmod -R u+w "$hooks_root" 2>/dev/null
-  rm -rf "$hooks_root"
-  exit "$status"
-}
-trap hooks_remove_root EXIT
-trap test_jobs_stop_descendants INT TERM
-# The tally file lands in the temp root, removed with it.
-tally_init
-
-# >>> checks
-REPO="$(mktemp -d)"
-NOGIT="$(mktemp -d)"  # a directory in no git repository, for the grilling and Junie no-git cases
-git -C "$REPO" init -q
-mkdir -p "$REPO/docs/agents" "$REPO/docs/adr"
-
-skill_event() {
-  jq -n --arg s "$1" --arg sid "$2" --arg cwd "$REPO" \
-    '{hook_event_name:"PostToolUse", tool_name:"Skill", session_id:$sid, cwd:$cwd, tool_input:{skill:$s}}'
-}
-# edit_event <file> <session>: an Edit payload, its cwd $REPO.
-edit_event() {
-  jq -n --arg f "$1" --arg sid "$2" --arg cwd "$REPO" \
-    '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:$sid, cwd:$cwd, tool_input:{file_path:$f}}'
-}
-# bash_hook_decision OUTPUT: the permissionDecision the hook wrote.
-bash_hook_decision() { jq -r '.hookSpecificOutput.permissionDecision' <<<"$1"; }
-
-echo "hook tests"
-echo
-echo "hook-common"
-
-# shellcheck source=../hook-common.sh
-source "$COMMON"
-
-# The one reader, hook_read_payload, sets every field any hook reads.
-hook_read_payload < <(skill_event "mattpocock-skills:grilling" abc123)
-assert_eq "extracts skill from tool_input.skill" "$skill" "mattpocock-skills:grilling"
-assert_eq "extracts session_id" "$session" "abc123"
-assert_eq "extracts hook_event_name" "$event" "PostToolUse"
-assert_eq "extracts tool_name" "$tool" "Skill"
-
-hook_read_payload < <(printf '{}')
-assert_eq "defaults skill to empty string when absent" "$skill" ""
-assert_eq "defaults session_id to empty when absent" "$session" ""
-assert_eq "reads every other absent field as empty" \
-  "$project|$event|$tool|$tool_path|$transcript|$stop_active|$start_source|$prompt" "|||||||"
-
-hook_read_payload < <(jq -n '{session_id:null, tool_input:{skill:null}, prompt:null, transcript_path:null}')
-assert_eq "reads null fields as empty" "$session|$skill|$prompt|$transcript" "|||"
-
-hook_read_payload < <(jq -n '{project_path:"/p", source:"clear", stop_hook_active:true,
-  tool_input:{file_path:"/f", notebook_path:"/n", path:"/q"}, transcript_path:"/t.jsonl"}')
-assert_eq "extracts project_path, source, stop_hook_active, tool path, transcript_path" \
-  "$project|$start_source|$stop_active|$tool_path|$transcript" "/p|clear|true|/f|/t.jsonl"
-hook_read_payload < <(jq -n '{tool_input:{notebook_path:"/n", path:"/q"}}')
-assert_eq "the tool path falls back to notebook_path" "$tool_path" "/n"
-hook_read_payload < <(jq -n '{tool_input:{path:"/q"}}')
-assert_eq "the tool path falls back to path" "$tool_path" "/q"
-hook_read_payload < <(jq -n '{stop_hook_active:"true"}')
-assert_eq "stop_active is empty unless stop_hook_active is JSON true" "$stop_active" ""
-
-# Values holding a tab, a newline and a backslash come back byte for byte.
-odd=$'a\tb\nc\\d\\n'
-hook_read_payload < <(jq -n --arg v "$odd" '{prompt:$v, cwd:$v, transcript_path:$v, tool_input:{file_path:$v}}')
-assert_eq "reads a prompt with a tab, newline and backslash byte for byte" "$prompt" "$odd"
-assert_eq "reads cwd with a tab, newline and backslash byte for byte" "$cwd" "$odd"
-assert_eq "reads transcript_path with a tab, newline and backslash byte for byte" "$transcript" "$odd"
-assert_eq "reads the tool path with a tab, newline and backslash byte for byte" "$tool_path" "$odd"
-
-# A NUL in a JSON string is dropped, and no later field shifts.
-hook_read_payload < <(printf '%s' '{"prompt":"a\u0000b","session_id":"s9","source":"clear"}')
-assert_eq "drops a NUL from a prompt" "$prompt" "ab"
-assert_eq "keeps the fields after a NUL-holding prompt in place" "$session|$start_source" "s9|clear"
-hook_read_payload < <(printf '%s' '{"session_id":"s\u00009","cwd":"/c\u0000d","prompt":"p","source":"clear"}')
-assert_eq "drops a NUL from session_id and cwd" "$session|$cwd" "s9|/cd"
-assert_eq "keeps the fields after NUL-holding earlier fields in place" "$prompt|$start_source" "p|clear"
-
-# cwd: project_path, else cwd, else the process working directory.
-hook_read_payload < <(jq -n '{project_path:"/proj", cwd:"/c"}')
-assert_eq "cwd is project_path when both are set" "$cwd" "/proj"
-hook_read_payload < <(jq -n '{cwd:"/c"}')
-assert_eq "cwd is cwd when only it is set" "$cwd" "/c"
-hook_read_payload < <(printf '{}')
-assert_eq "cwd is the working directory when neither is set" "$cwd" "$PWD"
-
-# host: junie for a non-empty project_path, else claude.
-hook_read_payload < <(jq -n '{project_path:"/p"}')
-assert_eq "host is junie for a non-empty project_path" "$host" "junie"
-for p in '{}' '{"project_path":""}' '{"project_path":null}' '' 'not json' '[1]'; do
-  hook_read_payload < <(printf '%s' "$p")
-  assert_eq "host is claude for payload '$p'" "$host" "claude"
-done
-hook_read_payload < <(printf 'not json'); rc=$?
-assert_eq "the reader succeeds on a payload that is not JSON" "$rc" "0"
-hook_read_payload < <(printf '[{"session_id":"x"}]')
-assert_eq "a JSON array leaves every field empty" "$session|$cwd" "|$PWD"
-
-
-echo
-echo "hook.py grilling and hook.py guard"
-
-# Both hooks are Python, tested in scripts/orch_py/tests/test_hooks_grilling.py
-# and test_hooks_guard.py; these cases check, end to end, that the guard reads
-# the markers the planning-message hook writes, or does not write.
-# Junie's payload carries the repo in project_path; its cwd is ~/.junie, not
-# the project.
-JUNIE_HOME="$(mktemp -d)"
-prompt_event() {
-  jq -n --arg p "$1" --arg sid "$2" --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
-    '{hook_event_name:"UserPromptSubmit", session_id:$sid, cwd:$cwd, project_path:$pp, prompt:$p}'
-}
-
-# orch-interview is the plugin's own planning entry point (#330): it arms the
-# same edit guard as grilling.
-skill_event "orchestrator:orch-interview" p1 | grill_hook >/dev/null
-assert_eq "orch-interview arms the guard, which denies a source edit" \
-  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" p1 | guard_hook)")" "deny"
-rm -f "$TMPDIR/orchestrator-grilling-p1"
-
-# The marker means "the planning message was delivered" (#2544): a load whose
-# cwd is in no git repository sends nothing and writes none, so the guard
-# stays unarmed.
-skill_event grilling ng1 | jq --arg cwd "$NOGIT" '.cwd=$cwd' | grill_hook >/dev/null
-assert_empty "a source edit after a non-git grilling load is allowed" \
-  "$(edit_event "$REPO/src/main.ts" ng1 | guard_hook)"
-
-# On Junie the guard does not arm (ADR-0025): the marker that keeps the
-# message to once per session is named so the edit guard never reads it, and
-# a Junie-style Edit in the same session, with no project_path, is allowed.
-prompt_event '$grill-with-docs probe test' j1 | grill_hook >/dev/null
-junie_same_session_edit="$(jq -n --arg f "$REPO/src/main.ts" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"j1", tool_input:{file_path:$f}}')"
-assert_empty "a source edit after a Junie grilling prompt is allowed" \
-  "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | guard_hook)"
-rm -f "$TMPDIR/orchestrator-planning-j1"
-
-echo
-echo "hook.py guard across hook.py grilling"
-
-# End to end, no hand-seeded marker: grilling arms the guard in a checkout
-# whose flow is done, and the guard then denies a glossary edit.
-mkdir -p "$REPO/.orchestrator"
-echo '{"slug":"x","phase":"done"}' >"$REPO/.orchestrator/state.json"
-rm -f "$TMPDIR/orchestrator-grilling-e2e"
-skill_event "mattpocock-skills:grilling" e2e | grill_hook >/dev/null
-assert_marker_present "grilling arms the marker when the flow is done" grilling e2e
-out="$(edit_event "$REPO/GLOSSARY.md" e2e | guard_hook | jq -r '.reason')"
-assert_contains "the armed guard denies GLOSSARY.md with the records reason" "$out" \
-  "'GLOSSARY.md' is a record of decisions, and planning does not change records in place."
-rm -rf "$REPO/.orchestrator"
-
-echo
-echo "hook.py session_start across the bash hooks"
-
-# /clear on Claude Code, /new on Junie: SessionStart with source "clear" keeps
-# the session ID but wipes the context, so the session's planning markers go
-# with it. The hook is Python, tested in
-# scripts/orch_py/tests/test_hooks_session_start.py; these cases check the bash
-# hooks read the markers it deletes.
-start_event() {
-  jq -n --arg src "$1" --arg sid "$2" --arg cwd "$REPO" \
-    '{hook_event_name:"SessionStart", session_id:$sid, cwd:$cwd, source:$src}'
-}
-# session_start_hook: hook.py session_start, on the payload on stdin.
-session_start_hook() { python3 "$DIR/orch_py/hook.py" session_start; }
-
-# After a clear, the same session gets the planning message again.
-skill_event "mattpocock-skills:grilling" ss5 | grill_hook >/dev/null
-assert_empty "a second planning call before clear is silent" \
-  "$(skill_event "mattpocock-skills:grilling" ss5 | grill_hook)"
-start_event clear ss5 | session_start_hook >/dev/null
-assert_contains "after a clear, a planning skill call gets the planning message again" \
-  "$(skill_event "mattpocock-skills:grilling" ss5 | grill_hook | jq -r '.additionalContext')" \
-  "Do NOT offer to implement"
-
-# Junie: /new fires SessionStart with source clear.
-prompt_event '$grill-me probe' ss6 | grill_hook >/dev/null
-assert_empty "on Junie, the same planning prompt before clear is silent" \
-  "$(prompt_event '$grill-me probe' ss6 | grill_hook)"
-jq -n --arg sid ss6 --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
-  '{hook_event_name:"SessionStart", session_id:$sid, cwd:$cwd, project_path:$pp, source:"clear"}' \
-  | session_start_hook >/dev/null
-assert_contains "on Junie, after SessionStart clear the planning message is sent again" \
-  "$(prompt_event '$grill-me probe' ss6 | grill_hook | jq -r '.additionalContext')" \
-  "Do NOT offer to implement"
-
-# End to end across the guard: planning arms it, clear disarms it.
-skill_event "mattpocock-skills:grilling" ss7 | grill_hook >/dev/null
-assert_eq "the planning hook arms the guard on a source file" \
-  "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" ss7 | guard_hook)")" "deny"
-start_event clear ss7 | session_start_hook >/dev/null
-assert_empty "after SessionStart clear, the edit guard allows the source edit" \
-  "$(edit_event "$REPO/src/main.ts" ss7 | guard_hook)"
-rm -f "$TMPDIR"/orchestrator-*-ss*
-
-
-echo
-echo "execute bit (docs/host-capabilities.md, \"Execute bit\")"
-
-ROOT="$(cd "$DIR/.." && pwd)"
-EXEC_BIT_DOC="see docs/host-capabilities.md, \"Execute bit\""
-
-bare_hooks="$(jq -r '.. | objects | select(.type? == "command") | .command | select(startswith("bash ") or startswith("python3 ") | not)' "$ROOT/hooks/hooks.json")"
-if [ -z "$bare_hooks" ]; then
-  ok "every hooks.json command runs through bash or python3"
-else
-  bad "every hooks.json command runs through bash or python3" \
-    "not run through bash or python3 ($EXEC_BIT_DOC): $bare_hooks"
-fi
-
-# A host that drops the execute bit leaves the scripts at 644. Run each
-# hooks.json command, as written, against such a copy.
-PLUGIN_644="$(mktemp -d)"
-cp -r "$ROOT/scripts" "$PLUGIN_644/scripts"
-find "$PLUGIN_644/scripts" \( -name '*.sh' -o -name '*.py' \) -exec chmod 644 {} +
-while IFS= read -r cmd; do
-  name="${cmd#*/scripts/}"; name="${name//\"/}"
-  case "$name" in
-    "orch_py/hook.py guard") exec_payload="$(edit_event "$REPO/src/x.ts" exec644)" ;;
-    *)             exec_payload="$(skill_event "mattpocock-skills:tdd" exec644)" ;;
-  esac
-  printf '%s' "$exec_payload" | CLAUDE_PLUGIN_ROOT="$PLUGIN_644" sh -c "$cmd" >/dev/null 2>&1
-  rc=$?
-  if [ "$rc" -eq 0 ]; then
-    ok "$name runs with its script at mode 644"
-  else
-    bad "$name runs with its script at mode 644" "exit $rc ($EXEC_BIT_DOC)"
-  fi
-done < <(jq -r '.. | objects | select(.type? == "command") | .command' "$ROOT/hooks/hooks.json")
-rm -rf "$PLUGIN_644"
-
-# --- edit width hook (scripts/dev/hook-edit-width.sh)
-EDIT_HOOK="$ROOT/scripts/dev/hook-edit-width.sh"
-EW="$(mktemp -d)"
+# The dev width hook's sections: scripts/dev/hook-edit-width.sh, the project's
+# own edit hook (in .claude/settings.json, never the plugin's hooks.json), on
+# an Edit and on a Bash call.
+EDIT_HOOK="$PLUGIN_ROOT/scripts/dev/hook-edit-width.sh"
+SETTINGS="$PLUGIN_ROOT/.claude/settings.json"
 # wide is 81 columns, one past the rule; edge is 80, the widest a line may be.
 wide="$(printf 'word %.0s' $(seq 1 16))x"
 edge="$(printf 'word %.0s' $(seq 1 16))"
+
+# assert_empty <name> <text>: passes when <text> is empty.
+assert_empty() {
+  if [ -z "$2" ]; then ok "$1"; else bad "$1" "expected no output, got: $2"; fi
+}
+
+# run_edit_hook <file> [<path>]: the hook on an Edit of <file>, PATH <path>
+# when given; sets ew_rc, ew_out.
+run_edit_hook() {
+  ew_out="$(jq -n --arg f "$1" '{tool_input:{file_path:$f}}' \
+    | PATH="${2:-$PATH}" bash "$EDIT_HOOK" 2>&1)"
+  ew_rc=$?
+}
+
+# --- edit width hook (scripts/dev/hook-edit-width.sh) ----------------------
+echo
+echo "edit width hook (scripts/dev/hook-edit-width.sh)"
+EW="$(mktemp -d)"
 git -C "$EW" init -q
 mkdir -p "$EW/docs" "$EW/other" "$EW/scripts"
 printf '# T\n\n%s\n' "$wide" >"$EW/docs/wide.md"
@@ -297,12 +38,6 @@ printf '# T\n\n%s\n' "$edge" >"$EW/docs/ok.md"
 printf '%s\n' "$wide" >"$EW/other/wide.md"
 printf '#!/usr/bin/env bash\nunused=1\necho hi\n' >"$EW/scripts/warn.sh"
 printf '#!/usr/bin/env bash\necho ok\n' >"$EW/scripts/ok.sh"
-# run_edit_hook FILE [PATH]: the hook on an edit of FILE; sets ew_rc, ew_out.
-run_edit_hook() {
-  ew_out="$(jq -n --arg f "$1" '{tool_input:{file_path:$f}}' \
-    | PATH="${2:-$PATH}" bash "$EDIT_HOOK" 2>&1)"
-  ew_rc=$?
-}
 run_edit_hook "$EW/docs/wide.md"
 assert_eq "edit hook: wide covered md exits 2" "$ew_rc" 2
 assert_contains "edit hook: names file:line" "$ew_out" "docs/wide.md:3"
@@ -355,22 +90,19 @@ ew_out="$(cd "$EW" && jq -n --arg f "$EW2/docs/wide.md" \
   '{tool_input:{file_path:$f}}' | bash "$EDIT_HOOK" 2>&1)"; ew_rc=$?
 assert_eq "edit hook: second repo's docs wide exits 2" "$ew_rc" 2
 # Registration.
-SETTINGS="$ROOT/.claude/settings.json"
 reg="$(jq -r '.hooks.PostToolUse[]? | select(.matcher == "Edit|Write|MultiEdit")
   | .hooks[].command' "$SETTINGS" 2>/dev/null)"
 assert_contains "edit hook: registered as PostToolUse Edit|Write|MultiEdit" \
   "$reg" 'scripts/dev/hook-edit-width.sh'
 assert_contains "edit hook: runs through CLAUDE_PROJECT_DIR" "$reg" 'CLAUDE_PROJECT_DIR'
 assert_not_contains "edit hook: absent from hooks/hooks.json" \
-  "$(cat "$ROOT/hooks/hooks.json")" 'hook-edit-width'
+  "$(cat "$PLUGIN_ROOT/hooks/hooks.json")" 'hook-edit-width'
 
 rm -rf "$EW" "$NOSC" "$NOREPO" "$EW2"
 
-# --- bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)
-EDIT_HOOK="$ROOT/scripts/dev/hook-edit-width.sh"
-SETTINGS="$ROOT/.claude/settings.json"
-wide="$(printf "word %.0s" $(seq 1 16))x"
-edge="$(printf "word %.0s" $(seq 1 16))"
+# --- bash width hook (scripts/dev/hook-edit-width.sh on Bash calls) -------
+echo
+echo "bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)"
 NOREPO="$(mktemp -d)"
 # A PATH holding what the hook needs but no jq.
 NOSC_NOJQ="$(mktemp -d)"
@@ -729,6 +461,3 @@ for bw_fail in "hash run fails:$BW_FAILGIT" "comparison grep fails:$BW_FAILGREP"
 done
 rm -rf "$BW_FAILGIT" "$BW_FAILGREP" "$BW_EMPTYGIT" "$BW_STATGIT" "$BW_TMP3"
 rm -rf "$BW" "$BW2" "$BW_TMP" "$BW_FILE" "$NOREPO" "$NOSC_NOJQ" "$BW_GC" "$BW_GREPC"
-
-# >>> summary
-tally_summary

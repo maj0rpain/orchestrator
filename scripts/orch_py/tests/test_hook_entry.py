@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -71,8 +72,8 @@ def run_line(command, stdin_text, tmp_path, path=None, env=None):
     """<command> run as the host runs a hook: `sh -c`, CLAUDE_PLUGIN_ROOT the
     plugin root, TMPDIR tmp_path, the payload on stdin, <env> added to the
     environment. Its stdout, stderr and exit status."""
-    env = dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
-               PYTHONDONTWRITEBYTECODE="1", **(env or {}))
+    env = dict(dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
+                    PYTHONDONTWRITEBYTECODE="1"), **(env or {}))
     if path is not None:
         env["PATH"] = path
     run = subprocess.run(["sh", "-c", command], input=stdin_text.encode(), env=env,
@@ -191,6 +192,42 @@ def test_the_bash_guard_line_denies_a_subagent_s_unfed_stdin_read(tmp_path):
     assert (json.loads(out)["reason"], err, status) == (
         "This Bash call reads stdin, which nothing will feed, so it would hang: 'cat'."
         " Supply input with a heredoc, <<<, a pipe or </dev/null.", "", 0)
+
+
+def test_every_hooks_json_command_runs_hook_py_through_python3():
+    commands = {command for groups in wiring().values() for _, commands in groups
+                for command in commands}
+
+    assert sorted(command.split(" ")[:2] for command in commands) == \
+        [["python3", '"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py"']] * len(commands)
+
+
+def plugin_at_mode_644(tmp_path):
+    """A copy of the plugin's Python under <tmp_path>/plugin, every .py file
+    at mode 644, as a host that drops the execute bit leaves it (the #142
+    rule in docs/host-capabilities.md, "Execute bit"): the copy's root."""
+    root = tmp_path / "plugin"
+    shutil.copytree(HOOK_PY.parent, root / "scripts" / "orch_py",
+                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
+    for path in root.rglob("*.py"):
+        path.chmod(0o644)
+    return root
+
+
+@pytest.mark.parametrize("hook", sorted({command.rsplit(" ", 1)[1]
+                                         for groups in wiring().values()
+                                         for _, commands in groups for command in commands}))
+def test_each_hooks_json_command_runs_with_its_script_at_mode_644(tmp_path, hook):
+    root = plugin_at_mode_644(tmp_path)
+    payload = {"hook_event_name": "PreToolUse", "tool_name": "Skill", "session_id": "exec644",
+               "cwd": str(tmp_path), "tool_input": {"skill": "mattpocock-skills:tdd"}}
+    if hook == "guard":
+        payload = dict(payload, tool_name="Edit", tool_input={"file_path": str(tmp_path / "x.ts")})
+
+    _, err, status = run_line(command_of(hook), json.dumps(payload), tmp_path,
+                              env={"CLAUDE_PLUGIN_ROOT": str(root), "ORCH_PASTE_GUARD_WAIT": "0"})
+
+    assert (err, status) == ("", 0)
 
 
 def run_entry(tmp_path, *argv):

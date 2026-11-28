@@ -26,6 +26,14 @@ fresh_bare_origin() {
   printf -v "$1" '%s' "$fbo_dir"
 }
 
+# restore_suite_env: the environment every section starts from, put back by a
+# section that exports HOME, CLAUDE_PLUGIN_ROOT or GH_REPO, or changes PATH,
+# leaving the next section the environment it had.
+restore_suite_env() {
+  unset CLAUDE_PLUGIN_ROOT GH_REPO
+  HOME="$SUITE_HOME"; PATH="$SUITE_PATH"
+}
+
 # The file this section file tests, sourced alone by the two helpers below.
 COMMON_SH="$(dirname "$ORCH")/orch/common.sh"
 # sourced_common <function> [args...]: the function's output and status,

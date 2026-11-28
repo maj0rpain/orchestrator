@@ -1,8 +1,9 @@
 """The host orch.sh runs under (host_detect) and the host a hook payload names
-(host_from_project_path, the payload rule the hooks read), kept to what the
-Python nouns and hooks use: the plugin commands a message names for it
-(plugin_cmd), a flow command's among them (flow_cmd), their bash copies gone
-from common.sh, and the block that ends a session naming the fresh one to start
+(host_from_project_path, the payload rule the hooks read), the one definition
+of each, kept to what the Python nouns and hooks use: the plugin commands a
+message names for it (plugin_cmd), a flow command's among them (flow_cmd),
+their bash copies gone from common.sh, and the block that ends a session
+naming the fresh one to start
 in the host's own words (next_phase_cmd and print_next_block, whose bash
 copies went with the bash phase noun), which the phase noun's boundary and
 the spec noun's pause and pause --round print.

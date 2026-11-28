@@ -15,7 +15,9 @@ every argument to the standard-library package in `scripts/orch_py/orch/`, as
 package owns the noun list, each noun's code in the module of the concept it
 serves, its pytest tests beside it in `scripts/orch_py/tests/`. The bash module
 directory `scripts/orch/` holds only `common.sh`, the bash primitives no
-concept owns, which the autopilot scripts source.
+concept owns, which the autopilot scripts source. The hooks are Python too:
+each `hooks/hooks.json` line runs `scripts/orch_py/hook.py <hook>`, the entry to
+the `orch.hooks` package.
 See CONTRIBUTING.md's Layout for the full map.
 There is no top-level `tests/`, and `hooks/` holds only `hooks.json`.
 
@@ -62,7 +64,7 @@ Branch verification: scripts/test/affected.sh
 Full verification: scripts/test/all.sh
 orch_test.sh is only the runner: its `# ---` sections live in
 `scripts/test/orch/<name>.sh`, one file per bash file they test, named as it is
-(`common.sh`, `flow-state.sh`, `host.sh`), beside the
+(`common.sh`, `hook-edit-width.sh`), beside the
 harness's `harness.sh` and the shared setup's `setup.sh`. A noun's tests are
 pytest in `scripts/orch_py/tests/`, every noun being Python. Sections
 run in parallel, so every section must pass on its own. The runners share one

@@ -25,9 +25,8 @@ same way.
 Adding a host means adding a column here, teaching the plugin to detect it
 (`host_detect` in `scripts/orch_py/orch/host.py` for a host told apart by its
 environment, `host_from_project_path` in the same file for one told apart
-by its hook payload, and its bash copy in `scripts/host.sh` while bash hooks
-remain), and teaching doctor (`scripts/orch_py/orch/doctor.py`)
-to name its install methods (#132).
+by its hook payload, which the hooks read), and teaching doctor
+(`scripts/orch_py/orch/doctor.py`) to name its install methods (#132).
 Fill a cell only with a verified fact, and write "unverified" for anything not
 yet confirmed. The Junie CLI column comes from the documentation bundled with
 Junie CLI 3419.7 and from tool calls observed in Junie CLI 3419.7 sessions
@@ -321,8 +320,7 @@ Some hosts drop the execute bit on the plugin's scripts when they install or
 update it: Junie does, and the first hook to run then fails with `Permission
 denied` (#142). So nothing in the plugin relies on the bit. `hooks/hooks.json`
 runs each hook as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py"
-<hook>`, and every
-skill and doc runs `bash "$ORCH" …`, never the script alone.
-`scripts/test/hooks_test.sh` enforces the hooks rule and runs each hook with
-its script at mode 644; `scripts/test/docs_lint.sh` enforces the `orch.sh`
-rule.
+<hook>`, and every skill and doc runs `bash "$ORCH" …`, never the script
+alone. `scripts/orch_py/tests/test_hook_entry.py` enforces the hooks rule and
+runs each hook with its scripts at mode 644; `scripts/test/docs_lint.sh`
+enforces the `orch.sh` rule.
