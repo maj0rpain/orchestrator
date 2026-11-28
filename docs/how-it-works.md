@@ -389,7 +389,7 @@ EXTRA_BUILD_COMMAND='curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL
 ```
 
 Prefer `EXTRA_APT_PACKAGES` for plain apt packages. The command is a build arg
-like `EXTRA_APT_PACKAGES`, so it survives `scripts/autopilot-up.sh` and plugin
+like `EXTRA_APT_PACKAGES`, so it survives `scripts/autopilot-up.py` and plugin
 updates. Notes:
 
 - Install into a system path such as `/usr/local/bin`: the command runs as
@@ -399,7 +399,7 @@ updates. Notes:
   upstream half of a pipeline, fails the build with `build failed:
   EXTRA_BUILD_COMMAND`.
 - A change takes effect only with `docker compose up -d --build` (or
-  `scripts/autopilot-up.sh`).
+  `scripts/autopilot-up.py`).
 - Single-quote a value containing `|`, `#` or double quotes; a single-quoted
   value cannot itself contain a single quote.
 
@@ -416,12 +416,11 @@ committed or baked into the image.
 
 **Updating the plugin.** The plugin is baked into the image at build, so a
 container does not see a newer plugin until it is rebuilt. Pull the checkout
-and run `scripts/autopilot-up.sh`, which needs bash 4.2 or newer (macOS ships
-3.2 as `/bin/bash`: run `brew install bash`): it brings up `docker/.env` as
+and run `scripts/autopilot-up.py`: it brings up `docker/.env` as
 the default project and each `docker/.env.<name>` as project `<name>` (never
 `.env.example`), creating a project not yet created and rebuilding one that
 exists, so it is also how a new project starts. Name projects to limit it
-(`scripts/autopilot-up.sh work`; `default` means `.env`). `--fresh` builds
+(`scripts/autopilot-up.py work`; `default` means `.env`). `--fresh` builds
 with `--pull --no-cache`, refreshing the base image and Claude Code too;
 without it the build cache is used and only the plugin changes. A project whose
 container is running a phase session, or a pickup in progress, is skipped and
@@ -443,10 +442,11 @@ killed phase's issue as a failure; claims left by containers recreated before
 #1603 carry another identity, and `/orchestrator:health` reports them with
 their release command.
 
-On Windows, run it from PowerShell as `bash scripts/autopilot-up.sh` (WSL's
-bash) or from Git Bash. Under WSL, turn on Docker Desktop's WSL integration for
-that distro: its `docker` then drives the same Docker Desktop engine PowerShell
-does, so the script rebuilds the containers you started from PowerShell. A
+On Windows, run `python scripts/autopilot-up.py` from PowerShell with
+Windows' own Python, or the same command inside WSL. Under WSL, turn on Docker
+Desktop's WSL integration for that distro: its `docker` then drives the same
+Docker Desktop engine PowerShell does, so the script rebuilds the containers
+you started from PowerShell. A
 Docker Engine installed inside the distro is a separate engine with its own
 volumes: the script would create fresh containers there, so check the `engine:`
 line it prints first.

@@ -533,7 +533,10 @@ scripts/orch_py/orch/hooks/   the hooks ported to Python, each module's main(std
 scripts/orch_py/requirements-dev.txt the pinned dev dependencies: pytest, pytest-xdist, pytest-timeout (the package itself needs none)
 scripts/orch_py/pytest.ini    the pytest settings: the tests folder, the package on the module path, the per-test timeout, no cache directory
 scripts/orch/common.sh        the bash primitives no concept owns (die, warn, capture, ...), the one file left in scripts/orch/, sourced by the autopilot scripts and the bash test sections
-scripts/autopilot-up.sh        brings the autopilot compose projects up or rebuilds them from the checkout (how-it-works' Updating the plugin); `scripts/test/autopilot_up_test.sh` tests it
+scripts/autopilot-up.py        the autopilot-up entry, run as it is or as `python3 scripts/autopilot-up.py`: below Python 3.9 it exits 1 with an `orch:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.autopilot_up's main the checkout above it
+scripts/orch_py/orch/autopilot_up.py brings the autopilot compose projects up or rebuilds them from the checkout (how-it-works' Updating the plugin): main(argv, env, root), tested in `tests/test_autopilot_up.py` against FakeDocker and real git
+scripts/orch_py/orch/docker.py the docker adapter, the one place the plugin runs `docker`: each operation takes its directory and env, a compose one from docker/ with ORCH_ENV_FILE, --env-file and -p; adapter(env) picks FakeDocker when ORCH_DOCKER_FAKE_STORE is set
+scripts/orch_py/orch/docker_fake.py FakeDocker, the docker adapter's fake: its `docker` runs answered from per-project canned files in the ORCH_DOCKER_FAKE_STORE store, which records each call; DockerStore seeds the store and reads the calls back
 docker/                       the autopilot container: `Dockerfile`, `compose.yaml` and `.env.example` (how-it-works' Autopilot Setup documents them)
 scripts/version-bump.sh       the version-bump Action's script: changelog fragments into one version bump (Develop)
 scripts/dev/helpers.sh        the helper index: every module or test helper with its one-line purpose (Develop, Test helpers)

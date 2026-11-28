@@ -31,7 +31,7 @@
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
 #   scripts/test/orch/<n>.sh          its own sections (common.sh's included)
-#   version-bump.sh, autopilot-up.sh, and the suites themselves,
+#   version-bump.sh and the suites themselves,
 #   scripts/dev/lens-bench.sh and lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
@@ -40,7 +40,7 @@
 #   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests, dev files and hook
-#   entry included, and hooks/hooks.json
+#   entry included, scripts/autopilot-up.py and hooks/hooks.json
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
@@ -51,8 +51,10 @@
 #                                     the harness sections, plus the
 #                                     sections of scripts/test/orch/
 #                                     hook-edit-width.sh
-#   docker/, .dockerignore            autopilot_up_test.sh
-#   .claude-plugin/                   version_bump_test.sh, autopilot_up_test.sh
+#   docker/, .dockerignore            nothing beyond the always-run checks
+#                                     (the pytest suite holds both
+#                                     autopilot entry points' tests)
+#   .claude-plugin/                   version_bump_test.sh
 #   .antigravity-plugin/              version_bump_test.sh
 #   .shellcheckrc                     shellcheck over every scripts/**/*.sh,
 #                                     plus the harness sections
@@ -405,17 +407,16 @@ classify() {
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
       scripts/version-bump.sh | scripts/test/version_bump_test.sh) want+=(version_bump_test.sh) ;;
-      scripts/autopilot-up.sh | scripts/test/autopilot_up_test.sh) want+=(autopilot_up_test.sh) ;;
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
         want+=(lens_bench_test.sh) ;;
       scripts/dev/hook-edit-width.sh | scripts/dev/width.sh | scripts/test/shell_code.awk)
         sections_of harness hook-edit-width ;;
       scripts/dev/*) sections_of harness ;;
-      scripts/orch_py/* | hooks/hooks.json) return 0 ;;
+      scripts/orch_py/* | scripts/autopilot-up.py | hooks/hooks.json) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
-      docker/* | .dockerignore) want+=(autopilot_up_test.sh) ;;
-      .claude-plugin/*) want+=(version_bump_test.sh autopilot_up_test.sh) ;;
+      docker/* | .dockerignore) return 0 ;;
+      .claude-plugin/*) want+=(version_bump_test.sh) ;;
       .antigravity-plugin/*) want+=(version_bump_test.sh) ;;
       .shellcheckrc) sc_all=1; sections_of harness ;;
       .github/workflows/* | .gitignore | .gitattributes | .ignore | LICENSE | .claude/settings.json) return 0 ;;

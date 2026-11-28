@@ -42,7 +42,7 @@ SOURCEABLE_TEST_HELPERS=(gh_adapter_fake.sh tally.sh fifo.sh counting.sh fails.s
 # harness file's non-gate sections (in planted order) and the core set.
 TR_GATE="$PYTEST_SUITE,orch_test.sh,test-helper placement (#1006),helper body copies (#3170)"
 TR_HARNESS="isolation,the parallel runner (#780)"
-TR_CORE="$TR_HARNESS,docs_lint.sh,version_bump_test.sh,autopilot_up_test.sh,lens_bench_test.sh"
+TR_CORE="$TR_HARNESS,docs_lint.sh,version_bump_test.sh,lens_bench_test.sh"
 tr_git() { local dir="$1"; shift; git -C "$dir" -c user.name=t -c user.email=t@example.com "$@"; }
 tr_put() {
   local dir="$1" path="$2"
@@ -4207,7 +4207,7 @@ tr_put "$af" scripts/test/orch/hook-edit-width.sh '# --- edit width s ---'
 for af_f in scripts/orch.sh scripts/orch/common.sh scripts/orch/branch.sh \
   scripts/orch/planted.sh scripts/test/orch/setup.sh \
   scripts/test/gh_adapter_fake.sh \
-  scripts/version-bump.sh scripts/autopilot-up.sh \
+  scripts/version-bump.sh scripts/autopilot-up.py \
   scripts/dev/lens-bench.sh scripts/dev/other.sh scripts/dev/hook-edit-width.sh \
   scripts/dev/width.sh scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
@@ -4297,8 +4297,8 @@ af_row "hooks.json selects nothing more, the pytest suite testing it" hooks/hook
   "$TR_GATE,docs_lint.sh"
 af_row "version-bump.sh selects its test file" scripts/version-bump.sh \
   "$TR_GATE,docs_lint.sh,version_bump_test.sh,scripts/version-bump.sh"
-af_row "autopilot-up.sh selects its test file" scripts/autopilot-up.sh \
-  "$TR_GATE,docs_lint.sh,autopilot_up_test.sh,scripts/autopilot-up.sh"
+af_row "autopilot-up.py selects nothing more, the pytest suite testing it" scripts/autopilot-up.py \
+  "$TR_GATE,docs_lint.sh"
 af_row "the lens-bench script selects its test file" scripts/dev/lens-bench.sh \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh"
 af_row "a lens-bench fixture script selects its test file" scripts/dev/lens-bench/case.sh \
@@ -4363,12 +4363,12 @@ af_row "width.sh selects the harness and width hook sections" scripts/dev/width.
   "$TR_GATE,$af_width_s,scripts/dev/width.sh"
 af_row "the shell-code awk program selects the harness and width hook sections" scripts/test/shell_code.awk \
   "$TR_GATE,$af_width_s"
-af_row "a docker file selects the up suite" docker/Dockerfile \
-  "$TR_GATE,docs_lint.sh,autopilot_up_test.sh"
-af_row ".dockerignore selects the up suite" .dockerignore \
-  "$TR_GATE,docs_lint.sh,autopilot_up_test.sh"
-af_row "a plugin manifest file selects the version bump and up suites" .claude-plugin/plugin.json \
-  "$TR_GATE,docs_lint.sh,version_bump_test.sh,autopilot_up_test.sh"
+af_row "a docker file selects nothing more, the pytest suite testing the entry points" docker/Dockerfile \
+  "$TR_GATE,docs_lint.sh"
+af_row ".dockerignore selects nothing more" .dockerignore \
+  "$TR_GATE,docs_lint.sh"
+af_row "a plugin manifest file selects the version bump suite" .claude-plugin/plugin.json \
+  "$TR_GATE,docs_lint.sh,version_bump_test.sh"
 af_row "an Antigravity plugin manifest selects the version bump suite" .antigravity-plugin/plugin.json \
   "$TR_GATE,docs_lint.sh,version_bump_test.sh"
 for af_f in .github/workflows/test.yml .gitignore .gitattributes .ignore LICENSE .claude/settings.json; do
@@ -4382,14 +4382,14 @@ assert_eq ".shellcheckrc selects the harness sections and shellchecks every scri
 
 # The line order, with every kind of change at once.
 af_reset
-for af_f in scripts/dev/lens-bench.sh scripts/autopilot-up.sh \
+for af_f in scripts/dev/lens-bench.sh \
   scripts/version-bump.sh scripts/orch/planted.sh; do
   tr_put "$af" "$af_f" changed
 done
 tr_put "$af" scripts/test/orch/branch.sh 'x=2' '# --- branch create ---' '# --- branch (x.y) retire ---'
 assert_eq "the suites in all.sh's order, sections after orch_test.sh, shellcheck last" \
   "$(tr_plan "$af" origin/rel)" \
-  "$TR_GATE,branch create,branch (x.y) retire,planted,docs_lint.sh,version_bump_test.sh,autopilot_up_test.sh,lens_bench_test.sh,scripts/autopilot-up.sh,scripts/dev/lens-bench.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh,scripts/version-bump.sh"
+  "$TR_GATE,branch create,branch (x.y) retire,planted,docs_lint.sh,version_bump_test.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh,scripts/orch/planted.sh,scripts/test/orch/branch.sh,scripts/version-bump.sh"
 
 # Deletions.
 af_reset
