@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 #
-# Tests for the bash hook scripts. The hooks ported to Python, session_start,
-# quick_implement and the edit guard, are pytest's
+# Tests for the bash hook scripts. The hooks ported to Python, grilling,
+# session_start, quick_implement and the edit guard, are pytest's
 # (scripts/orch_py/tests/test_hooks_*.py and test_hook_entry.py); the
-# cross-hook cases below run hook.py session_start and hook.py guard.
+# cross-hook cases below run them through hook.py.
 #
-# The failure modes worth catching: the grilling hook firing on skills that
-# aren't planning, firing twice in one session, or staying silent when it should
-# speak; and the paste guard letting a spec review ask before the view is
-# shown, or blocking a session that is not mid-review.
+# The failure modes worth catching: the paste guard letting a spec review ask
+# before the view is shown, or blocking a session that is not mid-review.
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=git_env.sh
@@ -22,7 +20,9 @@ source "$DIR/test/counting.sh"
 source "$DIR/test/fails.sh"
 # shellcheck source=test_jobs.sh
 source "$DIR/test/test_jobs.sh"
-GRILL="$DIR/hook-grilling.sh"
+# grill_hook: hook.py grilling, the Python planning-message hook, on the
+# payload on stdin.
+grill_hook() { python3 "$DIR/orch_py/hook.py" grilling; }
 # guard_hook: hook.py guard, the Python edit guard, on the payload on stdin.
 guard_hook() { python3 "$DIR/orch_py/hook.py" guard; }
 PASTE="$DIR/hook-paste-guard.sh"
@@ -46,10 +46,6 @@ assert_lt()       { if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 vs $3"
 assert_empty()    { if [ -z "$2" ]; then ok "$1"; else bad "$1" "expected no output, got: $2"; fi; }
 # <kind> is grilling or planning: the marker $TMPDIR/orchestrator-<kind>-<id>.
 assert_marker_present() { if [ -e "$TMPDIR/orchestrator-$2-$3" ]; then ok "$1"; else bad "$1" "no orchestrator-$2-$3"; fi; }
-assert_marker_absent()  { if [ -e "$TMPDIR/orchestrator-$2-$3" ]; then bad "$1" "orchestrator-$2-$3 exists"; else ok "$1"; fi; }
-# Write, or remove, both markers of session <id>.
-make_markers()   { : >"$TMPDIR/orchestrator-grilling-$1"; : >"$TMPDIR/orchestrator-planning-$1"; }
-remove_markers() { rm -f "$TMPDIR/orchestrator-grilling-$1" "$TMPDIR/orchestrator-planning-$1"; }
 
 # The temp root, created before anything else: TMPDIR is exported as it, so
 # every mktemp below lands inside it, and the hooks' markers too. The EXIT trap
@@ -97,32 +93,6 @@ echo "hook-common"
 
 # shellcheck source=../hook-common.sh
 source "$COMMON"
-
-# write_flow_state <key> <value>...: writes $REPO's state file as orch.sh
-# would: {} with every key and value set, coerced, in one write by the Python
-# Flow state module's state_write_many, in a python3 child. The hooks tests'
-# well-formed states (slug, phase and issue present) come from here; partial
-# and invalid ones stay raw, to prove the hooks tolerate anything on disk. A
-# failed write fails its case.
-write_flow_state() { write_flow_state_at "$REPO" "$@"; }
-# write_flow_state_at <root> <key> <value>...: the same, for <root>'s state.
-write_flow_state_at() {
-  local file root="$1"
-  shift
-  file="$(flow_state_file "$root")"
-  mkdir -p "${file%/*}"
-  echo '{}' >"$file"
-  if ! python3 -c '
-import sys
-sys.path.insert(0, sys.argv.pop(1))
-from orch.flow_state import state_write_many
-args = sys.argv[2:]
-state_write_many(sys.argv[1], list(zip(args[0::2], args[1::2])))
-' "$DIR/orch_py" "$file" "$@" </dev/null; then
-    bad "writes the flow state $*" "state_write_many failed on $file"
-    return 1
-  fi
-}
 
 # run_tolerant <name> <hook>: runs <hook> on the payload on stdin and sets
 # hook_out to its stdout, asserting it exits 0 with empty stderr - what a hook
@@ -202,137 +172,45 @@ assert_eq "a JSON array leaves every field empty" "$session|$cwd" "|$PWD"
 
 
 echo
-echo "grilling hook"
+echo "hook.py grilling and hook.py guard"
 
-PLUGIN_ROOT="$(cd "$DIR/.." && pwd)"
-CLOSING_SKILL="$PLUGIN_ROOT/skills/orch-interview/SKILL.md"
-# The planning message's pointer to the Closing section (#1980): the absolute
-# path of orch-interview's SKILL.md, which must exist and hold the heading.
-pointer_text="Read that section by this absolute path"
-check_pointer() {
-  local where="$1" ctx="$2"
-  assert_contains "points at orch-interview's SKILL.md by absolute path $where" "$ctx" "$CLOSING_SKILL"
-  assert_contains "tells the agent to read the Closing section $where" "$ctx" "$pointer_text"
+# Both hooks are Python, tested in scripts/orch_py/tests/test_hooks_grilling.py
+# and test_hooks_guard.py; these cases check, end to end, that the guard reads
+# the markers the planning-message hook writes, or does not write.
+# Junie's payload carries the repo in project_path; its cwd is ~/.junie, not
+# the project.
+JUNIE_HOME="$(mktemp -d)"
+prompt_event() {
+  jq -n --arg p "$1" --arg sid "$2" --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
+    '{hook_event_name:"UserPromptSubmit", session_id:$sid, cwd:$cwd, project_path:$pp, prompt:$p}'
 }
-check_no_pointer() {
-  local where="$1" ctx="$2"
-  assert_not_contains "carries no Read pointer $where" "$ctx" "$pointer_text"
-  assert_not_contains "names no SKILL.md path $where" "$ctx" "$CLOSING_SKILL"
-  assert_contains "says the closing rules are in the skill's Closing section $where" "$ctx" \
-    "\`## Closing\` section of the orch-interview skill"
-}
-if [ -f "$CLOSING_SKILL" ] && grep -qx '## Closing' "$CLOSING_SKILL"; then
-  ok "the pointer's path names an existing file holding a ## Closing heading"
-else
-  bad "the pointer's path names an existing file holding a ## Closing heading" "$CLOSING_SKILL"
-fi
 
-out="$(skill_event "mattpocock-skills:grilling" s1 | "$GRILL")"
-ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
-assert_contains "fires on Skill(grilling)" "$out" "additionalContext"
-assert_contains "names the host's ask tool on Claude Code" "$ctx" "AskUserQuestion"
-assert_not_contains "names no Junie ask tool on Claude Code" "$ctx" "ask_user"
-check_pointer "on grilling" "$ctx"
-assert_contains "names the repo's ready-for-agent label" "$ctx" "ready-for-agent is \`ready-for-agent\`"
-assert_not_contains "drops the old scripted closing line" "$out" "Plan approved? I'll write the handoff and start the flow."
-assert_not_contains "carries no route options (they live in the Closing section)" "$ctx" "Quick implementation"
-assert_contains "forbids offering to implement" "$out" "Do NOT offer to implement"
-assert_contains "carries the wayfinder caveat" "$out" "whole map is done"
-assert_eq "emits valid JSON" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "PostToolUse"
-assert_contains "carries Junie's top-level additionalContext" \
-  "$(printf '%s' "$out" | jq -r '.additionalContext')" "Do NOT offer to implement"
-assert_eq "top-level context matches Claude's" \
-  "$(printf '%s' "$out" | jq -r '.additionalContext == .hookSpecificOutput.additionalContext')" "true"
-assert_contains "names every planning artifact from the shared allowlist" \
-  "$(printf '%s' "$out" | jq -r '.additionalContext')" \
-  "docs/agents/, .scratch/, .orchestrator/"
-
-out="$(skill_event "mattpocock-skills:grilling" s1 | "$GRILL")"
-assert_empty "stays silent on the second call in one session" "$out"
-
-out="$(skill_event "mattpocock-skills:grilling" s2 | "$GRILL")"
-assert_contains "fires again in a different session" "$out" "additionalContext"
-
-# A payload with no session_id cannot key a marker, so it must not arm the
-# guard under a defaulted id that every other session-less payload would share.
-nosess="$(jq -n --arg cwd "$REPO" '{hook_event_name:"PostToolUse", tool_name:"Skill", cwd:$cwd, tool_input:{skill:"grilling"}}')"
-out="$(printf '%s' "$nosess" | "$GRILL")"
-assert_contains "still injects context without a session_id" "$out" "additionalContext"
-if ls "$TMPDIR"/orchestrator-grilling-unknown "$TMPDIR"/orchestrator-grilling- >/dev/null 2>&1; then
-  bad "arms no marker without a session_id" "a marker was created"
-else
-  ok "arms no marker without a session_id"
-fi
-
-assert_empty "ignores an unrelated skill" "$(skill_event "mattpocock-skills:tdd" s3 | "$GRILL")"
-assert_empty "ignores research"           "$(skill_event "mattpocock-skills:research" s4 | "$GRILL")"
-
-# orch-interview is the plugin's own planning entry point (#330, renamed from
-# orch-plan in #373): it arms the same message and the same edit guard as
-# grilling, and loads the Closing section in full, so it gets no Read pointer.
-out="$(skill_event "orchestrator:orch-interview" p1 | "$GRILL")"
-ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
-assert_contains "fires on Skill(orchestrator:orch-interview)" "$out" "Do NOT offer to implement"
-check_no_pointer "on the orch-interview entry point" "$ctx"
+# orch-interview is the plugin's own planning entry point (#330): it arms the
+# same edit guard as grilling.
+skill_event "orchestrator:orch-interview" p1 | grill_hook >/dev/null
 assert_eq "orch-interview arms the guard, which denies a source edit" \
   "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" p1 | guard_hook)")" "deny"
 rm -f "$TMPDIR/orchestrator-grilling-p1"
-# The old name is removed outright, with no alias.
-assert_empty "ignores the removed Skill(orchestrator:orch-plan)" \
-  "$(skill_event "orchestrator:orch-plan" p2 | "$GRILL")"
 
-# The marker means "the planning message was delivered" (#2544): a load that
-# sends nothing, here one whose cwd is in no git repository, writes none, so the
-# guard stays unarmed and a later load from inside a repo still delivers.
-nogit_skill_event() { skill_event "$1" "$2" | jq --arg cwd "$NOGIT" '.cwd=$cwd'; }
-assert_empty "a grilling load outside any git repo sends nothing" \
-  "$(nogit_skill_event grilling ng1 | "$GRILL")"
-assert_marker_absent "a grilling load outside any git repo leaves no marker" grilling ng1
+# The marker means "the planning message was delivered" (#2544): a load whose
+# cwd is in no git repository sends nothing and writes none, so the guard
+# stays unarmed.
+skill_event grilling ng1 | jq --arg cwd "$NOGIT" '.cwd=$cwd' | grill_hook >/dev/null
 assert_empty "a source edit after a non-git grilling load is allowed" \
   "$(edit_event "$REPO/src/main.ts" ng1 | guard_hook)"
-assert_contains "a later grilling load from inside the repo delivers the message" \
-  "$(skill_event grilling ng1 | "$GRILL")" "Do NOT offer to implement"
-assert_marker_present "the delivering load writes the grilling marker" grilling ng1
-rm -f "$TMPDIR/orchestrator-grilling-ng1"
-if [ "$(id -u)" -eq 0 ]; then
-  ok "an unwritable temp directory sends no planning message (skipped as root)"
-else
-  RO_GRILL_TMP="$(mktemp -d)"
-  chmod 500 "$RO_GRILL_TMP"
-  out="$(skill_event grilling ro2 | TMPDIR="$RO_GRILL_TMP" "$GRILL" 2>/dev/null)" || :
-  chmod 700 "$RO_GRILL_TMP"
-  rmdir "$RO_GRILL_TMP"
-  assert_not_contains "an unwritable temp directory sends no planning message" "$out" "Do NOT offer to implement"
-fi
 
-# No setup step: a repo with no issue-tracker.md gets no precondition warning.
-out="$(skill_event "grilling" s5 | "$GRILL")"
-assert_contains "still fires without issue-tracker.md" "$out" "Do NOT offer to implement"
-assert_not_contains "no precondition warning without issue-tracker.md" "$out" "PRECONDITION"
+# On Junie the guard does not arm (ADR-0025): the marker that keeps the
+# message to once per session is named so the edit guard never reads it, and
+# a Junie-style Edit in the same session, with no project_path, is allowed.
+prompt_event '$grill-with-docs probe test' j1 | grill_hook >/dev/null
+junie_same_session_edit="$(jq -n --arg f "$REPO/src/main.ts" \
+  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"j1", tool_input:{file_path:$f}}')"
+assert_empty "a source edit after a Junie grilling prompt is allowed" \
+  "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | guard_hook)"
+rm -f "$TMPDIR/orchestrator-planning-j1"
 
-mkdir -p "$REPO/.orchestrator"
-# Planning beside an active flow (#640, #649) gets the planning rules, with a
-# closing that names the flow and states two branches: about that flow, point
-# to its next or redo; otherwise the Closing section's close.
-# $1 where, $2 context, $3 the next/redo pointer text expected for the host.
-check_flow_variant() {
-  local where="$1" ctx="$2" next_redo="$3"
-  assert_contains "states the next/redo branch $where" "$ctx" "$next_redo"
-  assert_contains "the same-flow branch asks no route question $where" "$ctx" "ask no route question"
-  assert_contains "the other branch runs the close unchanged $where" "$ctx" "Otherwise: run the interviewed-issue step and the done-close"
-}
-cc_next_redo='/orchestrator:next or /orchestrator:redo'
-write_flow_state slug x phase spec issue 42
-out="$(skill_event "grilling" s6 | "$GRILL")"
-ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
-assert_contains "sends the planning rules beside an active flow" "$ctx" "Do NOT offer to implement"
-assert_contains "names the active flow's issue and phase" "$ctx" "the flow for #42 is active in this checkout, at phase spec"
-assert_contains "the same-flow branch names the flow's issue" "$ctx" "about this flow's issue, #42"
-check_flow_variant "on Claude Code" "$ctx" "$cc_next_redo"
-check_pointer "beside an active flow" "$ctx"
-assert_marker_present "writes the grilling marker beside an active flow" grilling s6
-# The flow read costs one jq: a planning prompt beside an active flow starts
-# exactly one more jq than the same prompt with no state file (#3226).
+# The jq counter the paste-guard counts, the one-jq-per-payload checks and the
+# Bash hook cost check share.
 JQC="$(counting_bin jq)"
 # jq_count <cmd> [args...]: how many jq processes <cmd> starts, run with JQC
 # first on PATH (on the payload on stdin, if any) and its output dropped.
@@ -341,274 +219,7 @@ jq_count() {
   PATH="$JQC:$PATH" "$@" >/dev/null 2>&1
   counting_starts "$JQC" jq
 }
-gj_with="$(skill_event grilling s6j1 | jq_count "$GRILL")"
-mv "$REPO/.orchestrator/state.json" "$REPO/.orchestrator/state.json.kept"
-gj_without="$(skill_event grilling s6j2 | jq_count "$GRILL")"
-mv "$REPO/.orchestrator/state.json.kept" "$REPO/.orchestrator/state.json"
-assert_eq "a planning prompt beside an active flow starts exactly one more jq than with no state file" "$gj_with" "$((gj_without + 1))"
-assert_empty "stays silent on a second planning call beside an active flow" \
-  "$(skill_event "grilling" s6 | "$GRILL")"
-write_flow_state slug my-change phase implement issue null
-ctx="$(skill_event "grilling" s6b | "$GRILL" | jq -r '.additionalContext')"
-assert_contains "names an issueless flow by slug and phase" "$ctx" \
-  "the flow my-change is active in this checkout, at phase implement; it has no issue yet"
-assert_contains "the same-flow branch reads about this flow's change" "$ctx" "about this flow's change"
-check_flow_variant "for an issueless flow" "$ctx" "$cc_next_redo"
-write_flow_state slug x phase null issue null
-ctx="$(skill_event "grilling" s6c | "$GRILL" | jq -r '.additionalContext')"
-assert_contains "names a freshly started flow by slug as just started" "$ctx" \
-  "the flow x is active in this checkout, just started; it has no issue yet"
-echo '{"phase":"spec"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the grilling hook on state with only a phase" "$GRILL" < <(skill_event "grilling" s6e)
-ctx="$(printf '%s' "$hook_out" | jq -r '.additionalContext')"
-assert_contains "states the phase of readable state with no issue or slug" "$ctx" \
-  "a flow with no issue or slug is active in this checkout, at phase spec"
-echo 'not json' >"$REPO/.orchestrator/state.json"
-run_tolerant "the grilling hook on unreadable state" "$GRILL" < <(skill_event "grilling" s6d)
-ctx="$(printf '%s' "$hook_out" | jq -r '.additionalContext')"
-assert_contains "says a flow is active without naming it for unreadable state" "$ctx" \
-  "a flow is active in this checkout"
-assert_not_contains "names no flow issue for unreadable state" "$ctx" "the flow for #"
-assert_not_contains "names no phase for unreadable state" "$ctx" "at phase"
-check_flow_variant "for unreadable state" "$ctx" "$cc_next_redo"
-# A done flow is finished work, not a running one (ADR-0009): planning in its
-# checkout gets the full message, records rule included (#186).
-echo '{"slug":"x","phase":"done"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the grilling hook on a done flow" "$GRILL" < <(skill_event "grilling" s7)
-out="$hook_out"
-assert_contains "still injects its context when the flow is done" "$out" "Do NOT offer to implement"
-assert_not_contains "a done flow gets the ordinary message, with no flow variant" "$out" "is active in this checkout"
-assert_contains "tells planning to write record wording into the plan" \
-  "$(printf '%s' "$out" | jq -r '.additionalContext')" \
-  "- Glossary and ADR changes (GLOSSARY.md, GLOSSARY-MAP.md, CONTEXT.md, CONTEXT-MAP.md, docs/adr/) are records: never edit them. Write the exact wording you intend into the plan, so the spec carries it verbatim."
-rm -rf "$REPO/.orchestrator"
 
-echo
-echo "grilling hook on Junie (UserPromptSubmit, #202)"
-
-# Junie has no PostToolUse event, so the same hook runs on UserPromptSubmit and
-# matches a grilling entry point in the raw prompt. Junie's payload carries
-# the repo in project_path; its cwd is ~/.junie, not the project.
-JUNIE_HOME="$(mktemp -d)"
-prompt_event() {
-  jq -n --arg p "$1" --arg sid "$2" --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
-    '{hook_event_name:"UserPromptSubmit", session_id:$sid, cwd:$cwd, project_path:$pp, prompt:$p}'
-}
-claude_prompt_event() {
-  jq -n --arg p "$1" --arg sid "$2" --arg cwd "$REPO" \
-    '{hook_event_name:"UserPromptSubmit", session_id:$sid, cwd:$cwd, prompt:$p}'
-}
-
-out="$(prompt_event '$grill-with-docs probe test' j1 | "$GRILL")"
-ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
-assert_eq "fires on a \$grill-with-docs prompt, as UserPromptSubmit" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "UserPromptSubmit"
-assert_contains "names Junie's ask_user tool" "$ctx" "the ask_user tool"
-assert_not_contains "names no Claude question tool on Junie" "$ctx" "AskUserQuestion"
-check_pointer "on a Junie grilling entry point" "$ctx"
-assert_contains "forbids offering to implement on Junie" "$ctx" "Do NOT offer to implement"
-assert_contains "carries the wayfinder caveat on Junie" "$ctx" "whole map is done"
-assert_contains "names every planning artifact on Junie" "$ctx" \
-  "docs/agents/, .scratch/, .orchestrator/"
-assert_not_contains "names no Claude-scoped skill on Junie" "$ctx" "orchestrator:orch-"
-assert_not_contains "names no Claude-scoped mattpocock skill on Junie" "$ctx" "mattpocock-skills:"
-
-assert_empty "stays silent on the second grilling prompt in one Junie session" \
-  "$(prompt_event '$grilling again' j1 | "$GRILL")"
-
-# Junie has no plugin commands to load the skill, so /orchestrator:interview
-# is pointed at the section; the orch-interview skill itself is not.
-ctx="$(prompt_event '/orchestrator:interview x' jo1 | "$GRILL" | jq -r '.additionalContext')"
-check_pointer "on Junie's orchestrator:interview" "$ctx"
-ctx="$(prompt_event '$orch-interview x' jo2 | "$GRILL" | jq -r '.additionalContext')"
-check_no_pointer "on Junie's orch-interview skill" "$ctx"
-
-# On Junie the guard does not arm (ADR-0025): the marker that keeps the
-# message to once per session is named so the edit guard never reads it, and a
-# Junie-style Edit in the same session, with no project_path, is allowed.
-assert_marker_present "a Junie grilling prompt writes the planning marker" planning j1
-assert_marker_absent "a Junie grilling prompt writes no guard marker" grilling j1
-junie_same_session_edit="$(jq -n --arg f "$REPO/src/main.ts" \
-  '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"j1", tool_input:{file_path:$f}}')"
-assert_empty "a source edit after a Junie grilling prompt is allowed" \
-  "$(cd "$REPO" && printf '%s' "$junie_same_session_edit" | guard_hook)"
-
-n=0
-for p in '/grilling' '$grill-me x' 'please $wayfinder now' '/improve-codebase-architecture' '/mattpocock-skills:grilling' \
-         '$orch-interview' '/orchestrator:orch-interview' '/orchestrator:interview' '$orchestrator:orch-interview x'; do
-  n=$((n + 1))
-  assert_contains "fires on the entry point in: $p" \
-    "$(prompt_event "$p" "jy$n" | "$GRILL")" "additionalContext"
-done
-for p in 'let us talk about grilling' '$tdd fix it' '$grilling-notes' 'a/grilling b' \
-         'let us plan this' 'plan the orch-plan rollout' '/plan' '$orch-planner' \
-         '$orch-plan' '/orchestrator:plan' '/interview' 'let us interview the user' '$orch-interviewer'; do
-  n=$((n + 1))
-  assert_empty "ignores a prompt with no grilling entry point: $p" \
-    "$(prompt_event "$p" "jn$n" | "$GRILL")"
-done
-
-# Junie's router sends grilling to its plan agent, which ends on its own
-# plan screen and ignores the closing question. Confirming that screen
-# submits this fixed prompt to the main agent, so the question is asked there
-# instead (#202). It points at the Closing section.
-confirm='Implement the suggested plan'
-prompt_event '$grill-with-docs x' jc1 | "$GRILL" >/dev/null
-out="$(prompt_event "$confirm" jc1 | "$GRILL")"
-ctx="$(printf '%s' "$out" | jq -r '.additionalContext')"
-assert_eq "fires on plan confirmation, as UserPromptSubmit" \
-  "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.hookEventName')" "UserPromptSubmit"
-assert_contains "asks before implementing the confirmed plan" "$ctx" "Before you implement"
-assert_contains "names Junie's ask tool at plan confirmation" "$ctx" "the ask_user tool"
-check_pointer "at plan confirmation" "$ctx"
-assert_not_contains "repeats no planning rules at plan confirmation" "$ctx" "Do NOT offer to implement"
-assert_contains "asks again on a second plan confirmation" \
-  "$(prompt_event "$confirm" jc1 | "$GRILL")" "Before you implement"
-assert_empty "stays silent on plan confirmation in a session that never grilled" \
-  "$(prompt_event "$confirm" jc2 | "$GRILL")"
-assert_empty "stays silent on a prompt that only mentions the confirmation" \
-  "$(prompt_event "$confirm now" jc1 | "$GRILL")"
-
-# The planning marker is written only on delivery (#2544): a prompt whose
-# project_path is in no git repository sends nothing and leaves no marker, so
-# a later prompt from the repo still delivers and a confirmation stays silent.
-junie_nogit_event() { prompt_event "$1" "$2" | jq --arg pp "$NOGIT" '.project_path=$pp'; }
-assert_empty "a Junie planning prompt outside any git repo sends nothing" \
-  "$(junie_nogit_event '$grilling' jg1 | "$GRILL")"
-assert_marker_absent "a Junie planning prompt outside any git repo leaves no marker" planning jg1
-assert_empty "plan confirmation after a non-git planning prompt sends nothing" \
-  "$(prompt_event "$confirm" jg1 | "$GRILL")"
-assert_contains "a later Junie planning prompt from the repo delivers the message" \
-  "$(prompt_event '$grilling' jg1 | "$GRILL")" "Do NOT offer to implement"
-assert_marker_present "the delivering Junie prompt writes the planning marker" planning jg1
-
-assert_not_contains "no precondition warning on Junie without issue-tracker.md" \
-  "$(prompt_event '$grilling' j2 | "$GRILL")" "PRECONDITION"
-
-mkdir -p "$REPO/.orchestrator"
-write_flow_state slug x phase review issue 7
-junie_next_redo="the **Next phase** and **Redo** sections of $PLUGIN_ROOT/skills/orch-flow/SKILL.md"
-ctx="$(prompt_event '$grilling' j3 | "$GRILL" | jq -r '.additionalContext')"
-assert_contains "sends the planning rules on Junie beside an active flow" "$ctx" "Do NOT offer to implement"
-assert_contains "names the active flow's issue and phase on Junie" "$ctx" \
-  "the flow for #7 is active in this checkout, at phase review"
-check_flow_variant "on Junie" "$ctx" "$junie_next_redo"
-assert_not_contains "names no plugin command on Junie" "$ctx" "/orchestrator:next"
-assert_marker_present "writes the planning marker on Junie beside an active flow" planning j3
-assert_empty "stays silent on a second Junie planning prompt beside an active flow" \
-  "$(prompt_event '$grilling' j3 | "$GRILL")"
-ctx="$(prompt_event "$confirm" jc1 | "$GRILL" | jq -r '.additionalContext')"
-assert_contains "asks before implementing at plan confirmation beside an active flow" "$ctx" "before you implement anything"
-assert_contains "names the active flow at plan confirmation" "$ctx" \
-  "the flow for #7 is active in this checkout, at phase review"
-check_flow_variant "at Junie's plan confirmation" "$ctx" "$junie_next_redo"
-check_pointer "at plan confirmation beside an active flow" "$ctx"
-echo '{"slug":"x","phase":"done"}' >"$REPO/.orchestrator/state.json"
-run_tolerant "the grilling hook on Junie on a done flow" "$GRILL" < <(prompt_event '$grilling' j4)
-out="$hook_out"
-assert_contains "still fires on Junie's \$grilling when the flow is done" "$out" "Do NOT offer to implement"
-assert_not_contains "a done flow gets the ordinary message on Junie" "$out" "is active in this checkout"
-assert_contains "still asks at plan confirmation when the flow is done" \
-  "$(prompt_event "$confirm" jc1 | "$GRILL")" "Before you implement"
-rm -rf "$REPO/.orchestrator"
-
-echo
-echo "grilling hook's triage labels"
-
-# A repo that renamed its triage labels gets its own names in the message,
-# never the canonical ones.
-cat >"$REPO/docs/agents/triage-labels.md" <<'DOC'
-| Role            | Ours          | Meaning |
-| --------------- | ------------- | ------- |
-| needs-triage    | triage-me     | x       |
-| needs-info      | need-more     | x       |
-| ready-for-agent | agent-ready   | x       |
-| ready-for-human | human-only    | x       |
-| wontfix         | not-planned   | x       |
-DOC
-check_renamed_labels() {
-  local where="$1" event="$2" arg="$3" session="$4" ctx
-  ctx="$("$event" "$arg" "$session" | "$GRILL" | jq -r '.additionalContext')"
-  assert_contains "names the repo's labels $where" "$ctx" \
-    "ready-for-agent is \`agent-ready\`, wontfix is \`not-planned\`, ready-for-human is \`human-only\`"
-  assert_not_contains "names no canonical ready-for-agent label $where" "$ctx" "is \`ready-for-agent\`"
-}
-check_renamed_labels "on Claude Code" skill_event "mattpocock-skills:grilling" ii3
-check_renamed_labels "on Junie" prompt_event '$grilling' ii4
-check_renamed_labels "at Junie's plan confirmation" prompt_event "$confirm" ii4
-rm -f "$REPO/docs/agents/triage-labels.md"
-
-# Size matrix (#1980): Claude Code keeps hook context of 10 KB or more out of
-# the conversation. Run the hook through every host, entry point and flow
-# state, in a repo whose triage labels map to long non-canonical strings, and
-# fail when any additionalContext reaches 8,000 bytes (below 10 KB because the
-# plugin root path and the flow slug vary by install).
-long="$(printf 'x%.0s' $(seq 1 60))"
-cat >"$REPO/docs/agents/triage-labels.md" <<DOC
-| Role            | Ours               | Meaning |
-| --------------- | ------------------ | ------- |
-| needs-triage    | triage-$long       | x       |
-| needs-info      | info-$long         | x       |
-| ready-for-agent | agent-ready-$long  | x       |
-| ready-for-human | human-only-$long   | x       |
-| wontfix         | not-planned-$long  | x       |
-DOC
-mkdir -p "$REPO/.orchestrator"
-size_budget=8000
-matrix_n=0
-# assert_under_budget <label> <bytes>: the context is non-empty and under
-# size_budget bytes.
-assert_under_budget() {
-  if [ "$2" -gt 0 ] && [ "$2" -lt "$size_budget" ]; then
-    ok "$1 stays under $size_budget bytes"
-  else
-    bad "$1 stays under $size_budget bytes" "got $2 bytes"
-  fi
-}
-# $1 flow state label; state is already written by the caller.
-run_size_matrix() {
-  local flow="$1" entry ev bytes
-  local -a events=(
-    "cc orch-interview|$(skill_event "orchestrator:orch-interview" mx)"
-    "cc grilling|$(skill_event "mattpocock-skills:grilling" mx)"
-    "junie orch-interview|$(prompt_event '$orch-interview x' mx)"
-    "junie grilling|$(prompt_event '$grill-me x' mx)"
-    "junie orchestrator:interview|$(prompt_event '/orchestrator:interview x' mx)"
-  )
-  for entry in "${events[@]}"; do
-    matrix_n=$((matrix_n + 1))
-    remove_markers mx
-    ev="${entry#*|}"
-    bytes="$(printf '%s' "$ev" | "$GRILL" | jq -r '.additionalContext' | wc -c)"
-    assert_under_budget "${entry%%|*} ($flow)" "$bytes"
-  done
-  # Junie's plan-confirmed message needs a grilled session first.
-  rm -f "$TMPDIR"/orchestrator-planning-mx
-  prompt_event '$grill-me x' mx | "$GRILL" >/dev/null
-  bytes="$(prompt_event "$confirm" mx | "$GRILL" | jq -r '.additionalContext' | wc -c)"
-  assert_under_budget "junie plan-confirmed ($flow)" "$bytes"
-}
-run_size_matrix "no flow"
-write_flow_state slug "$long" phase spec issue 42
-run_size_matrix "flow with an issue"
-write_flow_state slug "$long" phase implement issue null
-run_size_matrix "flow with only a slug"
-write_flow_state slug null phase null issue null
-run_size_matrix "flow with neither"
-echo 'not json' >"$REPO/.orchestrator/state.json"
-run_size_matrix "flow with unreadable state"
-rm -rf "$REPO/.orchestrator"
-rm -f "$REPO/docs/agents/triage-labels.md"
-remove_markers mx
-assert_eq "the size matrix ran 25 cases of the five entry points" "$matrix_n" "25"
-
-# Emitter coverage: every hook-*.sh that emits context through
-# hook_emit_context must be in the size matrix above. Count call lines, not the
-# definition line, so a call added in hook-common.sh counts too.
-emitters="$(cd "$DIR" && grep -lE '^[^#]*hook_emit_context( |$)' hook-*.sh | grep -v '^hook-common.sh$' || true)"
-common_calls="$(grep -E '^[^#]*hook_emit_context( |$)' "$COMMON" | grep -vcE '^[[:space:]]*hook_emit_context\(\)' || true)"
-assert_eq "hook-grilling.sh is the only hook-*.sh calling hook_emit_context" "$emitters" "hook-grilling.sh"
-assert_eq "hook-common.sh has no call to hook_emit_context, only its definition" "$common_calls" "0"
 # The Bash hook's code lives in the module of the concept it serves (#2153).
 assert_eq "hook-common.sh defines no hook_bash_ function and no HOOK_BASH_SCOPE" \
   "$(grep -cE '^(hook_bash_[a-z_]*\(\)|HOOK_BASH_SCOPE=)' "$COMMON")" 0
@@ -617,28 +228,15 @@ assert_eq "bash-walk.sh defines hook_bash_walk and no HOOK_BASH_SCOPE; hook-bash
 assert_eq "no script names hook_bash_stdin_reader, hook_bash_stdin_hit or hook_bash_poll_hit" \
   "$(grep -rlE 'hook_bash_stdin_reader|hook_bash_stdin_hit|hook_bash_poll_hit' "$DIR" --include='*.sh' --exclude=hooks_test.sh | wc -l | tr -d ' ')" 0
 
-# Claude Code also fires UserPromptSubmit, but its PostToolUse on Skill already
-# delivers the message; its payload has no project_path.
-assert_empty "exits silently on Claude Code's UserPromptSubmit" \
-  "$(claude_prompt_event '/grilling' c1 | "$GRILL")"
-assert_empty "exits silently on plan confirmation on Claude Code" \
-  "$(claude_prompt_event "$confirm" c1 | "$GRILL")"
-assert_marker_absent "arms no marker from Claude Code's UserPromptSubmit" grilling c1
-rm -rf "$JUNIE_HOME"
-assert_contains "hooks.json runs the grilling hook on UserPromptSubmit" \
-  "$(jq -r '.hooks.UserPromptSubmit[]?.hooks[]?.command' "$DIR/../hooks/hooks.json")" "hook-grilling.sh"
-
 echo
-echo "hook.py guard across the bash grilling hook"
+echo "hook.py guard across hook.py grilling"
 
-# The edit guard is Python, tested in scripts/orch_py/tests/test_hooks_guard.py;
-# this case checks it reads the marker the bash grilling hook writes. End to
-# end, no hand-seeded marker: grilling arms the guard in a checkout whose flow
-# is done, and the guard then denies a glossary edit.
+# End to end, no hand-seeded marker: grilling arms the guard in a checkout
+# whose flow is done, and the guard then denies a glossary edit.
 mkdir -p "$REPO/.orchestrator"
 echo '{"slug":"x","phase":"done"}' >"$REPO/.orchestrator/state.json"
 rm -f "$TMPDIR/orchestrator-grilling-e2e"
-skill_event "mattpocock-skills:grilling" e2e | "$GRILL" >/dev/null
+skill_event "mattpocock-skills:grilling" e2e | grill_hook >/dev/null
 assert_marker_present "grilling arms the marker when the flow is done" grilling e2e
 out="$(edit_event "$REPO/GLOSSARY.md" e2e | guard_hook | jq -r '.reason')"
 assert_contains "the armed guard denies GLOSSARY.md with the records reason" "$out" \
@@ -661,27 +259,27 @@ start_event() {
 session_start_hook() { python3 "$DIR/orch_py/hook.py" session_start; }
 
 # After a clear, the same session gets the planning message again.
-skill_event "mattpocock-skills:grilling" ss5 | "$GRILL" >/dev/null
+skill_event "mattpocock-skills:grilling" ss5 | grill_hook >/dev/null
 assert_empty "a second planning call before clear is silent" \
-  "$(skill_event "mattpocock-skills:grilling" ss5 | "$GRILL")"
+  "$(skill_event "mattpocock-skills:grilling" ss5 | grill_hook)"
 start_event clear ss5 | session_start_hook >/dev/null
 assert_contains "after a clear, a planning skill call gets the planning message again" \
-  "$(skill_event "mattpocock-skills:grilling" ss5 | "$GRILL" | jq -r '.additionalContext')" \
+  "$(skill_event "mattpocock-skills:grilling" ss5 | grill_hook | jq -r '.additionalContext')" \
   "Do NOT offer to implement"
 
 # Junie: /new fires SessionStart with source clear.
-prompt_event '$grill-me probe' ss6 | "$GRILL" >/dev/null
+prompt_event '$grill-me probe' ss6 | grill_hook >/dev/null
 assert_empty "on Junie, the same planning prompt before clear is silent" \
-  "$(prompt_event '$grill-me probe' ss6 | "$GRILL")"
+  "$(prompt_event '$grill-me probe' ss6 | grill_hook)"
 jq -n --arg sid ss6 --arg cwd "$JUNIE_HOME" --arg pp "$REPO" \
   '{hook_event_name:"SessionStart", session_id:$sid, cwd:$cwd, project_path:$pp, source:"clear"}' \
   | session_start_hook >/dev/null
 assert_contains "on Junie, after SessionStart clear the planning message is sent again" \
-  "$(prompt_event '$grill-me probe' ss6 | "$GRILL" | jq -r '.additionalContext')" \
+  "$(prompt_event '$grill-me probe' ss6 | grill_hook | jq -r '.additionalContext')" \
   "Do NOT offer to implement"
 
 # End to end across the guard: planning arms it, clear disarms it.
-skill_event "mattpocock-skills:grilling" ss7 | "$GRILL" >/dev/null
+skill_event "mattpocock-skills:grilling" ss7 | grill_hook >/dev/null
 assert_eq "the planning hook arms the guard on a source file" \
   "$(bash_hook_decision "$(edit_event "$REPO/src/main.ts" ss7 | guard_hook)")" "deny"
 start_event clear ss7 | session_start_hook >/dev/null
@@ -1070,8 +668,8 @@ assert_eq "a final reply holding the view written within the window: allowed" \
 # The search and the size-gated re-read, counted in jq processes: a counting
 # jq, made by counting_bin (JQC and jq_count, defined above), first on PATH
 # logs each start and runs the real jq. One counter dir is shared by the
-# grilling-hook count, the paste-guard counts, the one-jq-per-payload checks
-# and the Bash hook cost check. The paste-guard counts are compared
+# paste-guard counts, the one-jq-per-payload checks and the Bash hook cost
+# check. The paste-guard counts are compared
 # between two runs of the same hook, never against a number.
 PG_PAD="$(head -c 20000 /dev/zero | tr '\0' 'a')"
 TL="$PG/long-unarmed.jsonl"; cp "$T11" "$TL"
@@ -1338,19 +936,13 @@ assert_eq "hooks.json registers hook-paste-stop-guard.sh under Stop" \
   "$(jq -r '[.hooks.Stop[]? | .hooks[]?.command | select(test("hook-paste-stop-guard\\.sh"))] | length' "$DIR/../hooks/hooks.json")" 1
 echo
 echo "one jq per payload (#2556)"
-assert_eq "grilling hook on a Claude Code UserPromptSubmit starts one jq" \
-  "$(jq -n --arg c "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:"jq1",cwd:$c,prompt:"hi"}' | jq_count "$GRILL")" 1
-assert_eq "grilling hook on an unrelated skill starts one jq" \
-  "$(skill_event "mattpocock-skills:tdd" jq2 | jq_count "$GRILL")" 1
-assert_eq "grilling hook on a Junie prompt naming no entry point starts one jq" \
-  "$(jq -n --arg c "$REPO" '{hook_event_name:"UserPromptSubmit",session_id:"jq3",project_path:$c,prompt:"hello"}' | jq_count "$GRILL")" 1
 assert_eq "AskUserQuestion paste guard on another tool name starts one jq" \
   "$(jq -n '{tool_name:"Bash",transcript_path:"/nope"}' | jq_count "$PASTE")" 1
 assert_eq "Stop guard with stop_hook_active set starts one jq" \
   "$(jq -n '{stop_hook_active:true,transcript_path:"/nope"}' | jq_count "$STOP")" 1
 
 # A payload that is not a JSON object fails open: exit 0, no output, no stderr.
-for hook_name in GRILL PASTE STOP; do
+for hook_name in PASTE STOP; do
   for bad_payload in 'not json' '[1,2]'; do
     run_tolerant "$hook_name on '$bad_payload'" "${!hook_name}" < <(printf '%s' "$bad_payload")
     assert_empty "$hook_name on '$bad_payload' prints nothing" "$hook_out"
@@ -2075,8 +1667,8 @@ assert_eq "hook-bash-stdin.sh and hook-bash-poll.sh no longer exist" \
   "$(ls "$DIR"/hook-bash-stdin.sh "$DIR"/hook-bash-poll.sh 2>/dev/null | wc -l | tr -d ' ')" 0
 assert_eq "CONTRIBUTING.md, host-capabilities.md and bash-walk.sh name neither old script" \
   "$(grep -lE 'hook-bash-(stdin|poll)' "$ROOT/CONTRIBUTING.md" "$ROOT/docs/host-capabilities.md" "$DIR/bash-walk.sh" | wc -l | tr -d ' ')" 0
-assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the four bash hooks" \
-  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the four bash hooks (session start, quick implement and the edit guard are orch/hooks/'); hook-bash.sh"
+assert_contains "CONTRIBUTING's hook row names hook-bash.sh and the three bash hooks" \
+  "$(grep '^scripts/hook-\*\.sh' "$ROOT/CONTRIBUTING.md")" "the three bash hooks (the grilling hook, session start, quick implement and the edit guard are orch/hooks/'); hook-bash.sh"
 assert_eq "both host-capabilities Bash rows name hook-bash.sh" \
   "$(grep -E '^\| (A stray stdin read in a Bash call ends instead of hanging|A process poll or kill by pattern is refused) \|' "$ROOT/docs/host-capabilities.md" | grep -c 'hook-bash\.sh')" 2
 

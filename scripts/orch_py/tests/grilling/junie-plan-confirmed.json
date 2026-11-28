@@ -1,0 +1,7 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "UserPromptSubmit",
+    "additionalContext": "The orchestrator plugin is installed in this repo, and the user just\nconfirmed a plan from a planning session.\n\n- The rules for closing this planning are in the `## Closing` section of\n  <plugin root>/skills/orch-interview/SKILL.md. Read that section by this absolute path before the close, with\n  $ORCH there being <plugin root>/scripts/orch.sh.\n- This repo's triage labels: ready-for-agent is `ready-for-agent`, wontfix is `wontfix`, ready-for-human is `ready-for-human`.\n- Ask the closing questions with the ask_user tool.\n- Before you implement anything, and without editing any file first, ask the\n  user how to carry the plan out, by the Closing section's route question."
+  },
+  "additionalContext": "The orchestrator plugin is installed in this repo, and the user just\nconfirmed a plan from a planning session.\n\n- The rules for closing this planning are in the `## Closing` section of\n  <plugin root>/skills/orch-interview/SKILL.md. Read that section by this absolute path before the close, with\n  $ORCH there being <plugin root>/scripts/orch.sh.\n- This repo's triage labels: ready-for-agent is `ready-for-agent`, wontfix is `wontfix`, ready-for-human is `ready-for-human`.\n- Ask the closing questions with the ask_user tool.\n- Before you implement anything, and without editing any file first, ask the\n  user how to carry the plan out, by the Closing section's route question."
+}

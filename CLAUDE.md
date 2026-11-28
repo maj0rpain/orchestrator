@@ -62,7 +62,7 @@ Branch verification: scripts/test/affected.sh
 Full verification: scripts/test/all.sh
 orch_test.sh is only the runner: its `# ---` sections live in
 `scripts/test/orch/<name>.sh`, one file per bash file they test, named as it is
-(`common.sh`, `flow-state.sh`, `host.sh`, `triage-labels.sh`), beside the
+(`common.sh`, `flow-state.sh`, `host.sh`), beside the
 harness's `harness.sh` and the shared setup's `setup.sh`. A noun's tests are
 pytest in `scripts/orch_py/tests/`, every noun being Python. Sections
 run in parallel, so every section must pass on its own. The runners share one

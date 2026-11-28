@@ -1,6 +1,7 @@
-"""The triage-label mapping, as the bash side's triage-labels.sh reads it:
-the table in the repo's docs/agents/triage-labels.md mapping each canonical
-triage role to the repo's local label name.
+"""The triage-label mapping, its one definition: the table in the repo's
+docs/agents/triage-labels.md mapping each canonical triage role to the repo's
+local label name, read by the nouns and the planning-message hook
+(orch.hooks.grilling).
 
 Only the role table is read: the first table of three or more columns that
 holds a row whose left cell is a canonical triage role, and only its rows that
@@ -19,7 +20,7 @@ from orch.common import read_raw
 
 LABELS_DOC = os.path.join("docs", "agents", "triage-labels.md")
 
-# The five canonical triage roles, in the bash TRIAGE_ROLES order.
+# The five canonical triage roles, in order.
 TRIAGE_ROLES = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
 
 SEPARATOR_CELL = re.compile(r"^:?-+:?$")

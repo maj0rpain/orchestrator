@@ -1,0 +1,404 @@
+"""Tests for orch.hooks.grilling, the planning-message hook: once per session,
+when an interview skill loads on Claude Code (PostToolUse on Skill) or a
+planning entry point is named in a Junie prompt (UserPromptSubmit), it injects
+the planning message, and on Junie it asks the closing question again when a
+plan is confirmed (ADR-0025).
+
+The golden files of grilling/ are the bash hook-grilling.sh's output, captured
+before it was deleted, the plugin root written as <plugin root>: the port's
+output is JSON-equal to them."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from conftest import LABELS_TABLE, git_repo, hold_flow, state_json, write, write_labels_doc
+from orch.hooks import grilling
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+GOLDEN = Path(__file__).resolve().parent / "grilling"
+CLOSING_SKILL = "%s/skills/orch-interview/SKILL.md" % PLUGIN_ROOT
+POINTER = "Read that section by this absolute path"
+NO_POINTER = "`## Closing` section of the orch-interview skill"
+RULES = "Do NOT offer to implement"
+CONFIRM = "Implement the suggested plan"
+JUNIE_NEXT_REDO = ("the **Next phase** and **Redo** sections of %s/skills/orch-flow/SKILL.md"
+                   % PLUGIN_ROOT)
+CLAUDE_NEXT_REDO = "/orchestrator:next or /orchestrator:redo"
+
+
+@pytest.fixture
+def repo(tmp_path):
+    """A fresh git repository at tmp_path/repo: its Path."""
+    root = tmp_path / "repo"
+    git_repo(root)
+    return root
+
+
+@pytest.fixture
+def env(tmp_path):
+    """The hook's environment: TMPDIR, where its markers go, a directory of
+    its own."""
+    markers = tmp_path / "tmp"
+    markers.mkdir()
+    return {"TMPDIR": str(markers)}
+
+
+def marker(env, kind, session):
+    """The <kind> marker of <session>, a Path."""
+    return Path(env["TMPDIR"]) / ("orchestrator-%s-%s" % (kind, session))
+
+
+def skill_event(skill, session, cwd):
+    """A Claude Code PostToolUse payload of a Skill call; no session_id when
+    <session> is None."""
+    fields = {"hook_event_name": "PostToolUse", "tool_name": "Skill", "cwd": str(cwd),
+              "tool_input": {"skill": skill}}
+    if session is not None:
+        fields["session_id"] = session
+    return json.dumps(fields)
+
+
+def prompt_event(prompt, session, project):
+    """A Junie UserPromptSubmit payload: the repo in project_path, its cwd
+    ~/.junie, not the project."""
+    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                       "cwd": "/home/u/.junie", "project_path": str(project),
+                       "prompt": prompt})
+
+
+def claude_prompt_event(prompt, session, cwd):
+    """A Claude Code UserPromptSubmit payload: no project_path."""
+    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                       "cwd": str(cwd), "prompt": prompt})
+
+
+def output(payload, env):
+    """The JSON object the hook writes for <payload>, asserting it exits 0
+    with empty stderr; None when it writes nothing."""
+    out, err, status = grilling.main(payload, env)
+    assert (err, status) == ("", 0)
+    return json.loads(out) if out else None
+
+
+def context(payload, env):
+    """The additionalContext the hook injects for <payload>, asserting the
+    top-level copy matches Claude Code's."""
+    written = output(payload, env)
+    assert written is not None
+    assert written["additionalContext"] == written["hookSpecificOutput"]["additionalContext"]
+    return written["additionalContext"]
+
+
+def golden(name):
+    """The golden file <name>.json, the bash hook's output, as JSON, its
+    plugin root this checkout's."""
+    text = (GOLDEN / (name + ".json")).read_text()
+    return json.loads(text.replace("<plugin root>", json.dumps(str(PLUGIN_ROOT))[1:-1]))
+
+
+def test_the_pointer_s_path_names_an_existing_file_holding_a_closing_heading():
+    assert "## Closing" in Path(CLOSING_SKILL).read_text().split("\n")
+
+
+# The planning message, JSON-equal to the bash hook's on both events and
+# both hosts, beside no flow, a flow with an issue and unreadable state.
+@pytest.mark.parametrize("name, state, event", [
+    ("claude-grilling", None, lambda repo: skill_event("mattpocock-skills:grilling", "g1", repo)),
+    ("claude-orch-interview", None,
+     lambda repo: skill_event("orchestrator:orch-interview", "g1", repo)),
+    ("junie-grilling", None, lambda repo: prompt_event("$grill-with-docs probe test", "g1", repo)),
+    ("claude-flow-issue", '{"slug":"x","phase":"review","issue":7}',
+     lambda repo: skill_event("mattpocock-skills:grilling", "g1", repo)),
+    ("junie-flow-issue", '{"slug":"x","phase":"review","issue":7}',
+     lambda repo: prompt_event("$grilling", "g1", repo)),
+    ("claude-flow-unreadable", "not json",
+     lambda repo: skill_event("mattpocock-skills:grilling", "g1", repo)),
+])
+def test_the_planning_message_is_the_bash_hook_s(repo, env, name, state, event):
+    if state is not None:
+        write(repo, ".orchestrator/state.json", raw=state + "\n")
+
+    assert output(event(repo), env) == golden(name)
+
+
+@pytest.mark.parametrize("name, state", [
+    ("junie-plan-confirmed", None),
+    ("junie-plan-confirmed-flow-issue", '{"slug":"x","phase":"review","issue":7}'),
+])
+def test_junie_s_plan_confirmation_is_the_bash_hook_s(repo, env, name, state):
+    output(prompt_event("$grilling", "c1", repo), env)
+    if state is not None:
+        write(repo, ".orchestrator/state.json", raw=state + "\n")
+
+    assert output(prompt_event(CONFIRM, "c1", repo), env) == golden(name)
+
+
+def test_a_done_flow_gets_the_ordinary_message(repo, env):
+    hold_flow(repo, slug="x", phase="done")
+
+    assert output(skill_event("mattpocock-skills:grilling", "d1", repo), env) \
+        == golden("claude-grilling")
+
+
+def test_a_done_flow_gets_the_ordinary_message_on_junie_and_still_asks_at_confirmation(repo, env):
+    hold_flow(repo, slug="x", phase="done")
+
+    assert output(prompt_event("$grilling", "d2", repo), env) == golden("junie-grilling")
+    assert output(prompt_event(CONFIRM, "d2", repo), env) == golden("junie-plan-confirmed")
+
+
+@pytest.mark.parametrize("make", [
+    lambda repo: skill_event("grilling", "p1", repo),
+    lambda repo: prompt_event("$grilling", "p1", repo),
+], ids=["claude", "junie"])
+def test_no_issue_tracker_doc_brings_no_precondition_warning(repo, env, make):
+    assert "PRECONDITION" not in context(make(repo), env)
+
+
+@pytest.mark.parametrize("skill", ["mattpocock-skills:grilling", "orchestrator:orch-interview"])
+def test_the_message_is_sent_once_per_session_and_arms_the_grilling_marker(repo, env, skill):
+    assert RULES in context(skill_event(skill, "s1", repo), env)
+    assert marker(env, "grilling", "s1").exists()
+    assert output(skill_event(skill, "s1", repo), env) is None
+    assert RULES in context(skill_event(skill, "s2", repo), env)
+
+
+def test_with_no_session_id_the_message_is_sent_and_no_marker_armed(repo, env):
+    assert RULES in context(skill_event("grilling", None, repo), env)
+    assert os.listdir(env["TMPDIR"]) == []
+
+
+@pytest.mark.parametrize("skill", ["mattpocock-skills:tdd", "mattpocock-skills:research",
+                                   "orchestrator:orch-plan"])
+def test_a_skill_that_is_no_planning_entry_point_is_ignored(repo, env, skill):
+    assert grilling.main(skill_event(skill, "s3", repo), env) == ("", "", 0)
+    assert os.listdir(env["TMPDIR"]) == []
+
+
+def test_a_load_outside_any_git_repo_sends_nothing_and_arms_nothing(tmp_path, repo, env):
+    nogit = tmp_path / "nogit"
+    nogit.mkdir()
+
+    assert grilling.main(skill_event("grilling", "ng1", nogit), env) == ("", "", 0)
+    assert not marker(env, "grilling", "ng1").exists()
+    assert RULES in context(skill_event("grilling", "ng1", repo), env)
+    assert marker(env, "grilling", "ng1").exists()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes in any directory")
+def test_an_unwritable_temp_directory_sends_no_planning_message(repo, env):
+    Path(env["TMPDIR"]).chmod(0o500)
+    try:
+        out, err, status = grilling.main(skill_event("grilling", "ro2", repo), env)
+    finally:
+        Path(env["TMPDIR"]).chmod(0o700)
+
+    assert (out, status, str(marker(env, "grilling", "ro2")) in err) == ("", 1, True)
+
+
+@pytest.mark.parametrize("state, named, subject", [
+    ({"slug": "my-change", "phase": "implement", "issue": None},
+     "the flow my-change is active in this checkout, at phase implement; it has no issue yet",
+     "about this flow's change"),
+    ({"slug": "x", "phase": None, "issue": None},
+     "the flow x is active in this checkout, just started; it has no issue yet",
+     "about this flow's change"),
+    ({"phase": "spec"},
+     "a flow with no issue or slug is active in this checkout, at phase spec",
+     "about this flow's change"),
+    ({"slug": "x", "phase": "spec", "issue": 42},
+     "the flow for #42 is active in this checkout, at phase spec",
+     "about this flow's issue, #42"),
+], ids=["slug-only", "just-started", "phase-only", "issue"])
+def test_a_flow_beside_the_planning_is_named_by_what_its_state_holds(repo, env, state, named,
+                                                                    subject):
+    hold_flow(repo, **state)
+
+    text = context(skill_event("grilling", "f1", repo), env)
+
+    assert (named in text, subject in text, CLAUDE_NEXT_REDO in text, POINTER in text) \
+        == (True, True, True, True)
+    assert marker(env, "grilling", "f1").exists()
+
+
+def test_unreadable_state_names_no_flow_issue_and_no_phase(repo, env):
+    write(repo, ".orchestrator/state.json", raw="not json\n")
+
+    text = context(skill_event("grilling", "u1", repo), env)
+
+    assert ("a flow is active in this checkout" in text, "the flow for #" in text,
+            "at phase" in text) == (True, False, False)
+
+
+def test_a_state_path_that_is_no_file_is_no_flow(repo, env):
+    state_json(repo).mkdir(parents=True)
+
+    assert output(skill_event("mattpocock-skills:grilling", "n1", repo), env) \
+        == golden("claude-grilling")
+
+
+def test_junie_writes_the_planning_marker_never_the_guard_s(repo, env):
+    context(prompt_event("$grill-with-docs probe test", "j1", repo), env)
+
+    assert (marker(env, "planning", "j1").exists(), marker(env, "grilling", "j1").exists()) \
+        == (True, False)
+    assert output(prompt_event("$grilling again", "j1", repo), env) is None
+
+
+@pytest.mark.parametrize("prompt, pointed", [
+    ("/orchestrator:interview x", True),
+    ("$orch-interview x", False),
+])
+def test_junie_points_every_entry_point_but_the_orch_interview_skill_at_the_closing_section(
+        repo, env, prompt, pointed):
+    text = context(prompt_event(prompt, "jo", repo), env)
+
+    assert (POINTER in text, CLOSING_SKILL in text, NO_POINTER in text) \
+        == (pointed, pointed, not pointed)
+
+
+@pytest.mark.parametrize("prompt", [
+    "/grilling", "$grill-me x", "please $wayfinder now", "/improve-codebase-architecture",
+    "/mattpocock-skills:grilling", "$orch-interview", "/orchestrator:orch-interview",
+    "/orchestrator:interview", "$orchestrator:orch-interview x", "a\n$grilling\tb",
+])
+def test_junie_fires_on_a_prompt_naming_a_planning_entry_point(repo, env, prompt):
+    assert RULES in context(prompt_event(prompt, "jy", repo), env)
+
+
+@pytest.mark.parametrize("prompt", [
+    "let us talk about grilling", "$tdd fix it", "$grilling-notes", "a/grilling b",
+    "let us plan this", "plan the orch-plan rollout", "/plan", "$orch-planner", "$orch-plan",
+    "/orchestrator:plan", "/interview", "let us interview the user", "$orch-interviewer",
+])
+def test_junie_ignores_a_prompt_naming_no_planning_entry_point(repo, env, prompt):
+    assert grilling.main(prompt_event(prompt, "jn", repo), env) == ("", "", 0)
+    assert os.listdir(env["TMPDIR"]) == []
+
+
+def test_junie_asks_again_on_every_plan_confirmation_of_a_session_that_planned(repo, env):
+    context(prompt_event("$grill-with-docs x", "jc1", repo), env)
+
+    first = context(prompt_event(CONFIRM, "jc1", repo), env)
+
+    assert (RULES in first, "Before you implement" in first) == (False, True)
+    assert context(prompt_event(CONFIRM, "jc1", repo), env) == first
+
+
+def test_junie_stays_silent_on_a_confirmation_in_a_session_that_never_planned(repo, env):
+    assert output(prompt_event(CONFIRM, "jc2", repo), env) is None
+
+
+def test_junie_stays_silent_on_a_prompt_that_only_mentions_the_confirmation(repo, env):
+    context(prompt_event("$grilling", "jc3", repo), env)
+
+    assert output(prompt_event(CONFIRM + " now", "jc3", repo), env) is None
+
+
+def test_a_junie_prompt_outside_any_git_repo_arms_nothing_to_confirm(tmp_path, repo, env):
+    nogit = tmp_path / "nogit"
+    nogit.mkdir()
+
+    assert output(prompt_event("$grilling", "jg1", nogit), env) is None
+    assert not marker(env, "planning", "jg1").exists()
+    assert output(prompt_event(CONFIRM, "jg1", repo), env) is None
+    assert RULES in context(prompt_event("$grilling", "jg1", repo), env)
+    assert marker(env, "planning", "jg1").exists()
+
+
+def test_junie_beside_an_active_flow_names_no_plugin_command_and_is_sent_once(repo, env):
+    hold_flow(repo, slug="x", phase="review", issue=7)
+
+    text = context(prompt_event("$grilling", "j3", repo), env)
+
+    assert (JUNIE_NEXT_REDO in text, "/orchestrator:next" in text) == (True, False)
+    assert marker(env, "planning", "j3").exists()
+    assert output(prompt_event("$grilling", "j3", repo), env) is None
+
+
+@pytest.mark.parametrize("make", [
+    lambda repo: claude_prompt_event("/grilling", "c1", repo),
+    lambda repo: claude_prompt_event(CONFIRM, "c1", repo),
+], ids=["entry-point", "confirmation"])
+def test_claude_code_s_user_prompt_submit_is_silent_and_arms_nothing(repo, env, make):
+    assert grilling.main(make(repo), env) == ("", "", 0)
+    assert os.listdir(env["TMPDIR"]) == []
+
+
+RENAMED = LABELS_TABLE + "".join("| %s | %s | x |\n" % row for row in (
+    ("needs-triage", "triage-me"), ("needs-info", "need-more"),
+    ("ready-for-agent", "agent-ready"), ("ready-for-human", "human-only"),
+    ("wontfix", "not-planned")))
+
+
+@pytest.mark.parametrize("events", [
+    lambda repo: [skill_event("mattpocock-skills:grilling", "ii3", repo)],
+    lambda repo: [prompt_event("$grilling", "ii4", repo)],
+    lambda repo: [prompt_event("$grilling", "ii5", repo), prompt_event(CONFIRM, "ii5", repo)],
+], ids=["claude", "junie", "junie-plan-confirmed"])
+def test_the_message_names_the_repo_s_own_triage_labels(repo, env, events):
+    write_labels_doc(repo, RENAMED)
+    for event in events(repo):
+        text = context(event, env)
+
+    assert ("ready-for-agent is `agent-ready`, wontfix is `not-planned`, ready-for-human is "
+            "`human-only`" in text, "is `ready-for-agent`" in text) == (True, False)
+
+
+# Size matrix (#1980): Claude Code keeps hook context of 10 KB or more out of
+# the conversation. Every host, entry point and flow state, in a repo whose
+# triage labels map to long non-canonical strings, stays under 8,000 bytes
+# (below 10 KB because the plugin root path and the flow slug vary by
+# install).
+LONG = "x" * 60
+SIZE_BUDGET = 8000
+FLOWS = {
+    "no-flow": None,
+    "issue": json.dumps({"slug": LONG, "phase": "spec", "issue": 42}),
+    "slug-only": json.dumps({"slug": LONG, "phase": "implement", "issue": None}),
+    "neither": json.dumps({"slug": None, "phase": None, "issue": None}),
+    "unreadable": "not json",
+}
+ENTRY_POINTS = {
+    "claude-orch-interview": lambda repo: [skill_event("orchestrator:orch-interview", "mx", repo)],
+    "claude-grilling": lambda repo: [skill_event("mattpocock-skills:grilling", "mx", repo)],
+    "junie-orch-interview": lambda repo: [prompt_event("$orch-interview x", "mx", repo)],
+    "junie-grilling": lambda repo: [prompt_event("$grill-me x", "mx", repo)],
+    "junie-orchestrator-interview":
+        lambda repo: [prompt_event("/orchestrator:interview x", "mx", repo)],
+    "junie-plan-confirmed":
+        lambda repo: [prompt_event("$grill-me x", "mx", repo), prompt_event(CONFIRM, "mx", repo)],
+}
+
+
+@pytest.mark.parametrize("flow", FLOWS)
+@pytest.mark.parametrize("entry", ENTRY_POINTS)
+def test_the_hook_context_stays_under_the_host_s_size_limit(repo, env, flow, entry):
+    write_labels_doc(repo, LABELS_TABLE + "".join(
+        "| %s | %s-%s | x |\n" % (role, label, LONG) for role, label in (
+            ("needs-triage", "triage"), ("needs-info", "info"),
+            ("ready-for-agent", "agent-ready"), ("ready-for-human", "human-only"),
+            ("wontfix", "not-planned"))))
+    if FLOWS[flow] is not None:
+        write(repo, ".orchestrator/state.json", raw=FLOWS[flow] + "\n")
+    for event in ENTRY_POINTS[entry](repo):
+        text = context(event, env)
+
+    assert 0 < len(text.encode()) < SIZE_BUDGET
+
+
+def test_the_grilling_hook_is_the_one_hook_that_injects_context():
+    hooks = Path(grilling.__file__).parent
+    emitters = sorted(path.name for path in hooks.glob("*.py")
+                      if "core.context(" in path.read_text())
+
+    assert emitters == ["grilling.py"]
+
+
+@pytest.mark.parametrize("text", ["not json", "[1,2]"])
+def test_a_payload_that_is_no_object_fails_open(env, text):
+    assert grilling.main(text, env) == ("", "", 0)

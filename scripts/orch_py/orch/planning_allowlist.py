@@ -1,6 +1,7 @@
 """The planning allowlist concept's module, which the edit guard
-(orch.hooks.guard) and the flow-start check read. The bash grilling hook
-sources its bash copy, scripts/planning-allowlist.sh.
+(orch.hooks.guard), the planning message (orch.hooks.grilling) and the
+flow-start check read. The docs lint's Junie planning snippet check sources
+its bash copy, scripts/planning-allowlist.sh.
 
 The allowlist holds the files a planning session may write; the exclusions
 are paths under an allowlisted prefix that stay guarded, other checkouts'
@@ -8,7 +9,7 @@ source; the planning records - the glossary and ADRs - are decisions planning
 never changes in place. The flow-start check refuses to start when changes
 fall outside the allowlist (ADR-0013), choosing its redirect by the records.
 tests/test_planning_allowlist.py pins the lists, texts and matcher to the bash
-copy's, so the planning message and the guard never disagree.
+copy's, so the lint and the hooks never disagree.
 
 Every entry is relative to the repo root: one ending in "/" is a directory
 prefix, any other an exact path.

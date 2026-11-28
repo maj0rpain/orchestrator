@@ -38,8 +38,8 @@ def bash_hook(script):
 # bash script it ran before (hook-<name>.sh is hook.py <name>, but
 # hook-paste-stop-guard.sh, paste_stop_guard, and hook-bash.sh, bash_guard).
 EXPECTED_HOOKS = {
-    "PostToolUse": [("Skill", [bash_hook("hook-grilling.sh"), python_hook("quick_implement")])],
-    "UserPromptSubmit": [(None, [bash_hook("hook-grilling.sh")])],
+    "PostToolUse": [("Skill", [python_hook("grilling"), python_hook("quick_implement")])],
+    "UserPromptSubmit": [(None, [python_hook("grilling")])],
     "SessionStart": [("clear", [python_hook("session_start")])],
     "PreToolUse": [
         ("Edit|Write|MultiEdit|NotebookEdit", [python_hook("guard")]),
@@ -126,6 +126,27 @@ def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path):
 
     assert (json.loads(out or "{}").get("hookSpecificOutput", {}).get("permissionDecision"),
             err, status) == ("deny", "", 0)
+
+
+@pytest.mark.parametrize("event, payload", [
+    ("PostToolUse", {"hook_event_name": "PostToolUse", "tool_name": "Skill", "session_id": "e3",
+                     "tool_input": {"skill": "mattpocock-skills:grilling"}}),
+    ("UserPromptSubmit", {"hook_event_name": "UserPromptSubmit", "session_id": "e3",
+                          "cwd": "/home/u/.junie", "prompt": "$grill-me x"}),
+], ids=["skill", "junie-prompt"])
+def test_the_grilling_line_injects_the_planning_message_on_both_its_events(tmp_path, event,
+                                                                           payload):
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    where = "project_path" if event == "UserPromptSubmit" else "cwd"
+    payload = dict(payload, **{where: str(repo)})
+    kind = "planning" if event == "UserPromptSubmit" else "grilling"
+
+    out, err, status = run_line(command_of("grilling"), json.dumps(payload), tmp_path)
+
+    assert (json.loads(out)["hookSpecificOutput"]["hookEventName"],
+            "Do NOT offer to implement" in json.loads(out)["additionalContext"], err, status,
+            (tmp_path / ("orchestrator-%s-e3" % kind)).exists()) == (event, True, "", 0, True)
 
 
 def run_entry(tmp_path, *argv):

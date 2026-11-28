@@ -1,12 +1,14 @@
 # shellcheck shell=bash
 # hook-common.sh - shared payload reading and output writing for the hooks.
 #
-# Every hook reads the same JSON payload from stdin and, when it decides or
-# injects context, writes one JSON object. Hosts differ in both: Junie's
+# Every hook reads the same JSON payload from stdin and, when it decides,
+# writes one JSON object. Hosts differ in both: Junie's
 # PreToolUse payload carries no cwd (its session_id, missing from Junie's
 # bundled docs, is there from build 3419.7), and Junie reads its
-# decision and context from top-level fields where Claude Code reads
-# hookSpecificOutput. Sourced by each hook, not executed on its own.
+# decision from top-level fields where Claude Code reads hookSpecificOutput.
+# The planning message, the one hook that injects context, is Python's
+# (scripts/orch_py/orch/hooks/grilling.py). Sourced by each hook, not
+# executed on its own.
 
 # The one host detector, shared with orch.sh (#281).
 source "$(dirname "${BASH_SOURCE[0]}")/host.sh"
@@ -144,12 +146,6 @@ hook_marker_path() {
   printf '%s/orchestrator-%s-%s' "${TMPDIR:-/tmp}" "$1" "$session"
 }
 
-# Prints this install's plugin root: the directory above scripts/, as the
-# logical path the hooks hand the model, not a symlink-resolved one.
-hook_plugin_root() {
-  (cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-}
-
 # Writes a PreToolUse deny as one JSON object both hosts understand: Claude
 # Code reads hookSpecificOutput, Junie reads the top-level decision/reason.
 # "block" is Claude Code's legacy top-level value; that Junie accepts it too is
@@ -172,17 +168,4 @@ hook_emit_deny() {
 # unverified (docs/host-capabilities.md, "Guard the batch question").
 hook_emit_block() {
   jq -n --arg r "$1" '{decision: "block", reason: $r}'
-}
-
-# Writes injected context as one JSON object both hosts understand: Claude
-# Code reads hookSpecificOutput, Junie reads the top-level additionalContext.
-# $1 is the hook event name, $2 the context.
-hook_emit_context() {
-  jq -n --arg e "$1" --arg c "$2" '{
-    hookSpecificOutput: {
-      hookEventName: $e,
-      additionalContext: $c
-    },
-    additionalContext: $c
-  }'
 }

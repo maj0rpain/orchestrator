@@ -24,6 +24,7 @@ import importlib  # noqa: E402 - after the version check, as every import here
 import os  # noqa: E402
 
 HOOKS = {
+    "grilling": ("grilling", "main"),
     "guard": ("guard", "main"),
     "quick_implement": ("quick_implement", "main"),
     "session_start": ("session_start", "main"),
