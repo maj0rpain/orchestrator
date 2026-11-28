@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.14.1
+
+`scripts/version-bump.sh` is ported to Python as `scripts/version-bump.py`
+(#4367), which the version-bump Action and the fragment rule now run; its
+bash suite becomes pytest cases. A release bumps as before, except that a write
+or delete that fails now stops the run with exit 1 rather than carrying on.
+
 ## 6.14.0
 
 The autopilot scripts now run in Python. Bring the autopilot compose projects
