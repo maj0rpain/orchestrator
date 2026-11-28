@@ -30,7 +30,7 @@
 # The changed set is that range plus uncommitted changes, untracked files
 # included. What a changed file selects:
 #   scripts/orch/<m>.sh               the sections of scripts/test/orch/<m>.sh
-#   scripts/test/orch/<n>.sh          its own sections (common.sh's included)
+#   scripts/test/orch/<n>.sh          its own sections
 #   version-bump.sh and the suites themselves,
 #   scripts/dev/lens-bench.sh and lens_bench_test.sh included
 #                                     their own test file
@@ -81,9 +81,8 @@
 # module with no section file of its own; no base, or no merge-base with it.
 # The core set is the sections of the harness section file and every suite
 # but orch_test.sh. It is selected, together with the rest of the diff's
-# selection, by orch.sh, orch/common.sh (plus its own section file),
-# orch_test.sh, all.sh, affected.sh, test_jobs.sh, report.sh, test_tree.sh,
-# git_env.sh, and a deleted module or section file.
+# selection, by orch.sh, orch_test.sh, all.sh, affected.sh, test_jobs.sh,
+# report.sh, test_tree.sh, git_env.sh, and a deleted module or section file.
 #
 # --row <path>...: runs nothing and prints "<path>", a tab, and "named" when a
 # row other than the catch-all takes the path, or "none" for a path only the
@@ -386,7 +385,7 @@ classify() {
   file_name="${f##*/}"
   # The core set: the harness section file's sections and every suite but
   # orch_test.sh, together with whatever the rest of the diff selects.
-  if listed "$f" "${CORE_FILES[@]}" scripts/orch/common.sh; then
+  if listed "$f" "${CORE_FILES[@]}"; then
     core=1
   else
     case "$f" in

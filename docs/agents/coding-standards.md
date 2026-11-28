@@ -72,12 +72,9 @@ to run.
 
 ## 6. A per-item helper starts no external command for work bash can do
 
-A helper called once per item (per file, per label, per issue, per worktree)
-starts no external command for work bash can do itself, such as reading a small
-file, taking a path's last component or testing membership in a list. Reach for
-the primitives: `temp_file_make` for a private temp file, `file_read` to read a
-file back exactly, `file_read_text` to read it as `$(cat)` gives it,
-`${path##*/}` for a path's last component, `list_has` and
-`word_listed` for membership in a newline or space-separated list,
-`trim_split` to trim a text's surrounding whitespace, and `newlines_strip` to
-drop trailing newlines.
+A helper in the remaining bash (the test suite, the dev tools) called once per
+item (per file, per label, per issue, per worktree) starts no external command
+for work bash can do itself, such as reading a small file, taking a path's last
+component or testing membership in a list. Reach for bash's own builtins:
+`$(<file)` to read a small file, `${path##*/}` for a path's last component, and
+pattern matching (`case`, `[[ ... == ... ]]`) for membership in a list.

@@ -654,7 +654,7 @@ class Git:
         return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     # The claim delete's operation, run where the adapter runs, as bash's
-    # git_push runs in orch.sh's directory.
+    # git_push ran in orch.sh's directory.
 
     def push(self, remote: str, refspec: str) -> Optional[str]:
         """`git push <remote> <refspec>` - bash git_push: None when it
@@ -904,7 +904,7 @@ class Git:
         return self._run(["-C", path, "clean", "-fdq"]).returncode == 0
 
     # Scoped git config operations for the agent noun, run where the adapter
-    # runs, as bash's git_config_unset runs.
+    # runs, as bash's git_config_unset ran.
 
     def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
         """The keys at <scope> ('local' or 'global') matching <pattern>, read

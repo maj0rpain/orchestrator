@@ -258,7 +258,7 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
     """Whether <label> is one of <labels>, matched whole, literally and
     case-insensitively: GitHub's label names are case-insensitive, and it
     attaches a label in the repo's existing casing. A label holding a
-    newline is never listed, as the bash side's list_has refuses one."""
+    newline is never listed, as the bash side's list_has refused one."""
     if "\n" in label:
         return False
     want = label.translate(_ASCII_LOWER)

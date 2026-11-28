@@ -12,6 +12,32 @@ log_count() {
   if [ -n "${2:-}" ]; then grep -c "^$2 " "$1" || true; else wc -l <"$1" | tr -d ' '; fi
 }
 
+# assert_status <name> <status> <want>: passes when the exit <status> is <want>.
+assert_status() {
+  if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1" "expected exit $3, got $2"; fi
+}
+
+# A fresh repo with one commit, an empty docs/agents/ for a labels doc and an
+# origin of https://github.com/o/r.git (so it resolves to the repo o/r), cwd
+# inside it. No setup is required of it (ADR-0028).
+new_repo() {
+  local d
+  d="$(mktemp -d)"
+  git -C "$d" init -q
+  git -C "$d" config user.email test@example.com
+  git -C "$d" config user.name Test
+  mkdir -p "$d/docs/agents"
+  echo "# repo" >"$d/README.md"
+  git -C "$d" add -A
+  git -C "$d" commit -qm init
+  git -C "$d" remote add origin https://github.com/o/r.git
+  cd "$d" || exit 1
+  printf '%s\n' "$d"
+}
+
+# on_disk <path>: present or absent, whether anything is at <path>.
+on_disk() { if [ -e "$1" ]; then echo present; else echo absent; fi; }
+
 # ALL_RUNNER_FILES: the files, by name in scripts/test/, that make up all.sh's
 # runnable copy. Every fixture that copies all.sh derives its copy, its written
 # list and its shellcheck counts from it.
@@ -436,10 +462,11 @@ dictionary_locale() {
 # The declaration substitution rule, as decl_substitutions' message states it.
 DECL_SUBSTITUTION_RULE="The rule: split the declaration from the assignment - local x; x=\"\$(...)\" - so the substitution's status reaches errexit; local, export, declare and readonly return their own status, 0, in its place."
 
-# decl_substitutions <dir>: checks orch.sh and its modules under <dir> (a
-# scripts/ tree) for a local, export, declare or readonly that itself carries
-# a $(...) in an assignment's value - the whole value or part of it, quoted or
-# not, and after any other names on the same declaration - and prints one line
+# decl_substitutions <dir>: checks orch.sh under <dir> (a scripts/ tree), and
+# any bash module planted in its orch/, for a local, export, declare or
+# readonly that itself carries a $(...) in an assignment's value - the whole
+# value or part of it, quoted or not, and after any other names on the same
+# declaration - and prints one line
 # per such line, naming the file (as scripts/<path>) and line and the rule;
 # returns 1 when it printed any. The keyword counts in command position only -
 # at a line's start, or after one of ;&|{ or then, do, else - so a comment or a
@@ -447,7 +474,7 @@ DECL_SUBSTITUTION_RULE="The rule: split the declaration from the assignment - lo
 # so the split form passes.
 decl_substitutions() {
   local out
-  out="$(cd "$1" && awk -v rule="$DECL_SUBSTITUTION_RULE" '
+  out="$(cd "$1" && shopt -s nullglob && awk -v rule="$DECL_SUBSTITUTION_RULE" '
     /(^[ \t]*|[;&|{][ \t]*|(then|do|else)[ \t]+)(local|export|declare|readonly)[ \t]([^;&|]*[ \t])?[A-Za-z_][A-Za-z0-9_]*=[^;&|]*\$\(/ {
       printf "scripts/%s:%d declares a name with a $(...) assignment. %s\n", FILENAME, FNR, rule
     }
@@ -550,6 +577,16 @@ assert_eq "no repo-local or identity git variable is set" "${git_env_set:-none}"
 unset git_env_set git_env_name
 if [ -n "${ORCH_TEST_GIT_ENV_PROBE:-}" ]; then
   assert_eq "GIT_SSH_COMMAND is kept" "${GIT_SSH_COMMAND-unset}" "ssh -v"
+  # A fixture's write: a commit in a fresh repo, pushed to a bare origin, in a
+  # subshell so the section's cwd is kept.
+  iso_bare="$(mktemp -d)/origin.git"
+  git init -q --bare "$iso_bare"
+  (new_repo >/dev/null && git commit -q --allow-empty -m more \
+    && git push -q "$iso_bare" HEAD:refs/heads/main)
+  assert_eq "a commit pushed to a bare origin lands there" \
+    "$(git -C "$iso_bare" rev-list --count main 2>&1)" 2
+  rm -rf "${iso_bare%/origin.git}"
+  unset iso_bare
 fi
 if [ -n "${ORCH_TEST_ISOLATION_PROBE:-}" ]; then
   assert_eq "an ORCH_TEST_* variable is kept" "$ORCH_TEST_ISOLATION_PROBE" "kept"
@@ -567,8 +604,9 @@ echo
 echo "isolation under a git hook (#1905)"
 # A child run started as a git hook in a linked worktree starts it: GIT_DIR
 # and GIT_INDEX_FILE are absolute paths into a victim repo. The child runs
-# isolation and git_push, whose fixtures write to a repo and push to a bare
-# origin; the victim's HEAD, refs and config must come back unchanged.
+# isolation, whose probe under ORCH_TEST_GIT_ENV_PROBE commits in a fresh repo
+# and pushes to a bare origin; the victim's HEAD, refs and config must come
+# back unchanged.
 victim="$(mktemp -d)"
 git -C "$victim" init -q main
 git -C "$victim/main" -c user.name=v -c user.email=v@example.com commit -q --allow-empty -m victim
@@ -584,12 +622,12 @@ victim_before="$(victim_snap)"
 out="$(GIT_DIR="$victim_gd" GIT_INDEX_FILE="$victim_gd/index" GIT_AUTHOR_NAME=Hook \
   GIT_COMMITTER_EMAIL=hook@example.com GIT_SSH_COMMAND="ssh -v" \
   ORCH_TEST_GIT_ENV_PROBE=1 ORCH_TEST_JOBS=1 ORCH_TEST_QUIET='' \
-  ORCH_TEST_ONLY="^(isolation\$|git_push )" bash "$SUITE_SCRIPT" 2>&1)"; st=$?
+  ORCH_TEST_ONLY='^isolation$' bash "$SUITE_SCRIPT" 2>&1)"; st=$?
 assert_status "a child run started with a hook's git variables passes" "$st" 0
 assert_contains "the child sees the repo-local and identity variables unset" "$out" \
   "ok   no repo-local or identity git variable is set"
 assert_contains "the child keeps GIT_SSH_COMMAND" "$out" "ok   GIT_SSH_COMMAND is kept"
-assert_contains "the child ran git_push" "$out" "ok   a rejected push of two refs"
+assert_contains "the child committed and pushed" "$out" "ok   a commit pushed to a bare origin lands there"
 assert_eq "the victim's HEAD, refs and config are unchanged" "$(victim_snap)" "$victim_before"
 rm -rf "$victim"
 unset -f victim_snap
@@ -1835,7 +1873,7 @@ assert_eq "no title appears twice across the walk" \
   "$(printf '%s\n' "$out" | LC_ALL=C sort | uniq -d)" ""
 
 # --- the suite's temp root (#807) ---------------------------------------------
-# A cut-down suite - isolation plus one planted section that calls new_repo -
+# A cut-down suite - isolation plus one planted section that makes a repo -
 # each run given its own fresh, empty TMPDIR, asserted empty once it exits:
 # passing, failing, and interrupted once its section is running. The marker
 # the waiting section writes lives outside that TMPDIR.
@@ -1844,14 +1882,14 @@ echo "the suite's temp root (#807)"
 suites_read "$(dirname "$SUITE_SCRIPT")/all.sh" "$(dirname "$SUITE_SCRIPT")" || bad "reads all.sh's suite list" "$SUITES_ERR"
 root_dir="$(planted_minimal_tree <<'PLANTED'
   # --- planted repo
-  echo; echo "planted repo"; new_repo >/dev/null; ok "made a repo"
+  echo; echo "planted repo"; git init -q "$(mktemp -d)"; ok "made a repo"
   # --- planted failure
-  echo; echo "planted failure"; new_repo >/dev/null; bad "a planted failure" "its detail line"
+  echo; echo "planted failure"; git init -q "$(mktemp -d)"; bad "a planted failure" "its detail line"
   # --- planted wait
-  echo; echo "planted wait"; new_repo >/dev/null; : >"$ROOT_TEST_MARKER"; sleep 30 & wait $!
+  echo; echo "planted wait"; git init -q "$(mktemp -d)"; : >"$ROOT_TEST_MARKER"; sleep 30 & wait $!
   ok "waited"
   # --- planted late write
-  echo; echo "planted late write"; new_repo >/dev/null
+  echo; echo "planted late write"; git init -q "$(mktemp -d)"
   late="$(bash -c ': >"$ROOT_TEST_MARKER"; sleep 0.5; mkdir -p "$TMPDIR/late"')"
   ok "wrote late$late"
 PLANTED
@@ -3595,6 +3633,7 @@ else
 fi
 
 decl_dir="$(tree_copy scripts)"
+mkdir "$decl_dir/orch"
 plant_file "$decl_dir/orch" zz-combined.sh <<'PLANTED'
   planted() {
     local x="$(git rev-parse HEAD)"
@@ -3621,6 +3660,7 @@ scripts/orch/zz-combined.sh:9 declares a name with a \$(...) assignment. $DECL_S
 rm -rf "${decl_dir%/scripts}"
 
 decl_dir="$(tree_copy scripts)"
+mkdir "$decl_dir/orch"
 plant_file "$decl_dir/orch" zz-split.sh <<'PLANTED'
   planted() {
     local x; x="$(git rev-parse HEAD)"
@@ -3671,26 +3711,20 @@ index_expected() {
   done | LC_ALL=C sort
 }
 
-index_modules=()
-for f in "$PLUGIN_ROOT"/scripts/orch/*.sh; do index_modules+=("scripts/orch/${f##*/}"); done
 sourceable_tests=("${SOURCEABLE_TEST_HELPERS[@]/#/scripts/test/}")
 index_tests=(scripts/test/orch/setup.sh "${sourceable_tests[@]}")
 
 grep_disagrees=""
-for rel in "${index_modules[@]}" "${sourceable_tests[@]}"; do
+for rel in "${sourceable_tests[@]}"; do
   [ "$(col0_names "$PLUGIN_ROOT/$rel" | LC_ALL=C sort)" = \
     "$(sourced_names "$PLUGIN_ROOT/$rel" | LC_ALL=C sort)" ] || grep_disagrees+=" $rel"
 done
 assert_eq "the column-0 grep finds what declare -F finds, in every file that sources cleanly" \
   "$grep_disagrees" ""
 
-out="$(cd / && "$HELPERS")"; st=$?
-assert_status "the default listing succeeds" "$st" 0
-assert_eq "it lists exactly the non-cmd_ functions of every module" \
-  "$(index_names "$out")" "$(index_expected "${index_modules[@]}")"
-assert_eq "under one header per module, in file order, relative to the repo root" \
-  "$(printf '%s\n' "$out" | grep '^# ')" "$(printf '# %s\n' "${index_modules[@]}")"
-index_default="$out"
+out="$(cd / && "$HELPERS" 2>&1 >/dev/null </dev/null)"; st=$?
+assert_status "a run with no arguments is a usage error" "$st" 2
+assert_contains "and prints a usage line on stderr" "$out" "usage: "
 
 out="$(cd / && "$HELPERS" --tests)"; st=$?
 assert_status "the --tests listing succeeds" "$st" 0
@@ -3700,15 +3734,14 @@ assert_eq "under their headers" "$(printf '%s\n' "$out" | grep '^# ')" \
   "$(printf '# %s\n' "${index_tests[@]}")"
 
 undescribed=""
-for name in list_has git_config_unset capture \
-  on_disk counting_starts new_repo; do
-  grep -qE "^$name"$'\t''[^-]' <<<"$index_default"$'\n'"$out" \
-    || undescribed+=" $name"
+for name in assert_lt counting_starts fifo_bounded; do
+  grep -qE "^$name"$'\t''[^-]' <<<"$out" || undescribed+=" $name"
 done
-assert_eq "each of six commented helpers prints a description" "$undescribed" ""
+assert_eq "each of three commented helpers prints a description" "$undescribed" ""
 
 index_dir="$(tree_copy scripts)"
-plant_file "$index_dir/orch" zz-planted.sh <<'PLANTED'
+mkdir "$index_dir/planted"
+plant_file "$index_dir/planted" zz-planted.sh <<'PLANTED'
   # planted_one <a> [b]: the first line of its comment,
   # not its second.
   planted_one() { :; }
@@ -3736,7 +3769,7 @@ plant_file "$index_dir/orch" zz-planted.sh <<'PLANTED'
   # the second line, where the signature filled the first.
   planted_long() { :; }
 PLANTED
-index_want="# orch/zz-planted.sh
+index_want="# planted/zz-planted.sh
 planted_one	the first line of its comment,
 planted_spaced	Spaced, its comment holding no signature.
 planted_bare	-
@@ -3745,37 +3778,37 @@ planted_second	-
 planted_awk	-
 planted_last	-
 planted_long	the second line, where the signature filled the first."
-out="$(cd "$index_dir" && ./dev/helpers.sh orch/zz-planted.sh)"; st=$?
+out="$(cd "$index_dir" && ./dev/helpers.sh planted/zz-planted.sh)"; st=$?
 assert_status "a file argument succeeds" "$st" 0
 assert_eq "it lists that file alone, under the path as given: one-liners and name () definitions, a stripped signature or the line after one filling the first, - for no comment directly above, no cmd_ or embedded function" \
   "$out" "$index_want"
-out="$(cd / && "$index_dir/dev/helpers.sh" "$index_dir/orch/zz-planted.sh")"; st=$?
+out="$(cd / && "$index_dir/dev/helpers.sh" "$index_dir/planted/zz-planted.sh")"; st=$?
 assert_eq "an absolute file argument is its own header" \
-  "$(printf '%s\n' "$out" | sed -n 1p)" "# $index_dir/orch/zz-planted.sh"
-plant_file "$index_dir/orch" zz-x1-ends-in-comment.sh <<'PLANTED'
+  "$(printf '%s\n' "$out" | sed -n 1p)" "# $index_dir/planted/zz-planted.sh"
+# The copy's last three --tests files, replaced: one ending in a comment
+# block, one opening with a function, one empty.
+plant_file "$index_dir/test" fifo.sh <<'PLANTED'
 x1_fn() { :; }
 # a comment block ending the file, describing nothing in the next
 PLANTED
-plant_file "$index_dir/orch" zz-x2-opens-with-function.sh <<'PLANTED'
+plant_file "$index_dir/test" counting.sh <<'PLANTED'
 x2_first() { :; }
 PLANTED
-: >"$index_dir/orch/zz-x3-empty.sh"
+: >"$index_dir/test/fails.sh"
 index_awk="$(counting_bin awk)"
-out="$(cd / && PATH="$index_awk:$PATH" "$index_dir/dev/helpers.sh")"
-assert_eq "the default listing starts exactly one awk" "$(counting_starts "$index_awk" awk)" 1
-assert_eq "a comment block ending one file describes nothing in the next, and an empty module is headed: one blank line between files" \
-  "$(printf '%s\n' "$out" | sed -n '/^# scripts\/orch\/zz-x1-ends-in-comment.sh$/,$p')" \
-  "# scripts/orch/zz-x1-ends-in-comment.sh
+out="$(cd / && PATH="$index_awk:$PATH" "$index_dir/dev/helpers.sh" --tests)"
+assert_eq "the --tests listing starts exactly one awk" "$(counting_starts "$index_awk" awk)" 1
+assert_eq "a comment block ending one file describes nothing in the next, and an empty file is headed: one blank line between files" \
+  "$(printf '%s\n' "$out" | sed -n '/^# scripts\/test\/fifo.sh$/,$p')" \
+  "# scripts/test/fifo.sh
 x1_fn	-
 
-# scripts/orch/zz-x2-opens-with-function.sh
+# scripts/test/counting.sh
 x2_first	-
 
-# scripts/orch/zz-x3-empty.sh"
-assert_eq "the default listing of a copy includes a planted module" \
-  "$(printf '%s\n' "$out" | grep -c '^# scripts/orch/zz-planted.sh$')" 1
+# scripts/test/fails.sh"
 
-plant_file "$index_dir/orch" zz-subst.sh <<'PLANTED'
+plant_file "$index_dir/planted" zz-subst.sh <<'PLANTED'
 real_before() { :; }
 x=$(
 cmd
@@ -3789,20 +3822,20 @@ planted_in_backtick() { :; }
 `
 real_after() { :; }
 PLANTED
-out="$(cd "$index_dir" && ./dev/helpers.sh orch/zz-subst.sh)"
+out="$(cd "$index_dir" && ./dev/helpers.sh planted/zz-subst.sh)"
 assert_eq "a column-0 definition inside a multi-line \$(...), \${...} or backtick substitution is not listed" \
-  "$out" "# orch/zz-subst.sh
+  "$out" "# planted/zz-subst.sh
 real_before	-
 real_after	-"
 nolib_dir="$(tree_copy scripts)"
 rm -f "$nolib_dir/test/shell_code.awk"
-out="$(cd / && "$nolib_dir/dev/helpers.sh" 2>&1)"; st=$?
+out="$(cd / && "$nolib_dir/dev/helpers.sh" --tests 2>&1)"; st=$?
 assert_status "the helper index without its library exits non-zero" "$st" 1
 assert_contains "naming the file" "$out" "scripts/test/shell_code.awk"
 rm -rf "${nolib_dir%/scripts}"
 
-for args in "--tests orch/zz-planted.sh" "orch/missing.sh" "--bogus" \
-  "orch/zz-planted.sh orch/common.sh"; do
+for args in "--tests planted/zz-planted.sh" "planted/missing.sh" "--bogus" \
+  "planted/zz-planted.sh planted/zz-subst.sh"; do
   # shellcheck disable=SC2086 # the words are the arguments
   out="$(cd "$index_dir" && ./dev/helpers.sh $args 2>&1 >/dev/null)"; st=$?
   assert_status "helpers.sh $args is a usage error" "$st" 2
@@ -4199,12 +4232,11 @@ af="$(mktemp -d)"
 tr_init "$af"
 tr_put "$af" scripts/test/orch/branch.sh 'x=1' '# --- branch create ---' '# --- branch (x.y) retire ---'
 tr_put "$af" scripts/test/orch/planted.sh '# --- planted ---'
-tr_put "$af" scripts/test/orch/common.sh '# --- common one ---'
 for af_f in init redo review; do
   tr_put "$af" "scripts/test/orch/$af_f.sh" "# --- $af_f s ---"
 done
 tr_put "$af" scripts/test/orch/hook-edit-width.sh '# --- edit width s ---'
-for af_f in scripts/orch.sh scripts/orch/common.sh scripts/orch/branch.sh \
+for af_f in scripts/orch.sh scripts/orch/branch.sh \
   scripts/orch/planted.sh scripts/test/orch/setup.sh \
   scripts/test/gh_adapter_fake.sh \
   scripts/version-bump.sh scripts/autopilot-up.py \
@@ -4331,8 +4363,6 @@ af_row "a module with no section file of its own falls back to all.sh" \
 # The core set (#3548): the harness sections and every suite but
 # orch_test.sh, together with the rest of the diff's selection.
 af_row "orch.sh selects the core set" scripts/orch.sh "$TR_GATE,$TR_CORE,scripts/orch.sh"
-af_row "the common module selects the core set and its own section file" scripts/orch/common.sh \
-  "$TR_GATE,common one,$TR_HARNESS,$af_core_s,scripts/orch/common.sh"
 for af_f in all.sh git_env.sh orch_test.sh affected.sh test_jobs.sh report.sh test_tree.sh; do
   af_reset
   printf '# touched\n' >>"$af/scripts/test/$af_f"
@@ -4348,10 +4378,6 @@ af_reset
 tr_put "$af" scripts/orch.sh changed
 tr_put "$af" docs/a.md again
 assert_eq "a doc beside the core set adds nothing" "$(tr_plan "$af" origin/rel)" "$TR_GATE,$TR_CORE,scripts/orch.sh"
-af_reset
-tr_put "$af" scripts/test/orch/common.sh '# --- common one ---' '# --- common two ---'
-assert_eq "the common module's section file selects its own sections alone" "$(tr_plan "$af" origin/rel)" \
-  "$TR_GATE,common one,common two,docs_lint.sh,scripts/test/orch/common.sh"
 
 # The new rows (#3548).
 af_width_s="$TR_HARNESS,edit width s,docs_lint.sh"
@@ -4739,11 +4765,11 @@ unset -f af_reset af_row
 echo
 echo "the row rule (#3549)"
 af_script="$PLUGIN_ROOT/scripts/test/affected.sh"
-out="$(bash "$af_script" --row scripts/orch/common.sh scripts/version-bump.sh scripts/dev/helpers.sh \
+out="$(bash "$af_script" --row scripts/orch.sh scripts/version-bump.sh scripts/dev/helpers.sh \
   scripts/test/version_bump_test.sh scripts/test/orch/setup.sh scripts/test/section-durations.tsv \
   scripts/nothing.txt scripts/orch/zz-no-section.sh scripts/orch/zz-gone.sh </dev/null)"; st=$?
 assert_status "--row exits 0 whether it prints named or none" "$st" 0
-assert_eq "--row prints named for each kind of row and none for an unnamed path" "$out" "scripts/orch/common.sh	named
+assert_eq "--row prints named for each kind of row and none for an unnamed path" "$out" "scripts/orch.sh	named
 scripts/version-bump.sh	named
 scripts/dev/helpers.sh	named
 scripts/test/version_bump_test.sh	named
@@ -4754,10 +4780,10 @@ scripts/orch/zz-no-section.sh	none
 scripts/orch/zz-gone.sh	none"
 out="$(bash "$af_script" --row scripts/test/orch/zz-nonexistent.sh </dev/null)"
 assert_eq "--row matches a path that does not exist by name" "$out" "scripts/test/orch/zz-nonexistent.sh	named"
-out="$(bash "$af_script" --row --plan scripts/orch/common.sh 2>&1 </dev/null)"; st=$?
+out="$(bash "$af_script" --row --plan scripts/orch.sh 2>&1 </dev/null)"; st=$?
 assert_status "--row beside --plan is refused" "$st" 2
 assert_contains "--row beside --plan prints the usage" "$out" "usage: affected.sh"
-out="$(bash "$af_script" HEAD --row scripts/orch/common.sh 2>&1 </dev/null)"; st=$?
+out="$(bash "$af_script" HEAD --row scripts/orch.sh 2>&1 </dev/null)"; st=$?
 assert_status "--row beside a <ref> is refused" "$st" 2
 out="$(bash "$af_script" --row 2>&1 </dev/null)"; st=$?
 assert_status "--row with no path is refused" "$st" 2

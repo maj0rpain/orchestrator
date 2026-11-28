@@ -25,7 +25,7 @@ While iterating, run only the section you are working on, in quiet mode:
 `ORCH_TEST_ONLY=<section> ORCH_TEST_QUIET=1 scripts/test/orch_test.sh`, where
 `<section>` is an extended regex matched, ignoring case, against the `# ---`
 section titles (every top-level branch of an alternation must match a section),
-e.g. `ORCH_TEST_ONLY='^list_has$'` or
+e.g. `ORCH_TEST_ONLY='^isolation$'` or
 `ORCH_TEST_ONLY='^the Flow state module'`. Run `scripts/test/affected.sh`
 before each commit. CI runs the whole suite on every PR through all.sh, which
 starts its other suites one by one, each waiting for a pool slot when none is
@@ -87,8 +87,7 @@ tests and the `.orchestrator` entry classification
 
 orch_test.sh is the suite's runner and holds no test. Its `# ---` sections live
 under `scripts/test/orch/`, one file per bash file they test, named as it is:
-`common.sh` the sections on `scripts/orch/common.sh`'s own helpers and
-`hook-edit-width.sh` those on the dev width hook,
+`hook-edit-width.sh` the sections on the dev width hook,
 `scripts/dev/hook-edit-width.sh`; beside them `harness.sh` holds the
 harness's own
 (the section filter, quiet mode, all.sh), and `setup.sh` the shared setup and
@@ -260,10 +259,8 @@ helper's whole body is checked too: see Test helpers below.
 orch.sh's own code is all Python: every noun's code is in the Python package
 (see The Python package above), each helper in the package module of the
 concept it serves, whichever modules call it, and a noun reaches GitHub through
-the Python gh adapter, `scripts/orch_py/orch/gh.py`. The bash module directory,
-`scripts/orch/`, holds only `common.sh`: the bash primitives no concept owns
-(die, warn, capture and the like), sourced by the autopilot scripts and the
-bash test sections; orch.sh sources nothing. The
+the Python gh adapter, `scripts/orch_py/orch/gh.py`. There is no bash module
+directory: orch.sh sources nothing, and no script sources a bash module. The
 concept modules with no noun - the Checkout module (`orch/checkout.py`), the
 Trust module (`orch/trust.py`), and the Filed finding, Liveness, Session log,
 Standing, Comments, Issue timeline and Marked comment modules
@@ -353,12 +350,12 @@ and ships no version bump; the other rules still hold.
 ### Test helpers
 
 `scripts/dev/helpers.sh` is the helper index, read from the code so it cannot
-drift: run it rather than grepping for a helper. Bare, it lists every function
-of the bash module directory (`scripts/orch/*.sh`, `common.sh` alone) under a
+drift: run it rather than grepping for a helper. It lists functions under a
 `# <path>` header per file, each with the first line of the comment above it -
 its second line where the first holds only the `<name> <args>:` signature -
-or `-` where there is none; `cmd_*` entry points are left out. `--tests` lists
-the shared test setup (`scripts/test/orch/setup.sh`), the gh fake's store layout
+or `-` where there is none; `cmd_*` entry points are left out. Run with no
+arguments it is a usage error, exit 2. `--tests` lists the shared test setup
+(`scripts/test/orch/setup.sh`), the gh fake's store layout
 (`scripts/test/gh_adapter_fake.sh`, which holds no function) and the assertion
 tally (`scripts/test/tally.sh`: `ok`, `bad`, `skip`, which count even inside a
 `( ... )` subshell, and `tally_summary`, the ending each standalone suite calls)
@@ -368,8 +365,8 @@ and the bounded FIFO wait (`scripts/test/fifo.sh`: `fifo_bounded`,
 `counting_stdin_bin`, which records the bytes offered on stdin, and
 `counting_bytes`, their sum) and the failing-command fixture
 (`scripts/test/fails.sh`: `fails_bin`, a stub that fails the calls whose
-arguments match a glob, with any status, and runs the real command otherwise)
-instead - their fixtures, fakes and assertions. A `<file>` argument lists that
+arguments match a glob, with any status, and runs the real command otherwise):
+their fixtures, fakes and assertions. A `<file>` argument lists that
 one bash file alone, e.g. `scripts/dev/helpers.sh scripts/test/docs_lint.sh`.
 harness.sh's helper index section checks it against what bash itself defines.
 
@@ -389,8 +386,8 @@ exempt a deliberate repeat with a comment on the line just before it,
 
 The fixtures to reach for first:
 
-- `new_repo`: a fresh repo with one commit and an origin resolving to the repo
-  `o/r`, the cwd inside it.
+- `new_repo`, in harness.sh's preamble: a fresh repo with one commit and an
+  origin resolving to the repo `o/r`, the cwd inside it.
 - `counting_bin <cmd>`: a stub that counts its starts, for a test that pins
   how many times a command ran.
 - `fails_bin`: a stub that fails the calls whose arguments match a glob and
@@ -452,7 +449,7 @@ child bash that does not inherit `-x`, so run it sequentially:
 `ORCH_TEST_ONLY='^<section>$' ORCH_TEST_JOBS=1 bash -x
 scripts/test/orch_test.sh`.
 
-`common.sh`, the autopilot scripts and the test suite target bash 4.2+:
+The test suite targets bash 4.2+:
 `mapfile`, `declare -A` and `printf -v` are fine. `orch.sh` is bash 3.2-safe,
 because it runs under macOS's `/bin/bash`: it has no version guard, and its
 lines use no namerefs, `mapfile`, `declare -A`, `declare -g`, `[[ -v ]]` or
@@ -532,14 +529,13 @@ scripts/orch_py/orch/autopilot_container.py the entrypoint's steps, main(argv, e
 scripts/orch_py/orch/hooks/   the hooks ported to Python, each module's main(stdin_text, env) returning its output and exit status: core.py what every hook shares (the payload reader, both hosts' deny, block and context shapes, marker paths, the tool-path handling, the plugin root), grilling.py (the planning message, on PostToolUse for Skill and on Junie's UserPromptSubmit, its marker written only once the message is built, its output pinned to the bash hook's by the golden files of tests/grilling/), guard.py (the edit guard, its repo root resolved by git), session_start.py, quick_implement.py, paste_guard.py (both paste guards, PreToolUse on AskUserQuestion as main and Stop as stop_main, sharing one bounded transcript scan; the PreToolUse one is Claude Code only) and bash_guard.py (the Bash hook, making the one decision on plugin subagents' and autopilot Bash calls, in order: deny an unquoted pgrep or pkill word under every mode, else deny a plain stdin read under any mode but bypassPermissions, else rewrite the command to close stdin under bypassPermissions), with bash_walk.py, the command walker it reads, a faithful port of the bash walker, not built on shlex; tested in-process, and end to end from hooks.json in tests/test_hook_entry.py
 scripts/orch_py/requirements-dev.txt the pinned dev dependencies: pytest, pytest-xdist, pytest-timeout (the package itself needs none)
 scripts/orch_py/pytest.ini    the pytest settings: the tests folder, the package on the module path, the per-test timeout, no cache directory
-scripts/orch/common.sh        the bash primitives no concept owns (die, warn, capture, ...), the one file left in scripts/orch/, sourced by the autopilot scripts and the bash test sections
 scripts/autopilot-up.py        the autopilot-up entry, run as it is or as `python3 scripts/autopilot-up.py`: below Python 3.9 it exits 1 with an `orch:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.autopilot_up's main the checkout above it
 scripts/orch_py/orch/autopilot_up.py brings the autopilot compose projects up or rebuilds them from the checkout (how-it-works' Updating the plugin): main(argv, env, root), tested in `tests/test_autopilot_up.py` against FakeDocker and real git
 scripts/orch_py/orch/docker.py the docker adapter, the one place the plugin runs `docker`: each operation takes its directory and env, a compose one from docker/ with ORCH_ENV_FILE, --env-file and -p; adapter(env) picks FakeDocker when ORCH_DOCKER_FAKE_STORE is set
 scripts/orch_py/orch/docker_fake.py FakeDocker, the docker adapter's fake: its `docker` runs answered from per-project canned files in the ORCH_DOCKER_FAKE_STORE store, which records each call; DockerStore seeds the store and reads the calls back
 docker/                       the autopilot container: `Dockerfile`, `compose.yaml` and `.env.example` (how-it-works' Autopilot Setup documents them)
 scripts/version-bump.sh       the version-bump Action's script: changelog fragments into one version bump (Develop)
-scripts/dev/helpers.sh        the helper index: every module or test helper with its one-line purpose (Develop, Test helpers)
+scripts/dev/helpers.sh        the helper index: every shared test helper, or every function of one bash file, with its one-line purpose (Develop, Test helpers)
 scripts/dev/lens-bench.sh     the lens benchmark: run collects headless runs of a lens definition, measure turns them into a Markdown report of per-run cost, coverage, a summary and a diagnosis of the turns spent locating code the spec names (Develop, Measuring a lens)
 scripts/dev/section-durations.sh rewrites scripts/test/section-durations.tsv: a full refresh measures every orch_test.sh section, the other suites and shellcheck; `--stale` records only the lines out of date (Develop)
 scripts/dev/width.sh          the line-width rule, whole: which files it covers and which lines are past 80 columns; docs_lint.sh's scan_line_width wraps it (Develop)
@@ -558,7 +554,6 @@ scripts/test/git_env.sh      `test_git_env_clear`, which every suite runner sour
 scripts/test/shell_code.awk    the SHELL_CODE_AWK library, the one rule of what counts as code in a shell file: setup.sh, docs_lint.sh, width.sh and the helper index each load it whole
 scripts/test/orch/setup.sh    the orch.sh suite's shared setup (helpers used by more than one file) and summary
 scripts/test/orch/harness.sh  the harness's own sections: isolation, the section filter, quiet mode, all.sh
-scripts/test/orch/common.sh   the sections on scripts/orch/common.sh's own helpers, sourcing it alone
 scripts/test/orch/hook-edit-width.sh the dev width hook's sections (scripts/dev/hook-edit-width.sh), on an Edit and on a Bash call, named as the file is
 docs/how-it-works.md          the phases, every command in full, the base branch, hosts, and activation
 docs/host-capabilities.md     how each host provides each capability a skill names, and the fallbacks

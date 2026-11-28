@@ -1,5 +1,5 @@
 """The flow-less entries classification: every top-level .orchestrator/<name>
-the code builds, in the bash scripts and the Python package, is on the Python
+the code builds, in orch.sh and the Python package, is on the Python
 FLOW_LESS_ENTRIES or among the flow's own entries, and every listed entry is
 built somewhere. A scan of the source text, so a new entry is classified the
 day it is written."""
@@ -43,13 +43,13 @@ def last_part(match: str) -> str:
 
 def built_entries(scripts: Path) -> set:
     """Every top-level .orchestrator/<name> the code under <scripts> builds:
-    in orch.sh and orch/*.sh as $ORCH/<name>,
-    $ORCH_DIR_NAME/<name>, $home/<name>, or a printf format '%s/<name>' or
-    '%s/%s/<name>' on a line naming $ORCH or $ORCH_DIR_NAME; in the Python
+    in orch.sh as $ORCH/<name>, $ORCH_DIR_NAME/<name>, $home/<name>, or a
+    printf format '%s/<name>' or '%s/%s/<name>' on a line naming $ORCH or
+    $ORCH_DIR_NAME; in the Python
     package's orch_py/orch/*.py as a join's ORCH_DIR_NAME, "<name>", a format
     "%s/%s/<name>" on a line naming ORCH_DIR_NAME, or orch_dir + "/<name>",
     the orchestrator directory handed in."""
-    bash = [scripts / "orch.sh", *sorted((scripts / "orch").glob("*.sh"))]
+    bash = [scripts / "orch.sh"]
     python = sorted((scripts / "orch_py" / "orch").glob("*.py"))
     found = set()
     for line in source_lines(p for p in bash if p.is_file()):
@@ -79,11 +79,8 @@ def classification_report(scripts: Path, flow_less) -> str:
 def scripts_copy(tmp_path: Path) -> Path:
     """The scanned files of the scripts directory, copied under tmp_path."""
     root = tmp_path / "scripts"
-    (root / "orch").mkdir(parents=True)
     (root / "orch_py" / "orch").mkdir(parents=True)
     shutil.copy(SCRIPTS / "orch.sh", root / "orch.sh")
-    for f in (SCRIPTS / "orch").glob("*.sh"):
-        shutil.copy(f, root / "orch" / f.name)
     for f in (SCRIPTS / "orch_py" / "orch").glob("*.py"):
         shutil.copy(f, root / "orch_py" / "orch" / f.name)
     return root
@@ -94,8 +91,8 @@ def test_every_top_level_orchestrator_entry_the_code_builds_is_classified():
 
 
 @pytest.mark.parametrize("where, line, name", [
-    ("orch/common.sh", 'newthing_dir() { printf "%s\\n" "$ORCH/brandnew"; }', "brandnew"),
-    ("orch/common.sh", "printf '%s/bashformat' \"$ORCH_DIR_NAME\"", "bashformat"),
+    ("orch.sh", 'newthing_dir() { printf "%s\\n" "$ORCH/brandnew"; }', "brandnew"),
+    ("orch.sh", "printf '%s/bashformat' \"$ORCH_DIR_NAME\"", "bashformat"),
     ("orch_py/orch/checkout.py", 'PY_NEW = os.path.join("/", ORCH_DIR_NAME, "pynew")', "pynew"),
     ("orch_py/orch/checkout.py", 'PY_FMT = "%s/%s/pyformat/%s" % ("/", ORCH_DIR_NAME, 1)',
      "pyformat"),
