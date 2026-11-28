@@ -6,7 +6,6 @@ those of the bash suite it replaces, the deleted autopilot_up_test.sh,
 carried over."""
 from __future__ import annotations
 
-import locale
 import os
 import shutil
 import subprocess
@@ -15,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, imported_roots, run_git
+from conftest import git_repo, has_locale, imported_roots, run_git
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -701,17 +700,6 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
         "up output\n", 0)
     assert "compose --env-file .env up -d --build|%s|.env" % (root / "docker") in \
         (tmp_path / "docker.log").read_text().split("\n")
-
-
-def has_locale(name):
-    """Whether this host can collate by locale <name>."""
-    saved = locale.setlocale(locale.LC_COLLATE)
-    try:
-        locale.setlocale(locale.LC_COLLATE, name)
-    except locale.Error:
-        return False
-    locale.setlocale(locale.LC_COLLATE, saved)
-    return True
 
 
 @pytest.mark.skipif(not has_locale("en_US.UTF-8"), reason="needs the en_US.UTF-8 locale")

@@ -324,16 +324,16 @@ bump: minor
 
 Two PRs never touch the same fragment, so PRs open at the same time never
 conflict on `plugin.json` or `CHANGELOG.md`. On every push to `main`, the
-version-bump Action (`.github/workflows/version-bump.yml`) runs
-`scripts/version-bump.sh`, which gathers every fragment on `main` into one
+version-bump Action (`.github/workflows/version-bump.yml`) runs `python3
+scripts/version-bump.py`, which gathers every fragment on `main` into one
 version bump: `version` raised by the highest level among them, one `## <new
 version>` entry on top of `CHANGELOG.md` carrying their prose in issue-number
 order, the fragments deleted, `.gitkeep` left in place. The Action commits that
 as `Release <version>` and pushes it; a push that loses a race with another
-merge leaves the fragments to that merge's run. Run `scripts/version-bump.sh`
-from a scratch copy of the checkout to see how a fragment renders: it edits the
-files in place and does not commit. `scripts/test/version_bump_test.sh` tests
-it.
+merge leaves the fragments to that merge's run. Run `python3
+scripts/version-bump.py` from a scratch copy of the checkout to see how a
+fragment renders: it edits the files in place and does not commit.
+`scripts/orch_py/tests/test_version_bump.py` tests it.
 
 CI enforces the rule through its own workflow, `.github/workflows/fragment.yml`,
 which runs the fragment rule through `docs_lint.sh --base-rules`, and reruns
@@ -543,9 +543,10 @@ scripts/orch_py/pytest.ini    the pytest settings: the tests folder, the package
 scripts/autopilot-up.py        the autopilot-up entry, run as it is or as `python3 scripts/autopilot-up.py`: below Python 3.9 it exits 1 with an `orch:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.autopilot_up's main the checkout above it
 scripts/orch_py/orch/autopilot_up.py brings the autopilot compose projects up or rebuilds them from the checkout (how-it-works' Updating the plugin): main(argv, env, root), tested in `tests/test_autopilot_up.py` against FakeDocker and real git
 scripts/orch_py/orch/docker.py the docker adapter, the one place the plugin runs `docker`: each operation takes its directory and env, a compose one from docker/ with ORCH_ENV_FILE, --env-file and -p; adapter(env) picks FakeDocker when ORCH_DOCKER_FAKE_STORE is set
+scripts/orch_py/orch/version_bump.py gathers the changelog fragments into one version bump, a port of the deleted version-bump.sh byte for byte: main(root), tested in `tests/test_version_bump.py` on checkouts built in tmp_path
 scripts/orch_py/orch/docker_fake.py FakeDocker, the docker adapter's fake: its `docker` runs answered from per-project canned files in the ORCH_DOCKER_FAKE_STORE store, which records each call; DockerStore seeds the store and reads the calls back
 docker/                       the autopilot container: `Dockerfile`, `compose.yaml` and `.env.example` (how-it-works' Autopilot Setup documents them)
-scripts/version-bump.sh       the version-bump Action's script: changelog fragments into one version bump (Develop)
+scripts/version-bump.py       the version-bump Action's script, run from the checkout's root as `python3 scripts/version-bump.py`: below Python 3.9 it exits 1 with a `version-bump:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.version_bump's main the working directory (Develop)
 scripts/dev/helpers.sh        the helper index: every shared test helper, or every function of one bash file, with its one-line purpose (Develop, Test helpers)
 scripts/dev/lens-bench.sh     the lens benchmark: run collects headless runs of a lens definition, measure turns them into a Markdown report of per-run cost, coverage, a summary and a diagnosis of the turns spent locating code the spec names (Develop, Measuring a lens)
 scripts/dev/section-durations.sh rewrites scripts/test/section-durations.tsv: a full refresh measures every orch_test.sh section, the other suites and shellcheck; `--stale` records only the lines out of date (Develop)

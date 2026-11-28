@@ -382,7 +382,7 @@ version_field() {
 # scan_changelog_fragments <plugin root> <base commit> [<no bump>]: the
 # root's HEAD, against its merge-base with <base commit>. Unless <no bump> is
 # non-empty, it adds exactly one file under changelog.d/, named <digits>.md
-# and well-formed as scripts/version-bump.sh reads it. Always: plugin.json's
+# and well-formed as scripts/version-bump.py reads it. Always: plugin.json's
 # version is unchanged, CHANGELOG.md gains no ## heading, and no fragment the
 # merge-base holds is modified or deleted. changelog.d/.gitkeep is not a
 # fragment: adding it counts for nothing, and changing it is flagged on its
@@ -397,9 +397,9 @@ scan_changelog_fragments() {
     if [ "$path" = changelog.d/.gitkeep ]; then
       case "$status" in
         A) ;;
-        M) echo "$path: modified; version-bump.sh keeps it" ;;
-        D) echo "$path: deleted; version-bump.sh keeps it" ;;
-        *) echo "$path: changed ($status); version-bump.sh keeps it" ;;
+        M) echo "$path: modified; version-bump.py keeps it" ;;
+        D) echo "$path: deleted; version-bump.py keeps it" ;;
+        *) echo "$path: changed ($status); version-bump.py keeps it" ;;
       esac
       continue
     fi
@@ -427,7 +427,7 @@ scan_changelog_fragments() {
       done
       printf '%s\n' '## 0.0.0' '' 'Scratch.' >"$frag/CHANGELOG.md"
       git -C "$r" show "HEAD:${added[0]}" >"$frag/${added[0]}"
-      (cd "$frag" && bash "$PLUGIN_ROOT/scripts/version-bump.sh" 2>&1 >/dev/null) |
+      (cd "$frag" && python3 "$PLUGIN_ROOT/scripts/version-bump.py" 2>&1 >/dev/null) |
         sed 's/^version-bump: //'
       issue="$(basename "${added[0]}" .md)"
       if ! parent="$(cd "$r" && issue_parent_url "$issue")"; then
@@ -5037,12 +5037,12 @@ fixture="$(gitkeep_fixture)"
 rm "$fixture/changelog.d/.gitkeep"
 fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
 flags "a deleted .gitkeep is flagged with its own message" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: deleted; version-bump.sh keeps it"
+  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: deleted; version-bump.py keeps it"
 fixture="$(gitkeep_fixture)"
 echo kept >"$fixture/changelog.d/.gitkeep"
 fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
 flags "a modified .gitkeep is flagged with its own message" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: modified; version-bump.sh keeps it"
+  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: modified; version-bump.py keeps it"
 fixture="$(fragment_fixture)"
 fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
 flags "a fragment named for a sub-issue is flagged, naming its parent" \

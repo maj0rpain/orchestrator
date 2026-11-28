@@ -12,6 +12,7 @@ import ast
 import builtins
 import calendar
 import json
+import locale
 import os
 import stat
 import subprocess
@@ -258,6 +259,17 @@ def imported_roots(path):
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             names.add(node.module.split(".")[0])
     return names
+
+
+def has_locale(name):
+    """Whether this host can collate by locale <name>."""
+    saved = locale.setlocale(locale.LC_COLLATE)
+    try:
+        locale.setlocale(locale.LC_COLLATE, name)
+    except locale.Error:
+        return False
+    locale.setlocale(locale.LC_COLLATE, saved)
+    return True
 
 
 def git_repo(path, origin=None, object_format=None):
