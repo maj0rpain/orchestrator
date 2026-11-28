@@ -74,6 +74,7 @@ import re
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
+from orch.common import jq_tostring
 from orch.hooks import core
 
 # Seconds the guards keep re-reading the transcript for the paste before they
@@ -124,13 +125,6 @@ def _or(value, default):
     return default if value is None or value is False else value
 
 
-def _tostring(value) -> str:
-    """A string as it is, anything else as its compact JSON text."""
-    if isinstance(value, str):
-        return value
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-
-
 def _content(entry):
     return _get(_get(entry, "message"), "content")
 
@@ -160,7 +154,7 @@ def _apply_ids(entry) -> list:
         return []
     return [_or(use.get("id"), "") for use in _objects(content, "tool_use")
             if use.get("name") == "Bash"
-            and APPLY in _tostring(_or(_get(use.get("input"), "command"), ""))]
+            and APPLY in jq_tostring(_or(_get(use.get("input"), "command"), ""))]
 
 
 def _result_text(content) -> str:
@@ -170,7 +164,7 @@ def _result_text(content) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return "\n".join(_tostring(text) for text in
+    return "\n".join(jq_tostring(text) for text in
                      (_or(block.get("text"), "") for block in _objects(content, "text")))
 
 
@@ -252,7 +246,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                 return None
             content = _content(entry)
             if entry.get("type") == "assistant" and isinstance(content, list):
-                blocks += [_tostring(_or(block.get("text"), ""))
+                blocks += [jq_tostring(_or(block.get("text"), ""))
                            for block in _objects(content, "text")]
     return view, blocks
 

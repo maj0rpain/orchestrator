@@ -13,7 +13,6 @@ flow_state_active.
 from __future__ import annotations
 
 import os
-import subprocess
 from typing import Mapping, Optional
 
 from orch.hooks import core
@@ -21,25 +20,11 @@ from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, planning_allowlis
                                      planning_allowlisted, planning_excluded, planning_record)
 
 
-def _git(env: Mapping[str, str], directory: str, *args: str) -> Optional[str]:
-    """What `git -C <directory> <args>` prints in <env>, its trailing
-    newlines stripped as a command substitution strips them; None when it
-    fails or git cannot run. Its stderr is dropped."""
-    try:
-        run = subprocess.run(["git", "-C", directory, *args], env=dict(env),
-                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL)
-    except OSError:
-        return None
-    if run.returncode != 0:
-        return None
-    return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
-
-
 def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     """The root of the repo whose files the existing, physical <directory>
     holds, physical too; None when the file is somebody else's business: in
-    no git repo, or in a git dir with no working tree of its own.
+    no git repo, or in a git dir with no working tree of its own, or where
+    git cannot run in <env>.
 
     Inside a git dir the file belongs to the repo whose git dir it is (a hook
     is code). A git dir with core.worktree set, a submodule's absorbed one,
@@ -49,20 +34,28 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     dir) names no working tree of its own: the file is judged against the
     repo its parent directory is in, and let go when there is none. A bare
     repo's files are let go."""
-    if _git(env, directory, "rev-parse", "--is-inside-git-dir") != "true":
-        return _git(env, directory, "rev-parse", "--show-toplevel")
-    if _git(env, directory, "rev-parse", "--is-bare-repository") != "false":
+    # Imported only here, as repo_root runs only once the session is armed:
+    # an unguarded session's edit pays for no adapter import.
+    from orch.git import Git
+
+    git = Git(env=env)
+    try:
+        if not git.inside_git_dir_at(directory):
+            return git.toplevel_at(directory)
+        if git.bare_at(directory) is not False:
+            return None
+        common_gitdir = git.absolute_git_common_dir_at(directory)
+        if common_gitdir is None:
+            return None
+        if common_gitdir.endswith("/.git"):
+            outer_gitdir = common_gitdir
+        elif "/.git/" in common_gitdir:
+            outer_gitdir = common_gitdir.split("/.git/", 1)[0] + "/.git"
+        else:
+            return git.toplevel_at(common_gitdir.rpartition("/")[0])
+    except OSError:
+        # git cannot start in <env>: every rev-parse above fails alike.
         return None
-    common_gitdir = _git(env, directory, "rev-parse", "--path-format=absolute",
-                         "--git-common-dir")
-    if common_gitdir is None:
-        return None
-    if common_gitdir.endswith("/.git"):
-        outer_gitdir = common_gitdir
-    elif "/.git/" in common_gitdir:
-        outer_gitdir = common_gitdir.split("/.git/", 1)[0] + "/.git"
-    else:
-        return _git(env, common_gitdir.rpartition("/")[0], "rev-parse", "--show-toplevel")
     parent = outer_gitdir.rpartition("/")[0]
     # As `cd "$parent" && pwd -P`, which fails on an empty name.
     if not parent or not os.path.isdir(parent) or not os.access(parent, os.X_OK):

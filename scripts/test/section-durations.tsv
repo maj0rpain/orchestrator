@@ -38,8 +38,8 @@
 1	1	capture_err and capture without a temp file (#1780)	d8be158a8f938b5ffcaa99a410bfa08c437a0941
 3	4	capture, capture_err and file_read	72e2b88d4bb8e6247a803928d0183251c3c34b19
 1	1	die_hinted and die_opt_check	0cab9bc963c295a7d121fc3b92440846181296cf
-6	6	edit width hook (scripts/dev/hook-edit-width.sh)	cda1fce05c56f1ce5b907fa2336684ce5ea02e4b
-43	49	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	ae525d3e0059d3ab5460427204eb91d174e26382
+6	7	edit width hook (scripts/dev/hook-edit-width.sh)	17738e7ce90faf4bd00cbfa5f8691ae77bf3f44b
+43	46	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	494cf09f863604b04578fd0d2d064d6d3ac544d4
 213	167	docs_lint.sh	f0c96e4cc44eb538aa087e9d7bff807ffb7c53f8
 24	30	version_bump_test.sh	13c6acda626586d9df9be1d51a465dd889fdc723
 74	81	autopilot_container_test.sh	c2ee3c70644066d178983072ba4d5d0110e544bf

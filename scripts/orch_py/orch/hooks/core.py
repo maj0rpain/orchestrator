@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 from typing import Mapping, NamedTuple
 
+from orch.common import jq_tostring
 from orch.host import host_from_project_path
 
 
@@ -49,9 +50,7 @@ def _text(value) -> str:
     dropped."""
     if value is None or value is False:
         return ""
-    if not isinstance(value, str):
-        value = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-    return value.replace("\x00", "")
+    return jq_tostring(value).replace("\x00", "")
 
 
 def _fields(stdin_text: str) -> dict:
@@ -82,10 +81,10 @@ def read_payload(stdin_text: str) -> Payload:
     data = _fields(stdin_text)
     tool_input = data.get("tool_input") or {}
     project = _text(data.get("project_path"))
-    tool_path = ""
+    named_path = ""
     for key in ("file_path", "notebook_path", "path"):
         if tool_input.get(key) is not None and tool_input[key] is not False:
-            tool_path = _text(tool_input[key])
+            named_path = _text(tool_input[key])
             break
     return Payload(
         session=_text(data.get("session_id")),
@@ -94,7 +93,7 @@ def read_payload(stdin_text: str) -> Payload:
         event=_text(data.get("hook_event_name")),
         tool=_text(data.get("tool_name")),
         skill=_text(tool_input.get("skill")),
-        tool_path=tool_path,
+        tool_path=named_path,
         transcript=_text(data.get("transcript_path")),
         stop_active=data.get("stop_hook_active") is True,
         start_source=_text(data.get("source")),

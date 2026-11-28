@@ -16,7 +16,8 @@ checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
 copy gone), the capture of a call's stderr and death that bash's capture
 makes, with the first-line quote bash's err_line made (its bash copy gone),
-and the status a call ends with that bash's subshell gives (subshell).
+the status a call ends with that bash's subshell gives (subshell), and a
+JSON value as jq's tostring and string interpolation write it (jq_tostring).
 
 Every `orch: ` message goes through die or warn, as in the bash side's
 common.sh: die(message, 2) is the bash die2, for a command that reserves exit
@@ -28,6 +29,7 @@ the gh adapter's rate-limit failure - uses alone.
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import shutil
@@ -407,6 +409,15 @@ def temp_text_file(
         yield path
     finally:
         os.remove(path)
+
+
+def jq_tostring(value: Any) -> str:
+    """<value> as jq's tostring and string interpolation write it: a string
+    as itself, anything else - true and false as words, a number, null, an
+    array or object - as its compact JSON text, non-ASCII kept."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
 
 
 def list_join(items: Iterable[str]) -> str:

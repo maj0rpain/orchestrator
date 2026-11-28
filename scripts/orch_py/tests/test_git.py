@@ -606,6 +606,46 @@ def test_the_absolute_git_dir_at_a_worktree_reads_the_same_from_a_real_repo_and_
     assert fails_alike(Git(cwd=str(tmp_path)), "absolute_git_dir_at", str(tmp_path)) is None
 
 
+# --- the edit guard's operations ----------------------------------------------
+
+
+def test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake(worked, tmp_path):
+    wt = worktree_add(worked, tmp_path / "wt", "-b", "probe")
+    git = Git(cwd=str(tmp_path))
+    common = str((worked / ".git").resolve())
+
+    assert [alike(git, "inside_git_dir_at", str(worked / ".git")),
+            alike(git, "inside_git_dir_at", str(worked)),
+            alike(git, "bare_at", str(worked)),
+            alike(git, "absolute_git_common_dir_at", str(wt))] == [True, False, False, common]
+
+
+def test_a_bare_repo_is_bare_at(tmp_path):
+    bare = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
+                   stdin=subprocess.DEVNULL)
+
+    assert alike(Git(cwd=str(tmp_path)), "bare_at", str(bare)) is True
+
+
+def test_outside_a_repository_the_git_dir_probes_answer_could_not(tmp_path):
+    git = Git(cwd=str(tmp_path))
+
+    assert [fails_alike(git, name, str(tmp_path)) for name in
+            ("inside_git_dir_at", "bare_at", "absolute_git_common_dir_at")] == [False, None, None]
+
+
+def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
+    # GIT_DIR in the given environment names worked's repository for a
+    # directory in none; the process's own environment has no GIT_DIR.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    env = dict(os.environ, GIT_DIR=str(worked / ".git"))
+
+    assert Git(env=env).absolute_git_common_dir_at(str(elsewhere)) == \
+        str((worked / ".git").resolve())
+
+
 # --- the exclude writer's operation -------------------------------------------
 
 

@@ -1360,7 +1360,8 @@ FRESH_FLOW_LINES = [
 ]
 
 
-def test_a_fresh_flow_at_spec_is_healthy(capsys, seed, tmp_path):
+def test_a_fresh_flow_at_spec_is_healthy_with_no_jq_on_path(capsys, seed, tmp_path):
+    # flow_env's PATH holds a stub for each of TOOLS, git and gh, alone: no jq.
     flow(tmp_path)
 
     run = flow_doctor(capsys, seed, tmp_path)
@@ -1404,14 +1405,6 @@ def test_with_no_jq_on_path_bare_doctor_runs_every_flow_check(capsys, seed, tmp_
     run = orch_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path, "git", "gh"))
 
     assert (flow_lines(run), "skipped" in run.out) == (FRESH_FLOW_LINES, False)
-
-
-def test_doctor_flow_passes_with_no_jq_on_path(capsys, seed, tmp_path):
-    flow(tmp_path)
-
-    run = flow_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path, "git", "gh"))
-
-    assert (flow_lines(run), run.code) == (FRESH_FLOW_LINES, 0)
 
 
 @pytest.mark.parametrize("phase", ["nonsense", "spec implement", ""])

@@ -264,6 +264,32 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(path))
 
 
+@pytest.fixture
+def hook_env(tmp_path):
+    """A hook's environment, as orch.hooks hands it to a hook's main: TMPDIR,
+    where the planning markers live, a directory of its own, and PATH."""
+    markers = tmp_path / "tmp"
+    markers.mkdir()
+    return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
+
+
+@pytest.fixture
+def hook_repo(tmp_path):
+    """A fresh git repository at tmp_path/repo, physical, as a hook resolves
+    a repo root: its Path."""
+    root = tmp_path / "repo"
+    git_repo(root)
+    return root.resolve()
+
+
+def prompt_event(prompt, session, project):
+    """A Junie UserPromptSubmit hook payload: the repo in project_path, its
+    cwd ~/.junie, not the project."""
+    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                       "cwd": "/home/u/.junie", "project_path": str(project),
+                       "prompt": prompt})
+
+
 def origin_clone(origin, root, branch=None):
     """A fresh bare repository at <origin>, its initial branch <branch> when
     one is given, else git's default, and a fresh repository at <root> with

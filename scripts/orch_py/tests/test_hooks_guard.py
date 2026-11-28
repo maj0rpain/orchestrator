@@ -49,30 +49,20 @@ FLOW_STATE = (
 )
 
 
-@pytest.fixture
-def env(tmp_path):
-    """The guard's environment: TMPDIR, where the markers live, and PATH."""
-    markers = tmp_path / "tmp"
-    markers.mkdir()
-    return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
-
-
-def arm(env, session):
+def arm(hook_env, session):
     """<session> marked as planning, as the grilling hook marks it."""
-    with open(os.path.join(env["TMPDIR"], "orchestrator-grilling-" + session), "w"):
+    with open(os.path.join(hook_env["TMPDIR"], "orchestrator-grilling-" + session), "w"):
         pass
 
 
 @pytest.fixture
-def repo(tmp_path, env):
+def repo(hook_repo, hook_env):
     """A plain checkout, physical, holding docs/agents/, docs/adr/ and src/,
     with session s1 armed."""
-    root = tmp_path / "repo"
-    git_repo(root)
     for folder in ("docs/agents", "docs/adr", "src"):
-        (root / folder).mkdir(parents=True)
-    arm(env, "s1")
-    return root.resolve()
+        (hook_repo / folder).mkdir(parents=True)
+    arm(hook_env, "s1")
+    return hook_repo
 
 
 def edit(path, cwd, session="s1", tool="Edit", key="file_path"):
@@ -106,36 +96,37 @@ def reason_of(result):
     return reason
 
 
-def judged(env, path, cwd, **how):
+def judged(hook_env, path, cwd, **how):
     """The reason the guard denies an edit of <path> from <cwd> with, None
     when it allows it."""
-    return reason_of(guard.main(edit(path, cwd, **how), env))
+    return reason_of(guard.main(edit(path, cwd, **how), hook_env))
 
 
-def test_a_session_never_marked_as_planning_is_not_guarded(repo, env):
-    assert judged(env, repo / "src/main.ts", repo, session="never-planned") is None
+def test_a_session_never_marked_as_planning_is_not_guarded(repo, hook_env):
+    assert judged(hook_env, repo / "src/main.ts", repo, session="never-planned") is None
 
 
-def test_a_source_edit_during_planning_is_denied_naming_the_file(repo, env):
-    assert judged(env, repo / "src/main.ts", repo) == SOURCE % "src/main.ts"
+def test_a_source_edit_during_planning_is_denied_naming_the_file(repo, hook_env):
+    assert judged(hook_env, repo / "src/main.ts", repo) == SOURCE % "src/main.ts"
 
 
 @pytest.mark.parametrize("rel", ["docs/agents/domain.md", "docs/agents/x.md", ".scratch/ticket.md",
                                  ".scratch/x.md", ".orchestrator/handoff/01-plan.md",
                                  ".orchestrator/x"])
-def test_a_planning_artifact_is_allowed(repo, env, rel):
-    assert judged(env, repo / rel, repo) is None
+def test_a_planning_artifact_is_allowed(repo, hook_env, rel):
+    assert judged(hook_env, repo / rel, repo) is None
 
 
-def test_a_write_of_the_flow_state_file_is_denied_as_flow_state(repo, env):
-    assert judged(env, repo / ".orchestrator/state.json", repo, tool="Write") == \
+def test_a_write_of_the_flow_state_file_is_denied_as_flow_state(repo, hook_env):
+    assert judged(hook_env, repo / ".orchestrator/state.json", repo, tool="Write") == \
         FLOW_STATE % ".orchestrator/state.json"
 
 
 @pytest.mark.parametrize("rel", [".orchestrator/checkouts/x/src/a.ts",
                                  ".orchestrator/worktrees/t1/src/a.ts"])
-def test_another_checkout_s_file_under_the_allowlist_is_denied_with_its_redirect(repo, env, rel):
-    assert judged(env, repo / rel, repo) == OTHER_CHECKOUT % rel
+def test_another_checkout_s_file_under_the_allowlist_is_denied_with_its_redirect(
+        repo, hook_env, rel):
+    assert judged(hook_env, repo / rel, repo) == OTHER_CHECKOUT % rel
 
 
 @pytest.mark.parametrize("rel, named", [
@@ -146,13 +137,13 @@ def test_another_checkout_s_file_under_the_allowlist_is_denied_with_its_redirect
     ("docs/adr/0001-x.md", "docs/adr/0001-x.md"),
     ("docs/adr/../adr/x.md", "docs/adr/x.md"),
 ])
-def test_a_planning_record_is_denied_with_the_records_redirect(repo, env, rel, named):
-    assert judged(env, str(repo) + "/" + rel, repo) == RECORD % named
+def test_a_planning_record_is_denied_with_the_records_redirect(repo, hook_env, rel, named):
+    assert judged(hook_env, str(repo) + "/" + rel, repo) == RECORD % named
 
 
 @pytest.mark.parametrize("rel", ["docs/CONTEXT.md", "docs/GLOSSARY.md"])
-def test_a_lookalike_of_a_record_elsewhere_is_source(repo, env, rel):
-    assert judged(env, repo / rel, repo) == SOURCE % rel
+def test_a_lookalike_of_a_record_elsewhere_is_source(repo, hook_env, rel):
+    assert judged(hook_env, repo / rel, repo) == SOURCE % rel
 
 
 @pytest.mark.parametrize("rel, expected", [
@@ -161,43 +152,43 @@ def test_a_lookalike_of_a_record_elsewhere_is_source(repo, env, rel):
     ("docs/adr/0001-x.md", RECORD % "docs/adr/0001-x.md"),
     ("GLOSSARY.md", RECORD % "GLOSSARY.md"),
 ])
-def test_a_notebook_edit_is_judged_as_a_write_to_its_path(repo, env, rel, expected):
-    assert judged(env, repo / rel, repo, tool="NotebookEdit", key="notebook_path") == expected
+def test_a_notebook_edit_is_judged_as_a_write_to_its_path(repo, hook_env, rel, expected):
+    assert judged(hook_env, repo / rel, repo, tool="NotebookEdit", key="notebook_path") == expected
 
 
-def test_a_payload_naming_file_path_and_notebook_path_is_judged_by_file_path(repo, env):
+def test_a_payload_naming_file_path_and_notebook_path_is_judged_by_file_path(repo, hook_env):
     payload = json.dumps({"tool_name": "NotebookEdit", "session_id": "s1", "cwd": str(repo),
                           "tool_input": {"file_path": str(repo / "src/x.ts"),
                                          "notebook_path": str(repo / "docs/agents/n.ipynb")}})
 
-    assert reason_of(guard.main(payload, env)) == SOURCE % "src/x.ts"
+    assert reason_of(guard.main(payload, hook_env)) == SOURCE % "src/x.ts"
 
 
-def test_a_multi_edit_of_source_is_denied(repo, env):
-    assert judged(env, repo / "src/x.ts", repo, tool="MultiEdit") == SOURCE % "src/x.ts"
+def test_a_multi_edit_of_source_is_denied(repo, hook_env):
+    assert judged(hook_env, repo / "src/x.ts", repo, tool="MultiEdit") == SOURCE % "src/x.ts"
 
 
-def test_an_armed_session_s_edit_naming_no_path_is_allowed(repo, env):
+def test_an_armed_session_s_edit_naming_no_path_is_allowed(repo, hook_env):
     payload = json.dumps({"tool_name": "Edit", "session_id": "s1", "cwd": str(repo),
                           "tool_input": {}})
 
-    assert reason_of(guard.main(payload, env)) is None
+    assert reason_of(guard.main(payload, hook_env)) is None
 
 
 def test_a_payload_with_no_session_id_is_never_guarded_whatever_stale_markers_exist(
-        repo, env, monkeypatch):
-    arm(env, "unknown")
-    arm(env, "")
+        repo, hook_env, monkeypatch):
+    arm(hook_env, "unknown")
+    arm(hook_env, "")
     monkeypatch.chdir(repo)
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Edit",
                           "tool_input": {"file_path": str(repo / "src/main.ts")}})
 
-    assert guard.main(payload, env) == ("", "", 0)
+    assert guard.main(payload, hook_env) == ("", "", 0)
 
 
 @pytest.mark.parametrize("payload", ["not json", "[1,2]"])
-def test_a_payload_that_is_no_object_fails_open(env, payload):
-    assert guard.main(payload, env) == ("", "", 0)
+def test_a_payload_that_is_no_object_fails_open(hook_env, payload):
+    assert guard.main(payload, hook_env) == ("", "", 0)
 
 
 # Junie's tool input may name the file under `path`, and give it relative to
@@ -208,28 +199,28 @@ def test_a_payload_that_is_no_object_fails_open(env, payload):
     ("docs/adr/../../src/main.ts", SOURCE % "src/main.ts"),
     ("../sibling/x.ts", None),
 ], ids=["source", "planning-artifact", "dot-dot-out-of-an-allowlisted-dir", "out-of-the-repo"])
-def test_a_relative_path_is_judged_from_the_cwd(repo, env, given, expected):
-    assert judged(env, given, repo, key="path") == expected
+def test_a_relative_path_is_judged_from_the_cwd(repo, hook_env, given, expected):
+    assert judged(hook_env, given, repo, key="path") == expected
 
 
-def test_a_source_edit_named_under_path_is_denied(repo, env):
-    assert judged(env, repo / "src/main.ts", repo, tool="Write", key="path") == \
+def test_a_source_edit_named_under_path_is_denied(repo, hook_env):
+    assert judged(hook_env, repo / "src/main.ts", repo, tool="Write", key="path") == \
         SOURCE % "src/main.ts"
 
 
-def test_an_absolute_path_through_dot_dot_is_judged_by_where_it_lands(repo, env):
-    assert judged(env, str(repo) + "/.scratch/../src/main.ts", repo) == SOURCE % "src/main.ts"
+def test_an_absolute_path_through_dot_dot_is_judged_by_where_it_lands(repo, hook_env):
+    assert judged(hook_env, str(repo) + "/.scratch/../src/main.ts", repo) == SOURCE % "src/main.ts"
 
 
 def test_a_relative_path_with_no_cwd_resolves_against_the_process_working_directory(
-        repo, env, monkeypatch):
+        repo, hook_env, monkeypatch):
     monkeypatch.chdir(repo)
 
-    assert judged(env, "src/main.ts", None) == SOURCE % "src/main.ts"
+    assert judged(hook_env, "src/main.ts", None) == SOURCE % "src/main.ts"
 
 
-def test_a_file_outside_any_repo_is_allowed(repo, env):
-    assert judged(env, "/etc/hosts", repo) is None
+def test_a_file_outside_any_repo_is_allowed(repo, hook_env):
+    assert judged(hook_env, "/etc/hosts", repo) is None
 
 
 @pytest.fixture
@@ -274,12 +265,12 @@ def linked(repo, tmp_path):
         "symlink-loop", "dangling-allowlisted-name-to-missing-source",
         "file-symlink-under-a-directory-symlink", "notebook-source", "notebook-glossary"])
 def test_a_path_through_a_symlink_is_judged_by_its_physical_place(
-        repo, env, linked, given, at_repo, how, expected):
-    assert judged(env, linked / given, repo if at_repo else linked, **how) == expected
+        repo, hook_env, linked, given, at_repo, how, expected):
+    assert judged(hook_env, linked / given, repo if at_repo else linked, **how) == expected
 
 
-def test_a_relative_path_from_a_symlinked_cwd_is_judged_physically(repo, env, linked):
-    assert judged(env, "src/x.ts", linked) == SOURCE % "src/x.ts"
+def test_a_relative_path_from_a_symlinked_cwd_is_judged_physically(repo, hook_env, linked):
+    assert judged(hook_env, "src/x.ts", linked) == SOURCE % "src/x.ts"
 
 
 @pytest.fixture
@@ -313,33 +304,33 @@ def layout(repo):
         "side-checkout-source", "ticket-worktree-source", "nested-repo-source",
         "new-file-in-a-missing-dir", "hook-under-the-repo-s-git-dir", "side-checkout-adr",
         "side-checkout-planning-artifact"])
-def test_the_repo_policed_is_the_file_s_own(repo, env, layout, given, cwd, expected):
+def test_the_repo_policed_is_the_file_s_own(repo, hook_env, layout, given, cwd, expected):
     nest, side = layout
     places = {"repo": repo, "nest": nest, "side": side}
     first, _, rest = given.partition("/")
     path = places[first] / rest if first in places else repo / given
 
-    assert judged(env, path, places.get(cwd, cwd)) == expected
+    assert judged(hook_env, path, places.get(cwd, cwd)) == expected
 
 
 def test_a_symlinked_repo_is_judged_physically_from_a_nested_repo_s_cwd(
-        repo, env, layout, tmp_path):
+        repo, hook_env, layout, tmp_path):
     link = tmp_path / "sl2" / "link"
     link.parent.mkdir()
     link.symlink_to(repo)
 
-    assert judged(env, link / "src/x.ts", layout[0]) == SOURCE % "src/x.ts"
+    assert judged(hook_env, link / "src/x.ts", layout[0]) == SOURCE % "src/x.ts"
 
 
-def test_a_side_checkout_s_running_flow_lifts_only_its_own_files(repo, env, layout):
+def test_a_side_checkout_s_running_flow_lifts_only_its_own_files(repo, hook_env, layout):
     side = layout[1]
     hold_flow(side, slug="x", phase="implement", issue=None)
 
-    assert (judged(env, side / "src/x.ts", repo), judged(env, repo / "src/x.ts", side)) == \
-        (None, SOURCE % "src/x.ts")
+    assert (judged(hook_env, side / "src/x.ts", repo),
+            judged(hook_env, repo / "src/x.ts", side)) == (None, SOURCE % "src/x.ts")
 
 
-def test_a_hook_under_a_submodule_s_absorbed_git_dir_is_the_outer_repo_s(repo, env, tmp_path):
+def test_a_hook_under_a_submodule_s_absorbed_git_dir_is_the_outer_repo_s(repo, hook_env, tmp_path):
     origin = tmp_path / "lib-origin"
     git_repo(origin)
     run_git(origin, "commit", "-q", "--allow-empty", "-m", "lib")
@@ -347,74 +338,75 @@ def test_a_hook_under_a_submodule_s_absorbed_git_dir_is_the_outer_repo_s(repo, e
     hooks = repo / ".git/modules/lib/hooks"
     assert hooks.is_dir()
 
-    assert judged(env, hooks / "pre-commit", "/") == SOURCE % ".git/modules/lib/hooks/pre-commit"
+    assert judged(hook_env, hooks / "pre-commit", "/") == \
+        SOURCE % ".git/modules/lib/hooks/pre-commit"
 
 
 def test_a_file_inside_a_separate_git_dir_outside_any_working_tree_is_allowed(
-        repo, env, tmp_path):
+        repo, hook_env, tmp_path):
     work, store = tmp_path / "sepwt", tmp_path / "store" / "store.git"
     work.mkdir()
     store.parent.mkdir()
     run_git(work, "init", "-q", "--separate-git-dir", str(store))
 
-    assert judged(env, store.resolve() / "hooks/pre-commit", repo) is None
+    assert judged(hook_env, store.resolve() / "hooks/pre-commit", repo) is None
 
 
-def test_a_separate_git_dir_inside_a_working_tree_is_that_tree_s(repo, env, tmp_path):
+def test_a_separate_git_dir_inside_a_working_tree_is_that_tree_s(repo, hook_env, tmp_path):
     work = tmp_path / "sepwt"
     work.mkdir()
     run_git(work, "init", "-q", "--separate-git-dir", str(repo / "store.git"))
 
-    assert judged(env, repo / "store.git/hooks/pre-commit", "/") == \
+    assert judged(hook_env, repo / "store.git/hooks/pre-commit", "/") == \
         SOURCE % "store.git/hooks/pre-commit"
 
 
-def test_a_file_outside_the_core_worktree_working_tree_is_allowed(env, tmp_path):
-    arm(env, "s1")
+def test_a_file_outside_the_core_worktree_working_tree_is_allowed(hook_env, tmp_path):
+    arm(hook_env, "s1")
     repo, other = tmp_path / "cwt", tmp_path / "cwt-other"
     git_repo(repo)
     other.mkdir()
     run_git(repo, "config", "core.worktree", str(other))
     (repo / "outside").mkdir()
 
-    assert judged(env, repo.resolve() / "outside/x.ts", "/") is None
+    assert judged(hook_env, repo.resolve() / "outside/x.ts", "/") is None
 
 
 @pytest.mark.parametrize("bare", ["bare.git", "repo/vendor/bare.git"],
                          ids=["alone", "inside-a-working-tree"])
-def test_a_file_inside_a_bare_repo_is_allowed(repo, env, tmp_path, bare):
+def test_a_file_inside_a_bare_repo_is_allowed(repo, hook_env, tmp_path, bare):
     path = tmp_path / bare
     path.parent.mkdir(parents=True, exist_ok=True)
     run_git(tmp_path, "init", "-q", "--bare", str(path))
 
-    assert judged(env, path.resolve() / "hooks/pre-commit", "/") is None
+    assert judged(hook_env, path.resolve() / "hooks/pre-commit", "/") is None
 
 
-def test_a_file_in_no_git_repo_is_allowed(repo, env, tmp_path):
+def test_a_file_in_no_git_repo_is_allowed(repo, hook_env, tmp_path):
     (tmp_path / "nogit").mkdir()
 
-    assert judged(env, tmp_path / "nogit/x.ts", repo) is None
+    assert judged(hook_env, tmp_path / "nogit/x.ts", repo) is None
 
 
-def test_a_file_under_a_missing_top_level_directory_is_allowed(env):
-    arm(env, "s1")
+def test_a_file_under_a_missing_top_level_directory_is_allowed(hook_env):
+    arm(hook_env, "s1")
 
-    assert judged(env, "/orch-no-such-top-dir/x.ts", "/") is None
+    assert judged(hook_env, "/orch-no-such-top-dir/x.ts", "/") is None
 
 
 @pytest.fixture
-def root_git(env, tmp_path):
-    """env with a git first on PATH that answers rev-parse --show-toplevel
+def root_git(hook_env, tmp_path):
+    """hook_env with a git first on PATH that answers rev-parse --show-toplevel
     with /, a repo at /, and hands every other call to the real git."""
     stub = tmp_path / "rootgit"
     stub.mkdir()
     (stub / "git").write_text(
         "#!/usr/bin/env bash\n"
         'case "$*" in *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac\n'
-        "PATH=%s exec git \"$@\"\n" % json.dumps(env["PATH"]))
+        "PATH=%s exec git \"$@\"\n" % json.dumps(hook_env["PATH"]))
     (stub / "git").chmod(0o755)
-    arm(env, "s1")
-    return dict(env, PATH="%s%s%s" % (stub, os.pathsep, env["PATH"]))
+    arm(hook_env, "s1")
+    return dict(hook_env, PATH="%s%s%s" % (stub, os.pathsep, hook_env["PATH"]))
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -427,20 +419,20 @@ def test_a_repo_at_the_filesystem_root_is_guarded_like_any_other(root_git, path,
 
 @pytest.mark.parametrize("text", ['{"slug":"x","phase":"implement"}', '{"slug":"x"}', "not json"],
                          ids=["no-issue", "no-phase", "unparseable"])
-def test_a_running_flow_disarms_the_guard(repo, env, text):
+def test_a_running_flow_disarms_the_guard(repo, hook_env, text):
     hold = repo / ".orchestrator/state.json"
     hold.parent.mkdir()
     hold.write_text(text)
 
-    assert judged(env, repo / "src/main.ts", repo) is None
+    assert judged(hook_env, repo / "src/main.ts", repo) is None
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_state_file_that_cannot_be_read_is_a_running_flow(repo, env):
+def test_a_state_file_that_cannot_be_read_is_a_running_flow(repo, hook_env):
     hold = hold_flow(repo, slug="x", phase="done")
     hold.chmod(0)
     try:
-        assert judged(env, repo / "src/main.ts", repo) is None
+        assert judged(hook_env, repo / "src/main.ts", repo) is None
     finally:
         hold.chmod(stat.S_IRUSR | stat.S_IWUSR)
 
@@ -452,7 +444,7 @@ def test_a_state_file_that_cannot_be_read_is_a_running_flow(repo, env):
     ("GLOSSARY.md", RECORD % "GLOSSARY.md"),
     ("src/main.ts", SOURCE % "src/main.ts"),
 ])
-def test_a_done_flow_keeps_the_guard_armed(repo, env, rel, expected):
+def test_a_done_flow_keeps_the_guard_armed(repo, hook_env, rel, expected):
     hold_flow(repo, slug="x", phase="done")
 
-    assert judged(env, repo / rel, repo) == expected
+    assert judged(hook_env, repo / rel, repo) == expected

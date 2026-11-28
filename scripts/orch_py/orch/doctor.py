@@ -990,8 +990,7 @@ def check_side_checkouts_finished(d: Doctor) -> None:
         return
     for path in sides:
         name = os.path.basename(path)
-        verdict = side_checkout_finished(d.gh, d.git, path, lambda: default_known(d),
-                                         flow_state_get_many)
+        verdict = side_checkout_finished(d.gh, d.git, path, lambda: default_known(d))
         if verdict.code == FINISHED:
             d.warn("side checkout %s is finished - its PR is merged, and it is still standing at"
                    " %s." % (name, path))

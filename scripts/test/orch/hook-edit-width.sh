@@ -19,11 +19,19 @@ assert_empty() {
   if [ -z "$2" ]; then ok "$1"; else bad "$1" "expected no output, got: $2"; fi
 }
 
+# ew_payload <file>: an Edit hook payload naming <file>.
+ew_payload() {
+  jq -n --arg f "$1" '{tool_input:{file_path:$f}}'
+}
+
 # run_edit_hook <file> [<path>]: the hook on an Edit of <file>, PATH <path>
-# when given; sets ew_rc, ew_out.
+# when given; sets ew_rc, ew_out. The payload goes in on a here-string, never
+# a pipe: a hook that exits before reading would leave a piped writer an EPIPE
+# to report on the section's stderr, SIGPIPE being ignored under CI.
 run_edit_hook() {
-  ew_out="$(jq -n --arg f "$1" '{tool_input:{file_path:$f}}' \
-    | PATH="${2:-$PATH}" bash "$EDIT_HOOK" 2>&1)"
+  local payload
+  payload="$(ew_payload "$1")"
+  ew_out="$(PATH="${2:-$PATH}" bash "$EDIT_HOOK" <<<"$payload" 2>&1)"
   ew_rc=$?
 }
 
@@ -75,10 +83,10 @@ assert_eq "edit hook: file outside a repo exits 0" "$ew_rc" 0
 assert_empty "edit hook: file outside a repo is silent" "$ew_out"
 run_edit_hook "$EW/docs/missing.md"
 assert_eq "edit hook: missing file exits 0" "$ew_rc" 0
-ew_out="$(printf 'not json' | bash "$EDIT_HOOK" 2>&1)"; ew_rc=$?
+ew_out="$(bash "$EDIT_HOOK" <<<'not json' 2>&1)"; ew_rc=$?
 assert_eq "edit hook: malformed stdin exits 0" "$ew_rc" 0
 assert_empty "edit hook: malformed stdin is silent" "$ew_out"
-ew_out="$(printf '{"tool_input":{}}' | bash "$EDIT_HOOK" 2>&1)"; ew_rc=$?
+ew_out="$(bash "$EDIT_HOOK" <<<'{"tool_input":{}}' 2>&1)"; ew_rc=$?
 assert_eq "edit hook: no file_path exits 0" "$ew_rc" 0
 assert_empty "edit hook: no file_path is silent" "$ew_out"
 # A file in a second repo is judged by its own root, from another repo's cwd.
@@ -86,8 +94,8 @@ EW2="$(mktemp -d)"
 git -C "$EW2" init -q
 mkdir -p "$EW2/docs"
 printf '%s\n' "$wide" >"$EW2/docs/wide.md"
-ew_out="$(cd "$EW" && jq -n --arg f "$EW2/docs/wide.md" \
-  '{tool_input:{file_path:$f}}' | bash "$EDIT_HOOK" 2>&1)"; ew_rc=$?
+ew_out="$(cd "$EW" && bash "$EDIT_HOOK" <<<"$(ew_payload "$EW2/docs/wide.md")" \
+  2>&1)"; ew_rc=$?
 assert_eq "edit hook: second repo's docs wide exits 2" "$ew_rc" 2
 # Registration.
 reg="$(jq -r '.hooks.PostToolUse[]? | select(.matcher == "Edit|Write|MultiEdit")
@@ -116,9 +124,12 @@ bw_payload() {
     '{hook_event_name:$e, tool_name:"Bash", session_id:"s1", cwd:$c,
       tool_input:{command:"x"}} + (if $i == "" then {} else {tool_use_id:$i} end)'
 }
-# bw_hook EVENT CWD ID [PATH]: the hook on one payload; sets bw_rc, bw_out.
+# bw_hook EVENT CWD ID [PATH]: the hook on one payload, given on a here-string
+# as run_edit_hook gives its own; sets bw_rc, bw_out.
 bw_hook() {
-  bw_out="$(bw_payload "$1" "$2" "$3" | PATH="${4:-$PATH}" bash "$EDIT_HOOK" 2>&1)"
+  local payload
+  payload="$(bw_payload "$1" "$2" "$3")"
+  bw_out="$(PATH="${4:-$PATH}" bash "$EDIT_HOOK" <<<"$payload" 2>&1)"
   bw_rc=$?
 }
 # bw_call REPO CMD [EVENT]: Pre, then CMD run in REPO (its exit ignored), then

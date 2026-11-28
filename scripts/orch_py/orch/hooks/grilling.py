@@ -155,7 +155,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     elif marker and os.path.exists(marker):
         return core.Result()
 
-    root = Git().toplevel_at(payload.cwd)
+    root = Git(env=env).toplevel_at(payload.cwd)
     if root is None:
         return core.Result()
 

@@ -35,7 +35,8 @@ from typing import (Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Se
                     Union)
 
 from orch.base import default_branch
-from orch.common import ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, plain_number
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, jq_tostring,
+                         plain_number)
 from orch.host import flow_cmd
 
 # Every flow state key, in the order init seeds them into state.json, with its
@@ -242,16 +243,6 @@ def _state_object(path: str) -> Optional[Dict[str, Any]]:
     return state if isinstance(state, dict) else None
 
 
-def _tostring(value: Any) -> str:
-    """<value> as jq's tostring prints it: a string as itself, true and
-    false as words, a number or any other value as its compact JSON."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-
-
 def flow_state_get_many(path: str, keys: Sequence[str]) -> Optional[Dict[str, str]]:
     """Every one of <keys> in the state file at <path>, in one read: a dict
     of each key's value as jq's tostring prints it, a NUL inside it dropped,
@@ -272,7 +263,7 @@ def flow_state_get_many(path: str, keys: Sequence[str]) -> Optional[Dict[str, st
     values = {}
     for key in keys:
         value = state.get(key)
-        values[key] = (_DEFAULTS[key] if value is None else _tostring(value)).replace("\0", "")
+        values[key] = (_DEFAULTS[key] if value is None else jq_tostring(value)).replace("\0", "")
     return values
 
 
@@ -289,7 +280,7 @@ def flow_state_get(path: str, key: str) -> Optional[str]:
     if state is None:
         return None
     value = state.get(key)
-    return _DEFAULTS[key] if value is None else _tostring(value)
+    return _DEFAULTS[key] if value is None else jq_tostring(value)
 
 
 def flow_state_active(path: str) -> bool:

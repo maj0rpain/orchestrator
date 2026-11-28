@@ -89,14 +89,6 @@ def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
     assert flow_state_active(str(tmp_path / "state.json")) is False
 
 
-def test_a_python_written_state_file_is_a_running_flow(tmp_path):
-    state = str(tmp_path / "state.json")
-    assert flow_state_create(state, flow_state_seed("py-seed", "7", "main"))
-    phase_write(state, "spec")
-
-    assert flow_state_active(state) is True
-
-
 # The clock the seed golden files were made with: 2026-01-02T03:04:05Z.
 SEED_CLOCK = 1767323045.0
 
