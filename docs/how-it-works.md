@@ -416,8 +416,9 @@ committed or baked into the image.
 
 **Updating the plugin.** The plugin is baked into the image at build, so a
 container does not see a newer plugin until it is rebuilt. Pull the checkout
-and run `scripts/autopilot-up.sh`: it brings up `docker/.env` as the default
-project and each `docker/.env.<name>` as project `<name>` (never
+and run `scripts/autopilot-up.sh`, which needs bash 4.2 or newer (macOS ships
+3.2 as `/bin/bash`: run `brew install bash`): it brings up `docker/.env` as
+the default project and each `docker/.env.<name>` as project `<name>` (never
 `.env.example`), creating a project not yet created and rebuilding one that
 exists, so it is also how a new project starts. Name projects to limit it
 (`scripts/autopilot-up.sh work`; `default` means `.env`). `--fresh` builds

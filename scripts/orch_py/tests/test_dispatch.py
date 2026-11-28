@@ -173,11 +173,9 @@ def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, 
 
 
 # --- the entry script --------------------------------------------------------
-# orch.sh itself: its bash version guard, its python3 refusal and its handoff
-# of every argument to the package, which owns the unknown-command and
-# outside-a-checkout deaths.
+# orch.sh itself: its python3 refusal and its handoff of every argument to the
+# package, which owns the unknown-command and outside-a-checkout deaths.
 
-GUARD_LINE = "orch: bash %s is too old - orch.sh needs bash 4.2 or newer: brew install bash\n"
 OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
            " a mktemp path is for files, not the working directory\n")
 GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
@@ -252,34 +250,6 @@ def test_without_python3_a_run_outside_a_checkout_gets_the_python3_refusal(
     assert orch_sh(tmp_path, outside, seed, "status", path=path_without(tmp_path, "python3")) == (
         "", "orch: orch.sh status needs python3 3.9 or newer (found none) - run orch.sh doctor\n",
         1)
-
-
-@pytest.mark.parametrize("version", ["3.2", "4.1"])
-@pytest.mark.parametrize("noun", ["doctor", "help"])
-def test_an_old_bash_stops_before_anything_runs(tmp_path, repo, seed, version, noun):
-    assert orch_sh(tmp_path, repo, seed, noun, knobs={"ORCH_BASH_VERSION": version}) == (
-        "", GUARD_LINE % version, 1)
-
-
-@pytest.mark.parametrize("version", ["3.2", "4.1"])
-def test_an_old_bash_outside_a_checkout_wins_over_the_repository_stop(
-        tmp_path, outside, seed, version):
-    assert orch_sh(tmp_path, outside, seed, "help", knobs={"ORCH_BASH_VERSION": version}) == (
-        "", GUARD_LINE % version, 1)
-
-
-@pytest.mark.parametrize("version", ["4.2", "5.0", "10.0", ""])
-def test_a_bash_of_4_2_or_newer_passes_the_guard(tmp_path, repo, seed, version):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help", knobs={"ORCH_BASH_VERSION": version})
-
-    assert (out.encode("utf-8"), err, code) == (HELP_GOLDEN.read_bytes(), "", 0)
-
-
-def test_a_lone_entry_script_stops_at_the_guard(tmp_path, outside, seed):
-    shutil.copy(str(SCRIPTS / "orch.sh"), os.path.join(outside, "orch.sh"))
-
-    assert bash_run(tmp_path, outside, ["./orch.sh", "help"],
-                    knobs={"ORCH_BASH_VERSION": "3.2"}) == ("", GUARD_LINE % "3.2", 1)
 
 
 # --- finding-triage ----------------------------------------------------------
@@ -1485,24 +1455,6 @@ def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
         ("", "orch: orch.sh help needs python3 3.9 or newer (found %s) - run orch.sh doctor\n"
              % found, 1),
     ]
-
-
-def test_orch_sh_doctor_env_reports_the_bash_that_ran_it(tmp_path, repo, seed):
-    """`ok    bash <version>` names the bash running orch.sh, trimmed of its
-    `(1)-release` tail, never a bash found on PATH."""
-    other = tmp_path / "other-bash"
-    other.mkdir()
-    (other / "bash").write_text('#!/bin/sh\ncase "$*" in *BASH_VERSION*) echo 0.0.1; exit 0 ;; '
-                                'esac\nexec /bin/bash "$@"\n')
-    (other / "bash").chmod(0o755)
-    banner = subprocess.run(["/bin/bash", "--version"], stdout=subprocess.PIPE,
-                            stdin=subprocess.DEVNULL, check=True).stdout.decode()
-    version = re.match(r"GNU bash, version ([^(\s]+)\(", banner).group(1)
-
-    out, _, _ = orch_sh(tmp_path, repo, seed, "doctor", "--env",
-                        path="%s%s%s" % (other, os.pathsep, os.environ["PATH"]))
-
-    assert "\nok    bash %s\n" % version in out
 
 
 # --- autopilot ---------------------------------------------------------------

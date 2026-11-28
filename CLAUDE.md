@@ -9,7 +9,7 @@ Standards: `CONTRIBUTING.md#Develop`, `docs/agents/cli-conventions.md`,
 ## Layout
 
 `scripts/orch.sh` is a thin entry point: every noun is Python (ADR-0067), and
-`orch.sh` keeps only its bash version guard and `python3` check before it hands
+`orch.sh` keeps only its `python3` check before it hands
 every argument to the standard-library package in `scripts/orch_py/orch/`, as
 `python3 -m orch <noun> ...` would run it, through a `-c` bootstrap. The
 package owns the noun list, each noun's code in the module of the concept it
