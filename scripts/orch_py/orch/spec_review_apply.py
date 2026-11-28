@@ -40,8 +40,8 @@ from typing import Callable, Dict, List, Mapping, Tuple
 
 from orch import spec, ticket
 from orch.autopilot import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, file_lines, lines_of, read_raw,
-                         text_file_append, text_file_write)
+from orch.common import (capture, copy_or_die, die, err_line, file_lines, lines_of,
+                         nonempty_file, read_raw, text_file_append, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
@@ -260,7 +260,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         die("%s/%s holds the answer of an apply that died - run spec-review apply %s --resume"
             " --round %s to resume it"
             % (directory, spec.spec_round_answer_name(), directory, options.round))
-    if not resume and os.path.exists(_log(directory)) and os.path.getsize(_log(directory)) > 0:
+    if not resume and nonempty_file(_log(directory)):
         die("%s/applied.log records writes that already landed: %s - this review stopped at a"
             " failed write; apply refuses to run again" % (directory, landed(directory)))
     # An autopilot round's two runs (orch/spec.py's spec_round_hold): the

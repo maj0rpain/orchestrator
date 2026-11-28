@@ -60,6 +60,8 @@ PERMISSION_MODE_DEFAULT = "bypassPermissions"
 # orchestrator.autopilot section (unknown keys too), each role's Claude Code
 # agent-setting keys and the commit identity. Junie's keys are not among them.
 SHADOW_PATTERN = r"^(orchestrator\.autopilot\.|orchestrator\.(model|effort)\.|user\.(name|email)$)"
+# The blanks the default IFS splits on and trims: space, tab and newline.
+IFS_BLANKS = " \t\n"
 # The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
 AGENT_KINDS = ("model", "effort")
 
@@ -203,14 +205,17 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
 
 def _shadows_removed(clone: Git) -> None:
     """The local keys of the clone that would shadow .env removed, one
-    warning each: they are read before the global ones written after."""
+    warning each: they are read before the global ones written after. The
+    warning names the value with its outer blanks trimmed, as the bash
+    entrypoint's `read -r key value` trimmed them under the default IFS."""
     shadows = clone.config_regexp_entries("local", SHADOW_PATTERN)
     if shadows is None:
         die("autopilot settings: cannot read the local keys that would shadow .env")
     for key, value in shadows:
         if not clone.config_unset("local", key):
             die("autopilot settings: cannot remove local " + key)
-        warn("removed local %s (%s) - docker/.env is the one source of truth" % (key, value))
+        warn("removed local %s (%s) - docker/.env is the one source of truth"
+             % (key, value.strip(IFS_BLANKS)))
 
 
 def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:

@@ -623,6 +623,16 @@ def test_each_removed_local_key_warns_once_naming_its_value(container, capsys):
             for pair in SHADOWS]
 
 
+def test_a_removal_warning_trims_the_value_s_outer_blanks_as_bash_s_read_did(container, capsys):
+    reused(container, "https://github.com/%s.git" % REPO)
+    run_git(container.clone, "config", "user.name", " \t Spaced  out \t ")
+
+    started = start(container, capsys)
+
+    assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
+        == ["orch: removed local user.name (Spaced  out) - docker/.env is the one source of truth"]
+
+
 def test_the_removal_lines_come_before_the_autopilot_show_output(container, capsys):
     lines = start_shadowed(container, capsys).err.splitlines()
 

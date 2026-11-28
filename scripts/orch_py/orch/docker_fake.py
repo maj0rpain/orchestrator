@@ -41,7 +41,7 @@ import os
 import shutil
 from typing import List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.common import read_raw, stderr_write
+from orch.common import read_raw, rm_f, stderr_write
 from orch.docker import Docker, Run
 
 CALLS = "calls"
@@ -164,9 +164,7 @@ class DockerStore:
         _write(os.path.join(self.store, name), "".join(line + "\n" for line in lines))
 
     def _drop(self, name: str) -> None:
-        path = os.path.join(self.store, name)
-        if os.path.lexists(path):
-            os.remove(path)
+        rm_f(os.path.join(self.store, name))
 
     def engine(self, name: str) -> None:
         """`docker info` names the engine <name>."""
