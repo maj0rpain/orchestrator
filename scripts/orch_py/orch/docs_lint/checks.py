@@ -1,6 +1,7 @@
-"""The shapes the docs linter's registry is written in: a section header, a
-check (its label, its rule and the arguments it is called with), a check its
-run chooses from the environment, and the run a chosen check is chosen for."""
+"""The shapes the docs linter's registry is written in: the run's title, a
+section header, a check (its label, its rule and the arguments it is called
+with), a check its run chooses from the environment, and the run a chosen
+check is chosen for."""
 from __future__ import annotations
 
 from typing import Callable, List, Mapping, NamedTuple, Tuple
@@ -8,12 +9,19 @@ from typing import Callable, List, Mapping, NamedTuple, Tuple
 
 class Run(NamedTuple):
     """What a run hands a chosen check: the plugin root it lints, the
-    environment it reads its switches from, and its temp root, which it
-    removes on exit."""
+    environment it reads its switches from, and its scratch directory, inside
+    the temp root it removes on exit."""
 
     root: str
     env: Mapping[str, str]
     tmp: str
+
+
+class Title(NamedTuple):
+    """The run's title: <text> alone on the first line, no blank line before
+    it; the --base-rules run prints none."""
+
+    text: str
 
 
 class Header(NamedTuple):

@@ -59,7 +59,8 @@ export ORCH_GH_LIMIT_WAIT=0
 # SHELL_CODE_AWK: the rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'), kept in its own file, scripts/test/shell_code.awk,
-# which docs_lint.sh loads too; its header comment states the interface.
+# which the helper index loads too and orch.shell_code ports in part; its
+# header comment states the interface.
 SHELL_CODE_AWK="$(<"$PLUGIN_ROOT/scripts/test/shell_code.awk")"
 [ -n "$SHELL_CODE_AWK" ] || {
   echo "setup.sh: scripts/test/shell_code.awk is missing or empty" >&2; exit 1; }

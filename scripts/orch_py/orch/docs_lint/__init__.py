@@ -17,9 +17,9 @@ workflow needs; any other argument is refused with a usage line and exit 2.
 The linter checks structure only: it never runs orch.sh and holds no flow
 state.
 
-While the port from scripts/test/docs_lint.sh is in progress, that file runs
-the entry once at its end, for the rules ported so far, and folds its counts
-into its own tally.
+scripts/test/docs_lint.sh, which the runners and the fragment workflow call,
+is a shim that only execs the entry with its arguments, so its usage line and
+messages name docs_lint.sh.
 """
 from orch.docs_lint.cli import GIT_ENV_UNLISTED, git_env, main
 

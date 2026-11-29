@@ -806,11 +806,13 @@ rm -rf "$quiet_dir"
 # its lines from its `# >>> summary` line on.
 # The copies sit in scripts/test/ of a fresh root, beside the git_env.sh every
 # runner sources first and the shared test helpers the suites source.
+# docs_lint.sh is left out: it only execs scripts/test/docs_lint.py, whose
+# quiet mode tests/test_docs_lint.py tests.
 cut_root="$(mktemp -d)"
 cut_dir="$cut_root/scripts/test"
 mkdir -p "$cut_dir" && (cd "$(dirname "$SUITE_SCRIPT")" && cp git_env.sh "${SOURCEABLE_TEST_HELPERS[@]}" "$cut_dir/")
 for quiet_suite in "${SUITES[@]}"; do
-  [ "$quiet_suite" = orch_test.sh ] && continue
+  case "$quiet_suite" in orch_test.sh | docs_lint.sh) continue ;; esac
   awk '
     $0 == "# >>> checks" {
       print "[ -n \"${tally_file:-}\" ] || tally_init"
@@ -2014,8 +2016,9 @@ fi
 
 # The suite that owns a TERM-trapped temp root - a property of the suite, so
 # kept explicit beside all.sh's list - sent TERM once its TMPDIR has an entry.
-# docs_lint.sh's root is its FIXTURES directory, and the tally file it makes
-# there once its EXIT and TERM traps are set is the entry waited for.
+# docs_lint.sh execs scripts/test/docs_lint.py, whose root is its temp root,
+# and the scratch directory it makes there before any check is the entry
+# waited for.
 # A passing run's leaks are all.sh's check: it runs every suite in one fresh
 # TMPDIR and fails the run on anything left behind. Here, only TERM mid-run.
 root_script="$(dirname "$SUITE_SCRIPT")/docs_lint.sh"
@@ -3938,7 +3941,12 @@ runner_git_isolation() {
 }
 
 suites_read "$(dirname "$SUITE_SCRIPT")/all.sh" "$(dirname "$SUITE_SCRIPT")" || bad "reads all.sh's suite list" "$SUITES_ERR"
-out="$(runner_git_isolation "$(dirname "$SUITE_SCRIPT")" "${SUITES[@]}")"; st=$?
+# docs_lint.sh is left out: it only execs scripts/test/docs_lint.py, which
+# clears git's environment itself (orch.docs_lint's git_env, tested in
+# tests/test_docs_lint.py).
+git_runners=()
+for git_suite in "${SUITES[@]}"; do [ "$git_suite" = docs_lint.sh ] || git_runners+=("$git_suite"); done
+out="$(runner_git_isolation "$(dirname "$SUITE_SCRIPT")" "${git_runners[@]}")"; st=$?
 if [ "$st" -eq 0 ] && [ -z "$out" ]; then
   ok "every real runner clears git's environment first"
 else

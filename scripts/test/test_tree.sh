@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Sourced by orch_test.sh, all.sh, affected.sh, docs_lint.sh and
+# Sourced by orch_test.sh, all.sh, affected.sh and
 # scripts/dev/section-durations.sh, and by harness.sh through orch_test.sh, so
 # the runners read the test tree one way: all.sh's suite list, the runners
 # that list leaves out (`suites_unlisted`), the membership test of a word in
@@ -120,8 +120,8 @@ section_files() {
 # `# --- ` line); a suite's covers the file's whole text. It starts a fixed
 # number of processes whatever the number of sections (two awk, one sort, one
 # grep, one git hash-object, one mktemp, one rm -rf), so the full refresh, the
-# --stale mode and the docs lint can all call it. It returns 1 when a step
-# fails.
+# --stale mode and the docs lint's ledger tests can all call it. It returns 1
+# when a step fails.
 ledger_fingerprints() {
   local test_dir="$1" tmp files f
   shift

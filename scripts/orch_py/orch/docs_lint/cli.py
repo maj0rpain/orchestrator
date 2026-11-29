@@ -10,7 +10,7 @@ import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from orch.common import stderr_write, stdout_write
-from orch.docs_lint.checks import Check, Chosen, Header, Run
+from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
 from orch.git import Git
 
 USAGE = "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n"
@@ -48,12 +48,16 @@ def _labelled(label: str, finding: str) -> str:
 
 
 def _walk(checks: Sequence[Any], base: bool, run: Run) -> int:
-    """Walks <checks> - every one, each header printed, or with <base> the
-    base checks alone and no header - printing each check's lines and the
+    """Walks <checks> - every one, the title and each header printed, or with
+    <base> the base checks alone and no title or header - printing each check's lines and the
     summary: the exit status."""
     quiet = bool(run.env.get("ORCH_TEST_QUIET", ""))
     passed = failed = 0
     for item in checks:
+        if isinstance(item, Title):
+            if not base:
+                stdout_write("%s\n" % item.text)
+            continue
         if isinstance(item, Header):
             if not base:
                 stdout_write("\n%s\n" % item.text)
@@ -77,8 +81,10 @@ def main(argv: Sequence[str], root: str, checks: Optional[Sequence[Any]] = None)
     """Lints the plugin root <root> with <checks>, the registry when None:
     the exit status. No argument runs every check; a lone --base-rules the
     base checks alone; anything else is refused with the usage line, exit 2.
-    The temp root is made under TMPDIR before any check and removed on exit,
-    a check that raises included; a TERM removes it and exits 143."""
+    The temp root is made under TMPDIR before any check, holding the run's
+    scratch directory, so the root has an entry while the checks run (the
+    harness's TERM case waits for one); it is removed on exit, a check that
+    raises included, and a TERM removes it and exits 143."""
     if list(argv) not in ([], ["--base-rules"]):
         stderr_write(USAGE)
         return 2
@@ -91,10 +97,12 @@ def main(argv: Sequence[str], root: str, checks: Optional[Sequence[Any]] = None)
     try:
         try:
             tmp = tempfile.mkdtemp(prefix="docs_lint.", dir=os.environ.get("TMPDIR") or "/tmp")
+            scratch = os.path.join(tmp, "scratch")
+            os.mkdir(scratch)
         except OSError:
             stderr_write(NO_TEMP)
             return 1
-        return _walk(checks, bool(argv), Run(root, os.environ, tmp))
+        return _walk(checks, bool(argv), Run(root, os.environ, scratch))
     finally:
         if tmp:
             shutil.rmtree(tmp, ignore_errors=True)

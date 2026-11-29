@@ -1,13 +1,14 @@
 """The docs linter's registry: every check the CLI runs, in the order it runs
-them, under the section headers it prints - the rule index. A base check is
-one the --base-rules run makes too."""
+them, under the run's title and the section headers it prints - the rule
+index. A base check is one the --base-rules run makes too."""
 from __future__ import annotations
 
 from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, docs,
                             junie, ledger, names, orch_sh, phrases, review_pass, shell, skills)
-from orch.docs_lint.checks import Check, Chosen, Header
+from orch.docs_lint.checks import Check, Chosen, Header, Title
 
 CHECKS = [
+    Title("docs lint"),
     Header("skill names (ADR-0014)"),
     Check("no old orchestrator skill or command name outside history", names.scan_old_names),
     Header("command names against host built-ins (#374)"),

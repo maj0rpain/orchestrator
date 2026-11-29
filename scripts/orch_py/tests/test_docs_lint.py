@@ -19,7 +19,7 @@ import pytest
 
 from conftest import answered, committed, died_of, git_repo, imported_roots, run_git, until
 from orch import docs_lint
-from orch.docs_lint.checks import Check, Chosen, Header
+from orch.docs_lint.checks import Check, Chosen, Header, Title
 
 
 @pytest.fixture
@@ -89,6 +89,16 @@ def test_base_rules_runs_the_base_checks_alone_with_no_header(tmp_path, tmp, cap
         0, "  ok   the base check\n\n1 passed, 0 failed\n", "")
 
 
+def test_a_title_prints_its_line_alone_and_not_under_base_rules(tmp_path, tmp, capsys):
+    checks = [Title("the linter"), Header("a section"),
+              Check("the base check", finding(), base=True)]
+
+    assert answered(capsys, docs_lint.main([], str(tmp_path), checks)) == (
+        0, "the linter\n\na section\n  ok   the base check\n\n1 passed, 0 failed\n", "")
+    assert answered(capsys, docs_lint.main(["--base-rules"], str(tmp_path), checks)) == (
+        0, "  ok   the base check\n\n1 passed, 0 failed\n", "")
+
+
 def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path, tmp, capsys,
                                                                          monkeypatch):
     monkeypatch.setenv("STUB_SWITCH", "on")
@@ -111,6 +121,21 @@ def test_the_temp_root_is_made_under_tmpdir_before_any_check_and_removed_after(
 
     assert docs_lint.main([], str(tmp_path), checks) == 0
     assert during == [True]
+    assert list(tmp.iterdir()) == []
+
+
+def test_the_temp_root_holds_the_run_s_scratch_directory_while_the_checks_run(
+        tmp_path, tmp, capsys):
+    during = []
+
+    def look(run):
+        during.append(([[str(entry) for entry in root.iterdir() if entry.is_dir()]
+                        for root in tmp.iterdir()], run.tmp))
+        return Check("the stub looks", finding())
+
+    assert docs_lint.main([], str(tmp_path), [Chosen(look)]) == 0
+    ((roots, scratch),) = during
+    assert roots == [[scratch]]
     assert list(tmp.iterdir()) == []
 
 
@@ -217,6 +242,7 @@ def test_the_entry_passes_the_copy_as_it_is_leaving_its_tmpdir_empty(copy, entry
     code, out, err = entry_run(copy, entry_tmp)
 
     assert (code, err, "  FAIL " in out) == (0, "", False)
+    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
     assert SKIPPED in out and out.endswith(", 0 failed\n")
     assert list(entry_tmp.iterdir()) == []
 
@@ -295,6 +321,15 @@ def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
 def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
     assert entry_run(copy, entry_tmp, "--base-rulez") == (
         2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
+
+
+def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summary(
+        copy, entry_tmp):
+    code, out, err = entry_run(copy, entry_tmp, ORCH_TEST_QUIET="1")
+
+    assert (code, err, "  ok " in out) == (0, "", False)
+    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
+    assert out.endswith(" passed, 0 failed\n")
 
 
 def test_the_entry_passes_on_a_path_holding_only_python3_and_git(copy, entry_tmp, tmp_path):

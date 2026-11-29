@@ -2,9 +2,9 @@
 share: the Markdown section reader and its first-block form, the skill-file
 listing, a skill file's frontmatter description and its body, the
 numbered-step reader, the files-present reader and the whitespace-flattening
-helper. Each reads as its bash counterpart in docs_lint.sh does, through awk,
-grep, sed and tr: lines split on newlines alone, and whitespace POSIX
-[[:space:]] unless a reader names its own."""
+helper. Each reads as its counterpart in the bash linter docs_lint.sh was
+read, through awk, grep, sed and tr: lines split on newlines alone, and
+whitespace POSIX [[:space:]] unless a reader names its own."""
 from __future__ import annotations
 
 import glob

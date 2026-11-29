@@ -76,7 +76,7 @@ deliberate repeat with `# copy-of <helper>: <reason>`. Before writing or reusing
 a helper, run `scripts/dev/helpers.sh --tests` (the shared test setup, the gh
 fake's store layout, the tally, the FIFO wait, the counting and failing-command
 fixtures), or `scripts/dev/helpers.sh <file>` (any one bash file, e.g.
-`scripts/test/docs_lint.sh`) instead of grepping, and read CONTRIBUTING's Test
+`scripts/test/tally.sh`) instead of grepping, and read CONTRIBUTING's Test
 helpers subsection: the fixtures to reach for first, running one section under
 `bash -x`, and the bash-version rule.
 The Python package's tests are pytest, run from `scripts/orch_py/`: `python3 -m

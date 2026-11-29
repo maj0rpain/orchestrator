@@ -1,8 +1,8 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
 skill-file listing, the files-present reader and the whitespace-flattening
-helper, each read as its bash counterpart in docs_lint.sh reads it. The bash
-"markdown section reader" self-tests carry over here."""
+helper, each read as its bash counterpart in the bash docs_lint.sh read it. The
+bash "markdown section reader" self-tests carry over here."""
 from __future__ import annotations
 
 import pytest
