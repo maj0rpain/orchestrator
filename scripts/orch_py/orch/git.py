@@ -48,7 +48,8 @@ show_at), adds the snapshot's detached worktree (worktree_add_detached_at),
 and takes it back out with a forced removal and a prune
 (worktree_force_remove_at, worktree_prune_at).
 The docs linter (orch.docs_lint) reads git's list of its repo-local
-variables (local_env_vars), and its changelog fragment rule a merge-base, the
+variables (local_env_vars), its names rules a root's tracked files
+(tracked_paths), and its changelog fragment rule a merge-base, the
 name statuses of a diff under a path (name_status) and files at a revision
 (show_at).
 A hook's adapter runs git in the environment the hook was handed, never
@@ -118,6 +119,7 @@ COULD_NOT: Dict[str, Any] = {
     "merge_base": None,
     "name_status": None,
     "local_env_vars": None,
+    "tracked_paths": None,
     "is_ancestor": False,
     "ancestry": None,
     "file_commits": None,
@@ -305,6 +307,16 @@ class Git:
         fails or lists none."""
         names = (self._output(["rev-parse", "--local-env-vars"]) or "").split()
         return names or None
+
+    def tracked_paths(self, pathspecs: Sequence[str]) -> Optional[List[str]]:
+        """The tracked files `ls-files -- <pathspecs>` lists in this
+        adapter's own directory, as `git -C <dir> ls-files` does: in git's
+        index order, each relative to that directory, every file when
+        <pathspecs> is empty; None when it fails, as outside a repository."""
+        run = self._run(["ls-files", "-z", "--", *pathspecs])
+        if run.returncode != 0:
+            return None
+        return [name for name in run.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
 
     def origin_url(self) -> Optional[str]:
         """The `origin` remote's URL; None when the repository has no origin,
@@ -1189,6 +1201,9 @@ class FakeGit:
 
     def local_env_vars(self) -> Optional[List[str]]:
         return self._answer("local_env_vars")
+
+    def tracked_paths(self, pathspecs: Sequence[str]) -> Optional[List[str]]:
+        return self._answer("tracked_paths", pathspecs)
 
     def is_ancestor(self, commit: str, of: str) -> bool:
         return self._answer("is_ancestor", commit, of)
