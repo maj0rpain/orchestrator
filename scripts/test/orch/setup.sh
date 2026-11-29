@@ -56,22 +56,7 @@ SUITE_PATH="$PATH"
 # No test waits out the real GitHub rate-limit backoff (60 and 300 seconds).
 export ORCH_GH_LIMIT_WAIT=0
 
-assert_eq() {
-  if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi
-}
-assert_contains() {
-  case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "output did not contain '$3': $2" ;; esac
-}
-# assert_lt <name> <a> <b>: passes when the integer <a> is below <b>.
-assert_lt() {
-  if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 is not below $3"; fi
-}
-# assert_not_contains <name> <text> <needle>: passes when <text> holds no
-# <needle>.
-assert_not_contains() {
-  case "$2" in *"$3"*) bad "$1" "output contained '$3': $2" ;; *) ok "$1" ;; esac
-}
-# SHELL_CODE_AWK: the one rule of what counts as code in a shell file, an awk
+# SHELL_CODE_AWK: the rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'), kept in its own file, scripts/test/shell_code.awk,
 # which docs_lint.sh loads too; its header comment states the interface.

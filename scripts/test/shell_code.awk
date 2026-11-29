@@ -1,4 +1,4 @@
-# SHELL_CODE_AWK: the one rule of what counts as code in a shell file, an awk
+# SHELL_CODE_AWK: the rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'). Its interface is one function, shell_code_line(line),
 # called once per input line: it sets sc_code, the line's code view - its
@@ -21,7 +21,9 @@
 # $( is read as code, or by an unquoted adjacent ((, and closed by its
 # matching )); $( ( and ( ( stay a substitution and a subshell, and let
 # x=1<<n is still a heredoc. Every global and function it defines starts with
-# sc_ or shell_code.
+# sc_ or shell_code. orch/shell_code.py duplicates its top-level tracking
+# (sc_top) for the width rule, kept in step by the parity test in
+# scripts/orch_py/tests/test_shell_code.py.
   function sc_push(m) { sc_sp++; sc_st[sc_sp] = m; sc_depth[sc_sp] = 0 }
   # sc_open_subst(line, i): opens the $(( or $( at column i, adds it to sc_out,
   # and returns the column of its last character.

@@ -62,10 +62,9 @@ Ticket verification: scripts/test/affected.sh
 Branch verification: scripts/test/affected.sh
 Full verification: scripts/test/all.sh
 orch_test.sh is only the runner: its `# ---` sections live in
-`scripts/test/orch/<name>.sh`, one file per bash file they test, named as it is
-(`hook-edit-width.sh`), beside the
-harness's `harness.sh` and the shared setup's `setup.sh`. A noun's tests are
-pytest in `scripts/orch_py/tests/`, every noun being Python. Sections
+`scripts/test/orch/<name>.sh`, one file per bash file they test, named as it is,
+beside the harness's `harness.sh` and the shared setup's `setup.sh`. A noun's
+tests are pytest in `scripts/orch_py/tests/`, every noun being Python. Sections
 run in parallel, so every section must pass on its own. The runners share one
 job pool, its slots sized to 75% of the usable CPUs unless
 `ORCH_TEST_POOL_PERCENT` sets another share (see CONTRIBUTING.md).

@@ -37,7 +37,7 @@ done
 [ "$tests" -eq 1 ] || [ -n "$file" ] || usage
 [ -z "$file" ] || [ -f "$file" ] || usage
 
-# SHELL_CODE_AWK, the one rule of what counts as code in a shell file, loaded
+# SHELL_CODE_AWK, the rule of what counts as code in a shell file, loaded
 # from scripts/test/shell_code.awk.
 SHELL_CODE_AWK="$(<"$ROOT/scripts/test/shell_code.awk")" || SHELL_CODE_AWK=""
 [ -n "$SHELL_CODE_AWK" ] || {

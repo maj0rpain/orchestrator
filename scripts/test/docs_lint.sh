@@ -363,7 +363,7 @@ fixture_git() {
   git -C "$dir" "$@"
 }
 
-# SHELL_CODE_AWK, the one rule of what counts as code in a shell file, loaded
+# SHELL_CODE_AWK, the rule of what counts as code in a shell file, loaded
 # from its own library, scripts/test/shell_code.awk, which the orch.sh suite's
 # setup loads too: a line is a comment only when it starts outside any open
 # quote, substitution, arithmetic or heredoc.
@@ -5251,219 +5251,18 @@ check_real_ledger_fresh
 echo
 echo "line width (#1524)"
 # CONTRIBUTING's Develop section states the width, 80 columns, and the files
-# it covers. The rule lives in scripts/dev/width.sh; this is its wrapper.
+# it covers. The rule lives in scripts/dev/width.py, its cases in
+# scripts/orch_py/tests/test_width.py; this is its wrapper.
 # scan_line_width <plugin root>: "<file>:<line>: <length> columns, past 80"
 # for each covered, non-exempt line longer than 80.
 scan_line_width() {
-  "$PLUGIN_ROOT/scripts/dev/width.sh" --root "$1"
-}
-# wide_line <prefix> <n>: <prefix> padded with x to <n> columns.
-wide_line() {
-  local s="$1"
-  while [ "${#s}" -lt "$2" ]; do s="${s}x"; done
-  printf '%s\n' "$s"
+  python3 "$PLUGIN_ROOT/scripts/dev/width.py" --root "$1"
 }
 fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-a"
-{ echo '# A'; echo; wide_line 'Some prose ' 81; wide_line 'Some prose ' 80; } \
-  >"$fixture/skills/orch-a/SKILL.md"
-out="$(scan_line_width "$fixture")"
-flags "a covered Markdown line of 81 columns is flagged, with file, line, length" \
-  "$out" "skills/orch-a/SKILL.md:3: 81 columns, past 80"
-spares "an 80-column line is not flagged" "$out" '^skills/orch-a/SKILL\.md:4:'
-mkdir -p "$fixture/scripts/orch"
-{ wide_line '#!/usr/bin/env bash # a shebang ' 90
-  wide_line '  # a whole-line comment ' 81
-  wide_line 'echo "a code line" ' 81
-  wide_line 'echo hi  # a trailing comment ' 90
-} >"$fixture/scripts/orch/a.sh"
-out="$(scan_line_width "$fixture")"
-flags "a whole-line shell comment of 81 columns under scripts/ is flagged" \
-  "$out" "scripts/orch/a.sh:2: 81 columns, past 80"
-spares "an 81-column shell code line is not flagged" "$out" '^scripts/orch/a\.sh:3:'
-spares "an over-long trailing comment on a code line is not flagged" \
-  "$out" '^scripts/orch/a\.sh:4:'
-spares "a #! shebang line is not flagged" "$out" '^scripts/orch/a\.sh:1:'
-# heredoc_case <opener> <terminator>: a heredoc holding an over-long # line,
-# then an over-long comment after its terminator.
-heredoc_case() {
-  printf 'cat %s\n' "$1"
-  wide_line '# inside the heredoc body ' 90
-  printf '%s\n' "$2"
-  wide_line '# after the heredoc ' 90
-}
-{ heredoc_case '<<EOF' 'EOF'; heredoc_case "<<'END'" 'END'
-  heredoc_case '<<"X1"' 'X1'; heredoc_case '<<-EOF' $'\tEOF'
-  echo 'grep -q y <<<"$v"'; wide_line '# after a herestring ' 90
-} >"$fixture/scripts/orch/heredoc.sh"
-out="$(scan_line_width "$fixture")"
-spares "a # line inside a heredoc body is not flagged" \
-  "$out" '^scripts/orch/heredoc\.sh:(2|6|10|14):'
-{ echo "echo \"cat <<'EOF' is quoted, no heredoc\""
-  wide_line '# after a quoted <<EOF ' 90
-  echo 'awk "'; wide_line '# inside a multi-line string ' 90; echo '"'
-} >"$fixture/scripts/orch/quoted.sh"
-out_quoted="$(scan_line_width "$fixture")"
-flags "an over-long comment after a quoted <<WORD is flagged" \
-  "$out_quoted" "scripts/orch/quoted.sh:2: 90 columns, past 80"
-spares "a # line inside a multi-line string is not flagged" \
-  "$out_quoted" '^scripts/orch/quoted\.sh:4:'
-for n in 4 8 12 16 18; do
-  flags "an over-long comment after a heredoc's terminator, line $n, is flagged" \
-    "$out" "scripts/orch/heredoc.sh:$n: 90 columns, past 80"
-done
-mkdir -p "$fixture/agents"
-{ echo '---'; wide_line 'description: a long one ' 90; echo '---'  # 1-3
-  echo '```'; wide_line 'some code ' 90; echo '```'                # 4-6
-  echo '  ~~~'; wide_line 'some code ' 90; echo '  ~~~'            # 7-9
-  wide_line '| a | table row ' 90                                  # 10
-  wide_line 'See http://example.com for ' 90                       # 11
-  wide_line 'See https://example.com for ' 90                      # 12
-  wide_line '' 90                                                  # 13
-  wide_line '  - ' 90                                              # 14
-  wide_line '12. ' 90                                              # 15
-  wide_line '## ' 90                                               # 16
-  printf '%s\n' "Prose $(printf '%.0s→' {1..74})"                  # 17
-  echo '---'; wide_line 'Some prose ' 81                           # 18-19
-} >"$fixture/agents/orch-x.md"
-{ echo '#!/usr/bin/env bash'
-  wide_line '# shellcheck disable=SC2016 because of a reason ' 90
-  wide_line '#shellcheck source=setup.sh ' 90
-  wide_line '  # ' 90
-} >"$fixture/scripts/orch/exempt.sh"
-out="$(scan_line_width "$fixture")"
-spares "a line in the first line's frontmatter is not flagged" \
-  "$out" '^agents/orch-x\.md:2:'
-spares "a line in a backtick fence is not flagged" "$out" '^agents/orch-x\.md:5:'
-spares "a line in a tilde fence is not flagged" "$out" '^agents/orch-x\.md:8:'
-spares "a table row is not flagged" "$out" '^agents/orch-x\.md:10:'
-spares "a line containing a URL is not flagged" "$out" '^agents/orch-x\.md:1[12]:'
-spares "an unbreakable-token line is not flagged" "$out" '^agents/orch-x\.md:13:'
-spares "an unbreakable token after a list marker is not flagged" \
-  "$out" '^agents/orch-x\.md:1[45]:'
-spares "an unbreakable token after a # is not flagged" "$out" '^agents/orch-x\.md:16:'
-spares "an 80-character line of multi-byte characters is not flagged" \
-  "$out" '^agents/orch-x\.md:17:'
-flags "an over-long line after a mid-document --- is flagged" \
-  "$out" "agents/orch-x.md:19: 81 columns, past 80"
-spares "a # shellcheck directive is not flagged" "$out" '^scripts/orch/exempt\.sh:[23]:'
-spares "an unbreakable token after a shell # is not flagged" \
-  "$out" '^scripts/orch/exempt\.sh:4:'
-# fence_case <name> <line>...: docs/<name>.md holding the given lines, one per
-# argument; L and P stand for an over-long code line and an over-long prose
-# line, and I for an over-long code line indented five spaces.
-fence_case() {
-  local name="$1" l; shift
-  for l in "$@"; do
-    case "$l" in
-      L) wide_line 'some code ' 90 ;;
-      I) wide_line '     some code ' 90 ;;
-      P) wide_line 'Some prose ' 81 ;;
-      *) printf '%b\n' "$l" ;;
-    esac
-  done >"$fixture/docs/$name.md"
-}
 mkdir -p "$fixture/docs"
-fence_case nest4 '````' '```' L '```' '````' P
-fence_case nest4odd '````' '```' L '````' P
-fence_case info3 '```' '```bash' L '```' P
-fence_case tilde4 '~~~~' '~~~' L '~~~~' P
-fence_case trail4 '````' '```' L '````   ' P
-fence_case crclose '```' L '```\r' P
-fence_case longclose '```' L '````' P
-fence_case deep '     ```' I '     ````' P
-out="$(scan_line_width "$fixture")"
-spares "a four-backtick block holding three-backtick lines stays exempt" \
-  "$out" '^docs/nest4\.md:3:'
-flags "prose after a four-backtick block is flagged" \
-  "$out" "docs/nest4.md:6: 81 columns, past 80"
-spares "a four-backtick block with an odd number of inner fences stays exempt" \
-  "$out" '^docs/nest4odd\.md:3:'
-flags "prose after an odd-inner-fence block is flagged, no phantom fence" \
-  "$out" "docs/nest4odd.md:5: 81 columns, past 80"
-spares "a fence stays open across a run followed by an info string" \
-  "$out" '^docs/info3\.md:3:'
-flags "prose after a fence holding an info-string run is flagged" \
-  "$out" "docs/info3.md:5: 81 columns, past 80"
-spares "a four-tilde fence holding a three-tilde line stays exempt" \
-  "$out" '^docs/tilde4\.md:3:'
-flags "prose after a four-tilde fence is flagged" \
-  "$out" "docs/tilde4.md:5: 81 columns, past 80"
-flags "a closer with trailing spaces closes the fence" \
-  "$out" "docs/trail4.md:5: 81 columns, past 80"
-flags "a closer ending in a CR closes the fence" \
-  "$out" "docs/crclose.md:4: 81 columns, past 80"
-spares "a fence closed by a longer run keeps its code exempt" \
-  "$out" '^docs/longclose\.md:2:'
-flags "prose after a longer-run closer is flagged" \
-  "$out" "docs/longclose.md:4: 81 columns, past 80"
-spares "a fence opened five spaces deep keeps its code exempt" \
-  "$out" '^docs/deep\.md:2:'
-flags "prose after a deep fence closed by a longer run is flagged" \
-  "$out" "docs/deep.md:4: 81 columns, past 80"
-mkdir -p "$fixture/commands" "$fixture/changelog.d" "$fixture/docs/adr" \
-  "$fixture/.out-of-scope"
-for f in README.md commands/c.md docs/adr/0001-a.md CHANGELOG.md changelog.d/12.md \
-  .out-of-scope/x.md; do
-  wide_line 'Some prose ' 81 >"$fixture/$f"
-done
-out="$(scan_line_width "$fixture")"
-flags "an over-long line in the root README.md is flagged" \
-  "$out" "README.md:1: 81 columns, past 80"
-flags "an over-long line in a commands/ file is flagged" \
-  "$out" "commands/c.md:1: 81 columns, past 80"
-flags "an over-long line in an ADR is flagged" \
-  "$out" "docs/adr/0001-a.md:1: 81 columns, past 80"
-spares "an over-long line in CHANGELOG.md or changelog.d/ is not flagged" \
-  "$out" '^(CHANGELOG\.md|changelog\.d/12\.md):'
-spares "an over-long line in a *.md outside the covered paths is not flagged" \
-  "$out" '^\.out-of-scope/'
-# The per-file form agrees with the whole-root form, and skips uncovered files.
-# It is given every file in the fixture, covered or not, flagged or clean.
-width="$PLUGIN_ROOT/scripts/dev/width.sh"
-fixture_files=()
-while IFS= read -r f; do fixture_files+=("$f"); done \
-  < <(find "$fixture" -type f | LC_ALL=C sort)
-assert_eq "width.sh given every fixture file prints what a root scan prints" \
-  "$("$width" --root "$fixture" "${fixture_files[@]}" | LC_ALL=C sort)" \
-  "$(printf '%s\n' "$out" | LC_ALL=C sort)"
-assert_empty "width.sh given an uncovered file prints nothing" \
-  "$("$width" --root "$fixture" "$fixture/CHANGELOG.md")"
-# One awk per root scan, whatever the file count and what each file leaves open.
-src_awk="$(TMPDIR="$FIXTURES" counting_bin awk)"
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs" "$fixture/scripts" "$fixture/skills"
-{ echo '```'; echo 'code never closed'; } >"$fixture/docs/a-fence.md"
-wide_line 'Some prose ' 81 >"$fixture/docs/b-after-fence.md"
-{ echo '---'; echo 'title: never closed'; } >"$fixture/docs/c-frontmatter.md"
-{ echo '---'; echo 'title: x'; echo '---'; wide_line 'Some prose ' 81; } \
-  >"$fixture/docs/d-after-frontmatter.md"
-{ wide_line '# whole-line comment ' 90; wide_line 'echo code ' 90; echo 'cat <<EOF'; echo 'body'; } \
-  >"$fixture/scripts/a-heredoc.sh"
-wide_line '# after a heredoc file ' 90 >"$fixture/scripts/b-after-heredoc.sh"
-{ echo 'echo "never closed'; } >"$fixture/scripts/c-quote.sh"
-wide_line '# after a quote file ' 90 >"$fixture/scripts/d-after-quote.sh"
-: >"$fixture/scripts/e-empty.sh"
-{ wide_line '# whole-line comment ' 90; wide_line 'echo code ' 90; } \
-  >"$fixture/scripts/f-after-empty.sh"
-wide_line 'Some prose ' 81 >"$fixture/skills/z.md"
-: >"$src_awk/awk.log"
-out="$(PATH="$src_awk:$PATH" scan_line_width "$fixture")"
-assert_eq "a root scan over several covered files starts exactly one awk" \
-  "$(counting_starts "$src_awk" awk)" "1"
-assert_eq "a root scan's unsorted output is the expected lines in scan order" \
-  "$out" "docs/b-after-fence.md:1: 81 columns, past 80
-docs/d-after-frontmatter.md:4: 81 columns, past 80
-scripts/a-heredoc.sh:1: 90 columns, past 80
-scripts/b-after-heredoc.sh:1: 90 columns, past 80
-scripts/d-after-quote.sh:1: 90 columns, past 80
-scripts/f-after-empty.sh:1: 90 columns, past 80
-skills/z.md:1: 81 columns, past 80"
-fixture="$(new_fixture)"
-: >"$src_awk/awk.log"
-empty_out="$(wide_line 'Some prose ' 90 | PATH="$src_awk:$PATH" scan_line_width "$fixture"; echo "rc=$?")"
-assert_eq "a root with no covered file prints nothing, exits 0, starts no awk" \
-  "$empty_out $(counting_starts "$src_awk" awk)" "rc=0 0"
+printf '%s\n' "Some prose $(printf '%070d' 0)" >"$fixture/docs/a.md"
+flags "the wrapper flags a covered line of 81 columns, with file, line, length" \
+  "$(scan_line_width "$fixture")" "docs/a.md:1: 81 columns, past 80"
 check "no covered Markdown or shell comment line is past 80 columns" \
   "$(scan_line_width "$PLUGIN_ROOT")"
 

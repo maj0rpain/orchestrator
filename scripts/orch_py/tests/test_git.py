@@ -3,6 +3,7 @@ tmp_path and against the fake, giving the same answers."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -561,6 +562,123 @@ def test_outside_a_repository_the_dirty_paths_are_git_s_error_line(tmp_path):
 
 def test_an_unseeded_fake_answers_the_dirty_paths_with_no_reason():
     assert FakeGit().dirty_paths() == "git gave no reason"
+
+
+# --- the dev width hook's operation -------------------------------------------
+
+
+@pytest.fixture
+def edited(tmp_path):
+    """A repository with one commit, then a modified file, an untracked file
+    in a new directory, a renamed file and a deleted file: its root."""
+    root = tmp_path / "edited"
+    git_repo(root)
+    committed(root, {"kept.md": "k\n", "old.md": "o\n", "gone.md": "g\n"}, "first")
+    (root / "kept.md").write_text("k2\n")
+    (root / "new" / "deep").mkdir(parents=True)
+    (root / "new" / "deep" / "n.md").write_text("n\n")
+    run_git(root, "mv", "old.md", "moved.md")
+    (root / "gone.md").unlink()
+    return root
+
+
+def blob(root, path):
+    """<path>'s content hash under <root>, as `git hash-object` names it."""
+    return run_git(root, "hash-object", "--", path)
+
+
+def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(edited, tmp_path):
+    # A rename is listed under its new path; a deleted file is left out.
+    answer = alike(Git(cwd=str(tmp_path)), "dirty_file_hashes", str(edited))
+
+    assert answer == [
+        (blob(edited, "kept.md"), "kept.md"),
+        (blob(edited, "moved.md"), "moved.md"),
+        (blob(edited, "new/deep/n.md"), "new/deep/n.md"),
+    ]
+
+
+# Names the hash run's line format could misread: quotes, a backslash,
+# spaces, a trailing CR, and a name invalid in UTF-8.
+ODD_NAMES = ['q"uote.md', '"lead.md', "back\\slash.md", " sp ace .md", "cr.md\r",
+             os.fsdecode(b"bad\xff.md")]
+
+
+def test_odd_names_are_listed_and_hashed_as_they_are(tmp_path):
+    root = tmp_path / "odd"
+    git_repo(root)
+    for k, name in enumerate(ODD_NAMES):
+        (root / name).write_text("%d\n" % k)
+
+    answer = Git().dirty_file_hashes(str(root))
+
+    assert sorted(answer, key=lambda pair: pair[1]) == sorted(
+        ((blob(root, name), name) for name in ODD_NAMES), key=lambda pair: pair[1])
+
+
+def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
+    root = tmp_path / "skips"
+    git_repo(root)
+    (root / "a\nline.md").write_text("n\n")
+    (root / "z-after.md").write_text("z\n")
+    unreadable = root / "b-unreadable.md"
+    unreadable.write_text("u\n")
+    unreadable.chmod(0)
+    try:
+        answer = Git().dirty_file_hashes(str(root))
+    finally:
+        unreadable.chmod(0o644)
+
+    kept = ["z-after.md"] if os.geteuid() != 0 else ["b-unreadable.md", "z-after.md"]
+    assert answer == [(blob(root, name), name) for name in kept]
+
+
+def wrapped_git(tmp_path, hash_run):
+    """An adapter whose environment puts a `git` wrapper first on PATH: it
+    logs each run's subcommand to <tmp_path>/git.log, passes `status`
+    through to the real git, and runs the sh line <hash_run> for any other,
+    "$REAL" naming the real git: the adapter and the log's path."""
+    wrapper = tmp_path / "wrap" / "git"
+    wrapper.parent.mkdir()
+    log = tmp_path / "git.log"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        "REAL='%s'\n"
+        'printf "%%s\\n" "$3" >>"%s"\n'
+        'if [ "$3" = status ]; then exec "$REAL" "$@"; fi\n'
+        "%s\n" % (shutil.which("git"), log, hash_run))
+    wrapper.chmod(0o755)
+    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
+    return Git(env=env), log
+
+
+def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
+    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+
+    assert len(git.dirty_file_hashes(str(edited))) == 3
+    assert log.read_text() == "status\nhash-object\n"
+
+
+def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
+    root = tmp_path / "clean"
+    git_repo(root)
+    committed(root, {"a.md": "a\n"}, "first")
+    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
+
+    assert git.dirty_file_hashes(str(root)) == []
+    assert log.read_text() == "status\n"
+
+
+def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
+    assert fails_alike(Git(), "dirty_file_hashes", str(tmp_path)) is None
+
+
+@pytest.mark.parametrize("hash_run", ["exit 1", '"$REAL" "$@" | sed \'$d\''],
+                         ids=["failed", "one-hash-short"])
+def test_a_failed_or_short_hash_run_lists_no_dirty_file_hashes(edited, tmp_path, hash_run):
+    git, _ = wrapped_git(tmp_path, hash_run)
+
+    assert git.dirty_file_hashes(str(edited)) is None
 
 
 # --- the checkout scan's operations ---------------------------------------------

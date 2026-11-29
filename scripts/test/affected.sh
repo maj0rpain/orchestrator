@@ -37,21 +37,20 @@
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
 #   scripts/test/lens-bench/), markdown files included
 #                                     lens_bench_test.sh (wins over *.md)
-#   scripts/dev/ other than the lens bench, hook-edit-width.sh, width.sh
+#   scripts/dev/ other than the lens bench, width.py, hook-edit-width.py
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests, dev files and hook
-#   entry included, scripts/autopilot-up.py, scripts/version-bump.py and
-#   hooks/hooks.json
+#   entry included, scripts/autopilot-up.py, scripts/version-bump.py,
+#   hooks/hooks.json and the dev width entries (scripts/dev/width.py,
+#   scripts/dev/hook-edit-width.py)
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
 #                                     it, runs on every call)
 #   the pytest suite's wrapper (scripts/test/orch_py_test.sh)
 #                                     the harness section file's sections
-#   hook-edit-width.sh, width.sh, shell_code.awk
-#                                     the harness sections, plus the
-#                                     sections of scripts/test/orch/
-#                                     hook-edit-width.sh
+#   scripts/test/shell_code.awk       the harness sections (its parity
+#                                     test with orch.shell_code is pytest)
 #   docker/, .dockerignore            nothing beyond the always-run checks
 #                                     (the pytest suite holds both
 #                                     autopilot entry points' tests)
@@ -411,8 +410,8 @@ classify() {
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
         scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
         want+=(lens_bench_test.sh) ;;
-      scripts/dev/hook-edit-width.sh | scripts/dev/width.sh | scripts/test/shell_code.awk)
-        sections_of harness hook-edit-width ;;
+      scripts/dev/width.py | scripts/dev/hook-edit-width.py) return 0 ;;
+      scripts/test/shell_code.awk) sections_of harness ;;
       scripts/dev/*) sections_of harness ;;
       scripts/orch_py/* | scripts/autopilot-up.py | scripts/version-bump.py | hooks/hooks.json)
         return 0 ;;

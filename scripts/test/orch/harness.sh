@@ -12,6 +12,23 @@ log_count() {
   if [ -n "${2:-}" ]; then grep -c "^$2 " "$1" || true; else wc -l <"$1" | tr -d ' '; fi
 }
 
+# assert_eq <name> <got> <want>: passes when <got> is <want>.
+assert_eq() {
+  if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi
+}
+# assert_contains <name> <text> <needle>: passes when <text> holds <needle>.
+assert_contains() {
+  case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "output did not contain '$3': $2" ;; esac
+}
+# assert_lt <name> <a> <b>: passes when the integer <a> is below <b>.
+assert_lt() {
+  if [ "$2" -lt "$3" ]; then ok "$1"; else bad "$1" "$2 is not below $3"; fi
+}
+# assert_not_contains <name> <text> <needle>: passes when <text> holds no
+# <needle>.
+assert_not_contains() {
+  case "$2" in *"$3"*) bad "$1" "output contained '$3': $2" ;; *) ok "$1" ;; esac
+}
 # assert_status <name> <status> <want>: passes when the exit <status> is <want>.
 assert_status() {
   if [ "$2" -eq "$3" ]; then ok "$1"; else bad "$1" "expected exit $3, got $2"; fi
@@ -1813,7 +1830,9 @@ plant_file "$files_orch" pre-a.sh <<'PLANTED'
   echo "planted preamble a ran"
   pre_a_helper() { echo "helper a"; }
   # --- planted preamble a one
-  echo; echo "planted preamble a one"; assert_eq "the preamble's helper is defined" "$(pre_a_helper)" "helper a"
+  echo; echo "planted preamble a one"
+  if [ "$(pre_a_helper)" = "helper a" ]; then ok "the preamble's helper is defined"
+  else bad "the preamble's helper is defined" "got '$(pre_a_helper)'"; fi
   # --- planted preamble a two
   echo; echo "planted preamble a two"; ok "a two ran"
 PLANTED
@@ -3730,7 +3749,7 @@ assert_eq "under their headers" "$(printf '%s\n' "$out" | grep '^# ')" \
   "$(printf '# %s\n' "${index_tests[@]}")"
 
 undescribed=""
-for name in assert_lt counting_starts fifo_bounded; do
+for name in tally_summary counting_starts fifo_bounded; do
   grep -qE "^$name"$'\t''[^-]' <<<"$out" || undescribed+=" $name"
 done
 assert_eq "each of three commented helpers prints a description" "$undescribed" ""
@@ -4231,13 +4250,12 @@ tr_put "$af" scripts/test/orch/planted.sh '# --- planted ---'
 for af_f in init redo review; do
   tr_put "$af" "scripts/test/orch/$af_f.sh" "# --- $af_f s ---"
 done
-tr_put "$af" scripts/test/orch/hook-edit-width.sh '# --- edit width s ---'
 for af_f in scripts/orch.sh scripts/orch/branch.sh \
   scripts/orch/planted.sh scripts/test/orch/setup.sh \
   scripts/test/gh_adapter_fake.sh \
   scripts/version-bump.py scripts/autopilot-up.py \
-  scripts/dev/lens-bench.sh scripts/dev/other.sh scripts/dev/hook-edit-width.sh \
-  scripts/dev/width.sh scripts/test/shell_code.awk \
+  scripts/dev/lens-bench.sh scripts/dev/other.sh scripts/dev/hook-edit-width.py \
+  scripts/dev/width.py scripts/test/shell_code.awk \
   hooks/hooks.json docs/a.md skills/s/SKILL.md agents/a.md changelog.d/1.md Makefile; do
   tr_put "$af" "$af_f"
 done
@@ -4376,15 +4394,14 @@ tr_put "$af" docs/a.md again
 assert_eq "a doc beside the core set adds nothing" "$(tr_plan "$af" origin/rel)" "$TR_GATE,$TR_CORE,scripts/orch.sh"
 
 # The new rows (#3548).
-af_width_s="$TR_HARNESS,edit width s,docs_lint.sh"
 af_row "a dev script other than the lens bench selects the harness sections" scripts/dev/other.sh \
   "$TR_GATE,$TR_HARNESS,docs_lint.sh,scripts/dev/other.sh"
-af_row "the edit width hook selects the harness and width hook sections" scripts/dev/hook-edit-width.sh \
-  "$TR_GATE,$af_width_s,scripts/dev/hook-edit-width.sh"
-af_row "width.sh selects the harness and width hook sections" scripts/dev/width.sh \
-  "$TR_GATE,$af_width_s,scripts/dev/width.sh"
-af_row "the shell-code awk program selects the harness and width hook sections" scripts/test/shell_code.awk \
-  "$TR_GATE,$af_width_s"
+af_row "the dev width hook's entry selects nothing more, as the Python package, not the harness" \
+  scripts/dev/hook-edit-width.py "$TR_GATE,docs_lint.sh"
+af_row "width.py selects nothing more, as the Python package, not the harness sections" \
+  scripts/dev/width.py "$TR_GATE,docs_lint.sh"
+af_row "the shell-code awk program selects the harness sections alone" scripts/test/shell_code.awk \
+  "$TR_GATE,$TR_HARNESS,docs_lint.sh"
 af_row "a docker file selects nothing more, the pytest suite testing the entry points" docker/Dockerfile \
   "$TR_GATE,docs_lint.sh"
 af_row ".dockerignore selects nothing more" .dockerignore \
