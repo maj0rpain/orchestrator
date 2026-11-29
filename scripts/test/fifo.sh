@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Sourced by orch_test.sh and lens_bench_test.sh: the
+# Sourced by orch_test.sh: the
 # bounded wait the suite's FIFO handshakes use, so a partner that never arrives
 # fails the test in seconds instead of hanging the run. Sourcing it only
 # defines functions. Needs coreutils timeout. Bash 4.2+, as the rest of the

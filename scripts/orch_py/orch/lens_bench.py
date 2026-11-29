@@ -69,7 +69,7 @@ run, removing that run's subdirectory and keeping the runs before it.
 lens, revision or model file or its spec body, or a run with no transcript,
 before any report is printed.
 
-A pure port of the deleted lens-bench.sh, quirks included, with no jq and no
+A pure port of the deleted bash lens bench, quirks included, with no jq and no
 awk. The numbers keep jq's arithmetic: IEEE doubles, printed as jq 1.7+
 prints a computed number (jq_number). A transcript is read as `jq -s` reads
 one; a shape jq's programs would have failed on is refused as not a

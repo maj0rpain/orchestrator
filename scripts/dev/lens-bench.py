@@ -18,7 +18,7 @@ puts this file's directory, scripts/dev/, on sys.path, not scripts/orch_py/
 where the `orch` package lives, so it puts scripts/orch_py/ first on sys.path
 and hands main this directory as the bench directory, the fixtures' parent and
 the directory whose checkout `run` reads revisions from. It collates by the
-environment's locale, as lens-bench.sh's globs did; a locale the host lacks
+environment's locale, as the bash lens bench's globs did; a locale the host lacks
 leaves code-point order.
 """
 import sys

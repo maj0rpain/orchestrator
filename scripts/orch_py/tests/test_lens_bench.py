@@ -1,10 +1,10 @@
-"""The lens benchmark, orch.lens_bench, the port of scripts/dev/lens-bench.sh:
+"""The lens benchmark, orch.lens_bench, the port of the bash lens bench:
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
 `claude` runner against a tmp_path git checkout, and both end to end through
 scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every case of
-lens_bench_test.sh carries over, and every golden report in lens_bench/ is
-lens-bench.sh's own output on its directory. Each test asserts only what a run
+the bash lens bench's suite carries over, and every golden report in
+lens_bench/ is the bash lens bench's own output on its directory. Each test asserts only what a run
 leaves: its stdout, stderr and exit status, the output directory, the worktree
 list and the temporary directory."""
 from __future__ import annotations
@@ -52,7 +52,7 @@ def report(capsys, *dirs):
 
 
 def golden(name):
-    """The golden report <name>.report.md: lens-bench.sh's stdout on it."""
+    """The golden report <name>.report.md: the bash lens bench's stdout on it."""
     return (FIXTURES / (name + ".report.md")).read_text()
 
 
@@ -617,7 +617,7 @@ def test_run_refuses_a_bench_directory_in_no_git_checkout(tmp_path, monkeypatch,
                               str(out)], str(dev), FakeClaude(tmp_path / "config"))
     stdout, err = capfd.readouterr()
 
-    # git's own refusal comes first, as lens-bench.sh let it through.
+    # git's own refusal comes first, as the bash lens bench let it through.
     assert (status, stdout, err.split("\n")[-2:]) == (
         1, "", ["lens-bench.py: %s: not in a git repo" % dev, ""])
     assert err.startswith("fatal: ")
