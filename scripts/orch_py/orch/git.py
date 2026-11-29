@@ -47,6 +47,10 @@ checks and shows the lens definition at the revision (path_exists_at,
 show_at), adds the snapshot's detached worktree (worktree_add_detached_at),
 and takes it back out with a forced removal and a prune
 (worktree_force_remove_at, worktree_prune_at).
+The docs linter (orch.docs_lint) reads git's list of its repo-local
+variables (local_env_vars), and its changelog fragment rule a merge-base, the
+name statuses of a diff under a path (name_status) and files at a revision
+(show_at).
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -64,7 +68,7 @@ import subprocess
 from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
                     Sequence, Set, Tuple, Union)
 
-from orch.common import ORCH_DIR_NAME, stderr_write, trim
+from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
 
 
 class Worktree(NamedTuple):
@@ -112,6 +116,8 @@ COULD_NOT: Dict[str, Any] = {
     "path_exists_at": False,
     "file_diff": None,
     "merge_base": None,
+    "name_status": None,
+    "local_env_vars": None,
     "is_ancestor": False,
     "ancestry": None,
     "file_commits": None,
@@ -293,6 +299,13 @@ class Git:
             return None
         return text.split()
 
+    def local_env_vars(self) -> Optional[List[str]]:
+        """The variables `rev-parse --local-env-vars` lists, git's own list of
+        its repo-local ones (GIT_DIR, GIT_INDEX_FILE, ...); None when it
+        fails or lists none."""
+        names = (self._output(["rev-parse", "--local-env-vars"]) or "").split()
+        return names or None
+
     def origin_url(self) -> Optional[str]:
         """The `origin` remote's URL; None when the repository has no origin,
         or there is no repository - any failure of the read, as the bash
@@ -409,6 +422,16 @@ class Git:
         """The best common ancestor of commits <one> and <other>; None when
         they have none, or either names no commit."""
         return self._line_at_top(["merge-base", one, other])
+
+    def name_status(self, old: str, new: str, path: str) -> Optional[List[Tuple[str, str]]]:
+        """Each change `diff --no-renames --name-status <old> <new> -- <path>`
+        lists, from the top level, as (status, path), the path as git prints
+        it; None when the diff cannot be made."""
+        text = self._text_at_top(["diff", "--no-renames", "--name-status", old, new, "--", path])
+        if text is None:
+            return None
+        return [(status, changed) for status, _, changed in
+                (line.partition("\t") for line in lines_of(text))]
 
     def is_ancestor(self, commit: str, of: str) -> bool:
         """Whether <commit> is <of> or one of its ancestors: ancestry's
@@ -1160,6 +1183,12 @@ class FakeGit:
 
     def merge_base(self, one: str, other: str) -> Optional[str]:
         return self._answer("merge_base", one, other)
+
+    def name_status(self, old: str, new: str, path: str) -> Optional[List[Tuple[str, str]]]:
+        return self._answer("name_status", old, new, path)
+
+    def local_env_vars(self) -> Optional[List[str]]:
+        return self._answer("local_env_vars")
 
     def is_ancestor(self, commit: str, of: str) -> bool:
         return self._answer("is_ancestor", commit, of)

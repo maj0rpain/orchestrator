@@ -357,6 +357,25 @@ def test_a_file_s_diff_reads_the_same_from_a_real_repo_and_the_fake(history, whe
     assert fails_alike(git, "file_diff", MISSING, MAIN, "f.txt") is None
 
 
+def test_name_statuses_read_the_same_from_a_real_repo_and_the_fake(history, where):
+    _, root, sha = history
+    git = adapter(root, where)
+
+    assert alike(git, "name_status", sha["c2"], sha["c3"], ".") == [("M", "f.txt"),
+                                                                    ("D", "old.txt")]
+    assert alike(git, "name_status", sha["c3"], sha["c4"], "sub/") == [("M", "sub/keep.txt")]
+    assert alike(git, "name_status", sha["c3"], sha["c4"], "f.txt") == []
+    assert fails_alike(git, "name_status", MISSING, sha["c4"], ".") is None
+
+
+def test_git_s_repo_local_variables_read_the_same_from_git_and_the_fake(tmp_path):
+    names = alike(Git(cwd=str(tmp_path)), "local_env_vars")
+
+    assert {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"} <= set(names)
+    assert "GIT_TRACE" not in names
+    assert FakeGit().local_env_vars() is None
+
+
 def test_merge_bases_read_the_same_from_a_real_repo_and_the_fake(history, where):
     _, root, sha = history
     git = adapter(root, where)

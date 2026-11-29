@@ -3,8 +3,11 @@
 How the plugin is laid out, the authoring rules its docs lint enforces, and
 how to develop and test it. What the plugin does is in
 [README.md](README.md) and [docs/how-it-works.md](docs/how-it-works.md).
-The docs lint is `scripts/test/docs_lint.sh`, and its header lists every rule
-it enforces, each with its `scan_*` function.
+The docs lint is `scripts/test/docs_lint.sh`, and its header lists every bash
+rule it enforces, each with its `scan_*` function; the rules ported to Python
+so far are in `orch.docs_lint`'s registry
+(`scripts/orch_py/orch/docs_lint/registry.py`), which `docs_lint.sh` runs
+through `scripts/test/docs_lint.py`.
 
 ## Reporting a bug
 
@@ -342,11 +345,12 @@ on a PR's body and label edits; the ledger's freshness rule runs in the
 suite's whole lint, on a push to `main` too: a PR to `main` adds exactly one
 well-formed fragment, and never changes `version`, adds a `## ` heading to
 `CHANGELOG.md`, or modifies or deletes an existing fragment or `.gitkeep`;
-the fragment's issue is no sub-issue, its parent looked up with `gh api` and
-named when it has one. An epic's child shipped as its own PR is a known false
-positive, cleared by detaching it from its parent on GitHub. A pure CI or
-repo-hygiene PR carries the `no-version-bump` label, which waives the fragment
-and ships no version bump; the other rules still hold.
+the fragment's issue is no sub-issue, its parent looked up through the
+`orch.gh` adapter and named when it has one. An epic's child shipped as its
+own PR is a known false positive, cleared by detaching it from its parent on
+GitHub. A pure CI or repo-hygiene PR carries the `no-version-bump` label,
+which waives the fragment and ships no version bump; the other rules still
+hold.
 
 ### Test helpers
 
@@ -563,6 +567,8 @@ scripts/dev/hook-edit-width.py the project's edit hook's entry, registered in .c
 scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and shellcheck on each edited file and each file a Bash call changed, a port of the deleted bash hook, its dependencies injected; not under orch.hooks, the plugin's shipped hooks; tested in `tests/test_width_hook.py` against FakeGit
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
 scripts/test/                 shell tests: the suites in all.sh's `suites` list (orch_test.sh is the orch.sh suite's runner), all.sh, and affected.sh, the ticket and branch verification, which runs what a change selects and falls back to all.sh only in the cases its header lists
+scripts/test/docs_lint.py     the docs linter's Python entry, which docs_lint.sh runs once at its end and folds into its tally: below Python 3.9 it exits 1 with a `docs_lint.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path, clears git's repo-local and identity variables (orch.docs_lint's git_env) and hands orch.docs_lint's main its arguments and the plugin root two directories above it
+scripts/orch_py/orch/docs_lint/ the docs linter's rules ported to Python, Python 3.9+ and standard library only: checks.py the registry's shapes, registry.py the one ordered list of checks the CLI walks (the rule index), cli.py main(argv, root, checks) with the temp root, the tally and git_env, markdown.py the section reader, and the rule modules by subject (changelog.py: the CHANGELOG rule and the changelog fragment rule); tested in `tests/test_docs_lint.py` (the CLI in process and the entry end to end) and `tests/test_docs_lint_<subject>.py`
 scripts/test/orch_py_test.sh  the pytest suite's wrapper, run by all.sh and affected.sh outside the durations file: pytest from the /opt/orch-dev venv or python3, its xdist workers drawn from the job pool, its result as a suite's FAIL lines and summary
 scripts/test/tally.sh         the assertion tally every suite sources: ok, bad and skip append to a per-run file, so an assertion inside a subshell counts; tally_summary is the ending each standalone suite calls
 scripts/test/counting.sh      the counting fixture the orch.sh suite's runner and docs_lint.sh source: counting_bin makes a directory holding a stub, which its caller puts first on PATH, that logs one line per start and runs the real command, counting_starts reads the count, counting_stdin_bin makes counting_bin's stub also record the bytes offered on its stdin, counting_bytes sums them

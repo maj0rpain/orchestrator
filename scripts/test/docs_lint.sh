@@ -3,16 +3,21 @@
 # Docs linter: named structural rules over the plugin's skills, agents,
 # commands and docs.
 #
-# Each rule is a scan_* function that takes a plugin root (and, for the
-# fragment rule, main's commit) and prints one line per problem,
-# "<file>: <problem>", and nothing when the root obeys it. Each rule runs first
-# against fixture plugin roots that break it, so a rule that stops flagging
-# anything fails here too, then once against the real plugin root.
-# Run with no argument it runs everything; --base-rules runs the fragment
-# rule, the one rule that judges a change against a base, against the real
-# plugin root and nothing else, which is all the fragment workflow needs; any
-# other argument is refused with a usage line and exit 2. scan_ledger_fresh
-# needs no base and runs in the full run alone, a push to main included.
+# Each rule is a scan_* function that takes a plugin root and prints one line
+# per problem, "<file>: <problem>", and nothing when the root obeys it. Each
+# rule runs first against fixture plugin roots that break it, so a rule that
+# stops flagging anything fails here too, then once against the real plugin
+# root.
+# The rules ported to Python so far are orch.docs_lint's, its registry their
+# index and its pytest cases their fixture self-tests: this file runs their
+# entry, scripts/test/docs_lint.py, once at its end, and folds the entry's
+# lines and counts into its own tally (fold_entry).
+# Run with no argument it runs everything; --base-rules runs the entry's
+# --base-rules alone, the changelog fragment rule, the one rule that judges a
+# change against a base, against the real plugin root and nothing else, which
+# is all the fragment workflow needs; any other argument is refused with a
+# usage line and exit 2. scan_ledger_fresh needs no base and runs in the full
+# run alone, a push to main included.
 # The linter checks structure only: it never runs orch.sh and holds no flow
 # state.
 #
@@ -20,8 +25,6 @@
 # with the rule it checks. Only rules carry the scan_ prefix, and
 # scan_rule_index fails when this index and the definitions drift apart.
 # >>> rules
-#   scan_changelog_fragments  a PR to main adds one well-formed changelog
-#     fragment, named for no sub-issue, and bumps nothing by hand
 #   scan_ledger_fresh  the durations file has one fresh line per section, per
 #     other suite and for shellcheck, and none for anything else; the message
 #     names section-durations.sh --stale, or the full refresh for shellcheck
@@ -174,9 +177,6 @@
 #   scan_driver_loop  the loop step labels live in docs/driver-loop.md only
 #   scan_layout_map  CONTRIBUTING's Layout map lists every docs/ file and
 #     directory
-#   scan_changelog  .antigravity-plugin/plugin.json's version matches
-#     .claude-plugin/plugin.json's, and the CHANGELOG's top heading is that
-#     version, with one non-empty section
 #   scan_line_width  no covered Markdown or shell comment line is past 80
 #     columns, outside the exempt lines
 #   scan_interview_closing  orch-interview's SKILL.md's Closing section has
@@ -362,6 +362,10 @@ fixture_git() {
   fi
   git -C "$dir" "$@"
 }
+# fixture_sed <file> <sed expression>: edits <file> in place, portably.
+fixture_sed() {
+  sed -i.bak "$2" "$1" && rm "$1.bak"
+}
 
 # SHELL_CODE_AWK, the rule of what counts as code in a shell file, loaded
 # from its own library, scripts/test/shell_code.awk, which the orch.sh suite's
@@ -371,109 +375,34 @@ SHELL_CODE_AWK="$(<"$PLUGIN_ROOT/scripts/test/shell_code.awk")"
 [ -n "$SHELL_CODE_AWK" ] || {
   echo "docs_lint.sh: scripts/test/shell_code.awk is missing or empty" >&2; exit 1; }
 
-# The changelog fragment rule and the helpers it reaches, defined before the
-# --base-rules run below needs them; its fixture self-tests are in the
-# version and CHANGELOG section.
-# version_field: the version field of the plugin.json on stdin, empty when
-# there is none. The linter needs no jq: plugin.json keeps it on one line.
-version_field() {
-  sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | awk -v n=1 'NR<=n'
-}
-# scan_changelog_fragments <plugin root> <base commit> [<no bump>]: the
-# root's HEAD, against its merge-base with <base commit>. Unless <no bump> is
-# non-empty, it adds exactly one file under changelog.d/, named <digits>.md
-# and well-formed as scripts/version-bump.py reads it. Always: plugin.json's
-# version is unchanged, CHANGELOG.md gains no ## heading, and no fragment the
-# merge-base holds is modified or deleted. changelog.d/.gitkeep is not a
-# fragment: adding it counts for nothing, and changing it is flagged on its
-# own. The one fragment's issue must not be a sub-issue: a fragment is named
-# for the PR's issue, never a ticket (CLAUDE.md Versioning).
-scan_changelog_fragments() {
-  local r="$1" base="$2" no_bump="${3:-}" mb status path added=() old new ag_old ag_new heading frag issue parent m
-  if ! mb="$(git -C "$r" merge-base "$base" HEAD 2>/dev/null)"; then
-    echo "CHANGELOG_BASE: no merge-base with HEAD for '$base'"; return 0
+# The Python docs linter, the rules ported to orch.docs_lint so far: this file
+# runs it once, at its end, or alone under --base-rules.
+DOCS_LINT_PY="$PLUGIN_ROOT/scripts/test/docs_lint.py"
+# fold_entry <entry> [<arg>...]: runs the Python docs linter <entry> with the
+# args, its temp root under the fixture root, prints its lines but its closing
+# blank line and summary, and folds the summary's pass and fail counts into
+# this run's tally, one tally line per check (tally.sh's ok and bad lines), so
+# this run's summary counts each of its checks once. An entry whose last line
+# is no "<n> passed, <m> failed" summary died before it: its lines are printed
+# and it counts as one failure.
+fold_entry() {
+  local entry="$1" out st last body passed failed i
+  shift
+  out="$(TMPDIR="$FIXTURES" python3 "$entry" "$@")"
+  st=$?
+  last="${out##*$'\n'}"
+  if ! [[ "$last" =~ ^([0-9]+)\ passed,\ ([0-9]+)\ failed$ ]]; then
+    [ -z "$out" ] || printf '%s\n' "$out"
+    bad "the Python docs linter ran to its summary" "${entry##*/}: died before its summary (exit $st)"
+    return 0
   fi
-  while IFS=$'\t' read -r status path; do
-    if [ "$path" = changelog.d/.gitkeep ]; then
-      case "$status" in
-        A) ;;
-        M) echo "$path: modified; version-bump.py keeps it" ;;
-        D) echo "$path: deleted; version-bump.py keeps it" ;;
-        *) echo "$path: changed ($status); version-bump.py keeps it" ;;
-      esac
-      continue
-    fi
-    case "$status" in
-      A) added+=("$path") ;;
-      M) echo "$path: an existing fragment is modified" ;;
-      D) echo "$path: an existing fragment is deleted" ;;
-      *) echo "$path: an existing fragment is changed ($status)" ;;
-    esac
-  done < <(git -C "$r" diff --no-renames --name-status "$mb" HEAD -- changelog.d/)
-  if [ -z "$no_bump" ]; then
-    if [ "${#added[@]}" -eq 0 ]; then
-      echo "changelog.d/: no changelog fragment added; add one, changelog.d/<issue>.md"
-    elif [ "${#added[@]}" -gt 1 ]; then
-      echo "changelog.d/: ${#added[@]} changelog fragments added, not one: ${added[*]}"
-    elif ! [[ "${added[0]}" =~ ^changelog\.d/[0-9]+\.md$ ]]; then
-      echo "${added[0]}: not named <issue>.md, <issue> all digits"
-    else
-      # Well-formed as the version-bump script reads it: the script itself,
-      # run on a scratch checkout holding only this fragment.
-      frag="$(new_fixture)"
-      mkdir -p "$frag/.claude-plugin" "$frag/.antigravity-plugin" "$frag/changelog.d"
-      for m in .claude-plugin .antigravity-plugin; do
-        printf '{\n  "version": "0.0.0"\n}\n' >"$frag/$m/plugin.json"
-      done
-      printf '%s\n' '## 0.0.0' '' 'Scratch.' >"$frag/CHANGELOG.md"
-      git -C "$r" show "HEAD:${added[0]}" >"$frag/${added[0]}"
-      (cd "$frag" && python3 "$PLUGIN_ROOT/scripts/version-bump.py" 2>&1 >/dev/null) |
-        sed 's/^version-bump: //'
-      issue="$(basename "${added[0]}" .md)"
-      if ! parent="$(cd "$r" && issue_parent_url "$issue")"; then
-        echo "${added[0]}: looking up #$issue's parent issue failed (gh api), so the fragment's name is unchecked"
-      elif [ -n "$parent" ]; then
-        echo "${added[0]}: #$issue is a sub-issue of #${parent##*/}; name the fragment for the PR's issue, never a ticket"
-      fi
-    fi
-  fi
-  old="$(git -C "$r" show "$mb:.claude-plugin/plugin.json" 2>/dev/null | version_field)"
-  new="$(git -C "$r" show "HEAD:.claude-plugin/plugin.json" 2>/dev/null | version_field)"
-  [ "$old" = "$new" ] ||
-    echo ".claude-plugin/plugin.json: version changed from $old to $new; the version-bump Action bumps it on merge"
-  ag_old="$(git -C "$r" show "$mb:.antigravity-plugin/plugin.json" 2>/dev/null | version_field)"
-  ag_new="$(git -C "$r" show "HEAD:.antigravity-plugin/plugin.json" 2>/dev/null | version_field)"
-  if [ -n "$ag_old" ]; then
-    [ "$ag_old" = "$ag_new" ] ||
-      echo ".antigravity-plugin/plugin.json: version changed from $ag_old to $ag_new; the version-bump Action bumps it on merge"
-  elif [ -n "$ag_new" ] && [ "$ag_new" != "$old" ]; then
-    echo ".antigravity-plugin/plugin.json: initial version $ag_new does not match .claude-plugin/plugin.json ($old)"
-  fi
-  while IFS= read -r heading; do
-    [ -n "$heading" ] &&
-      echo "CHANGELOG.md: $heading added; the version-bump Action adds the entry on merge"
-  done < <(LC_ALL=C comm -13 \
-    <(git -C "$r" show "$mb:CHANGELOG.md" 2>/dev/null | grep -E '^## ' | LC_ALL=C sort) \
-    <(git -C "$r" show "HEAD:CHANGELOG.md" 2>/dev/null | grep -E '^## ' | LC_ALL=C sort))
-  return 0
-}
-# issue_parent_url <n>: issue <n>'s parent_issue_url, read from GitHub for the
-# repo of the current directory; empty when it has none. Fails when gh does.
-# The fixture self-tests replace it with a fake.
-issue_parent_url() {
-  gh api "repos/{owner}/{repo}/issues/$1" --jq '.parent_issue_url // ""'
-}
-# check_real_changelog_fragments: the changelog fragment rule against the real
-# plugin root, once: the PR against CHANGELOG_BASE, honouring NO_VERSION_BUMP,
-# or a pass naming the skip when CHANGELOG_BASE is unset. The full run and the
-# --base-rules run both call it.
-check_real_changelog_fragments() {
-  if [ -n "${CHANGELOG_BASE+set}" ]; then
-    check "the PR adds one changelog fragment and bumps nothing by hand" \
-      "$(scan_changelog_fragments "$PLUGIN_ROOT" "$CHANGELOG_BASE" "${NO_VERSION_BUMP:-}")"
-  else
-    ok "the changelog fragment rule skipped (CHANGELOG_BASE unset)"
-  fi
+  passed="${BASH_REMATCH[1]}" failed="${BASH_REMATCH[2]}"
+  body="${out%"$last"}"
+  body="${body%$'\n'}"
+  body="${body%$'\n'}"
+  [ -z "$body" ] || printf '%s\n' "$body"
+  for ((i = 0; i < passed; i++)); do echo ok; done >>"$tally_file"
+  for ((i = 0; i < failed; i++)); do echo bad; done >>"$tally_file"
 }
 
 # The durations file rule (#3180) and the helpers it reaches. It reads the
@@ -533,12 +462,12 @@ check_real_ledger_fresh() {
       "$(scan_ledger_fresh "$PLUGIN_ROOT")"
   fi
 }
-# --base-rules: the changelog fragment rule against the real plugin root and
-# nothing else: no section heading, no fixture self-test, no other rule. It
-# starts here, once the helpers the rule reaches are defined, and ends on the
-# same summary line as the full run.
+# --base-rules: the Python entry's --base-rules run, the changelog fragment
+# rule against the real plugin root, and nothing else: no section heading, no
+# fixture self-test, no other rule. It ends on the same summary line as the
+# full run.
 if [ "$BASE_RULES" = 1 ]; then
-  check_real_changelog_fragments
+  fold_entry "$DOCS_LINT_PY" --base-rules
   tally_summary
   exit $?
 fi
@@ -4770,130 +4699,11 @@ check "each turn-final reply site names docs/turn-final-reply.md" \
 check "the glossary defines Turn-final reply" \
   "$(scan_names_phrase "$PLUGIN_ROOT" 'GLOSSARY.md' '**Turn-final reply**:')"
 
-# --- version and CHANGELOG (CLAUDE.md Versioning) -----------------------------
-# Every PR to main adds one changelog fragment, changelog.d/<issue>.md, and
-# never bumps the version by hand: the version-bump Action does, on merge. The
-# CHANGELOG rule runs in the full run only; the fragment rule runs against the
-# real root only when CHANGELOG_BASE holds main's commit, and waives its
-# one-fragment part when NO_VERSION_BUMP is set; the workflow's "Read main's
-# commit" step (.github/workflows/fragment.yml) sets both, and its check step
-# runs the fragment rule (--base-rules) with the GH_TOKEN its parent lookup
-# reads issues with.
-echo
-echo "version and CHANGELOG (CLAUDE.md Versioning)"
-# plugin_version <plugin root>: the version field of its plugin.json.
-plugin_version() { version_field <"$1/.claude-plugin/plugin.json" 2>/dev/null; }
-# scan_changelog <plugin root>: .antigravity-plugin/plugin.json matches
-# .claude-plugin/plugin.json, the CHANGELOG's first ## heading is exactly
-# ## <version>, its section is non-empty, and no other ## <version> heading
-# for that version exists.
-scan_changelog() {
-  local r="$1" v av top entry
-  v="$(plugin_version "$r")"
-  if [ -z "$v" ]; then echo ".claude-plugin/plugin.json: no version"; return 0; fi
-  av=""
-  [ -f "$r/.antigravity-plugin/plugin.json" ] && av="$(version_field <"$r/.antigravity-plugin/plugin.json")"
-  if [ -z "$av" ]; then
-    echo ".antigravity-plugin/plugin.json: no version"
-  elif [ "$av" != "$v" ]; then
-    echo ".antigravity-plugin/plugin.json: version is '$av', not '$v' (.claude-plugin/plugin.json)"
-  fi
-  if [ ! -f "$r/CHANGELOG.md" ]; then echo "CHANGELOG.md: missing, so it has no ## $v entry"; return 0; fi
-  top="$(grep -m 1 -E '^## ' "$r/CHANGELOG.md" | sed 's/[[:space:]]*$//')"
-  if [ "$top" != "## $v" ]; then
-    echo "CHANGELOG.md: top entry is '${top:-none}', not '## $v'"
-    return 0
-  fi
-  entry="$(md_section "$r/CHANGELOG.md" "## $v")"
-  grep -q '[^[:space:]]' <<<"$entry" ||
-    echo "CHANGELOG.md: the ## $v entry is empty"
-  [ "$(sed 's/[[:space:]]*$//' "$r/CHANGELOG.md" | grep -cxF -- "## $v")" -le 1 ] ||
-    echo "CHANGELOG.md: more than one ## $v entry"
-  return 0
-}
-# changelog_fixture <version> <CHANGELOG lines...>: a fixture root whose
-# plugin manifests carry <version> (none when empty) and whose CHANGELOG.md is
-# the given lines.
-changelog_fixture() {
-  local f m v="$1"; shift
-  f="$(new_fixture)"
-  mkdir -p "$f/.claude-plugin" "$f/.antigravity-plugin"
-  for m in .claude-plugin .antigravity-plugin; do
-    if [ -n "$v" ]; then
-      printf '{\n  "name": "x",\n  "version": "%s"\n}\n' "$v" >"$f/$m/plugin.json"
-    else
-      printf '{\n  "name": "x"\n}\n' >"$f/$m/plugin.json"
-    fi
-  done
-  printf '%s\n' "$@" >"$f/CHANGELOG.md"
-  echo "$f"
-}
-flags "a top CHANGELOG heading that is not the version is flagged" \
-  "$(scan_changelog "$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.1.0' '' 'Old.')")" \
-  "CHANGELOG.md: top entry is '## 3.1.0', not '## 3.2.0'"
-flags "an empty top CHANGELOG entry is flagged" \
-  "$(scan_changelog "$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.2.0' '' '## 3.1.0' '' 'Old.')")" \
-  "CHANGELOG.md: the ## 3.2.0 entry is empty"
-flags "a duplicate ## <version> heading is flagged" \
-  "$(scan_changelog "$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.2.0' '' 'New.' '' '## 3.2.0' '' 'Again.')")" \
-  "CHANGELOG.md: more than one ## 3.2.0 entry"
-fixture="$(changelog_fixture 3.2.0 '## 3.2.0' '' 'New.')"
-rm "$fixture/CHANGELOG.md"
-flags "a missing CHANGELOG.md is flagged" "$(scan_changelog "$fixture")" "CHANGELOG.md: missing"
-flags "a plugin.json with no version is flagged" \
-  "$(scan_changelog "$(changelog_fixture '' '# Changelog' '' '## 3.2.0' '' 'New.')")" \
-  ".claude-plugin/plugin.json: no version"
-fixture="$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.2.0' '' 'New.')"
-rm "$fixture/.antigravity-plugin/plugin.json"
-flags "a missing .antigravity-plugin/plugin.json is flagged" \
-  "$(scan_changelog "$fixture")" ".antigravity-plugin/plugin.json: no version"
-fixture="$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.2.0' '' 'New.')"
-printf '{\n  "name": "x",\n  "version": "3.1.0"\n}\n' >"$fixture/.antigravity-plugin/plugin.json"
-flags "a drifted .antigravity-plugin/plugin.json version is flagged" \
-  "$(scan_changelog "$fixture")" ".antigravity-plugin/plugin.json: version is '3.1.0', not '3.2.0'"
-spares "a CHANGELOG topped by a non-empty entry for the version is not flagged" \
-  "$(scan_changelog "$(changelog_fixture 3.2.0 '# Changelog' '' '## 3.2.0' '' 'New.' '' '## 3.1.0' '' 'Old.')")" '.'
-check "both plugin.json manifests carry CHANGELOG.md's top entry version" \
-  "$(scan_changelog "$PLUGIN_ROOT")"
-
-# fragment_fixture: a fixture git repo whose main branch holds plugin.json at
-# 4.5.6, a CHANGELOG topped by ## 4.5.6, and one fragment not yet bumped,
-# changelog.d/7.md; checked out on a pr branch made from main.
-fragment_fixture() {
-  local f
-  f="$(changelog_fixture 4.5.6 '# Changelog' '' '## 4.5.6' '' 'Old.' '' '## 4.5.5' '' 'Older.')"
-  mkdir "$f/changelog.d"
-  printf '%s\n' 'bump: patch' '' 'Merged, not yet bumped.' >"$f/changelog.d/7.md"
-  fixture_git "$f" init -q -b main
-  fragment_commit "$f"
-  fixture_git "$f" checkout -q -b pr
-  echo "$f"
-}
-# fragment_commit <fixture>: commits every change in it.
-fragment_commit() {
-  fixture_git "$1" add -A
-  fixture_git "$1" -c user.name=lint -c user.email=lint@example.com -c commit.gpgsign=false \
-    commit -q -m change >/dev/null
-}
-# fixture_sed <file> <sed expression>: edits <file> in place, portably.
-fixture_sed() {
-  sed -i.bak "$2" "$1" && rm "$1.bak"
-}
-# fragment_add <fixture> <name> <lines...>: writes changelog.d/<name>, one
-# line per argument, and commits it.
-fragment_add() {
-  local f="$1" name="$2"
-  shift 2
-  printf '%s\n' "$@" >"$f/changelog.d/$name"
-  fragment_commit "$f"
-}
-# The fixtures' issues have no parent unless a test fakes one: the fake
-# stands in for issue_parent_url for every fixture self-test, and the real
-# lookup is put back before the real root's check.
-real_issue_parent_url="$(declare -f issue_parent_url)"
-issue_parent_url() { :; }
+# --- fixture guards -----------------------------------------------------------
 # fixture_git and new_fixture guards. Each check sets FIXTURE_ABORT_PID to its
 # own subshell's pid, so the abort ends only that subshell.
+echo
+echo "fixture guards"
 guard_repo="$(mktemp -d "${TMPDIR:-/tmp}/guard.XXXXXX")"
 git -C "$guard_repo" init -q -b main
 git -C "$guard_repo" -c user.name=g -c user.email=g@example.com commit -q --allow-empty -m base
@@ -4918,194 +4728,10 @@ fixture_git "$guard_fixture" init -q
 guard_err="$(FIXTURES="$FIXTURES/gone" && rm -rf "$FIXTURES/gone" && FIXTURE_ABORT_PID=$BASHPID && new_fixture 2>&1)"
 assert_eq "new_fixture kills its process when its fixture root is gone" "$?" 143
 flags "new_fixture aborts when its fixture root is gone" "$(tally_file=/dev/null check x "$guard_err")" "docs_lint.sh: cannot create a fixture under $FIXTURES/gone"
-[ -z "$(fragment_commit "$guard_fixture" 2>&1)" ] && ok "fragment_commit prints nothing when there is nothing to commit" ||
-  bad "fragment_commit prints nothing when there is nothing to commit" "printed output"
-guard_out="$(fragment_fixture)"
-[ -d "$guard_out" ] && [ "$(printf '%s\n' "$guard_out" | wc -l)" -eq 1 ] && ok "fragment_fixture echoes one existing directory" ||
-  bad "fragment_fixture echoes one existing directory" "got: $guard_out"
 rm -rf "$guard_repo"
 guard_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ "$guard_top" != "$PLUGIN_ROOT" ] && ok "the suite's working directory is outside the plugin root's work tree" ||
   bad "the suite's working directory is outside the plugin root's work tree" "inside $PLUGIN_ROOT"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: minor' '' 'A new feature.'
-spares "one well-formed new fragment is not flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" '.'
-fixture="$(fragment_fixture)"
-printf 'More.\n' >>"$fixture/CHANGELOG.md"
-fragment_commit "$fixture"
-flags "a PR with no new fragment is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/: no changelog fragment added"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: minor' '' 'A new feature.'
-fragment_add "$fixture" 13.md 'bump: patch' '' 'A fix.'
-flags "a PR adding two fragments is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/: 2 changelog fragments added"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: big' '' 'A new feature.'
-flags "a fragment with an unknown bump level is flagged, naming it" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/12.md: its first line is not"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: patch'
-flags "a fragment with no prose is flagged, naming it" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/12.md: it has no prose"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: patch' '' '## Breaking' '' 'The foo flag is gone.'
-flags "a fragment whose prose holds a heading line is flagged with the script's message" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/12.md: line 3 is a heading ('## Breaking'); its prose holds no heading, since the release adds the entry's one ## heading"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" fix-12.md 'bump: patch' '' 'A fix.'
-flags "a misnamed fragment is flagged, naming it" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/fix-12.md: not named <issue>.md"
-fixture="$(fragment_fixture)"
-fixture_sed "$fixture/.claude-plugin/plugin.json" 's/4\.5\.6/4.5.7/'
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a changed plugin.json version is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" ".claude-plugin/plugin.json: version changed from 4.5.6 to 4.5.7"
-fixture="$(fragment_fixture)"
-fixture_sed "$fixture/.antigravity-plugin/plugin.json" 's/4\.5\.6/4.5.7/'
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a changed .antigravity-plugin/plugin.json version is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" ".antigravity-plugin/plugin.json: version changed from 4.5.6 to 4.5.7"
-fixture="$(fragment_fixture)"
-fixture_git "$fixture" checkout -q main
-rm -rf "$fixture/.antigravity-plugin"
-fragment_commit "$fixture"
-fixture_git "$fixture" checkout -q -B pr
-mkdir -p "$fixture/.antigravity-plugin"
-printf '{\n  "name": "x",\n  "version": "4.5.6"\n}\n' >"$fixture/.antigravity-plugin/plugin.json"
-fragment_add "$fixture" 12.md 'bump: minor' '' 'Add Antigravity manifest.'
-spares "introducing .antigravity-plugin/plugin.json matching main's version is not flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" '.'
-fixture_sed "$fixture/.antigravity-plugin/plugin.json" 's/4\.5\.6/4.6.0/'
-fragment_commit "$fixture"
-flags "introducing .antigravity-plugin/plugin.json with a bumped version is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" ".antigravity-plugin/plugin.json: initial version 4.6.0 does not match .claude-plugin/plugin.json (4.5.6)"
-fixture="$(fragment_fixture)"
-fixture_sed "$fixture/CHANGELOG.md" 's/^## 4\.5\.6$/## 4.5.7\n\nNew.\n\n## 4.5.6/'
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "an added ## CHANGELOG heading is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "CHANGELOG.md: ## 4.5.7 added"
-fixture="$(fragment_fixture)"
-printf '\n## 4.5.5\n\nAgain.\n' >>"$fixture/CHANGELOG.md"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a second copy of an existing ## CHANGELOG heading is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "CHANGELOG.md: ## 4.5.5 added"
-fixture="$(fragment_fixture)"
-fixture_sed "$fixture/CHANGELOG.md" 's/^Older\.$/Older, reworded./'
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-spares "an edit to an older CHANGELOG entry is not flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" '.'
-fixture="$(fragment_fixture)"
-printf 'Reworded.\n' >>"$fixture/changelog.d/7.md"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "an existing fragment modified is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/7.md: an existing fragment is modified"
-fixture="$(fragment_fixture)"
-rm "$fixture/changelog.d/7.md"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "an existing fragment deleted is flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/7.md: an existing fragment is deleted"
-fixture="$(fragment_fixture)"
-printf 'More.\n' >>"$fixture/CHANGELOG.md"
-fragment_commit "$fixture"
-spares "with NO_VERSION_BUMP, a PR with no fragment is not flagged" \
-  "$(scan_changelog_fragments "$fixture" main 1)" '.'
-fixture="$(fragment_fixture)"
-fixture_sed "$fixture/.claude-plugin/plugin.json" 's/4\.5\.6/4.5.7/'
-fragment_commit "$fixture"
-flags "with NO_VERSION_BUMP, a changed plugin.json version is still flagged" \
-  "$(scan_changelog_fragments "$fixture" main 1)" ".claude-plugin/plugin.json: version changed from 4.5.6 to 4.5.7"
-flags "a base with no merge-base is flagged, naming it" \
-  "$(scan_changelog_fragments "$fixture" no-such-ref)" "CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'"
-# gitkeep_fixture: fragment_fixture with changelog.d/.gitkeep already on main.
-gitkeep_fixture() {
-  local f
-  f="$(fragment_fixture)"
-  fixture_git "$f" checkout -q main
-  : >"$f/changelog.d/.gitkeep"
-  fragment_commit "$f"
-  fixture_git "$f" checkout -q -B pr
-  echo "$f"
-}
-fixture="$(fragment_fixture)"
-: >"$fixture/changelog.d/.gitkeep"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-spares "an added .gitkeep beside one well-formed fragment is not flagged" \
-  "$(scan_changelog_fragments "$fixture" main)" '.'
-fixture="$(gitkeep_fixture)"
-rm "$fixture/changelog.d/.gitkeep"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a deleted .gitkeep is flagged with its own message" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: deleted; version-bump.py keeps it"
-fixture="$(gitkeep_fixture)"
-echo kept >"$fixture/changelog.d/.gitkeep"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a modified .gitkeep is flagged with its own message" \
-  "$(scan_changelog_fragments "$fixture" main)" "changelog.d/.gitkeep: modified; version-bump.py keeps it"
-fixture="$(fragment_fixture)"
-fragment_add "$fixture" 12.md 'bump: patch' '' 'A fix.'
-flags "a fragment named for a sub-issue is flagged, naming its parent" \
-  "$(issue_parent_url() { echo "https://api.github.com/repos/o/r/issues/10"; }
-    scan_changelog_fragments "$fixture" main)" \
-  "changelog.d/12.md: #12 is a sub-issue of #10; name the fragment for the PR's issue, never a ticket"
-spares "a fragment named for an issue with no parent is not flagged" \
-  "$(issue_parent_url() { echo ""; }; scan_changelog_fragments "$fixture" main)" '.'
-flags "a failed parent lookup is flagged" \
-  "$(issue_parent_url() { return 1; }; scan_changelog_fragments "$fixture" main)" \
-  "changelog.d/12.md: looking up #12's parent issue failed"
-spares "with NO_VERSION_BUMP, no parent lookup runs" \
-  "$(issue_parent_url() { echo "lookup ran"; return 1; }; scan_changelog_fragments "$fixture" main 1)" '.'
-eval "$real_issue_parent_url"
-check_real_changelog_fragments
-# The --base-rules switch, run as a child of this file. Each base-rules
-# child has CHANGELOG_BASE and NO_VERSION_BUMP set or unset
-# here, whatever this run inherited, and shows its ok lines though this run may
-# be quiet. A base-rules child runs no self-tests, so it starts no child of
-# its own.
-# base_rules_child [<env words>...]: runs the
-# child under env with those words, its status, stdout and stderr landing in
-# child_status, child_out and child_err.
-base_rules_child() {
-  local errfile="$FIXTURES/child.err" out st
-  out="$(cd "$FIXTURES" && env -u CHANGELOG_BASE -u NO_VERSION_BUMP ORCH_TEST_QUIET= "$@" \
-    bash "$PLUGIN_ROOT/scripts/test/docs_lint.sh" --base-rules 2>"$errfile")"
-  st=$?
-  child_status="$st" child_out="$out" child_err="$(<"$errfile")"
-}
-# assert_child_fails <status title> <output title> <glob>: the last child
-# exited non-zero and its stdout matches <glob>.
-assert_child_fails() {
-  if [ "$child_status" -ne 0 ]; then ok "$1"; else bad "$1" "exit 0"; fi
-  # shellcheck disable=SC2053 # $3 is a glob on purpose
-  if [[ "$child_out" == $3 ]]; then ok "$2"; else bad "$2" "got: $child_out"; fi
-}
-base_rules_child
-assert_eq "--base-rules with no base set exits 0" "$child_status" 0
-assert_eq "--base-rules with no base set prints the skipped line and a summary alone" \
-  "$child_out" "$(printf '  ok   the changelog fragment rule skipped (CHANGELOG_BASE unset)\n\n1 passed, 0 failed')"
-assert_empty "--base-rules with no base set prints nothing on stderr" "$child_err"
-base_rules_child CHANGELOG_BASE=no-such-ref
-assert_child_fails "--base-rules with a base with no merge-base exits non-zero" \
-  "--base-rules names a base with no merge-base and counts one failed" \
-  "*FAIL*CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'*0 passed, 1 failed"
-if git -C "$PLUGIN_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  child_head="$(git -C "$PLUGIN_ROOT" rev-parse HEAD)"
-  base_rules_child CHANGELOG_BASE="$child_head"
-  assert_child_fails "--base-rules fails a PR adding no fragment" \
-    "--base-rules says no changelog fragment added" \
-    "*no changelog fragment added*, 1 failed"
-  base_rules_child CHANGELOG_BASE="$child_head" NO_VERSION_BUMP=1
-  assert_eq "--base-rules honours NO_VERSION_BUMP" "$child_status:${child_out##*$'\n'}" "0:1 passed, 0 failed"
-else
-  skip "--base-rules with CHANGELOG_BASE at HEAD" "the plugin root is not a git work tree"
-fi
-child_out="$(bash "$PLUGIN_ROOT/scripts/test/docs_lint.sh" --base-rulez 2>"$FIXTURES/child.err")"
-child_status=$?
-assert_eq "an unknown argument exits 2" "$child_status" 2
-assert_empty "an unknown argument prints nothing on stdout" "$child_out"
-assert_eq "an unknown argument prints the usage line alone on stderr" \
-  "$(<"$FIXTURES/child.err")" "docs_lint.sh: usage: docs_lint.sh [--base-rules]"
 
 # --- durations file rule (#3180) ----------------------------------------------
 # scan_ledger_fresh over fixture roots holding a scripts/test tree. The real
@@ -5378,6 +5004,62 @@ skills/orch-quick-implement/SKILL.md'
 check "each step f site names the branch verification" \
   "$(scan_names_phrase "$PLUGIN_ROOT" "$branch_sites" 'branch verification')"
 
+
+# --- the Python docs linter's fold --------------------------------------------
+# fold_entry over stub entries: each a Python script in a fixture, printing
+# what a real entry would.
+echo
+echo "the Python docs linter's fold"
+# fold_stub <python line>...: a stub entry holding the lines: its path.
+fold_stub() {
+  local f
+  f="$(new_fixture)/stub.py"
+  printf '%s\n' "$@" >"$f"
+  echo "$f"
+}
+# fold_probe <stub> [<arg>...]: fold_entry on the stub in a subshell with a
+# tally of its own: what it printed, then "tally: <passed>/<failed>".
+fold_probe() {
+  local t
+  t="$(mktemp "$FIXTURES/tally.XXXXXX")" || return 1
+  (tally_file="$t"; fold_entry "$@" 2>&1; tally_read; echo "tally: $PASS/$FAIL")
+}
+fold_passing="$(fold_stub 'print("\nstub section\n  ok   stub one\n  ok   stub two\n\n2 passed, 0 failed")')"
+assert_eq "a passing entry's lines are printed and its passes counted once each" \
+  "$(fold_probe "$fold_passing")" "$(printf '\nstub section\n  ok   stub one\n  ok   stub two\ntally: 2/0')"
+fold_failing="$(fold_stub 'import sys' \
+  'print("  ok   stub one\n  FAIL stub two\n     a.md: bad\n\n1 passed, 1 failed")' 'sys.exit(1)')"
+assert_eq "a failing entry's lines are printed and its passes and failures counted once each" \
+  "$(fold_probe "$fold_failing")" "$(printf '  ok   stub one\n  FAIL stub two\n     a.md: bad\ntally: 1/1')"
+fold_tally="$(mktemp "$FIXTURES/tally.XXXXXX")"
+(tally_file="$fold_tally"; fold_entry "$fold_failing" >/dev/null; tally_summary >/dev/null)
+assert_eq "an entry's FAIL makes the run exit non-zero" "$?" 1
+fold_args="$(fold_stub 'import sys' 'print("  ok   args: " + " ".join(sys.argv[1:]) + "\n\n1 passed, 0 failed")')"
+assert_eq "the arguments are passed through to the entry" \
+  "$(fold_probe "$fold_args" --base-rules)" "$(printf '  ok   args: --base-rules\ntally: 1/0')"
+fold_dying="$(fold_stub 'import sys' 'print("  ok   stub one")' 'sys.exit(3)')"
+assert_eq "an entry that dies before its summary counts as one failure, its lines printed" \
+  "$(fold_probe "$fold_dying")" \
+  "$(printf '  ok   stub one\n  FAIL the Python docs linter ran to its summary\n     stub.py: died before its summary (exit 3)\ntally: 0/1')"
+# The --base-rules switch, run as a child of this file with CHANGELOG_BASE and
+# NO_VERSION_BUMP unset and its ok lines shown, whatever this run inherited:
+# its pytest cases run the entry itself.
+child_out="$(cd "$FIXTURES" && env -u CHANGELOG_BASE -u NO_VERSION_BUMP ORCH_TEST_QUIET= \
+  bash "$PLUGIN_ROOT/scripts/test/docs_lint.sh" --base-rules 2>"$FIXTURES/child.err")"
+child_status=$?
+assert_eq "--base-rules with no base set exits 0" "$child_status" 0
+assert_eq "--base-rules with no base set prints the entry's skipped line and a summary alone" \
+  "$child_out" "$(printf '  ok   the changelog fragment rule skipped (CHANGELOG_BASE unset)\n\n1 passed, 0 failed')"
+assert_empty "--base-rules with no base set prints nothing on stderr" "$(<"$FIXTURES/child.err")"
+child_out="$(bash "$PLUGIN_ROOT/scripts/test/docs_lint.sh" --base-rulez 2>"$FIXTURES/child.err")"
+child_status=$?
+assert_eq "an unknown argument exits 2" "$child_status" 2
+assert_empty "an unknown argument prints nothing on stdout" "$child_out"
+assert_eq "an unknown argument prints the usage line alone on stderr" \
+  "$(<"$FIXTURES/child.err")" "docs_lint.sh: usage: docs_lint.sh [--base-rules]"
+
+# The rules ported to Python, against the real plugin root, last.
+fold_entry "$DOCS_LINT_PY"
 
 # >>> summary
 tally_summary

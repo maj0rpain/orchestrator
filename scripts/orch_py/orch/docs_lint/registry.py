@@ -1,0 +1,14 @@
+"""The docs linter's registry: every check the CLI runs, in the order it runs
+them, under the section headers it prints - the rule index. A base check is
+one the --base-rules run makes too."""
+from __future__ import annotations
+
+from orch.docs_lint import changelog
+from orch.docs_lint.checks import Check, Chosen, Header
+
+CHECKS = [
+    Header("version and CHANGELOG (CLAUDE.md Versioning)"),
+    Check("both plugin.json manifests carry CHANGELOG.md's top entry version",
+          changelog.scan_changelog),
+    Chosen(changelog.fragment_check, base=True),
+]
