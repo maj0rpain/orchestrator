@@ -58,8 +58,7 @@ from orch.handoff import handoff_dir
 from orch.host import print_next_block
 from orch.root import checkout_root
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "fetch|update|comment|comments|pause|round|round-dir"
 # The verbs that read or write the flow's issue through the issue noun.
 ISSUE_OPS = ("fetch", "update", "comment", "comments")

@@ -26,8 +26,7 @@ from orch.common import (
 from orch.git import Git
 from orch.root import checkout_root
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|sync|roles"
 
 # The roles, in the order show and roles print them. The list lives here alone.

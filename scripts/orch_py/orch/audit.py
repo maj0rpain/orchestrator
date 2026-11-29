@@ -69,8 +69,7 @@ from orch.git import Git
 from orch.root import checkout_root
 from orch.triage_labels import TriageLabels
 
-# The verbs, each of which run() calls by name. docs_lint.sh reads a converted
-# noun's verbs from this line, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, each of which run() calls by name.
 OPS = "begin|report|file"
 
 # The kinds of audit `audit begin` takes, one per audit skill.

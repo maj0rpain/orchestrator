@@ -3,8 +3,8 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import (agents, audits, capabilities, changelog, docker, junie, ledger, names,
-                            orch_sh, phrases, review_pass, skills)
+from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, junie,
+                            ledger, names, orch_sh, phrases, review_pass, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -35,6 +35,11 @@ CHECKS = [
     Check("no skill or agent names a skill by its Claude-scoped name",
           capabilities.scan_claude_scoped_names),
     Check("no skill or agent hardcodes a host ask-tool name", capabilities.scan_ask_tool_names),
+    Check("every plugin command a skill or agent offers has a command file",
+          commands.scan_offered_commands),
+    Check("no command runs orch.sh itself", commands.scan_command_runs_orch),
+    Check("every command is a thin route to an orch- skill section that exists",
+          commands.scan_command_routes),
     Header("one definition of starting a plugin agent (#181)"),
     Check("the host fallback and the implementer's report are each stated once",
           agents.scan_dispatch_copies),
@@ -53,6 +58,10 @@ CHECKS = [
     Header("agent frontmatter (ADR-0026)"),
     Check("every agent is named for its file and declares a safe tools: list",
           agents.scan_agent_frontmatter),
+    Header("sub-issue endpoints (#179)"),
+    Check("no agent or skill calls a sub-issue endpoint", commands.scan_subissue_endpoints),
+    Header("gh calls pinned to the repo (#520)"),
+    Check("every gh call in an agent or skill passes -R", commands.scan_unpinned_gh),
     Header("Junie planning snippet (ADR-0025)"),
     Check("the Junie snippet is marked once and lists orch.planning_allowlist's lists",
           junie.scan_junie_planning),
@@ -186,6 +195,9 @@ CHECKS = [
     Header("closer's filed body lines"),
     Check("the closer's Filing section names every labelled line the closer's body format"
           " carries", agents.scan_closer_filing),
+    Header("routed nouns and their verbs are in the CLI conventions"),
+    Check("every noun orch.sh routes, and every verb it dispatches, is in the CLI conventions"
+          " table or its Exceptions", commands.scan_cli_nouns),
     Header("a side checkout's recorded issue (#874)"),
     Check("a side checkout's recorded issue is read by step 1, prefilled, and in the glossary",
           skills.scan_side_checkout_issue),

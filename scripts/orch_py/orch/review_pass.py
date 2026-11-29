@@ -55,8 +55,7 @@ from orch.pr import current_open_pr
 from orch.repo import RepoPin
 from orch.root import checkout_root
 
-# The verbs. docs_lint.sh reads a converted noun's verbs from this line, so it
-# stays one `OPS = "<verb>|..."` line.
+# The verbs.
 OPS = "begin|known-items"
 
 PREFIX = "iteration-"

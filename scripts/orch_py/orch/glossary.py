@@ -34,8 +34,7 @@ from orch.common import die, lines_of, read_raw, stderr_write, stdout_write, war
 from orch.git import Git
 from orch.root import checkout_root
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"
 
 NO_ENTRIES = ("GLOSSARY.md has no entries orch.sh can read (an entry starts at a"
