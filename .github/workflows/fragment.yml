@@ -3,7 +3,7 @@ name: fragment
 # The changelog fragment rule, which judges a change against its base
 # (docs_lint.py --base-rules), on every PR event that can change its answer: a push, a reopen, and an edit to the PR's body or labels.
 # The suite workflow does not rerun for those edits; it runs the whole docs lint
-# on every push, which adds the ledger's freshness rule.
+# on every push.
 
 on:
   pull_request:

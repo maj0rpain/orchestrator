@@ -18,10 +18,6 @@ A change that introduces a helper moves onto it every existing site in the repo
 that shares both the helper's shape and the reaction to its result. That move
 is part of the change, not scope beyond it.
 
-A test's verbatim copy of a shared or preamble test helper's whole body is now
-enforced by the harness's helper body copies check; the rest of this rule stays
-a judgement call.
-
 ## 2. Route every `orch: ` message through `die` or `warn`
 
 Never write a hand-rolled `printf 'orch: ...' >&2`. `die` prints the message
@@ -54,9 +50,9 @@ Python entry point): the verb never started, so the death comes before any
 
 ## 3. No variable named after a file-level helper
 
-A variable - a function's local or a test section's top-level one - never takes
-the name of a function defined at file level - for example `die`, `now`,
-`warn` or tally's `bad`. The shadowing reads as a call where there is none.
+A variable - a function's local or a top-level one - never takes the name of
+a function defined at file level - for example `die`, `now` or `warn`. The
+shadowing reads as a call where there is none.
 
 ## 4. One meaning per variable
 
@@ -73,9 +69,10 @@ to run.
 
 ## 6. A per-item helper starts no external command for work bash can do
 
-A helper in the remaining bash (the test suite, the dev tools) called once per
-item (per file, per label, per issue, per worktree) starts no external command
-for work bash can do itself, such as reading a small file, taking a path's last
-component or testing membership in a list. Reach for bash's own builtins:
-`$(<file)` to read a small file, `${path##*/}` for a path's last component, and
-pattern matching (`case`, `[[ ... == ... ]]`) for membership in a list.
+A helper in the remaining bash (`scripts/orch.sh`, `scripts/test/all.sh`)
+called once per item (per file, per label, per issue, per worktree) starts no
+external command for work bash can do itself, such as reading a small file,
+taking a path's last component or testing membership in a list. Reach for
+bash's own builtins: `$(<file)` to read a small file, `${path##*/}` for a
+path's last component, and pattern matching (`case`, `[[ ... == ... ]]`) for
+membership in a list.
