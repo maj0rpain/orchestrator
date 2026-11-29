@@ -567,7 +567,7 @@ def diagnosis_of(transcript: Transcript, names: List[str], run_name: str) -> Dia
 def _cell(value: float, whole: float) -> str:
     """A value and its share of <whole>, as `<rounded> (<share>%)`."""
     share = _num(0.0 if whole == 0 else value * 100 / whole)
-    return "%s (%s%%)" % (jq_number(math.floor(value + 0.5)), share)
+    return "%s (%s%%)" % (jq_number(float(math.floor(value + 0.5))), share)
 
 
 def _summed(objects: List[Dict[str, float]]) -> Dict[str, float]:

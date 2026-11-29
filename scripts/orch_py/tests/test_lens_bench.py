@@ -206,6 +206,19 @@ def test_the_carried_cost_splits_growth_by_characters_over_the_turns_left_each_t
         "| 200 (2.2%) | 100 (1.1%) |"]
 
 
+def test_a_cell_s_rounded_whole_prints_as_the_double_jq_floors_to(tmp_path, capsys):
+    # run-2's two turns each read 2^60 input tokens: their sum, 2^61, is a
+    # double whose shortest digits jq prints, never the int's exact ones.
+    path = copied(tmp_path)
+    transcript = path / "run-2" / "transcript.jsonl"
+    transcript.write_text(transcript.read_text().replace(
+        '"input_tokens":500', '"input_tokens":1152921504606846976').replace(
+        '"input_tokens":600', '"input_tokens":1152921504606846976'))
+
+    assert diagnosis_row(report(capsys, str(path)), "run-2") == (
+        "| run-2 | 0 (0%) | 0 (0%) | 2 (100%) | 0 (0%) | 0 (0%) | 2305843009213694000 (100%) |")
+
+
 def test_a_directory_whose_runs_use_no_other_tool_has_no_column_for_one(capsys):
     assert ("| Run | Fixed base | The spec | Ranged reads | Whole reads | Grep/Glob "
             "| Assistant output |") in report(capsys, str(FIXTURES / "no-baseline"))
