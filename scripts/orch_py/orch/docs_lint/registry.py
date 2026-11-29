@@ -3,7 +3,7 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import (agents, capabilities, changelog, junie, ledger, names, orch_sh,
+from orch.docs_lint import (agents, audits, capabilities, changelog, junie, ledger, names, orch_sh,
                             phrases, review_pass, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
@@ -132,9 +132,23 @@ CHECKS = [
     Check("orch-audit-docs has its command and its six step headings in order",
           skills.scan_skill_steps,
           ("audit-docs", skills.AUDIT_DOCS_SKILL, skills.AUDIT_STEPS)),
+    Check("orch-audit-docs hands off through audit file --run", audits.scan_hand_off_batch,
+          (skills.AUDIT_DOCS_SKILL,)),
+    Check("each audit skill's Hunt step reads agent get auditor and runs no agent sync",
+          audits.scan_audit_hunt),
+    Check("each audit skill's Hunt step runs audit begin and names area-<k>.md",
+          audits.scan_audit_hunt_run),
+    Check("each audit skill's Report runs audit report and its Rank states the category",
+          audits.scan_audit_rank_report),
+    Check("orch-audit-tests names the brief that holds the quality rule",
+          audits.scan_quality_rule_home),
     Check("orch-audit-code has its command and its six step headings in order",
           skills.scan_skill_steps,
           ("audit-code", skills.AUDIT_CODE_SKILL, skills.AUDIT_STEPS)),
+    Check("orch-audit-code hands off through audit file --run", audits.scan_hand_off_batch,
+          (skills.AUDIT_CODE_SKILL,)),
+    Check("orch-audit-tests hands off through audit file --run", audits.scan_hand_off_batch,
+          (skills.AUDIT_TESTS_SKILL,)),
     Header("subagent pool (#3118)"),
     Check("the reference and each pool site name Run a subagent pool",
           capabilities.scan_subagent_pool),
