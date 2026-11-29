@@ -3,15 +3,11 @@
 # Docs linter: named structural rules over the plugin's skills, agents,
 # commands and docs.
 #
-# Each rule is a scan_* function that takes a plugin root and prints one line
-# per problem, "<file>: <problem>", and nothing when the root obeys it. Each
-# rule runs first against fixture plugin roots that break it, so a rule that
-# stops flagging anything fails here too, then once against the real plugin
-# root.
-# The rules ported to Python so far are orch.docs_lint's, its registry their
-# index and its pytest cases their fixture self-tests: this file runs their
-# entry, scripts/test/docs_lint.py, once at its end, and folds the entry's
-# lines and counts into its own tally (fold_entry).
+# Every rule is orch.docs_lint's, its registry their index and its pytest
+# cases their fixture self-tests: this file runs their entry,
+# scripts/test/docs_lint.py, once at its end, and folds the entry's lines and
+# counts into its own tally (fold_entry). What is left here is that fold and
+# its own self-tests, with the fixture helpers they run on.
 # Run with no argument it runs everything; --base-rules runs the entry's
 # --base-rules alone, the changelog fragment rule, the one rule that judges a
 # change against a base, against the real plugin root and nothing else, which
@@ -35,28 +31,6 @@ assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$
 assert_empty()    { if [ -z "$2" ]; then ok "$1"; else bad "$1" "expected no output, got: $2"; fi; }
 # assert_contains <label> <output> <text>: passes when output holds the text.
 assert_contains() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "missing '$3' in: $2" ;; esac; }
-
-# md_section <file> <heading>: the lines after the first line that is exactly
-# <heading> (trailing whitespace allowed), up to the next heading of the same
-# or higher level. Exits 1 when the heading is absent, so a missing section is
-# told apart from an empty one. The linter never runs orch.sh, so this is its
-# own reader rather than orch.sh handoff section.
-md_section() {
-  H="$2" awk '
-    BEGIN { h = ENVIRON["H"]; match(h, /^#+/); lvl = RLENGTH }
-    inb { if (match($0, /^#+[[:space:]]/) && RLENGTH - 1 <= lvl) exit; print; next }
-    { line = $0; sub(/[[:space:]]+$/, "", line) }
-    line == h { inb = 1; seen = 1 }
-    END { exit !seen }' "$1"
-}
-
-# md_section_first_block <file> <heading>: the lines of the first fenced code
-# block in md_section's <heading> section, each with its leading whitespace
-# stripped, so an indented block reads the same as a flush one.
-md_section_first_block() {
-  md_section "$1" "$2" \
-    | awk '/^[[:space:]]*```/ { if (inb) exit; inb = 1; next } inb' | sed 's/^[[:space:]]*//'
-}
 
 # check <rule> <findings>: ok when the scan found nothing, else one FAIL line
 # per finding, each naming the file and the problem.
@@ -199,21 +173,6 @@ fi
 
 echo "docs lint"
 
-# --- markdown section reader -------------------------------------------------
-echo
-echo "markdown section reader"
-fixture="$(new_fixture)"
-printf '%s\n' '# Doc' '' '## Brief  ' '' 'Body.' '' '### Detail' '' 'Deeper.' '' '## Next' '' 'Other.' \
-  '' '## Empty' '# Top' >"$fixture/doc.md"
-assert_eq "md_section prints the body up to the next same-level heading, deeper subheadings kept" \
-  "$(md_section "$fixture/doc.md" "## Brief")" "$(printf '\nBody.\n\n### Detail\n\nDeeper.\n')"
-assert_eq "md_section stops at a higher-level heading" \
-  "$(md_section "$fixture/doc.md" "## Empty"; echo "exit $?")" "exit 0"
-assert_eq "md_section exits 1 on a missing heading" \
-  "$(md_section "$fixture/doc.md" "## Missing"; echo "exit $?")" "exit 1"
-assert_eq "md_section matches the heading line exactly" \
-  "$(md_section "$fixture/doc.md" "## Brie"; echo "exit $?")" "exit 1"
-
 # --- spares self-test --------------------------------------------------------
 # spares runs in a subshell here, tallying into /dev/null, so the deliberate
 # FAIL never reaches the count.
@@ -227,157 +186,6 @@ case "$out" in
 esac
 assert_eq "spares passes when no finding matches" \
   "$(ORCH_TEST_QUIET='' tally_file=/dev/null spares "probe" "$findings" '^skills/c\.md:')" "  ok   probe"
-
-# --- docs/ paths resolve (#901) -----------------------------------------------
-echo
-echo "docs/ paths resolve (#901)"
-# A skill or agent that names a docs/<path>.md under the plugin root points a
-# model at that file, so the file must exist. Directory references (docs/adr/)
-# and placeholders (docs/adr/<file>.md) name no one file and are not checked.
-# A path under the plugin root's variable or placeholder
-# (${CLAUDE_PLUGIN_ROOT}/docs/, <plugin root>/docs/) is checked; one under any
-# other directory is not ours. skill_agent_md_grep <plugin root> <grep args...>:
-# grep run over every .md file under the root's skills/ and agents/, each hit as
-# "<file>:<line>:<match>".
-skill_agent_md_grep() {
-  local r="$1"; shift
-  (cd "$r" && find skills agents -name '*.md' -type f 2>/dev/null | sort | xargs -r grep -H "$@")
-}
-# scan_docs_paths <plugin root>: each docs/<path>.md a file under skills/ or
-# agents/ names that does not exist, as "<file>:<line>: names missing <path>".
-scan_docs_paths() {
-  local r="$1" file line match path
-  [ -d "$r/skills" ] || [ -d "$r/agents" ] || return 0
-  skill_agent_md_grep "$r" -noE '(^|[^A-Za-z0-9_./-]|[}>]/)docs/[A-Za-z0-9_./<>*-]*\.md' \
-    | while IFS=: read -r file line match; do
-      path="docs/${match#*docs/}"
-      case "$path" in *'<'* | *'*'*) continue ;; esac
-      [ -e "$r/$path" ] || echo "$file:$line: names missing $path"
-    done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-a" "$fixture/agents" "$fixture/docs/adr"
-: >"$fixture/docs/here.md"
-: >"$fixture/docs/adr/0001-x.md"
-printf 'See `docs/gone.md`.\n' >"$fixture/skills/orch-a/SKILL.md"
-printf '%s\n' 'Read docs/adr/0002-gone.md.' 'Read ${CLAUDE_PLUGIN_ROOT}/docs/rooted-gone.md.' \
-  'Read `<plugin root>/docs/placeholder-gone.md`.' >"$fixture/agents/a.md"
-printf '%s\n' 'See `docs/here.md` and docs/adr/0001-x.md.' 'ADRs live in `docs/adr/`.' \
-  'Write `docs/adr/<file>.md`.' 'Not ours: some/docs/gone.md.' >"$fixture/agents/b.md"
-out="$(scan_docs_paths "$fixture")"
-flags "a skill naming a missing docs/ file is flagged" \
-  "$out" "skills/orch-a/SKILL.md:1: names missing docs/gone.md"
-flags "an agent naming a missing nested docs/ file is flagged" \
-  "$out" "agents/a.md:1: names missing docs/adr/0002-gone.md"
-flags "a docs/ file under the plugin root's variable is flagged" \
-  "$out" "agents/a.md:2: names missing docs/rooted-gone.md"
-flags "a docs/ file under a plugin root placeholder is flagged" \
-  "$out" "agents/a.md:3: names missing docs/placeholder-gone.md"
-spares "existing docs/ files are not flagged" "$out" 'docs/(here|adr/0001-x)\.md'
-spares "a docs/ directory reference is not flagged" "$out" 'docs/adr/$'
-spares "a docs/ placeholder path is not flagged" "$out" '<file>'
-spares "a path that only ends in docs/ is not flagged" "$out" '^agents/b\.md'
-check "every docs/ file a skill or agent names exists" "$(scan_docs_paths "$PLUGIN_ROOT")"
-
-# --- one driver loop (#901) ---------------------------------------------------
-echo
-echo "one driver loop (#901)"
-# The driver loop's steps a-f live once, in docs/driver-loop.md under the plugin
-# root, and the skills that run it point there. A loop step label in a skill or
-# agent is a copy of the loop surviving outside the doc.
-loop_labels=('**a. Entry check.**' '**b. Pick the path.**' '**c. Fill the free slots.**'
-  '**d. As each report returns**' '**e. On a merge conflict**' '**f. Verify the combined branch**')
-# scan_driver_loop <plugin root>: each loop step label missing from
-# docs/driver-loop.md, and each one in a file under skills/ or agents/.
-scan_driver_loop() {
-  local r="$1" doc="docs/driver-loop.md" label
-  for label in "${loop_labels[@]}"; do
-    grep -qF -- "$label" "$r/$doc" 2>/dev/null || echo "$doc: missing loop step label $label"
-    skill_agent_md_grep "$r" -nF -- "$label" | sed -E 's/^([^:]*:[0-9]+):.*/\1: driver loop step label outside '"${doc//\//\\/}"'/'
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-a" "$fixture/skills/orch-b" "$fixture/docs"
-printf '%s\n' '# Doc' '' '- **a. Entry check.** List.' '- **b. Pick the path.** Read.' >"$fixture/docs/driver-loop.md"
-printf '%s\n' '# A' '' '- **c. Fill the free slots.** Keep.' >"$fixture/skills/orch-a/SKILL.md"
-printf '%s\n' '# B' '' 'Run the driver loop in `docs/driver-loop.md`: loop step a, the entry check.' \
-  >"$fixture/skills/orch-b/SKILL.md"
-out="$(scan_driver_loop "$fixture")"
-flags "a skill carrying a loop step label is flagged" \
-  "$out" "skills/orch-a/SKILL.md:3: driver loop step label outside docs/driver-loop.md"
-flags "a loop step label missing from the doc is flagged" \
-  "$out" "docs/driver-loop.md: missing loop step label **f. Verify the combined branch**"
-spares "a skill that only points at the doc is not flagged" "$out" '^skills/orch-b/'
-check "the driver loop lives once, in docs/driver-loop.md" "$(scan_driver_loop "$PLUGIN_ROOT")"
-
-# --- docs/ in the Layout map (#1008) ------------------------------------------
-echo
-echo "docs/ in the Layout map (#1008)"
-# Every doc under docs/ has a line in CONTRIBUTING.md's Layout map, the code
-# block of its ## Layout section, whose lines each start with the path they
-# describe. A docs/*.md is listed when a line starts with its path. A
-# docs/<dir>/ is listed when a line starts with docs/<dir>/ itself, or when
-# every file under it is listed; no directory is exempt.
-# layout_paths <plugin root>: the first word of each line of the Layout map's
-# code block.
-layout_paths() {
-  md_section_first_block "$1/CONTRIBUTING.md" "## Layout" 2>/dev/null | awk 'NF { print $1 }'
-}
-# scan_layout_map <plugin root>: each docs/*.md and docs/<dir>/ the Layout map
-# does not list, as "CONTRIBUTING.md: the Layout map does not list <path>",
-# a partly listed directory followed by its unlisted files.
-scan_layout_map() {
-  local r="$1" paths path dir files missing
-  [ -d "$r/docs" ] || return 0
-  paths="$(layout_paths "$r")"
-  for path in "$r"/docs/*.md; do
-    [ -f "$path" ] || continue
-    path="${path#"$r"/}"
-    grep -qxF -- "$path" <<<"$paths" || echo "CONTRIBUTING.md: the Layout map does not list $path"
-  done
-  for dir in "$r"/docs/*/; do
-    [ -d "$dir" ] || continue
-    dir="${dir#"$r"/}"
-    grep -qxF -- "$dir" <<<"$paths" && continue
-    files="$(cd "$r" && find "$dir" -type f | sort)"
-    missing="$(grep -vxF -- "$paths" <<<"$files" | tr '\n' ' ')"
-    missing="${missing% }"
-    if [ "$missing" = "$(tr '\n' ' ' <<<"$files" | sed 's/ $//')" ]; then
-      echo "CONTRIBUTING.md: the Layout map does not list $dir"
-    elif [ -n "$missing" ]; then
-      echo "CONTRIBUTING.md: the Layout map does not list $dir (unlisted: $missing)"
-    fi
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs/unlisted" "$fixture/docs/partly" "$fixture/docs/whole" "$fixture/docs/bydir"
-: >"$fixture/docs/listed.md"
-: >"$fixture/docs/gone.md"
-: >"$fixture/docs/unlisted/a.md"
-: >"$fixture/docs/partly/a.md"
-: >"$fixture/docs/partly/b.md"
-: >"$fixture/docs/whole/a.md"
-: >"$fixture/docs/whole/b.md"
-: >"$fixture/docs/bydir/a.md"
-printf '%s\n' '# C' '' '## Layout' '' '```' \
-  'docs/listed.md      a doc' 'docs/partly/a.md    one of two' \
-  'docs/whole/a.md     one' 'docs/whole/b.md     two' 'docs/bydir/         a dir' '```' '' \
-  'Prose naming docs/gone.md outside the block.' '' '## Next' '' '```' 'docs/unlisted/' '```' \
-  >"$fixture/CONTRIBUTING.md"
-out="$(scan_layout_map "$fixture")"
-flags "an unlisted docs/*.md is flagged" \
-  "$out" "CONTRIBUTING.md: the Layout map does not list docs/gone.md"
-flags "an unlisted docs/<dir>/ is flagged" \
-  "$out" "CONTRIBUTING.md: the Layout map does not list docs/unlisted/"
-flags "a partly listed docs/<dir>/ is flagged, naming its unlisted file" \
-  "$out" "CONTRIBUTING.md: the Layout map does not list docs/partly/ (unlisted: docs/partly/b.md)"
-spares "a listed docs/*.md is not flagged" "$out" 'docs/listed\.md'
-spares "a directory listed through all its files is not flagged" "$out" 'docs/whole/'
-spares "a directory listed as docs/<dir>/ is not flagged" "$out" 'docs/bydir/'
-check "every doc under docs/ is in CONTRIBUTING.md's Layout map" "$(scan_layout_map "$PLUGIN_ROOT")"
 
 # --- fixture guards -----------------------------------------------------------
 # fixture_git and new_fixture guards. Each check sets FIXTURE_ABORT_PID to its
@@ -412,73 +220,6 @@ rm -rf "$guard_repo"
 guard_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ "$guard_top" != "$PLUGIN_ROOT" ] && ok "the suite's working directory is outside the plugin root's work tree" ||
   bad "the suite's working directory is outside the plugin root's work tree" "inside $PLUGIN_ROOT"
-
-# --- orch-interview's Closing section (#1980) --------------------------------
-echo
-echo "orch-interview's Closing section (#1980)"
-# This repo's CLAUDE.md Testing section names its three verification commands
-# (ADR-0058), so the ticket/branch/full split cannot rot.
-# scan_repo_verification <plugin root>: one line per verification line the
-# Testing section of CLAUDE.md lacks, per bare `Branch verification:` line, and
-# per one outside the Testing section. Structure only, never wording (ADR-0027).
-scan_repo_verification() {
-  local r="$1" body label all
-  if body="$(md_section "$r/CLAUDE.md" "## Testing" 2>/dev/null)"; then
-    for label in "Ticket verification" "Branch verification" "Full verification"; do
-      grep -qE "^$label: [^[:space:]]" <<<"$body" ||
-        echo "CLAUDE.md: the ## Testing section has no '$label: <command>' line"
-    done
-  else
-    body=""
-    echo "CLAUDE.md: has no ## Testing section"
-  fi
-  all="$(grep -E '^Branch verification:' "$r/CLAUDE.md" 2>/dev/null || true)"
-  [ -n "$all" ] || return 0
-  [ -z "$(grep -vE '^Branch verification:[[:space:]]*[^[:space:]]' <<<"$all" || true)" ] ||
-    echo "CLAUDE.md: a 'Branch verification:' line has no command"
-  [ "$(grep -cE '^Branch verification:' <<<"$body" || true)" = "$(wc -l <<<"$all")" ] ||
-    echo "CLAUDE.md: a 'Branch verification:' line is outside the ## Testing section"
-  return 0
-}
-fixture="$(new_fixture)"
-printf '# C\n\n## Testing\n\nTicket verification: a.sh\n' >"$fixture/CLAUDE.md"
-flags "a Testing section without Full verification is flagged" \
-  "$(scan_repo_verification "$fixture")" "no 'Full verification: <command>' line"
-printf '# C\n\n## Testing\n\nFull verification: b.sh\n' >"$fixture/CLAUDE.md"
-flags "a Testing section without Ticket verification is flagged" \
-  "$(scan_repo_verification "$fixture")" "no 'Ticket verification: <command>' line"
-printf '# C\n\n## Testing\n\nTicket verification: a.sh\nFull verification: b.sh\n' \
-  >"$fixture/CLAUDE.md"
-flags "a Testing section without Branch verification is flagged" \
-  "$(scan_repo_verification "$fixture")" "no 'Branch verification: <command>' line"
-printf '# C\n\n## Testing\n\nTicket verification: a.sh\nBranch verification: a.sh\nFull verification: b.sh\n\n## Next\n' \
-  >"$fixture/CLAUDE.md"
-assert_empty "a Testing section with all three lines is not flagged" \
-  "$(scan_repo_verification "$fixture")"
-printf '# C\n\n## Testing\n\n## Next\n\nTicket verification: a.sh\nFull verification: b.sh\n' \
-  >"$fixture/CLAUDE.md"
-flags "verification lines outside the Testing section are flagged" \
-  "$(scan_repo_verification "$fixture")" "no 'Ticket verification: <command>' line"
-check "CLAUDE.md's Testing section names a Ticket, a Branch and a Full verification" \
-  "$(scan_repo_verification "$PLUGIN_ROOT")"
-printf '# C\n\nBranch verification:\nBranch verification: c.sh\n' >"$fixture/CLAUDE.md"
-out="$(scan_repo_verification "$fixture")"
-flags "a CLAUDE.md with no Testing section still flags a bare Branch verification line" \
-  "$out" "a 'Branch verification:' line has no command"
-flags "a CLAUDE.md with no Testing section still flags a Branch verification line outside it" \
-  "$out" "a 'Branch verification:' line is outside the ## Testing section"
-
-printf '# C\n\n## Testing\n\nTicket verification: a.sh\nBranch verification: a.sh\nBranch verification:\nFull verification: b.sh\n' \
-  >"$fixture/CLAUDE.md"
-flags "an extra bare Branch verification line beside a good one is flagged" \
-  "$(scan_repo_verification "$fixture")" "a 'Branch verification:' line has no command"
-printf '# C\n\n## Testing\n\nTicket verification: a.sh\nBranch verification: a.sh\nBranch verification:\nFull verification: b.sh\n\n## Next\n\nBranch verification: c.sh\nBranch verification:\n' \
-  >"$fixture/CLAUDE.md"
-assert_eq "extra Branch lines yield each fault line once" \
-  "$(scan_repo_verification "$fixture")" \
-  "CLAUDE.md: a 'Branch verification:' line has no command
-CLAUDE.md: a 'Branch verification:' line is outside the ## Testing section"
-
 
 # --- the Python docs linter's fold --------------------------------------------
 # fold_entry over stub entries: each a Python script in a fixture, printing

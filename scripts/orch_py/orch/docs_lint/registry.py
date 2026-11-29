@@ -3,8 +3,8 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, junie,
-                            ledger, names, orch_sh, phrases, review_pass, shell, skills)
+from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, docs,
+                            junie, ledger, names, orch_sh, phrases, review_pass, shell, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -203,6 +203,12 @@ CHECKS = [
     Header("a side checkout's recorded issue (#874)"),
     Check("a side checkout's recorded issue is read by step 1, prefilled, and in the glossary",
           skills.scan_side_checkout_issue),
+    Header("docs/ paths resolve (#901)"),
+    Check("every docs/ file a skill or agent names exists", docs.scan_docs_paths),
+    Header("one driver loop (#901)"),
+    Check("the driver loop lives once, in docs/driver-loop.md", docs.scan_driver_loop),
+    Header("docs/ in the Layout map (#1008)"),
+    Check("every doc under docs/ is in CONTRIBUTING.md's Layout map", docs.scan_layout_map),
     Header("the PR-writing standard (#1389)"),
     Check("each PR-writing site names docs/pr-writing.md", phrases.scan_names_phrase,
           (phrases.PR_WRITING_SITES, "docs/pr-writing.md")),
@@ -225,6 +231,8 @@ CHECKS = [
           skills.scan_interview_closing),
     Check("orch-interview names issue labels", phrases.scan_names_phrase,
           (("skills/orch-interview/SKILL.md",), "issue labels")),
+    Check("CLAUDE.md's Testing section names a Ticket, a Branch and a Full verification",
+          docs.scan_repo_verification),
     Check("each step f site names the branch verification", phrases.scan_names_phrase,
           (phrases.BRANCH_SITES, "branch verification")),
 ]
