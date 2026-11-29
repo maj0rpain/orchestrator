@@ -1,6 +1,6 @@
 """orch.sh's glossary noun (ADR-0067): the root GLOSSARY.md, read an entry at
-a time, and the one parser of its entry grammar, which docs_lint's
-glossary_entry reads a fixture file through too (show_file).
+a time, and the one parser of its entry grammar, which orch.docs_lint's side
+checkout rule reads a plugin root's glossary through too (show_file).
 
 A reader needs only the entries for the terms in front of it, not the whole
 glossary, so the entry grammar lives here, tested, rather than re-derived in

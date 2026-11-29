@@ -407,113 +407,6 @@ spares "the scan accepts a route to a section whose heading ends in trailing whi
 check "every command is a thin route to an orch- skill section that exists" \
   "$(scan_command_routes "$PLUGIN_ROOT")"
 
-# --- required headings (#285) ------------------------------------------------
-echo
-echo "required headings (#285)"
-# Some headings are load-bearing: a step or section that a model is sent to by
-# name. Each must stay present exactly as written, in the listed order. The
-# list holds skill and agent headings only, never glossary or ADR entries, and
-# nothing below heading level.
-# One "<file>|<heading>" pair per line, file relative to the plugin root, in
-# the order the headings must appear within their file.
-required_headings='agents/orch-fixer.md|## Checking the PR body
-agents/orch-fixer.md|## The record
-agents/orch-implementer.md|## Root-cause fixes
-agents/orch-reviewer-standards.md|## Root-cause check
-agents/orch-reviewer-standards.md|## Doc-agreement check
-skills/orch-flow/phase-spec.md|# Phase: spec
-skills/orch-flow/phase-spec.md|## In an autopilot flow
-skills/orch-flow/phase-implement.md|# Phase: implement
-skills/orch-handoff/SKILL.md|## In an autopilot flow
-skills/orch-handoff/SKILL.md|## Amending Rejected alternatives
-skills/orch-handoff/SKILL.md|## What belongs in one
-skills/orch-handoff/SKILL.md|### `01-plan.md` (plan -> spec)
-skills/orch-interview/SKILL.md|## The interview
-skills/orch-interview/SKILL.md|## Domain language
-skills/orch-interview/SKILL.md|## Glossary and ADR wording goes into the plan
-skills/orch-interview/SKILL.md|## Closing
-skills/orch-interview/SKILL.md|### Autopilot route
-skills/orch-interview/unattended.md|# Unattended interview
-skills/orch-quick-implement/SKILL.md|## 1. Require a linked issue
-skills/orch-quick-implement/SKILL.md|## 2. Run an unattended spec review
-skills/orch-quick-implement/SKILL.md|## 3. Publish the ticket breakdown
-skills/orch-quick-implement/SKILL.md|## 6. Review
-skills/orch-quick-implement/SKILL.md|## 7. Open the PR
-skills/orch-review/autopilot.md|# Autopilot review loop
-skills/orch-review/autopilot.md|## Before the first iteration
-skills/orch-review/autopilot.md|### Autopilot budget
-skills/orch-review/autopilot.md|## Termination
-skills/orch-review/termination.md|# CI, Termination, and the closer
-skills/orch-review/termination.md|## CI
-skills/orch-review/termination.md|### CI failure judgement
-skills/orch-review/termination.md|## Termination
-skills/orch-review/termination.md|## The closer
-skills/orch-review/triage.md|# Triage, severity, and clean-iteration records
-skills/orch-review/triage.md|## Dispositions and triage rules
-skills/orch-review/triage.md|## Clean-iteration record
-skills/orch-review/triage.md|## Severity
-skills/orch-review/triage.md|## Authority: what the loop refuses to act on
-skills/orch-review-pass/SKILL.md|## Review pass
-skills/orch-review-pass/SKILL.md|## Standalone review pass
-skills/orch-spec-review/SKILL.md|## Standalone spec review
-skills/orch-spec-review/SKILL.md|## Consolidation
-skills/orch-spec-review/SKILL.md|## Disposition
-skills/orch-spec-review/applying.md|# Batch view, answers, and applying
-skills/orch-spec-review/applying.md|## Batch view and interactive answers
-skills/orch-spec-review/applying.md|## Applying the answer
-skills/orch-spec-review/applying.md|## The changelog
-skills/orch-spec-review/batch-file.md|# The batch file
-skills/orch-spec-review/spec-phase.md|# Spec phase
-skills/orch-spec-review/spec-phase.md|## Inputs
-skills/orch-spec-review/standalone.md|# Standalone spec review
-skills/orch-spec-review/tickets-follow-the-spec.md|# Tickets follow the spec
-skills/orch-spec-review/unattended-spec-review.md|# Unattended spec review
-skills/orch-to-spec/SKILL.md|## Rewrite the issue
-skills/orch-to-spec/SKILL.md|## Unattended rewrite
-skills/orch-to-tickets/SKILL.md|### 4. Quiz the user
-skills/orch-to-tickets/SKILL.md|## Unattended breakdown
-skills/orch-to-tickets/SKILL.md|## Ticket template
-docs/pr-writing.md|## Style rules
-docs/pr-writing.md|## Body layout
-docs/turn-final-reply.md|## Turn-final reply
-docs/turn-final-reply.md|## Near-miss reply
-docs/turn-final-reply.md|## Question path
-docs/turn-final-reply.md|## Unattended printout'
-# scan_required_headings <plugin root> [pairs]: each listed heading missing
-# from its file, or found above the heading listed before it in that file.
-scan_required_headings() {
-  local r="$1" pairs="${2:-$required_headings}" file heading n last="" prev=0
-  while IFS='|' read -r file heading; do
-    [ -n "$file" ] || continue
-    [ "$file" = "$last" ] || { last="$file"; prev=0; }
-    n="$(grep -nxF -- "$heading" "$r/$file" 2>/dev/null | awk -v n=1 'NR<=n' | cut -d: -f1)"
-    if [ -z "$n" ]; then echo "$file: missing required heading: $heading"
-    elif [ "$n" -lt "$prev" ]; then echo "$file: required heading out of order: $heading"
-    else prev="$n"; fi
-  done <<<"$pairs"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/a" "$fixture/skills/b" "$fixture/skills/c"
-printf '# A\n\n## One\n\ntext\n\n## Two\n' >"$fixture/skills/a/SKILL.md"
-printf '# B\n\n## Two\n\n## One\n' >"$fixture/skills/b/SKILL.md"
-printf '# C\n\n## One\n\n### Two\n' >"$fixture/skills/c/SKILL.md"
-pairs='skills/a/SKILL.md|## One
-skills/a/SKILL.md|## Two
-skills/b/SKILL.md|## One
-skills/b/SKILL.md|## Two
-skills/c/SKILL.md|## One
-skills/c/SKILL.md|## Two'
-out="$(scan_required_headings "$fixture" "$pairs")"
-flags "a required heading missing from its file is flagged" \
-  "$out" "skills/c/SKILL.md: missing required heading: ## Two"
-flags "required headings out of order are flagged" \
-  "$out" "skills/b/SKILL.md: required heading out of order: ## Two"
-spares "required headings present and in order are not flagged" \
-  "$out" '^skills/a/'
-check "every required heading is present and in order" \
-  "$(scan_required_headings "$PLUGIN_ROOT")"
-
 # --- sub-issue endpoints (#179) -----------------------------------------------
 echo
 echo "sub-issue endpoints (#179)"
@@ -716,9 +609,8 @@ flags "a pipe into head in a scripts/test/ runner is flagged" \
   "$out" 'scripts/test/runner.sh:2: echo "$x" | head -n 1'
 check "no plugin script pipes into a quiet grep or head" "$(scan_early_exit_pipe "$PLUGIN_ROOT")"
 
-# --- host capability table ----------------------------------------------------
-echo
-echo "host capability table"
+# Helpers the review pass rules share, orch.docs_lint.skills' and phrases.py's
+# counterparts until those rules move too.
 # names_with_bold <text> <token> <bold>: the text names <token>, as given,
 # and <bold> in bold, as **<bold>**.
 names_with_bold() { grep -qF -- "$2" <<<"$1" && grep -qF -- "**$3**" <<<"$1"; }
@@ -756,75 +648,9 @@ scan_names_phrase() {
   return 0
 }
 
-check "host-capabilities Agent settings names agent sync, the Junie sync step" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/host-capabilities.md|## Agent settings' 'agent sync')"
-check "the Junie README has an Agent settings on Junie section naming --host junie" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/junie/README.md|## Agent settings on Junie' '--host junie')"
-check "the Junie README's Agent settings on Junie section names orch.sh doctor" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/junie/README.md|## Agent settings on Junie' 'orch.sh doctor')"
-
-# --- stdin guard instruction (#2003) ------------------------------------------
-echo
-echo "stdin guard instruction (#2003)"
-stdin_agents='agents/orch-implementer.md|## Stdin
-agents/orch-fixer.md|## Stdin
-agents/orch-resolver.md|## Stdin
-agents/orch-closer.md|## Stdin
-agents/orch-reviewer-spec.md|## Stdin
-agents/orch-reviewer-standards.md|## Stdin'
-check "the six Bash-running agents name </dev/null in their Stdin section" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$stdin_agents" '</dev/null')"
-stdin_row='A stray stdin read in a Bash call ends instead of hanging'
-check "host-capabilities has the stdin row" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/host-capabilities.md' "$stdin_row")"
-
-# --- run a long command in the foreground (#1986) -----------------------------
-echo
-echo "run a long command (#1986)"
-long_sites='agents/orch-implementer.md
-agents/orch-fixer.md
-agents/orch-resolver.md
-skills/orch-review-pass/SKILL.md
-docs/driver-loop.md
-skills/orch-review/termination.md
-skills/orch-audit-tests/SKILL.md
-skills/orch-spec-review/SKILL.md
-skills/orch-quick-implement/SKILL.md'
-check "each long-command site names Run a long command" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$long_sites" 'Run a long command')"
-long_row='| Run a long command |'
-check "host-capabilities has the Run a long command row" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/host-capabilities.md' "$long_row")"
-# Each site that runs a re-callable command names the term (ADR-0065), by
-# structure only: derived from long_sites by dropping the test audit's site,
-# whose timing run is not re-callable.
-recall_sites="$(grep -vxF 'skills/orch-audit-tests/SKILL.md' <<<"$long_sites")"
-check "each site that runs a re-callable command names the term" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$recall_sites" 're-callable')"
-# CI looked at without waiting (#3179): the triage step names the look, and the
-# quick implementation's Open the PR step runs review ci.
-check "the review loop's triage step names the --no-wait look" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'skills/orch-review/SKILL.md|## The iteration' 'review ci --no-wait')"
-check "the quick implementation's Open the PR step names review ci" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'skills/orch-quick-implement/SKILL.md|## 7. Open the PR' 'review ci')"
-
 # --- autopilot docs (#1497) ---------------------------------------------------
 echo
 echo "autopilot docs (#1497)"
-for phrase in 'orch.sh autopilot watch' orchestrator.autopilot.permission-mode; do
-  check "README's Running autopilot names $phrase" \
-    "$(scan_names_phrase "$PLUGIN_ROOT" 'README.md|## Running autopilot' "$phrase")"
-done
-for phrase in orchestrator.autopilot.permission-mode 'orch.sh autopilot tick' needs-human 'all: recommended' 'orch.sh doctor'; do
-  check "how-it-works' Autopilot section names $phrase" \
-    "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/how-it-works.md|## Autopilot' "$phrase")"
-done
-
-# The container and host-alternative subsections sit inside ### Setup (#1502).
-for phrase in docker/compose.yaml docker/.env.example systemd; do
-  check "how-it-works' Autopilot Setup names $phrase" \
-    "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/how-it-works.md|### Setup' "$phrase")"
-done
 # The build context is the plugin root, so .dockerignore must keep the filled-in
 # secrets out of the image: each pattern of .gitignore's # Secrets block, in its
 # .dockerignore form.
@@ -1118,120 +944,6 @@ assert_empty "a review pass defined once and run by step 6 is not flagged" "$(sc
 check "the review pass is defined once in orch-review-pass and quick implementation runs it" \
   "$(scan_review_pass "$PLUGIN_ROOT")"
 
-# --- unattended modes (#616) --------------------------------------------------
-echo
-echo "unattended modes (#616)"
-# Quick implementation runs hands-off through three unattended modes, each
-# defined once in its own skill: orch-to-spec's **Unattended rewrite**,
-# orch-spec-review's **Unattended spec review** and orch-to-tickets'
-# **Unattended breakdown**. Its steps 1, 2 and 3 run those modes rather than
-# keeping their own copies, as step 6 runs the Review pass.
-# scan_unattended_modes <plugin root>: one line per step that does not refer
-# to its mode.
-scan_unattended_modes() {
-  quick_step_refers "$1" "## 1. Require a linked issue" orch-to-spec "Unattended rewrite" mode
-  quick_step_refers "$1" "## 2. Run an unattended spec review" orch-spec-review "Unattended spec review" mode
-  quick_step_refers "$1" "## 3. Publish the ticket breakdown" orch-to-tickets "Unattended breakdown" mode
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-quick-implement"
-printf '# Q\n\n## 1. Require a linked issue\n\nLink the issue.\n\n## 2. Run an unattended spec review\n\nRun a review.\n\n## 3. Publish the ticket breakdown\n\nRun `orch-to-tickets` in its quiz.\n\n## 4. Branch\n\nSee `orch-spec-review` **Unattended spec review** and **Unattended breakdown**, and `orch-to-spec` **Unattended rewrite**.\n' \
-  >"$fixture/skills/orch-quick-implement/SKILL.md"
-out="$(scan_unattended_modes "$fixture")"
-flags "a step 1 that does not run orch-to-spec's unattended mode is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: step 1 does not refer to orch-to-spec's **Unattended rewrite** mode"
-flags "a step 2 that does not run orch-spec-review's unattended mode is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: step 2 does not refer to orch-spec-review's **Unattended spec review** mode"
-flags "a step 3 that does not run orch-to-tickets' unattended mode is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: step 3 does not refer to orch-to-tickets' **Unattended breakdown** mode"
-printf '# Q\n\n## 1. Require a linked issue\n\nEnd with `orch-to-spec`'"'"'s **Unattended\nrewrite**.\n\n## 2. Run an unattended spec review\n\nRun `orch-spec-review`'"'"'s **Unattended\nspec review**.\n\n## 3. Publish the ticket breakdown\n\nRun `orch-to-tickets` in its **Unattended breakdown**.\n' \
-  >"$fixture/skills/orch-quick-implement/SKILL.md"
-assert_empty "steps 1, 2 and 3 that run the unattended modes are not flagged" "$(scan_unattended_modes "$fixture")"
-check "quick implementation's steps 1, 2 and 3 run the unattended modes" \
-  "$(scan_unattended_modes "$PLUGIN_ROOT")"
-
-# --- skill reference files (#1147, #1145) -------------------------------------
-echo
-echo "skill reference files (#1147, #1145)"
-# A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only
-# or shared detail sections sit in reference files beside it, read on demand. A
-# reference file is a .md file directly in skills/<name>/ other than SKILL.md,
-# and its SKILL.md names it, so no reference file is orphaned. The files are
-# worked out from each skill's directory, never listed here, so adding one needs
-# no edit to this linter.
-# scan_skill_refs <plugin root>: one line per reference file its skill's
-# SKILL.md does not name.
-scan_skill_refs() {
-  local r="$1" f d
-  while IFS= read -r f; do
-    [ "${f##*/}" = SKILL.md ] && continue
-    d="${f%/*}"
-    grep -qF -- "${f##*/}" "$d/SKILL.md" 2>/dev/null \
-      || echo "${d#"$r"/}/SKILL.md: does not name ${f##*/}"
-  done < <(skill_md_files "$r")
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-x" "$fixture/skills/orch-y" "$fixture/skills/orch-z/sub"
-printf '# X\n\nOn that path, read named.md.\n' >"$fixture/skills/orch-x/SKILL.md"
-: >"$fixture/skills/orch-x/named.md"
-: >"$fixture/skills/orch-x/orphan.md"
-printf '# Y\n' >"$fixture/skills/orch-y/SKILL.md"
-: >"$fixture/skills/orch-y/lost.md"
-printf '# Z\n' >"$fixture/skills/orch-z/SKILL.md"
-: >"$fixture/skills/orch-z/notes.txt"
-: >"$fixture/skills/orch-z/sub/deep.md"
-out="$(scan_skill_refs "$fixture")"
-flags "a reference file its SKILL.md does not name is flagged" \
-  "$out" "skills/orch-x/SKILL.md: does not name orphan.md"
-flags "an unnamed reference file is flagged in any skill" \
-  "$out" "skills/orch-y/SKILL.md: does not name lost.md"
-spares "a reference file its SKILL.md names is not flagged" "$out" 'named\.md'
-spares "a skill with only SKILL.md, a non-.md file or a subdirectory gives nothing" "$out" '^skills/orch-z/'
-check "every skill's SKILL.md names each of its reference files" \
-  "$(scan_skill_refs "$PLUGIN_ROOT")"
-
-# orch-flow's spec phase, which alone needs orch-spec-review's spec-phase.md,
-# names it in its step 4, where it invokes the review. orch-spec-review's
-# Applying the answer names the spec-review apply command. Names only, never
-# wording (ADR-0027).
-# scan_spec_review_refs <plugin root>: one line per site that lost its name.
-scan_spec_review_refs() {
-  local r="$1" flow="skills/orch-flow/phase-spec.md" step
-  step="$(md_section "$r/$flow" "# Phase: spec" 2>/dev/null \
-    | awk '/^[0-9]+\. / { inb = ($0 ~ /^4\. /) } inb' | flat_text)"
-  grep -qF 'spec-phase.md' <<<"$step" \
-    || echo "$flow: spec phase step 4 does not name orch-spec-review's spec-phase.md"
-  scan_names_phrase "$r" 'skills/orch-spec-review/applying.md|## Applying the answer' 'spec-review apply'
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-flow"
-printf '# Phase: spec\n\n4. Invoke `orch-spec-review`.\n5. Then read spec-phase.md.\n' \
-  >"$fixture/skills/orch-flow/phase-spec.md"
-flags "a spec phase step 4 that does not name spec-phase.md is flagged" \
-  "$(scan_spec_review_refs "$fixture")" "skills/orch-flow/phase-spec.md: spec phase step 4 does not name orch-spec-review's spec-phase.md"
-printf '# Phase: spec\n\n4. Invoke `orch-spec-review`, reading spec-phase.md.\n' \
-  >"$fixture/skills/orch-flow/phase-spec.md"
-mkdir -p "$fixture/skills/orch-spec-review"
-printf '# S\n\n## Applying the answer\n\nApply it.\n\n## The changelog\n\nRun `spec-review apply`.\n' \
-  >"$fixture/skills/orch-spec-review/applying.md"
-out="$(scan_spec_review_refs "$fixture")"
-flags "an Applying the answer section that does not name spec-review apply is flagged" \
-  "$out" "skills/orch-spec-review/applying.md: ## Applying the answer does not name spec-review apply"
-printf '# S\n\n## Other\n' >"$fixture/skills/orch-spec-review/applying.md"
-flags "a missing Applying the answer section is flagged" \
-  "$(scan_spec_review_refs "$fixture")" "skills/orch-spec-review/applying.md: no ## Applying the answer section"
-printf '# Phase: spec\n\n4. Ask the round count.\n\n   Then invoke `orch-spec-review`, reading its\n   spec-phase.md.\n5. Break it down.\n' \
-  >"$fixture/skills/orch-flow/phase-spec.md"
-printf '# S\n\n## Applying the answer\n\nHand the reply to `orch.sh spec-review\napply` once.\n' \
-  >"$fixture/skills/orch-spec-review/applying.md"
-assert_empty "a spec review whose sites name their files and command, however worded, is not flagged" \
-  "$(scan_spec_review_refs "$fixture")"
-check "the spec review's references name spec-phase.md and spec-review apply" \
-  "$(scan_spec_review_refs "$PLUGIN_ROOT")"
-
 # --- previously declined (#418) -----------------------------------------------
 echo
 echo "previously declined (#418)"
@@ -1471,42 +1183,8 @@ flags "a test-cost smell wrapped across lines inside the smell baseline is flagg
 check "the Standards reviewer carries the four test-cost smells outside the smell baseline" \
   "$(scan_test_cost_smells "$PLUGIN_ROOT")"
 
-# --- audit tests (#1309, #2499) -----------------------------------------------
-echo
-echo "audit tests (#1309, #2499)"
-# orch-audit-tests is defined by its seven steps, so each step heading stays
-# present and in order, and its command routes to it.
+# The audit-tests skill, whose step headings orch.docs_lint.skills checks.
 audit_tests_skill='skills/orch-audit-tests/SKILL.md'
-audit_tests_steps='Scope
-Measure
-Partition
-Hunt
-Rank
-Report
-Hand off'
-# scan_skill_steps <plugin root> <command> <skill file> <steps>: one line when
-# commands/<command>.md is missing or routes elsewhere than orch-<command>, and
-# one per step heading (## <n>. <step>, one step per line of <steps>) missing
-# from the skill or out of order.
-scan_skill_steps() {
-  local r="$1" name="$2" skill="$3" step_list="$4" cmd step n=0 pairs="" flat
-  cmd="commands/$name.md"
-  if [ ! -f "$r/$cmd" ]; then echo "$cmd: missing"
-  elif flat="$(flat_text "$r/$cmd")"; ! grep -qF "\`orchestrator:orch-$name\` and follow it" <<<"$flat"; then
-    echo "$cmd: does not route to orch-$name"
-  fi
-  while IFS= read -r step; do
-    n=$((n + 1))
-    pairs+="$skill|## $n. $step"$'\n'
-  done <<<"$step_list"
-  scan_required_headings "$r" "$pairs"
-}
-# scan_audit_tests <plugin root>: scan_skill_steps for orch-audit-tests.
-scan_audit_tests() {
-  local r="$1"
-  scan_skill_steps "$r" audit-tests "$audit_tests_skill" "$audit_tests_steps"
-  return 0
-}
 # step_section <skill file> <step name>: the section of the skill's numbered
 # step of that name, on one line. Status 1 when the step heading is absent.
 step_section() {
@@ -1526,41 +1204,12 @@ step_names_phrase() {
   [[ "$section" == *"$phrase"* ]] || echo "$skill: the $step step does not name $phrase"
   return 0
 }
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-audit-tests" "$fixture/commands" "$fixture/docs"
-printf '# I\n\n## 1. Scope\n\n## 2. Measure\n\n## 3. Partition\n\n## 5. Rank\n\n## 4. Hunt\n\n## 6. Report\n' \
-  >"$fixture/$audit_tests_skill"
-out="$(scan_audit_tests "$fixture")"
-flags "a missing audit-tests command file is flagged" "$out" "commands/audit-tests.md: missing"
-flags "a step heading out of order is flagged" \
-  "$out" "$audit_tests_skill: required heading out of order: ## 5. Rank"
-flags "a missing step heading is flagged" \
-  "$out" "$audit_tests_skill: missing required heading: ## 7. Hand off"
-printf 'Call the Skill tool with `orchestrator:orch-interview` and follow it.\n' \
-  >"$fixture/commands/audit-tests.md"
-flags "a command file routing elsewhere is flagged" \
-  "$(scan_audit_tests "$fixture")" "commands/audit-tests.md: does not route to orch-audit-tests"
-printf 'Call the Skill tool with\n`orchestrator:orch-audit-tests` and follow it.\n' \
-  >"$fixture/commands/audit-tests.md"
-printf '# I\n\n## 1. Scope\n\n## 2. Measure\n\n## 3. Partition\n\n## 4. Hunt\n\n## 5. Rank\n\n## 6. Report\n\n## 7. Hand off\n' \
-  >"$fixture/$audit_tests_skill"
-assert_empty "the seven step headings in order and a wrapped route are not flagged" \
-  "$(scan_audit_tests "$fixture")"
-check "orch-audit-tests has its command and its seven step headings in order" \
-  "$(scan_audit_tests "$PLUGIN_ROOT")"
-
 # --- audit docs (#2485) -------------------------------------------------------
 echo
 echo "audit docs (#2485)"
-# orch-audit-docs is defined by its six steps, so each step heading stays
-# present and in order, and its command routes to it.
+# orch-audit-docs is defined by its six steps, which orch.docs_lint.skills
+# checks; its Hand off step files through the batch form.
 audit_docs_skill='skills/orch-audit-docs/SKILL.md'
-audit_steps='Scope
-Partition
-Hunt
-Rank
-Report
-Hand off'
 # numbered_heading <file> <name>: the first "## <n>. <name>" heading in the
 # file, so a scan finds a step by its name whatever number it sits at.
 numbered_heading() {
@@ -1591,8 +1240,6 @@ printf '# A\n\nRun `audit file --run <run> 3`.\n\n## 7. Handoff\n\nNothing.\n' >
 flags "a batch call outside the Hand off step is flagged" \
   "$(scan_hand_off_batch "$fixture" "$audit_docs_skill")" \
   "$audit_docs_skill: the Hand off step does not file through audit file --run"
-check "orch-audit-docs has its command and its six step headings in order" \
-  "$(scan_skill_steps "$PLUGIN_ROOT" audit-docs "$audit_docs_skill" "$audit_steps")"
 check "orch-audit-docs hands off through audit file --run" \
   "$(scan_hand_off_batch "$PLUGIN_ROOT" "$audit_docs_skill")"
 
@@ -1771,10 +1418,8 @@ assert_empty "a brief whose Brief section holds the quality rule is accepted" \
 check "orch-audit-tests names the brief that holds the quality rule" \
   "$(scan_quality_rule_home "$PLUGIN_ROOT")"
 
-# orch-audit-code is defined by the same six steps; its command routes to it.
+# orch-audit-code hands off the same way.
 audit_code_skill='skills/orch-audit-code/SKILL.md'
-check "orch-audit-code has its command and its six step headings in order" \
-  "$(scan_skill_steps "$PLUGIN_ROOT" audit-code "$audit_code_skill" "$audit_steps")"
 check "orch-audit-code hands off through audit file --run" \
   "$(scan_hand_off_batch "$PLUGIN_ROOT" "$audit_code_skill")"
 check "orch-audit-tests hands off through audit file --run" \
@@ -1861,124 +1506,6 @@ printf '%s\n' '---' 'name: orch-review-pass' \
 assert_empty "a self-contained pass is not flagged" "$(scan_review_pass_self_contained "$fixture")"
 check "orch-review-pass refers into no orch-review section and says how to start a reviewer" \
   "$(scan_review_pass_self_contained "$PLUGIN_ROOT")"
-
-# --- skill descriptions fit the Agent Skills limit
-# scan_skill_description_length <plugin root>: one line per skill whose
-# frontmatter description is over 1024 characters, the Agent Skills spec's cap.
-# Characters, not bytes: counted under a pinned UTF-8 locale.
-scan_skill_description_length() {
-  local r="$1" f line text len
-  for f in "$r"/skills/*/SKILL.md; do
-    [ -f "$f" ] || continue
-    line="$(skill_description "$f")"
-    text="${line#description: }"
-    len="$(LC_ALL=C.UTF-8; printf %s "${#text}")"
-    [ "$len" -gt 1024 ] \
-      && echo "${f#"$r"/}: description is $len characters, over 1024"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/long" "$fixture/skills/dash" "$fixture/skills/body"
-a1000="$(printf 'a%.0s' $(seq 1 1000))"
-printf '%s\n' '---' 'name: long' "description: $a1000$a1000" '---' >"$fixture/skills/long/SKILL.md"
-printf '%s\n' '---' 'name: dash' "description: $a1000${a1000:0:20} — x" '---' \
-  >"$fixture/skills/dash/SKILL.md"
-printf '%s\n' '---' 'name: body' 'description: Short.' '---' '' "description: $a1000$a1000" \
-  >"$fixture/skills/body/SKILL.md"
-out="$(scan_skill_description_length "$fixture")"
-flags "a description over 1024 characters is flagged with its length" \
-  "$out" "skills/long/SKILL.md: description is 2000 characters, over 1024"
-spares "a 1024-character description holding an em dash is spared" "$out" 'skills/dash/'
-spares "a description line in the body is not flagged" "$out" 'skills/body/'
-check "every skill description fits the Agent Skills 1024-character limit" \
-  "$(scan_skill_description_length "$PLUGIN_ROOT")"
-
-# --- skill bodies fit Antigravity's 24 KB load cap (#4054) --------------------
-# scan_skill_body_size <plugin root>: one line per SKILL.md whose body (after
-# YAML frontmatter) is over 24000 bytes, Antigravity CLI's load cap. Sibling
-# reference files are loaded on demand and are not capped. Uses wc -c for exact
-# file byte sizes and one LC_ALL=C awk pass to subtract valid frontmatter bytes
-# (handling CRLF fences, missing trailing newlines, and treating unclosed
-# frontmatter as body bytes so a broken fence cannot bypass the cap).
-scan_skill_body_size() {
-  local r="$1"
-  local -a files=("$r"/skills/*/SKILL.md)
-  [ -f "${files[0]}" ] || return 0
-  LC_ALL=C awk -v r="$r/" '
-    function finish(path,    n) {
-      n = sizes[path] - (closed ? fm_bytes : 0)
-      if (n < 0) n = 0
-      if (n > 24000) {
-        if (substr(path, 1, rlen) == r) path = substr(path, rlen + 1)
-        print path ": body is " n " bytes, over 24000"
-      }
-    }
-    BEGIN { rlen = length(r); prev = "" }
-    NR == FNR {
-      if ($0 ~ /\/SKILL\.md$/) {
-        sz = $1 + 0
-        p = $0
-        sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", p)
-        sizes[p] = sz
-      }
-      next
-    }
-    FNR == 1 {
-      if (prev != "") finish(prev)
-      prev = FILENAME
-      fm = 0; closed = 0; fm_bytes = 0
-    }
-    {
-      line = $0
-      sub(/\r$/, "", line)
-      if (FNR == 1 && line == "---") { fm = 1; fm_bytes += length($0) + 1; next }
-      if (fm) {
-        fm_bytes += length($0) + 1
-        if (line == "---") { fm = 0; closed = 1 }
-      }
-    }
-    END { if (prev != "") finish(prev) }
-  ' <(wc -c "${files[@]}") "${files[@]}"
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/exact" "$fixture/skills/nonl" "$fixture/skills/over" \
-  "$fixture/skills/utf8" "$fixture/skills/fm" "$fixture/skills/crlf" \
-  "$fixture/skills/unclosed" "$fixture/skills/ref"
-b8000="$a1000$a1000$a1000$a1000$a1000$a1000$a1000$a1000"
-b24000="$b8000$b8000$b8000"
-printf -- '---\nname: exact\n---\n%s\n' "${b24000:0:23999}" \
-  >"$fixture/skills/exact/SKILL.md"
-printf -- '---\nname: nonl\n---\n%s' "$b24000" \
-  >"$fixture/skills/nonl/SKILL.md"
-printf -- '---\nname: over\n---\n%s\n' "$b24000" \
-  >"$fixture/skills/over/SKILL.md"
-# 23998 ASCII bytes + 3-byte em dash + newline = 24000 chars, 24002 bytes.
-printf -- '---\nname: utf8\n---\n%s—\n' "${b24000:0:23998}" \
-  >"$fixture/skills/utf8/SKILL.md"
-printf -- '---\nname: fm\ndescription: %s\n---\n%s\n' \
-  "$a1000" "${b24000:0:23999}" >"$fixture/skills/fm/SKILL.md"
-printf -- '---\r\nname: crlf\r\n---\r\n%s\n' "${b24000:0:23999}" \
-  >"$fixture/skills/crlf/SKILL.md"
-printf -- '---\nname: unclosed\n%s\n' "$b24000" \
-  >"$fixture/skills/unclosed/SKILL.md"
-printf -- '---\nname: ref\n---\nShort.\n' >"$fixture/skills/ref/SKILL.md"
-printf '%s\n' "$b24000" >"$fixture/skills/ref/reference.md"
-out="$(scan_skill_body_size "$fixture")"
-flags "a SKILL.md body over 24000 bytes is flagged with its byte count" \
-  "$out" "skills/over/SKILL.md: body is 24001 bytes, over 24000"
-flags "a multi-byte UTF-8 body under 24000 chars but over 24000 bytes is flagged" \
-  "$out" "skills/utf8/SKILL.md: body is 24002 bytes, over 24000"
-flags "unclosed frontmatter cannot bypass the 24000-byte cap" \
-  "$out" "skills/unclosed/SKILL.md: body is "
-spares "a SKILL.md body of exactly 24000 bytes is spared" "$out" 'skills/exact/'
-spares "a 24000-byte body with no trailing newline is spared" "$out" 'skills/nonl/'
-spares "frontmatter does not count toward the 24000-byte body cap" \
-  "$out" 'skills/fm/'
-spares "CRLF frontmatter fences are recognized" "$out" 'skills/crlf/'
-spares "a sibling reference file over 24000 bytes is spared" "$out" 'skills/ref/'
-check "every SKILL.md body fits Antigravity's 24000-byte load cap" \
-  "$(scan_skill_body_size "$PLUGIN_ROOT")"
 
 # follows_standalone_pass <text> <prefix>: one line, after <prefix> and a
 # space, when the text does not name orch-review-pass's **Standalone review
@@ -2243,70 +1770,6 @@ assert_eq "noun_verbs prints one line per verb of each module, none for a noun w
 check "every noun orch.sh routes, and every verb it dispatches, is in the CLI conventions table or its Exceptions" \
   "$(scan_cli_nouns "$PLUGIN_ROOT")"
 
-# --- a side checkout's recorded issue (#874) ----------------------------------
-echo
-echo "a side checkout's recorded issue (#874)"
-# A side checkout made for a quick implementation records its issue, and a
-# session opened in it picks the issue up: quick implementation's step 1 reads
-# side-checkout issue, both skills' side routes open the new session with the
-# command already typed, and quick implementation's passes --issue.
-side_checkout_sentence='One made for a quick implementation records that implementation'"'"'s issue, so a session opened in it picks the issue up without being told.'
-# glossary_entry <file> <term>: the entry's lines, on one line, read by the
-# Python glossary parser's show_file, through orch_py_eval, so the entry grammar
-# is never re-derived here.
-glossary_entry() {
-  orch_py_eval '
-from orch.glossary import show_file
-sys.stdout.buffer.write(show_file(sys.argv[1], sys.argv[2]).encode("utf-8", "surrogateescape"))
-' "$1" "$2" | flat_text
-}
-# scan_side_checkout_issue <plugin root>: one line per break of that rule.
-scan_side_checkout_issue() {
-  local r="$1" quick="skills/orch-quick-implement/SKILL.md" flow="skills/orch-flow/SKILL.md" body entry
-  body="$(md_section "$r/$quick" "## 1. Require a linked issue" | flat_text)"
-  grep -qF 'side-checkout issue' <<<"$body" \
-    || echo "$quick: step 1 does not name side-checkout issue"
-  body="$(md_section "$r/$quick" "## Starting in a side checkout" | flat_text)"
-  grep -qF 'claude "/orchestrator:quick-implement <issue>"' <<<"$body" \
-    || echo "$quick: ## Starting in a side checkout does not prefill claude \"/orchestrator:quick-implement <issue>\""
-  grep -qF -- '--issue' <<<"$body" \
-    || echo "$quick: ## Starting in a side checkout does not pass --issue"
-  body="$(md_section "$r/$flow" "### Starting in a side checkout" | flat_text)"
-  grep -qF 'claude "/orchestrator:next"' <<<"$body" \
-    || echo "$flow: ### Starting in a side checkout does not prefill claude \"/orchestrator:next\""
-  entry="$(glossary_entry "$r/GLOSSARY.md" "Side checkout")"
-  grep -qF -- "$side_checkout_sentence" <<<"$entry" \
-    || echo "GLOSSARY.md: the **Side checkout** entry does not carry the recorded-issue sentence"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-quick-implement" "$fixture/skills/orch-flow"
-printf '# Q\n\n## 1. Require a linked issue\n\nUse the argument.\n\n## Starting in a side checkout\n\nRun `side-checkout add <slug>`, then `cd <path> && claude`.\n\n## Other\n\nRun `side-checkout issue`, --issue, claude "/orchestrator:quick-implement <issue>".\n' \
-  >"$fixture/skills/orch-quick-implement/SKILL.md"
-printf '# F\n\n### Starting in a side checkout\n\nRun `cd <path> && claude`.\n\n## Next phase\n\nclaude "/orchestrator:next"\n' \
-  >"$fixture/skills/orch-flow/SKILL.md"
-printf '**Side checkout**:\nA worktree.\n\n**Other**:\n%s\n' "$side_checkout_sentence" >"$fixture/GLOSSARY.md"
-out="$(scan_side_checkout_issue "$fixture")"
-flags "a step 1 that does not read side-checkout issue is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: step 1 does not name side-checkout issue"
-flags "a quick side route that does not prefill the command is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: ## Starting in a side checkout does not prefill"
-flags "a quick side route that does not pass --issue is flagged" \
-  "$out" "skills/orch-quick-implement/SKILL.md: ## Starting in a side checkout does not pass --issue"
-flags "a flow side route that does not prefill the command is flagged" \
-  "$out" "skills/orch-flow/SKILL.md: ### Starting in a side checkout does not prefill"
-flags "a Side checkout entry without the sentence is flagged" \
-  "$out" "GLOSSARY.md: the **Side checkout** entry does not carry the recorded-issue sentence"
-printf '# Q\n\n## 1. Require a linked issue\n\nThen `bash "$ORCH" side-checkout\nissue`.\n\n## Starting in a side checkout\n\n`side-checkout add <slug> --issue <issue>`, then `cd <path> && claude\n"/orchestrator:quick-implement <issue>"`.\n' \
-  >"$fixture/skills/orch-quick-implement/SKILL.md"
-printf '# F\n\n### Starting in a side checkout\n\nRun `cd <path> && claude "/orchestrator:next"`.\n' \
-  >"$fixture/skills/orch-flow/SKILL.md"
-printf '**Side checkout**:\nA worktree. One made for a quick implementation records that\nimplementation'"'"'s issue, so a session opened in it picks the issue up without\nbeing told.\n\n**Other**:\nOther.\n' >"$fixture/GLOSSARY.md"
-assert_empty "skills and a glossary that carry the recorded issue are not flagged" \
-  "$(scan_side_checkout_issue "$fixture")"
-check "a side checkout's recorded issue is read by step 1, prefilled, and in the glossary" \
-  "$(scan_side_checkout_issue "$PLUGIN_ROOT")"
-
 # --- docs/ paths resolve (#901) -----------------------------------------------
 echo
 echo "docs/ paths resolve (#901)"
@@ -2458,69 +1921,6 @@ spares "a directory listed through all its files is not flagged" "$out" 'docs/wh
 spares "a directory listed as docs/<dir>/ is not flagged" "$out" 'docs/bydir/'
 check "every doc under docs/ is in CONTRIBUTING.md's Layout map" "$(scan_layout_map "$PLUGIN_ROOT")"
 
-# --- the PR-writing standard (#1389) ------------------------------------------
-echo
-echo "the PR-writing standard (#1389)"
-# Every PR body and PR comment the plugin writes follows docs/pr-writing.md,
-# so each PR-writing site names it: the three body sites, the three comment
-# sites, and the fixer's PR-body check.
-pr_writing_sites='skills/orch-flow/phase-implement.md
-skills/orch-quick-implement/SKILL.md|## 7. Open the PR
-skills/orch-release/SKILL.md
-agents/orch-closer.md|## The PR comment
-skills/orch-review-pass/SKILL.md
-skills/orch-sync/SKILL.md
-agents/orch-fixer.md|## Checking the PR body'
-fixture="$(new_fixture)"
-mkdir -p "$fixture/agents" "$fixture/skills/orch-flow" "$fixture/skills/orch-quick-implement" \
-  "$fixture/skills/orch-release" "$fixture/skills/orch-review-pass" "$fixture/skills/orch-sync"
-printf '# Phase: implement\n\nOpen the PR.\n' \
-  >"$fixture/skills/orch-flow/phase-implement.md"
-printf '# F\n\n### Phase: review\n\nSee `docs/pr-writing.md`.\n' \
-  >"$fixture/skills/orch-flow/SKILL.md"
-printf '# Q\n\n## 7. Open the PR\n\nWrite it per\n`docs/pr-writing.md`.\n' >"$fixture/skills/orch-quick-implement/SKILL.md"
-printf '# R\n\nWrite the summary.\n' >"$fixture/skills/orch-release/SKILL.md"
-printf '# C\n\n## Filing\n\nFile.\n' >"$fixture/agents/orch-closer.md"
-for f in skills/orch-review-pass/SKILL.md skills/orch-sync/SKILL.md; do
-  printf '# S\n\nPost per `docs/pr-writing.md`.\n' >"$fixture/$f"
-done
-printf '# X\n\n## Checking the PR body\n\nCheck the human layer per `docs/pr-writing.md`.\n' \
-  >"$fixture/agents/orch-fixer.md"
-out="$(scan_names_phrase "$fixture" "$pr_writing_sites" 'docs/pr-writing.md')"
-flags "a flow implement phase that names the doc only in another phase is flagged" \
-  "$out" "skills/orch-flow/phase-implement.md: does not name docs/pr-writing.md"
-flags "a release skill that never names the doc is flagged" \
-  "$out" "skills/orch-release/SKILL.md: does not name docs/pr-writing.md"
-flags "a closer with no PR comment section is flagged" \
-  "$out" "agents/orch-closer.md: no ## The PR comment section"
-spares "sites that name the doc, wrapped across lines or not, are not flagged" \
-  "$out" "orch-(quick-implement|review-pass|sync|fixer)"
-check "each PR-writing site names docs/pr-writing.md" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$pr_writing_sites" 'docs/pr-writing.md')"
-
-# --- the turn-final reply (#1562) ---------------------------------------------
-echo
-echo "the turn-final reply (#1562)"
-# The procedure for a long-block question and the unattended-printout guard
-# live once in docs/turn-final-reply.md: each site that asks such a question or
-# prints such a block names it, and the glossary defines the term.
-turn_final_sites='skills/orch-finding-triage/SKILL.md|## 3. Propose one batch per source PR
-skills/orch-finding-triage/SKILL.md|### B3. Propose one batch
-skills/orch-to-tickets/SKILL.md|### 4. Quiz the user
-skills/orch-to-tickets/SKILL.md|## Unattended breakdown
-skills/orch-audit-tests/SKILL.md|## 7. Hand off
-skills/orch-spec-review/SKILL.md|## Disposition
-skills/orch-spec-review/applying.md|## Batch view and interactive answers
-skills/orch-spec-review/tickets-follow-the-spec.md|## The ticket question
-docs/host-capabilities.md|### Guard the batch question
-skills/orch-spec-review/unattended-spec-review.md
-skills/orch-to-spec/SKILL.md|## Unattended rewrite
-skills/orch-flow/phase-spec.md'
-check "each turn-final reply site names docs/turn-final-reply.md" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$turn_final_sites" 'docs/turn-final-reply.md')"
-check "the glossary defines Turn-final reply" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'GLOSSARY.md' '**Turn-final reply**:')"
-
 # --- fixture guards -----------------------------------------------------------
 # fixture_git and new_fixture guards. Each check sets FIXTURE_ABORT_PID to its
 # own subshell's pid, so the abort ends only that subshell.
@@ -2577,43 +1977,6 @@ check "no covered Markdown or shell comment line is past 80 columns" \
 # --- orch-interview's Closing section (#1980) --------------------------------
 echo
 echo "orch-interview's Closing section (#1980)"
-
-# scan_interview_closing <plugin root>: one line when orch-interview's SKILL.md
-# `## Closing` section does not hold exactly four numbered route options. A
-# missing section is scan_required_headings' to report. Structure only, never
-# wording (ADR-0027).
-scan_interview_closing() {
-  local r="$1" skill="skills/orch-interview/SKILL.md" body n
-  body="$(md_section "$r/$skill" "## Closing" 2>/dev/null)" || return 0
-  n="$(printf '%s\n' "$body" | grep -cE '^[[:space:]]*[0-9]+\. ' || true)"
-  [ "$n" = 4 ] || echo "$skill: the ## Closing section has $n numbered route options, not 4"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-interview"
-printf '# I\n\n## The interview\n' >"$fixture/skills/orch-interview/SKILL.md"
-assert_empty "a missing Closing section is left to the required-headings check" \
-  "$(scan_interview_closing "$fixture")"
-printf '# I\n\n## Closing\n\n1. a\n2. b\n3. c\n' >"$fixture/skills/orch-interview/SKILL.md"
-flags "a Closing section with three numbered route options is flagged" \
-  "$(scan_interview_closing "$fixture")" "has 3 numbered route options, not 4"
-printf '# I\n\n## Closing\n\n1. a\n2. b\n3. c\n4. d\n\n## Next\n\n5. e\n' \
-  >"$fixture/skills/orch-interview/SKILL.md"
-assert_empty "four numbered route options in the Closing section are not flagged" \
-  "$(scan_interview_closing "$fixture")"
-check "orch-interview's Closing section has four numbered route options" \
-  "$(scan_interview_closing "$PLUGIN_ROOT")"
-
-printf '# I\n\nRead each issue first.\n' >"$fixture/skills/orch-interview/SKILL.md"
-flags "an interview skill that does not name issue labels is flagged" \
-  "$(scan_names_phrase "$fixture" 'skills/orch-interview/SKILL.md' 'issue labels')" \
-  "skills/orch-interview/SKILL.md: does not name issue labels"
-printf '# I\n\nRun orch.sh issue labels <n>.\n' >"$fixture/skills/orch-interview/SKILL.md"
-assert_empty "an interview skill that names issue labels is not flagged" \
-  "$(scan_names_phrase "$fixture" 'skills/orch-interview/SKILL.md' 'issue labels')"
-check "orch-interview names issue labels" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" 'skills/orch-interview/SKILL.md' 'issue labels')"
-
 # This repo's CLAUDE.md Testing section names its three verification commands
 # (ADR-0058), so the ticket/branch/full split cannot rot.
 # scan_repo_verification <plugin root>: one line per verification line the
@@ -2676,15 +2039,6 @@ assert_eq "extra Branch lines yield each fault line once" \
   "$(scan_repo_verification "$fixture")" \
   "CLAUDE.md: a 'Branch verification:' line has no command
 CLAUDE.md: a 'Branch verification:' line is outside the ## Testing section"
-
-# The sites that state the step f rule name the branch verification (#3545).
-branch_sites='docs/driver-loop.md
-skills/orch-handoff/SKILL.md
-agents/orch-fixer.md
-skills/orch-review/SKILL.md
-skills/orch-quick-implement/SKILL.md'
-check "each step f site names the branch verification" \
-  "$(scan_names_phrase "$PLUGIN_ROOT" "$branch_sites" 'branch verification')"
 
 
 # --- the Python docs linter's fold --------------------------------------------
