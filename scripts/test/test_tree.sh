@@ -217,18 +217,21 @@ durations_total() {
 }
 # tenths_text <tenths>: seconds with one decimal place.
 tenths_text() { printf '%d.%d' "$(($1 / 10))" "$(($1 % 10))"; }
-# The function ledger_states <fingerprints> <durations file> is the one place
-# the ledger's freshness rule is written. <fingerprints> holds the walk, one
-# "<title><TAB><fingerprint>..." line per section or suite (the output of
-# ledger_fingerprints, or lines that start with it). It prints one line,
-# "<title><TAB><state><TAB><lines>", per title: first each walked title, as
-# `missing` (no line), `duplicated` (more than one), `stale` (a line that is
-# not four columns or whose fingerprint differs) or `fresh`; then each title of
-# the durations file that the walk lacks, in line order, as `orphaned`, or
-# `shellcheck` as `fresh` or `duplicated`; last `shellcheck` as `missing` when
-# the file has no line for it. <lines> is how many lines the title has. A
+# The function ledger_states <fingerprints> <durations file> is the bash
+# runners' one place the ledger's freshness rule is written. <fingerprints>
+# holds the walk, one "<title><TAB><fingerprint>..." line per section or suite
+# (the output of ledger_fingerprints, or lines that start with it). It prints
+# one line, "<title><TAB><state><TAB><lines>", per title: first each walked
+# title, as `missing` (no line), `duplicated` (more than one), `stale` (a line
+# that is not four columns or whose fingerprint differs) or `fresh`; then each
+# title of the durations file that the walk lacks, in line order, as `orphaned`,
+# or `shellcheck` as `fresh` or `duplicated`; last `shellcheck` as `missing`
+# when the file has no line for it. <lines> is how many lines the title has. A
 # caller reacts to the states in its own way: it runs one awk, so the number of
-# processes does not grow with the number of sections.
+# processes does not grow with the number of sections. The docs lint's ledger
+# rule judges with orch.docs_lint.ledger's port of this function, of
+# ledger_fingerprints_all and of suites_read, kept equal to them by its parity
+# test.
 ledger_states() {
   awk -F'\t' "$DURATIONS_AWK"'
     FILENAME == ARGV[1] { if (!($1 in fp)) { fp[$1] = $2; ord[++n] = $1 } next }

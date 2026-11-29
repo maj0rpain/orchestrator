@@ -3,7 +3,7 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import changelog
+from orch.docs_lint import changelog, ledger
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -11,4 +11,6 @@ CHECKS = [
     Check("both plugin.json manifests carry CHANGELOG.md's top entry version",
           changelog.scan_changelog),
     Chosen(changelog.fragment_check, base=True),
+    Header("durations file rule (#3180)"),
+    Chosen(ledger.ledger_check),
 ]

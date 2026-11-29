@@ -9,6 +9,8 @@ import pytest
 from conftest import answered, committed, git_repo, run_git, write
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
+from orch.docs_lint.checks import Header
+from orch.docs_lint.registry import CHECKS
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
@@ -346,9 +348,19 @@ def lint_env(tmp_path, monkeypatch):
     return monkeypatch
 
 
+def section(header):
+    """The registry's section under <header>: the header and the checks up to
+    the next one."""
+    start = CHECKS.index(Header(header))
+    rest = [i for i, item in enumerate(CHECKS) if i > start and isinstance(item, Header)]
+    return CHECKS[start:rest[0] if rest else len(CHECKS)]
+
+
 def test_the_full_run_checks_the_changelog_then_skips_the_fragment_rule_with_no_base(
         repo, lint_env, capsys):
-    assert answered(capsys, docs_lint.main([], str(repo))) == (
+    checks = section("version and CHANGELOG (CLAUDE.md Versioning)")
+
+    assert answered(capsys, docs_lint.main([], str(repo), checks)) == (
         0, "\nversion and CHANGELOG (CLAUDE.md Versioning)\n"
            "  ok   both plugin.json manifests carry CHANGELOG.md's top entry version\n"
            + SKIPPED + "\n2 passed, 0 failed\n", "")

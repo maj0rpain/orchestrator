@@ -16,8 +16,7 @@
 # --base-rules alone, the changelog fragment rule, the one rule that judges a
 # change against a base, against the real plugin root and nothing else, which
 # is all the fragment workflow needs; any other argument is refused with a
-# usage line and exit 2. scan_ledger_fresh needs no base and runs in the full
-# run alone, a push to main included.
+# usage line and exit 2.
 # The linter checks structure only: it never runs orch.sh and holds no flow
 # state.
 #
@@ -25,9 +24,6 @@
 # with the rule it checks. Only rules carry the scan_ prefix, and
 # scan_rule_index fails when this index and the definitions drift apart.
 # >>> rules
-#   scan_ledger_fresh  the durations file has one fresh line per section, per
-#     other suite and for shellcheck, and none for anything else; the message
-#     names section-durations.sh --stale, or the full refresh for shellcheck
 #   scan_rule_index  this index lists every scan_* function, in file order
 #   scan_old_names  no old skill or command name outside history, and no old
 #     command file or skill directory
@@ -311,8 +307,9 @@ spares() {
 # fragment rule. It is an argument, never an environment variable, so the
 # runners that start this file with none can never narrow a full run. The one
 # variable that narrows the full run is DOCS_LINT_RECORDING, which only
-# section-durations.sh sets: it skips the ledger freshness rule while the
-# ledger is recorded, and all.sh and affected.sh unset it.
+# section-durations.sh sets and the Python entry reads: it skips the ledger
+# freshness rule while the ledger is recorded, and all.sh and affected.sh
+# unset it.
 BASE_RULES=0
 if [ "$#" -gt 0 ]; then
   if [ "$#" -eq 1 ] && [ "$1" = --base-rules ]; then
@@ -405,63 +402,6 @@ fold_entry() {
   for ((i = 0; i < failed; i++)); do echo bad; done >>"$tally_file"
 }
 
-# The durations file rule (#3180) and the helpers it reaches. It reads the
-# durations file, scripts/test/section-durations.tsv, under a plugin root.
-LEDGER_FILE=scripts/test/section-durations.tsv
-# scan_ledger_fresh <plugin root>: the ledger is fresh. One line per
-# section or suite with no line, per line with no section or suite, per stale
-# line (no fingerprint, or one that no longer matches the text), per title on
-# two lines, and one for a missing shellcheck line. Each of these names the
-# command that fixes it: scripts/dev/section-durations.sh --stale, or the full
-# refresh for the missing line of shellcheck, which only a full refresh writes.
-# A failed all.sh suite list or a failed fingerprinting prints one line saying
-# so, and no line is judged. The
-# fingerprints come from test_tree.sh's ledger_fingerprints, a fixed number of
-# processes whatever the number of sections.
-scan_ledger_fresh() {
-  local r="$1" td="$1/scripts/test" fps st=0 fix="run scripts/dev/section-durations.sh --stale"
-  if [ ! -f "$r/$LEDGER_FILE" ]; then
-    echo "$LEDGER_FILE: missing; run the full refresh (scripts/dev/section-durations.sh with no argument)"
-    return 0
-  fi
-  fps="$(mktemp)" || return 0
-  ledger_fingerprints_all "$td" >"$fps" || st=$?
-  if [ "$st" -eq 1 ]; then
-    echo "scripts/test/all.sh: $SUITES_ERR"
-    rm -f "$fps"
-    return 0
-  elif [ "$st" -eq 2 ]; then
-    echo "$LEDGER_FILE: could not fingerprint the test text, so no line is judged"
-    rm -f "$fps"
-    return 0
-  fi
-  ledger_states "$fps" "$r/$LEDGER_FILE" | while IFS=$'\t' read -r t state n; do
-    case "$state" in
-      missing)
-        if [ "$t" = shellcheck ]; then
-          echo "$LEDGER_FILE: no shellcheck line; run the full refresh (scripts/dev/section-durations.sh with no argument)"
-        else
-          echo "$LEDGER_FILE: section or suite \"$t\" has no line; $fix"
-        fi ;;
-      duplicated) echo "$LEDGER_FILE: title \"$t\" is on $n lines; $fix" ;;
-      stale) echo "$LEDGER_FILE: the line of \"$t\" is stale; $fix" ;;
-      orphaned) echo "$LEDGER_FILE: the line of \"$t\" has no section or suite; $fix" ;;
-    esac
-  done
-  rm -f "$fps"
-}
-# check_real_ledger_fresh: the freshness rule against the real plugin root,
-# once. While section-durations.sh records the ledger (DOCS_LINT_RECORDING=1)
-# the freshness rule is not judged, and the pass says so: it would fail on the
-# very lines being replaced. Only the full run calls it, never --base-rules.
-check_real_ledger_fresh() {
-  if [ -n "${DOCS_LINT_RECORDING:-}" ]; then
-    ok "the durations file's freshness is not judged while it is being recorded"
-  else
-    check "the durations file has one fresh line for every section, other suite and shellcheck" \
-      "$(scan_ledger_fresh "$PLUGIN_ROOT")"
-  fi
-}
 # --base-rules: the Python entry's --base-rules run, the changelog fragment
 # rule against the real plugin root, and nothing else: no section heading, no
 # fixture self-test, no other rule. It ends on the same summary line as the
@@ -4732,146 +4672,6 @@ rm -rf "$guard_repo"
 guard_top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [ "$guard_top" != "$PLUGIN_ROOT" ] && ok "the suite's working directory is outside the plugin root's work tree" ||
   bad "the suite's working directory is outside the plugin root's work tree" "inside $PLUGIN_ROOT"
-
-# --- durations file rule (#3180) ----------------------------------------------
-# scan_ledger_fresh over fixture roots holding a scripts/test tree. The real
-# root is checked by the full run's own call of check_real_ledger_fresh, below.
-echo
-echo "durations file rule (#3180)"
-# ledger_record <root>: writes the root's durations file fresh: every section
-# and the one other suite at 1.0 s wall and 2.0 s CPU, shellcheck at 5.0 and
-# 5.0, so the fixture's total is 13.0 CPU seconds.
-ledger_record() {
-  local td="$1/scripts/test"
-  { ledger_fingerprints "$td" other_test.sh | awk -F'\t' -v OFS='\t' '{ print 10, 20, $1, $2 }'
-    printf '50\t50\tshellcheck\n'; } >"$td/section-durations.tsv"
-}
-# ledger_template: builds, once, a fixture plugin root with a test tree of three
-# sections in two files and one other suite and a fresh durations file; prints
-# its path.
-ledger_template() {
-  local f td
-  f="$(new_fixture)"
-  td="$f/scripts/test"
-  mkdir -p "$td/orch"
-  printf '%s\n' 'suites=(orch_test.sh other_test.sh)' >"$td/all.sh"
-  : >"$td/orch_test.sh"
-  printf '%s\n' '# other suite' 'echo other' >"$td/other_test.sh"
-  printf '%s\n' '# harness preamble' '# --- h one ---' 'echo 1' '# --- h two ---' 'echo 2' >"$td/orch/harness.sh"
-  printf '%s\n' '# a preamble' '# --- a one ---' 'echo 3' >"$td/orch/a.sh"
-  ledger_record "$f"
-  echo "$f"
-}
-ledger_template_dir="$(ledger_template)"
-# ledger_fixture: a new fixture root, a copy of the template.
-ledger_fixture() {
-  local f
-  f="$(new_fixture)" && cp -r "$ledger_template_dir/." "$f" && echo "$f"
-}
-ledger_fix='run scripts/dev/section-durations.sh --stale'
-fixture="$(ledger_fixture)"
-assert_empty "a fresh ledger is not flagged" "$(scan_ledger_fresh "$fixture")"
-printf '%s\n' '# --- a two ---' 'echo 4' >>"$fixture/scripts/test/orch/a.sh"
-out="$(scan_ledger_fresh "$fixture")"
-flags "a section with no line is flagged, naming --stale" \
-  "$out" "section or suite \"a two\" has no line; $ledger_fix"
-spares "a section with a line is not flagged as missing" "$out" '"a one"'
-fixture="$(ledger_fixture)"
-printf '10\t20\tgone\tabc\n' >>"$fixture/scripts/test/section-durations.tsv"
-flags "a line with no section or suite is flagged, naming --stale" \
-  "$(scan_ledger_fresh "$fixture")" "the line of \"gone\" has no section or suite; $ledger_fix"
-fixture="$(ledger_fixture)"
-fixture_sed "$fixture/scripts/test/orch/harness.sh" 's/^echo 1$/echo changed/'
-out="$(scan_ledger_fresh "$fixture")"
-flags "a stale line is flagged, naming --stale" "$out" "the line of \"h one\" is stale; $ledger_fix"
-spares "a fresh line beside a stale one is not flagged" "$out" '"h two"|"a one"'
-fixture="$(ledger_fixture)"
-fixture_sed "$fixture/scripts/test/orch/harness.sh" 's/^# harness preamble$/# harness preamble, edited/'
-out="$(scan_ledger_fresh "$fixture")"
-flags "an edit to a file's preamble flags its first section" "$out" "the line of \"h one\" is stale"
-flags "an edit to a file's preamble flags its second section" "$out" "the line of \"h two\" is stale"
-spares "an edit to a file's preamble leaves another file's sections alone" "$out" '"a one"'
-fixture="$(ledger_fixture)"
-fixture_sed "$fixture/scripts/test/other_test.sh" 's/other$/changed/'
-flags "an edited other suite is flagged as stale" \
-  "$(scan_ledger_fresh "$fixture")" "the line of \"other_test.sh\" is stale; $ledger_fix"
-fixture="$(ledger_fixture)"
-fixture_sed "$fixture/scripts/test/section-durations.tsv" 's/^\(10\t20\ta one\)\t.*$/\1/'
-flags "a three-column section line is flagged as stale" \
-  "$(scan_ledger_fresh "$fixture")" "the line of \"a one\" is stale; $ledger_fix"
-fixture="$(ledger_fixture)"
-dup_line="$(grep -F "a one" "$fixture/scripts/test/section-durations.tsv")"
-printf "%s\n" "$dup_line" >>"$fixture/scripts/test/section-durations.tsv"
-flags "a title on two lines is flagged, naming --stale" \
-  "$(scan_ledger_fresh "$fixture")" "title \"a one\" is on 2 lines; $ledger_fix"
-fixture="$(ledger_fixture)"
-fixture_sed "$fixture/scripts/test/section-durations.tsv" '/shellcheck/d'
-out="$(scan_ledger_fresh "$fixture")"
-flags "a missing shellcheck line is flagged, naming the full refresh" \
-  "$out" "no shellcheck line; run the full refresh (scripts/dev/section-durations.sh with no argument)"
-spares "a missing shellcheck line does not name --stale" "$out" 'shellcheck.*--stale'
-fixture="$(ledger_fixture)"
-out="$(ledger_fingerprints() { return 1; }; scan_ledger_fresh "$fixture")"
-assert_eq "a failure to fingerprint is one line naming the durations file" \
-  "$out" "$LEDGER_FILE: could not fingerprint the test text, so no line is judged"
-fixture="$(ledger_fixture)"
-printf '%s\n' 'suites=()' >"$fixture/scripts/test/all.sh"
-out="$(scan_ledger_fresh "$fixture")"
-flags "an empty suites list is reported as an all.sh line" "$out" \
-  "scripts/test/all.sh: $fixture/scripts/test/all.sh holds an empty suites list"
-spares "an empty suites list is not a fingerprinting failure" "$out" 'fingerprint'
-# A ledger of many sections costs no more processes than one of three: the
-# counted commands are the ones the scan runs, at the docs lint seam.
-count_cmds=(awk git grep sort)
-count_dirs=()
-for count_cmd in "${count_cmds[@]}"; do
-  count_dirs+=("$(TMPDIR="$FIXTURES" counting_bin "$count_cmd")")
-done
-# ledger_starts <root>: the starts of awk, git, grep and sort by one scan of
-# the root, in that order on one line; findings of the scan are shown instead.
-ledger_starts() {
-  local i counts="" found
-  for i in "${!count_cmds[@]}"; do : >"${count_dirs[i]}/${count_cmds[i]}.log"; done
-  found="$(PATH="$(IFS=:; echo "${count_dirs[*]}"):$PATH" scan_ledger_fresh "$1")"
-  [ -z "$found" ] || { echo "unexpected findings: $found"; return 0; }
-  for i in "${!count_cmds[@]}"; do
-    counts+="${counts:+ }$(counting_starts "${count_dirs[i]}" "${count_cmds[i]}")"
-  done
-  echo "$counts"
-}
-fixture="$(ledger_fixture)"
-few_starts="$(ledger_starts "$fixture")"
-for n in $(seq 1 40); do
-  printf '# --- many %s ---\necho %s\n' "$n" "$n" >>"$fixture/scripts/test/orch/a.sh"
-done
-ledger_record "$fixture"
-assert_eq "a ledger of 43 sections starts as many processes as one of three" \
-  "$(ledger_starts "$fixture")" "$few_starts"
-[ "${few_starts%% *}" -gt 0 ] && ok "the process count sees the scan's awk" ||
-  bad "the process count sees the scan's awk" "counts: $few_starts"
-
-# section-durations.sh measures this file with DOCS_LINT_RECORDING=1 while it
-# replaces the ledger's lines, so the freshness rule would fail on the very
-# lines being recorded; only that script sets it. The full run's own call
-# stands at column 0 here and nowhere else, as below, so the two cases that
-# follow, the function with it set and unset, are the full run's.
-# They call the function in-process, a deliberate exception to asserting what a
-# caller observes: a full-run child costs about 16 CPU seconds per run, and
-# inside docs_lint.sh it would recurse or, guarded off while recording,
-# under-count this file's own ledger line.
-fixture="$(ledger_fixture)"
-printf '%s\n' '# --- a two ---' 'echo 4' >>"$fixture/scripts/test/orch/a.sh"
-out="$(ORCH_TEST_QUIET='' tally_file=/dev/null PLUGIN_ROOT="$fixture" \
-  DOCS_LINT_RECORDING=1 check_real_ledger_fresh)"
-assert_contains "a stale ledger's freshness is not judged while the ledger is recorded, and says so" \
-  "$out" "ok   the durations file's freshness is not judged while it is being recorded"
-out="$(ORCH_TEST_QUIET='' tally_file=/dev/null PLUGIN_ROOT="$fixture" \
-  DOCS_LINT_RECORDING='' check_real_ledger_fresh)"
-assert_contains "and is judged when the ledger is not being recorded" \
-  "$out" "FAIL the durations file has one fresh line"
-assert_eq "the full run calls check_real_ledger_fresh" \
-  "$(grep -c '^check_real_ledger_fresh$' "$PLUGIN_ROOT/scripts/test/docs_lint.sh")" 1
-check_real_ledger_fresh
 
 # --- line width (#1524) -------------------------------------------------------
 echo
