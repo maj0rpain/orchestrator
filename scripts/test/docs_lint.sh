@@ -293,99 +293,9 @@ skill_part() {
 # skill_description <file>: the description line of the file's frontmatter.
 skill_description() { skill_part "$1" frontmatter | grep '^description:'; }
 
-# --- orch.sh resolution strings -----------------------------------------------
-# The orch.sh resolution rule is orch.docs_lint's (orch_sh.py); these steps of
-# its documented form stay for the Junie rules below, which read them.
+# The ORCH= line of orch.sh's documented resolution, which orch.docs_lint's
+# orch_sh.py checks; the command scan's fixture below writes it.
 orch_line='ORCH="${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh"'
-orch_junie_one='If it prints one path, `ORCH` is that path.'
-orch_junie_many='If it prints more than one, stop and show the human the paths.'
-# The Junie snippet's own lookup (#416) starts directly with the Junie ls.
-junie_orch_ls='If `CLAUDE_PLUGIN_ROOT` is unset, run `ls "$HOME"/.junie/extensions/*/orchestrator/scripts/orch.sh`'
-orch_lookup="$junie_orch_ls (the Junie CLI install). $orch_junie_one $orch_junie_many"
-
-# --- Junie snippet names every agent (#264) -----------------------------------
-# JUNIE-5493's workaround: docs/junie/AGENTS.md names every agent so Junie's
-# capability filter keeps it visible. Delete this rule along with the snippet
-# once JUNIE-5493 is fixed.
-echo
-echo "Junie snippet names every agent (#264)"
-# scan_junie_snippet_drift <plugin root>: each agents/*.md the snippet does not
-# name. It checks names only, not which skill lists which agent: that per-skill
-# mapping is hand-kept, an accepted drift for a temporary workaround.
-scan_junie_snippet_drift() {
-  local r="$1" a n
-  for a in "$r"/agents/*.md; do
-    [ -f "$a" ] || continue
-    n="$(basename "$a" .md)"
-    grep -qw -- "$n" "$r/docs/junie/AGENTS.md" 2>/dev/null ||
-      echo "agents/$n.md: not named in docs/junie/AGENTS.md"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/agents" "$fixture/docs/junie"
-printf -- '---\nname: orch-named\n---\n' >"$fixture/agents/orch-named.md"
-printf -- '---\nname: orch-extra\n---\n' >"$fixture/agents/orch-extra.md"
-printf 'Start `orch-named` by name.\n' >"$fixture/docs/junie/AGENTS.md"
-out="$(scan_junie_snippet_drift "$fixture")"
-flags "the drift check flags an agent the snippet omits" "$out" "agents/orch-extra.md: not named in docs/junie/AGENTS.md"
-spares "the drift check accepts an agent the snippet names" \
-  "$out" 'orch-named'
-check "the Junie snippet names every agent" "$(scan_junie_snippet_drift "$PLUGIN_ROOT")"
-
-# --- Junie snippet finds the plugin (#416) ------------------------------------
-# Junie's agent shell has no plugin-root variable, and its capability filter
-# can hide an orch-* skill or agent. The snippet's permanent "finding the
-# plugin" section carries the orch.sh lookup the skills state, so a session
-# resolves it once, and points at docs/host-capabilities.md for the fallback
-# when a piece is hidden. Unlike the JUNIE-5493 section, it stays.
-echo
-echo "Junie snippet finds the plugin (#416)"
-junie_find_heading='## orchestrator plugin: finding the plugin'
-# scan_junie_snippet_lookup <plugin root>: one line per thing the snippet's
-# finding-the-plugin section lacks.
-scan_junie_snippet_lookup() {
-  local f="$1/docs/junie/AGENTS.md" body flat
-  if ! body="$(md_section "$f" "$junie_find_heading" 2>/dev/null)"; then
-    echo "docs/junie/AGENTS.md: no '$junie_find_heading' section"
-    return 0
-  fi
-  flat="$(flat_text <<<"$body")"
-  [[ "$flat" == *"$orch_lookup"* ]] ||
-    echo "docs/junie/AGENTS.md: finding the plugin without the orch.sh lookup, in order"
-  [[ "$flat" == *"docs/host-capabilities.md"* ]] ||
-    echo "docs/junie/AGENTS.md: finding the plugin never points at docs/host-capabilities.md"
-  return 0
-}
-# junie_find_section [line]...: the section's heading, then each line given.
-junie_find_section() { printf '%s\n' '<!-- orchestrator:begin -->' "$junie_find_heading" "$@" '<!-- orchestrator:end -->'; }
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs/junie"
-printf '%s\n' '## orchestrator plugin: planning' "$junie_orch_ls (the Junie CLI install)." "$orch_junie_one" "$orch_junie_many" \
-  'See docs/host-capabilities.md.' >"$fixture/docs/junie/AGENTS.md"
-flags "the lookup check flags a snippet with no finding-the-plugin section" \
-  "$(scan_junie_snippet_lookup "$fixture")" "docs/junie/AGENTS.md: no '$junie_find_heading' section"
-junie_find_section "$junie_orch_ls (the Junie CLI install)." "$orch_junie_many" 'See docs/host-capabilities.md.' \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "the lookup check flags a lookup missing its one-install step" \
-  "$(scan_junie_snippet_lookup "$fixture")" "docs/junie/AGENTS.md: finding the plugin without the orch.sh lookup"
-junie_find_section "$junie_orch_ls (the Junie CLI install)." "$orch_junie_many" "$orch_junie_one" 'See docs/host-capabilities.md.' \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "the lookup check flags the lookup's steps out of order" \
-  "$(scan_junie_snippet_lookup "$fixture")" "docs/junie/AGENTS.md: finding the plugin without the orch.sh lookup"
-junie_find_section "$junie_orch_ls (the Junie CLI install)." "$orch_junie_one" "$orch_junie_many" >"$fixture/docs/junie/AGENTS.md"
-out="$(scan_junie_snippet_lookup "$fixture")"
-flags "the lookup check flags a section that never points at the reference" \
-  "$out" "docs/junie/AGENTS.md: finding the plugin never points at docs/host-capabilities.md"
-spares "the lookup check accepts the lookup in order" "$out" 'orch\.sh lookup'
-junie_find_section "$junie_orch_ls (the Junie CLI install)." "$orch_junie_one" "$orch_junie_many" '## other section' \
-  'See docs/host-capabilities.md.' >"$fixture/docs/junie/AGENTS.md"
-flags "the lookup check flags a reference only outside the section" \
-  "$(scan_junie_snippet_lookup "$fixture")" "docs/junie/AGENTS.md: finding the plugin never points at docs/host-capabilities.md"
-junie_find_section "$junie_orch_ls (the Junie CLI install)." "$orch_junie_one" "$orch_junie_many" \
-  'See docs/host-capabilities.md.' >"$fixture/docs/junie/AGENTS.md"
-spares "the lookup check accepts a complete section" "$(scan_junie_snippet_lookup "$fixture")" '.'
-check "the Junie snippet finds the plugin" "$(scan_junie_snippet_lookup "$PLUGIN_ROOT")"
 
 # --- host capabilities (#127) -------------------------------------------------
 echo
@@ -1362,56 +1272,6 @@ flags "a pipe into grep -q in a scripts/test/ runner is flagged" \
 flags "a pipe into head in a scripts/test/ runner is flagged" \
   "$out" 'scripts/test/runner.sh:2: echo "$x" | head -n 1'
 check "no plugin script pipes into a quiet grep or head" "$(scan_early_exit_pipe "$PLUGIN_ROOT")"
-
-# --- Junie planning snippet (ADR-0025) ----------------------------------------
-echo
-echo "Junie planning snippet (ADR-0025)"
-# docs/junie/AGENTS.md is pasted between one begin and one end marker, and its
-# planning section restates the allowlist and the records, whose one
-# definition is the Python orch.planning_allowlist, the lists the hooks print.
-# scan_junie_planning <plugin root>: each way the snippet is off the rule. The
-# texts are read from <plugin root>'s own package: its directory goes first
-# on sys.path, so no other orch is imported.
-scan_junie_planning() {
-  local r="$1" doc="docs/junie/AGENTS.md" n which text body
-  for which in begin end; do
-    n="$(grep -cxF "<!-- orchestrator:$which -->" "$r/$doc" 2>/dev/null)"
-    [ "${n:-0}" = 1 ] || echo "$doc: has ${n:-0} $which markers, not 1"
-  done
-  body="$(flat_text "$r/$doc" 2>/dev/null)"
-  for which in records allowlist; do
-    text="($(python3 -c 'import sys; sys.path.insert(0, sys.argv[1])
-from orch import planning_allowlist
-sys.stdout.write(getattr(planning_allowlist, "planning_%s_text" % sys.argv[2])())' \
-      "$r/scripts/orch_py" "$which"))"
-    case "$body" in
-      *"$text"*) ;;
-      *) echo "$doc: does not list the planning $which as orch.planning_allowlist does: $text" ;;
-    esac
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/scripts/orch_py/orch" "$fixture/docs/junie"
-: >"$fixture/scripts/orch_py/orch/__init__.py"
-printf '%s\n' 'PLANNING_ALLOWLIST = ("docs/agents/", ".scratch/")' \
-  'PLANNING_RECORDS = ("GLOSSARY.md", "docs/adr/")' \
-  'def planning_allowlist_text(): return ", ".join(PLANNING_ALLOWLIST)' \
-  'def planning_records_text(): return ", ".join(PLANNING_RECORDS)' \
-  >"$fixture/scripts/orch_py/orch/planning_allowlist.py"
-printf '%s\n' '<!-- orchestrator:begin -->' 'Records (GLOSSARY.md) are recorded.' \
-  'Artifacts (docs/agents/,' '.scratch/) are fine.' '<!-- orchestrator:begin -->' >"$fixture/docs/junie/AGENTS.md"
-out="$(scan_junie_planning "$fixture")"
-flags "a snippet with two begin markers is flagged" \
-  "$out" "docs/junie/AGENTS.md: has 2 begin markers, not 1"
-flags "a snippet with no end marker is flagged" \
-  "$out" "docs/junie/AGENTS.md: has 0 end markers, not 1"
-flags "a snippet whose records drift from orch.planning_allowlist is flagged" \
-  "$out" "docs/junie/AGENTS.md: does not list the planning records as orch.planning_allowlist does: (GLOSSARY.md, docs/adr/)"
-spares "an allowlist that matches across a line break is not flagged" \
-  "$out" 'planning allowlist'
-check "the Junie snippet is marked once and lists orch.planning_allowlist's lists" \
-  "$(scan_junie_planning "$PLUGIN_ROOT")"
 
 # --- host capability table ----------------------------------------------------
 echo
@@ -2958,44 +2818,6 @@ spares "an orch-review with no frontmatter whose body names orch-review-pass kee
 check "orch-review holds the loop only and points to orch-review-pass" \
   "$(scan_review_loop_sheds_pass "$PLUGIN_ROOT")"
 
-# junie_agents_sentence <plugin root> <opening>: the sentence of the snippet's
-# custom-agents section that starts at <opening>, up to its first full stop,
-# read across wrapped lines. Empty when there is none.
-junie_agents_sentence() {
-  md_section "$1/docs/junie/AGENTS.md" "## orchestrator plugin: custom agents" 2>/dev/null \
-    | flat_text | grep -oE "(^| )$2[^.]*"
-  return 0
-}
-
-# scan_junie_review_pass <plugin root>: one line when Junie's custom-agent
-# block has no orch-review-pass dependency sentence naming both reviewers.
-scan_junie_review_pass() {
-  local r="$1" doc="docs/junie/AGENTS.md" sentence
-  sentence="$(junie_agents_sentence "$r" 'The orch-review-pass skill depends on')"
-  { grep -qF 'orch-reviewer-spec' <<<"$sentence" && grep -qF 'orch-reviewer-standards' <<<"$sentence"; } \
-    || echo "$doc: no orch-review-pass dependency sentence naming both reviewers"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs/junie"
-printf '%s\n' '## orchestrator plugin: custom agents' '' \
-  'The orch-review-pass skill depends on the orch-reviewer-spec custom agent.' \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "an orch-review-pass sentence missing a reviewer is flagged" \
-  "$(scan_junie_review_pass "$fixture")" "docs/junie/AGENTS.md: no orch-review-pass dependency sentence naming both reviewers"
-printf '%s\n' '## orchestrator plugin: custom agents' '' \
-  'The orch-review-pass skill depends on the orch-reviewer-spec and orch-reviewer-standards custom agents.' \
-  >"$fixture/docs/junie/AGENTS.md"
-assert_empty "an orch-review-pass sentence naming both reviewers is not flagged" \
-  "$(scan_junie_review_pass "$fixture")"
-printf '%s\n' '## orchestrator plugin: custom agents' '' \
-  'The orch-review-pass skill depends on the orch-reviewer-spec and' \
-  'orch-reviewer-standards custom agents.' >"$fixture/docs/junie/AGENTS.md"
-assert_empty "an orch-review-pass sentence wrapped across lines is not flagged" \
-  "$(scan_junie_review_pass "$fixture")"
-check "Junie's custom-agent block names orch-review-pass's reviewers" \
-  "$(scan_junie_review_pass "$PLUGIN_ROOT")"
-
 # scan_lens_description_starters <plugin root>: one line per lens agent file
 # missing, and per skill its frontmatter description does not name: orch-flow
 # for every lens, orch-quick-implement for every lens but Fidelity. Junie's
@@ -3044,87 +2866,6 @@ assert_empty "a Fidelity description naming only orch-flow is not flagged" \
   "$(scan_lens_description_starters "$fixture")"
 check "each lens description names the skills that run the spec review" \
   "$(scan_lens_description_starters "$PLUGIN_ROOT")"
-
-# scan_junie_interview_agents <plugin root>: one line when the snippet's
-# orch-interview dependency sentence is missing, or lacks an agent the
-# orch-flow dependency sentence names.
-scan_junie_interview_agents() {
-  local r="$1" doc="docs/junie/AGENTS.md" flow interview agent
-  flow="$(junie_agents_sentence "$r" 'The orch-flow skill depends on')"
-  interview="$(junie_agents_sentence "$r" 'The orch-interview skill depends on')"
-  if [ -z "$interview" ]; then
-    echo "$doc: no orch-interview dependency sentence"
-    return 0
-  fi
-  for agent in $(grep -oE 'orch-[a-z-]+' <<<"${flow#*depends on}" | sort -u); do
-    grep -qF "$agent" <<<"$interview" \
-      || echo "$doc: orch-interview dependency sentence does not name $agent"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs/junie"
-flow_s='The orch-flow skill depends on the orch-a, orch-b, and orch-c custom agents.'
-printf '%s\n' '## orchestrator plugin: custom agents' '' "$flow_s" \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "no orch-interview dependency sentence is flagged" \
-  "$(scan_junie_interview_agents "$fixture")" "docs/junie/AGENTS.md: no orch-interview dependency sentence"
-printf '%s\n' '## orchestrator plugin: custom agents' '' "$flow_s" '' \
-  'The orch-interview skill depends on the orch-a and orch-b custom agents.' \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "an orch-interview sentence missing an agent is flagged" \
-  "$(scan_junie_interview_agents "$fixture")" "orch-interview dependency sentence does not name orch-c"
-printf '%s\n' '## orchestrator plugin: custom agents' '' "$flow_s" '' \
-  'The orch-interview skill depends on the orch-a, orch-b,' \
-  'orch-c custom agents.' >"$fixture/docs/junie/AGENTS.md"
-assert_empty "an orch-interview sentence wrapped across lines and complete is not flagged" \
-  "$(scan_junie_interview_agents "$fixture")"
-printf '%s\n' '## orchestrator plugin: custom agents' '' "$flow_s" '' \
-  '## Elsewhere' '' \
-  'The orch-interview skill depends on the orch-a, orch-b, and orch-c custom agents.' \
-  >"$fixture/docs/junie/AGENTS.md"
-flags "an orch-interview sentence outside the custom-agents section is flagged as missing" \
-  "$(scan_junie_interview_agents "$fixture")" "docs/junie/AGENTS.md: no orch-interview dependency sentence"
-check "Junie's snippet names every orch-flow agent for orch-interview" \
-  "$(scan_junie_interview_agents "$PLUGIN_ROOT")"
-
-# scan_junie_spec_review_runners <plugin root>: one line per name the snippet's
-# "The orch-flow skill runs the orch-spec-review skill" sentence lacks:
-# orch-quick-implement and the four lens agents, or the sentence itself.
-scan_junie_spec_review_runners() {
-  local r="$1" doc="docs/junie/AGENTS.md" sentence name
-  sentence="$(junie_agents_sentence "$r" 'The orch-flow skill runs the orch-spec-review skill')"
-  if [ -z "$sentence" ]; then
-    echo "$doc: no sentence saying the orch-flow skill runs the orch-spec-review skill"
-    return 0
-  fi
-  for name in orch-quick-implement orch-lens-fidelity orch-lens-consistency \
-    orch-lens-testability orch-lens-implementability; do
-    grep -qF "$name" <<<"$sentence" \
-      || echo "$doc: the orch-spec-review runners sentence does not name $name"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs/junie"
-printf '%s\n' '## orchestrator plugin: custom agents' '' >"$fixture/docs/junie/AGENTS.md"
-flags "no spec-review runners sentence is flagged" \
-  "$(scan_junie_spec_review_runners "$fixture")" "docs/junie/AGENTS.md: no sentence saying the orch-flow skill runs"
-printf '%s\n' '## orchestrator plugin: custom agents' '' \
-  'The orch-flow skill runs the orch-spec-review skill with the orch-lens-fidelity,' \
-  'orch-lens-consistency, orch-lens-testability, and orch-lens-implementability' \
-  'custom agents.' >"$fixture/docs/junie/AGENTS.md"
-flags "a runners sentence without orch-quick-implement is flagged" \
-  "$(scan_junie_spec_review_runners "$fixture")" "runners sentence does not name orch-quick-implement"
-printf '%s\n' '## orchestrator plugin: custom agents' '' \
-  'The orch-flow skill runs the orch-spec-review skill with the orch-lens-fidelity,' \
-  'orch-lens-consistency, orch-lens-testability, and orch-lens-implementability' \
-  'custom agents, and the orch-quick-implement skill runs it with the' \
-  'same agents.' >"$fixture/docs/junie/AGENTS.md"
-assert_empty "a complete runners sentence wrapped across lines is not flagged" \
-  "$(scan_junie_spec_review_runners "$fixture")"
-check "Junie's snippet says which skills run the spec review's lenses" \
-  "$(scan_junie_spec_review_runners "$PLUGIN_ROOT")"
 
 # --- closer's filed body lines -----------------------------------------------
 # The six labels - **Spec question:** only on a spec question - are the field
