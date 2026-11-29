@@ -1,8 +1,8 @@
 """The docs linter's rules over the plugin's own docs: every docs/<path>.md a
 skill or agent names exists (#901); the driver loop's steps a-f live once, in
 docs/driver-loop.md (#901); every doc under docs/ is in CONTRIBUTING.md's
-Layout map (#1008); and CLAUDE.md's Testing section names this repo's three
-verification commands (ADR-0058, #1980)."""
+Layout map (#1008); and CLAUDE.md's Testing section names this repo's full
+verification (ADR-0058, #1980)."""
 from __future__ import annotations
 
 import os
@@ -115,17 +115,18 @@ def scan_layout_map(root: str) -> List[str]:
 
 # --- this repo's verification commands (#1980) --------------------------------
 
-# This repo's CLAUDE.md Testing section names its three verification commands
-# (ADR-0058), so the ticket/branch/full split cannot rot.
-VERIFICATIONS = ("Ticket verification", "Branch verification", "Full verification")
+# This repo's CLAUDE.md Testing section names its full verification (ADR-0058),
+# the one command every ticket and the combined-branch check run here.
+FULL = "Full verification"
 BRANCH = "Branch verification:"
 _BRANCH_COMMAND = re.compile(BRANCH + "[" + SPACE + "]*[^" + SPACE + "]")
 
 
 def scan_repo_verification(root: str) -> List[str]:
-    """One line per verification line the Testing section of CLAUDE.md
-    lacks, per bare `Branch verification:` line, and per one outside the
-    Testing section, each fault named once. Structure only, never wording
+    """One line when the Testing section of CLAUDE.md lacks its `Full
+    verification: <command>` line, one for a bare `Branch verification:` line,
+    and one for a Branch verification line outside the Testing section, each
+    fault named once. Structure only, never wording
     (ADR-0027)."""
     lines = file_lines(root + "/CLAUDE.md")
     found: List[str] = []
@@ -134,11 +135,9 @@ def scan_repo_verification(root: str) -> List[str]:
         body = []
         found.append("CLAUDE.md: has no ## Testing section")
     else:
-        for label in VERIFICATIONS:
-            shape = re.compile(re.escape(label) + ": [^" + SPACE + "]")
-            if not any(shape.match(line) for line in body):
-                found.append("CLAUDE.md: the ## Testing section has no '%s: <command>' line"
-                             % label)
+        shape = re.compile(re.escape(FULL) + ": [^" + SPACE + "]")
+        if not any(shape.match(line) for line in body):
+            found.append("CLAUDE.md: the ## Testing section has no '%s: <command>' line" % FULL)
     branch_lines = [line for line in lines if line.startswith(BRANCH)]
     if not branch_lines:
         return found

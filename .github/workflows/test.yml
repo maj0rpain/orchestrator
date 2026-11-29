@@ -1,28 +1,30 @@
 name: test
 
-# A PR runs the whole suite once, in the autopilot container, as 4 jobs of
-# ORCH_TEST_SHARD groups, the pytest suite once more on Python 3.9, the
-# minimum version, and one gate job over both; a push to main runs the suite
-# unsplit on the runner, on Python 3.9. The changelog fragment rule lives in
-# fragment.yml. The grouping and the suite list live in the scripts: this file
-# is wiring only. Every job that runs the pytest suite installs the one pinned
-# file, scripts/orch_py/requirements-dev.txt (the image installs it into its
+# A PR runs the full verification, scripts/test/all.sh (the docs linter and the
+# pytest suite), once in the autopilot container as one job, once more on the
+# runner's Python 3.9, the minimum version, and one gate job over both; a push
+# to main runs it on the runner, on Python 3.9. The changelog fragment rule
+# lives in fragment.yml. What the verification runs lives in all.sh: this file
+# is wiring only. Every job that runs it installs the one pinned file,
+# scripts/orch_py/requirements-dev.txt (the image installs it into its
 # /opt/orch-dev venv).
 #
-# Both jobs that run the suite run it with SIGPIPE ignored (`trap '' PIPE`).
+# Every job that runs the suite runs it with SIGPIPE ignored (`trap '' PIPE`).
 # The ignored disposition is the one that catches write-error bugs, and the PR
 # gate must see what main sees, or a failure that depends on the disposition
 # passes its PR and turns main red after the merge. The default disposition is
 # covered by local runs, where the shell starts at it (a WSL shell may not).
 #
 # The autopilot image's base-tools layer (apt packages, gh, Claude Code) is
-# kept in the repo's GitHub Actions cache. Each of a PR's four groups restores
-# it, then still builds the image from the PR's own commit, so only the layer
-# the PR did not change is restored. Two jobs write the cache: `image-cache` on
-# a push to main, which builds from scratch, and group 4 of a PR run. The cache
-# is a speed-up only: a cold, missing or unreadable cache makes a build do the
-# layer itself, and a failed write is a warning. The cache address and token
-# reach only the builds that read or write it, never the suite step.
+# kept in the repo's GitHub Actions cache. A PR's container job restores it,
+# then still builds the image from the PR's own commit, so only the layer the
+# PR did not change is restored. Two jobs write the cache: `image-cache` on a
+# push to main, which builds from scratch, and the container job of a PR run.
+# The cache is a speed-up only: a cold, missing or unreadable cache makes a
+# build do the layer itself, and a failed write is a warning. The cache address and token
+# reach only the builds that read or write it, never the suite step. Every
+# build takes the Dockerfile's empty EXTRA_APT_PACKAGES default, so every
+# build makes the same base-tools layer.
 
 on:
   pull_request:
@@ -36,19 +38,13 @@ concurrency:
   group: test-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Every autopilot image build reads this one value, so every build makes the
-# same base-tools layer.
-env:
-  APT_PACKAGES: shellcheck
-
 jobs:
-  # A push to main: the whole suite on the runner's own tools, unsplit, so
-  # drift on that side is seen within one merge. The container suite does not
-  # run on a push. Both this job and the container job run the suite with
-  # SIGPIPE ignored: the ignored disposition is the one that catches
-  # write-error bugs, and the PR gate must see what main sees. Its verify step
-  # states SIGPIPE ignored itself, so a change in what the runner hands the job
-  # cannot move it. The default disposition is covered by local runs, where the
+  # A push to main: the whole suite on the runner's own tools, so drift on
+  # that side is seen within one merge. The container suite does not run on a
+  # push. Every job that runs the suite runs it with SIGPIPE ignored: the
+  # ignored disposition is the one that catches write-error bugs, and the PR
+  # gate must see what main sees. Its verify step states SIGPIPE ignored
+  # itself, so a change in what the runner hands the job cannot move it. The default disposition is covered by local runs, where the
   # shell starts at it (a WSL shell may not). It runs on ubuntu-24.04, not
   # ubuntu-latest: setup-python has Python 3.9, the minimum, only for 22.04
   # and 24.04 (the actions/python-versions manifest).
@@ -102,12 +98,12 @@ jobs:
           ACTIONS_CACHE_SERVICE_V2: ${{ steps.cache.outputs.ACTIONS_CACHE_SERVICE_V2 }}
         run: >-
           docker build -f docker/Dockerfile
-          --build-arg "EXTRA_APT_PACKAGES=$APT_PACKAGES"
           --cache-to type=gha,scope=autopilot,ignore-error=true
           -t orchestrator-autopilot .
 
-  # A PR: the pytest suite alone, on Python 3.9, the minimum version; the
-  # container groups run it on the image's python3. The suite gate needs it.
+  # A PR: the full verification, the docs linter and the pytest suite, on
+  # Python 3.9, the minimum version; the container job runs it on the image's
+  # python3. The suite gate needs it.
   # Pinned to ubuntu-24.04, as the runner job is: setup-python has no 3.9 for
   # a newer image (the actions/python-versions manifest builds 3.9 for 22.04
   # and 24.04 only).
@@ -118,74 +114,65 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - *setup-python
       - *pytest-install
-      - name: Run the pytest suite
-        run: scripts/test/orch_py_test.sh
+      - name: Verify on Python 3.9
+        run: |
+          trap '' PIPE
+          scripts/test/all.sh
 
-  # A PR: the whole suite on the autopilot image's own tools (bookworm's mawk,
-  # git 2.39, its shellcheck, python3 3.11 and the /opt/orch-dev venv), so
-  # tool-version drift and
-  # environment leaks are caught on the PR rather than in an autopilot run, as
-  # 4 jobs, each one ORCH_TEST_SHARD group. It runs the runner's checkout, not
-  # the image's baked-in copy, which has no .git. The suite starts with SIGPIPE
-  # ignored, set inside the container (the docker CLI's disposition does not
-  # reach it), so this gate sees what the runner job sees on main: both jobs
-  # run ignored because that is the disposition that catches write-error bugs,
-  # and the gate must see what main sees. The default disposition is covered
+  # A PR: the whole suite on the autopilot image's own tools (bookworm's git
+  # 2.39, python3 3.11 and the /opt/orch-dev venv), so tool-version drift and
+  # environment leaks are caught on the PR rather than in an autopilot run. It
+  # runs the runner's checkout, not the image's baked-in copy, which has no
+  # .git. The suite starts with SIGPIPE ignored, set inside the container (the
+  # docker CLI's disposition does not reach it), so this gate sees what the
+  # runner job sees on main: both run ignored because that is the disposition
+  # that catches write-error bugs, and the gate must see what main sees. The default disposition is covered
   # by local runs, where the shell starts at it (a WSL shell may not).
   container:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - *cache-read
-      # Every group restores the base-tools layer from the cache; the build
-      # itself still runs from this commit. Group 4 also writes the cache; with
-      # the layer already cached its write uploads next to nothing, and a
-      # failed write is a warning.
+      # The build restores the base-tools layer from the cache and still runs
+      # from this commit, then writes the cache; with the layer already cached
+      # its write uploads next to nothing, and a failed write is a warning.
       - name: Build the autopilot image
         env: *cache-env
         run: >-
           docker build -f docker/Dockerfile
-          --build-arg "EXTRA_APT_PACKAGES=$APT_PACKAGES"
           --cache-from type=gha,scope=autopilot
-          ${{ matrix.shard == 4 && '--cache-to type=gha,scope=autopilot,ignore-error=true' || '' }}
+          --cache-to type=gha,scope=autopilot,ignore-error=true
           -t orchestrator-autopilot .
-      # The EXTRA_BUILD_COMMAND hook checks run in group 1 only: a root-installed
+      # The EXTRA_BUILD_COMMAND hook checks: a root-installed
       # artifact in a system path is usable by orch, and a failure anywhere in
       # the command fails the build on the step's own failure line. These
       # builds hold no cache address or token and read no cache: they reuse the
-      # base-tools layer the main build left on group 1's own runner.
+      # base-tools layer the main build left on this job's own runner.
       - name: Build with EXTRA_BUILD_COMMAND
-        if: matrix.shard == 1
         run: >-
           docker build -f docker/Dockerfile
-          --build-arg "EXTRA_APT_PACKAGES=$APT_PACKAGES"
           --build-arg "EXTRA_BUILD_COMMAND=printf ok > /usr/local/share/orch-extra-build"
           -t orchestrator-autopilot-extra .
       - name: EXTRA_BUILD_COMMAND output is usable by orch
-        if: matrix.shard == 1
         run: |
           set -euo pipefail
           out="$(docker run --rm --entrypoint sh orchestrator-autopilot-extra \
             -c 'id -un; cat /usr/local/share/orch-extra-build')"
           test "$out" = "$(printf 'orch\nok')"
       - name: A failing EXTRA_BUILD_COMMAND fails the build
-        if: matrix.shard == 1
         run: |
           set -uo pipefail
           for cmd in 'false | true' 'false; true'; do
             if out="$(docker build -f docker/Dockerfile \
-                --build-arg "EXTRA_APT_PACKAGES=$APT_PACKAGES" \
                 --build-arg "EXTRA_BUILD_COMMAND=$cmd" \
                 -t orchestrator-autopilot-fail . 2>&1)"; then
               echo "build with '$cmd' passed" >&2; exit 1
@@ -194,12 +181,10 @@ jobs:
               || { echo "no step failure line for '$cmd'" >&2; echo "$out" >&2; exit 1; }
           done
       # CHANGELOG_BASE stays unset: fragment.yml enforces the changelog
-      # fragment rule. ORCH_SH is already set by the image. CI passes in, as
-      # on the runner, so a tool the suite skips without - the image's
-      # /opt/orch-dev venv, shellcheck - fails the group instead.
+      # fragment rule. ORCH_SH is already set by the image. CI passes in, so
+      # pytest in the container has the CI environment the runner jobs have
+      # (pytest reads CI, printing assertion diffs untruncated).
       - name: Verify in the container
-        env:
-          ORCH_TEST_SHARD: ${{ matrix.shard }}/4
         run: |
           set -euo pipefail
           tmp_home="$(mktemp -d)"
@@ -213,18 +198,17 @@ jobs:
             -e ORCH_MODEL=opus \
             -e ORCH_MODEL_IMPLEMENTER=sonnet \
             -e ORCH_EFFORT=high \
-            -e ORCH_TEST_SHARD \
             orchestrator-autopilot -c "trap '' PIPE; exec scripts/test/all.sh"
 
-  # The one result for a PR's suite: passes only when all four groups and the
-  # pytest job did, and runs whether or not they passed, but not when the run
+  # The one result for a PR's suite: passes only when the container job and
+  # the pytest job did, and runs whether or not they passed, but not when the run
   # was cancelled.
   suite:
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     needs: [container, pytest]
     runs-on: ubuntu-latest
     steps:
-      - name: Every group and the pytest job passed
+      - name: The container job and the pytest job passed
         env:
           RESULT: ${{ needs.container.result }}
           PYTEST: ${{ needs.pytest.result }}

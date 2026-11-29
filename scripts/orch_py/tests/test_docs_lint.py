@@ -244,26 +244,6 @@ def test_the_entry_fails_the_copy_with_one_file_broken_leaving_its_tmpdir_empty(
     assert list(entry_tmp.iterdir()) == []
 
 
-RECORDING_SKIP = "  ok   the durations file's freshness is not judged while it is being recorded\n"
-LEDGER = "scripts/test/section-durations.tsv"
-
-
-def test_the_entry_judges_the_durations_file_unless_it_is_being_recorded(own_copy, entry_tmp):
-    with open(str(own_copy / LEDGER), "a") as f:
-        f.write("10\t20\tgone\tabc\n")
-
-    judged = entry_run(own_copy, entry_tmp)
-    recording = entry_run(own_copy, entry_tmp, DOCS_LINT_RECORDING="1")
-
-    assert judged[0] == 1 and (
-        "  FAIL the durations file has one fresh line for every section, other suite and"
-        " shellcheck\n     %s: the line of \"gone\" has no section or suite; run"
-        " scripts/dev/section-durations.sh --stale\n" % LEDGER) in judged[1]
-    assert (recording[0], RECORDING_SKIP in recording[1], "  FAIL " in recording[1]) == (
-        0, True, False)
-    assert list(entry_tmp.iterdir()) == []
-
-
 def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tmp, tmp_path):
     git_repo(tmp_path / "other")
 
