@@ -4,7 +4,7 @@ index. A base check is one the --base-rules run makes too."""
 from __future__ import annotations
 
 from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, docs,
-                            junie, ledger, names, orch_sh, phrases, review_pass, shell, skills)
+                            junie, names, orch_sh, phrases, review_pass, shell, skills)
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
 CHECKS = [
@@ -222,8 +222,6 @@ CHECKS = [
     Check("both plugin.json manifests carry CHANGELOG.md's top entry version",
           changelog.scan_changelog),
     Chosen(changelog.fragment_check, base=True),
-    Header("durations file rule (#3180)"),
-    Chosen(ledger.ledger_check),
     Header("line width (#1524)"),
     Check("no covered Markdown or shell comment line is past 80 columns",
           shell.scan_line_width),
@@ -232,7 +230,7 @@ CHECKS = [
           skills.scan_interview_closing),
     Check("orch-interview names issue labels", phrases.scan_names_phrase,
           (("skills/orch-interview/SKILL.md",), "issue labels")),
-    Check("CLAUDE.md's Testing section names a Ticket, a Branch and a Full verification",
+    Check("CLAUDE.md's Testing section names a Full verification",
           docs.scan_repo_verification),
     Check("each step f site names the branch verification", phrases.scan_names_phrase,
           (phrases.BRANCH_SITES, "branch verification")),

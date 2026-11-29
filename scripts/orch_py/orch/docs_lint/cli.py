@@ -13,10 +13,11 @@ from orch.common import stderr_write, stdout_write
 from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
 from orch.git import Git
 
-USAGE = "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n"
-NO_TEMP = "docs_lint.sh: cannot make a temp directory\n"
-GIT_ENV_UNLISTED = "docs_lint.sh: cannot list git's repo-local variables\n"
-# The six commit-identity variables git_env.sh's TEST_GIT_ENV_IDENTITY lists.
+USAGE = "docs_lint.py: usage: docs_lint.py [--base-rules]\n"
+NO_TEMP = "docs_lint.py: cannot make a temp directory\n"
+GIT_ENV_UNLISTED = "docs_lint.py: cannot list git's repo-local variables\n"
+# The six commit-identity variables, which would pin a commit's author and
+# committer.
 GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")
 
@@ -24,9 +25,9 @@ GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
 def git_env(env: Mapping[str, str]) -> Optional[Dict[str, str]]:
     """A copy of <env> with every variable `git rev-parse --local-env-vars`
     lists (GIT_DIR, GIT_INDEX_FILE, ... - git's own list) and the six identity
-    variables gone, and GIT_TERMINAL_PROMPT=0, as git_env.sh's
-    test_git_env_clear leaves a suite's; other GIT_* knobs, GIT_TRACE among
-    them, stay. None when git cannot list its variables."""
+    variables gone, and GIT_TERMINAL_PROMPT=0, so the linter's own git runs
+    read no outer repo's or identity's settings and never prompt; other GIT_*
+    knobs, GIT_TRACE among them, stay. None when git cannot list its variables."""
     local = Git(env=env).local_env_vars()
     if not local:
         return None
@@ -42,8 +43,7 @@ def _on_term(signum: int, frame: Any) -> None:
 
 
 def _labelled(label: str, finding: str) -> str:
-    """A FAIL line, then every line of <finding> indented five spaces, as
-    tally.sh's print_labelled prints them."""
+    """A FAIL line, then every line of <finding> indented five spaces."""
     return "  FAIL %s\n" % label + "".join("     %s\n" % line for line in finding.split("\n"))
 
 
@@ -82,8 +82,8 @@ def main(argv: Sequence[str], root: str, checks: Optional[Sequence[Any]] = None)
     the exit status. No argument runs every check; a lone --base-rules the
     base checks alone; anything else is refused with the usage line, exit 2.
     The temp root is made under TMPDIR before any check, holding the run's
-    scratch directory, so the root has an entry while the checks run (the
-    harness's TERM case waits for one); it is removed on exit, a check that
+    scratch directory, so the root has an entry while the checks run (a TERM
+    test waits for one); it is removed on exit, a check that
     raises included, and a TERM removes it and exits 143."""
     if list(argv) not in ([], ["--base-rules"]):
         stderr_write(USAGE)

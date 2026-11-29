@@ -65,8 +65,7 @@ def _early_exit(segment: bytes) -> bool:
     return False
 
 
-# orch.sh runs under `set -euo pipefail`, and scripts/dev/'s helpers.sh and
-# section-durations.sh set pipefail too; the test runners set none. In
+# orch.sh runs under `set -euo pipefail`. In
 # `printf '%s\n' "$v" | grep -q y`, grep exits as soon as it matches; a writer
 # still writing later lines is killed by SIGPIPE and exits 141, and pipefail
 # turns that into a false "no" although grep matched. It needs load to
@@ -75,10 +74,9 @@ def _early_exit(segment: bytes) -> bool:
 # every run (#1019). The safe form passes the value as a herestring,
 # `grep -q y <<<"$v"`, written in full before grep runs, and cuts lines with a
 # reader of all its input, `awk -v n=1 'NR<=n'`. Every .sh under scripts/ is
-# scanned, whether or not it sets pipefail, test runners included:
-# orch_test.sh's section guard fails a section that writes to stderr, and a
-# killed writer's "Broken pipe" is such a write (#2291). A pipe is a single |,
-# never ||. The quiet flags are -q or -m in any short-flag bundle or as a word,
+# scanned, whether or not it sets pipefail: without it a killed writer still
+# prints "Broken pipe" on stderr, which a caller reading stderr takes for a
+# failure (#2291). A pipe is a single |, never ||. The quiet flags are -q or -m in any short-flag bundle or as a word,
 # --quiet, --silent and --max-count, anywhere among that grep's words up to the
 # next |, ;, && or ||. head is flagged whatever its flags, when it is the first
 # word after the pipe, ending at whitespace, ), ;, &, | or the line's end, so

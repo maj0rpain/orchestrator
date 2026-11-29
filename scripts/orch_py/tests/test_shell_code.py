@@ -1,119 +1,14 @@
-"""orch.shell_code, the port of shell_code.awk's top-level tracking and words
-view: each line's flag, True when it starts outside any open quote,
-substitution, arithmetic or heredoc, as the awk's sc_top decides, and each
-line's words view, as its sc_words gives it. Parity tests run the awk itself
-over the repo's shell files and harness.sh's planted ones, and the direct cases
-name each construct that sets or clears the flag, their expected flags read as
-bash reads the lines, and each construct the words view collapses or keeps,
-their expected views read from the awk's header."""
+"""orch.shell_code's top-level tracking and words view: each line's flag,
+True when it starts outside any open quote, substitution, arithmetic or
+heredoc, and each line's words view. The direct cases name each construct that
+sets or clears the flag, their expected flags read as bash reads the lines,
+and each construct the words view collapses or keeps, their expected views
+read from the rules orch.shell_code's docstring states."""
 from __future__ import annotations
-
-import os
-import re
-import shutil
-import subprocess
-from pathlib import Path
 
 import pytest
 
 from orch import shell_code
-from orch.common import byte_lines, printed
-
-REPO = Path(__file__).resolve().parents[3]
-SHELL_CODE_AWK = REPO / "scripts" / "test" / "shell_code.awk"
-HARNESS = REPO / "scripts" / "test" / "orch" / "harness.sh"
-PLANTED_START = re.compile(rb"plant_file \"[^\"]*\" (\S+) <<'PLANTED'")
-
-
-def planted_files():
-    """The files harness.sh's shell code section plants, as (name, bytes)
-    pairs: each plant_file ... <<'PLANTED' body, its two-space indent removed
-    as plant_file's sed removes it."""
-    lines = byte_lines(HARNESS.read_bytes())
-    start = lines.index(next(line for line in lines if line.startswith(b"# --- shell code")))
-    planted, body, name = [], None, None
-    for line in lines[start + 1:]:
-        if line.startswith(b"# --- "):
-            break
-        if body is not None:
-            if line == b"PLANTED":
-                planted.append((name.decode(), printed(body)))
-                body = None
-            else:
-                body.append(line[2:] if line.startswith(b"  ") else line)
-            continue
-        found = PLANTED_START.fullmatch(line)
-        if found:
-            name, body = found.group(1), []
-    return planted
-
-
-def awk_tops(paths):
-    """The (path, line number) of every line shell_code.awk's sc_top marks
-    top-level, over <paths> in one awk run under LC_ALL=C."""
-    program = SHELL_CODE_AWK.read_text() + '{ shell_code_line($0); if (sc_top) print FILENAME "\\t" FNR }'
-    run = subprocess.run(["awk", program] + [str(p) for p in paths], capture_output=True,
-                         env=dict(os.environ, LC_ALL="C"), check=True)
-    tops = set()
-    for line in byte_lines(run.stdout):
-        path, number = line.rsplit(b"\t", 1)
-        tops.add((path.decode(), int(number)))
-    return tops
-
-
-def python_tops(paths):
-    """The same set, from orch.shell_code over each file's lines."""
-    tops = set()
-    for path in paths:
-        tops_of_file = shell_code.top_level(byte_lines(Path(path).read_bytes()))
-        tops.update((str(path), n) for n, top in enumerate(tops_of_file, 1) if top)
-    return tops
-
-
-@pytest.fixture(scope="module")
-def shell_files(tmp_path_factory):
-    """Every scripts/**/*.sh file of the repo, then each file harness.sh's
-    shell code section plants, written into one directory: their paths."""
-    planted = planted_files()
-    assert len(planted) >= 10, "harness.sh's shell code section plants its files"
-    folder = tmp_path_factory.mktemp("planted")
-    for name, data in planted:
-        (folder / name).write_bytes(data)
-    paths = sorted(p for p in (REPO / "scripts").rglob("*.sh") if p.is_file())
-    return paths + [folder / name for name, _ in planted]
-
-
-@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
-def test_top_level_lines_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
-    assert python_tops(shell_files) == awk_tops(shell_files)
-
-
-def awk_words(paths):
-    """The (path, line number, words view) of every line of <paths>, as
-    shell_code.awk's sc_words gives it, in one awk run under LC_ALL=C."""
-    program = SHELL_CODE_AWK.read_text() + (
-        '{ shell_code_line($0); print FILENAME "\\t" FNR "\\t" sc_words }')
-    run = subprocess.run(["awk", program] + [str(p) for p in paths], capture_output=True,
-                         env=dict(os.environ, LC_ALL="C"), check=True)
-    line_views = []
-    for line in byte_lines(run.stdout):
-        path, number, view = line.split(b"\t", 2)
-        line_views.append((path.decode(), int(number), view))
-    return line_views
-
-
-def python_words(paths):
-    """The same list, from orch.shell_code over each file's lines."""
-    line_views = []
-    for path in paths:
-        views_of_file = shell_code.words(byte_lines(Path(path).read_bytes()))
-        line_views += [(str(path), n, view) for n, view in enumerate(views_of_file, 1)]
-    return line_views
-
-
-@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
-def test_words_views_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
-    assert python_words(shell_files) == awk_words(shell_files)
 
 
 def views(*lines):
@@ -198,7 +93,7 @@ def flags(*lines):
     (("cat <<A <<'B'", "a", "A", "b", "B", "y"), "100001"),
     (("cat << EOF", "body", "EOF", "y"), "1001"),
     (("cat <<EOF", "body", "EOF "), "100"),
-    # harness.sh's sc_case cases, their flags as harness.sh asserts them
+    # shifts and delimiters that open no heredoc, or one, as bash reads them
     (("x=$((1<<n))", "f() { :; }"), "11"),
     (('echo "$((1<<n))"', "f() { :; }"), "11"),
     (("cat <<EOF", "$((1<<n))", "EOF", "f() { :; }"), "1001"),

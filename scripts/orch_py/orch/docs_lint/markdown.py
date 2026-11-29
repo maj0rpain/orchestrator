@@ -5,9 +5,9 @@ reader and its first-block form, the sorted glob, the skill-file,
 skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
 root-relative path, a skill file's frontmatter description and its body, the
 numbered-step reader, the files-present reader and the whitespace-flattening
-helpers. Each reads as its counterpart in the bash linter docs_lint.sh was
-read, through awk, find, grep, sed and tr: lines split on newlines alone, and
-whitespace POSIX [[:space:]] unless a reader names its own."""
+helpers. Each reads a file as awk, find, grep, sed and tr read one: lines
+split on newlines alone, and whitespace POSIX [[:space:]] unless a reader
+names its own."""
 from __future__ import annotations
 
 import glob

@@ -67,7 +67,7 @@ def test_any_other_argument_prints_the_usage_line_alone_and_exits_2(tmp_path, li
     checks = [Check("never run", finding())]
 
     assert answered(capsys, docs_lint.main(argv, str(tmp_path), checks)) == (
-        2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
+        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
     assert list(lint_env.iterdir()) == []
 
 
@@ -149,7 +149,7 @@ def test_a_temp_root_that_cannot_be_made_is_refused_before_any_check(tmp_path, l
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), [
         Check("never run", lambda root: ran.append(root) or [])])) == (
-        1, "", "docs_lint.sh: cannot make a temp directory\n")
+        1, "", "docs_lint.py: cannot make a temp directory\n")
     assert ran == []
 
 
@@ -244,26 +244,6 @@ def test_the_entry_fails_the_copy_with_one_file_broken_leaving_its_tmpdir_empty(
     assert list(entry_tmp.iterdir()) == []
 
 
-RECORDING_SKIP = "  ok   the durations file's freshness is not judged while it is being recorded\n"
-LEDGER = "scripts/test/section-durations.tsv"
-
-
-def test_the_entry_judges_the_durations_file_unless_it_is_being_recorded(own_copy, entry_tmp):
-    with open(str(own_copy / LEDGER), "a") as f:
-        f.write("10\t20\tgone\tabc\n")
-
-    judged = entry_run(own_copy, entry_tmp)
-    recording = entry_run(own_copy, entry_tmp, DOCS_LINT_RECORDING="1")
-
-    assert judged[0] == 1 and (
-        "  FAIL the durations file has one fresh line for every section, other suite and"
-        " shellcheck\n     %s: the line of \"gone\" has no section or suite; run"
-        " scripts/dev/section-durations.sh --stale\n" % LEDGER) in judged[1]
-    assert (recording[0], RECORDING_SKIP in recording[1], "  FAIL " in recording[1]) == (
-        0, True, False)
-    assert list(entry_tmp.iterdir()) == []
-
-
 def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tmp, tmp_path):
     git_repo(tmp_path / "other")
 
@@ -301,7 +281,7 @@ def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
 
 def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
     assert entry_run(copy, entry_tmp, "--base-rulez") == (
-        2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
+        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
 
 
 def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summary(

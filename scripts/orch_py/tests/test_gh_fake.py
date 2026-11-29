@@ -1,9 +1,7 @@
 """The gh adapter's fake on the file store: a store FakeStore seeded, or
-the layout scripts/test/gh_adapter_fake.sh documents written raw, reads
-through FakeGh as gh would answer, what FakeGh writes lands in that layout,
-and the store's failure files inject failures under the adapter's operation
-names. The expected answers are the ones the bash fake gave on the same
-store, while it had operations."""
+the layout orch.gh_fake's module docstring states written raw, reads through
+FakeGh as gh would answer, what FakeGh writes lands in that layout, and the
+store's failure files inject failures under the adapter's operation names."""
 from __future__ import annotations
 
 import os
@@ -927,8 +925,7 @@ def test_the_label_details_and_open_mergeability_of_a_seeded_store(seed, store):
 
 RUNS = "https://github.com/acme/widgets/actions/runs"
 EXT_CI = "https://ci.example.com/build/9"
-# What each scripted checks answer reads as, in adapter_pr_checks's TSV shape:
-# the bash fake's answers when it still had the operation.
+# What each scripted checks answer reads as, in adapter_pr_checks's TSV shape.
 SCRIPTED_CHECKS = {
     "green": "pass\tbuild\t%s/1/job/1\n" % RUNS,
     "failing": "fail\tbuild\t%s/4242/job/77\npass\tlint\t%s/1/job/1\n" % (RUNS, RUNS),

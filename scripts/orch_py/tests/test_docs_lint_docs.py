@@ -2,7 +2,7 @@
 process on tmp_path roots: every docs/<path>.md a skill or agent names exists
 (#901), the driver loop lives once in docs/driver-loop.md (#901), every doc
 under docs/ is in CONTRIBUTING.md's Layout map (#1008), and CLAUDE.md's Testing
-section names a Ticket, a Branch and a Full verification (#1980). Every
+section names a Full verification (#1980). Every
 fixture self-test the bash rules held carries over; each test asserts only
 what a rule returns, or what a run of their registry checks prints and exits
 with."""
@@ -123,27 +123,25 @@ def test_a_root_with_no_docs_directory_is_spared(tmp_path):
 
 # --- this repo's verification commands (#1980) --------------------------------
 
-NO_LINE = "CLAUDE.md: the ## Testing section has no '%s verification: <command>' line"
+NO_FULL = "CLAUDE.md: the ## Testing section has no 'Full verification: <command>' line"
 BARE = "CLAUDE.md: a 'Branch verification:' line has no command"
 OUTSIDE = "CLAUDE.md: a 'Branch verification:' line is outside the ## Testing section"
 
 
-@pytest.mark.parametrize("lines, found", [
-    (("Ticket verification: a.sh",), [NO_LINE % "Branch", NO_LINE % "Full"]),
-    (("Full verification: b.sh",), [NO_LINE % "Ticket", NO_LINE % "Branch"]),
-    (("Ticket verification: a.sh", "Full verification: b.sh"), [NO_LINE % "Branch"]),
-    (("## Next", "", "Ticket verification: a.sh", "Full verification: b.sh"),
-     [NO_LINE % "Ticket", NO_LINE % "Branch", NO_LINE % "Full"]),
-], ids=["no Full", "no Ticket", "no Branch", "lines outside the section"])
-def test_a_testing_section_lacking_a_verification_line_is_flagged(tmp_path, lines, found):
+@pytest.mark.parametrize("lines", [
+    ("Ticket verification: a.sh", "Branch verification: a.sh"),
+    ("## Next", "", "Full verification: b.sh"),
+    ("Full verification:",),
+], ids=["no Full", "the line outside the section", "a bare Full line"])
+def test_a_testing_section_lacking_the_full_verification_line_is_flagged(tmp_path, lines):
     write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", *lines)
 
-    assert scan_repo_verification(str(tmp_path)) == found
+    assert scan_repo_verification(str(tmp_path)) == [NO_FULL]
 
 
-def test_a_testing_section_with_all_three_lines_is_spared(tmp_path):
-    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Ticket verification: a.sh",
-          "Branch verification: a.sh", "Full verification: b.sh", "", "## Next")
+def test_a_testing_section_naming_only_the_full_verification_is_spared(tmp_path):
+    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Full verification: b.sh", "",
+          "## Next")
 
     assert scan_repo_verification(str(tmp_path)) == []
 
@@ -179,8 +177,7 @@ def test_a_root_with_no_claude_md_is_flagged_for_its_missing_section(tmp_path):
 def test_the_registry_runs_each_rule_under_its_section_header(tmp_path, lint_env, capsys):
     write(tmp_path, "skills/orch-a/SKILL.md", "See docs/gone.md.")
     write(tmp_path, "docs/driver-loop.md", *docs.LOOP_LABELS)
-    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Ticket verification: a.sh",
-          "Branch verification: a.sh", "Full verification: b.sh")
+    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Full verification: b.sh")
     write(tmp_path, "CONTRIBUTING.md", "## Layout", "", "```", "docs/driver-loop.md", "```")
     checks = lint_section("docs/ paths resolve (#901)", "one driver loop (#901)",
                           "docs/ in the Layout map (#1008)",
@@ -195,5 +192,5 @@ def test_the_registry_runs_each_rule_under_its_section_header(tmp_path, lint_env
            "\ndocs/ in the Layout map (#1008)\n"
            "  ok   every doc under docs/ is in CONTRIBUTING.md's Layout map\n"
            "\norch-interview's Closing section (#1980)\n"
-           "  ok   CLAUDE.md's Testing section names a Ticket, a Branch and a Full verification\n"
+           "  ok   CLAUDE.md's Testing section names a Full verification\n"
            "\n3 passed, 1 failed\n", "")

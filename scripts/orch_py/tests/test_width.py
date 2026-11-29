@@ -1,9 +1,8 @@
-"""The 80-column line-width rule, orch.width, the bash rule's port: run
-in-process on fixture trees built in tmp_path, through the module's findings
-functions and main(argv), and end to end through scripts/dev/width.py. Every
-fixture case of docs_lint.sh's former line width section lives here, with the
-per-file form, open state not leaking between files, the root scan's order
-and the usage exits. Each test asserts only what a run prints and the exit it
+"""The 80-column line-width rule, orch.width: run in-process on fixture
+trees built in tmp_path, through the module's findings functions and
+main(argv), and end to end through scripts/dev/width.py. Every fixture case
+of the rule lives here, with the per-file form, open state not leaking
+between files, the root scan's order and the usage exits. Each test asserts only what a run prints and the exit it
 returns."""
 from __future__ import annotations
 

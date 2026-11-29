@@ -18,8 +18,8 @@ from orch.git import Git
 # left in a skill, command, hook, or doc points a model at a skill that no
 # longer exists. CHANGELOG, changelog.d/ fragments (CHANGELOG prose not yet
 # merged), ADRs, and .out-of-scope/ record history and may name the old ones;
-# scripts/test/ and the pytest suite, scripts/orch_py/tests/, feed old names
-# in deliberately as negative cases, and this module names them to find them.
+# the pytest suite, scripts/orch_py/tests/, feeds old names in deliberately as
+# negative cases, and this module names them to find them.
 # The spec review's command and skill were renamed spec-review in 2.0.0
 # (#235), so the review-spec names, command included, are old names too.
 # The old review skill's directory and name line remain old names. The planning
@@ -40,7 +40,7 @@ OLD_NAMES = re.compile(
     "|(^|[^a-z-])(orch-plan|orchestrator:plan)([^a-z-]|$)"
     "|improve-tests")
 HISTORY = (":(exclude)CHANGELOG.md", ":(exclude)changelog.d", ":(exclude)docs/adr",
-           ":(exclude)scripts/test", ":(exclude)scripts/orch_py/tests", ":(exclude).out-of-scope",
+           ":(exclude)scripts/orch_py/tests", ":(exclude).out-of-scope",
            ":(exclude)scripts/orch_py/orch/docs_lint/names.py")
 OLD_COMMAND_FILES = ("commands/review-spec.md", "commands/plan.md", "commands/review.md",
                      "commands/status.md", "commands/doctor.md", "commands/improve-tests.md")
