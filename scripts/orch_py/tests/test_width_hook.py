@@ -127,9 +127,9 @@ def no_shellcheck(root, file):
 def env(tmp_path):
     """The hook's environment: TMPDIR, where the snapshots go, a directory of
     its own."""
-    snapshots = tmp_path / "tmp"
-    snapshots.mkdir()
-    return {"TMPDIR": str(snapshots), "PATH": os.environ["PATH"]}
+    tmpdir = tmp_path / "tmp"
+    tmpdir.mkdir()
+    return {"TMPDIR": str(tmpdir), "PATH": os.environ["PATH"]}
 
 
 def run(git, stdin_text, env, shellcheck=no_shellcheck):

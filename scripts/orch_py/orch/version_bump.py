@@ -29,7 +29,7 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import byte_lines, printed, stderr_write, stdout_write
+from orch.common import byte_lines, printed, read_bytes, stderr_write, stdout_write
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
@@ -50,16 +50,6 @@ HEADING = re.compile(b"#+([" + _SPACE + b"]|\\Z)")
 _SPACES = b"[" + _SPACE + b"]*"
 SEMVER_LINE = re.compile(_SPACES + b'"version"' + _SPACES + b":" + _SPACES
                          + br'"([0-9]+)\.([0-9]+)\.([0-9]+)"' + _SPACES + b",?" + _SPACES)
-
-
-def read_bytes(path: str) -> bytes:
-    """The bytes of the file at <path>; none when it cannot be read, as head,
-    grep and awk read no line of it."""
-    try:
-        with open(path, "rb") as f:
-            return f.read()
-    except OSError:
-        return b""
 
 
 class Manifest(NamedTuple):

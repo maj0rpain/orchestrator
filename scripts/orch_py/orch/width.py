@@ -35,7 +35,7 @@ import re
 import stat
 from typing import List, Optional, Sequence, Union
 
-from orch.common import byte_lines, printed, stderr_write, stdout_write
+from orch.common import byte_lines, printed, read_bytes, stderr_write, stdout_write
 from orch.git import Git
 from orch.shell_code import top_level
 
@@ -127,12 +127,7 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
 def _file_findings(root: bytes, rel: bytes) -> List[bytes]:
     """The findings of the file at <rel> inside <root>, named <rel>; none
     when it cannot be read."""
-    try:
-        with open(os.path.join(root, rel), "rb") as handle:
-            data = handle.read()
-    except OSError:
-        return []
-    return line_findings(rel, data)
+    return line_findings(rel, read_bytes(os.path.join(root, rel)))
 
 
 def _candidates(root: bytes) -> List[bytes]:

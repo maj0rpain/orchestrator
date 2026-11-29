@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, git_repo, has_locale, imported_roots
+from conftest import died_of, git_repo, has_locale, imported_roots, write
 from orch import width
 
 ENTRY = Path(__file__).resolve().parents[2] / "dev" / "width.py"
@@ -25,16 +25,6 @@ USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <d
 def wide_line(prefix, n):
     """<prefix> padded with x to <n> characters."""
     return prefix + "x" * (n - len(prefix))
-
-
-def write(root, rel, *lines):
-    """Writes <lines>, each ended by a newline, to <root>/<rel>, making its
-    directories: its path."""
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"".join(
-        (line if isinstance(line, bytes) else line.encode()) + b"\n" for line in lines))
-    return path
 
 
 def scan(root):
@@ -164,7 +154,7 @@ def fence_case(root, name, *lines):
     ("info3", ("```", "```bash", CODE, "```", PROSE), 5),
     ("tilde4", ("~~~~", "~~~", CODE, "~~~~", PROSE), 5),
     ("trail4", ("````", "```", CODE, "````   ", PROSE), 5),
-    ("crclose", ("```", CODE, b"```\r", PROSE), 4),
+    ("crclose", ("```", CODE, "```\r", PROSE), 4),
     ("longclose", ("```", CODE, "````", PROSE), 4),
     ("deep", ("     ```", INDENTED, "     ````", PROSE), 4),
 ], ids=["a four-backtick fence holding three-backtick lines",

@@ -258,6 +258,16 @@ def printed(lines: List[bytes]) -> bytes:
     return b"".join(line + b"\n" for line in lines)
 
 
+def read_bytes(path: Union[str, bytes]) -> bytes:
+    """The bytes of the file at <path>; none when it cannot be read, as head,
+    grep and awk read no line of it."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return b""
+
+
 def _run_of(text: str, char: str) -> int:
     """How many times <char> repeats at the start of <text>."""
     return len(text) - len(text.lstrip(char)) if char else 0

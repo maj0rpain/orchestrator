@@ -37,6 +37,7 @@ import subprocess
 from typing import Callable, Mapping, Optional, Tuple
 
 from orch import width
+from orch.common import rm_f
 from orch.git import Git
 from orch.hooks.core import Result, jq_text_or_empty
 
@@ -104,14 +105,6 @@ def _entry(hash_: str, path: str) -> bytes:
     return os.fsencode(hash_) + b"\t" + os.fsencode(path) + b"\n"
 
 
-def _remove(path: str) -> None:
-    """Removes <path>, ignoring a removal that fails, as `rm -f` does."""
-    try:
-        os.remove(path)
-    except OSError:
-        pass
-
-
 def _snapshot(snap: str, cwd: str, git: Git) -> None:
     """PreToolUse: the dirty files of the checkout holding <cwd>, recorded at
     <snap>. A listing that fails, or a snapshot that cannot be written,
@@ -127,7 +120,7 @@ def _snapshot(snap: str, cwd: str, git: Git) -> None:
             handle.write(b"root\t" + os.fsencode(root) + b"\n")
             handle.write(b"".join(_entry(hash_, path) for hash_, path in listing))
     except OSError:
-        _remove(snap)
+        rm_f(snap)
 
 
 def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
@@ -173,7 +166,7 @@ def _bash(payload: dict, env: Mapping[str, str], git: Git, shellcheck: Shellchec
     try:
         return _report(_changed(snap, cwd, git, shellcheck))
     finally:
-        _remove(snap)
+        rm_f(snap)
 
 
 def _hook(stdin_text: str, env: Mapping[str, str], git: Git,
