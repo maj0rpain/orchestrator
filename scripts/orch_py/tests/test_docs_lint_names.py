@@ -61,6 +61,7 @@ RENAMED = {
     "docs/i3.md": "See skills/orch-improve-tests/SKILL.md.\n",
     "docs/i4.md": "See commands/improve-tests.md.\n",
     "docs/i5.md": "Run improve-tests.\n",
+    "scripts/test/x.sh": "# Call `orchestrator:review-spec`.\n",
 }
 LIVE = {
     "commands/new.md": ("Run `/orchestrator:spec-review 12`.\n"
@@ -83,7 +84,6 @@ HISTORY = {
     "CHANGELOG.md": "Renamed `orchestrator:review-spec`.\nRun improve-tests.\n",
     "changelog.d/1.md": "Run improve-tests.\n",
     "changelog.d/2.md": "Call `orchestrator:review-spec`.\n",
-    "scripts/test/x_test.sh": "# Call `orchestrator:review-spec`.\nRun improve-tests.\n",
     "scripts/orch_py/tests/test_x.py": '"$orch-plan"\n',
     ".out-of-scope/x.md": "Renamed `orchestrator:review-spec`.\nRun improve-tests.\n",
     "scripts/orch_py/orch/docs_lint/names.py": 'OLD = "improve-tests"\n',

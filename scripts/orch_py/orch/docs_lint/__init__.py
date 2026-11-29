@@ -17,7 +17,7 @@ workflow needs; any other argument is refused with a usage line and exit 2.
 The linter checks structure only: it never runs orch.sh and holds no flow
 state.
 
-The runners and the fragment workflow start the linter through its entry,
+all.sh and the fragment workflow start the linter through its entry,
 scripts/test/docs_lint.py, so its usage line and messages name docs_lint.py.
 """
 from orch.docs_lint.cli import GIT_ENV_UNLISTED, git_env, main

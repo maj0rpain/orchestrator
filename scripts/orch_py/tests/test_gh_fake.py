@@ -925,8 +925,7 @@ def test_the_label_details_and_open_mergeability_of_a_seeded_store(seed, store):
 
 RUNS = "https://github.com/acme/widgets/actions/runs"
 EXT_CI = "https://ci.example.com/build/9"
-# What each scripted checks answer reads as, in adapter_pr_checks's TSV shape:
-# the bash fake's answers when it still had the operation.
+# What each scripted checks answer reads as, in adapter_pr_checks's TSV shape.
 SCRIPTED_CHECKS = {
     "green": "pass\tbuild\t%s/1/job/1\n" % RUNS,
     "failing": "fail\tbuild\t%s/4242/job/77\npass\tlint\t%s/1/job/1\n" % (RUNS, RUNS),

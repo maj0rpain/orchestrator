@@ -1,10 +1,10 @@
 """The pytest suite's shared setup: every test starts from a clean
 environment, and no test reaches the real gh.
 
-The real-gh guard, like the bash suite's: a stub gh first on PATH that logs
-its arguments and exits 1. It answers nothing, so a test that reaches gh
-without a fixture gh of its own (which goes ahead of it) fails, and the guard's
-teardown fails the test naming each logged call.
+The real-gh guard: a stub gh first on PATH that logs its arguments and exits
+1. It answers nothing, so a test that reaches gh without a fixture gh of its
+own (which goes ahead of it) fails, and the guard's teardown fails the test
+naming each logged call.
 """
 from __future__ import annotations
 
