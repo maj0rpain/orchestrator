@@ -356,8 +356,8 @@ drift: run it rather than grepping for a helper. It lists functions under a
 its second line where the first holds only the `<name> <args>:` signature -
 or `-` where there is none; `cmd_*` entry points are left out. Run with no
 arguments it is a usage error, exit 2. `--tests` lists the shared test setup
-(`scripts/test/orch/setup.sh`), the gh fake's store layout
-(`scripts/test/gh_adapter_fake.sh`, which holds no function) and the assertion
+(`scripts/test/orch/setup.sh`) and the gh fake's store layout
+(`scripts/test/gh_adapter_fake.sh`) - both hold no function - and the assertion
 tally (`scripts/test/tally.sh`: `ok`, `bad`, `skip`, which count even inside a
 `( ... )` subshell, and `tally_summary`, the ending each standalone suite calls)
 and the bounded FIFO wait (`scripts/test/fifo.sh`: `fifo_bounded`,
@@ -568,7 +568,7 @@ scripts/test/report.sh       the report helpers all.sh, affected.sh and section-
 scripts/test/test_tree.sh    how the runners read the test tree, which orch_test.sh, all.sh, affected.sh, docs_lint.sh and section-durations.sh source (harness.sh reaches it through orch_test.sh): SECTION_TITLE_AWK, the section-title rule, suites_read, the reader of all.sh's suite list, suites_unlisted, the runners all.sh's list leaves out, listed, the runners' one membership test of a word in a list, section_files, the section files of the walk, ledger_fingerprints and ledger_fingerprints_all, the ledger's fingerprints, ledger_states, the ledger's freshness rule, titles_regex, the anchored ORCH_TEST_ONLY pattern for a list of titles, durations_total, tenths_text, the shared tenths formatter, shellcheck_files, SHELLCHECK_CMD, shellcheck_start and shellcheck_join (the pooled shellcheck step), TENTHS_AWK and DURATIONS_AWK
 scripts/test/git_env.sh      `test_git_env_clear`, which every suite runner sources and calls first: it unsets git's repo-local variables and the commit-identity variables, so a suite run from a git hook never writes to the caller's repository, and exports GIT_TERMINAL_PROMPT=0 so git never blocks prompting on a PTY
 scripts/test/shell_code.awk    the SHELL_CODE_AWK library, the rule of what counts as code in a shell file: setup.sh, docs_lint.sh and the helper index each load it whole
-scripts/test/orch/setup.sh    the orch.sh suite's shared setup (helpers used by more than one file) and summary
+scripts/test/orch/setup.sh    the orch.sh suite's shared setup and summary
 scripts/test/orch/harness.sh  the harness's own sections: isolation, the section filter, quiet mode, all.sh
 docs/how-it-works.md          the phases, every command in full, the base branch, hosts, and activation
 docs/host-capabilities.md     how each host provides each capability a skill names, and the fallbacks

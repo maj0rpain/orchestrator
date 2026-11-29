@@ -37,7 +37,7 @@ import subprocess
 from typing import Callable, Mapping, Optional, Tuple
 
 from orch import width
-from orch.common import rm_f
+from orch.common import read_bytes, rm_f
 from orch.git import Git
 from orch.hooks.core import Result, jq_text_or_empty
 
@@ -127,8 +127,7 @@ def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
     """PostToolUse: the findings of every file listed dirty now whose line
     the snapshot at <snap> lacks, joined by newlines; "" when <cwd> is not in
     the checkout the snapshot records, or the listing fails."""
-    with open(snap, "rb") as handle:
-        recorded = handle.read()
+    recorded = read_bytes(snap)
     head = recorded.split(b"\n", 1)[0]
     if not cwd or not head.startswith(b"root\t"):
         return ""
