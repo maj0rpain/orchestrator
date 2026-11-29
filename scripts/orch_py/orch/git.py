@@ -654,7 +654,7 @@ class Git:
         return self._failure(["-C", checkout, "worktree", "add", "-q", "--detach", path, ref])
 
     # The lens bench's operations, each run in the checkout it names, as
-    # lens-bench.sh's `git -C "$run_repo"` ran them.
+    # the bash lens bench's `git -C` ran them.
 
     def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
         """The root of the checkout directory <path> is in, as `git -C <path>

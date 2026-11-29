@@ -91,15 +91,16 @@ import tempfile
 from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import (JQ_WHITESPACE, exit_status, jq_alternative, lines_of, read_bytes,
-                         read_raw, read_text, rm_f, stderr_write, stdout_write)
+from orch.common import (JQ_WHITESPACE, exit_status, jq_alternative, lines_of,
+                         plain_positive_number, read_bytes, read_raw, read_text, rm_f,
+                         stderr_write, stdout_write)
 from orch.git import Git, GitFailure, git_failed
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
          "usage: lens-bench.py measure <dir>...\n")
 DEFAULT_MODEL = "claude-opus-5-5"
-DEFAULT_RUNS = "5"
+DEFAULT_RUNS = 5
 # The agent name the definition is given for the session to start.
 AGENT = "lens-new"
 PROMPT_HEAD = ("Start the lens-new subagent with exactly this prompt and nothing else, "
@@ -1004,14 +1005,14 @@ class _Plan(NamedTuple):
     definition: str
     snapshot: str
     out: str
-    runs: str
+    runs: int
     model: str
 
 
-def _arguments(args: List[str]) -> Tuple[str, str, str, str, str]:
+def _arguments(args: List[str]) -> Tuple[str, str, str, int, str]:
     """run's arguments: (lens, revision, output directory, runs, model)."""
     lens = rev = out = ""
-    runs, model = DEFAULT_RUNS, DEFAULT_MODEL
+    runs, model = str(DEFAULT_RUNS), DEFAULT_MODEL
     rest = list(args)
     while rest:
         arg = rest.pop(0)
@@ -1033,9 +1034,9 @@ def _arguments(args: List[str]) -> Tuple[str, str, str, str, str]:
             lens = arg
     if not (lens and rev and out and model):
         raise _Usage()
-    if not re.fullmatch("[1-9][0-9]*", runs):
+    if not plain_positive_number(runs):
         raise _Usage()
-    return lens, rev, out, runs, model
+    return lens, rev, out, int(runs), model
 
 
 def _planned(args: List[str], bench_dir: str) -> _Plan:
@@ -1196,7 +1197,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     if os.path.isfile(plan.fixture + "/map.md"):
         shutil.copyfile(plan.fixture + "/map.md", plan.out + "/map.md")
 
-    for i in range(1, int(plan.runs) + 1):
+    for i in range(1, plan.runs + 1):
         run_dir = "%s/run-%d" % (scratch.tmp, i)
         os.mkdir(run_dir)
         shutil.copyfile(plan.fixture + "/spec.md", run_dir + "/spec.md")
@@ -1205,7 +1206,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
         prompt = "\n".join([PROMPT_HEAD, run_dir + "/spec.md", run_dir + "/comments.md", worktree,
                             lens_map, run_dir + "/settled.md",
                             "%s/lens-%s.md" % (run_dir, plan.lens)])
-        stderr_write("run-%d of %s...\n" % (i, plan.runs))
+        stderr_write("run-%d of %d...\n" % (i, plan.runs))
         scratch.partial = "%s/run-%d" % (plan.out, i)
         argv = ["claude", "-p", prompt, "--model", plan.model, "--agents", agents,
                 "--permission-mode", "acceptEdits", "--add-dir", run_dir,
@@ -1225,7 +1226,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
         if os.path.isfile(lens_map):
             shutil.copyfile(lens_map, scratch.partial + "/map.md")
         scratch.partial = None
-    stderr_write("%s: %s runs\n" % (plan.out, plan.runs))
+    stderr_write("%s: %d runs\n" % (plan.out, plan.runs))
 
 
 def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
