@@ -90,13 +90,6 @@ one that just finished.
 A flow leaves a phase only once the handoff it writes for the next one is
 valid; the step back of a Redo retires the handoffs it makes stale.
 
-**Job pool**:
-The set of test job slots, one per home directory, that every test runner under
-that home directory draws from, sized to a share of the usable CPUs - three
-quarters unless the run's environment sets another - so concurrent runs queue
-instead of oversubscribing the machine. The pytest suite draws from it too,
-running no more workers than the slots it holds. CI bypasses it.
-
 **Handoff**:
 The written record one phase leaves for the next, and the only thing that
 crosses a phase boundary. A handoff references artefacts that already exist (an

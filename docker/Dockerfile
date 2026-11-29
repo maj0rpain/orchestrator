@@ -14,8 +14,8 @@ RUN apt-get update \
  && npm install -g @anthropic-ai/claude-code
 
 # python3 runs orch.sh's converted nouns (ADR-0067). The /opt/orch-dev venv holds
-# the pinned dev requirements the pytest suite (scripts/test/orch_py_test.sh)
-# runs on, so the image can run the Python tests.
+# the pinned dev requirements the pytest suite (scripts/test/all.sh) runs on,
+# so the image can run the Python tests.
 COPY scripts/orch_py/requirements-dev.txt /opt/orch-dev-requirements.txt
 RUN python3 -m venv /opt/orch-dev \
  && /opt/orch-dev/bin/pip install --no-cache-dir -r /opt/orch-dev-requirements.txt

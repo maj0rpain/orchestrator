@@ -74,13 +74,13 @@ measuring.
 
 Time the scope's parts **once**, **sequentially**, one after another, in the
 session, through the single-part command the repo's agent files document -
-here, for instance, `ORCH_TEST_ONLY=<section> scripts/test/orch_test.sh`.
+here, for instance, `python3 -m pytest <file>` run from `scripts/orch_py/`.
 Never time parts in parallel: parts timed at once share the machine and every
 number is wrong.
 
 - When the scope holds about 40 sections or fewer, each section is one part.
 - When it holds more, each test file is one part. Where the documented command
-  selects sections only (as `ORCH_TEST_ONLY` does here), a file's part is one
+  selects sections only (as a section-name filter does), a file's part is one
   run of that command selecting every section in the file together, e.g. one
   ERE alternation of its section titles.
 
