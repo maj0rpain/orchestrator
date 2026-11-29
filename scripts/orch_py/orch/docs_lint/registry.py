@@ -4,7 +4,7 @@ one the --base-rules run makes too."""
 from __future__ import annotations
 
 from orch.docs_lint import (agents, capabilities, changelog, junie, ledger, names, orch_sh,
-                            phrases, skills)
+                            phrases, review_pass, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -99,6 +99,9 @@ CHECKS = [
     *[Check("how-it-works' Autopilot Setup names " + phrase, phrases.scan_names_phrase,
             (("docs/how-it-works.md|### Setup",), phrase))
       for phrase in phrases.AUTOPILOT_SETUP],
+    Header("review pass (#342)"),
+    Check("the review pass is defined once in orch-review-pass and quick implementation runs it",
+          review_pass.scan_review_pass),
     Header("unattended modes (#616)"),
     Check("quick implementation's steps 1, 2 and 3 run the unattended modes",
           skills.scan_unattended_modes),
@@ -106,6 +109,20 @@ CHECKS = [
     Check("every skill's SKILL.md names each of its reference files", skills.scan_skill_refs),
     Check("the spec review's references name spec-phase.md and spec-review apply",
           skills.scan_spec_review_refs),
+    Header("previously declined (#418)"),
+    Check("a standalone review pass drops earlier declines and the reviewer prompt is the seven"
+          " variables", review_pass.scan_previously_declined),
+    Header("review loop reviewer prompt (#1532)"),
+    Check("the review loop's reviewer prompt is the seven variables",
+          review_pass.scan_review_loop_prompt),
+    Header("standalone pass smells (#419)"),
+    Check("a standalone review pass takes --smells, and review-pass offers it",
+          review_pass.scan_standalone_smells),
+    Header("test cost (#1307)"),
+    Check("both Test-driven development sections carry the same Cheapest sufficient test"
+          " paragraph", review_pass.scan_cheapest_test),
+    Check("the Standards reviewer carries the four test-cost smells outside the smell baseline",
+          review_pass.scan_test_cost_smells),
     Header("audit tests (#1309, #2499)"),
     Check("orch-audit-tests has its command and its seven step headings in order",
           skills.scan_audit_tests),
@@ -122,10 +139,16 @@ CHECKS = [
     Check("the reference and each pool site name Run a subagent pool",
           capabilities.scan_subagent_pool),
     Header("review pass skill (#1138)"),
+    Check("orch-review-pass refers into no orch-review section and says how to start a reviewer",
+          review_pass.scan_review_pass_self_contained),
     Check("every skill description fits the Agent Skills 1024-character limit",
           skills.scan_skill_description_length),
     Check("every SKILL.md body fits Antigravity's 24000-byte load cap",
           skills.scan_skill_body_size),
+    Check("every caller of the review pass invokes orch-review-pass, never orch-review",
+          review_pass.scan_review_pass_callers),
+    Check("orch-review holds the loop only and points to orch-review-pass",
+          review_pass.scan_review_loop_sheds_pass),
     Check("Junie's custom-agent block names orch-review-pass's reviewers",
           junie.scan_junie_review_pass),
     Check("each lens description names the skills that run the spec review",
