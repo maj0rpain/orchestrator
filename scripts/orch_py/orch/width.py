@@ -152,7 +152,7 @@ def _candidates(root: bytes) -> List[bytes]:
     return found
 
 
-def _collation_key(path: bytes):
+def collation_key(path: bytes):
     """<path>'s place in the locale's collation, as `sort` places it: by the
     locale, then by bytes where the locale finds two paths equal."""
     return (locale.strxfrm(os.fsdecode(path)), path)
@@ -163,7 +163,7 @@ def root_findings(root: Path) -> List[bytes]:
     order the locale's collation gives their paths."""
     top = os.fsencode(root)
     names = sorted((rel for rel in _candidates(top) if b"\n" not in rel and covered(rel)),
-                   key=_collation_key)
+                   key=collation_key)
     findings: List[bytes] = []
     for rel in names:
         findings.extend(_file_findings(top, rel))

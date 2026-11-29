@@ -19,7 +19,9 @@ where the `orch` package lives, so it puts scripts/orch_py/ first on sys.path.
 It clears git's repo-local and identity variables from its environment and
 sets GIT_TERMINAL_PROMPT=0 (orch.docs_lint's git_env), so every git and gh
 read it makes acts on its own checkout, then hands main the plugin root, two
-directories above this file.
+directories above this file. It collates the paths of the shell code and width
+rules' scans by the environment's locale, as the bash rules' sort did; a locale
+the host lacks leaves code-point order.
 """
 import sys
 
@@ -27,7 +29,13 @@ if tuple(sys.version_info[:2]) < (3, 9):
     sys.stderr.write("docs_lint.py: needs python3 3.9 or newer\n")
     sys.exit(1)
 
-import os  # noqa: E402 - after the version check, as every import here
+import locale  # noqa: E402 - after the version check, as every import here
+import os  # noqa: E402
+
+try:
+    locale.setlocale(locale.LC_COLLATE, "")
+except locale.Error:
+    pass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "orch_py"))

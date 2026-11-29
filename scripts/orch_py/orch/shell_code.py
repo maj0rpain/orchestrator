@@ -1,15 +1,20 @@
-"""shell_code: a port of only scripts/test/shell_code.awk's top-level tracking,
-for the width rule: for each line of a shell file, whether it starts outside
-any open quote, substitution, arithmetic or heredoc, exactly as the awk's
-sc_top decides. No code view or words view.
+"""shell_code: a port of scripts/test/shell_code.awk's top-level tracking, for
+the width rule, and its words view, for the docs linter's early-exit-pipe rule:
+for each line of a shell file, whether it starts outside any open quote,
+substitution, arithmetic or heredoc, exactly as the awk's sc_top decides, and
+its words view, exactly as the awk's sc_words gives it - its comment dropped,
+every quoted string, ${...} and quoted heredoc body line collapsed to a q and a
+closing backtick to a space, the code inside $(...) within double quotes and
+unquoted heredocs still read, and a line continuing one that ends in a
+backslash prefixed with "q ". No code view.
 
 It carries the awk's quoting stack across lines - single quotes, $'...',
 double quotes, ${...}, $(...), backticks - line continuation, heredocs (quoted
 or not, <<-, several on one line, the delimiter read as bash reads it) and the
 arithmetic frame, and starts fresh at each file's first line: each call to
-top_level is one file. Lines are bytes, read as the awk reads them under
-LC_ALL=C, a byte at a time. The parity test in tests/test_shell_code.py keeps
-the two in step; the awk's header states the rules this follows.
+top_level or words is one file. Lines are bytes, read as the awk reads them
+under LC_ALL=C, a byte at a time. The parity tests in tests/test_shell_code.py
+keep the two in step; the awk's header states the rules this follows.
 """
 from __future__ import annotations
 
@@ -45,6 +50,9 @@ class _Scanner:
         self.heredocs: List[Tuple[bytes, bool, bool]] = []
         self.current = 0      # the 1-based queued heredoc being read, 0 none
         self.prev = b""       # the character before a continuation backslash
+        self.cont = False     # whether the last line scanned ended in one
+        self.out = bytearray()  # the words view of the line being scanned
+        self.words = b""      # the last line's words view
 
     def push(self, frame: bytes) -> None:
         self.stack.append(frame)
@@ -55,12 +63,14 @@ class _Scanner:
         self.depth.pop()
 
     def open_subst(self, line: bytes, i: int) -> int:
-        """Opens the $(( or $( at index i; returns the index of its last
-        character."""
+        """Opens the $(( or $( at index i, adding it to the words view;
+        returns the index of its last character."""
         if line[i:i + 3] == b"$((":
             self.push(ARITH)
+            self.out += b"$(("
             return i + 2
         self.push(SUBST)
+        self.out += b"$("
         return i + 1
 
     def heredoc(self, line: bytes, i: int) -> int:
@@ -107,12 +117,15 @@ class _Scanner:
         return i + 1
 
     def scan(self, line: bytes) -> None:
-        """Walks <line> from the stack's state, as the awk's sc_scan: a
-        comment ends the walk, a heredoc opened on it is queued, and a
-        continuation backslash in code keeps the character before it."""
+        """Walks <line> from the stack's state, as the awk's sc_scan, building
+        its words view in self.out: a comment ends the walk, a heredoc opened
+        on it is queued, and a continuation backslash in code sets self.cont
+        and keeps the character before it."""
         n = len(line)
         prev = self.prev
         self.prev = b""
+        self.out = bytearray()
+        out = self.out
         i = 0
         while i < n:
             c = line[i:i + 1]
@@ -121,11 +134,13 @@ class _Scanner:
             if m == SINGLE:
                 if c == b"'":
                     self.pop()
+                    out += b"q"
             elif m == ANSI:
                 if c == b"\\":
                     i += 1
                 elif c == b"'":
                     self.pop()
+                    out += b"q"
             elif m in (DOUBLE, HEREDOC, PARAM):
                 if c == b"\\":
                     i += 1
@@ -136,8 +151,10 @@ class _Scanner:
                     i += 1
                 elif c == b"`":
                     self.push(BACKTICK)
+                    out += b"`"
                 elif m == DOUBLE and c == b'"':
                     self.pop()
+                    out += b"q"
                 elif m == PARAM and c == b'"':
                     self.push(DOUBLE)
                 elif m == PARAM and c == b"'" and self.stack[-2] != DOUBLE:
@@ -149,10 +166,15 @@ class _Scanner:
                         self.depth[-1] -= 1
                     else:
                         self.pop()
+                        if self.stack[-1] not in (DOUBLE, HEREDOC):
+                            out += b"q"
             elif c == b"\\":
                 # code: the bottom frame, a $(...), an arithmetic or a backtick
                 if i == n - 1:
                     self.prev = prev
+                    self.cont = True
+                else:
+                    out += b"qq"
                 i += 1
             elif c == b"#" and (prev == b"" or prev in _COMMENT_AFTER):
                 return
@@ -167,6 +189,7 @@ class _Scanner:
                 i = self.open_subst(line, i)
             elif c2 == b"((" and m != ARITH:
                 self.push(ARITH)
+                out += b"(("
                 i += 1
             elif c2 == b"${":
                 self.push(PARAM)
@@ -174,34 +197,49 @@ class _Scanner:
             elif c == b"`":
                 if m == BACKTICK:
                     self.pop()
+                    out += b" "
                 else:
                     self.push(BACKTICK)
+                    out += b"`"
             elif m == ARITH and c == b"(":
                 self.depth[-1] += 1
+                out += c
             elif m == ARITH and c == b")":
                 if self.depth[-1]:
                     self.depth[-1] -= 1
-                else:
-                    if line[i:i + 2] == b"))":
-                        i += 1
+                    out += c
+                elif c2 == b"))":
                     self.pop()
+                    out += c2
+                    i += 1
+                else:
+                    self.pop()
+                    out += c
             elif m == SUBST and c == b"(":
                 self.depth[-1] += 1
+                out += c
             elif m == SUBST and c == b")":
                 if self.depth[-1]:
                     self.depth[-1] -= 1
                 else:
                     self.pop()
+                out += c
             elif line[i:i + 3] == b"<<<":
+                out += b"<<<"
                 i += 2
             elif c2 == b"<<" and m != ARITH:
                 i = self.heredoc(line, i)
+                out += b"q"
+            else:
+                out += c
             prev = c
             i += 1
 
     def line(self, line: bytes) -> bool:
-        """<line>'s top-level flag, stepping the state past it."""
+        """<line>'s top-level flag, stepping the state past it and leaving
+        its words view in self.words."""
         if self.current:
+            self.words = b"q"
             word, quoted, strip = self.heredocs[self.current - 1]
             end = line.lstrip(b"\t") if strip else line
             if end == word:
@@ -214,9 +252,13 @@ class _Scanner:
                 self.scan(line)
                 del self.stack[base:], self.depth[base:]
                 self.prev = b""
+                self.words = bytes(self.out)
             return False
         top = len(self.stack) == 1
+        lead = b"q " if self.cont else b""
+        self.cont = False
         self.scan(line)
+        self.words = lead + bytes(self.out)
         if self.heredocs and not self.current:
             self.current = 1
         return top
@@ -227,4 +269,17 @@ def top_level(lines: Iterable[bytes]) -> List[bool]:
     outside any open quote, substitution, arithmetic or heredoc."""
     scanner = _Scanner()
     return [scanner.line(line) for line in lines]
+
+
+def words(lines: Iterable[bytes]) -> List[bytes]:
+    """Each of one file's <lines>' words view: its comment dropped, every
+    quoted string, ${...} and quoted heredoc body line a q, a closing backtick
+    a space, the code inside $(...) still read, and a line continuing one that
+    ends in \\ prefixed with "q "."""
+    scanner = _Scanner()
+    views: List[bytes] = []
+    for line in lines:
+        scanner.line(line)
+        views.append(scanner.words)
+    return views
 

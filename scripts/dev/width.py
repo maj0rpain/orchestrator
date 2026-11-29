@@ -7,7 +7,8 @@ documents its coverage, its exemptions and its output).
 With files, it checks each one, its coverage decided by its path inside <dir>,
 else inside its own git repo root; with --root alone, it scans every covered
 file under <dir>. It exits 0 with or without findings, and 2 with its usage
-line on a bad argument. docs_lint.sh's line width check runs its --root form.
+line on a bad argument. The docs linter's line width check runs its --root
+form's root scan in process (orch.docs_lint.shell).
 A repo-development tool: it does not ship to users. It needs Python 3.9 or
 newer and no bash.
 

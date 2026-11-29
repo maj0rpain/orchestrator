@@ -4,7 +4,7 @@ one the --base-rules run makes too."""
 from __future__ import annotations
 
 from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, junie,
-                            ledger, names, orch_sh, phrases, review_pass, skills)
+                            ledger, names, orch_sh, phrases, review_pass, shell, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -62,6 +62,8 @@ CHECKS = [
     Check("no agent or skill calls a sub-issue endpoint", commands.scan_subissue_endpoints),
     Header("gh calls pinned to the repo (#520)"),
     Check("every gh call in an agent or skill passes -R", commands.scan_unpinned_gh),
+    Header("no pipe into a quiet grep or head (#987, #1019)"),
+    Check("no plugin script pipes into a quiet grep or head", shell.scan_early_exit_pipe),
     Header("Junie planning snippet (ADR-0025)"),
     Check("the Junie snippet is marked once and lists orch.planning_allowlist's lists",
           junie.scan_junie_planning),
@@ -215,6 +217,9 @@ CHECKS = [
     Chosen(changelog.fragment_check, base=True),
     Header("durations file rule (#3180)"),
     Chosen(ledger.ledger_check),
+    Header("line width (#1524)"),
+    Check("no covered Markdown or shell comment line is past 80 columns",
+          shell.scan_line_width),
     Header("orch-interview's Closing section (#1980)"),
     Check("orch-interview's Closing section has four numbered route options",
           skills.scan_interview_closing),
