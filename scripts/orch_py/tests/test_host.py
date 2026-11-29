@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from orch import host
-from orch.docs_lint.markdown import file_lines, md_section
+from orch.common import file_lines
+from orch.docs_lint.markdown import md_section
 
 ORCH_FLOW_SKILL = Path(__file__).resolve().parents[3] / "skills" / "orch-flow" / "SKILL.md"
 

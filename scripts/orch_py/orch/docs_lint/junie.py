@@ -11,9 +11,9 @@ import re
 from typing import List
 
 from orch import planning_allowlist
+from orch.common import file_lines
 from orch.docs_lint import orch_sh
-from orch.docs_lint.markdown import (agent_files, file_lines, file_text, flat_lines, flat_text,
-                                    md_section)
+from orch.docs_lint.markdown import agent_files, file_text, flat_lines, flat_text, md_section
 
 SNIPPET = "docs/junie/AGENTS.md"
 

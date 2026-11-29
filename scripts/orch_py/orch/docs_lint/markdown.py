@@ -1,5 +1,5 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
-most rules share: the file and text-file line readers, the Markdown section
+most rules share: the file-text and text-file line readers, the Markdown section
 reader and its first-block form, the sorted glob, the skill-file,
 skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
 root-relative path, a skill file's frontmatter description and its body, the
@@ -14,7 +14,7 @@ import os
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from orch.common import lines_of, read_bytes
+from orch.common import file_lines, lines_of, read_bytes, read_raw
 
 # POSIX [[:space:]]: space, tab, newline, vertical tab, form feed and carriage
 # return.
@@ -28,13 +28,7 @@ _FLAT_RUN = re.compile("[ \t\n]+")
 def file_text(path: str) -> str:
     """The text of the file at <path>, read through surrogateescape; empty
     when it cannot be read."""
-    return read_bytes(path).decode("utf-8", "surrogateescape")
-
-
-def file_lines(path: str) -> List[str]:
-    """The lines of the file at <path>, read through surrogateescape; none
-    when it cannot be read."""
-    return lines_of(file_text(path))
+    return read_raw(path) or ""
 
 
 def text_lines(path: str) -> List[str]:

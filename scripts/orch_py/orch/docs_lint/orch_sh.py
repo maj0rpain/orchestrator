@@ -15,8 +15,9 @@ import os
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (command_files, file_lines, file_text, flat_text, relative,
-                                    skill_description, skill_md_files, sorted_glob)
+from orch.common import file_lines
+from orch.docs_lint.markdown import (command_files, file_text, flat_text, relative,
+                                     skill_description, skill_md_files, sorted_glob)
 
 
 def skill_and_command_files(root: str) -> List[str]:

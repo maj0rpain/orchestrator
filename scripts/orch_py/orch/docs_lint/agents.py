@@ -12,9 +12,10 @@ import re
 from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
-from orch.docs_lint.markdown import (SPACE, agent_files, file_lines, file_text, files_present,
-                                    flat_lines, flat_text, md_section, relative,
-                                    skill_description, skill_md_files, sorted_glob, tree_files)
+from orch.common import file_lines
+from orch.docs_lint.markdown import (SPACE, agent_files, file_text, files_present, flat_lines,
+                                     flat_text, md_section, relative, skill_description,
+                                     skill_md_files, sorted_glob, tree_files)
 from orch.docs_lint.names import name_line
 
 # The implementer's report lines. Its contract's one copy is

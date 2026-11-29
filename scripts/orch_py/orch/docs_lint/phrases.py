@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
-from orch.docs_lint.markdown import file_lines, file_text, flat_lines, flat_text, md_section
+from orch.common import file_lines
+from orch.docs_lint.markdown import file_text, flat_lines, flat_text, md_section
 
 STDIN_AGENTS = tuple("agents/orch-%s.md|## Stdin" % name for name in (
     "implementer", "fixer", "resolver", "closer", "reviewer-spec", "reviewer-standards"))

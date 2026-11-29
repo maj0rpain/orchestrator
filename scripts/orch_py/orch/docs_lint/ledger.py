@@ -18,9 +18,8 @@ import os
 import re
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from orch.common import byte_lines
+from orch.common import byte_lines, file_lines
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import file_lines
 from orch.wait import blob_hash
 
 LEDGER_FILE = "scripts/test/section-durations.tsv"

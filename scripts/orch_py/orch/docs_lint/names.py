@@ -9,7 +9,8 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import command_files, file_lines, sorted_glob, text_lines, walked_files
+from orch.common import file_lines
+from orch.docs_lint.markdown import command_files, sorted_glob, text_lines, walked_files
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name

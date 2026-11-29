@@ -8,8 +8,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import write
-from orch.docs_lint.markdown import (file_lines, file_text, files_present, flat_text,
-                                     md_section, md_section_first_block, skill_md_files)
+from orch.common import file_lines
+from orch.docs_lint.markdown import (file_text, files_present, flat_text, md_section,
+                                     md_section_first_block, skill_md_files)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")

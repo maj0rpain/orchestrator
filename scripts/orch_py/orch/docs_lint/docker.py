@@ -6,13 +6,12 @@ the autopilot service's CPU and memory limits read ORCH_CPUS and ORCH_MEMORY
 the clone directory is one path everywhere (#3046)."""
 from __future__ import annotations
 
-import os
 import re
 from typing import List
 
 from orch import autopilot, autopilot_container
-from orch.common import lines_of
-from orch.docs_lint.markdown import SPACE, file_lines
+from orch.common import file_lines, lines_of
+from orch.docs_lint.markdown import SPACE, files_present
 
 COMPOSE = "docker/compose.yaml"
 ENV_EXAMPLE = "docker/.env.example"
@@ -106,8 +105,7 @@ def scan_build_args(root: str) -> List[str]:
     interpolates in a build.args block that docker/.env.example does not
     name, each once in byte order: compose reads build.args from the project
     env file (#1569)."""
-    missing = [name + ": missing" for name in (COMPOSE, ENV_EXAMPLE)
-               if not os.path.isfile(root + "/" + name)]
+    missing, _ = files_present(root, (COMPOSE, ENV_EXAMPLE))
     if missing:
         return missing
     block = compose_block(file_lines(root + "/" + COMPOSE), "args")
