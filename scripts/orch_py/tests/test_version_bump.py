@@ -124,7 +124,7 @@ def test_a_bump_steps_a_part_numerically_resetting_the_parts_below(
 
 def test_a_bump_leaves_the_preamble_the_entry_and_the_older_entries_byte_for_byte(
         tmp_path, capsysbinary):
-    # Pins too the facts docs_lint.sh's CHANGELOG check reads: the top heading
+    # Pins too the facts docs_lint.py's CHANGELOG check reads: the top heading
     # is the printed version, appears once and heads a non-empty entry.
     root = checkout(tmp_path)
     fragment(root, "12.md", "bump: patch", "", "", "First line of the prose.", "Second line.", "")

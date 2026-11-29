@@ -1,7 +1,7 @@
 name: fragment
 
 # The changelog fragment rule, which judges a change against its base
-# (docs_lint.sh --base-rules), on every PR event that can change its answer: a push, a reopen, and an edit to the PR's body or labels.
+# (docs_lint.py --base-rules), on every PR event that can change its answer: a push, a reopen, and an edit to the PR's body or labels.
 # The suite workflow does not rerun for those edits; it runs the whole docs lint
 # on every push, which adds the ledger's freshness rule.
 
@@ -19,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     # contents: read for the checkout; pull-requests: read for the PR's
     # labels, which "Read main's commit" reads live; issues: read for
-    # docs_lint.sh's fragment rule, which looks up the fragment's issue's parent.
+    # docs_lint.py's fragment rule, which looks up the fragment's issue's parent.
     permissions:
       contents: read
       issues: read
@@ -27,10 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Full history, so docs_lint.sh's fragment rule finds the merge-base
+          # Full history, so docs_lint.py's fragment rule finds the merge-base
           # with main.
           fetch-depth: 0
-      # Sets CHANGELOG_BASE, main's commit, for docs_lint.sh's changelog
+      # Sets CHANGELOG_BASE, main's commit, for docs_lint.py's changelog
       # fragment rule, on every PR to main, and NO_VERSION_BUMP=1 when the PR
       # carries the no-version-bump label, which waives only its one-fragment
       # part. The labels are the PR's as they stand now, read with gh, not the
@@ -58,4 +58,4 @@ jobs:
       - name: Check the changelog fragment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/test/docs_lint.sh --base-rules
+        run: scripts/test/docs_lint.py --base-rules

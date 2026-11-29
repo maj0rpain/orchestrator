@@ -13,9 +13,9 @@ from orch.common import stderr_write, stdout_write
 from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
 from orch.git import Git
 
-USAGE = "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n"
-NO_TEMP = "docs_lint.sh: cannot make a temp directory\n"
-GIT_ENV_UNLISTED = "docs_lint.sh: cannot list git's repo-local variables\n"
+USAGE = "docs_lint.py: usage: docs_lint.py [--base-rules]\n"
+NO_TEMP = "docs_lint.py: cannot make a temp directory\n"
+GIT_ENV_UNLISTED = "docs_lint.py: cannot list git's repo-local variables\n"
 # The six commit-identity variables git_env.sh's TEST_GIT_ENV_IDENTITY lists.
 GIT_IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE")

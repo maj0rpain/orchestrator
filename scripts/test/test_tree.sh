@@ -4,7 +4,8 @@
 # scripts/dev/section-durations.sh, and by harness.sh through orch_test.sh, so
 # the runners read the test tree one way: all.sh's suite list, the runners
 # that list leaves out (`suites_unlisted`), the membership test of a word in
-# a list (`listed`), a section file's titles, the
+# a list (`listed`), the interpreter a suite runs under (`suite_interpreter`),
+# a section file's titles, the
 # section files, the files shellcheck checks, the shellcheck command, the
 # pooled shellcheck step (`shellcheck_start` / `shellcheck_join`), the tenths
 # conversion, the durations-file grammar, the ledger's
@@ -56,6 +57,21 @@ suites_read() {
       return 1
     fi
   done
+}
+
+# suite_interpreter <suite file>: sets SUITE_INTERPRETER to the command a
+# runner starts the suite file with, read from its first line with bash's own
+# read: python3 when that line is a `#!` line ending in python3, as the docs
+# linter's entry (docs_lint.py) has; bash for any other first line, none, or an
+# unreadable file, which bash then reports itself.
+# shellcheck disable=SC2034 # read by the sourcing runners
+suite_interpreter() {
+  local first=""
+  { IFS= read -r first || true; } 2>/dev/null <"$1"
+  case "$first" in
+    '#!'*python3) SUITE_INTERPRETER=python3 ;;
+    *) SUITE_INTERPRETER=bash ;;
+  esac
 }
 
 # listed <word> <item>...: succeeds when the word equals one of the items.

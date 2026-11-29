@@ -67,7 +67,7 @@ def test_any_other_argument_prints_the_usage_line_alone_and_exits_2(tmp_path, li
     checks = [Check("never run", finding())]
 
     assert answered(capsys, docs_lint.main(argv, str(tmp_path), checks)) == (
-        2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
+        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
     assert list(lint_env.iterdir()) == []
 
 
@@ -149,7 +149,7 @@ def test_a_temp_root_that_cannot_be_made_is_refused_before_any_check(tmp_path, l
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), [
         Check("never run", lambda root: ran.append(root) or [])])) == (
-        1, "", "docs_lint.sh: cannot make a temp directory\n")
+        1, "", "docs_lint.py: cannot make a temp directory\n")
     assert ran == []
 
 
@@ -301,7 +301,7 @@ def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
 
 def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
     assert entry_run(copy, entry_tmp, "--base-rulez") == (
-        2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
+        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
 
 
 def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summary(

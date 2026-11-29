@@ -3,6 +3,9 @@
 # The whole test run, the one command to run before committing: every suite in
 # the `suites` list below, each in quiet mode, the pytest suite
 # (orch_py_test.sh, test_tree.sh's PYTEST_SUITE) and shellcheck, overlapping.
+# Each suite starts under test_tree.sh's suite_interpreter: python3 for the docs
+# linter's entry, docs_lint.py, whose first line names python3, bash for the
+# rest.
 # The suites other than orch_test.sh start first, in list order, each holding a
 # slot of the job pool while it runs (waiting for one when none is free); then
 # orch_test.sh, which holds none (its sections take their own); then the pytest
@@ -68,7 +71,7 @@
 #
 # ORCH_TEST_ONLY is unset, so every section of orch_test.sh runs. So is
 # DOCS_LINT_RECORDING, which only section-durations.sh sets, so an inherited
-# value cannot switch off docs_lint.sh's ledger rule here.
+# value cannot switch off docs_lint.py's ledger rule here.
 #
 # ORCH_TEST_SHARD=<i>/<n> passes to orch_test.sh alone (never to the other
 # suites), which runs group i of n of its sections; all.sh runs the other
@@ -79,8 +82,8 @@
 # <i>/<n> with 1 <= i <= n" on stderr and exit 1 before anything starts.
 #
 # CHANGELOG_BASE and NO_VERSION_BUMP pass through untouched - set, empty or
-# unset - for docs_lint.sh's changelog fragment rule (CI's fragment.yml runs
-# docs_lint.sh --base-rules, the fragment rule alone, and feeds it itself).
+# unset - for docs_lint.py's changelog fragment rule (CI's fragment.yml runs
+# docs_lint.py --base-rules, the fragment rule alone, and feeds it itself).
 # ORCH_TEST_JOBS
 # passes through too: orch_test.sh runs that many sections at once, by default
 # 75% of the usable CPUs (ORCH_TEST_POOL_PERCENT sets another share; the full
@@ -133,7 +136,7 @@ trap 'rm -rf "$tmp"' EXIT
 suites_tmp="$tmp/suites-tmp"
 mkdir "$suites_tmp" || exit 1
 
-suites=(orch_test.sh docs_lint.sh)
+suites=(orch_test.sh docs_lint.py)
 # A group other than the first runs orch_test.sh alone.
 if [ "$all_runs_rest" -eq 0 ]; then suites=(orch_test.sh); fi
 # The other suites start first, in list order, each under its slot, then
@@ -146,7 +149,8 @@ for suite_n in "${TEST_JOBS_START_ORDER[@]}"; do
     TMPDIR="$suites_tmp" ORCH_TEST_SHARD="$all_shard" test_jobs_suite_start bash "$dir/$suite" >"$tmp/$suite"
   else
     test_jobs_slot_wait
-    TMPDIR="$suites_tmp" test_jobs_suite_start bash "$dir/$suite" >"$tmp/$suite"
+    suite_interpreter "$dir/$suite"
+    TMPDIR="$suites_tmp" test_jobs_suite_start "$SUITE_INTERPRETER" "$dir/$suite" >"$tmp/$suite"
   fi
   pids[suite_n]="$TEST_JOBS_SUITE_PID"
 done

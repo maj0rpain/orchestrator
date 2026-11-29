@@ -54,7 +54,7 @@
 #                                     autopilot entry points' tests)
 #   .claude-plugin/, .antigravity-plugin/
 #                                     nothing beyond the always-run checks
-#                                     (docs_lint.sh and the pytest suite,
+#                                     (docs_lint.py and the pytest suite,
 #                                     which hold the manifests' checks)
 #   .shellcheckrc                     shellcheck over every scripts/**/*.sh,
 #                                     plus the harness sections
@@ -94,7 +94,7 @@
 # fallback to the full verification (all.sh) included.
 #
 # Always run: the pytest suite (orch_py_test.sh, test_tree.sh's PYTEST_SUITE,
-# which takes its own job-pool slots), docs_lint.sh, orch_test.sh's placement
+# which takes its own job-pool slots), docs_lint.py, orch_test.sh's placement
 # sections (test-helper placement, helper body copies), and
 # the shellcheck run, at warning severity, on the changed scripts/**/*.sh files
 # that still exist. Sections are chosen through orch_test.sh's ORCH_TEST_ONLY.
@@ -233,7 +233,7 @@ resolve_base() {
 # shellcheck source=test_tree.sh
 source "$dir/test_tree.sh"
 
-want=()        # suites to run besides orch_test.sh and docs_lint.sh
+want=()        # suites to run besides orch_test.sh and docs_lint.py
 sec_files=()   # scripts/test/orch/<n>.sh files whose sections run
 sc_files=()    # the lint targets
 core=0         # 1 when the core set is selected
@@ -413,15 +413,14 @@ classify() {
       scripts/dev/*) sections_of harness ;;
       scripts/orch_py/* | scripts/autopilot-up.py | scripts/version-bump.py | hooks/hooks.json)
         return 0 ;;
-      # docs_lint.sh's Python entry: docs_lint.sh and the pytest suite, which
-      # run it, always run.
+      # The docs linter's entry: it and the pytest suite, which runs it, always
+      # run.
       scripts/test/docs_lint.py) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
       docker/* | .dockerignore) return 0 ;;
       .claude-plugin/* | .antigravity-plugin/*) return 0 ;;
       .shellcheckrc) sc_all=1; sections_of harness ;;
       .github/workflows/* | .gitignore | .gitattributes | .ignore | LICENSE | .claude/settings.json) return 0 ;;
-      scripts/test/docs_lint.sh) ;;
       scripts/test/section-durations.tsv) return 0 ;;
       skills/* | agents/* | docs/* | changelog.d/* | *.md) return 0 ;;
       *) unnamed ;;
@@ -500,11 +499,11 @@ if [ "${#sec_files[@]}" -gt 0 ]; then
 fi
 
 suites_load
-# The suites to run, in all.sh's order: orch_test.sh and docs_lint.sh always.
+# The suites to run, in all.sh's order: orch_test.sh and docs_lint.py always.
 selected=()
 for suite in "${suites[@]}"; do
   case "$suite" in
-    orch_test.sh | docs_lint.sh) selected+=("$suite") ;;
+    orch_test.sh | docs_lint.py) selected+=("$suite") ;;
     *)
       [ "$core" -eq 1 ] && { selected+=("$suite"); continue; }
       listed "$suite" "${want[@]}" && selected+=("$suite") ;;
@@ -563,7 +562,8 @@ for suite_n in "${TEST_JOBS_START_ORDER[@]}"; do
   else
     unset ORCH_TEST_ONLY
     [ "$suite" = orch_test.sh ] || test_jobs_slot_wait
-    test_jobs_suite_start bash "$dir/$suite" >"$tmp/$suite"
+    suite_interpreter "$dir/$suite"
+    test_jobs_suite_start "$SUITE_INTERPRETER" "$dir/$suite" >"$tmp/$suite"
   fi
   pids[suite_n]="$TEST_JOBS_SUITE_PID"
 done

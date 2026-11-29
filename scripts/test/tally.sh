@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034 # PASS, FAIL and SKIP are read by the summary
 #
 # Sourced by orch_test.sh, the one suite in all.sh's list that keeps this tally
-# (docs_lint.sh execs the Python linter, which keeps its own): the assertion
+# (docs_lint.py, the Python linter, keeps its own): the assertion
 # tally, kept in a file so an assertion made inside a `( ... )` subshell still
 # counts. Sourcing it only defines functions.
 #

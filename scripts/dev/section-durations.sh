@@ -24,7 +24,7 @@
 #
 # Both modes time each other suite with DOCS_LINT_RECORDING=1, which only this
 # script sets (all.sh and affected.sh unset it, CI never sets it, and
-# docs_lint.sh --base-rules ignores it). docs_lint.sh's full run, with it
+# docs_lint.py --base-rules ignores it). docs_lint.py's full run, with it
 # set, skips the ledger freshness rule and says so, so it does not fail on the
 # lines being replaced. With it unset it judges it.
 #
@@ -116,13 +116,14 @@ measure() {
 }
 
 # suite_run <name>: the start step and both waits of a suite under a slot the
-# caller took. The suite starts, then its pid and the slot's holder
-# (TEST_JOBS_HOLDER_PID, waited on only when set) are waited on, so the
-# holder's CPU is charged to this suite's line, not the next one's. The status
-# is the suite's.
+# caller took. The suite starts under test_tree.sh's suite_interpreter, then
+# its pid and the slot's holder (TEST_JOBS_HOLDER_PID, waited on only when set)
+# are waited on, so the holder's CPU is charged to this suite's line, not the
+# next one's. The status is the suite's.
 suite_run() {
   local st
-  TMPDIR="$tmp" test_jobs_suite_start bash "$dir/$1"
+  suite_interpreter "$dir/$1"
+  TMPDIR="$tmp" test_jobs_suite_start "$SUITE_INTERPRETER" "$dir/$1"
   wait "$TEST_JOBS_SUITE_PID"; st=$?
   [ -z "$TEST_JOBS_HOLDER_PID" ] || wait "$TEST_JOBS_HOLDER_PID"
   TEST_JOBS_SUITE_PID=""
@@ -138,7 +139,7 @@ stale_report() {
 
 # measure_suite <name>: times the other suite <name> as the full refresh does,
 # and on a failure adds it to failed, with its report and output on stderr.
-# DOCS_LINT_RECORDING=1 tells docs_lint.sh the ledger is being recorded, so it
+# DOCS_LINT_RECORDING=1 tells docs_lint.py the ledger is being recorded, so it
 # does not fail on the very lines this run replaces.
 measure_suite() {
   local suite_st
