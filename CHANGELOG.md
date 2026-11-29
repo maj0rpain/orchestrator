@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.14.3
+
+The lens benchmark is ported to Python (#4385): `scripts/dev/lens-bench.py`,
+over `orch.lens_bench`, replaces `lens-bench.sh`, and its bash suite becomes
+pytest cases, the `measure` reports pinned by golden files. `run` and
+`measure` behave as before; the bench no longer needs `jq`, and its messages
+name `lens-bench.py`.
+
 ## 6.14.2
 
 The repo's dev width hook and 80-column line-width rule are ported to Python
