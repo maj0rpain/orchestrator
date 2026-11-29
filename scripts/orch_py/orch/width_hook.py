@@ -75,7 +75,7 @@ def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
     if not root:
         return ""
     found = [line.decode("utf-8", "surrogateescape")
-             for line in width.files_findings([file], root, git)]
+             for line in width.files_findings([file], root)]
     if file.endswith(".sh"):
         ran = shellcheck(root, file)
         if ran is not None:

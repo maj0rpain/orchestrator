@@ -6,8 +6,9 @@ decimal-number tests and the poll-knob check a waiting verb reads its knobs
 with, the trim bash's trim makes, the word split bash's read -r makes, the
 atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the file read as bash's
-$(<file) gives it, the lines of a text and of a file, the markdown code-fence
-rule, the temporary file a comment is handed to gh from, the words a list and
+$(<file) gives it, the lines of a text and of a file, the byte lines awk
+reads a file's records as and the bytes its print writes them back as, the
+markdown code-fence rule, the temporary file a comment is handed to gh from, the words a list and
 a state read as in a line, the orchestrator's directory name, the UTC stamp
 a run directory is named with, the git exclude writer, the copy bash's cp
 makes, the directory bash's mkdir -p makes, the removals bash's rm -f and
@@ -241,6 +242,20 @@ def lines_of(text: str) -> List[str]:
     if lines[-1] == "":
         lines.pop()
     return lines
+
+
+def byte_lines(data: bytes) -> List[bytes]:
+    """<data>'s lines as awk reads its records: split on newlines, a final
+    newline ending the last line rather than starting an empty one."""
+    lines = data.split(b"\n")
+    if lines[-1] == b"":
+        lines.pop()
+    return lines
+
+
+def printed(lines: List[bytes]) -> bytes:
+    """<lines> as awk's print writes them, each ending in one newline."""
+    return b"".join(line + b"\n" for line in lines)
 
 
 def _run_of(text: str, char: str) -> int:

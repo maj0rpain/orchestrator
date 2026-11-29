@@ -606,10 +606,11 @@ def run_command(stdin_text, cwd, path=None):
     """The settings.json command run as the host runs it: `sh -c`,
     CLAUDE_PROJECT_DIR this checkout's root, the payload on stdin, PATH
     <path> when given. The finished process."""
-    env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT), PYTHONDONTWRITEBYTECODE="1")
+    command_env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT),
+                       PYTHONDONTWRITEBYTECODE="1")
     if path is not None:
-        env["PATH"] = path
-    return subprocess.run(["sh", "-c", COMMAND], input=stdin_text.encode(), env=env,
+        command_env["PATH"] = path
+    return subprocess.run(["sh", "-c", COMMAND], input=stdin_text.encode(), env=command_env,
                           cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           timeout=60)
 

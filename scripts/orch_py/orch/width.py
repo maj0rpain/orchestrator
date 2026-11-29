@@ -35,10 +35,9 @@ import re
 import stat
 from typing import List, Optional, Sequence, Union
 
-from orch.common import stderr_write, stdout_write
+from orch.common import byte_lines, printed, stderr_write, stdout_write
 from orch.git import Git
 from orch.shell_code import top_level
-from orch.version_bump import byte_lines
 
 Path = Union[str, bytes, "os.PathLike[str]"]
 
@@ -181,14 +180,13 @@ def _physical(directory: bytes) -> bytes:
     return os.path.realpath(directory or b".")
 
 
-def files_findings(files: Sequence[Path], root: Optional[Path] = None,
-                   git: Optional[Git] = None) -> List[bytes]:
+def files_findings(files: Sequence[Path], root: Optional[Path] = None) -> List[bytes]:
     """The findings of each of <files> in turn, each named by its path inside
     <root> (a directory, resolved physically), else inside its own repo root
-    as <git> reads it; a file that is not a regular file, lies outside its
-    root or is not covered gives none."""
+    as git reads it; a file that is not a regular file, lies outside its root
+    or is not covered gives none."""
     given = None if root is None else _physical(os.fsencode(root))
-    reader = git if git is not None else Git()
+    reader = Git() if given is None else None
     findings: List[bytes] = []
     for file in files:
         path = os.fsencode(file)
@@ -210,7 +208,7 @@ def files_findings(files: Sequence[Path], root: Optional[Path] = None,
     return findings
 
 
-def main(argv: Sequence[str], git: Optional[Git] = None) -> int:
+def main(argv: Sequence[str]) -> int:
     """Runs the rule on <argv>, the arguments after the program name: the
     exit status, 0 with or without findings, 2 on a bad argument."""
     root: Optional[str] = None
@@ -229,11 +227,11 @@ def main(argv: Sequence[str], git: Optional[Git] = None) -> int:
         else:
             files.append(arg)
     if files:
-        findings = files_findings(files, root, git)
+        findings = files_findings(files, root)
     elif root is not None:
         findings = root_findings(_physical(os.fsencode(root)))
     else:
         stderr_write(USAGE)
         return 2
-    stdout_write(b"".join(line + b"\n" for line in findings).decode("utf-8", "surrogateescape"))
+    stdout_write(printed(findings).decode("utf-8", "surrogateescape"))
     return 0

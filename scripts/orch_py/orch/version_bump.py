@@ -29,7 +29,7 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import stderr_write, stdout_write
+from orch.common import byte_lines, printed, stderr_write, stdout_write
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
@@ -50,20 +50,6 @@ HEADING = re.compile(b"#+([" + _SPACE + b"]|\\Z)")
 _SPACES = b"[" + _SPACE + b"]*"
 SEMVER_LINE = re.compile(_SPACES + b'"version"' + _SPACES + b":" + _SPACES
                          + br'"([0-9]+)\.([0-9]+)\.([0-9]+)"' + _SPACES + b",?" + _SPACES)
-
-
-def byte_lines(data: bytes) -> List[bytes]:
-    """<data>'s lines as awk reads its records: split on newlines, a final
-    newline ending the last line rather than starting an empty one."""
-    lines = data.split(b"\n")
-    if lines[-1] == b"":
-        lines.pop()
-    return lines
-
-
-def printed(lines: List[bytes]) -> bytes:
-    """<lines> as awk's print writes them, each ending in one newline."""
-    return b"".join(line + b"\n" for line in lines)
 
 
 def read_bytes(path: str) -> bytes:

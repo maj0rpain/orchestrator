@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from orch import shell_code
-from orch.version_bump import byte_lines
+from orch.common import byte_lines, printed
 
 REPO = Path(__file__).resolve().parents[3]
 SHELL_CODE_AWK = REPO / "scripts" / "test" / "shell_code.awk"
@@ -35,7 +35,7 @@ def planted_files():
             break
         if body is not None:
             if line == b"PLANTED":
-                planted.append((name.decode(), b"".join(b + b"\n" for b in body)))
+                planted.append((name.decode(), printed(body)))
                 body = None
             else:
                 body.append(line[2:] if line.startswith(b"  ") else line)
@@ -63,8 +63,8 @@ def python_tops(paths):
     """The same set, from orch.shell_code over each file's lines."""
     tops = set()
     for path in paths:
-        flags = shell_code.top_level(byte_lines(Path(path).read_bytes()))
-        tops.update((str(path), n) for n, top in enumerate(flags, 1) if top)
+        tops_of_file = shell_code.top_level(byte_lines(Path(path).read_bytes()))
+        tops.update((str(path), n) for n, top in enumerate(tops_of_file, 1) if top)
     return tops
 
 
