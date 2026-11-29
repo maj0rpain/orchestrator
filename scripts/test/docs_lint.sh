@@ -363,7 +363,7 @@ fixture_git() {
   git -C "$dir" "$@"
 }
 
-# SHELL_CODE_AWK, the one rule of what counts as code in a shell file, loaded
+# SHELL_CODE_AWK, the rule of what counts as code in a shell file, loaded
 # from its own library, scripts/test/shell_code.awk, which the orch.sh suite's
 # setup loads too: a line is a comment only when it starts outside any open
 # quote, substitution, arithmetic or heredoc.

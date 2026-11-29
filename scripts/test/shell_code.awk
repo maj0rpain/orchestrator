@@ -1,4 +1,4 @@
-# SHELL_CODE_AWK: the one rule of what counts as code in a shell file, an awk
+# SHELL_CODE_AWK: the rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'). Its interface is one function, shell_code_line(line),
 # called once per input line: it sets sc_code, the line's code view - its

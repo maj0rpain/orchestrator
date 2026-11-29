@@ -30,6 +30,6 @@
 81	96	affected.sh, the ticket verification (#2023)	714df9cbcd8c9326b11a6c6cc76e7aea3c935609
 6	7	the row rule (#3549)	c3b5e53307a8cbf694a6479f118b9d053c9c6409
 9	11	the shared test support, function by function (#3550)	6c53458b481be211a402f0f0ee026e6fc634c4a6
-208	259	docs_lint.sh	0137a94b2550d0288bfe3921b95ffd87571006e6
+230	285	docs_lint.sh	cbf3a59540336361a8878c0b65df5b9148f64098
 22	26	lens_bench_test.sh	ffb52c95b18f2076683217dffc8d27f1d03a136d
 82	174	shellcheck

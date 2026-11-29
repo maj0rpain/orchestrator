@@ -56,7 +56,7 @@ SUITE_PATH="$PATH"
 # No test waits out the real GitHub rate-limit backoff (60 and 300 seconds).
 export ORCH_GH_LIMIT_WAIT=0
 
-# SHELL_CODE_AWK: the one rule of what counts as code in a shell file, an awk
+# SHELL_CODE_AWK: the rule of what counts as code in a shell file, an awk
 # function library an awk scanner includes by concatenation (awk
 # "$SHELL_CODE_AWK"'...'), kept in its own file, scripts/test/shell_code.awk,
 # which docs_lint.sh loads too; its header comment states the interface.

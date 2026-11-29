@@ -6,8 +6,9 @@ decimal-number tests and the poll-knob check a waiting verb reads its knobs
 with, the trim bash's trim makes, the word split bash's read -r makes, the
 atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the file read as bash's
-$(<file) gives it, the lines of a text and of a file, the byte lines awk
-reads a file's records as and the bytes its print writes them back as, the
+$(<file) gives it, the file's bytes, none when it cannot be read, the lines
+of a text and of a file, the byte lines awk reads a file's records as and the
+bytes its print writes them back as, the
 markdown code-fence rule, the temporary file a comment is handed to gh from, the words a list and
 a state read as in a line, the orchestrator's directory name, the UTC stamp
 a run directory is named with, the git exclude writer, the copy bash's cp
