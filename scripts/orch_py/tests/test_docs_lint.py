@@ -228,15 +228,6 @@ def entry_run(root, entry_tmp, *argv, env=None, **more):
     return run.returncode, run.stdout.decode(), run.stderr.decode()
 
 
-def test_the_entry_passes_the_copy_as_it_is_leaving_its_tmpdir_empty(copy, entry_tmp):
-    code, out, err = entry_run(copy, entry_tmp)
-
-    assert (code, err, "  FAIL " in out) == (0, "", False)
-    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
-    assert SKIPPED in out and out.endswith(", 0 failed\n")
-    assert list(entry_tmp.iterdir()) == []
-
-
 def test_the_entry_fails_the_copy_with_one_file_broken_leaving_its_tmpdir_empty(
         own_copy, entry_tmp):
     path = own_copy / ".antigravity-plugin" / "plugin.json"
@@ -322,7 +313,8 @@ def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summar
     assert out.endswith(" passed, 0 failed\n")
 
 
-def test_the_entry_passes_on_a_path_holding_only_python3_and_git(copy, entry_tmp, tmp_path):
+def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_git(
+        copy, entry_tmp, tmp_path):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "python3").symlink_to(sys.executable)
@@ -330,7 +322,10 @@ def test_the_entry_passes_on_a_path_holding_only_python3_and_git(copy, entry_tmp
 
     code, out, err = entry_run(copy, entry_tmp, env=entry_env(entry_tmp, PATH=str(bin_dir)))
 
-    assert (code, err, out.endswith(", 0 failed\n")) == (0, "", True)
+    assert (code, err, "  FAIL " in out) == (0, "", False)
+    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
+    assert SKIPPED in out and out.endswith(", 0 failed\n")
+    assert list(entry_tmp.iterdir()) == []
 
 
 def test_a_term_mid_run_empties_its_tmpdir_and_exits_143(own_copy, entry_tmp, seed, store):
