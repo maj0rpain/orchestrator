@@ -1,0 +1,202 @@
+"""width_hook: the repo's own dev width hook, which scripts/dev/hook-edit-width.py
+runs for the project's .claude/settings.json - never the plugin's
+hooks/hooks.json, so it is not under orch.hooks, the plugin's shipped hooks.
+
+After an Edit, Write or MultiEdit it checks the edited file: on a regular .md
+or .sh file inside a git repo, orch.width's findings (its per-file form, the
+repo root as its root), then on a .sh file shellcheck's at warning severity,
+run from the repo root when shellcheck is on PATH.
+
+A Bash call is checked the same way on every .md or .sh file it changed in the
+checkout holding its cwd. PreToolUse snapshots that checkout's dirty and
+untracked files with their content hashes (Git.dirty_file_hashes: one status
+listing and at most one hash run, whatever the number of dirty files) into
+$TMPDIR/orch-width-hook-<session>-<tool use> (/tmp when TMPDIR is unset or
+empty; every byte of "<session>-<tool use>" outside [A-Za-z0-9_-] mapped to _).
+Its first line is "root<TAB><checkout root>", then one "<hash><TAB><path>"
+line per file. PostToolUse and PostToolUseFailure list them again and check
+each listed line the snapshot lacks - a new file, a renamed one under its new
+path, a dirty one the call changed - then remove the snapshot. Post stays
+silent and drops the snapshot when the payload has no cwd, or its cwd is in
+another checkout than Pre's or in none, and when the listing fails; once it has
+read the snapshot it removes it on every path, an unexpected failure included.
+No tool_use_id, or another event, exits 0. Paths are carried surrogate-escaped,
+so a name invalid in UTF-8 is checked and named as it is.
+
+Findings go to stderr and the hook exits 2; every other case - and every
+unexpected failure - exits 0 with no output, and it never blocks a call. It
+reads its payload as JSON with the standard library, needing no jq. A pure
+port of the bash hook-edit-width.sh.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from typing import Callable, Mapping, Optional, Tuple
+
+from orch import width
+from orch.git import Git
+from orch.hooks.core import Result, jq_text_or_empty
+
+# The bytes a snapshot's key keeps; every other byte becomes "_".
+_KEY_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
+
+# The shellcheck runner: given the repo root and the file as the hook was
+# given it, shellcheck's (stdout, stderr), run from the root; None when
+# shellcheck is not on PATH.
+Shellcheck = Callable[[str, str], Optional[Tuple[str, str]]]
+
+
+def run_shellcheck(env: Mapping[str, str]) -> Shellcheck:
+    """The real shellcheck runner, finding shellcheck on <env>'s PATH and
+    running it in <env>."""
+    def runner(root: str, file: str) -> Optional[Tuple[str, str]]:
+        program = shutil.which("shellcheck", path=env.get("PATH", os.defpath))
+        if program is None:
+            return None
+        ran = subprocess.run([program, "-S", "warning", file], cwd=root, env=dict(env),
+                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE)
+        return (ran.stdout.decode("utf-8", "surrogateescape"),
+                ran.stderr.decode("utf-8", "surrogateescape"))
+    return runner
+
+
+def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
+    """The findings for <file>: its width findings, plus shellcheck's on a
+    .sh file, each from its own repo root, joined by newlines with no
+    trailing one; "" for a file that is not a regular .md or .sh file, or is
+    outside a repo. The one check both the Edit and the Bash path call."""
+    if not file or not os.path.isfile(file) or not file.endswith((".md", ".sh")):
+        return ""
+    root = git.toplevel_at(os.path.dirname(file) or ".")
+    if not root:
+        return ""
+    found = [line.decode("utf-8", "surrogateescape")
+             for line in width.files_findings([file], root, git)]
+    if file.endswith(".sh"):
+        ran = shellcheck(root, file)
+        if ran is not None:
+            said = (ran[0] + ran[1]).rstrip("\n")
+            if said:
+                found.append(said)
+    return "\n".join(found)
+
+
+def _report(findings: str) -> Result:
+    """Exit 0 for no findings, else <findings> on stderr at exit 2."""
+    return Result(err=findings + "\n", status=2) if findings else Result()
+
+
+def snapshot_path(env: Mapping[str, str], session: str, use_id: str) -> str:
+    """Where a Bash call's snapshot goes: under <env>'s TMPDIR (/tmp when it
+    is unset or empty), named for <session> and <use_id>, every byte of
+    their key outside [A-Za-z0-9_-] mapped to _."""
+    key = bytes(byte if byte in _KEY_BYTES else ord("_")
+                for byte in ("%s-%s" % (session, use_id)).encode("utf-8", "surrogatepass"))
+    return "%s/orch-width-hook-%s" % (env.get("TMPDIR") or "/tmp", key.decode("ascii"))
+
+
+def _entry(hash_: str, path: str) -> bytes:
+    """A snapshot's line for one dirty file, its newline included."""
+    return os.fsencode(hash_) + b"\t" + os.fsencode(path) + b"\n"
+
+
+def _remove(path: str) -> None:
+    """Removes <path>, ignoring a removal that fails, as `rm -f` does."""
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _snapshot(snap: str, cwd: str, git: Git) -> None:
+    """PreToolUse: the dirty files of the checkout holding <cwd>, recorded at
+    <snap>. A listing that fails, or a snapshot that cannot be written,
+    leaves none."""
+    root = git.toplevel_at(cwd) if cwd else None
+    if not root:
+        return
+    listing = git.dirty_file_hashes(root)
+    if listing is None:
+        return
+    try:
+        with open(snap, "wb") as handle:
+            handle.write(b"root\t" + os.fsencode(root) + b"\n")
+            handle.write(b"".join(_entry(hash_, path) for hash_, path in listing))
+    except OSError:
+        _remove(snap)
+
+
+def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
+    """PostToolUse: the findings of every file listed dirty now whose line
+    the snapshot at <snap> lacks, joined by newlines; "" when <cwd> is not in
+    the checkout the snapshot records, or the listing fails."""
+    with open(snap, "rb") as handle:
+        recorded = handle.read()
+    head = recorded.split(b"\n", 1)[0]
+    if not cwd or not head.startswith(b"root\t"):
+        return ""
+    root = os.fsdecode(head[len(b"root\t"):])
+    if not os.path.isdir(root) or git.toplevel_at(cwd) != root:
+        return ""
+    listing = git.dirty_file_hashes(root)
+    if listing is None:
+        return ""
+    before = set(recorded.split(b"\n"))
+    found = []
+    for hash_, path in listing:
+        if _entry(hash_, path)[:-1] in before:
+            continue
+        findings = check_file(os.path.join(root, path), git, shellcheck)
+        if findings:
+            found.append(findings)
+    return "\n".join(found)
+
+
+def _bash(payload: dict, env: Mapping[str, str], git: Git, shellcheck: Shellcheck) -> Result:
+    """The Bash path: PreToolUse snapshots, PostToolUse and
+    PostToolUseFailure compare, any other event exits 0."""
+    event = jq_text_or_empty(payload.get("hook_event_name"))
+    cwd = jq_text_or_empty(payload.get("cwd"))
+    use_id = jq_text_or_empty(payload.get("tool_use_id"))
+    if not use_id:
+        return Result()
+    snap = snapshot_path(env, jq_text_or_empty(payload.get("session_id")), use_id)
+    if event == "PreToolUse":
+        _snapshot(snap, cwd, git)
+        return Result()
+    if event not in ("PostToolUse", "PostToolUseFailure") or not os.path.isfile(snap):
+        return Result()
+    try:
+        return _report(_changed(snap, cwd, git, shellcheck))
+    finally:
+        _remove(snap)
+
+
+def _hook(stdin_text: str, env: Mapping[str, str], git: Git,
+          shellcheck: Shellcheck) -> Result:
+    payload = json.loads(stdin_text)
+    if payload is not None and not isinstance(payload, dict):
+        return Result()
+    payload = payload or {}
+    if jq_text_or_empty(payload.get("tool_name")) == "Bash":
+        return _bash(payload, env, git, shellcheck)
+    tool_input = payload.get("tool_input")
+    if tool_input is not None and not isinstance(tool_input, dict):
+        return Result()
+    file = jq_text_or_empty((tool_input or {}).get("file_path"))
+    return _report(check_file(file, git, shellcheck))
+
+
+def main(stdin_text: str, env: Mapping[str, str], git: Optional[Git] = None,
+         shellcheck: Optional[Shellcheck] = None) -> Result:
+    """The hook on the payload <stdin_text>, in the environment <env>: its
+    result, findings on stderr at exit 2, else nothing at exit 0."""
+    try:
+        return _hook(stdin_text, env, git if git is not None else Git(env=env),
+                     shellcheck if shellcheck is not None else run_shellcheck(env))
+    except Exception:  # noqa: BLE001 - every unexpected failure exits 0 silently
+        return Result()

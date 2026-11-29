@@ -4,7 +4,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.sh\"" }
+          { "type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py\"" }
         ]
       }
     ],
@@ -12,13 +12,13 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
-          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.sh\"" }
+          { "type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py\"" }
         ]
       },
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.sh\"" }
+          { "type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py\"" }
         ]
       }
     ],
@@ -26,7 +26,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.sh\"" }
+          { "type": "command", "command": "command -v python3 >/dev/null 2>&1 || exit 0; python3 \"$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py\"" }
         ]
       }
     ]

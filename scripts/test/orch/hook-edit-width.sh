@@ -6,10 +6,10 @@
 (( 0 )) && source setup.sh
 
 # The dev width hook's sections: scripts/dev/hook-edit-width.sh, the project's
-# own edit hook (in .claude/settings.json, never the plugin's hooks.json), on
-# an Edit and on a Bash call.
+# former edit hook, on an Edit and on a Bash call. .claude/settings.json runs
+# its Python port, scripts/dev/hook-edit-width.py, whose tests hold the
+# registration's.
 EDIT_HOOK="$PLUGIN_ROOT/scripts/dev/hook-edit-width.sh"
-SETTINGS="$PLUGIN_ROOT/.claude/settings.json"
 # wide is 81 columns, one past the rule; edge is 80, the widest a line may be.
 wide="$(printf 'word %.0s' $(seq 1 16))x"
 edge="$(printf 'word %.0s' $(seq 1 16))"
@@ -97,12 +97,9 @@ printf '%s\n' "$wide" >"$EW2/docs/wide.md"
 ew_out="$(cd "$EW" && bash "$EDIT_HOOK" <<<"$(ew_payload "$EW2/docs/wide.md")" \
   2>&1)"; ew_rc=$?
 assert_eq "edit hook: second repo's docs wide exits 2" "$ew_rc" 2
-# Registration.
-reg="$(jq -r '.hooks.PostToolUse[]? | select(.matcher == "Edit|Write|MultiEdit")
-  | .hooks[].command' "$SETTINGS" 2>/dev/null)"
-assert_contains "edit hook: registered as PostToolUse Edit|Write|MultiEdit" \
-  "$reg" 'scripts/dev/hook-edit-width.sh'
-assert_contains "edit hook: runs through CLAUDE_PROJECT_DIR" "$reg" 'CLAUDE_PROJECT_DIR'
+# The registration in .claude/settings.json, which runs
+# scripts/dev/hook-edit-width.py, is asserted in
+# scripts/orch_py/tests/test_width_hook.py.
 assert_not_contains "edit hook: absent from hooks/hooks.json" \
   "$(cat "$PLUGIN_ROOT/hooks/hooks.json")" 'hook-edit-width'
 
@@ -336,15 +333,6 @@ assert_eq "bash hook: parity case reports exit 2" "$bw_rc" 2
 assert_contains "bash hook: parity case names the wide line" "$bw_out" "docs/ok.md:3"
 assert_eq "bash hook: parity with the Edit path, exit code and stderr" \
   "$bw_rc/$bw_out" "$ew_rc/$ew_out"
-# Registration.
-for ev in PreToolUse PostToolUse PostToolUseFailure; do
-  reg="$(jq -r --arg e "$ev" '.hooks[$e][]? | select(.matcher == "Bash")
-    | .hooks[].command' "$SETTINGS" 2>/dev/null)"
-  assert_contains "bash hook: $ev Bash runs the script" "$reg" \
-    'scripts/dev/hook-edit-width.sh'
-  assert_contains "bash hook: $ev Bash runs through CLAUDE_PROJECT_DIR" \
-    "$reg" 'CLAUDE_PROJECT_DIR'
-done
 # Cost: the hook starts the same number of git and grep processes around a
 # call whatever the number of dirty files; a clean checkout starts fewer. Each
 # count is compared between two runs, never against a fixed number.

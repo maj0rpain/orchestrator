@@ -30,8 +30,8 @@
 82	98	affected.sh, the ticket verification (#2023)	c3c7404892234281d46431b7787ecfeb91623ce3
 6	7	the row rule (#3549)	1bfcb96df02eff5748eb8b5c3871d03a54ecb842
 9	10	the shared test support, function by function (#3550)	8a1bceef7eefc86a0b9128d3d8a1be2f47203001
-6	7	edit width hook (scripts/dev/hook-edit-width.sh)	17738e7ce90faf4bd00cbfa5f8691ae77bf3f44b
-43	46	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	494cf09f863604b04578fd0d2d064d6d3ac544d4
+5	6	edit width hook (scripts/dev/hook-edit-width.sh)	0847e0ec13c7225b1ff3a6463611172ef513ebfe
+42	45	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	55443acd5813198a515af3936bcafc6dd7d5c5fd
 229	285	docs_lint.sh	0137a94b2550d0288bfe3921b95ffd87571006e6
 21	25	lens_bench_test.sh	ffb52c95b18f2076683217dffc8d27f1d03a136d
 88	206	shellcheck

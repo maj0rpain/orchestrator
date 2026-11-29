@@ -290,11 +290,12 @@ coverage by each file's path inside `--root` or else its own git repo root, and
 `width.py --root <dir>` scans every covered file under `<dir>`. It names each
 over-long line's file, line and length, and exits 0 with or without findings.
 `docs_lint.sh`'s `scan_line_width` wraps the second form.
-The project's edit hook, `scripts/dev/hook-edit-width.sh`, runs the bash width
-tool `scripts/dev/width.sh`, the rule's former form, and, for a `.sh` file,
-shellcheck on each edited file, and on each `.md` or
-`.sh` file a Bash call changed in the checkout holding its cwd (a PreToolUse
-snapshot of the dirty files, compared on PostToolUse or PostToolUseFailure).
+The project's edit hook, `scripts/dev/hook-edit-width.py`
+(`orch.width_hook`), runs the rule and, for a `.sh` file, shellcheck on each
+edited file, and on each `.md` or `.sh` file a Bash call changed in the
+checkout holding its cwd (a PreToolUse snapshot of the dirty files, compared on
+PostToolUse or PostToolUseFailure). It needs no `jq`, and a missing python3,
+or one below 3.9, leaves it silent at exit 0.
 
 `--plugin-dir` is the development loop: it loads the working tree, so edits take
 effect on the next session with no push. The installed copy is a clone of the
@@ -554,7 +555,9 @@ scripts/dev/section-durations.sh rewrites scripts/test/section-durations.tsv: a 
 scripts/dev/width.py          the line-width rule's entry, run as it is or as `python3 scripts/dev/width.py`: below Python 3.9 it exits 1 with a `width.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width's main its arguments; docs_lint.sh's scan_line_width wraps its --root form (Develop)
 scripts/orch_py/orch/width.py the line-width rule, whole: which files it covers and which lines are past 80 columns, a port of width.sh byte for byte: main(argv), root_findings and files_findings, tested in `tests/test_width.py` on trees built in tmp_path
 scripts/dev/width.sh          the line-width rule's bash form, which hook-edit-width.sh still runs (Develop)
-scripts/dev/hook-edit-width.sh the project's edit hook, registered in .claude/settings.json: width.sh and shellcheck on each edited file and each file a Bash call changed (Develop)
+scripts/dev/hook-edit-width.py the project's edit hook's entry, registered in .claude/settings.json: below Python 3.9 it exits 0 silently before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width_hook's main the payload and the environment (Develop)
+scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and shellcheck on each edited file and each file a Bash call changed, a port of hook-edit-width.sh, its dependencies injected; not under orch.hooks, the plugin's shipped hooks; tested in `tests/test_width_hook.py` against FakeGit
+scripts/dev/hook-edit-width.sh the project's edit hook's bash form, no longer registered (Develop)
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
 scripts/test/                 shell tests: the suites in all.sh's `suites` list (orch_test.sh is the orch.sh suite's runner), all.sh, and affected.sh, the ticket and branch verification, which runs what a change selects and falls back to all.sh only in the cases its header lists
 scripts/test/orch_py_test.sh  the pytest suite's wrapper, run by all.sh and affected.sh outside the durations file: pytest from the /opt/orch-dev venv or python3, its xdist workers drawn from the job pool, its result as a suite's FAIL lines and summary
