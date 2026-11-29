@@ -81,8 +81,8 @@ def bash_walk(root):
     out = bash('ledger_fingerprints_all "$1/scripts/test" >"$2"; st=$?\n'
                'printf "%s\\n%s\\n" "$st" "$SUITES_ERR"; cat "$2"',
                str(root), str(root / "fingerprints"), cwd=root)
-    status, err, *lines = out.split("\n")
-    return int(status), err, lines[:-1]
+    status, err, *fingerprints = out.split("\n")
+    return int(status), err, fingerprints[:-1]
 
 
 def port_walk(root):

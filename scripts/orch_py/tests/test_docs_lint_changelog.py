@@ -154,7 +154,7 @@ def test_a_pr_adding_two_fragments_is_flagged_naming_both(repo, gh):
         "changelog.d/: 2 changelog fragments added, not one: changelog.d/12.md changelog.d/13.md"]
 
 
-@pytest.mark.parametrize("lines, found", [
+@pytest.mark.parametrize("fragment_lines, found", [
     (("bump: big", "", "A new feature."),
      "its first line is not 'bump: patch', 'bump: minor' or 'bump: major'"),
     (("bump: patch",), "it has no prose after its bump: line"),
@@ -163,8 +163,8 @@ def test_a_pr_adding_two_fragments_is_flagged_naming_both(repo, gh):
      " the entry's one ## heading"),
 ], ids=["unknown level", "no prose", "a heading"])
 def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(
-        repo, gh, lines, found):
-    commit(repo, fragment("12.md", *lines))
+        repo, gh, fragment_lines, found):
+    commit(repo, fragment("12.md", *fragment_lines))
 
     assert fragments(repo, gh) == ["changelog.d/12.md: " + found]
 

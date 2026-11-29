@@ -1,7 +1,7 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file and text-file line readers, the Markdown section
 reader and its first-block form, the sorted glob, the skill-file,
-skill-and-agent, command and Markdown-tree listings, the grep -r walk, the
+skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
 root-relative path, a skill file's frontmatter description and its body, the
 numbered-step reader, the files-present reader and the whitespace-flattening
 helpers. Each reads as its counterpart in the bash linter docs_lint.sh was
@@ -120,9 +120,7 @@ def skill_md_files(root: str) -> List[str]:
     as the bash glob orders them under the C locale. It never descends into
     subdirectories or lists other files, so a file added beside a SKILL.md
     needs no registration."""
-    matched = glob.glob(glob.escape(root) + "/skills/*/*.md")
-    return sorted((path for path in matched if os.path.isfile(path)),
-                  key=lambda path: path.encode("utf-8", "surrogateescape"))
+    return [path for path in sorted_glob(root, "skills/*/*.md") if os.path.isfile(path)]
 
 
 def sorted_glob(root: str, pattern: str) -> List[str]:
@@ -145,21 +143,26 @@ def command_files(root: str) -> List[str]:
     return [path for path in sorted_glob(root, "commands/*.md") if os.path.isfile(path)]
 
 
-def md_files_under(root: str, places: Sequence[str]) -> List[str]:
-    """Every .md file under each of <places> in <root>, at any depth, each a
-    path under <root>, all in byte order, as find lists them through sort."""
+def tree_files(root: str, places: Sequence[str], suffix: str = "",
+               links: bool = True) -> List[str]:
+    """Every file under each of <places> in <root> whose name ends in
+    <suffix>, at any depth, each a path under <root>, all in byte order, as
+    find lists them through sort. A symbolic link to a file is listed unless
+    <links> is False, as `find -type f` leaves it out; a link to a directory
+    is never descended into."""
     found: List[str] = []
     for place in places:
         for folder, _, names in os.walk(root + "/" + place):
-            found += [folder + "/" + name for name in names
-                      if name.endswith(".md") and os.path.isfile(folder + "/" + name)]
+            paths = (folder + "/" + name for name in names if name.endswith(suffix))
+            found += [path for path in paths
+                      if os.path.isfile(path) and (links or not os.path.islink(path))]
     return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
 def skill_and_agent_md_files(root: str) -> List[str]:
     """Every .md file under <root>'s skills/ and agents/, at any depth, each
     a path under <root>, all in byte order."""
-    return md_files_under(root, ("skills", "agents"))
+    return tree_files(root, ("skills", "agents"), ".md")
 
 
 def walked_files(root: str, path: str) -> List[str]:

@@ -14,7 +14,7 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 from orch import agent
 from orch.docs_lint.markdown import (SPACE, file_lines, file_text, files_present, flat_lines,
                                     flat_text, md_section, relative, skill_description,
-                                    skill_md_files, sorted_glob)
+                                    skill_md_files, sorted_glob, tree_files)
 from orch.docs_lint.names import name_line
 
 # The implementer's report lines. Its contract's one copy is
@@ -68,14 +68,7 @@ def agent_start_files(root: str) -> List[str]:
     """Every file a start site can live in: each skill file, then every .md
     file under agents/ and docs/, at any depth, in byte order, as find lists
     them."""
-    found: List[str] = []
-    for top in ("agents", "docs"):
-        for folder, _, files in os.walk(root + "/" + top):
-            paths = (folder + "/" + name for name in files if name.endswith(".md"))
-            found += [path for path in paths
-                      if os.path.isfile(path) and not os.path.islink(path)]
-    return skill_md_files(root) + sorted(
-        found, key=lambda path: path.encode("utf-8", "surrogateescape"))
+    return skill_md_files(root) + tree_files(root, ("agents", "docs"), ".md", links=False)
 
 
 def name_shapes() -> List[Tuple[str, Pattern[str]]]:

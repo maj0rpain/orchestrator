@@ -11,7 +11,7 @@ from typing import List
 
 from orch.docs_lint.markdown import (SPACE, file_lines, file_text, md_section,
                                     md_section_first_block, relative, skill_and_agent_md_files,
-                                    sorted_glob, text_lines)
+                                    sorted_glob, text_lines, tree_files)
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
 
@@ -87,13 +87,9 @@ def layout_paths(root: str) -> List[str]:
 
 
 def files_under(root: str, folder: str) -> List[str]:
-    """Every file under <root>/<folder> at any depth, each a path under
+    """Every file under <root>/<folder> at any depth, each relative to
     <root>, in byte order, as find lists them through sort."""
-    found: List[str] = []
-    for path, _, names in os.walk(root + "/" + folder.rstrip("/")):
-        found += [relative(root, path + "/" + name) for name in names
-                  if os.path.isfile(path + "/" + name)]
-    return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
+    return [relative(root, path) for path in tree_files(root, (folder.rstrip("/"),))]
 
 
 def scan_layout_map(root: str) -> List[str]:
