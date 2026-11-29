@@ -39,8 +39,10 @@ The store's layout (#280), the one statement of it:
                     login of the body's last editor and of the title's
                     latest renamer; absent, the author is fake-gh as OWNER
                     and the body is never edited nor the title renamed
-  issues/<n>/comments/<k>/{author,created,body}
-                    the issue's k-th comment
+  issues/<n>/comments/<k>/{author,created,association,body}
+                    the issue's k-th comment: its author's login, its
+                    timestamp, its authorAssociation and its body; the
+                    association absent, OWNER
   next_issue        the number the next created issue takes; absent, one
                     past the highest the store holds
   issues/<n>/created_at
@@ -65,8 +67,11 @@ The store's layout (#280), the one statement of it:
   prs/<n>/commits   the PR's commit SHAs, one per line, oldest first;
                     absent, the head alone, or none when the head is empty
   prs/<n>/diff      the PR's diff, byte for byte; absent, an empty one
-  prs/<n>/comments/<k>/{author,created,body}
-                    the PR's k-th comment
+  prs/<n>/comments/<k>/{author,created,association,body}
+                    the PR's k-th comment, its files as an issue comment's
+  prs/<n>/cross_repository
+                    true when the PR comes from a fork, the flag the open-PR
+                    reads answer as stored; absent, false
   next_pr           the number the next opened PR takes; absent, one past
                     the highest issue or PR number the store holds
   subs/<parent>     the parent's sub-issues, one number per line, in the
