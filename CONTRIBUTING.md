@@ -482,8 +482,8 @@ The test suite targets bash 4.2+:
 because it runs under macOS's `/bin/bash`: it has no version guard, and its
 lines use no namerefs, `mapfile`, `declare -A`, `declare -g`, `[[ -v ]]` or
 `${x,,}`. The hooks are Python, and need no bash.
-The code and tests also run on the autopilot image's tools - jq 1.6, bookworm's
-mawk (no regex interval expressions) and git 2.39 - as their floor, and the
+The code and tests also run on the autopilot image's tools - bookworm's mawk
+(no regex interval expressions) and git 2.39 - as their floor, and the
 container CI jobs enforce it.
 
 ### Measuring a lens

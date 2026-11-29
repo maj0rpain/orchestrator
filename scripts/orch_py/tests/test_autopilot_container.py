@@ -24,7 +24,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, imported_roots, run_git, writable_after
+from conftest import git_repo, imported_roots, path_without, run_git, writable_after
 from orch import autopilot_container, cli
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -825,6 +825,25 @@ def test_the_image_starts_the_entry_script_with_python3_and_the_script_exists():
                                       "CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING"])
 def test_the_image_sets_each_lean_session_variable_on_a_line_of_its_own(variable):
     assert DOCKERFILE.read_text().splitlines().count("ENV %s=1" % variable) == 1
+
+
+def test_the_image_build_reads_the_plugin_version_from_plugin_json_with_no_jq(tmp_path):
+    # The build's version read, run by sh as the RUN step runs it, on a planted
+    # copy of the build context, with no jq on PATH.
+    reads = [line.strip().rstrip("\\").strip().rstrip(";")
+             for line in DOCKERFILE.read_text().splitlines()
+             if line.strip().startswith('version="$(')]
+    source = tmp_path / "orchestrator-src"
+    (source / ".claude-plugin").mkdir(parents=True)
+    (source / ".claude-plugin" / "plugin.json").write_text(
+        '{\n  "name": "orchestrator",\n  "version": "9.8.7"\n}\n')
+    script = reads[0].replace("/home/orch/orchestrator-src", str(source))
+
+    done = subprocess.run(["sh", "-c", '%s; printf "%%s" "$version"' % script],
+                          env={"PATH": path_without(tmp_path, "jq")},
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+    assert (len(reads), done.stdout, done.returncode) == (1, "9.8.7", 0), done.stderr
 
 
 @pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")

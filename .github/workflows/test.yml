@@ -123,9 +123,9 @@ jobs:
       - name: Run the pytest suite
         run: scripts/test/orch_py_test.sh
 
-  # A PR: the whole suite on the autopilot image's own tools (jq 1.6,
-  # bookworm's mawk, git 2.39, its shellcheck, python3 3.11 and the
-  # /opt/orch-dev venv), so tool-version drift and
+  # A PR: the whole suite on the autopilot image's own tools (bookworm's mawk,
+  # git 2.39, its shellcheck, python3 3.11 and the /opt/orch-dev venv), so
+  # tool-version drift and
   # environment leaks are caught on the PR rather than in an autopilot run, as
   # 4 jobs, each one ORCH_TEST_SHARD group. It runs the runner's checkout, not
   # the image's baked-in copy, which has no .git. The suite starts with SIGPIPE
