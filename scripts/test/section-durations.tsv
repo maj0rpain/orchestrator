@@ -32,6 +32,6 @@
 9	10	the shared test support, function by function (#3550)	8a1bceef7eefc86a0b9128d3d8a1be2f47203001
 6	7	edit width hook (scripts/dev/hook-edit-width.sh)	17738e7ce90faf4bd00cbfa5f8691ae77bf3f44b
 43	46	bash width hook (scripts/dev/hook-edit-width.sh on Bash calls)	494cf09f863604b04578fd0d2d064d6d3ac544d4
-205	119	docs_lint.sh	d60cffabf93e7371fa9f4767e5c1cecf693f4115
+229	285	docs_lint.sh	0137a94b2550d0288bfe3921b95ffd87571006e6
 21	25	lens_bench_test.sh	ffb52c95b18f2076683217dffc8d27f1d03a136d
 88	206	shellcheck

@@ -1,0 +1,239 @@
+"""width: the 80-column line-width rule, whole - which files it covers and
+which lines in them are too wide. `scripts/dev/width.py` runs main:
+
+    width.py [--root <dir>] <file>...  |  width.py --root <dir>
+
+It prints "<file>:<line>: <cols> columns, past 80" for each covered,
+non-exempt line longer than 80, <file> relative to the root, and nothing when
+clean. With files, it checks each one, skipping a missing, non-regular or
+uncovered file silently; coverage is decided by the file's path inside the
+root: <dir> given by --root, else the file's own git repo root (a file in no
+repo is skipped). With --root and no files, it scans every covered file under
+<dir>, in the order the locale collates their paths.
+
+Covered: every *.md under skills/, agents/, commands/ and docs/, the root
+README.md, CONTRIBUTING.md, GLOSSARY.md and CLAUDE.md, and the whole-line
+comments of every *.sh under scripts/ outside heredoc bodies and open quotes
+(orch.shell_code's top-level flag). Frontmatter, fenced code (a fence closes
+only on a bare run of its opener's character at least as long as the opener),
+table rows, lines with a URL, "# shellcheck" directives and one-token lines
+are exempt. Columns count characters, so a multi-byte character is one column.
+
+A pure port of the bash width.sh, byte for byte: files are read as bytes and
+split on newlines alone as awk splits them, every pattern matched on bytes with
+[[:space:]] the C locale's class, and columns are the line's bytes less its
+UTF-8 continuation bytes, the awk's LC_ALL=C count. A repo-development tool,
+not an orch.sh noun. It exits 0 with or without findings; a bad argument
+prints the usage line and exits 2.
+"""
+from __future__ import annotations
+
+import fnmatch
+import locale
+import os
+import re
+import stat
+from typing import List, Optional, Sequence, Union
+
+from orch.common import stderr_write, stdout_write
+from orch.git import Git
+from orch.shell_code import top_level
+from orch.version_bump import byte_lines
+
+Path = Union[str, bytes, "os.PathLike[str]"]
+
+USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
+LIMIT = 80
+# The patterns width.sh's covered matched with a bash case, whose * matches
+# across /.
+COVERED = (b"skills/*.md", b"agents/*.md", b"commands/*.md", b"docs/*.md",
+           b"README.md", b"CONTRIBUTING.md", b"GLOSSARY.md", b"CLAUDE.md",
+           b"scripts/*.sh")
+# The directories a root scan lists every regular file under.
+SCANNED = (b"skills", b"agents", b"commands", b"docs", b"scripts")
+
+# awk's POSIX [[:space:]] in the C locale.
+_SPACE = b" \t\n\v\f\r"
+_LEADING = re.compile(b"^[" + _SPACE + b"]+")
+_TRAILING = re.compile(b"[" + _SPACE + b"]+$")
+_SPACE_IN = re.compile(b"[" + _SPACE + b"]")
+_SHELLCHECK = re.compile(b"^#[" + _SPACE + b"]*shellcheck")
+_FENCE = re.compile(b"^(```+|~~~+)")
+_URL = re.compile(b"https?://")
+_HEADING_MARKS = re.compile(b"^#+[" + _SPACE + b"]*")
+_LIST_MARKER = re.compile(b"^([-*+]|[0-9]+[.)])[" + _SPACE + b"]+")
+_CONTINUATION = re.compile(b"[\x80-\xbf]")
+
+
+def covered(rel: bytes) -> bool:
+    """Whether the rule covers the file at <rel>, its path inside the root."""
+    return any(fnmatch.fnmatchcase(rel, pattern) for pattern in COVERED)
+
+
+def _one_token(stripped: bytes) -> bool:
+    """Whether <stripped>, a line its leading blanks stripped, holds one token
+    once heading or comment #s, trailing blanks and one list marker go."""
+    bare = _HEADING_MARKS.sub(b"", stripped, count=1)
+    bare = _TRAILING.sub(b"", bare, count=1)
+    bare = _LIST_MARKER.sub(b"", bare, count=1)
+    return not _SPACE_IN.search(bare)
+
+
+def line_findings(name: bytes, data: bytes) -> List[bytes]:
+    """The findings of one file named <name> holding <data>, each line
+    without its newline, as width.sh's awk program judged them."""
+    lines = byte_lines(data)
+    is_shell = name.endswith(b".sh")
+    tops = top_level(lines) if is_shell else []
+    in_frontmatter = False
+    fence = b""
+    fence_length = 0
+    findings: List[bytes] = []
+    for number, line in enumerate(lines, 1):
+        stripped = _LEADING.sub(b"", line, count=1)
+        if is_shell:
+            if not tops[number - 1] or not stripped.startswith(b"#"):
+                continue
+            if number == 1 and stripped.startswith(b"#!"):
+                continue
+            if _SHELLCHECK.match(stripped):
+                continue
+        else:
+            if number == 1 and line == b"---":
+                in_frontmatter = True
+                continue
+            if in_frontmatter:
+                if line == b"---":
+                    in_frontmatter = False
+                continue
+            if fence:
+                closer = _TRAILING.sub(b"", stripped, count=1)
+                if closer and closer.strip(fence) == b"" and len(closer) >= fence_length:
+                    fence = b""
+                continue
+            opener = _FENCE.match(stripped)
+            if opener:
+                fence, fence_length = stripped[:1], opener.end()
+                continue
+        if stripped.startswith(b"|") or _URL.search(line):
+            continue
+        if _one_token(stripped):
+            continue
+        cols = len(line) - len(_CONTINUATION.findall(line))
+        if cols > LIMIT:
+            findings.append(b"%s:%d: %d columns, past %d" % (name, number, cols, LIMIT))
+    return findings
+
+
+def _file_findings(root: bytes, rel: bytes) -> List[bytes]:
+    """The findings of the file at <rel> inside <root>, named <rel>; none
+    when it cannot be read."""
+    try:
+        with open(os.path.join(root, rel), "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return []
+    return line_findings(rel, data)
+
+
+def _candidates(root: bytes) -> List[bytes]:
+    """The paths, inside <root>, a root scan weighs: every regular file under
+    the scanned directories, as `find -type f` lists them, symlinks left out,
+    and each root-level *.md that is a regular file or a symlink to one."""
+    found: List[bytes] = []
+    for top in SCANNED:
+        if os.path.islink(os.path.join(root, top)):
+            continue
+        for directory, _, names in os.walk(os.path.join(root, top)):
+            for name in names:
+                path = os.path.join(directory, name)
+                try:
+                    if stat.S_ISREG(os.lstat(path).st_mode):
+                        found.append(os.path.relpath(path, root))
+                except OSError:
+                    pass
+    for name in os.listdir(root):
+        if name.endswith(b".md") and os.path.isfile(os.path.join(root, name)):
+            found.append(name)
+    return found
+
+
+def _collation_key(path: bytes):
+    """<path>'s place in the locale's collation, as `sort` places it: by the
+    locale, then by bytes where the locale finds two paths equal."""
+    return (locale.strxfrm(os.fsdecode(path)), path)
+
+
+def root_findings(root: Path) -> List[bytes]:
+    """The findings of every covered file under <root>, a directory, in the
+    order the locale's collation gives their paths."""
+    top = os.fsencode(root)
+    names = sorted((rel for rel in _candidates(top) if b"\n" not in rel and covered(rel)),
+                   key=_collation_key)
+    findings: List[bytes] = []
+    for rel in names:
+        findings.extend(_file_findings(top, rel))
+    return findings
+
+
+def _physical(directory: bytes) -> bytes:
+    """<directory> resolved as `pwd -P` resolves it."""
+    return os.path.realpath(directory or b".")
+
+
+def files_findings(files: Sequence[Path], root: Optional[Path] = None,
+                   git: Optional[Git] = None) -> List[bytes]:
+    """The findings of each of <files> in turn, each named by its path inside
+    <root> (a directory, resolved physically), else inside its own repo root
+    as <git> reads it; a file that is not a regular file, lies outside its
+    root or is not covered gives none."""
+    given = None if root is None else _physical(os.fsencode(root))
+    reader = git if git is not None else Git()
+    findings: List[bytes] = []
+    for file in files:
+        path = os.fsencode(file)
+        if not os.path.isfile(path):
+            continue
+        directory = _physical(os.path.dirname(path))
+        absolute = os.path.join(directory, os.path.basename(path))
+        top = given
+        if top is None:
+            repo = reader.toplevel_at(os.fsdecode(directory))
+            if repo is None:
+                continue
+            top = _physical(os.fsencode(repo))
+        if not absolute.startswith(top + b"/"):
+            continue
+        rel = absolute[len(top) + 1:]
+        if covered(rel):
+            findings.extend(_file_findings(top, rel))
+    return findings
+
+
+def main(argv: Sequence[str], git: Optional[Git] = None) -> int:
+    """Runs the rule on <argv>, the arguments after the program name: the
+    exit status, 0 with or without findings, 2 on a bad argument."""
+    root: Optional[str] = None
+    files: List[str] = []
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--root":
+            if not args or not os.path.isdir(args[0]):
+                stderr_write(USAGE)
+                return 2
+            root = args.pop(0)
+        elif arg.startswith("-"):
+            stderr_write(USAGE)
+            return 2
+        else:
+            files.append(arg)
+    if files:
+        findings = files_findings(files, root, git)
+    elif root is not None:
+        findings = root_findings(_physical(os.fsencode(root)))
+    else:
+        stderr_write(USAGE)
+        return 2
+    stdout_write(b"".join(line + b"\n" for line in findings).decode("utf-8", "surrogateescape"))
+    return 0

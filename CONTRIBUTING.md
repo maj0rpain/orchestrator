@@ -284,14 +284,15 @@ every `*.md` under `skills/`, `agents/`, `commands/` and `docs/`, the root
 whole-line comments of every `*.sh` under `scripts/`, outside heredoc bodies;
 never `CHANGELOG.md`, `changelog.d/` or shell code. Frontmatter, fenced code,
 table rows, lines with a URL, `# shellcheck` directives and one-token lines
-are exempt. `scripts/dev/width.sh` is the one rule, in two forms: `width.sh
-[--root <dir>] <file>...` checks the given files, judging coverage by each
-file's path inside `--root` or else its own git repo root, and `width.sh --root
-<dir>` scans every covered file under `<dir>`. It names each over-long line's
-file, line and length, and exits 0 with or without findings. `docs_lint.sh`'s
-`scan_line_width` wraps the second form.
-The project's edit hook, `scripts/dev/hook-edit-width.sh`, runs the width
-tool and, for a `.sh` file, shellcheck on each edited file, and on each `.md` or
+are exempt. `scripts/dev/width.py` (`orch.width`) is the one rule, in two
+forms: `width.py [--root <dir>] <file>...` checks the given files, judging
+coverage by each file's path inside `--root` or else its own git repo root, and
+`width.py --root <dir>` scans every covered file under `<dir>`. It names each
+over-long line's file, line and length, and exits 0 with or without findings.
+`docs_lint.sh`'s `scan_line_width` wraps the second form.
+The project's edit hook, `scripts/dev/hook-edit-width.sh`, runs the bash width
+tool `scripts/dev/width.sh`, the rule's former form, and, for a `.sh` file,
+shellcheck on each edited file, and on each `.md` or
 `.sh` file a Bash call changed in the checkout holding its cwd (a PreToolUse
 snapshot of the dirty files, compared on PostToolUse or PostToolUseFailure).
 
@@ -550,7 +551,9 @@ scripts/version-bump.py       the version-bump Action's script, run from the che
 scripts/dev/helpers.sh        the helper index: every shared test helper, or every function of one bash file, with its one-line purpose (Develop, Test helpers)
 scripts/dev/lens-bench.sh     the lens benchmark: run collects headless runs of a lens definition, measure turns them into a Markdown report of per-run cost, coverage, a summary and a diagnosis of the turns spent locating code the spec names (Develop, Measuring a lens)
 scripts/dev/section-durations.sh rewrites scripts/test/section-durations.tsv: a full refresh measures every orch_test.sh section, the other suites and shellcheck; `--stale` records only the lines out of date (Develop)
-scripts/dev/width.sh          the line-width rule, whole: which files it covers and which lines are past 80 columns; docs_lint.sh's scan_line_width wraps it (Develop)
+scripts/dev/width.py          the line-width rule's entry, run as it is or as `python3 scripts/dev/width.py`: below Python 3.9 it exits 1 with a `width.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width's main its arguments; docs_lint.sh's scan_line_width wraps its --root form (Develop)
+scripts/orch_py/orch/width.py the line-width rule, whole: which files it covers and which lines are past 80 columns, a port of width.sh byte for byte: main(argv), root_findings and files_findings, tested in `tests/test_width.py` on trees built in tmp_path
+scripts/dev/width.sh          the line-width rule's bash form, which hook-edit-width.sh still runs (Develop)
 scripts/dev/hook-edit-width.sh the project's edit hook, registered in .claude/settings.json: width.sh and shellcheck on each edited file and each file a Bash call changed (Develop)
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
 scripts/test/                 shell tests: the suites in all.sh's `suites` list (orch_test.sh is the orch.sh suite's runner), all.sh, and affected.sh, the ticket and branch verification, which runs what a change selects and falls back to all.sh only in the cases its header lists
