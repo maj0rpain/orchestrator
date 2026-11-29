@@ -3,8 +3,8 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import (agents, audits, capabilities, changelog, junie, ledger, names, orch_sh,
-                            phrases, review_pass, skills)
+from orch.docs_lint import (agents, audits, capabilities, changelog, docker, junie, ledger, names,
+                            orch_sh, phrases, review_pass, skills)
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -99,6 +99,18 @@ CHECKS = [
     *[Check("how-it-works' Autopilot Setup names " + phrase, phrases.scan_names_phrase,
             (("docs/how-it-works.md|### Setup",), phrase))
       for phrase in phrases.AUTOPILOT_SETUP],
+    Check(".dockerignore lists every pattern of .gitignore's Secrets block",
+          docker.scan_dockerignore_secrets),
+    Check("every build arg docker/compose.yaml interpolates is named in docker/.env.example",
+          docker.scan_build_args),
+    Check("docker/compose.yaml limits CPU from ORCH_CPUS and .env.example documents it",
+          docker.scan_cpu_limit),
+    Check("docker/compose.yaml limits memory from ORCH_MEMORY and .env.example documents it",
+          docker.scan_memory_limit),
+    Check("docker/.env.example names the variable of every autopilot setting",
+          docker.scan_autopilot_env),
+    Check("the pinned clone directory, the volume's mount target, the entrypoint's default and"
+          " the image's directory are one path", docker.scan_clone_dir),
     Header("review pass (#342)"),
     Check("the review pass is defined once in orch-review-pass and quick implementation runs it",
           review_pass.scan_review_pass),
