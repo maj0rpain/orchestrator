@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.14.2
+
+The repo's dev width hook and 80-column line-width rule are ported to Python
+(#4369): `scripts/dev/hook-edit-width.py` and `scripts/dev/width.py`, over
+`orch.width_hook`, `orch.width` and `orch.shell_code`, replace
+`hook-edit-width.sh` and `width.sh`, and their bash test section becomes
+pytest cases. The findings are unchanged; the hook no longer needs `jq`, and
+stays silent when python3 is missing or below 3.9.
+
 ## 6.14.1
 
 `scripts/version-bump.sh` is ported to Python as `scripts/version-bump.py`
