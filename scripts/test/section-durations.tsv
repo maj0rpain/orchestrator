@@ -27,9 +27,9 @@
 2	1	the suite start (#3582)	127c078d81e26b3b5934cddc5976bae451e15dea
 9	10	the pytest suite (#3912)	f998f06d695e3d07f8549c22c1ae2bf12f59bf44
 2	3	the counting fixture's stdin counter (#3434)	e0129b9f505a4538749145870772c3aa5850ac87
-81	96	affected.sh, the ticket verification (#2023)	714df9cbcd8c9326b11a6c6cc76e7aea3c935609
+86	103	affected.sh, the ticket verification (#2023)	12cd67176c153b24eaed828eb79d3a996ce41fe2
 6	7	the row rule (#3549)	c3b5e53307a8cbf694a6479f118b9d053c9c6409
 9	11	the shared test support, function by function (#3550)	6c53458b481be211a402f0f0ee026e6fc634c4a6
 230	285	docs_lint.sh	cbf3a59540336361a8878c0b65df5b9148f64098
-22	26	lens_bench_test.sh	ffb52c95b18f2076683217dffc8d27f1d03a136d
+24	28	lens_bench_test.sh	4e50af526679be05a3c00d8a83eb551aa27fd8ad
 82	174	shellcheck

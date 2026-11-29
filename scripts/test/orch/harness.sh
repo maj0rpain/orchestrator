@@ -4349,11 +4349,11 @@ af_row "the lens-bench script selects its test file" scripts/dev/lens-bench.sh \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh,scripts/dev/lens-bench.sh"
 af_row "a lens-bench fixture script selects its test file" scripts/dev/lens-bench/case.sh \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh,scripts/dev/lens-bench/case.sh"
-af_row "a lens-bench test fixture selects its test file" scripts/test/lens-bench/case.txt \
+af_row "a lens-bench test fixture selects its test file" scripts/orch_py/tests/lens_bench/case.txt \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
 af_row "a markdown lens-bench fixture selects the lens bench suite" scripts/dev/lens-bench/case.md \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
-af_row "a markdown lens-bench test fixture selects the lens bench suite" scripts/test/lens-bench/run-1/map.md \
+af_row "a markdown lens-bench test fixture selects the lens bench suite" scripts/orch_py/tests/lens_bench/run-1/map.md \
   "$TR_GATE,docs_lint.sh,lens_bench_test.sh"
 af_row "a Python package module selects nothing more, not the full suite" \
   scripts/orch_py/orch/cli.py "$TR_GATE,docs_lint.sh"
@@ -4400,6 +4400,8 @@ af_row "the dev width hook's entry selects nothing more, as the Python package, 
   scripts/dev/hook-edit-width.py "$TR_GATE,docs_lint.sh"
 af_row "width.py selects nothing more, as the Python package, not the harness sections" \
   scripts/dev/width.py "$TR_GATE,docs_lint.sh"
+af_row "lens-bench.py selects nothing more, as the Python package, not the harness sections" \
+  scripts/dev/lens-bench.py "$TR_GATE,docs_lint.sh"
 af_row "the shell-code awk program selects the harness sections alone" scripts/test/shell_code.awk \
   "$TR_GATE,$TR_HARNESS,docs_lint.sh"
 af_row "a docker file selects nothing more, the pytest suite testing the entry points" docker/Dockerfile \

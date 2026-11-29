@@ -4,8 +4,8 @@
 #
 # The measure cases run `lens-bench.sh measure` on output directories laid out
 # as `lens-bench.sh run` writes them - the committed, hand-built fixture under
-# scripts/test/lens-bench/, or a copy of it with a file taken away - and
-# asserts only what the run prints and its exit status. The failure modes
+# scripts/orch_py/tests/lens_bench/, or a copy of it with a file taken away -
+# and asserts only what the run prints and its exit status. The failure modes
 # worth catching: a split message counted twice, coverage judged by anything
 # but the overlap rule, a summary over the wrong values, a turn labelled or a
 # result's cost attributed to the wrong kind, and a broken directory measured
@@ -22,7 +22,7 @@ source "$DIR/test/fifo.sh"
 # shellcheck source=test_jobs.sh
 source "$DIR/test/test_jobs.sh"
 BENCH="$DIR/dev/lens-bench.sh"
-FIXTURE="$DIR/test/lens-bench"
+FIXTURE="$DIR/orch_py/tests/lens_bench"
 
 assert_eq()       { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi; }
 assert_contains() { case "$2" in *"$3"*) ok "$1" ;; *) bad "$1" "missing '$3' in: $2" ;; esac; }

@@ -35,14 +35,17 @@
 #   lens_bench_test.sh included
 #                                     their own test file
 #   the lens bench's fixture directories (scripts/dev/lens-bench/,
-#   scripts/test/lens-bench/), markdown files included
-#                                     lens_bench_test.sh (wins over *.md)
+#   scripts/orch_py/tests/lens_bench/), markdown files included
+#                                     lens_bench_test.sh (wins over *.md
+#                                     and the Python package's row)
 #   scripts/dev/ other than the lens bench, width.py, hook-edit-width.py
+#   and lens-bench.py
 #                                     the harness section file's sections
 #   the Python package (scripts/orch_py/), its tests, dev files and hook
 #   entry included, scripts/autopilot-up.py, scripts/version-bump.py,
-#   hooks/hooks.json and the dev width entries (scripts/dev/width.py,
-#   scripts/dev/hook-edit-width.py)
+#   hooks/hooks.json, the dev width entries (scripts/dev/width.py,
+#   scripts/dev/hook-edit-width.py) and the Python lens bench's entry
+#   (scripts/dev/lens-bench.py)
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
@@ -408,9 +411,9 @@ classify() {
       scripts/test/orch/*.sh)
         [ "$state" = deleted ] || sec_files+=("$f") ;;
       scripts/dev/lens-bench.sh | scripts/test/lens_bench_test.sh | \
-        scripts/dev/lens-bench/* | scripts/test/lens-bench/*)
+        scripts/dev/lens-bench/* | scripts/orch_py/tests/lens_bench/*)
         want+=(lens_bench_test.sh) ;;
-      scripts/dev/width.py | scripts/dev/hook-edit-width.py) return 0 ;;
+      scripts/dev/width.py | scripts/dev/hook-edit-width.py | scripts/dev/lens-bench.py) return 0 ;;
       scripts/test/shell_code.awk) sections_of harness ;;
       scripts/dev/*) sections_of harness ;;
       scripts/orch_py/* | scripts/autopilot-up.py | scripts/version-bump.py | hooks/hooks.json)
