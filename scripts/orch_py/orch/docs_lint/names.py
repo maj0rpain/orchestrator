@@ -10,7 +10,8 @@ import re
 from typing import List, Pattern, Sequence
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import command_files, sorted_glob, text_lines, walked_files
+from orch.docs_lint.markdown import (command_files, matching_lines, sorted_glob, text_lines,
+                                     walked_files)
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -52,12 +53,8 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     "<file>:<line>: <label>: <text>", in git's index order; the <pathspecs>,
     if any, narrow the files scanned, a ':(exclude)<path>' one dropping one.
     none when <root> is in no repository."""
-    found: List[str] = []
-    for path in Git(cwd=root).tracked_paths(pathspecs) or []:
-        for number, line in enumerate(text_lines(os.path.join(root, path)), 1):
-            if pattern.search(line):
-                found.append("%s:%d: %s: %s" % (path, number, label, line))
-    return found
+    return ["%s:%d: %s: %s" % (path, number, label, line) for path, number, line
+            in matching_lines(root, Git(cwd=root).tracked_paths(pathspecs) or [], pattern)]
 
 
 def scan_old_names(root: str) -> List[str]:

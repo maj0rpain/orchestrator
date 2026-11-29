@@ -16,9 +16,9 @@ from typing import List
 
 from orch import cli
 from orch.common import file_lines
-from orch.docs_lint.markdown import (SPACE, command_files, file_text, flat_text, md_section,
-                                     relative, skill_and_agent_files, skill_and_agent_md_files,
-                                     text_lines, walked_files)
+from orch.docs_lint.markdown import (SPACE, command_files, file_text, flat_text, matching_lines,
+                                     md_section, relative, skill_and_agent_files,
+                                     skill_and_agent_md_files, text_lines, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
 
 # --- commands (#127) ----------------------------------------------------------
@@ -85,10 +85,9 @@ SUBISSUE_CALL = re.compile("gh api[^`]*(/parent|sub_issues)|issues/[^ ]*/(parent
 def scan_subissue_endpoints(root: str) -> List[str]:
     """Each line of a file under agents/ or skills/, at any depth, that calls
     a sub-issue endpoint, as "<file>:<line>: calls a sub-issue endpoint"."""
+    files = walked_files(root, "agents") + walked_files(root, "skills")
     return ["%s:%d: calls a sub-issue endpoint" % (path, number)
-            for place in ("agents", "skills") for path in walked_files(root, place)
-            for number, line in enumerate(text_lines(os.path.join(root, path)), 1)
-            if SUBISSUE_CALL.search(line)]
+            for path, number, _ in matching_lines(root, files, SUBISSUE_CALL)]
 
 
 # --- gh calls pinned to the repo (#520) ---------------------------------------

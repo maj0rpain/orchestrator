@@ -1,5 +1,6 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
-most rules share: the file-text and text-file line readers, the Markdown section
+most rules share: the file-text and text-file line readers, the grep -n walk
+that keeps a file list's lines a pattern matches, the Markdown section
 reader and its first-block form, the sorted glob, the skill-file,
 skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
 root-relative path, a skill file's frontmatter description and its body, the
@@ -12,7 +13,7 @@ from __future__ import annotations
 import glob
 import os
 import re
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
 from orch.common import file_lines, lines_of, read_bytes, read_raw
 
@@ -39,6 +40,17 @@ def text_lines(path: str) -> List[str]:
     if b"\0" in data:
         return []
     return lines_of(data.decode("utf-8", "surrogateescape"))
+
+
+def matching_lines(root: str, paths: Iterable[str],
+                   pattern: Pattern[str]) -> Iterator[Tuple[str, int, str]]:
+    """(file, line number, line) for each line of each of <paths>, files
+    under <root> given relative to it, that <pattern> searches, as grep -n
+    reads them, in the order of <paths>."""
+    for path in paths:
+        for number, line in enumerate(text_lines(os.path.join(root, path)), 1):
+            if pattern.search(line):
+                yield path, number, line
 
 
 def relative(root: str, path: str) -> str:

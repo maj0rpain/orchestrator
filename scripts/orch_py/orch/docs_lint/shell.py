@@ -65,11 +65,11 @@ def _early_exit(segment: bytes) -> bool:
     return False
 
 
-# orch.sh runs under `set -euo pipefail`, and so does the bash test machinery
-# (the test runners, their shared setup and the gh fake the sections source).
-# In `printf '%s\n' "$v" | grep -q y`, grep exits as soon as it matches; a
-# writer still writing later lines is killed by SIGPIPE and exits 141, and
-# pipefail turns that into a false "no" although grep matched. It needs load to
+# orch.sh runs under `set -euo pipefail`, and scripts/dev/'s helpers.sh and
+# section-durations.sh set pipefail too; the test runners set none. In
+# `printf '%s\n' "$v" | grep -q y`, grep exits as soon as it matches; a writer
+# still writing later lines is killed by SIGPIPE and exits 141, and pipefail
+# turns that into a false "no" although grep matched. It needs load to
 # land, so it shows as a rare flake (#987). head exits the same way once it has
 # its lines, and a writer with more than a pipe holds left to send fails on
 # every run (#1019). The safe form passes the value as a herestring,
