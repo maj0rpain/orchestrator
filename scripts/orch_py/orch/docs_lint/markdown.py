@@ -156,6 +156,12 @@ def md_files_under(root: str, places: Sequence[str]) -> List[str]:
     return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
+def skill_and_agent_md_files(root: str) -> List[str]:
+    """Every .md file under <root>'s skills/ and agents/, at any depth, each
+    a path under <root>, all in byte order."""
+    return md_files_under(root, ("skills", "agents"))
+
+
 def walked_files(root: str, path: str) -> List[str]:
     """The files `grep -r` reads for the argument <path> under <root>, each
     under <root> as "<path>/...": <path> itself when it is a file, else every

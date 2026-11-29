@@ -285,14 +285,15 @@ def scan_side_checkout_issue(root: str) -> List[str]:
     quick = file_lines(root + "/" + QUICK)
     if "side-checkout issue" not in flat_lines(md_section(quick, "## 1. Require a linked issue")):
         found.append(QUICK + ": step 1 does not name side-checkout issue")
-    body = flat_lines(md_section(quick, "## Starting in a side checkout"))
-    if 'claude "/orchestrator:quick-implement <issue>"' not in body:
+    quick_side = flat_lines(md_section(quick, "## Starting in a side checkout"))
+    if 'claude "/orchestrator:quick-implement <issue>"' not in quick_side:
         found.append(QUICK + ': ## Starting in a side checkout does not prefill claude'
                      ' "/orchestrator:quick-implement <issue>"')
-    if "--issue" not in body:
+    if "--issue" not in quick_side:
         found.append(QUICK + ": ## Starting in a side checkout does not pass --issue")
-    body = flat_lines(md_section(file_lines(root + "/" + FLOW), "### Starting in a side checkout"))
-    if 'claude "/orchestrator:next"' not in body:
+    flow_side = flat_lines(md_section(file_lines(root + "/" + FLOW),
+                                      "### Starting in a side checkout"))
+    if 'claude "/orchestrator:next"' not in flow_side:
         found.append(FLOW + ': ### Starting in a side checkout does not prefill claude'
                      ' "/orchestrator:next"')
     entry = flat_text(glossary.show_file(root + "/GLOSSARY.md", "Side checkout"))

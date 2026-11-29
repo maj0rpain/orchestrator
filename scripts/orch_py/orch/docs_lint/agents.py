@@ -15,6 +15,7 @@ from orch import agent
 from orch.docs_lint.markdown import (SPACE, file_lines, file_text, files_present, flat_lines,
                                     flat_text, md_section, relative, skill_description,
                                     skill_md_files, sorted_glob)
+from orch.docs_lint.names import name_line
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -251,8 +252,7 @@ def scan_agent_frontmatter(root: str) -> List[str]:
         agent_name = os.path.basename(path)[:-len(".md")]
         where = "agents/%s.md: " % agent_name
         lines = file_lines(path)
-        name = first_line(lines, "name: ")
-        name = "" if name is None else name[len("name: "):]
+        name = name_line(path)
         if name != agent_name:
             found.append(where + "name: is '%s', not its file" % name)
         tools = first_line(lines, "tools:")

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, committed, git_repo, lint_section, run_git, write
+from conftest import answered, committed, git_repo, lines, lint_section, run_git, write
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -128,9 +128,9 @@ def commit(repo, files):
     committed(repo, files, "change")
 
 
-def fragment(name, *lines):
-    """changelog.d/<name> holding <lines>, for commit."""
-    return {"changelog.d/" + name: "".join(line + "\n" for line in lines)}
+def fragment(name, *texts):
+    """changelog.d/<name> holding <texts> as its lines, for commit."""
+    return {"changelog.d/" + name: lines(*texts)}
 
 
 def test_one_well_formed_new_fragment_is_spared(repo, gh):

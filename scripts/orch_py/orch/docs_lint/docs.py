@@ -9,8 +9,9 @@ import os
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, md_files_under, md_section,
-                                    md_section_first_block, relative, sorted_glob, text_lines)
+from orch.docs_lint.markdown import (SPACE, file_lines, file_text, md_section,
+                                    md_section_first_block, relative, skill_and_agent_md_files,
+                                    sorted_glob, text_lines)
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
 
@@ -21,12 +22,6 @@ from orch.docs_lint.markdown import (SPACE, file_lines, file_text, md_files_unde
 # (${CLAUDE_PLUGIN_ROOT}/docs/, <plugin root>/docs/) is checked; one under any
 # other directory is not ours.
 DOCS_PATH = re.compile("(^|[^A-Za-z0-9_./-]|[}>]/)docs/[A-Za-z0-9_./<>*-]*\\.md")
-
-
-def skill_and_agent_md_files(root: str) -> List[str]:
-    """Every .md file under <root>'s skills/ and agents/, at any depth, each
-    a path under <root>, all in byte order."""
-    return md_files_under(root, ("skills", "agents"))
 
 
 def scan_docs_paths(root: str) -> List[str]:

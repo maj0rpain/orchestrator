@@ -16,13 +16,13 @@ from typing import List
 
 from orch import cli
 from orch.docs_lint.markdown import (SPACE, command_files, file_lines, file_text, flat_text,
-                                    md_files_under, md_section, relative, skill_and_agent_files,
-                                    text_lines, walked_files)
+                                    md_section, relative, skill_and_agent_files,
+                                    skill_and_agent_md_files, text_lines, walked_files)
+from orch.docs_lint.orch_sh import USES_ORCH
 
 # --- commands (#127) ----------------------------------------------------------
 
 OFFERED = re.compile("/orchestrator:([a-z][a-z-]*)")
-RUNS_ORCH = re.compile(r"orch\.sh|\$ORCH")
 # A command follows either one of its skill's sections (the flow steps,
 # spec-review) or the whole skill (release, #139).
 ROUTE = re.compile(r"`orchestrator:orch-[a-z-]+` and follow it(s \*\*[^*]+\*\* section|\.)")
@@ -47,7 +47,7 @@ def scan_command_runs_orch(root: str) -> List[str]:
     """Each command that runs orch.sh itself rather than leaving the work to
     the skill it routes to."""
     return [relative(root, path) + ": runs orch.sh itself" for path in command_files(root)
-            if any(RUNS_ORCH.search(line) for line in text_lines(path))]
+            if any(USES_ORCH.search(line) for line in text_lines(path))]
 
 
 def scan_command_routes(root: str) -> List[str]:
@@ -107,7 +107,7 @@ def scan_unpinned_gh(root: str) -> List[str]:
     """Each gh call in a skill or agent file that passes no -R, as "<file>:
     gh call without -R: <call>"."""
     return ["%s: gh call without -R: %s" % (relative(root, path), call)
-            for path in md_files_under(root, ("agents", "skills"))
+            for path in skill_and_agent_md_files(root)
             for call in GH_CALL.findall(flat_text(file_text(path)))
             if not PINNED.search(call)]
 

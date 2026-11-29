@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import write
+from conftest import lines, write
 from orch.docs_lint import ledger
 
 TEST_TREE = Path(__file__).resolve().parents[2] / "test" / "test_tree.sh"
@@ -65,7 +65,7 @@ def fixture(tmp_path, template):
 def appended(path, *texts):
     """<texts>, each ending in a newline, added to the end of <path>."""
     with open(str(path), "a") as f:
-        f.write("".join(text + "\n" for text in texts))
+        f.write(lines(*texts))
 
 
 def replaced(path, old, new):

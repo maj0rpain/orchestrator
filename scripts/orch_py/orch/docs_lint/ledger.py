@@ -18,8 +18,9 @@ import os
 import re
 from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from orch.common import byte_lines, read_bytes
+from orch.common import byte_lines
 from orch.docs_lint.checks import Check, Run, nothing
+from orch.docs_lint.markdown import file_lines
 from orch.wait import blob_hash
 
 LEDGER_FILE = "scripts/test/section-durations.tsv"
@@ -31,19 +32,13 @@ STALE_FIX = "run scripts/dev/section-durations.sh --stale"
 FULL_FIX = "run the full refresh (scripts/dev/section-durations.sh with no argument)"
 
 
-def _lines(path: str) -> List[str]:
-    """The lines of the file at <path> as awk reads its records, read
-    through surrogateescape; none when it cannot be read."""
-    return [line.decode("utf-8", "surrogateescape") for line in byte_lines(read_bytes(path))]
-
-
 def suites_read(file: str, suite_dir: str) -> Tuple[List[str], str]:
     """The suites list of the one `suites=(...)` line of the all.sh at
     <file>, split as bash's read splits it, and "" - or no suites and the
     message saying why: no such line or more than one, an empty list, or a
     name that is no file in <suite_dir>. A missing <file> reads as an empty
     list, as the bash's failed grep leaves it."""
-    found = [line for line in _lines(file) if line.startswith("suites=(")]
+    found = [line for line in file_lines(file) if line.startswith("suites=(")]
     if os.path.isfile(file) and len(found) != 1:
         return [], "%s holds %d suites=( lines, not one" % (file, len(found))
     listed = found[0][len("suites=("):].split(")", 1)[0] if found else ""
@@ -156,7 +151,7 @@ def ledger_states(fingerprints: List[str], durations: str) -> List[str]:
         fp.setdefault(fields[0], fields[1] if len(fields) > 1 else "")
     count: Dict[str, int] = {}
     shape: Dict[str, Tuple[int, str]] = {}
-    for line in _lines(durations):
+    for line in file_lines(durations):
         fields = _fields(line)
         if not (len(fields) in (3, 4) and _DIGITS.fullmatch(fields[0])
                 and _DIGITS.fullmatch(fields[1]) and fields[2]):

@@ -70,15 +70,22 @@ def python_tops(paths):
     return tops
 
 
-@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
-def test_top_level_lines_match_shell_code_awk_over_the_repo_and_the_planted_files(tmp_path):
+@pytest.fixture(scope="module")
+def shell_files(tmp_path_factory):
+    """Every scripts/**/*.sh file of the repo, then each file harness.sh's
+    shell code section plants, written into one directory: their paths."""
     planted = planted_files()
     assert len(planted) >= 10, "harness.sh's shell code section plants its files"
+    folder = tmp_path_factory.mktemp("planted")
     for name, data in planted:
-        (tmp_path / name).write_bytes(data)
+        (folder / name).write_bytes(data)
     paths = sorted(p for p in (REPO / "scripts").rglob("*.sh") if p.is_file())
-    paths += [tmp_path / name for name, _ in planted]
-    assert python_tops(paths) == awk_tops(paths)
+    return paths + [folder / name for name, _ in planted]
+
+
+@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
+def test_top_level_lines_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
+    assert python_tops(shell_files) == awk_tops(shell_files)
 
 
 def awk_words(paths):
@@ -105,13 +112,8 @@ def python_words(paths):
 
 
 @pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
-def test_words_views_match_shell_code_awk_over_the_repo_and_the_planted_files(tmp_path):
-    planted = planted_files()
-    for name, data in planted:
-        (tmp_path / name).write_bytes(data)
-    paths = sorted(p for p in (REPO / "scripts").rglob("*.sh") if p.is_file())
-    paths += [tmp_path / name for name, _ in planted]
-    assert python_words(paths) == awk_words(paths)
+def test_words_views_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
+    assert python_words(shell_files) == awk_words(shell_files)
 
 
 def views(*lines):
