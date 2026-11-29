@@ -123,9 +123,7 @@ from orch.liveness import record_alive, record_of, record_pid
 from orch.root import checkout_root
 from orch.wait import still_running, wait_block
 
-# The verbs, each a Verification method of its name. docs_lint.sh reads this
-# line as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."`
-# line.
+# The verbs, each a Verification method of its name.
 OPS = "run|stop"
 
 USAGE = "usage: orch.sh verification run <command> | stop <checkout>"

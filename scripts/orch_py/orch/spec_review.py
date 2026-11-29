@@ -62,8 +62,7 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violatio
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
 from orch.wait import StoredTotal, still_running, wait_block
 
-# The verbs. docs_lint.sh reads a converted noun's verbs from this line, so it
-# stays one `OPS = "<verb>|..."` line.
+# The verbs.
 OPS = "begin|check|apply|wait|prompt"
 
 BEGIN_USAGE = "usage: orch.sh spec-review begin <n> [--carry]"

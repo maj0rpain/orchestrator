@@ -1,6 +1,6 @@
 """orch.sh's glossary noun (ADR-0067): the root GLOSSARY.md, read an entry at
-a time, and the one parser of its entry grammar, which docs_lint's
-glossary_entry reads a fixture file through too (show_file).
+a time, and the one parser of its entry grammar, which orch.docs_lint's side
+checkout rule reads a plugin root's glossary through too (show_file).
 
 A reader needs only the entries for the terms in front of it, not the whole
 glossary, so the entry grammar lives here, tested, rather than re-derived in
@@ -34,8 +34,7 @@ from orch.common import die, lines_of, read_raw, stderr_write, stdout_write, war
 from orch.git import Git
 from orch.root import checkout_root
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"
 
 NO_ENTRIES = ("GLOSSARY.md has no entries orch.sh can read (an entry starts at a"

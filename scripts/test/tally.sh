@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # PASS, FAIL and SKIP are read by the summary
 #
-# Sourced by every suite (orch_test.sh and the six standalone ones): the
-# assertion tally, kept in a file so an assertion made inside a `( ... )`
-# subshell still counts. Sourcing it only defines functions.
+# Sourced by orch_test.sh, the one suite in all.sh's list that keeps this tally
+# (docs_lint.sh execs the Python linter, which keeps its own): the assertion
+# tally, kept in a file so an assertion made inside a `( ... )` subshell still
+# counts. Sourcing it only defines functions.
 #
 # Every assertion appends one line - ok, bad or skip - to the run's tally file,
 # which tally_init creates under the suite's own temp root. Its path lives in a
@@ -34,7 +35,8 @@ tally_read() {
   done
 }
 
-# tally_summary: the standalone suites' shared ending, the last command of each.
+# tally_summary: a standalone suite's ending, its last command. No suite in
+# all.sh's list calls it now; harness.sh's standalone-tally section does.
 # Calls tally_read, prints a blank line and "<PASS> passed, <FAIL> failed", and
 # returns non-zero when any assertion failed, so its status is the suite's exit
 # status. Prints no skip count.

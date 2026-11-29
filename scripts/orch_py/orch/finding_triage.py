@@ -49,9 +49,7 @@ from orch.repo import RepoPin
 from orch.root import checkout_root
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
-# The verbs, each a FindingTriage method of its name. docs_lint.sh reads this
-# line as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."`
-# line.
+# The verbs, each a FindingTriage method of its name.
 OPS = "scan|apply|bundle"
 
 SCAN_USAGE = "usage: orch.sh finding-triage scan [--all] [<issue> | --pr <n>]"

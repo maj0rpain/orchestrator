@@ -1,0 +1,291 @@
+"""The docs linter's agents rules: the host fallback for starting a plugin
+agent and the implementer's dispatch contract are each stated once (#181);
+every start of a plugin agent reads its role's agent setting (#1359); each
+spec-review lens owns its brief as a plugin agent (#177) and its description
+names the skills that run the spec review; every agent is named for its file
+and declares a safe tools: list (ADR-0026); and the closer's Filing section
+names every labelled line of a filed finding's body."""
+from __future__ import annotations
+
+import os
+import re
+from typing import List, Optional, Pattern, Sequence, Tuple
+
+from orch import agent
+from orch.common import file_lines
+from orch.docs_lint.markdown import (SPACE, agent_files, file_text, files_present, flat_lines,
+                                     flat_text, md_section, relative, skill_description,
+                                     skill_md_files, sorted_glob, tree_files)
+from orch.docs_lint.names import name_line
+
+# The implementer's report lines. Its contract's one copy is
+# agents/orch-implementer.md, so a skill naming five or more of them is a
+# second copy: the five original ones with `Evidence` or without it, or
+# `Evidence` in place of one of them.
+REPORT_LINES = ("Ticket", "Commits", "Verification", "Criteria", "Deviation", "Evidence")
+_PARAGRAPH_BREAK = re.compile("\n\n+")
+
+
+def paragraphs(text: str) -> List[str]:
+    """<text>'s paragraphs as awk's paragraph mode (RS = "") reads them:
+    split at each run of empty lines, leading and trailing newlines
+    dropped."""
+    text = text.strip("\n")
+    return _PARAGRAPH_BREAK.split(text) if text else []
+
+
+def scan_dispatch_copies(root: str) -> List[str]:
+    """Each skill file that restates the implementer's report lines, and one
+    line per paragraph of it that restates the general-purpose-agent tier: a
+    general-purpose agent briefed with a plugin agent's file. A
+    general-purpose agent named with no agent file is not the tier."""
+    found: List[str] = []
+    for path in skill_md_files(root):
+        text = file_text(path)
+        if sum("`%s`" % line in text for line in REPORT_LINES) >= 5:
+            found.append(relative(root, path) + ": restates the implementer's six report lines")
+        for paragraph in paragraphs(text):
+            if "general-purpose" in paragraph and ("agents/" in paragraph
+                                                   or "agent's file" in paragraph):
+                found.append(relative(root, path) + ": restates the general-purpose-agent tier")
+    return found
+
+
+# A file starts a plugin agent when, read flattened (with its SKILL.md for a
+# sibling skill file), it starts one under the `orchestrator:` plugin scope -
+# its roles then come from the orch- agent names the file itself gives, never
+# from an agent's file path - or when it points at a shared section that starts
+# one: **Dispatching a subagent** starts the implementer, **A driver's base
+# sync** and **A driver's ticket resolution** the resolver. A skill's scoped
+# name, such as `orchestrator:orch-flow`, is not a start, and a **Start a fresh
+# subagent** pointer is not a read.
+SCOPED_START = re.compile("`orchestrator:` plugin scope|subagent_type|orchestrator:<agent>")
+DRIVER_RESOLVER = re.compile(r"\*\*A driver's (base sync|ticket resolution)\*\*")
+SETTINGS_POINTER = re.compile(r"\*\*Agent settings\*\*|#agent-settings\)")
+SHAPES_MODULE = "scripts/orch_py/orch/agent.py"
+
+
+def agent_start_files(root: str) -> List[str]:
+    """Every file a start site can live in: each skill file, then every .md
+    file under agents/ and docs/, at any depth, in byte order, as find lists
+    them."""
+    return skill_md_files(root) + tree_files(root, ("agents", "docs"), ".md", links=False)
+
+
+def name_shapes() -> List[Tuple[str, Pattern[str]]]:
+    """Each plugin agent name shape as (role, the unanchored ERE its glob
+    stands for), read from orch.agent when the rule runs, a shape with no
+    role or no glob left out."""
+    return [(role, re.compile(agent.agent_shape_ere(glob)))
+            for role, glob in agent.AGENT_NAME_SHAPES if role and glob]
+
+
+def agent_names(text: str, shapes: Sequence[Tuple[str, Pattern[str]]]) -> List[str]:
+    """Each orch- agent name <text> gives, as grep -oE reads the shapes'
+    alternation, leftmost-longest: a name with its leading / or trailing .md
+    when it has one."""
+    named = [re.compile(r"/?\b(?:%s)\b(\.md)?" % shape.pattern) for _, shape in shapes]
+    first = re.compile("|".join("(?:%s)" % shape.pattern for shape in named))
+    names: List[str] = []
+    at = 0
+    while True:
+        found = first.search(text, at)
+        if found is None:
+            return names
+        end = max(match.end() for match in (shape.match(text, found.start()) for shape in named)
+                  if match)
+        names.append(text[found.start():end])
+        at = end
+
+
+def started_roles(text: str, context: str,
+                  shapes: Sequence[Tuple[str, Pattern[str]]]) -> List[str]:
+    """The roles of the plugin agents a file whose flattened text is <text>
+    starts, read in <context>, sorted and each once."""
+    roles: List[str] = []
+    any_shape = "(%s)" % "|".join(shape.pattern for _, shape in shapes)
+    if SCOPED_START.search(context) or re.search("orchestrator:" + any_shape, context):
+        for name in agent_names(text, shapes):
+            if name.startswith("/") or name.endswith(".md"):
+                continue
+            role = shape_role(name, shapes)
+            if role is not None:
+                roles.append(role)
+    if "**Dispatching a subagent**" in text:
+        roles.append("implementer")
+    if DRIVER_RESOLVER.search(text):
+        roles.append("resolver")
+    return sorted(set(roles))
+
+
+def shape_role(name: str, shapes: Sequence[Tuple[str, Pattern[str]]]) -> Optional[str]:
+    """The role of the first shape <name> is wholly, or None."""
+    for role, shape in shapes:
+        if shape.fullmatch(name):
+            return role
+    return None
+
+
+def with_newline(text: str) -> str:
+    """<text> ending in a newline, as awk prints a file's last line; "" for
+    an empty file."""
+    return text if not text or text.endswith("\n") else text + "\n"
+
+
+def scan_agent_settings(root: str) -> List[str]:
+    """Each start site that does not point at docs/host-capabilities.md's
+    **Agent settings**, and each role it starts without naming `agent get
+    <role>`. A sibling skill file is read with its own SKILL.md, the
+    entrypoint always loaded ahead of it, never with other sibling files, so a
+    role started there can read its setting once in SKILL.md."""
+    shapes = name_shapes()
+    if not shapes:
+        return [SHAPES_MODULE + ": no AGENT_NAME_SHAPES read"]
+    found: List[str] = []
+    for path in agent_start_files(root):
+        raw = file_text(path)
+        text = flat_text(raw)
+        skill = os.path.dirname(path) + "/SKILL.md"
+        context = text
+        if (path.startswith(root + "/skills/") and os.path.basename(path) != "SKILL.md"
+                and os.path.isfile(skill)):
+            context = flat_text(with_newline(file_text(skill)) + with_newline(raw))
+        roles = started_roles(text, context, shapes)
+        if not roles:
+            continue
+        name = relative(root, path)
+        if not SETTINGS_POINTER.search(context):
+            found.append(name + ": starts a plugin agent but does not point at **Agent settings**")
+        found += [name + ": starts an agent of the %s role but does not name agent get %s"
+                  % (role, role) for role in roles if "agent get " + role not in context]
+    return found
+
+
+# Each lens owns its brief as a plugin agent, the way the review loop's
+# reviewers own theirs (ADR-0018), so orch-spec-review carries only the
+# lens-to-agent table, and the host fallback runs a lens from its agent file.
+LENSES = ("fidelity", "consistency", "testability", "implementability")
+# The characters a tools: line's list is read without, as `tr -d '[] '`.
+UNLISTED = {ord(char): None for char in "[] "}
+
+
+def first_line(lines: List[str], prefix: str) -> Optional[str]:
+    """The first of <lines> starting with <prefix>, or None."""
+    return next((line for line in lines if line.startswith(prefix)), None)
+
+
+def scan_lens_briefs(root: str) -> List[str]:
+    """Each lens brief out of place. The briefs' one copy is each lens
+    agent's ## Brief section, so the check is on structure, never on the
+    briefs' wording: every lens agent has a non-empty ## Brief, and no
+    orch-spec-review .md file has a **<Lens> brief.** heading. A lens writes
+    its findings to one file (#1115), so it also has Write in its tools: list
+    and a ## The findings file section saying which file."""
+    found: List[str] = []
+    for lens in LENSES:
+        path = "agents/orch-lens-%s.md" % lens
+        if os.path.isfile(root + "/" + path):
+            lines = file_lines(root + "/" + path)
+            brief = md_section(lines, "## Brief")
+            if brief is None:
+                found.append(path + ": has no ## Brief section")
+            elif not any(char not in SPACE for line in brief for char in line):
+                found.append(path + ": has an empty ## Brief section")
+            listed = (first_line(lines, "tools:") or "").translate(UNLISTED).split(",")
+            if "Write" not in listed and "tools:Write" not in listed:
+                found.append(path + ": has no Write in its tools: list")
+            if md_section(lines, "## The findings file") is None:
+                found.append(path + ": has no ## The findings file section")
+        heading = "**%s brief.**" % lens.capitalize()
+        found += [relative(root, skill) + ": carries the %s heading" % heading
+                  for skill in sorted_glob(root, "skills/orch-spec-review/*.md")
+                  if os.path.isfile(skill) and heading in file_text(skill)]
+    return found
+
+
+def scan_lens_description_starters(root: str) -> List[str]:
+    """Each lens agent file missing, and each skill its frontmatter
+    description does not name: orch-flow for every lens, orch-quick-implement
+    for every lens but Fidelity. Junie's capability filter sees the
+    description, so it must name the skill that runs the spec review."""
+    found, present = files_present(root, ["agents/orch-lens-%s.md" % lens for lens in LENSES])
+    for path in present:
+        description = skill_description(root + "/" + path)
+        for skill in ("orch-flow", "orch-quick-implement"):
+            if skill == "orch-quick-implement" and path == "agents/orch-lens-fidelity.md":
+                continue
+            if skill not in description:
+                found.append(path + ": description does not name " + skill)
+    return found
+
+
+# Every agent declares its name and its allowlist. Claude Code and Junie CLI
+# both read a YAML flow list as the allowlist (#204, ADR-0024), and an agent
+# listing Agent, Skill or AskUserQuestion could start sub-agents, invoke a
+# skill, or block on a human (#262, ADR-0026). The fixer and the closer build
+# as the implementer does, so their allowlists are copies of its.
+FORBIDDEN_TOOLS = ("Agent", "Skill", "AskUserQuestion")
+IMPLEMENTER_COPIES = ("orch-fixer", "orch-closer")
+AUDITORS = ("orch-code-auditor", "orch-test-auditor")
+AUDITOR_TOOLS = "tools: [Read, Grep, Glob, Write]"
+# A word of the tools: list, split as bash splits an unquoted expansion.
+_WORD_BREAK = re.compile("[ \t\n]+")
+
+
+def scan_agent_frontmatter(root: str) -> List[str]:
+    """Each way an agent is off the rule: its name: line is not its file's
+    name, it declares no tools: line, the line is no YAML flow list, it lists
+    a forbidden tool, the fixer's or the closer's is not the implementer's, or
+    an auditor's is not exactly Read, Grep, Glob, Write. Each reads the
+    file's first name: and tools: lines."""
+    found: List[str] = []
+    implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
+    for path in agent_files(root):
+        agent_name = os.path.basename(path)[:-len(".md")]
+        where = "agents/%s.md: " % agent_name
+        lines = file_lines(path)
+        name = name_line(path)
+        if name != agent_name:
+            found.append(where + "name: is '%s', not its file" % name)
+        tools = first_line(lines, "tools:")
+        if tools is None:
+            found.append(where + "declares no tools:")
+            continue
+        if not (tools.startswith("tools: [") and tools.endswith("]")):
+            found.append(where + "tools: is not a YAML flow list")
+        listed = tools[len("tools: "):] if tools.startswith("tools: ") else tools
+        for tool in _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " ")):
+            if tool in FORBIDDEN_TOOLS:
+                found.append(where + "lists " + tool)
+        if agent_name in IMPLEMENTER_COPIES and tools != implementer:
+            found.append(where + "tools: is not the implementer's")
+        if agent_name in AUDITORS and tools != AUDITOR_TOOLS:
+            found.append(where + "tools: is not exactly Read, Grep, Glob, Write")
+    return found
+
+
+# The six labels - **Spec question:** only on a spec question - are the field
+# names of a filed finding's body format, which `review file` renders from its
+# flags and the finding-triage skill's prose reads. The closer's **Filing**
+# section names each one as the line `review file` renders from its flag, so a
+# label dropped there is a field that skill's reader cannot find described.
+# Every label stays pinned, not only the ones orch.sh's scan parses. Under
+# ADR-0027 this is a structural rule, not a phrase pin: the labels are the
+# field names of a body format, and checking that a section names them is like
+# checking for a required heading.
+CLOSER = "agents/orch-closer.md"
+FILING = "## Filing"
+FILING_LINES = ("**Axis:**", "**Severity:**", "**Location:**", "**PR:**",
+                "**Why not fixed in the loop:**", "**Spec question:**")
+
+
+def scan_closer_filing(root: str) -> List[str]:
+    """Each labelled body line the closer's ## Filing section does not name,
+    read flattened so a label wrapped across lines still counts, or, once
+    per label, the section itself when it is missing."""
+    section = md_section(file_lines(root + "/" + CLOSER), FILING)
+    if section is None:
+        return ["%s: no %s section" % (CLOSER, FILING)] * len(FILING_LINES)
+    body = flat_lines(section)
+    return ["%s: %s does not name %s" % (CLOSER, FILING, label)
+            for label in FILING_LINES if label not in body]

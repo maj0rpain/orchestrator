@@ -40,8 +40,7 @@ from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, tick
                          ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "publish|state"
 
 MALFORMED = "the breakdown draft is malformed: "

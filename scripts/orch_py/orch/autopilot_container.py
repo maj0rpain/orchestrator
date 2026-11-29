@@ -49,7 +49,7 @@ from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
-# target, one literal, which docs_lint.sh's scan_clone_dir reads.
+# target.
 CLONE_DIR_DEFAULT = "/home/orch/repo"
 # What a refused clone's line ends with: the two ways out.
 CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"

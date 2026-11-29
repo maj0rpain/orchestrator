@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 #
-# Sourced by every suite runner in all.sh's suites list, as its second code
-# line, so a suite started from a git hook never acts on the caller's
-# repository. Defines one name list and one function, and runs nothing.
+# Sourced by orch_test.sh and affected.sh, as the second code line of each, so
+# a suite started from a git hook never acts on the caller's repository.
+# docs_lint.sh, the other suite in all.sh's list, execs
+# scripts/test/docs_lint.py, which clears the same variables through
+# orch.docs_lint's git_env. Defines one name list and one function, and runs
+# nothing.
 #
 # TEST_GIT_ENV_IDENTITY: the six commit-identity variables, the one list of
 # them - test_git_env_clear unsets them, and the isolation section checks them.

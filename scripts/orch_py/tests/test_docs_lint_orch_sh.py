@@ -1,0 +1,307 @@
+"""The docs linter's orch.sh rules, orch.docs_lint.orch_sh, in process on
+tmp_path roots: orch.sh resolved the documented way for a file's form, run
+through bash, no <plugin root>/ placeholder, and orch-flow's skills-only stop
+text copied word for word. Every fixture self-test the bash rules held carries
+over; each test asserts only what a rule returns, or what a run of their
+registry checks prints and exits with."""
+from __future__ import annotations
+
+import textwrap
+
+import pytest
+
+from conftest import answered, lint_section, write
+from orch import docs_lint
+from orch.docs_lint.orch_sh import (scan_orch_bash, scan_orch_resolution,
+                                    scan_plugin_root_placeholder, scan_stop_text)
+
+ORCH_LINE = 'ORCH="${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh"'
+CC_DESC = "Does a thing. Claude Code only."
+CC_STOP = ("If `orch.sh` is not there, stop: this is Claude Code only and needs the full"
+           " orchestrator plugin (`/plugin install orchestrator@orchestrator`).")
+STOP = ("If `orch.sh` is at none of these paths, stop: this is a skills-only install."
+        " Install the full plugin (or as a Junie extension, which is unverified).")
+
+
+RELATIVE = ("If `CLAUDE_PLUGIN_ROOT` is unset and the host gave this skill's directory, `ORCH` is"
+            " `scripts/orch.sh` two directories above this skill's own directory (the plugin"
+            " root).")
+JUNIE = ("Otherwise run `ls \"$HOME\"/.junie/extensions/*/orchestrator/scripts/orch.sh`"
+         " (the Junie CLI install).")
+JUNIE_ONE = "If it prints one path, `ORCH` is that path."
+JUNIE_MANY = "If it prints more than one, stop and show the human the paths."
+JUNIE_LOOKUP = ("If `CLAUDE_PLUGIN_ROOT` is unset, run"
+                " `ls \"$HOME\"/.junie/extensions/*/orchestrator/scripts/orch.sh`"
+                " (the Junie CLI install).")
+ROOT_FALLBACK = "If `CLAUDE_PLUGIN_ROOT` is unset, the plugin root is"
+ROOT_RELATIVE = "two directories above this skill's own directory"
+ROOT_JUNIE = "two directories above the `orch.sh` that `ls` printed"
+PLUGIN_ROOT_FENCE = ("```", 'sed -n 1p "${CLAUDE_PLUGIN_ROOT}/agents/orch-fixer.md"', "```")
+RUN = 'Run `bash "$ORCH" status`.'
+
+
+def documented_form(*without):
+    """The documented cross-host orch.sh resolution, as lines, less each step
+    in <without>."""
+    return ["```", ORCH_LINE, "```"] + [step for step in (RELATIVE, JUNIE, JUNIE_ONE, JUNIE_MANY)
+                                        if step not in without]
+
+
+def cc_skill(root, description, *body):
+    """The skill orch-cc under <root>, its frontmatter naming <description>,
+    then a blank line and <body>."""
+    write(root, "skills/orch-cc/SKILL.md", "---", "name: orch-cc", "description: " + description,
+          "---", "", *body)
+
+
+# --- orch.sh resolution (#123) ------------------------------------------------
+
+@pytest.mark.parametrize("lines, finding", [
+    (["Run `${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh status`."],
+     "CLAUDE_PLUGIN_ROOT outside the ORCH= line and its fallback"),
+    (["```", ORCH_LINE, "```", RELATIVE], "uses orch.sh without the Junie step"),
+    (documented_form(RELATIVE), "uses orch.sh without the relative step"),
+    (documented_form(JUNIE_ONE), "uses orch.sh without the one-install step"),
+    (documented_form(JUNIE_MANY), "uses orch.sh without the stop on several Junie installs"),
+    (documented_form(JUNIE_ONE) + [JUNIE_ONE], "resolves orch.sh out of the documented order"),
+    (documented_form()[3:], "uses orch.sh without the ORCH= line"),
+    (list(PLUGIN_ROOT_FENCE), "CLAUDE_PLUGIN_ROOT outside the ORCH= line and its fallback"),
+    (list(PLUGIN_ROOT_FENCE) + [ROOT_FALLBACK + " " + ROOT_RELATIVE + "."],
+     "names the plugin root without the Junie step"),
+    (list(PLUGIN_ROOT_FENCE) + [ROOT_FALLBACK + " " + ROOT_RELATIVE + ".",
+                                "Elsewhere, " + ROOT_JUNIE + "."],
+     "names the plugin root without the Junie step"),
+    (list(PLUGIN_ROOT_FENCE) + [ROOT_FALLBACK + " found as for `ORCH`:",
+                                ROOT_JUNIE + ", else " + ROOT_RELATIVE + "."],
+     "names the plugin root out of the documented order"),
+], ids=["bare variable", "no Junie step", "no relative step", "no one-install step",
+        "no several-installs stop", "steps out of order", "no ORCH= line",
+        "plugin-root path with no fallback", "fallback with no Junie step",
+        "Junie step outside the sentence", "Junie before relative"])
+def test_a_command_off_the_cross_host_form_is_flagged(tmp_path, lines, finding):
+    write(tmp_path, "commands/orch.md", *lines)
+
+    assert finding.join(["commands/orch.md: ", ""]) in scan_orch_resolution(str(tmp_path))
+
+
+@pytest.mark.parametrize("lines", [
+    documented_form(),
+    documented_form() + list(PLUGIN_ROOT_FENCE) + [
+        ROOT_FALLBACK + " found as for `ORCH`:",
+        ROOT_RELATIVE + " when the host gave it, else " + ROOT_JUNIE + "."],
+    ["Does nothing that needs the plugin."],
+], ids=["documented form", "plugin-root path with its fallback", "no orch.sh"])
+def test_a_command_on_the_cross_host_form_is_spared(tmp_path, lines):
+    write(tmp_path, "commands/orch.md", *lines)
+
+    assert scan_orch_resolution(str(tmp_path)) == []
+
+
+def test_the_documented_form_wrapped_at_80_columns_is_spared(tmp_path):
+    flowed = textwrap.fill(" ".join(documented_form()[3:]), 80, break_on_hyphens=False)
+    write(tmp_path, "commands/orch.md", *documented_form()[:3], flowed)
+
+    assert scan_orch_resolution(str(tmp_path)) == []
+
+
+def test_a_reference_file_is_spared_the_orch_block_but_held_to_the_plugin_root_sentence(
+        tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", *documented_form())
+    write(tmp_path, "skills/orch-x/ref.md", RUN)
+    write(tmp_path, "skills/orch-x/root-ref.md", *PLUGIN_ROOT_FENCE,
+          ROOT_FALLBACK + " " + ROOT_RELATIVE + ".")
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/orch-x/root-ref.md: names the plugin root without the Junie step"]
+
+
+def test_a_skill_md_whose_sibling_reference_file_uses_orch_must_carry_the_orch_line(tmp_path):
+    write(tmp_path, "skills/orch-sib/SKILL.md", "# Sib", "", "Read ref.md.")
+    write(tmp_path, "skills/orch-sib/ref.md", RUN)
+
+    assert "skills/orch-sib/SKILL.md: uses orch.sh without the ORCH= line" in (
+        scan_orch_resolution(str(tmp_path)))
+
+
+def test_a_marked_skill_and_its_reference_file_on_the_claude_code_only_form_are_spared(
+        tmp_path):
+    cc_skill(tmp_path, CC_DESC, "```", ORCH_LINE, "```", CC_STOP, RUN)
+    write(tmp_path, "skills/orch-cc/ref.md", RUN)
+    assert scan_orch_resolution(str(tmp_path)) == []
+
+    cc_skill(tmp_path, CC_DESC, "Does nothing that needs the plugin.")
+    write(tmp_path, "skills/orch-cc/ref.md", "Nor does this.")
+    assert scan_orch_resolution(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("body, findings", [
+    ([JUNIE_LOOKUP, RUN], ["CLAUDE_PLUGIN_ROOT outside the ORCH= line",
+                           "Claude Code only skill carries the Junie lookup",
+                           "uses orch.sh without the ORCH= line"]),
+    ([RUN], ["uses orch.sh without the ORCH= line"]),
+    (["Read `${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh`."],
+     ["CLAUDE_PLUGIN_ROOT outside the ORCH= line", "uses orch.sh without the ORCH= line"]),
+    ([ROOT_FALLBACK + " two directories above this skill."],
+     ["CLAUDE_PLUGIN_ROOT outside the ORCH= line"]),
+], ids=["Junie lookup", "no ORCH= line", "variable outside the ORCH= line",
+        "plugin-root fallback sentence"])
+def test_a_marked_skill_off_the_claude_code_only_form_is_flagged(tmp_path, body, findings):
+    cc_skill(tmp_path, CC_DESC, *body)
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/orch-cc/SKILL.md: " + finding for finding in findings]
+
+
+def test_a_marked_skills_reference_file_carrying_the_junie_lookup_is_flagged(tmp_path):
+    cc_skill(tmp_path, CC_DESC, "```", ORCH_LINE, "```", CC_STOP, RUN)
+    write(tmp_path, "skills/orch-cc/ref.md", JUNIE)
+
+    assert scan_orch_resolution(str(tmp_path)) == [
+        "skills/orch-cc/ref.md: Claude Code only skill carries the Junie lookup"]
+
+
+@pytest.mark.parametrize("description, body", [
+    ("Claude Code only. Does a thing.", ()),
+    ("Does a thing.", ("description: Does a thing. Claude Code only.",)),
+], ids=["marker not at the end", "marker in the body"])
+def test_a_skill_not_marked_in_its_frontmatter_is_held_to_the_cross_host_form(
+        tmp_path, description, body):
+    cc_skill(tmp_path, description, *body, "```", ORCH_LINE, "```", RUN)
+
+    assert "skills/orch-cc/SKILL.md: uses orch.sh without the Junie step" in (
+        scan_orch_resolution(str(tmp_path)))
+
+
+def test_a_command_whose_description_ends_in_the_marker_is_held_to_the_cross_host_form(
+        tmp_path):
+    write(tmp_path, "commands/orch.md", "---", "description: " + CC_DESC, "---", "",
+          "```", ORCH_LINE, "```", RUN)
+
+    assert "commands/orch.md: uses orch.sh without the Junie step" in (
+        scan_orch_resolution(str(tmp_path)))
+
+
+# --- orch.sh run through bash (#142) ------------------------------------------
+
+def test_orch_sh_run_without_bash_is_flagged_in_every_skill_and_doc_scanned(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", 'Run `bash "$ORCH" status`.', 'Run `"$ORCH" doctor`.')
+    write(tmp_path, "skills/orch-x/ref.md", 'Run `"$ORCH" doctor`.')
+    write(tmp_path, "commands/x.md", 'Run `$ORCH status`.')
+    write(tmp_path, "README.md", "Run `${ORCH} status`.")
+    write(tmp_path, "CONTRIBUTING.md", "Run `${ORCH} status`.")
+    write(tmp_path, "docs/how-it-works.md", "Then `${ORCH} doctor`.")
+    write(tmp_path, "docs/junie/README.md", "Run `${ORCH} status`.")
+    write(tmp_path, "docs/antigravity/README.md", 'Run `bash "$ORCH" a` then `"$ORCH" b`.')
+    write(tmp_path, "docs/host-capabilities.md", "Run `$ORCH`.")
+
+    assert scan_orch_bash(str(tmp_path)) == [
+        'skills/orch-x/SKILL.md:2: runs orch.sh without bash: Run `"$ORCH" doctor`.',
+        'skills/orch-x/ref.md:1: runs orch.sh without bash: Run `"$ORCH" doctor`.',
+        "commands/x.md:1: runs orch.sh without bash: Run `$ORCH status`.",
+        "README.md:1: runs orch.sh without bash: Run `${ORCH} status`.",
+        "CONTRIBUTING.md:1: runs orch.sh without bash: Run `${ORCH} status`.",
+        "docs/how-it-works.md:1: runs orch.sh without bash: Then `${ORCH} doctor`.",
+        "docs/junie/README.md:1: runs orch.sh without bash: Run `${ORCH} status`.",
+        'docs/antigravity/README.md:1: runs orch.sh without bash: Run ` a` then `"$ORCH" b`.',
+        "docs/host-capabilities.md:1: runs orch.sh without bash: Run `$ORCH`.",
+    ]
+
+
+def test_bash_runs_of_orch_other_names_and_unscanned_docs_are_spared(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", 'Run `bash "$ORCH" status`.', "Set $ORCH_SH or $ORCHX.")
+    write(tmp_path, "docs/other.md", 'Run `"$ORCH" doctor`.')
+
+    assert scan_orch_bash(str(tmp_path)) == []
+
+
+# --- <plugin root>/ placeholders (#155) ---------------------------------------
+
+def test_a_plugin_root_placeholder_in_a_skill_a_command_or_a_reference_file_is_flagged(
+        tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", "Read `<plugin root>/agents/orch-fixer.md`.")
+    write(tmp_path, "commands/x.md", "Run `<plugin root>/scripts/orch.sh`.")
+    write(tmp_path, "skills/orch-x/ref.md", "Fine.", "Read `<plugin root>/agents/orch-fixer.md`.")
+
+    assert scan_plugin_root_placeholder(str(tmp_path)) == [
+        "skills/orch-x/SKILL.md:1: <plugin root>/ placeholder",
+        "skills/orch-x/ref.md:2: <plugin root>/ placeholder",
+        "commands/x.md:1: <plugin root>/ placeholder",
+    ]
+
+
+def test_a_root_naming_the_plugin_root_through_its_variable_is_spared(tmp_path):
+    write(tmp_path, "skills/orch-x/SKILL.md", 'Read `"${CLAUDE_PLUGIN_ROOT}/agents/a.md"`.')
+    write(tmp_path, "commands/x.md", "Names the <plugin root> without a path.")
+
+    assert scan_plugin_root_placeholder(str(tmp_path)) == []
+
+
+# --- skills-only stop text (#128, #121) ---------------------------------------
+
+def test_a_skill_whose_stop_text_drifts_or_is_missing_is_flagged_and_a_copy_spared(tmp_path):
+    write(tmp_path, "skills/orch-flow/SKILL.md", STOP)
+    write(tmp_path, "skills/orch-same/SKILL.md", "Intro.", STOP, "Outro.")
+    write(tmp_path, "skills/orch-drift/SKILL.md", STOP.replace("the full plugin", "it all"))
+    write(tmp_path, "skills/orch-none/SKILL.md", "No stop text here.")
+    write(tmp_path, "skills/orch-flow/ref.md", "No stop text in a reference file.")
+
+    assert scan_stop_text(str(tmp_path)) == [
+        "skills/orch-drift/SKILL.md: skills-only stop text differs from orch-flow's",
+        "skills/orch-none/SKILL.md: skills-only stop text differs from orch-flow's",
+    ]
+
+
+def test_orch_flow_with_no_stop_text_to_match_is_flagged_alone(tmp_path):
+    write(tmp_path, "skills/orch-flow/SKILL.md", "No stop text here.")
+    write(tmp_path, "skills/orch-other/SKILL.md", STOP)
+
+    assert scan_stop_text(str(tmp_path)) == [
+        "skills/orch-flow/SKILL.md: carries no skills-only stop text"]
+
+
+def test_any_wording_between_the_anchor_lines_passes_when_copied_word_for_word(tmp_path):
+    stop = ("If `orch.sh` is at none of these paths, stop and install it whole",
+            "(the Junie route, which is unverified).")
+    write(tmp_path, "skills/orch-flow/SKILL.md", *stop)
+    write(tmp_path, "skills/orch-same/SKILL.md", "Other text.", *stop)
+
+    assert scan_stop_text(str(tmp_path)) == []
+
+
+def test_a_claude_code_only_skill_is_skipped_and_flagged_when_it_carries_any_stop_text(
+        tmp_path):
+    write(tmp_path, "skills/orch-flow/SKILL.md", STOP)
+    cc_skill(tmp_path, CC_DESC, "```", ORCH_LINE, "```", CC_STOP)
+    assert scan_stop_text(str(tmp_path)) == []
+
+    cc_skill(tmp_path, CC_DESC, STOP)
+    assert scan_stop_text(str(tmp_path)) == [
+        "skills/orch-cc/SKILL.md: Claude Code only skill carries skills-only stop text"]
+
+    cc_skill(tmp_path, CC_DESC, "If `orch.sh` is at none of these paths, reinstall"
+             " (which is unverified).")
+    assert scan_stop_text(str(tmp_path)) == [
+        "skills/orch-cc/SKILL.md: Claude Code only skill carries skills-only stop text"]
+
+
+# --- the registry's run --------------------------------------------------------
+
+def test_the_full_run_prints_each_orch_sh_check_under_its_section_header(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, "skills/orch-flow/SKILL.md", *documented_form(), STOP)
+    write(root, "commands/x.md", "Read `<plugin root>/agents/a.md`.")
+    write(root, "README.md", 'Run `"$ORCH" status`.')
+    checks = lint_section("orch.sh resolution (#123)", "skills-only stop text (#128, #121)")
+
+    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
+        1, "\norch.sh resolution (#123)\n"
+           "  ok   every skill and command resolves orch.sh the documented way for its form\n"
+           "  FAIL every skill and doc runs orch.sh through bash\n"
+           "     README.md:1: runs orch.sh without bash: Run `\"$ORCH\" status`.\n"
+           "  FAIL no skill or command carries a <plugin root> placeholder\n"
+           "     commands/x.md:1: <plugin root>/ placeholder\n"
+           "\nskills-only stop text (#128, #121)\n"
+           "  ok   every skill but a Claude-Code-only one carries orch-flow's skills-only stop"
+           " text word for word\n"
+           "\n2 passed, 2 failed\n", "")

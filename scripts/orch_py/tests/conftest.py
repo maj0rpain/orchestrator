@@ -831,6 +831,37 @@ def answered(capsys, code):
     return code, out, err
 
 
+def lint_section(*headers, of=None):
+    """The docs linter registry's sections under <headers>, in their order:
+    each header and the checks up to the next one - with <of>, a rule
+    module, only the checks of its rules, so a section other modules' rules
+    share runs one module's checks alone."""
+    from orch.docs_lint.checks import Check, Header
+    from orch.docs_lint.registry import CHECKS
+
+    picked = []
+    for header in headers:
+        start = CHECKS.index(Header(header))
+        rest = [i for i, item in enumerate(CHECKS) if i > start and isinstance(item, Header)]
+        picked += [item for item in CHECKS[start:rest[0] if rest else len(CHECKS)]
+                   if of is None or not isinstance(item, Check)
+                   or item.rule.__module__ == of.__name__]
+    return picked
+
+
+@pytest.fixture
+def lint_env(tmp_path, monkeypatch):
+    """The environment a docs linter run reads: TMPDIR its own empty
+    directory, tmp_path/tmp, which it returns; quiet off; and neither
+    fragment switch, CHANGELOG_BASE or NO_VERSION_BUMP, set."""
+    path = tmp_path / "tmp"
+    path.mkdir()
+    monkeypatch.setenv("TMPDIR", str(path))
+    for name in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP"):
+        monkeypatch.delenv(name, raising=False)
+    return path
+
+
 def died_of(capsys, run):
     """(exit code, stdout, stderr) of <run>, which must die."""
     with pytest.raises(SystemExit) as died:

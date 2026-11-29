@@ -19,8 +19,7 @@ from orch.common import die, is_positive_int
 from orch.git import Git
 from orch.root import checkout_root
 
-# The verbs. docs_lint.sh reads this line as the verbs the noun dispatches, so
-# it stays one `OPS = "<verb>|..."` line.
+# The verbs.
 OPS = "show"
 
 # The cap when orchestrator.parallel is unset.

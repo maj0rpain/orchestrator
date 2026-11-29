@@ -357,6 +357,39 @@ def test_a_file_s_diff_reads_the_same_from_a_real_repo_and_the_fake(history, whe
     assert fails_alike(git, "file_diff", MISSING, MAIN, "f.txt") is None
 
 
+def test_name_statuses_read_the_same_from_a_real_repo_and_the_fake(history, where):
+    _, root, sha = history
+    git = adapter(root, where)
+
+    assert alike(git, "name_status", sha["c2"], sha["c3"], ".") == [("M", "f.txt"),
+                                                                    ("D", "old.txt")]
+    assert alike(git, "name_status", sha["c3"], sha["c4"], "sub/") == [("M", "sub/keep.txt")]
+    assert alike(git, "name_status", sha["c3"], sha["c4"], "f.txt") == []
+    assert fails_alike(git, "name_status", MISSING, sha["c4"], ".") is None
+
+
+def test_git_s_repo_local_variables_read_the_same_from_git_and_the_fake(tmp_path):
+    names = alike(Git(cwd=str(tmp_path)), "local_env_vars")
+
+    assert {"GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE"} <= set(names)
+    assert "GIT_TRACE" not in names
+    assert FakeGit().local_env_vars() is None
+
+
+def test_tracked_paths_read_the_same_from_a_real_repo_and_the_fake(tmp_path):
+    root = tmp_path / "repo"
+    git_repo(root)
+    write_staged(root, {"b.md": "b\n", "docs/adr/0001-x.md": "x\n", "docs/a.md": "a\n"})
+    (root / "untracked.md").write_text("u\n")
+    git = Git(cwd=str(root))
+
+    assert alike(git, "tracked_paths", []) == ["b.md", "docs/a.md", "docs/adr/0001-x.md"]
+    assert alike(git, "tracked_paths", [":(exclude)docs/adr"]) == ["b.md", "docs/a.md"]
+    assert alike(git, "tracked_paths", ["docs", "missing"]) == ["docs/a.md", "docs/adr/0001-x.md"]
+    (tmp_path / "none").mkdir()
+    assert fails_alike(Git(cwd=str(tmp_path / "none")), "tracked_paths", []) is None
+
+
 def test_merge_bases_read_the_same_from_a_real_repo_and_the_fake(history, where):
     _, root, sha = history
     git = adapter(root, where)

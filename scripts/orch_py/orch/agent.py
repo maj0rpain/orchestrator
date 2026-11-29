@@ -26,8 +26,7 @@ from orch.common import (
 from orch.git import Git
 from orch.root import checkout_root
 
-# The verbs, in the unknown-op message's order. docs_lint.sh reads this line
-# as the verbs the noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|sync|roles"
 
 # The roles, in the order show and roles print them. The list lives here alone.
@@ -609,21 +608,6 @@ def run(
     if op == "clear":
         return _clear(argv[1:], cache, root, plugin_root)
     return _sync(argv[1:], cache, root, plugin_root)
-
-
-def name_shapes(args: Optional[List[str]] = None) -> int:
-    """docs_lint.sh's read, through its orch_py_eval: prints
-    AGENT_NAME_SHAPES in order as `role<TAB>glob<TAB>ere` lines, pre-expanded
-    via agent_shape_ere. Takes no arguments."""
-    if args:
-        die("usage: orch.agent.name_shapes()")
-    sys.stdout.write(
-        "".join(
-            "%s\t%s\t%s\n" % (role, glob, agent_shape_ere(glob))
-            for role, glob in AGENT_NAME_SHAPES
-        )
-    )
-    return 0
 
 
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:

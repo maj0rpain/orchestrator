@@ -1,9 +1,11 @@
-"""orch.shell_code, the port of shell_code.awk's top-level tracking: each
-line's flag, True when it starts outside any open quote, substitution,
-arithmetic or heredoc, as the awk's sc_top decides. A parity test runs the awk
-itself over the repo's shell files and harness.sh's planted ones, and the
-direct cases name each construct that sets or clears the flag, their expected
-flags read as bash reads the lines."""
+"""orch.shell_code, the port of shell_code.awk's top-level tracking and words
+view: each line's flag, True when it starts outside any open quote,
+substitution, arithmetic or heredoc, as the awk's sc_top decides, and each
+line's words view, as its sc_words gives it. Parity tests run the awk itself
+over the repo's shell files and harness.sh's planted ones, and the direct cases
+name each construct that sets or clears the flag, their expected flags read as
+bash reads the lines, and each construct the words view collapses or keeps,
+their expected views read from the awk's header."""
 from __future__ import annotations
 
 import os
@@ -68,15 +70,94 @@ def python_tops(paths):
     return tops
 
 
-@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
-def test_top_level_lines_match_shell_code_awk_over_the_repo_and_the_planted_files(tmp_path):
+@pytest.fixture(scope="module")
+def shell_files(tmp_path_factory):
+    """Every scripts/**/*.sh file of the repo, then each file harness.sh's
+    shell code section plants, written into one directory: their paths."""
     planted = planted_files()
     assert len(planted) >= 10, "harness.sh's shell code section plants its files"
+    folder = tmp_path_factory.mktemp("planted")
     for name, data in planted:
-        (tmp_path / name).write_bytes(data)
+        (folder / name).write_bytes(data)
     paths = sorted(p for p in (REPO / "scripts").rglob("*.sh") if p.is_file())
-    paths += [tmp_path / name for name, _ in planted]
-    assert python_tops(paths) == awk_tops(paths)
+    return paths + [folder / name for name, _ in planted]
+
+
+@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
+def test_top_level_lines_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
+    assert python_tops(shell_files) == awk_tops(shell_files)
+
+
+def awk_words(paths):
+    """The (path, line number, words view) of every line of <paths>, as
+    shell_code.awk's sc_words gives it, in one awk run under LC_ALL=C."""
+    program = SHELL_CODE_AWK.read_text() + (
+        '{ shell_code_line($0); print FILENAME "\\t" FNR "\\t" sc_words }')
+    run = subprocess.run(["awk", program] + [str(p) for p in paths], capture_output=True,
+                         env=dict(os.environ, LC_ALL="C"), check=True)
+    line_views = []
+    for line in byte_lines(run.stdout):
+        path, number, view = line.split(b"\t", 2)
+        line_views.append((path.decode(), int(number), view))
+    return line_views
+
+
+def python_words(paths):
+    """The same list, from orch.shell_code over each file's lines."""
+    line_views = []
+    for path in paths:
+        views_of_file = shell_code.words(byte_lines(Path(path).read_bytes()))
+        line_views += [(str(path), n, view) for n, view in enumerate(views_of_file, 1)]
+    return line_views
+
+
+@pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")
+def test_words_views_match_shell_code_awk_over_the_repo_and_the_planted_files(shell_files):
+    assert python_words(shell_files) == awk_words(shell_files)
+
+
+def views(*lines):
+    """words over <lines>, each a str, as strs."""
+    return [view.decode() for view in shell_code.words([s.encode() for s in lines])]
+
+
+@pytest.mark.parametrize("lines, expected", [
+    # quoted strings collapse to a q, whatever they hold
+    (("echo 'a | grep -q y' x",), ["echo q x"]),
+    (('echo "a | b" x',), ["echo q x"]),
+    (("echo $'a \\' | b' x",), ["echo q x"]),
+    (("echo ${x:-a|b} x",), ["echo q x"]),
+    (('echo "${x}" x',), ["echo q x"]),
+    # the code inside $(...) and arithmetic is read, in strings too
+    (('v="$(echo y | grep -q z)"',), ["v=$(echo y | grep -q z)q"]),
+    (("v=$( (a) | b)",), ["v=$( (a) | b)"]),
+    (("x=$((1 | 2)); (( y ))",), ["x=$((1 | 2)); (( y ))"]),
+    # a closing backtick is a space, an escaped character two qs
+    (("v=`a | b`x",), ["v=`a | b x"]),
+    (("echo a\\|b",), ["echo aqqb"]),
+    # the comment is dropped
+    (("echo a # | grep -q y",), ["echo a "]),
+    (("# | head",), [""]),
+    # a line continuing one that ends in \ starts with "q "
+    (("echo a \\", "  | grep -q y"), ["echo a ", "q   | grep -q y"]),
+    # here-strings are kept, heredocs a q, their body lines a q unless unquoted
+    (("grep -q y <<<\"$x\"",), ["grep -q y <<<q"]),
+    (("cat <<'EOF' | head", "a | head", "EOF"), ["cat q | head", "q", "q"]),
+    (("cat <<EOF", "$(a | head) \"b\"", "EOF"), ["cat q", "$(a | head)", "q"]),
+], ids=[
+    "single-quoted", "double-quoted", "ansi-c-quoted", "parameter-expansion",
+    "parameter-in-double-quotes", "substitution-in-double-quotes", "subshell-in-substitution",
+    "arithmetic", "backticks", "escaped-character", "trailing-comment", "whole-line-comment",
+    "continuation", "here-string", "quoted-heredoc", "unquoted-heredoc",
+])
+def test_words_views_collapse_strings_and_comments_and_keep_code(lines, expected):
+    assert views(*lines) == expected
+
+
+def test_each_file_starts_its_words_view_afresh_whatever_the_last_one_left_open():
+    assert views("echo 'open", "cat <<EOF") == ["echo ", ""]
+    assert views("echo a \\") == ["echo a "]
+    assert views("a | b") == ["a | b"]
 
 
 def flags(*lines):

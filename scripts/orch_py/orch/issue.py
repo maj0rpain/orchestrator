@@ -46,8 +46,7 @@ from orch.root import checkout_root
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each an Issue method of its name: the dispatch table, in the
-# unknown-op message's order. docs_lint.sh reads this line as the verbs the
-# noun dispatches, so it stays one `OPS = "<verb>|..."` line.
+# unknown-op message's order.
 OPS = "fetch|update|comment|comments|publish|triage|ready|next|labels|close"
 
 

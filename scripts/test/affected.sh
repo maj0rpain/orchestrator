@@ -39,7 +39,8 @@
 #   entry included, scripts/autopilot-up.py, scripts/version-bump.py,
 #   hooks/hooks.json, the dev width entries (scripts/dev/width.py,
 #   scripts/dev/hook-edit-width.py) and the lens bench's entry and fixtures
-#   (scripts/dev/lens-bench.py, scripts/dev/lens-bench/)
+#   (scripts/dev/lens-bench.py, scripts/dev/lens-bench/), and the docs
+#   linter's Python entry (scripts/test/docs_lint.py)
 #                                     nothing beyond the always-run checks
 #                                     (the pytest suite, the hooks and the
 #                                     .orchestrator entry classification with
@@ -412,6 +413,9 @@ classify() {
       scripts/dev/*) sections_of harness ;;
       scripts/orch_py/* | scripts/autopilot-up.py | scripts/version-bump.py | hooks/hooks.json)
         return 0 ;;
+      # docs_lint.sh's Python entry: docs_lint.sh and the pytest suite, which
+      # run it, always run.
+      scripts/test/docs_lint.py) return 0 ;;
       scripts/test/orch_py_test.sh) sections_of harness ;;
       docker/* | .dockerignore) return 0 ;;
       .claude-plugin/* | .antigravity-plugin/*) return 0 ;;

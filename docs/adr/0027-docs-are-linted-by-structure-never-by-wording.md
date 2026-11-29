@@ -1,7 +1,7 @@
 # Docs are linted by structure, never by wording
 
 Skill, agent, command, README and glossary text is checked only by named
-structural rules in `scripts/test/docs_lint.sh`: names resolve, routes reach
+structural rules in `orch.docs_lint`: names resolve, routes reach
 sections that exist, required headings are present and in order, and copies
 that must match do match. No test pins a phrase or asserts that removed text
 stays removed. The phrase pins caught any rewording rather than a broken
