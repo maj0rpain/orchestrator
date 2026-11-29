@@ -1,9 +1,7 @@
 """The gh adapter's fake on the file store: a store FakeStore seeded, or
-the layout scripts/test/gh_adapter_fake.sh documents written raw, reads
-through FakeGh as gh would answer, what FakeGh writes lands in that layout,
-and the store's failure files inject failures under the adapter's operation
-names. The expected answers are the ones the bash fake gave on the same
-store, while it had operations."""
+the layout orch.gh_fake's module docstring states written raw, reads through
+FakeGh as gh would answer, what FakeGh writes lands in that layout, and the
+store's failure files inject failures under the adapter's operation names."""
 from __future__ import annotations
 
 import os

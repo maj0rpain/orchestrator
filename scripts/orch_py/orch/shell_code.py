@@ -1,26 +1,33 @@
-"""shell_code: a port of scripts/test/shell_code.awk's top-level tracking, for
-the width rule, and its words view, for the docs linter's early-exit-pipe rule:
-for each line of a shell file, whether it starts outside any open quote,
-substitution, arithmetic or heredoc, exactly as the awk's sc_top decides, and
-its words view, exactly as the awk's sc_words gives it - its comment dropped,
-every quoted string, ${...} and quoted heredoc body line collapsed to a q and a
-closing backtick to a space, the code inside $(...) within double quotes and
-unquoted heredocs still read, and a line continuing one that ends in a
-backslash prefixed with "q ". No code view.
+"""shell_code: the rule of what counts as code in a shell file - its
+top-level tracking, for the width rule, and its words view, for the docs
+linter's early-exit-pipe rule: for each line of a shell file, whether it
+starts outside any open quote, substitution, arithmetic or heredoc, and its
+words view - its comment dropped, every quoted string, ${...} and quoted
+heredoc body line collapsed to a q and a closing backtick to a space, the code
+inside $(...) within double quotes and unquoted heredocs still read, and a
+line continuing one that ends in a backslash prefixed with "q ". No code view.
 
-It carries the awk's quoting stack across lines - single quotes, $'...',
-double quotes, ${...}, $(...), backticks - line continuation, heredocs (quoted
-or not, <<-, several on one line, the delimiter read as bash reads it) and the
-arithmetic frame, and starts fresh at each file's first line: each call to
-top_level or words is one file. Lines are bytes, read as the awk reads them
-under LC_ALL=C, a byte at a time. The parity tests in tests/test_shell_code.py
-keep the two in step; the awk's header states the rules this follows.
+It carries the quoting stack across lines - single quotes, $'...', double
+quotes, ${...}, $(...), backticks - line continuation, heredocs (quoted or
+not, <<-, several on one line) and the arithmetic frame, and starts fresh at
+each file's first line: each call to top_level or words is one file. Lines are
+bytes, read a byte at a time, as under LC_ALL=C.
+
+A heredoc's delimiter is read as bash reads it: one shell word after << or <<-
+and any blanks, a run of characters other than blanks and ; & | < > ( ),
+single-quoted spans, double-quoted spans and backslash-escaped characters; its
+terminator line is that word with its quotes and escaping backslashes removed,
+and a word with any quoting makes a quoted heredoc. A << inside arithmetic is
+a shift and opens no heredoc: the arithmetic frame is its own, apart from the
+$( frame, opened by $(( wherever $( is read as code, or by an unquoted
+adjacent ((, and closed by its matching )); $( ( and ( ( stay a substitution
+and a subshell, and let x=1<<n is still a heredoc.
 """
 from __future__ import annotations
 
 from typing import Iterable, List, Tuple
 
-# The frames of the quoting stack, as the awk names them.
+# The frames of the quoting stack.
 CODE = b"N"          # the bottom frame: code
 SINGLE = b"S"        # '...'
 ANSI = b"E"          # $'...'
@@ -35,13 +42,13 @@ BACKTICK = b"B"      # `...`
 _COMMENT_AFTER = b" \t;&|()"
 # The characters that end an unquoted heredoc delimiter.
 _DELIMITER_END = b" \t;&|<>()"
-# The characters a backslash escapes inside a double-quoted delimiter; awk's
-# index() finds the empty string too, so a backslash ending the line is one.
+# The characters a backslash escapes inside a double-quoted delimiter; `in`
+# finds the empty slice too, so a backslash ending the line is one.
 _DQ_ESCAPED = b"\\$`\""
 
 
 class _Scanner:
-    """The awk's state across one file's lines."""
+    """The scanner's state across one file's lines."""
 
     def __init__(self) -> None:
         self.stack: List[bytes] = [CODE]
@@ -117,10 +124,10 @@ class _Scanner:
         return i + 1
 
     def scan(self, line: bytes) -> None:
-        """Walks <line> from the stack's state, as the awk's sc_scan, building
-        its words view in self.out: a comment ends the walk, a heredoc opened
-        on it is queued, and a continuation backslash in code sets self.cont
-        and keeps the character before it."""
+        """Walks <line> from the stack's state, building its words view in
+        self.out: a comment ends the walk, a heredoc opened on it is queued,
+        and a continuation backslash in code sets self.cont and keeps the
+        character before it."""
         n = len(line)
         prev = self.prev
         self.prev = b""

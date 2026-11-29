@@ -1,11 +1,11 @@
-"""orch.shell_code, the port of shell_code.awk's top-level tracking and words
-view: each line's flag, True when it starts outside any open quote,
-substitution, arithmetic or heredoc, as the awk's sc_top decides, and each
-line's words view, as its sc_words gives it. Parity tests run the awk itself
-over the repo's shell files and harness.sh's planted ones, and the direct cases
-name each construct that sets or clears the flag, their expected flags read as
-bash reads the lines, and each construct the words view collapses or keeps,
-their expected views read from the awk's header."""
+"""orch.shell_code's top-level tracking and words view: each line's flag,
+True when it starts outside any open quote, substitution, arithmetic or
+heredoc, and each line's words view. The direct cases name each construct that
+sets or clears the flag, their expected flags read as bash reads the lines,
+and each construct the words view collapses or keeps, their expected views
+read from the rules orch.shell_code's docstring states. Parity tests run
+scripts/test/shell_code.awk over the repo's shell files and harness.sh's
+planted ones, until the bash test machinery goes (#3951)."""
 from __future__ import annotations
 
 import os
