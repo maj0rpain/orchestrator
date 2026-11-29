@@ -344,9 +344,7 @@ def test_the_filing_scan_spares_a_section_naming_all_six_wrapped_across_lines(tm
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_agents_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     for name in LENSES:
         write(root, "agents/orch-lens-%s.md" % name, "---", "name: orch-lens-" + name,

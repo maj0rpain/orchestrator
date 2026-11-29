@@ -15,7 +15,7 @@ import re
 from typing import List, Sequence, Tuple
 
 from orch import glossary
-from orch.common import read_bytes
+from orch.common import byte_lines, read_bytes
 from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_lines, flat_text,
                                     md_section, relative, skill_description, skill_md_files,
                                     sorted_glob)
@@ -237,9 +237,7 @@ def frontmatter_bytes(data: bytes) -> int:
     """The bytes of <data>'s frontmatter, its `---` fences included, a fence
     read with any CR before its newline; 0 when line 1 is no fence or the
     fence never closes, so a broken fence cannot hide body bytes."""
-    lines = data.split(b"\n")
-    if lines[-1] == b"":
-        lines.pop()
+    lines = byte_lines(data)
     if not lines or lines[0].rstrip(b"\r") != b"---":
         return 0
     size = len(lines[0]) + 1

@@ -286,10 +286,8 @@ def test_a_claude_code_only_skill_is_skipped_and_flagged_when_it_carries_any_sto
 
 # --- the registry's run --------------------------------------------------------
 
-def test_the_full_run_prints_each_orch_sh_check_under_its_section_header(tmp_path, capsys,
-                                                                          monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+def test_the_full_run_prints_each_orch_sh_check_under_its_section_header(
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "skills/orch-flow/SKILL.md", *documented_form(), STOP)
     write(root, "commands/x.md", "Read `<plugin root>/agents/a.md`.")

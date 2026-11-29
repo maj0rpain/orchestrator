@@ -12,9 +12,9 @@ import re
 from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, files_present, flat_lines,
-                                    flat_text, md_section, relative, skill_description,
-                                    skill_md_files, sorted_glob, tree_files)
+from orch.docs_lint.markdown import (SPACE, agent_files, file_lines, file_text, files_present,
+                                    flat_lines, flat_text, md_section, relative,
+                                    skill_description, skill_md_files, sorted_glob, tree_files)
 from orch.docs_lint.names import name_line
 
 # The implementer's report lines. Its contract's one copy is
@@ -239,9 +239,7 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     file's first name: and tools: lines."""
     found: List[str] = []
     implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
-    for path in sorted_glob(root, "agents/*.md"):
-        if not os.path.isfile(path):
-            continue
+    for path in agent_files(root):
         agent_name = os.path.basename(path)[:-len(".md")]
         where = "agents/%s.md: " % agent_name
         lines = file_lines(path)

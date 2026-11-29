@@ -95,20 +95,20 @@ def awk_words(paths):
         '{ shell_code_line($0); print FILENAME "\\t" FNR "\\t" sc_words }')
     run = subprocess.run(["awk", program] + [str(p) for p in paths], capture_output=True,
                          env=dict(os.environ, LC_ALL="C"), check=True)
-    views = []
+    line_views = []
     for line in byte_lines(run.stdout):
         path, number, view = line.split(b"\t", 2)
-        views.append((path.decode(), int(number), view))
-    return views
+        line_views.append((path.decode(), int(number), view))
+    return line_views
 
 
 def python_words(paths):
     """The same list, from orch.shell_code over each file's lines."""
-    views = []
+    line_views = []
     for path in paths:
         views_of_file = shell_code.words(byte_lines(Path(path).read_bytes()))
-        views += [(str(path), n, view) for n, view in enumerate(views_of_file, 1)]
-    return views
+        line_views += [(str(path), n, view) for n, view in enumerate(views_of_file, 1)]
+    return line_views
 
 
 @pytest.mark.skipif(shutil.which("awk") is None, reason="needs awk")

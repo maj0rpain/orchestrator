@@ -22,29 +22,19 @@ from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
 
-@pytest.fixture
-def tmp(tmp_path, monkeypatch):
-    """The run's TMPDIR, an empty directory: tmp_path/tmp."""
-    path = tmp_path / "tmp"
-    path.mkdir()
-    monkeypatch.setenv("TMPDIR", str(path))
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    return path
-
-
 def finding(*lines):
     """A stub rule returning <lines> whatever root it is given."""
     return lambda root: list(lines)
 
 
-def test_a_passing_check_prints_its_ok_line_and_the_summary_and_exits_0(tmp_path, tmp, capsys):
+def test_a_passing_check_prints_its_ok_line_and_the_summary_and_exits_0(tmp_path, lint_env, capsys):
     code = docs_lint.main([], str(tmp_path), [Check("the stub passes", finding())])
 
     assert answered(capsys, code) == (0, "  ok   the stub passes\n\n1 passed, 0 failed\n", "")
 
 
 def test_each_finding_is_a_fail_line_its_finding_indented_five_spaces_and_the_run_exits_1(
-        tmp_path, tmp, capsys):
+        tmp_path, lint_env, capsys):
     checks = [Header("first section"), Check("the stub passes", finding()),
               Header("second section"), Check("the stub fails", finding("a.md: one", "b.md: two"))]
 
@@ -54,7 +44,7 @@ def test_each_finding_is_a_fail_line_its_finding_indented_five_spaces_and_the_ru
            "  FAIL the stub fails\n     b.md: two\n\n1 passed, 2 failed\n", "")
 
 
-def test_orch_test_quiet_hides_the_ok_lines_alone(tmp_path, tmp, capsys, monkeypatch):
+def test_orch_test_quiet_hides_the_ok_lines_alone(tmp_path, lint_env, capsys, monkeypatch):
     monkeypatch.setenv("ORCH_TEST_QUIET", "1")
     checks = [Header("a section"), Check("the stub passes", finding()),
               Check("the stub fails", finding("a.md: bad"))]
@@ -63,7 +53,7 @@ def test_orch_test_quiet_hides_the_ok_lines_alone(tmp_path, tmp, capsys, monkeyp
         1, "\na section\n  FAIL the stub fails\n     a.md: bad\n\n1 passed, 1 failed\n", "")
 
 
-def test_each_rule_is_called_with_the_root_and_its_check_s_arguments(tmp_path, tmp, capsys):
+def test_each_rule_is_called_with_the_root_and_its_check_s_arguments(tmp_path, lint_env, capsys):
     checks = [Check("the args", lambda root, *args: ["%s %s" % (root, " ".join(args))],
                     ("x", "y"))]
 
@@ -72,16 +62,16 @@ def test_each_rule_is_called_with_the_root_and_its_check_s_arguments(tmp_path, t
 
 
 @pytest.mark.parametrize("argv", [["--base-rulez"], ["--base-rules", "--base-rules"], ["x"]])
-def test_any_other_argument_prints_the_usage_line_alone_and_exits_2(tmp_path, tmp, capsys,
+def test_any_other_argument_prints_the_usage_line_alone_and_exits_2(tmp_path, lint_env, capsys,
                                                                      argv):
     checks = [Check("never run", finding())]
 
     assert answered(capsys, docs_lint.main(argv, str(tmp_path), checks)) == (
         2, "", "docs_lint.sh: usage: docs_lint.sh [--base-rules]\n")
-    assert list(tmp.iterdir()) == []
+    assert list(lint_env.iterdir()) == []
 
 
-def test_base_rules_runs_the_base_checks_alone_with_no_header(tmp_path, tmp, capsys):
+def test_base_rules_runs_the_base_checks_alone_with_no_header(tmp_path, lint_env, capsys):
     checks = [Header("a section"), Check("not a base check", finding("x: y")),
               Check("the base check", finding(), base=True)]
 
@@ -89,7 +79,7 @@ def test_base_rules_runs_the_base_checks_alone_with_no_header(tmp_path, tmp, cap
         0, "  ok   the base check\n\n1 passed, 0 failed\n", "")
 
 
-def test_a_title_prints_its_line_alone_and_not_under_base_rules(tmp_path, tmp, capsys):
+def test_a_title_prints_its_line_alone_and_not_under_base_rules(tmp_path, lint_env, capsys):
     checks = [Title("the linter"), Header("a section"),
               Check("the base check", finding(), base=True)]
 
@@ -99,7 +89,7 @@ def test_a_title_prints_its_line_alone_and_not_under_base_rules(tmp_path, tmp, c
         0, "  ok   the base check\n\n1 passed, 0 failed\n", "")
 
 
-def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path, tmp, capsys,
+def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path, lint_env, capsys,
                                                                          monkeypatch):
     monkeypatch.setenv("STUB_SWITCH", "on")
     seen = []
@@ -114,42 +104,42 @@ def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path
 
 
 def test_the_temp_root_is_made_under_tmpdir_before_any_check_and_removed_after(
-        tmp_path, tmp, capsys):
+        tmp_path, lint_env, capsys):
     during = []
     checks = [Check("the stub looks",
-                    lambda root: during.extend(p.is_dir() for p in tmp.iterdir()) or [])]
+                    lambda root: during.extend(p.is_dir() for p in lint_env.iterdir()) or [])]
 
     assert docs_lint.main([], str(tmp_path), checks) == 0
     assert during == [True]
-    assert list(tmp.iterdir()) == []
+    assert list(lint_env.iterdir()) == []
 
 
 def test_the_temp_root_holds_the_run_s_scratch_directory_while_the_checks_run(
-        tmp_path, tmp, capsys):
+        tmp_path, lint_env, capsys):
     during = []
 
     def look(run):
         during.append(([[str(entry) for entry in root.iterdir() if entry.is_dir()]
-                        for root in tmp.iterdir()], run.tmp))
+                        for root in lint_env.iterdir()], run.tmp))
         return Check("the stub looks", finding())
 
     assert docs_lint.main([], str(tmp_path), [Chosen(look)]) == 0
     ((roots, scratch),) = during
     assert roots == [[scratch]]
-    assert list(tmp.iterdir()) == []
+    assert list(lint_env.iterdir()) == []
 
 
-def test_a_rule_that_raises_is_uncaught_and_its_temp_root_removed(tmp_path, tmp, capsys):
+def test_a_rule_that_raises_is_uncaught_and_its_temp_root_removed(tmp_path, lint_env, capsys):
     def raising(root):
         raise RuntimeError("the stub broke")
 
     with pytest.raises(RuntimeError, match="the stub broke"):
         docs_lint.main([], str(tmp_path), [Check("ok first", finding()), Check("raises", raising)])
-    assert list(tmp.iterdir()) == []
+    assert list(lint_env.iterdir()) == []
     assert "passed" not in capsys.readouterr().out
 
 
-def test_a_temp_root_that_cannot_be_made_is_refused_before_any_check(tmp_path, tmp, capsys,
+def test_a_temp_root_that_cannot_be_made_is_refused_before_any_check(tmp_path, lint_env, capsys,
                                                                       monkeypatch):
     def unmade(**kwargs):
         raise OSError(28, "No space left on device")

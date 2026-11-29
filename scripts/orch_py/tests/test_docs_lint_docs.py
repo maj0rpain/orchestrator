@@ -176,8 +176,7 @@ def test_a_root_with_no_claude_md_is_flagged_for_its_missing_section(tmp_path):
 
 # --- the registry's checks ----------------------------------------------------
 
-def test_the_registry_runs_each_rule_under_its_section_header(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
+def test_the_registry_runs_each_rule_under_its_section_header(tmp_path, lint_env, capsys):
     write(tmp_path, "skills/orch-a/SKILL.md", "See docs/gone.md.")
     write(tmp_path, "docs/driver-loop.md", *docs.LOOP_LABELS)
     write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Ticket verification: a.sh",

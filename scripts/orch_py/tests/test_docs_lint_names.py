@@ -254,10 +254,8 @@ NAMES_HEADERS = ("skill names (ADR-0014)", "command names against host built-ins
                  "glossary names (#461)", "orch- names resolve (#285)")
 
 
-def test_the_full_run_prints_each_names_check_under_its_section_header(tmp_path, capsys,
-                                                                         monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+def test_the_full_run_prints_each_names_check_under_its_section_header(
+        tmp_path, lint_env, capsys):
     root = tracked(tmp_path / "root", {
         "README.md": "Run `/orchestrator:status` with `orch-gone`.\n",
         "agents/orch-a.md": "Read CONTEXT.md.\n",

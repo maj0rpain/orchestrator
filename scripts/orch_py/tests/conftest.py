@@ -849,6 +849,19 @@ def lint_section(*headers, of=None):
     return picked
 
 
+@pytest.fixture
+def lint_env(tmp_path, monkeypatch):
+    """The environment a docs linter run reads: TMPDIR its own empty
+    directory, tmp_path/tmp, which it returns; quiet off; and neither
+    fragment switch, CHANGELOG_BASE or NO_VERSION_BUMP, set."""
+    path = tmp_path / "tmp"
+    path.mkdir()
+    monkeypatch.setenv("TMPDIR", str(path))
+    for name in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP"):
+        monkeypatch.delenv(name, raising=False)
+    return path
+
+
 def died_of(capsys, run):
     """(exit code, stdout, stderr) of <run>, which must die."""
     with pytest.raises(SystemExit) as died:

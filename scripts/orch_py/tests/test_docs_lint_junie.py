@@ -198,10 +198,8 @@ def test_a_complete_runners_sentence_wrapped_across_lines_is_not_flagged(tmp_pat
 
 # --- the registry's run --------------------------------------------------------
 
-def test_the_full_run_prints_each_junie_check_under_its_section_header(tmp_path, capsys,
-                                                                        monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+def test_the_full_run_prints_each_junie_check_under_its_section_header(
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "agents/orch-reviewer-spec.md", "---", "name: orch-reviewer-spec", "---")
     find_section(root, JUNIE_LS, ONE, MANY, REFERENCE, AGENTS, "",

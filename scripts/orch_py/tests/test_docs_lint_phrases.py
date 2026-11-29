@@ -70,9 +70,7 @@ def test_sites_naming_the_phrase_wrapped_across_lines_or_not_are_spared(tmp_path
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_phrase_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "GLOSSARY.md", "**Turn-final reply**:", "The last reply of a turn.")
     checks = lint_section("the turn-final reply (#1562)", of=phrases)

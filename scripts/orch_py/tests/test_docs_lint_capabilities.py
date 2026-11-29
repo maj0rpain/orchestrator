@@ -275,8 +275,7 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "skills/orch-x/SKILL.md", "See docs/host-capabilities.md.",
           "Ask with `ask_user`.")

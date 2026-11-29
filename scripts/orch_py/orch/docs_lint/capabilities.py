@@ -14,10 +14,10 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import lines_of
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_lines, md_section,
-                                    relative, skill_and_agent_files, sorted_glob, step_section,
-                                    text_lines)
+from orch.common import lines_of, read_raw
+from orch.docs_lint.markdown import (SPACE, agent_files, file_lines, file_text, flat_lines,
+                                    md_section, relative, skill_and_agent_files, sorted_glob,
+                                    step_section, text_lines)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -32,9 +32,8 @@ def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
     that never points at the reference."""
     found: List[str] = []
-    for path in sorted_glob(root, "skills/*/SKILL.md") + sorted_glob(root, "agents/*.md"):
-        if not os.path.isfile(path):
-            continue
+    skills = [path for path in sorted_glob(root, "skills/*/SKILL.md") if os.path.isfile(path)]
+    for path in skills + agent_files(root):
         text = file_text(path)
         is_agent = relative(root, path).startswith("agents/")
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
@@ -82,12 +81,8 @@ def reference_lines(root: str) -> Optional[List[str]]:
     path = os.path.join(root, REFERENCE)
     if os.path.isdir(path):
         return []
-    try:
-        with open(path, "rb") as handle:
-            data = handle.read()
-    except OSError:
-        return None
-    return lines_of(data.decode("utf-8", "surrogateescape"))
+    text = read_raw(path)
+    return None if text is None else lines_of(text)
 
 
 def cell(line: str, number: int) -> str:

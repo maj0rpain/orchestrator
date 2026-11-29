@@ -288,9 +288,7 @@ def test_four_numbered_route_options_in_the_closing_section_are_spared(tmp_path)
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_skills_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "skills/orch-x/SKILL.md", "# X")
     write(root, "skills/orch-x/ref.md", "# R")

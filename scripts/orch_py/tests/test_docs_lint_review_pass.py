@@ -334,9 +334,7 @@ def test_an_orch_review_with_no_frontmatter_keeps_its_whole_file_as_its_body(tmp
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_review_pass_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, REVIEW, "# R", "", "## The reviewers", "", "```", *LOOP_PROMPT, STANDARDS_LINE, "```")
     write(root, PASS, "# R", "", "## Standalone review pass", "", "With `--smells`.")

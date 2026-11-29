@@ -335,17 +335,6 @@ SKIPPED = "  ok   the changelog fragment rule skipped (CHANGELOG_BASE unset)\n"
 FRAGMENT_LABEL = "the PR adds one changelog fragment and bumps nothing by hand"
 
 
-@pytest.fixture
-def lint_env(tmp_path, monkeypatch):
-    """The environment a registry run reads: TMPDIR its own, quiet off, and
-    neither fragment switch set."""
-    (tmp_path / "tmp").mkdir()
-    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
-    for name in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP"):
-        monkeypatch.delenv(name, raising=False)
-    return monkeypatch
-
-
 def test_the_full_run_checks_the_changelog_then_skips_the_fragment_rule_with_no_base(
         repo, lint_env, capsys):
     checks = lint_section("version and CHANGELOG (CLAUDE.md Versioning)")
@@ -356,28 +345,23 @@ def test_the_full_run_checks_the_changelog_then_skips_the_fragment_rule_with_no_
            + SKIPPED + "\n2 passed, 0 failed\n", "")
 
 
-def test_base_rules_with_no_base_prints_the_skip_alone(repo, lint_env, capsys):
-    assert answered(capsys, docs_lint.main(["--base-rules"], str(repo))) == (
-        0, SKIPPED + "\n1 passed, 0 failed\n", "")
-
-
 def test_base_rules_judges_the_pr_against_changelog_base_its_lookup_through_the_adapter(
-        well_named, lint_env, capsys, seed, store):
+        well_named, lint_env, capsys, seed, store, monkeypatch):
     seed.issue(10, "open")
     seed.issue(12, "open")
     seed.sub_issue(10, 12)
-    lint_env.setenv("CHANGELOG_BASE", "main")
-    lint_env.setenv("ORCH_GH_FAKE_STORE", str(store))
-    lint_env.setenv("GH_REPO", "o/r")
+    monkeypatch.setenv("CHANGELOG_BASE", "main")
+    monkeypatch.setenv("ORCH_GH_FAKE_STORE", str(store))
+    monkeypatch.setenv("GH_REPO", "o/r")
 
     assert answered(capsys, docs_lint.main(["--base-rules"], str(well_named))) == (
         1, "  FAIL %s\n     changelog.d/12.md: #12 is a sub-issue of #10; name the fragment for"
            " the PR's issue, never a ticket\n\n0 passed, 1 failed\n" % FRAGMENT_LABEL, "")
 
 
-def test_base_rules_honours_no_version_bump(repo, lint_env, capsys):
-    lint_env.setenv("CHANGELOG_BASE", "main")
-    lint_env.setenv("NO_VERSION_BUMP", "1")
+def test_base_rules_honours_no_version_bump(repo, lint_env, capsys, monkeypatch):
+    monkeypatch.setenv("CHANGELOG_BASE", "main")
+    monkeypatch.setenv("NO_VERSION_BUMP", "1")
 
     assert answered(capsys, docs_lint.main(["--base-rules"], str(repo))) == (
         0, "  ok   %s\n\n1 passed, 0 failed\n" % FRAGMENT_LABEL, "")

@@ -276,9 +276,7 @@ def test_a_root_with_no_cli_conventions_flags_every_routed_noun(tmp_path, monkey
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_commands_checks_prints_each_ok_and_fail_under_their_headers(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys, monkeypatch):
     routes(monkeypatch, "base")
     monkeypatch.setattr(base, "OPS", "set")
     root = tmp_path / "root"

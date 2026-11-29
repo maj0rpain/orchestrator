@@ -175,8 +175,7 @@ def test_an_absent_skill_and_brief_are_flagged_as_missing(tmp_path):
 
 # --- the registry's audit docs checks -------------------------------------------
 
-def test_the_audit_docs_checks_run_under_their_header_in_order(capsys, monkeypatch, tmp_path):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
+def test_the_audit_docs_checks_run_under_their_header_in_order(lint_env, capsys, tmp_path):
     write(tmp_path, DOCS, "# A", "", "## 3. Hunt", "",
           "Run `audit begin docs`; read `agent get auditor`; write `area-<k>.md`.", "",
           "## 4. Rank", "", "Write `Category: documentation`.", "", "## 5. Report", "",

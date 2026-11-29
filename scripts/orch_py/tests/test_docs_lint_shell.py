@@ -140,9 +140,7 @@ def test_the_line_width_check_reads_orch_width_s_limit_when_it_runs(tmp_path, mo
 # --- the registry's run ---------------------------------------------------------
 
 def test_the_full_run_prints_each_shell_code_and_width_check_under_its_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, "scripts/a.sh", 'echo "$x" | head')
     write(root, "docs/a.md", "Short prose.")

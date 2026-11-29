@@ -325,9 +325,7 @@ def test_a_root_with_no_docker_files_is_flagged_for_its_pin_and_mount(tmp_path, 
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_docker_checks_prints_each_ok_and_fail_under_their_header(
-        tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("ORCH_TEST_QUIET", raising=False)
-    monkeypatch.setenv("TMPDIR", str(tmp_path))
+        tmp_path, lint_env, capsys, monkeypatch):
     monkeypatch.setattr(autopilot, "AUTOPILOT_SETTING_NAMES", ("cap",))
     root = tmp_path / "root"
     clone_dir_root(root, monkeypatch)

@@ -9,7 +9,7 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.docs_lint.markdown import file_lines, sorted_glob, text_lines, walked_files
+from orch.docs_lint.markdown import command_files, file_lines, sorted_glob, text_lines, walked_files
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -101,9 +101,9 @@ def scan_builtin_command_names(root: str) -> List[str]:
     """Each commands/<name>.md file whose <name> is a Claude Code built-in
     command."""
     found: List[str] = []
-    for path in sorted_glob(root, "commands/*.md"):
+    for path in command_files(root):
         name = os.path.basename(path)[:-len(".md")]
-        if os.path.isfile(path) and name in CLAUDE_CODE_BUILTINS:
+        if name in CLAUDE_CODE_BUILTINS:
             found.append("commands/%s.md: command named after a host built-in" % name)
     return found
 

@@ -7,7 +7,7 @@
 105	110	the shard setting (#2859)	fcc30346856b53d7e8c0f774a5faabe94bc71d41
 356	252	section durations (ORCH_TEST_DURATIONS, section-durations.sh, #2858)	d8f64d9e97c09472b326972deb112d4d97bd216c
 3	5	assertions in a subshell (#1904)	7b7b3cf6a27c04c209d14e44fcee0bc5d3308113
-1	2	the standalone suites' tally (#1904)	d0666f33c756a3f6d3f9fac8d81c4c995bb26064
+2	2	the standalone suites' tally (#1904)	8c96cd36f69e9c3c79986bd10eab2e1ddde1f883
 16	22	the section files (#932)	c032c856d6497c244b0ed432ee295b4446b980e0
 428	38	the suite's temp root (#807)	86182ea9857a3cd79f7c088fc9880f721c179286
 2	2	the real-gh guard (#779)	b1d4a7532047e0534b7e3e37d7ae288fd2e1cfcb

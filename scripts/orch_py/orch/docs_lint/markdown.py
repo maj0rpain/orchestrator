@@ -130,11 +130,16 @@ def sorted_glob(root: str, pattern: str) -> List[str]:
                   key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
+def agent_files(root: str) -> List[str]:
+    """Every agents/*.md file under <root>, in the order the bash glob lists
+    them."""
+    return [path for path in sorted_glob(root, "agents/*.md") if os.path.isfile(path)]
+
+
 def skill_and_agent_files(root: str) -> List[str]:
     """Every skill file, then every agents/*.md file, each a file under
     <root>, in the order the bash globs list them."""
-    return skill_md_files(root) + [path for path in sorted_glob(root, "agents/*.md")
-                                   if os.path.isfile(path)]
+    return skill_md_files(root) + agent_files(root)
 
 
 def command_files(root: str) -> List[str]:

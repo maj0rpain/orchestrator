@@ -12,8 +12,8 @@ from typing import List
 
 from orch import planning_allowlist
 from orch.docs_lint import orch_sh
-from orch.docs_lint.markdown import (file_lines, file_text, flat_lines, flat_text, md_section,
-                                    sorted_glob)
+from orch.docs_lint.markdown import (agent_files, file_lines, file_text, flat_lines, flat_text,
+                                    md_section)
 
 SNIPPET = "docs/junie/AGENTS.md"
 
@@ -27,9 +27,7 @@ def scan_junie_snippet_drift(root: str) -> List[str]:
     mapping is hand-kept, an accepted drift for a temporary workaround."""
     snippet = file_text(root + "/" + SNIPPET)
     found: List[str] = []
-    for path in sorted_glob(root, "agents/*.md"):
-        if not os.path.isfile(path):
-            continue
+    for path in agent_files(root):
         name = os.path.basename(path)[:-len(".md")]
         if not re.search(r"(?<!\w)" + re.escape(name) + r"(?!\w)", snippet):
             found.append("agents/%s.md: not named in %s" % (name, SNIPPET))
