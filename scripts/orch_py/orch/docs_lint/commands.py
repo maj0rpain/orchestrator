@@ -12,13 +12,12 @@ from __future__ import annotations
 import importlib
 import os
 import re
-from typing import List, Sequence
+from typing import List
 
 from orch import cli
-from orch.docs_lint.capabilities import skill_and_agent_files
-from orch.docs_lint.markdown import SPACE, file_lines, file_text, flat_text, md_section
-from orch.docs_lint.names import sorted_glob, text_lines, walked_files
-from orch.docs_lint.orch_sh import relative
+from orch.docs_lint.markdown import (SPACE, command_files, file_lines, file_text, flat_text,
+                                    md_files_under, md_section, relative, skill_and_agent_files,
+                                    text_lines, walked_files)
 
 # --- commands (#127) ----------------------------------------------------------
 
@@ -28,12 +27,6 @@ RUNS_ORCH = re.compile(r"orch\.sh|\$ORCH")
 # spec-review) or the whole skill (release, #139).
 ROUTE = re.compile(r"`orchestrator:orch-[a-z-]+` and follow it(s \*\*[^*]+\*\* section|\.)")
 ROUTE_SECTION = re.compile(r".*follow its \*\*([^*]*)\*\* section")
-
-
-def command_files(root: str) -> List[str]:
-    """Every commands/*.md file under <root>, in the order the bash glob
-    lists them."""
-    return [path for path in sorted_glob(root, "commands/*.md") if os.path.isfile(path)]
 
 
 def scan_offered_commands(root: str) -> List[str]:
@@ -108,17 +101,6 @@ def scan_subissue_endpoints(root: str) -> List[str]:
 # collapsed, so a call wrapped across lines is still seen.
 GH_CALL = re.compile("gh [a-z][a-z-]* [a-z][a-z-]* [-<\"'$][^`|;]*")
 PINNED = re.compile("(^| )(-R|--repo)( |=|$)")
-
-
-def md_files_under(root: str, places: Sequence[str]) -> List[str]:
-    """Every .md file under each of <places> in <root>, at any depth, each a
-    path under <root>, all in byte order, as find lists them through sort."""
-    found: List[str] = []
-    for place in places:
-        for folder, _, names in os.walk(root + "/" + place):
-            found += [folder + "/" + name for name in names
-                      if name.endswith(".md") and os.path.isfile(folder + "/" + name)]
-    return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
 def scan_unpinned_gh(root: str) -> List[str]:

@@ -12,8 +12,8 @@ from typing import List
 
 from orch import planning_allowlist
 from orch.docs_lint import orch_sh
-from orch.docs_lint.markdown import file_lines, file_text, flat_text, md_section
-from orch.docs_lint.names import sorted_glob
+from orch.docs_lint.markdown import (file_lines, file_text, flat_lines, flat_text, md_section,
+                                    sorted_glob)
 
 SNIPPET = "docs/junie/AGENTS.md"
 
@@ -42,7 +42,7 @@ def snippet_section(root: str, heading: str):
     section = md_section(file_lines(root + "/" + SNIPPET), heading)
     if section is None:
         return None
-    return flat_text("".join(line + "\n" for line in section))
+    return flat_lines(section)
 
 
 # Junie's agent shell has no plugin-root variable, and its capability filter

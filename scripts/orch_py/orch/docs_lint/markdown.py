@@ -1,16 +1,18 @@
-"""The docs linter's readers of Markdown and text files, the ones most rules
-share: the Markdown section reader and its first-block form, the skill-file
-listing, a skill file's frontmatter description and its body, the
+"""The docs linter's readers and listers of Markdown and text files, the ones
+most rules share: the file and text-file line readers, the Markdown section
+reader and its first-block form, the sorted glob, the skill-file,
+skill-and-agent, command and Markdown-tree listings, the grep -r walk, the
+root-relative path, a skill file's frontmatter description and its body, the
 numbered-step reader, the files-present reader and the whitespace-flattening
-helper. Each reads as its counterpart in the bash linter docs_lint.sh was
-read, through awk, grep, sed and tr: lines split on newlines alone, and
+helpers. Each reads as its counterpart in the bash linter docs_lint.sh was
+read, through awk, find, grep, sed and tr: lines split on newlines alone, and
 whitespace POSIX [[:space:]] unless a reader names its own."""
 from __future__ import annotations
 
 import glob
 import os
 import re
-from typing import Iterable, List, Optional, Tuple
+from typing import Iterable, List, Optional, Sequence, Tuple
 
 from orch.common import lines_of, read_bytes
 
@@ -35,12 +37,33 @@ def file_lines(path: str) -> List[str]:
     return lines_of(file_text(path))
 
 
+def text_lines(path: str) -> List[str]:
+    """The lines of the file at <path>, as grep reads a text file; none when
+    it cannot be read or holds a NUL byte, a binary file grep prints no line
+    of."""
+    data = read_bytes(path)
+    if b"\0" in data:
+        return []
+    return lines_of(data.decode("utf-8", "surrogateescape"))
+
+
+def relative(root: str, path: str) -> str:
+    """<path> under <root>, the root and its slash dropped."""
+    return path[len(root) + 1:]
+
+
 def flat_text(text: str) -> str:
     """<text> on one line, every run of spaces, tabs and newlines collapsed to
     one space, as `tr -s ' \\t\\n'` flattens it: other whitespace is kept, and
     a final newline leaves a final space. A line list's text is each line
     followed by a newline."""
     return _FLAT_RUN.sub(" ", text)
+
+
+def flat_lines(lines: Optional[List[str]]) -> str:
+    """<lines>, each ending in a newline, on one line as flat_text flattens
+    them; "" for none."""
+    return flat_text("".join(line + "\n" for line in lines or []))
 
 
 def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
@@ -87,7 +110,7 @@ def step_section(path: str, step: str) -> str:
     for line in lines:
         if shape.fullmatch(line):
             section = md_section(lines, line.rstrip(SPACE)) or []
-            return flat_text("".join(text + "\n" for text in section))
+            return flat_lines(section)
     return ""
 
 
@@ -100,6 +123,62 @@ def skill_md_files(root: str) -> List[str]:
     matched = glob.glob(glob.escape(root) + "/skills/*/*.md")
     return sorted((path for path in matched if os.path.isfile(path)),
                   key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+
+def sorted_glob(root: str, pattern: str) -> List[str]:
+    """The paths <root>/<pattern> globs to, in byte order as the bash glob
+    orders them under the C locale."""
+    return sorted(glob.glob(glob.escape(root) + "/" + pattern),
+                  key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+
+def skill_and_agent_files(root: str) -> List[str]:
+    """Every skill file, then every agents/*.md file, each a file under
+    <root>, in the order the bash globs list them."""
+    return skill_md_files(root) + [path for path in sorted_glob(root, "agents/*.md")
+                                   if os.path.isfile(path)]
+
+
+def command_files(root: str) -> List[str]:
+    """Every commands/*.md file under <root>, in the order the bash glob
+    lists them."""
+    return [path for path in sorted_glob(root, "commands/*.md") if os.path.isfile(path)]
+
+
+def md_files_under(root: str, places: Sequence[str]) -> List[str]:
+    """Every .md file under each of <places> in <root>, at any depth, each a
+    path under <root>, all in byte order, as find lists them through sort."""
+    found: List[str] = []
+    for place in places:
+        for folder, _, names in os.walk(root + "/" + place):
+            found += [folder + "/" + name for name in names
+                      if name.endswith(".md") and os.path.isfile(folder + "/" + name)]
+    return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+
+def walked_files(root: str, path: str) -> List[str]:
+    """The files `grep -r` reads for the argument <path> under <root>, each
+    under <root> as "<path>/...": <path> itself when it is a file, else every
+    file beneath it, in byte order within each directory, never following a
+    symbolic link met on the way; none when <path> is absent."""
+    full = os.path.join(root, path)
+    if os.path.isfile(full):
+        return [path]
+    if not os.path.isdir(full):
+        return []
+    files: List[str] = []
+    try:
+        entries = sorted(os.scandir(full), key=lambda entry: os.fsencode(entry.name))
+    except OSError:
+        return []
+    for entry in entries:
+        if entry.is_symlink():
+            continue
+        if entry.is_dir():
+            files += walked_files(root, path + "/" + entry.name)
+        elif entry.is_file():
+            files.append(path + "/" + entry.name)
+    return files
 
 
 def skill_description(path: str) -> str:

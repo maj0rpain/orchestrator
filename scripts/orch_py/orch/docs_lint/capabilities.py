@@ -15,10 +15,9 @@ import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
 from orch.common import lines_of
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_text, md_section,
-                                    skill_md_files, step_section)
-from orch.docs_lint.names import sorted_glob, text_lines
-from orch.docs_lint.orch_sh import relative
+from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_lines, md_section,
+                                    relative, skill_and_agent_files, sorted_glob, step_section,
+                                    text_lines)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -41,13 +40,6 @@ def scan_capability_pointer(root: str) -> List[str]:
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
             found.append(relative(root, path) + ": never points at " + REFERENCE)
     return found
-
-
-def skill_and_agent_files(root: str) -> List[str]:
-    """Every skill file, then every agents/*.md file, each a file under
-    <root>, in the order the bash globs list them."""
-    return skill_md_files(root) + [path for path in sorted_glob(root, "agents/*.md")
-                                   if os.path.isfile(path)]
 
 
 def matching_lines(root: str, pattern: Pattern[str]) -> Iterator[Tuple[str, int, str]]:
@@ -201,7 +193,7 @@ def scan_capability_fallback(root: str, capability: str, phrase: str,
     fallback = md_section(file_lines(path), "### " + capability)
     if fallback is None:
         found.append("%s: no fallback for %s" % (REFERENCE, capability))
-    elif phrase.lower() not in flat_text("".join(line + "\n" for line in fallback)).lower():
+    elif phrase.lower() not in flat_lines(fallback).lower():
         found.append("%s: the fallback for %s %s" % (REFERENCE, capability, complaint))
     return found
 

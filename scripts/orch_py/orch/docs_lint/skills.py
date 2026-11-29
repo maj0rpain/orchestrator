@@ -12,14 +12,13 @@ from __future__ import annotations
 
 import os
 import re
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Sequence, Tuple
 
 from orch import glossary
 from orch.common import read_bytes
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_text, md_section,
-                                    skill_description, skill_md_files)
-from orch.docs_lint.names import sorted_glob
-from orch.docs_lint.orch_sh import relative
+from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_lines, flat_text,
+                                    md_section, relative, skill_description, skill_md_files,
+                                    sorted_glob)
 from orch.docs_lint.phrases import scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
@@ -92,12 +91,6 @@ REQUIRED_HEADINGS: Tuple[Tuple[str, str], ...] = (
     ('docs/turn-final-reply.md', '## Question path'),
     ('docs/turn-final-reply.md', '## Unattended printout'),
 )
-
-
-def flat_lines(lines: Optional[List[str]]) -> str:
-    """<lines>, each ending in a newline, on one line as flat_text flattens
-    them; "" for none."""
-    return flat_text("".join(line + "\n" for line in lines or []))
 
 
 def scan_required_headings(root: str,

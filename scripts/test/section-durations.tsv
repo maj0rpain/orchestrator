@@ -5,7 +5,7 @@
 229	63	the parallel runner (ORCH_TEST_JOBS, #780)	d70aa63a7cedbd6dcd7fc2fde7198f199cc8b670
 19	29	the parallel runner's start order (#2857)	a392dc882f8a319d7b38967c6e8ff9c04a73e951
 105	110	the shard setting (#2859)	fcc30346856b53d7e8c0f774a5faabe94bc71d41
-303	222	section durations (ORCH_TEST_DURATIONS, section-durations.sh, #2858)	63ec0b2ca9656257c4824e0dd400b1351a978f87
+356	252	section durations (ORCH_TEST_DURATIONS, section-durations.sh, #2858)	d8f64d9e97c09472b326972deb112d4d97bd216c
 3	5	assertions in a subshell (#1904)	7b7b3cf6a27c04c209d14e44fcee0bc5d3308113
 1	2	the standalone suites' tally (#1904)	d0666f33c756a3f6d3f9fac8d81c4c995bb26064
 16	22	the section files (#932)	c032c856d6497c244b0ed432ee295b4446b980e0

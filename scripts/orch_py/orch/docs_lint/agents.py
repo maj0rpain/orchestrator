@@ -12,10 +12,9 @@ import re
 from typing import List, Optional, Pattern, Sequence, Tuple
 
 from orch import agent
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, files_present, flat_text,
-                                    md_section, skill_description, skill_md_files)
-from orch.docs_lint.names import sorted_glob
-from orch.docs_lint.orch_sh import relative
+from orch.docs_lint.markdown import (SPACE, file_lines, file_text, files_present, flat_lines,
+                                    flat_text, md_section, relative, skill_description,
+                                    skill_md_files, sorted_glob)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -295,6 +294,6 @@ def scan_closer_filing(root: str) -> List[str]:
     section = md_section(file_lines(root + "/" + CLOSER), FILING)
     if section is None:
         return ["%s: no %s section" % (CLOSER, FILING)] * len(FILING_LINES)
-    body = flat_text("".join(line + "\n" for line in section))
+    body = flat_lines(section)
     return ["%s: %s does not name %s" % (CLOSER, FILING, label)
             for label in FILING_LINES if label not in body]

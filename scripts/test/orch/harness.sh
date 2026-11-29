@@ -1461,7 +1461,7 @@ rm -f "$dur_test/stub_cpu.sh" "$dur_test/stub_cpu.sh.times"
 sed -i 's/^suites=(.*)$/suites=(orch_test.sh stub_a.sh stub_b.sh)/' "$dur_test/all.sh"
 
 # The fingerprint column (#3467), read from the full refresh below; the edit
-# cases live in docs_lint.sh's durations file section.
+# cases live in scripts/orch_py/tests/test_docs_lint_ledger.py.
 # fp_of <title> [<file>]: the title's fourth column in <file> or the ledger.
 fp_of() { awk -F'\t' -v t="$1" '$3 == t { print $4 }' "${2:-$dur_file}"; }
 # The --stale mode (#3468): the same planted tree, a recorded base file, and a

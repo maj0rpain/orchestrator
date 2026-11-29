@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import List, Sequence
 
-from orch.docs_lint.markdown import file_lines, file_text, flat_text, md_section
+from orch.docs_lint.markdown import file_lines, file_text, flat_lines, flat_text, md_section
 
 STDIN_AGENTS = tuple("agents/orch-%s.md|## Stdin" % name for name in (
     "implementer", "fixer", "resolver", "closer", "reviewer-spec", "reviewer-standards"))
@@ -78,6 +78,6 @@ def scan_names_phrase(root: str, sites: Sequence[str], phrase: str) -> List[str]
         section = md_section(file_lines(path), heading)
         if section is None:
             found.append("%s: no %s section" % (name, heading))
-        elif phrase not in flat_text("".join(line + "\n" for line in section)):
+        elif phrase not in flat_lines(section):
             found.append("%s: %s does not name %s" % (name, heading, phrase))
     return found

@@ -13,10 +13,11 @@ from __future__ import annotations
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_text, md_section,
-                                    md_section_first_block, skill_body, skill_description)
+from orch.docs_lint.markdown import (SPACE, file_lines, file_text, flat_lines, flat_text,
+                                    md_section, md_section_first_block, skill_body,
+                                    skill_description)
 from orch.docs_lint.phrases import scan_names_phrase
-from orch.docs_lint.skills import QUICK, flat_lines, quick_step_refers
+from orch.docs_lint.skills import QUICK, quick_step_refers
 
 PASS = "skills/orch-review-pass/SKILL.md"
 REVIEW = "skills/orch-review/SKILL.md"

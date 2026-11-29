@@ -12,9 +12,9 @@ import os
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (file_lines, file_text, files_present, flat_text,
+from orch.docs_lint.markdown import (file_lines, file_text, files_present, flat_lines, flat_text,
                                     md_section, step_section)
-from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL, flat_lines
+from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 
 AUDIT_SKILLS = (AUDIT_DOCS_SKILL, AUDIT_CODE_SKILL, AUDIT_TESTS_SKILL)
 # The categories each audit skill files its findings under.

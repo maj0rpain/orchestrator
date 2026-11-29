@@ -5,13 +5,11 @@ the orch- prefix and declaring its name, and every backticked orch- name
 resolving to a skill or an agent (#285)."""
 from __future__ import annotations
 
-import glob
 import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.common import lines_of, read_bytes
-from orch.docs_lint.markdown import file_lines
+from orch.docs_lint.markdown import file_lines, sorted_glob, text_lines, walked_files
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -45,16 +43,6 @@ HISTORY = (":(exclude)CHANGELOG.md", ":(exclude)changelog.d", ":(exclude)docs/ad
 OLD_COMMAND_FILES = ("commands/review-spec.md", "commands/plan.md", "commands/review.md",
                      "commands/status.md", "commands/doctor.md", "commands/improve-tests.md")
 OLD_SKILL_DIRS = ("skills/orch-review-spec", "skills/orch-plan", "skills/orch-improve-tests")
-
-
-def text_lines(path: str) -> List[str]:
-    """The lines of the file at <path>, as grep reads a text file; none when
-    it cannot be read or holds a NUL byte, a binary file grep prints no line
-    of."""
-    data = read_bytes(path)
-    if b"\0" in data:
-        return []
-    return lines_of(data.decode("utf-8", "surrogateescape"))
 
 
 def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
@@ -107,13 +95,6 @@ stop subtask tasks team-onboarding teleport terminal-setup theme tui
 ultraplan ultrareview undo update-config upgrade usage usage-credits verify
 vim voice web-setup workflow-authoring workflows
 """.split())
-
-
-def sorted_glob(root: str, pattern: str) -> List[str]:
-    """The paths <root>/<pattern> globs to, in byte order as the bash glob
-    orders them under the C locale."""
-    return sorted(glob.glob(glob.escape(root) + "/" + pattern),
-                  key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
 def scan_builtin_command_names(root: str) -> List[str]:
@@ -172,31 +153,6 @@ def scan_skill_names(root: str) -> List[str]:
 # history and may name what no longer exists.
 ORCH_NAME = re.compile("`(orch-[a-z0-9-]+)`")
 ORCH_NAME_PLACES = ("skills", "agents", "commands", "docs", "README.md", "CONTRIBUTING.md")
-
-
-def walked_files(root: str, path: str) -> List[str]:
-    """The files `grep -r` reads for the argument <path> under <root>, each
-    under <root> as "<path>/...": <path> itself when it is a file, else every
-    file beneath it, in byte order within each directory, never following a
-    symbolic link met on the way; none when <path> is absent."""
-    full = os.path.join(root, path)
-    if os.path.isfile(full):
-        return [path]
-    if not os.path.isdir(full):
-        return []
-    files: List[str] = []
-    try:
-        entries = sorted(os.scandir(full), key=lambda entry: os.fsencode(entry.name))
-    except OSError:
-        return []
-    for entry in entries:
-        if entry.is_symlink():
-            continue
-        if entry.is_dir():
-            files += walked_files(root, path + "/" + entry.name)
-        elif entry.is_file():
-            files.append(path + "/" + entry.name)
-    return files
 
 
 def scan_orch_names(root: str) -> List[str]:

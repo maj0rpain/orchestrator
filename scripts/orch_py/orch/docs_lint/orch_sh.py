@@ -15,21 +15,14 @@ import os
 import re
 from typing import List
 
-from orch.docs_lint.markdown import (file_lines, file_text, flat_text, skill_description,
-                                    skill_md_files)
-from orch.docs_lint.names import sorted_glob
+from orch.docs_lint.markdown import (command_files, file_lines, file_text, flat_text, relative,
+                                    skill_description, skill_md_files, sorted_glob)
 
 
 def skill_and_command_files(root: str) -> List[str]:
     """Every skill file, then every commands/*.md file, each a file under
     <root>, in the order the bash globs list them."""
-    return skill_md_files(root) + [path for path in sorted_glob(root, "commands/*.md")
-                                   if os.path.isfile(path)]
-
-
-def relative(root: str, path: str) -> str:
-    """<path> under <root>, the root and its slash dropped."""
-    return path[len(root) + 1:]
+    return skill_md_files(root) + command_files(root)
 
 
 def claude_code_only_skill(path: str) -> bool:
