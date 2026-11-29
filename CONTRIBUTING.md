@@ -86,9 +86,8 @@ tests and the `.orchestrator` entry classification
 (`test_flow_less_entries.py`) are pytest cases, so they run on every call.
 
 orch_test.sh is the suite's runner and holds no test. Its `# ---` sections live
-under `scripts/test/orch/`, one file per bash file they test, named as it is:
-`hook-edit-width.sh` the sections on the dev width hook,
-`scripts/dev/hook-edit-width.sh`; beside them `harness.sh` holds the
+under `scripts/test/orch/`, one file per bash file they test, named as it is;
+beside them `harness.sh` holds the
 harness's own
 (the section filter, quiet mode, all.sh), and `setup.sh` the shared setup and
 the summary. `orch.sh` itself (its
@@ -553,11 +552,10 @@ scripts/dev/helpers.sh        the helper index: every shared test helper, or eve
 scripts/dev/lens-bench.sh     the lens benchmark: run collects headless runs of a lens definition, measure turns them into a Markdown report of per-run cost, coverage, a summary and a diagnosis of the turns spent locating code the spec names (Develop, Measuring a lens)
 scripts/dev/section-durations.sh rewrites scripts/test/section-durations.tsv: a full refresh measures every orch_test.sh section, the other suites and shellcheck; `--stale` records only the lines out of date (Develop)
 scripts/dev/width.py          the line-width rule's entry, run as it is or as `python3 scripts/dev/width.py`: below Python 3.9 it exits 1 with a `width.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width's main its arguments; docs_lint.sh's scan_line_width wraps its --root form (Develop)
-scripts/orch_py/orch/width.py the line-width rule, whole: which files it covers and which lines are past 80 columns, a port of width.sh byte for byte: main(argv), root_findings and files_findings, tested in `tests/test_width.py` on trees built in tmp_path
-scripts/dev/width.sh          the line-width rule's bash form, which hook-edit-width.sh still runs (Develop)
+scripts/orch_py/orch/width.py the line-width rule, whole: which files it covers and which lines are past 80 columns, a port of the deleted bash rule byte for byte: main(argv), root_findings and files_findings, tested in `tests/test_width.py` on trees built in tmp_path
+scripts/orch_py/orch/shell_code.py a port of only shell_code.awk's top-level tracking (its sc_top), for the width rule: top_level gives each line of a file whether it starts outside any open quote, substitution, arithmetic or heredoc; tested in `tests/test_shell_code.py`, whose parity test keeps it in step with the awk
 scripts/dev/hook-edit-width.py the project's edit hook's entry, registered in .claude/settings.json: below Python 3.9 it exits 0 silently before it imports orch, then puts scripts/orch_py/ first on sys.path and hands orch.width_hook's main the payload and the environment (Develop)
-scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and shellcheck on each edited file and each file a Bash call changed, a port of hook-edit-width.sh, its dependencies injected; not under orch.hooks, the plugin's shipped hooks; tested in `tests/test_width_hook.py` against FakeGit
-scripts/dev/hook-edit-width.sh the project's edit hook's bash form, no longer registered (Develop)
+scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and shellcheck on each edited file and each file a Bash call changed, a port of the deleted bash hook, its dependencies injected; not under orch.hooks, the plugin's shipped hooks; tested in `tests/test_width_hook.py` against FakeGit
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
 scripts/test/                 shell tests: the suites in all.sh's `suites` list (orch_test.sh is the orch.sh suite's runner), all.sh, and affected.sh, the ticket and branch verification, which runs what a change selects and falls back to all.sh only in the cases its header lists
 scripts/test/orch_py_test.sh  the pytest suite's wrapper, run by all.sh and affected.sh outside the durations file: pytest from the /opt/orch-dev venv or python3, its xdist workers drawn from the job pool, its result as a suite's FAIL lines and summary
@@ -569,10 +567,9 @@ scripts/test/test_jobs.sh     the job-count, job pool and priority helpers orch_
 scripts/test/report.sh       the report helpers all.sh, affected.sh and section-durations.sh source: a suite's FAIL block and summary line, the shellcheck summary, the temp-files failure record, and the run's verdict line, whose PASS or FAIL comes from the failed parts recorded
 scripts/test/test_tree.sh    how the runners read the test tree, which orch_test.sh, all.sh, affected.sh, docs_lint.sh and section-durations.sh source (harness.sh reaches it through orch_test.sh): SECTION_TITLE_AWK, the section-title rule, suites_read, the reader of all.sh's suite list, suites_unlisted, the runners all.sh's list leaves out, listed, the runners' one membership test of a word in a list, section_files, the section files of the walk, ledger_fingerprints and ledger_fingerprints_all, the ledger's fingerprints, ledger_states, the ledger's freshness rule, titles_regex, the anchored ORCH_TEST_ONLY pattern for a list of titles, durations_total, tenths_text, the shared tenths formatter, shellcheck_files, SHELLCHECK_CMD, shellcheck_start and shellcheck_join (the pooled shellcheck step), TENTHS_AWK and DURATIONS_AWK
 scripts/test/git_env.sh      `test_git_env_clear`, which every suite runner sources and calls first: it unsets git's repo-local variables and the commit-identity variables, so a suite run from a git hook never writes to the caller's repository, and exports GIT_TERMINAL_PROMPT=0 so git never blocks prompting on a PTY
-scripts/test/shell_code.awk    the SHELL_CODE_AWK library, the one rule of what counts as code in a shell file: setup.sh, docs_lint.sh, width.sh and the helper index each load it whole
+scripts/test/shell_code.awk    the SHELL_CODE_AWK library, the one rule of what counts as code in a shell file: setup.sh, docs_lint.sh and the helper index each load it whole
 scripts/test/orch/setup.sh    the orch.sh suite's shared setup (helpers used by more than one file) and summary
 scripts/test/orch/harness.sh  the harness's own sections: isolation, the section filter, quiet mode, all.sh
-scripts/test/orch/hook-edit-width.sh the dev width hook's sections (scripts/dev/hook-edit-width.sh), on an Edit and on a Bash call, named as the file is
 docs/how-it-works.md          the phases, every command in full, the base branch, hosts, and activation
 docs/host-capabilities.md     how each host provides each capability a skill names, and the fallbacks
 docs/driver-loop.md           the driver loop (loop steps a-f, its slots, dispatching a subagent) the implement phase and a quick implementation both run

@@ -1,4 +1,4 @@
-"""The repo's dev width hook, orch.width_hook, the port of hook-edit-width.sh:
+"""The repo's dev width hook, orch.width_hook, the bash hook's port:
 run in-process on payloads given as text, against a FakeGit whose checkouts
 are directories under tmp_path, shellcheck injected as a callable and TMPDIR a
 directory of its own. The cases are those of the two deleted bash sections,

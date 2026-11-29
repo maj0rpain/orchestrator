@@ -19,7 +19,7 @@ only on a bare run of its opener's character at least as long as the opener),
 table rows, lines with a URL, "# shellcheck" directives and one-token lines
 are exempt. Columns count characters, so a multi-byte character is one column.
 
-A pure port of the bash width.sh, byte for byte: files are read as bytes and
+A pure port of the deleted bash rule, byte for byte: files are read as bytes and
 split on newlines alone as awk splits them, every pattern matched on bytes with
 [[:space:]] the C locale's class, and columns are the line's bytes less its
 UTF-8 continuation bytes, the awk's LC_ALL=C count. A repo-development tool,
@@ -44,7 +44,7 @@ Path = Union[str, bytes, "os.PathLike[str]"]
 
 USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
 LIMIT = 80
-# The patterns width.sh's covered matched with a bash case, whose * matches
+# The patterns the bash rule's covered matched with a bash case, whose * matches
 # across /.
 COVERED = (b"skills/*.md", b"agents/*.md", b"commands/*.md", b"docs/*.md",
            b"README.md", b"CONTRIBUTING.md", b"GLOSSARY.md", b"CLAUDE.md",
@@ -81,7 +81,7 @@ def _one_token(stripped: bytes) -> bool:
 
 def line_findings(name: bytes, data: bytes) -> List[bytes]:
     """The findings of one file named <name> holding <data>, each line
-    without its newline, as width.sh's awk program judged them."""
+    without its newline, as the bash rule's awk program judged them."""
     lines = byte_lines(data)
     is_shell = name.endswith(b".sh")
     tops = top_level(lines) if is_shell else []

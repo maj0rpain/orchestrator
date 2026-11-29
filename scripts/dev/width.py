@@ -17,7 +17,7 @@ annotations, f-strings or `from __future__` imports - as version-bump.py is.
 Python puts this file's directory, scripts/dev/, on sys.path, not
 scripts/orch_py/ where the `orch` package lives, so it puts scripts/orch_py/
 first on sys.path. It collates a root scan's paths by the environment's
-locale, as width.sh's sort did; a locale the host lacks leaves code-point
+locale, as the bash rule's sort did; a locale the host lacks leaves code-point
 order.
 """
 import sys

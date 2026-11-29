@@ -26,7 +26,7 @@ so a name invalid in UTF-8 is checked and named as it is.
 Findings go to stderr and the hook exits 2; every other case - and every
 unexpected failure - exits 0 with no output, and it never blocks a call. It
 reads its payload as JSON with the standard library, needing no jq. A pure
-port of the bash hook-edit-width.sh.
+port of the deleted bash hook.
 """
 from __future__ import annotations
 
