@@ -1475,6 +1475,44 @@ def test_a_detached_worktree_git_refuses_to_add_gives_its_status_and_stderr(fork
     assert FakeGit().worktree_add_detached_at(str(forking), str(path), "x") == GitFailure(1, "")
 
 
+# --- the lens bench's operations, run in the checkout they name -------------------
+
+
+def test_a_checkout_s_root_is_read_from_a_directory_in_it_the_same_from_both(forking, tmp_path):
+    inside = forking / "sub"
+    inside.mkdir()
+
+    assert alike(Git(cwd=str(tmp_path)), "toplevel_read_at", str(inside)) == str(forking)
+
+
+def test_a_root_read_outside_any_checkout_gives_git_s_status_and_stderr(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    failed = Git().toplevel_read_at(str(tmp_path))
+
+    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
+    assert FakeGit().toplevel_read_at(str(tmp_path)) == GitFailure(1, "")
+
+
+def test_a_file_is_shown_at_a_revision_as_bytes_the_same_from_both(forking, tmp_path):
+    assert alike(Git(cwd=str(tmp_path)), "show_at", str(forking), "HEAD:a.txt") == b"a\n"
+    failed = Git().show_at(str(forking), "HEAD:nope.txt")
+    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
+    assert FakeGit().show_at(str(forking), "HEAD:nope.txt") == GitFailure(1, "")
+
+
+def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forking, tmp_path):
+    path = tmp_path / "spare"
+    run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
+    (path / "a.txt").write_text("changed\n")
+
+    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is True
+    assert not path.exists()
+    assert fails_alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is False
+    assert alike(Git(), "worktree_prune_at", str(forking)) is True
+    assert run_git(forking, "worktree", "list").count("\n") == 0
+    assert fails_alike(Git(), "worktree_prune_at", str(tmp_path / "nowhere")) is False
+
+
 @pytest.fixture
 def landing(forking):
     """<forking> with TICKET forked from PARENT and checked out in its ticket

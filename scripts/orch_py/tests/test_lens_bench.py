@@ -18,11 +18,13 @@ import signal
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
 from conftest import died_of, git_repo, imported_roots, run_git, until
 from orch import lens_bench
+from orch.git import Git, GitFailure
 
 FIXTURES = Path(__file__).resolve().parent / "lens_bench"
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -355,30 +357,48 @@ def test_a_usage_error_prints_both_usage_lines_exits_2_and_creates_nothing(
 # --- run -------------------------------------------------------------------------------
 
 
-class Bench:
-    """A tmp_path checkout to run in: its root, its bench directory (the
-    fixtures' parent), the snapshot commit (no lens definition) and the
-    commit adding the definition, the temp root TMPDIR names and the claude
-    config directory a run's transcripts land under."""
+class Checkout(NamedTuple):
+    """The checkout every run test copies: its root, the snapshot commit (no
+    lens definition) and the commit adding the definition."""
+    root: Path
+    snapshot: str
+    definition: str
 
-    def __init__(self, tmp_path):
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory):
+    """The Checkout, built once for the module: the snapshot commit, then the
+    lens definition committed, the bench directory's fixture untracked."""
+    root = tmp_path_factory.mktemp("lens-bench") / "repo"
+    fixture = root / "scripts" / "dev" / "lens-bench" / "implementability"
+    fixture.mkdir(parents=True)
+    git_repo(root)
+    (root / "README").write_text("snapshot\n")
+    run_git(root, "add", "README")
+    run_git(root, "commit", "-qm", "snapshot")
+    snapshot = run_git(root, "rev-parse", "HEAD")
+    (root / "agents").mkdir()
+    (root / "agents" / "orch-lens-implementability.md").write_text(DEFINITION)
+    run_git(root, "add", "agents")
+    run_git(root, "commit", "-qm", "definition")
+    (fixture / "spec.md").write_text("The `spec` body.\n")
+    (fixture / "map.md").write_text("a.sh:1 the baseline\n")
+    (fixture / "snapshot").write_text(snapshot[:7] + "\n")
+    return Checkout(root, snapshot, run_git(root, "rev-parse", "HEAD"))
+
+
+class Bench:
+    """A tmp_path copy of the Checkout to run in: its root, its bench
+    directory (the fixtures' parent), the snapshot and definition commits,
+    the temp root TMPDIR names and the claude config directory a run's
+    transcripts land under."""
+
+    def __init__(self, tmp_path, template):
         self.root = tmp_path / "repo"
+        shutil.copytree(str(template.root), str(self.root), symlinks=True)
         self.dev = self.root / "scripts" / "dev"
         self.fixture = self.dev / "lens-bench" / "implementability"
-        self.fixture.mkdir(parents=True)
-        git_repo(self.root)
-        (self.root / "README").write_text("snapshot\n")
-        run_git(self.root, "add", "README")
-        run_git(self.root, "commit", "-qm", "snapshot")
-        self.snapshot = run_git(self.root, "rev-parse", "HEAD")
-        (self.root / "agents").mkdir()
-        (self.root / "agents" / "orch-lens-implementability.md").write_text(DEFINITION)
-        run_git(self.root, "add", "agents")
-        run_git(self.root, "commit", "-qm", "definition")
-        self.definition = run_git(self.root, "rev-parse", "HEAD")
-        (self.fixture / "spec.md").write_text("The `spec` body.\n")
-        (self.fixture / "map.md").write_text("a.sh:1 the baseline\n")
-        (self.fixture / "snapshot").write_text(self.snapshot[:7] + "\n")
+        self.snapshot, self.definition = template.snapshot, template.definition
         self.tmp = tmp_path / "tmp"
         self.tmp.mkdir()
         self.config = tmp_path / "config"
@@ -395,10 +415,10 @@ class Bench:
 
 
 @pytest.fixture
-def bench(tmp_path, monkeypatch, claude_bin):
+def bench(tmp_path, checkout, monkeypatch, claude_bin):
     """The Bench, TMPDIR and CLAUDE_CONFIG_DIR set to its own, a `claude`
     first on PATH."""
-    made = Bench(tmp_path)
+    made = Bench(tmp_path, checkout)
     monkeypatch.setenv("TMPDIR", str(made.tmp))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(made.config))
     monkeypatch.setenv("PATH", "%s%s%s" % (claude_bin, os.pathsep, os.environ["PATH"]))
@@ -627,14 +647,8 @@ def test_run_refuses_a_bench_directory_in_no_git_checkout(tmp_path, monkeypatch,
 
 def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_directory(
         bench, capfd, monkeypatch):
-    real = lens_bench._git
-
-    def no_worktree_add(args, **how):
-        if args[2:4] == ["worktree", "add"]:
-            return subprocess.CompletedProcess(args, 128)
-        return real(args, **how)
-
-    monkeypatch.setattr(lens_bench, "_git", no_worktree_add)
+    monkeypatch.setattr(Git, "worktree_add_detached_at",
+                        lambda *_: GitFailure(128, "fatal: refused\n"))
     claude = FakeClaude(bench.config)
     out = bench.outs / "runs"
 
@@ -666,11 +680,11 @@ echo '{"session_id":"session-1"}'
 """
 
 
-def checkout_copy(tmp_path):
+def checkout_copy(tmp_path, template):
     """The Bench, with the entry and the orch package copied into its
     scripts/, a fake claude that hangs on its second call first on PATH:
     (the bench, the environment to run the entry in, the fake's pid file)."""
-    made = Bench(tmp_path)
+    made = Bench(tmp_path, template)
     shutil.copy2(str(ENTRY), str(made.dev / "lens-bench.py"))
     shutil.copytree(str(SCRIPTS / "orch_py" / "orch"),
                     str(made.root / "scripts" / "orch_py" / "orch"),
@@ -696,10 +710,11 @@ def running(pid):
 
 
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["term", "int"])
-def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(tmp_path, signum):
-    made, env, pid_file = checkout_copy(tmp_path)
+def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
+        tmp_path, checkout, signum):
+    made, env, pid_file = checkout_copy(tmp_path, checkout)
     out = made.outs / "runs"
-    bench = subprocess.Popen(
+    process = subprocess.Popen(
         [sys.executable, str(made.dev / "lens-bench.py"), "run", "implementability",
          "--definition", made.definition, "--out", str(out), "-n", "3"],
         env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -707,13 +722,13 @@ def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(tmp
         assert until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 20)
         claude = int(pid_file.read_text())
 
-        bench.send_signal(signum)
+        process.send_signal(signum)
 
-        assert bench.wait(20) == 130
+        assert process.wait(20) == 130
     finally:
-        if bench.poll() is None:
-            bench.kill()
-            bench.wait()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
     assert not running(claude)
     assert sorted(path.name for path in out.glob("run-*")) == ["run-1"]
     assert (made.worktrees(), made.leftovers()) == (1, [])

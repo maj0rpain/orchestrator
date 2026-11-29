@@ -45,7 +45,7 @@ from typing import (
 )
 
 from orch.autopilot import epoch_iso, github_limit_record
-from orch.common import die, lines_of, message_line, plain_number, warn
+from orch.common import die, jq_alternative, lines_of, message_line, plain_number, warn
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -492,7 +492,7 @@ def parse_user(text: str) -> Tuple[str, str]:
     answer = _json(text)
     if not isinstance(answer, dict):
         return "", ""
-    login, user_id = (jq_text(_jq_or(answer.get(key), "")) for key in ("login", "id"))
+    login, user_id = (jq_text(jq_alternative(answer.get(key), "")) for key in ("login", "id"))
     return login, user_id
 
 
@@ -534,11 +534,6 @@ def _jq_each(value) -> list:
     raise Unparsed("nothing to iterate")
 
 
-def _jq_or(value, default):
-    """jq's `<value> // <default>`: the default for null and false."""
-    return default if value is None or value is False else value
-
-
 def _jq_order(value) -> Tuple[int, object]:
     """jq's sort order: null, false, true, numbers, strings, arrays, then
     objects - an array or object among its kind by its JSON text."""
@@ -569,8 +564,8 @@ def _jq_checked(commit) -> str:
     """The jq `checked` the bash adapter ran: "yes" where the commit's rollup counts any
     check run or status, else "no" - compared as jq compares, so only a
     count above zero, a string, an array or an object is above 0."""
-    count = _jq_or(_jq_field(_jq_field(_jq_field(commit, "statusCheckRollup"), "contexts"),
-                             "totalCount"), 0)
+    rollup = _jq_field(_jq_field(commit, "statusCheckRollup"), "contexts")
+    count = jq_alternative(_jq_field(rollup, "totalCount"), 0)
     return "yes" if _jq_order(count) > (3, 0) else "no"
 
 
@@ -1324,8 +1319,8 @@ class Gh:
         from lacking access, fails it as any other failure does."""
 
         def contexts(answer) -> List[str]:
-            listed = _jq_each(_jq_or(_jq_field(answer, "contexts"), []))
-            checks = _jq_each(_jq_or(_jq_field(answer, "checks"), []))
+            listed = _jq_each(jq_alternative(_jq_field(answer, "contexts"), []))
+            checks = _jq_each(jq_alternative(_jq_field(answer, "checks"), []))
             listed = listed + [_jq_field(check, "context") for check in checks]
             return _jq_raw_lines(_jq_unique(listed))
 

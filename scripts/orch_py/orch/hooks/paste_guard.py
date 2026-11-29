@@ -74,7 +74,7 @@ import re
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.common import jq_tostring
+from orch.common import JQ_WHITESPACE, jq_alternative, jq_tostring
 from orch.hooks import core
 
 # Seconds the guards keep re-reading the transcript for the paste before they
@@ -102,8 +102,7 @@ BLOCK_LEAD = ("Blocked by the orchestrator: the human has not seen this round's 
 
 # The whitespace a view and a paste are normalised on: what the bash guard's
 # jq took for \s, Unicode's White_Space characters.
-_WHITESPACE = re.compile("[\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f"
-                         "\u3000]+")
+_WHITESPACE = re.compile("[%s]+" % JQ_WHITESPACE)
 
 
 class _Unreadable(Exception):
@@ -147,9 +146,9 @@ def _apply_ids(entry) -> list:
     content = _content(entry)
     if not isinstance(content, list):
         return []
-    return [core.jq_alternative(use.get("id"), "") for use in _objects(content, "tool_use")
+    return [jq_alternative(use.get("id"), "") for use in _objects(content, "tool_use")
             if use.get("name") == "Bash"
-            and APPLY in jq_tostring(core.jq_alternative(_get(use.get("input"), "command"), ""))]
+            and APPLY in jq_tostring(jq_alternative(_get(use.get("input"), "command"), ""))]
 
 
 def _result_text(content) -> str:
@@ -159,7 +158,7 @@ def _result_text(content) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return "\n".join(jq_tostring(core.jq_alternative(block.get("text"), ""))
+    return "\n".join(jq_tostring(jq_alternative(block.get("text"), ""))
                      for block in _objects(content, "text"))
 
 
@@ -216,7 +215,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                     disarmed = True
                 elif entry.get("type") == "user" and isinstance(_content(entry), list):
                     for result in _objects(_content(entry), "tool_result"):
-                        answers = core.jq_alternative(result.get("tool_use_id"), None)
+                        answers = jq_alternative(result.get("tool_use_id"), None)
                         if answers is not None and answers in applied:
                             continue
                         for text in _result_text(result.get("content")).split("\n"):
@@ -241,7 +240,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                 return None
             content = _content(entry)
             if entry.get("type") == "assistant" and isinstance(content, list):
-                blocks += [jq_tostring(core.jq_alternative(block.get("text"), ""))
+                blocks += [jq_tostring(jq_alternative(block.get("text"), ""))
                            for block in _objects(content, "text")]
     return view, blocks
 

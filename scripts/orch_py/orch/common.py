@@ -18,8 +18,10 @@ checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
 copy gone), the capture of a call's stderr and death that bash's capture
 made, with the first-line quote bash's err_line made (its bash copy gone),
-the status a call ends with that bash's subshell gives (subshell), and a
-JSON value as jq's tostring and string interpolation write it (jq_tostring).
+the status a call ends with that bash's subshell gives (subshell), a
+JSON value as jq's tostring and string interpolation write it (jq_tostring),
+jq's `//` (jq_alternative) and the White_Space characters jq's regexes read
+\\s as (JQ_WHITESPACE).
 
 Every `orch: ` message goes through die or warn: die(message, 2) is the
 exit-2 death, for a command that reserves exit 1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
@@ -452,6 +454,17 @@ def jq_tostring(value: Any) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+def jq_alternative(value: Any, default: Any) -> Any:
+    """<value>, or <default> when it is None or False: jq's
+    `<value> // <default>`."""
+    return default if value is None or value is False else value
+
+
+# What jq's regexes (Oniguruma's) read \s as, Unicode's White_Space
+# characters: a regex character class's body, to write inside [...].
+JQ_WHITESPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def list_join(items: Iterable[str]) -> str:

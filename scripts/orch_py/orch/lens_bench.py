@@ -91,7 +91,9 @@ import tempfile
 from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import exit_status, lines_of, read_raw, read_text, stderr_write, stdout_write
+from orch.common import (JQ_WHITESPACE, exit_status, jq_alternative, lines_of, read_bytes,
+                         read_raw, read_text, rm_f, stderr_write, stdout_write)
+from orch.git import Git, GitFailure, git_failed
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -107,10 +109,8 @@ PROMPT_HEAD = ("Start the lens-new subagent with exactly this prompt and nothing
 # its exit status.
 Runner = Callable[[List[str], str, IO[bytes]], int]
 
-# Oniguruma's \s, the White_Space characters jq's regexes read it as.
-_JQ_SPACE = "\t\n\v\f\r \x85\xa0  -     　"
-_JQ_TRIM = re.compile("^[%s]+|[%s]+$" % (_JQ_SPACE, _JQ_SPACE))
-_JQ_NO_SPACE = re.compile("[^%s]+" % _JQ_SPACE)
+_JQ_TRIM = re.compile("^[%s]+|[%s]+$" % (JQ_WHITESPACE, JQ_WHITESPACE))
+_JQ_NO_SPACE = re.compile("[^%s]+" % JQ_WHITESPACE)
 # awk's [[:space:]] in the C locale.
 _AWK_SPACE = " \t\n\v\f\r"
 _WORD_CHAR = re.compile("[A-Za-z0-9_]")
@@ -221,7 +221,7 @@ def _raw_outputs(data: bytes, key: str) -> Tuple[str, bool]:
     lines = []
     try:
         for value in _json_values(data):
-            found = _alt(_index(value, key), None)
+            found = jq_alternative(_index(value, key), None)
             if found is not None:
                 lines.append(found if isinstance(found, str)
                              else json.dumps(found, indent=2, ensure_ascii=False))
@@ -239,10 +239,6 @@ def _index(value: Any, key: str) -> Any:
         return value.get(key)
     raise _JqError()
 
-
-def _alt(value: Any, default: Any) -> Any:
-    """jq's `<value> // <default>`: <default> for null and false."""
-    return default if value is None or value is False else value
 
 
 def _has(value: Any, key: str) -> bool:
@@ -280,7 +276,7 @@ def _add_or_zero(values: Sequence[float]) -> float:
 def _number(value: Any) -> float:
     """A token count as jq's `+` takes it: a number, null or false as 0, an
     error on anything else."""
-    value = _alt(value, 0.0)
+    value = jq_alternative(value, 0.0)
     if isinstance(value, bool) or not isinstance(value, float):
         raise _JqError()
     return value
@@ -300,7 +296,7 @@ def _text(content: Any) -> str:
         return ""
     pieces = []
     for item in content:
-        piece = _alt(item.get("text"), "") if isinstance(item, dict) else _tostring(item)
+        piece = jq_alternative(item.get("text"), "") if isinstance(item, dict) else _tostring(item)
         pieces.append(_tostring(piece))
     return "".join(pieces)
 
@@ -357,21 +353,23 @@ def transcript_of(messages: List[Any]) -> Transcript:
     pending: List[Tuple[str, str]] = []
     results: Dict[str, str] = {}
     for message in messages:
-        body = _alt(_index(message, "message"), {})
-        if _index(message, "type") == "assistant" and _index(body, "id") is not None:
-            ident = _index(body, "id")
+        message_body = jq_alternative(_index(message, "message"), {})
+        if _index(message, "type") == "assistant" and _index(message_body, "id") is not None:
+            ident = _index(message_body, "id")
             if not isinstance(ident, str):
                 raise _JqError()
             if ident not in at:
                 at[ident] = len(turns)
-                turns.append(Turn(_total_input(_alt(_index(body, "usage"), {})), [], pending))
+                usage = jq_alternative(_index(message_body, "usage"), {})
+                turns.append(Turn(_total_input(usage), [], pending))
                 pending = []
             uses = turns[at[ident]].uses
-            uses.extend(u for u in _each(_alt(_index(body, "content"), [])) if _is(u, "tool_use"))
+            content = jq_alternative(_index(message_body, "content"), [])
+            uses.extend(u for u in _each(content) if _is(u, "tool_use"))
         elif _index(message, "type") == "user":
-            content = _index(body, "content")
+            content = _index(message_body, "content")
             if prompt is None and (isinstance(content, str) or not any(
-                    _is(item, "tool_result") for item in _each(_alt(content, [])))):
+                    _is(item, "tool_result") for item in _each(jq_alternative(content, [])))):
                 prompt = _text(content)
             if isinstance(content, list):
                 for item in content:
@@ -499,8 +497,8 @@ def _bump(totals: Dict[str, float], key: Any, amount: float) -> None:
     totals[key] = totals[key] + amount if key in totals else amount
 
 
-def diagnosis_of(transcript: Transcript, names: List[str], run: str) -> Diagnosis:
-    """The diagnosis of one transcript: <names> the spec's, <run> the run's
+def diagnosis_of(transcript: Transcript, names: List[str], run_name: str) -> Diagnosis:
+    """The diagnosis of one transcript: <names> the spec's, <run_name> the run's
     name."""
     by_id: Dict[str, Dict[str, Any]] = {}
     for turn in transcript.turns:
@@ -543,7 +541,7 @@ def diagnosis_of(transcript: Transcript, names: List[str], run: str) -> Diagnosi
         for ident, size in sizes:
             share = size / chars if chars > 0 else 1 / float(len(sizes))
             _bump(carried, kind(ident), growth * left * share)
-    return Diagnosis(run, labels, inputs, carried)
+    return Diagnosis(run_name, labels, inputs, carried)
 
 
 def _cell(value: float, whole: float) -> str:
@@ -758,12 +756,12 @@ def code_spans(text: str) -> List[str]:
             flush()
             length = item.end()
             marker = length - (1 if length > 1 and re.search("[ \t]", rest[length - 1:]) else 0)
-            body = rest[marker:]
-            gap = _indent(body)
-            body = body.lstrip(" \t")
-            cols.append(ind + marker + (1 if body == "" or gap > 4 else gap))
-            if _FENCE.match(body):
-                open_fence(body, cols[-1])
+            item_body = rest[marker:]
+            gap = _indent(item_body)
+            item_body = item_body.lstrip(" \t")
+            cols.append(ind + marker + (1 if item_body == "" or gap > 4 else gap))
+            if _FENCE.match(item_body):
+                open_fence(item_body, cols[-1])
                 continue
             block.append(rest)
             continue
@@ -866,8 +864,8 @@ def _check(directory: str) -> None:
     for name in ("lens", "revision", "model", "spec.md"):
         if not os.path.isfile(os.path.join(directory, name)):
             raise _Failed("%s/%s: missing" % (directory, name))
-    for run in runs_of(directory):
-        transcript = "%s/%s/transcript.jsonl" % (directory, run)
+    for run_name in runs_of(directory):
+        transcript = "%s/%s/transcript.jsonl" % (directory, run_name)
         if not os.path.isfile(transcript):
             raise _Failed("%s: missing" % transcript)
 
@@ -893,17 +891,17 @@ def _report(directory: str, out: IO[str]) -> None:
     total = str(len(baseline_at))
     names = [name for name in code_spans(read_raw(directory + "/spec.md") or "") if name != ""]
     turns_all, input_all, cover_all, diagnoses = [], [], [], []
-    for run in runs_of(directory):
-        path = "%s/%s/transcript.jsonl" % (directory, run)
+    for run_name in runs_of(directory):
+        path = "%s/%s/transcript.jsonl" % (directory, run_name)
         try:
             transcript = transcript_of(_slurped(path))
             measures = measures_of(transcript)
         except _JqError:
             raise _Failed("%s: not a transcript" % path) from None
-        map_path = "%s/%s/map.md" % (directory, run)
+        map_path = "%s/%s/map.md" % (directory, run_name)
         has_map = os.path.isfile(map_path)
         row = "| %s | %s | %s | %s | %s | %s | %s |" % (
-            run, jq_number(measures.turns), jq_number(measures.input), _listed(measures.calls),
+            run_name, jq_number(measures.turns), jq_number(measures.input), _listed(measures.calls),
             _listed(measures.reads), _listed(measures.greps),
             widths(map_path) if has_map else "-")
         if has_baseline:
@@ -912,7 +910,7 @@ def _report(directory: str, out: IO[str]) -> None:
             cover_all.append(float(cover))
         out.write(row + "\n")
         try:
-            diagnoses.append(diagnosis_of(transcript, names, run))
+            diagnoses.append(diagnosis_of(transcript, names, run_name))
         except _JqError:
             raise _Failed("%s: not a transcript" % path) from None
         turns_all.append(measures.turns)
@@ -963,22 +961,6 @@ class _Stdout:
 # --- run -------------------------------------------------------------------------------
 
 
-def _git(args: List[str], stdout: Any = None, stderr: Any = None
-         ) -> "subprocess.CompletedProcess[bytes]":
-    """A `git <args>` run, reading nothing, its stdout and stderr as given
-    (None lets them through)."""
-    return subprocess.run(["git", *args], stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr)
-
-
-def _git_line(args: List[str]) -> Optional[str]:
-    """What a `git <args>` run prints, as a command substitution takes it,
-    its stderr let through; None when it fails."""
-    run = _git(args, stdout=subprocess.PIPE)
-    if run.returncode != 0:
-        return None
-    return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
-
-
 def _stop(child: "subprocess.Popen[bytes]") -> None:
     """TERMs <child>'s process group and waits for the child."""
     try:
@@ -1012,12 +994,14 @@ def _on_signal(signum: int, frame: Any) -> None:
 
 class _Plan(NamedTuple):
     """What run's checks settled: the lens and its fixture, the checkout,
-    the revision's full SHA, the snapshot's, the output directory, the
-    number of runs and the model."""
+    the revision's full SHA and the lens definition's path in it, the
+    snapshot's SHA, the output directory, the number of runs and the
+    model."""
     lens: str
     fixture: str
     repo: str
     sha: str
+    definition: str
     snapshot: str
     out: str
     runs: str
@@ -1064,26 +1048,26 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
     for name in ("spec.md", "snapshot"):
         if not os.path.isfile("%s/%s" % (fixture, name)):
             raise _Failed("%s/%s: missing" % (fixture, name))
-    repo = _git_line(["-C", bench_dir, "rev-parse", "--show-toplevel"])
-    if repo is None:
+    repo = Git().toplevel_read_at(bench_dir)
+    if isinstance(repo, GitFailure):
+        git_failed(repo)
         raise _Failed("%s: not in a git repo" % bench_dir)
+    git = Git(cwd=repo)
     definition = "agents/orch-lens-%s.md" % lens
-    sha = _git_line(["-C", repo, "rev-parse", "--verify", "--quiet", rev + "^{commit}"])
+    sha = git.resolve_commit(rev)
     if sha is None:
         raise _Failed("%s: not a commit" % rev)
-    if _git(["-C", repo, "cat-file", "-e", "%s:%s" % (sha, definition)],
-            stderr=subprocess.DEVNULL).returncode != 0:
+    if not git.path_exists_at(sha, definition):
         raise _Failed("%s: no %s at that revision" % (rev, definition))
     snapshot_ref = _value(fixture + "/snapshot")
-    snapshot = _git_line(["-C", repo, "rev-parse", "--verify", "--quiet",
-                          snapshot_ref + "^{commit}"])
+    snapshot = git.resolve_commit(snapshot_ref)
     if snapshot is None:
         raise _Failed("%s/snapshot: %s is not a commit" % (fixture, snapshot_ref))
     if os.path.lexists(out):
         raise _Failed("%s: already exists" % out)
     if shutil.which("claude") is None:
         raise _Failed("claude: not on PATH")
-    return _Plan(lens, fixture, repo, sha, snapshot, out, runs, model)
+    return _Plan(lens, fixture, repo, sha, definition, snapshot, out, runs, model)
 
 
 def frontmatter(lines: List[str], key: str) -> str:
@@ -1146,20 +1130,12 @@ def lens_transcript(session: str) -> Optional[str]:
         count += 1
         meta = path[:-len(".jsonl")] + ".meta.json"
         if os.path.isfile(meta):
-            agent_type, _ = _raw_outputs(_read(meta), "agentType")
+            agent_type, _ = _raw_outputs(read_bytes(meta), "agentType")
             if agent_type == AGENT:
                 return path
         found = path
     return found if count == 1 else None
 
-
-def _read(path: str) -> bytes:
-    """The file at <path>'s bytes, none when it cannot be read."""
-    try:
-        with open(path, "rb") as f:
-            return f.read()
-    except OSError:
-        return b""
 
 
 def _write(path: str, text: str) -> None:
@@ -1172,11 +1148,8 @@ def _remove(path: str) -> None:
     """rm -rf <path>, its failure ignored."""
     if os.path.isdir(path) and not os.path.islink(path):
         shutil.rmtree(path, ignore_errors=True)
-    elif os.path.lexists(path):
-        try:
-            os.remove(path)
-        except OSError:
-            pass
+    else:
+        rm_f(path)
 
 
 class _Scratch:
@@ -1194,10 +1167,10 @@ class _Scratch:
         prunes the worktree list, each step's failure ignored, and removes
         the run subdirectory being written."""
         if self.tmp is not None:
-            _git(["-C", self.repo, "worktree", "remove", "--force", self.tmp + "/repo"],
-                 stderr=subprocess.DEVNULL)
+            git = Git()
+            git.worktree_force_remove_at(self.repo, self.tmp + "/repo")
             shutil.rmtree(self.tmp, ignore_errors=True)
-            _git(["-C", self.repo, "worktree", "prune"], stderr=subprocess.DEVNULL)
+            git.worktree_prune_at(self.repo)
         if self.partial is not None:
             _remove(self.partial)
 
@@ -1207,14 +1180,14 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     into the output directory."""
     scratch.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
     worktree = scratch.tmp + "/repo"
-    if _git(["-C", plan.repo, "worktree", "add", "--quiet", "--detach", worktree, plan.snapshot],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+    git = Git()
+    if git.worktree_add_detached_at(plan.repo, worktree, plan.snapshot) is not None:
         raise _Failed("%s: cannot check out the snapshot in a worktree" % plan.snapshot)
-    shown = _git(["-C", plan.repo, "show", "%s:agents/orch-lens-%s.md" % (plan.sha, plan.lens)],
-                 stdout=subprocess.PIPE)
-    if shown.returncode != 0:
-        raise _Exited(shown.returncode)
-    agents = agents_json(shown.stdout.decode("utf-8", "replace"), plan.model)
+    shown = git.show_at(plan.repo, "%s:%s" % (plan.sha, plan.definition))
+    if isinstance(shown, GitFailure):
+        git_failed(shown)
+        raise _Exited(shown.code)
+    agents = agents_json(shown.decode("utf-8", "replace"), plan.model)
 
     os.makedirs(plan.out, exist_ok=True)
     for name, value in (("lens", plan.lens), ("revision", plan.sha), ("model", plan.model)):
@@ -1228,8 +1201,9 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
         os.mkdir(run_dir)
         shutil.copyfile(plan.fixture + "/spec.md", run_dir + "/spec.md")
         _write(run_dir + "/comments.md", "")
+        lens_map = "%s/map-%s.md" % (run_dir, plan.lens)
         prompt = "\n".join([PROMPT_HEAD, run_dir + "/spec.md", run_dir + "/comments.md", worktree,
-                            "%s/map-%s.md" % (run_dir, plan.lens), run_dir + "/settled.md",
+                            lens_map, run_dir + "/settled.md",
                             "%s/lens-%s.md" % (run_dir, plan.lens)])
         stderr_write("run-%d of %s...\n" % (i, plan.runs))
         scratch.partial = "%s/run-%d" % (plan.out, i)
@@ -1240,7 +1214,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
             status = runner(argv, worktree, reply)
         if status != 0:
             raise _Failed("run-%d: claude -p failed" % i)
-        session, parsed = _raw_outputs(_read(run_dir + "/reply.json"), "session_id")
+        session, parsed = _raw_outputs(read_bytes(run_dir + "/reply.json"), "session_id")
         if not parsed or not session:
             raise _Failed("run-%d: claude -p printed no session id" % i)
         transcript = lens_transcript(session)
@@ -1248,7 +1222,6 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
             raise _Failed("run-%d: no lens transcript for session %s" % (i, session))
         os.mkdir(scratch.partial)
         shutil.copyfile(transcript, scratch.partial + "/transcript.jsonl")
-        lens_map = "%s/map-%s.md" % (run_dir, plan.lens)
         if os.path.isfile(lens_map):
             shutil.copyfile(lens_map, scratch.partial + "/map.md")
         scratch.partial = None
