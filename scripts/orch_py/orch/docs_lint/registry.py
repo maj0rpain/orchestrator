@@ -3,7 +3,7 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import capabilities, changelog, junie, ledger, names, orch_sh
+from orch.docs_lint import agents, capabilities, changelog, junie, ledger, names, orch_sh
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -34,11 +34,22 @@ CHECKS = [
     Check("no skill or agent names a skill by its Claude-scoped name",
           capabilities.scan_claude_scoped_names),
     Check("no skill or agent hardcodes a host ask-tool name", capabilities.scan_ask_tool_names),
+    Header("one definition of starting a plugin agent (#181)"),
+    Check("the host fallback and the implementer's report are each stated once",
+          agents.scan_dispatch_copies),
     Header("start sites read the agent setting (#1359)"),
+    Check("every start site points at Agent settings and reads each role it starts",
+          agents.scan_agent_settings),
     Check("docs/host-capabilities.md has Agent settings before Fallbacks, linked from the table",
           capabilities.scan_agent_settings_section),
+    Header("spec-review lenses run as plugin agents (#177)"),
+    Check("each lens agent owns a non-empty brief and the skill carries none",
+          agents.scan_lens_briefs),
     Header("orch- names resolve (#285)"),
     Check("every backticked orch- name resolves to a skill or an agent", names.scan_orch_names),
+    Header("agent frontmatter (ADR-0026)"),
+    Check("every agent is named for its file and declares a safe tools: list",
+          agents.scan_agent_frontmatter),
     Header("Junie planning snippet (ADR-0025)"),
     Check("the Junie snippet is marked once and lists orch.planning_allowlist's lists",
           junie.scan_junie_planning),
@@ -60,10 +71,15 @@ CHECKS = [
     Header("review pass skill (#1138)"),
     Check("Junie's custom-agent block names orch-review-pass's reviewers",
           junie.scan_junie_review_pass),
+    Check("each lens description names the skills that run the spec review",
+          agents.scan_lens_description_starters),
     Check("Junie's snippet names every orch-flow agent for orch-interview",
           junie.scan_junie_interview_agents),
     Check("Junie's snippet says which skills run the spec review's lenses",
           junie.scan_junie_spec_review_runners),
+    Header("closer's filed body lines"),
+    Check("the closer's Filing section names every labelled line the closer's body format"
+          " carries", agents.scan_closer_filing),
     Header("version and CHANGELOG (CLAUDE.md Versioning)"),
     Check("both plugin.json manifests carry CHANGELOG.md's top entry version",
           changelog.scan_changelog),

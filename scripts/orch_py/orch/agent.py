@@ -611,21 +611,6 @@ def run(
     return _sync(argv[1:], cache, root, plugin_root)
 
 
-def name_shapes(args: Optional[List[str]] = None) -> int:
-    """docs_lint.sh's read, through its orch_py_eval: prints
-    AGENT_NAME_SHAPES in order as `role<TAB>glob<TAB>ere` lines, pre-expanded
-    via agent_shape_ere. Takes no arguments."""
-    if args:
-        die("usage: orch.agent.name_shapes()")
-    sys.stdout.write(
-        "".join(
-            "%s\t%s\t%s\n" % (role, glob, agent_shape_ere(glob))
-            for role, glob in AGENT_NAME_SHAPES
-        )
-    )
-    return 0
-
-
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:
     """The autopilot model or effort setting <key>'s <value> checked against
     Claude Code's list for <kind>: dies naming the key, the value and the

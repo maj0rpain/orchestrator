@@ -13,6 +13,7 @@ import pytest
 
 from conftest import answered, lint_section, write
 from orch import docs_lint
+from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_pointer, scan_capability_table,
                                          scan_claude_scoped_names, scan_report_capability,
@@ -295,7 +296,7 @@ def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its
     checks = lint_section("host capabilities (#127)", "start sites read the agent setting (#1359)",
                           "host capability table", "stdin guard instruction (#2003)",
                           "run a long command (#1986)", "audit tests (#1309, #2499)",
-                          "subagent pool (#3118)")
+                          "subagent pool (#3118)", of=capabilities)
 
     assert answered(capsys, docs_lint.main([], str(root), checks)) == (
         1, "\nhost capabilities (#127)\n"

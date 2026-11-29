@@ -831,17 +831,21 @@ def answered(capsys, code):
     return code, out, err
 
 
-def lint_section(*headers):
+def lint_section(*headers, of=None):
     """The docs linter registry's sections under <headers>, in their order:
-    each header and the checks up to the next one."""
-    from orch.docs_lint.checks import Header
+    each header and the checks up to the next one - with <of>, a rule
+    module, only the checks of its rules, so a section other modules' rules
+    share runs one module's checks alone."""
+    from orch.docs_lint.checks import Check, Header
     from orch.docs_lint.registry import CHECKS
 
     picked = []
     for header in headers:
         start = CHECKS.index(Header(header))
         rest = [i for i, item in enumerate(CHECKS) if i > start and isinstance(item, Header)]
-        picked += CHECKS[start:rest[0] if rest else len(CHECKS)]
+        picked += [item for item in CHECKS[start:rest[0] if rest else len(CHECKS)]
+                   if of is None or not isinstance(item, Check)
+                   or item.rule.__module__ == of.__name__]
     return picked
 
 

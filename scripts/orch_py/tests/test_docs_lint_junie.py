@@ -11,6 +11,7 @@ import pytest
 
 from conftest import answered, lint_section, write
 from orch import docs_lint, planning_allowlist
+from orch.docs_lint import junie
 from orch.docs_lint.junie import (scan_junie_interview_agents, scan_junie_planning,
                                   scan_junie_review_pass, scan_junie_snippet_drift,
                                   scan_junie_snippet_lookup, scan_junie_spec_review_runners)
@@ -207,7 +208,8 @@ def test_the_full_run_prints_each_junie_check_under_its_section_header(tmp_path,
                  "The orch-review-pass skill depends on the orch-reviewer-spec custom agent.")
     checks = lint_section("Junie snippet names every agent (#264)",
                           "Junie snippet finds the plugin (#416)",
-                          "Junie planning snippet (ADR-0025)", "review pass skill (#1138)")
+                          "Junie planning snippet (ADR-0025)", "review pass skill (#1138)",
+                          of=junie)
 
     assert answered(capsys, docs_lint.main([], str(root), checks)) == (
         1, "\nJunie snippet names every agent (#264)\n"

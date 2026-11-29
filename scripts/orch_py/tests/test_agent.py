@@ -1249,30 +1249,7 @@ def test_sync_fails_fast_with_exact_messages_on_exclude_delete_create_and_write_
             d4.chmod(0o755)
 
 
-# --- in-process reads: docs linter and autopilot; doctor's settings report ----
-
-
-def test_name_shapes_emits_ordered_role_glob_ere_lines_and_covers_all_roles(capsys):
-    assert agent.name_shapes() == 0
-    out, err = capsys.readouterr()
-    assert err == ""
-    assert out == (
-        "implementer\torch-implementer\torch-implementer\n"
-        "lens\torch-lens-*\torch-lens-[a-z]+\n"
-        "reviewer\torch-reviewer-*\torch-reviewer-[a-z]+\n"
-        "fixer\torch-fixer\torch-fixer\n"
-        "closer\torch-closer\torch-closer\n"
-        "resolver\torch-resolver\torch-resolver\n"
-        "auditor\torch-*-auditor\torch-[a-z]+-auditor\n"
-    )
-    rows = [line.split("\t") for line in out.splitlines()]
-    assert [role for role, _, _ in rows] == list(agent.AGENT_ROLES)
-    assert [(role, glob) for role, glob, _ in rows] == list(agent.AGENT_NAME_SHAPES)
-
-    # Refuses arguments, naming itself as docs_lint.sh reads it.
-    assert died_of(capsys, lambda: agent.name_shapes(["extra"])) == (
-        1, "", "orch: usage: orch.agent.name_shapes()\n"
-    )
+# --- in-process reads: autopilot; doctor's settings report --------------------
 
 
 def test_autopilot_setting_check_passes_an_allowed_value_and_dies_on_another(capsys):
