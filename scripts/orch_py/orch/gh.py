@@ -564,8 +564,8 @@ def _jq_checked(commit) -> str:
     """The jq `checked` the bash adapter ran: "yes" where the commit's rollup counts any
     check run or status, else "no" - compared as jq compares, so only a
     count above zero, a string, an array or an object is above 0."""
-    rollup = _jq_field(_jq_field(commit, "statusCheckRollup"), "contexts")
-    count = jq_alternative(_jq_field(rollup, "totalCount"), 0)
+    contexts = _jq_field(_jq_field(commit, "statusCheckRollup"), "contexts")
+    count = jq_alternative(_jq_field(contexts, "totalCount"), 0)
     return "yes" if _jq_order(count) > (3, 0) else "no"
 
 

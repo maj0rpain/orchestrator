@@ -660,18 +660,15 @@ class Git:
         """The root of the checkout directory <path> is in, as `git -C <path>
         rev-parse --show-toplevel` reads it; else git's status and stderr, for
         a caller that lets them through as a command substitution did."""
-        run = self._run(["-C", path, "rev-parse", "--show-toplevel"])
-        if run.returncode != 0:
-            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-        return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+        output = self._output_or_failure(["-C", path, "rev-parse", "--show-toplevel"])
+        if isinstance(output, GitFailure):
+            return output
+        return output.decode("utf-8", "surrogateescape").rstrip("\n")
 
     def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
         """`git -C <checkout> show <spec>`: what it prints, as bytes; else
         git's status and stderr."""
-        run = self._run(["-C", checkout, "show", spec])
-        if run.returncode != 0:
-            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-        return run.stdout
+        return self._output_or_failure(["-C", checkout, "show", spec])
 
     def worktree_force_remove_at(self, checkout: str, path: str) -> bool:
         """`git -C <checkout> worktree remove --force <path>`: whether the
@@ -774,6 +771,14 @@ class Git:
         """`git branch -m <old> <new>`, its upstream moving with it: None when
         it renamed, else git's status and stderr."""
         return self._failure(["branch", "-m", old, new])
+
+    def _output_or_failure(self, args: List[str]) -> Union[bytes, GitFailure]:
+        """A `git` run where the adapter runs: what it printed on stdout, as
+        bytes, when it succeeded, else its status and stderr."""
+        run = self._run(args)
+        if run.returncode != 0:
+            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
+        return run.stdout
 
     def _failure(self, args: List[str]) -> Optional[GitFailure]:
         """A `git` run where the adapter runs: None when it succeeded, else
@@ -925,10 +930,10 @@ class Git:
         """`git -C <path> status --porcelain`'s text, empty for a clean
         tree; when status cannot run, git's status and stderr instead, never
         a str, so it cannot read as a clean tree."""
-        run = self._run(["-C", path, "status", "--porcelain"])
-        if run.returncode != 0:
-            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-        return run.stdout.decode("utf-8", "surrogateescape")
+        output = self._output_or_failure(["-C", path, "status", "--porcelain"])
+        if isinstance(output, GitFailure):
+            return output
+        return output.decode("utf-8", "surrogateescape")
 
     # The dev width hook's operation (orch.width_hook), run in the checkout it
     # names.

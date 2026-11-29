@@ -432,13 +432,15 @@ class FakeClaude:
     another agent's) under the config directory's projects/ and prints its
     session id. Its <fail>th call exits 3, its <lost>th leaves no transcript,
     and with <only> it leaves one transcript whose meta names another
-    agent."""
+    agent. With <numeric> its session id is the call's number, a JSON
+    number, not session-<n>."""
 
-    def __init__(self, config, fail=0, lost=0, only=False):
+    def __init__(self, config, fail=0, lost=0, only=False, numeric=False):
         self.config = config
         self.fail = fail
         self.lost = lost
         self.only = only
+        self.numeric = numeric
         self.calls = []
 
     def __call__(self, argv, cwd, stdout):
@@ -448,15 +450,17 @@ class FakeClaude:
         if n == self.fail:
             return 3
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
+        session = ("%d" if self.numeric else "session-%d") % n
         if n != self.lost:
-            sub = self.config / "projects" / "-fake" / ("session-%d" % n) / "subagents"
+            sub = self.config / "projects" / "-fake" / session / "subagents"
             sub.mkdir(parents=True)
             (sub / ("agent-a%d.jsonl" % n)).write_text('{"type":"assistant","n":%d}\n' % n)
             (sub / ("agent-a%d.meta.json" % n)).write_text(
                 '{"agentType":"%s"}\n' % ("other" if self.only else "lens-new"))
             if not self.only:
                 (sub / "agent-other.jsonl").write_text('{"type":"assistant"}\n')
-        stdout.write(b'{"session_id":"session-%d"}\n' % n)
+        stdout.write(b'{"session_id":%s}\n' % (session if self.numeric else '"%s"' % session)
+                     .encode())
         return 0
 
     def arg_after(self, flag, call=0):
@@ -532,10 +536,20 @@ def test_a_session_with_one_transcript_whose_meta_names_no_lens_new_takes_it(ben
     assert (out / "run-1" / "transcript.jsonl").read_text() == '{"type":"assistant","n":1}\n'
 
 
+def test_a_numeric_session_id_finds_its_transcript_under_jq_s_digits(bench, capfd):
+    out = bench.outs / "runs"
+
+    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
+                     "--out", str(out), "-n", "1",
+                     runner=FakeClaude(bench.config, numeric=True))[0] == 0
+    assert (out / "run-1" / "transcript.jsonl").read_text() == '{"type":"assistant","n":1}\n'
+
+
 @pytest.mark.parametrize("how, message", [
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
-], ids=["a failed claude -p", "a missing transcript"])
+    ({"lost": 2, "numeric": True}, "run-2: no lens transcript for session 2"),
+], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):
     claude = FakeClaude(bench.config, **how)
     out = bench.outs / "runs"

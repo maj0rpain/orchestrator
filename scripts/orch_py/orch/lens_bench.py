@@ -91,7 +91,7 @@ import tempfile
 from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import (JQ_WHITESPACE, exit_status, jq_alternative, lines_of,
+from orch.common import (JQ_WHITESPACE, exit_status, file_lines, jq_alternative, lines_of,
                          plain_positive_number, read_bytes, read_raw, read_text, rm_f,
                          stderr_write, stdout_write)
 from orch.git import Git, GitFailure, git_failed
@@ -194,6 +194,22 @@ def _tojson(value: Any) -> str:
     return "{" + ",".join(_tojson(key) + ":" + _tojson(item) for key, item in value.items()) + "}"
 
 
+def _pretty(value: Any, depth: int = 0) -> str:
+    """<value> as jq prints it unflagged: two spaces an indent level, a
+    non-empty array's items and object's members one to a line, numbers as
+    jq prints them."""
+    inner = "  " * (depth + 1)
+    if isinstance(value, list) and value:
+        items = [inner + _pretty(item, depth + 1) for item in value]
+    elif isinstance(value, dict) and value:
+        items = [inner + _tojson(key) + ": " + _pretty(item, depth + 1)
+                 for key, item in value.items()]
+    else:
+        return _tojson(value)
+    opener, closer = ("[", "]") if isinstance(value, list) else ("{", "}")
+    return opener + "\n" + ",\n".join(items) + "\n" + "  " * depth + closer
+
+
 def _tostring(value: Any) -> str:
     """jq's tostring: a string as itself, anything else as its JSON."""
     return value if isinstance(value, str) else _tojson(value)
@@ -220,15 +236,15 @@ def _raw_outputs(data: bytes, key: str) -> Tuple[str, bool]:
     substitution takes it, trailing newlines dropped, and whether jq ended
     without an error: a value it stopped at leaves the lines before it."""
     lines = []
+    ok = True
     try:
         for value in _json_values(data):
             found = jq_alternative(_index(value, key), None)
             if found is not None:
-                lines.append(found if isinstance(found, str)
-                             else json.dumps(found, indent=2, ensure_ascii=False))
+                lines.append(found if isinstance(found, str) else _pretty(found))
     except _JqError:
-        return "".join(line + "\n" for line in lines).rstrip("\n"), False
-    return "".join(line + "\n" for line in lines).rstrip("\n"), True
+        ok = False
+    return "".join(line + "\n" for line in lines).rstrip("\n"), ok
 
 
 def _index(value: Any, key: str) -> Any:
@@ -356,15 +372,15 @@ def transcript_of(messages: List[Any]) -> Transcript:
     for message in messages:
         message_body = jq_alternative(_index(message, "message"), {})
         if _index(message, "type") == "assistant" and _index(message_body, "id") is not None:
-            ident = _index(message_body, "id")
-            if not isinstance(ident, str):
+            message_id = _index(message_body, "id")
+            if not isinstance(message_id, str):
                 raise _JqError()
-            if ident not in at:
-                at[ident] = len(turns)
+            if message_id not in at:
+                at[message_id] = len(turns)
                 usage = jq_alternative(_index(message_body, "usage"), {})
                 turns.append(Turn(_total_input(usage), [], pending))
                 pending = []
-            uses = turns[at[ident]].uses
+            uses = turns[at[message_id]].uses
             content = jq_alternative(_index(message_body, "content"), [])
             uses.extend(u for u in _each(content) if _is(u, "tool_use"))
         elif _index(message, "type") == "user":
@@ -376,12 +392,12 @@ def transcript_of(messages: List[Any]) -> Transcript:
                 for item in content:
                     if not _is(item, "tool_result"):
                         continue
-                    ident = item.get("tool_use_id")
-                    if not isinstance(ident, str):
+                    use_id = item.get("tool_use_id")
+                    if not isinstance(use_id, str):
                         raise _JqError()
                     text = _text(item.get("content"))
-                    pending.append((ident, text))
-                    results[ident] = text
+                    pending.append((use_id, text))
+                    results[use_id] = text
     return Transcript(prompt, turns, results)
 
 
@@ -391,13 +407,19 @@ def _ranged_read(use: Dict[str, Any]) -> bool:
                                           or _has(use.get("input"), "limit"))
 
 
-def _result_of(transcript: Transcript, use: Dict[str, Any]) -> str:
-    """`$t.results[.id] // ""`: the text of <use>'s result, empty when none
-    came."""
+def _use_id(use: Dict[str, Any]) -> str:
+    """A tool use's `.id`; _JqError when it is no string, as jq's object
+    index on it fails."""
     ident = use.get("id")
     if not isinstance(ident, str):
         raise _JqError()
-    return transcript.results.get(ident, "")
+    return ident
+
+
+def _result_of(transcript: Transcript, use: Dict[str, Any]) -> str:
+    """`$t.results[.id] // ""`: the text of <use>'s result, empty when none
+    came."""
+    return transcript.results.get(_use_id(use), "")
 
 
 class Measures(NamedTuple):
@@ -504,10 +526,7 @@ def diagnosis_of(transcript: Transcript, names: List[str], run_name: str) -> Dia
     by_id: Dict[str, Dict[str, Any]] = {}
     for turn in transcript.turns:
         for use in turn.uses:
-            ident = use.get("id")
-            if not isinstance(ident, str):
-                raise _JqError()
-            by_id[ident] = use
+            by_id[_use_id(use)] = use
     lines = [line for line in (transcript.prompt or "").split("\n") if line != ""]
     spec = _jq_trim(lines[0] if lines else "")
 
@@ -790,7 +809,7 @@ def locations(path: str) -> List[Location]:
     `<path>:<start>-<end>` or `<path>:<line>`, after any list marker or
     backtick; anything after the first location is ignored."""
     found = []
-    for line in lines_of(read_raw(path) or ""):
+    for line in file_lines(path):
         located = _LOCATION.match(_LOCATION_LEAD.sub("", line, count=1))
         if not located:
             continue
@@ -803,7 +822,8 @@ def locations(path: str) -> List[Location]:
 def widths(path: str) -> str:
     """Each of the map at <path>'s entries' range widths, space-separated,
     or - when it has none."""
-    return " ".join(str(at.end - at.start + 1) for at in locations(path)) or "-"
+    return " ".join(str(location.end - location.start + 1)
+                    for location in locations(path)) or "-"
 
 
 def _same_path(one: str, other: str) -> bool:
@@ -816,9 +836,9 @@ def _same_path(one: str, other: str) -> bool:
 def covered(baseline: List[Location], entries: List[Location]) -> int:
     """How many of <baseline>'s locations an entry of <entries> covers: one
     for the same path whose line range overlaps the location's."""
-    return len({i for entry in entries for i, at in enumerate(baseline)
-                if _same_path(entry.path, at.path)
-                and entry.start <= at.end and at.start <= entry.end})
+    return len({i for entry in entries for i, location in enumerate(baseline)
+                if _same_path(entry.path, location.path)
+                and entry.start <= location.end and location.start <= entry.end})
 
 
 # --- measure ---------------------------------------------------------------------------
