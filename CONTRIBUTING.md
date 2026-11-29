@@ -570,7 +570,7 @@ scripts/orch_py/orch/width_hook.py the project's edit hook: the width rule and s
 scripts/dev/lens-bench/       the lens benchmark's fixtures, one directory per lens: its spec body, baseline map and snapshot commit
 scripts/test/                 shell tests: the suites in all.sh's `suites` list (orch_test.sh is the orch.sh suite's runner), all.sh, and affected.sh, the ticket and branch verification, which runs what a change selects and falls back to all.sh only in the cases its header lists
 scripts/test/docs_lint.py     the docs linter's Python entry, which docs_lint.sh runs once at its end and folds into its tally: below Python 3.9 it exits 1 with a `docs_lint.py:` line before it imports orch, then puts scripts/orch_py/ first on sys.path, clears git's repo-local and identity variables (orch.docs_lint's git_env) and hands orch.docs_lint's main its arguments and the plugin root two directories above it
-scripts/orch_py/orch/docs_lint/ the docs linter's rules ported to Python, Python 3.9+ and standard library only: checks.py the registry's shapes, registry.py the one ordered list of checks the CLI walks (the rule index), cli.py main(argv, root, checks) with the temp root, the tally and git_env, markdown.py the section reader, and the rule modules by subject (changelog.py: the CHANGELOG rule and the changelog fragment rule; ledger.py: the durations file rule, with its own port of test_tree.sh's suites_read, ledger_fingerprints_all and ledger_states, which a parity test keeps equal to the bash and which dies with the rule in #3951); tested in `tests/test_docs_lint.py` (the CLI in process and the entry end to end) and `tests/test_docs_lint_<subject>.py`
+scripts/orch_py/orch/docs_lint/ the docs linter's rules ported to Python, Python 3.9+ and standard library only: checks.py the registry's shapes, registry.py the one ordered list of checks the CLI walks (the rule index), cli.py main(argv, root, checks) with the temp root, the tally and git_env, markdown.py the section reader, and the rule modules by subject (changelog.py: the CHANGELOG rule and the changelog fragment rule; orch_sh.py: the orch.sh resolution, run-through-bash, plugin-root placeholder and skills-only stop text rules; ledger.py: the durations file rule, with its own port of test_tree.sh's suites_read, ledger_fingerprints_all and ledger_states, which a parity test keeps equal to the bash and which dies with the rule in #3951); tested in `tests/test_docs_lint.py` (the CLI in process and the entry end to end) and `tests/test_docs_lint_<subject>.py`
 scripts/test/orch_py_test.sh  the pytest suite's wrapper, run by all.sh and affected.sh outside the durations file: pytest from the /opt/orch-dev venv or python3, its xdist workers drawn from the job pool, its result as a suite's FAIL lines and summary
 scripts/test/tally.sh         the assertion tally every suite sources: ok, bad and skip append to a per-run file, so an assertion inside a subshell counts; tally_summary is the ending each standalone suite calls
 scripts/test/counting.sh      the counting fixture the orch.sh suite's runner and docs_lint.sh source: counting_bin makes a directory holding a stub, which its caller puts first on PATH, that logs one line per start and runs the real command, counting_starts reads the count, counting_stdin_bin makes counting_bin's stub also record the bytes offered on its stdin, counting_bytes sums them
@@ -645,10 +645,11 @@ A skill that reads another file under the plugin root names it as
 ``If `CLAUDE_PLUGIN_ROOT` is unset, the plugin root is``, naming the same
 steps the `ORCH` fallback does: two directories above this skill's own
 directory when the host gave it, else two directories above the `orch.sh` that
-`ls` printed. `docs_lint.sh` fails when a skill or command mentions
-`CLAUDE_PLUGIN_ROOT` any other way, runs `orch.sh` without these steps in order
-or without `bash`, names the plugin root without both steps in order in that
-same sentence, or names a path through a `<plugin root>/` placeholder.
+`ls` printed. The docs lint (`orch.docs_lint`'s `orch_sh.py`) fails when a
+skill or command mentions `CLAUDE_PLUGIN_ROOT` any other way, runs `orch.sh`
+without these steps in order or without `bash`, names the plugin root without
+both steps in order in that same sentence, or names a path through a
+`<plugin root>/` placeholder.
 
 A skill that is Claude Code only, like the quick autopilot, takes a second form
 instead. It is marked by its frontmatter `description:` ending in "Claude Code
@@ -658,7 +659,7 @@ marked, so one whose description ends so stays cross-host). Its form is the
 skill is Claude Code only and needs the full plugin. The stop names `ORCH` or
 `orch.sh`, never `CLAUDE_PLUGIN_ROOT`. It leaves out the Junie lookup, the "If
 it prints" steps, the relative fallback, the plugin-root fallback sentence and
-orch-flow's skills-only stop text. `docs_lint.sh` still requires the `ORCH=`
+orch-flow's skills-only stop text. The docs lint still requires the `ORCH=`
 line of a marked skill that uses `orch.sh`, or the `ORCH` variable written
 without braces, and still flags `CLAUDE_PLUGIN_ROOT` outside it, and flags a
 marked skill that carries the Junie lookup or any skills-only stop text. Every

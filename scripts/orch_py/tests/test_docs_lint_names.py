@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, git_repo, run_git, write
+from conftest import answered, git_repo, lint_section, run_git, write
 from orch import docs_lint
-from orch.docs_lint.checks import Header
 from orch.docs_lint.names import (scan_builtin_command_names, scan_old_glossary_names,
                                   scan_old_names, scan_orch_names, scan_skill_names)
-from orch.docs_lint.registry import CHECKS
 
 OLD = "old skill or command name"
 
@@ -266,10 +264,8 @@ def test_the_full_run_prints_each_names_check_under_its_section_header(tmp_path,
         "commands/clear.md": "",
         "skills/orch-s/SKILL.md": "name: orch-s\n",
     })
-    start = CHECKS.index(Header(NAMES_HEADERS[0]))
-    end = CHECKS.index(Header(NAMES_HEADERS[-1])) + 2
 
-    assert answered(capsys, docs_lint.main([], root, CHECKS[start:end])) == (
+    assert answered(capsys, docs_lint.main([], root, lint_section(*NAMES_HEADERS))) == (
         1, "\nskill names (ADR-0014)\n"
            "  FAIL no old orchestrator skill or command name outside history\n"
            "     README.md:1: old skill or command name:"

@@ -831,6 +831,20 @@ def answered(capsys, code):
     return code, out, err
 
 
+def lint_section(*headers):
+    """The docs linter registry's sections under <headers>, in their order:
+    each header and the checks up to the next one."""
+    from orch.docs_lint.checks import Header
+    from orch.docs_lint.registry import CHECKS
+
+    picked = []
+    for header in headers:
+        start = CHECKS.index(Header(header))
+        rest = [i for i, item in enumerate(CHECKS) if i > start and isinstance(item, Header)]
+        picked += CHECKS[start:rest[0] if rest else len(CHECKS)]
+    return picked
+
+
 def died_of(capsys, run):
     """(exit code, stdout, stderr) of <run>, which must die."""
     with pytest.raises(SystemExit) as died:

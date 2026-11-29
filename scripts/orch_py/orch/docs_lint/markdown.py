@@ -1,6 +1,7 @@
 """The docs linter's readers of Markdown and text files, the ones most rules
 share: the Markdown section reader and its first-block form, the skill-file
-listing, the files-present reader and the whitespace-flattening helper. Each
+listing, a skill file's frontmatter description, the files-present reader and
+the whitespace-flattening helper. Each
 reads as its bash counterpart in docs_lint.sh does, through awk, grep, sed and
 tr: lines split on newlines alone, and whitespace POSIX [[:space:]] unless a
 reader names its own."""
@@ -85,6 +86,23 @@ def skill_md_files(root: str) -> List[str]:
     matched = glob.glob(glob.escape(root) + "/skills/*/*.md")
     return sorted((path for path in matched if os.path.isfile(path)),
                   key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+
+def skill_description(path: str) -> str:
+    """The description: lines of the frontmatter of the file at <path> - the
+    lines between a `---` fence on line 1 and the next `---`, every line after
+    line 1 when that fence never closes - joined by newlines; "" when it has
+    no fence on line 1, no such line or cannot be read."""
+    found: List[str] = []
+    inside = False
+    for number, line in enumerate(file_lines(path)):
+        if number == 0 and line == "---":
+            inside = True
+        elif inside and line == "---":
+            break
+        elif inside and line.startswith("description:"):
+            found.append(line)
+    return "\n".join(found)
 
 
 def files_present(root: str, paths: Iterable[str]) -> Tuple[List[str], List[str]]:

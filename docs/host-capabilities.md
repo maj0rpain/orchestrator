@@ -322,5 +322,6 @@ denied` (#142). So nothing in the plugin relies on the bit. `hooks/hooks.json`
 runs each hook as `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py"
 <hook>`, and every skill and doc runs `bash "$ORCH" …`, never the script
 alone. `scripts/orch_py/tests/test_hook_entry.py` enforces the hooks rule and
-runs each hook with its scripts at mode 644; `scripts/test/docs_lint.sh`
-enforces the `orch.sh` rule.
+runs each hook with its scripts at mode 644; the docs lint's
+`scan_orch_bash`, in `orch.docs_lint`'s `orch_sh.py`, enforces the `orch.sh`
+rule.
