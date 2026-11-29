@@ -1,9 +1,14 @@
 """Tests for orch.host: host detection, command wording, and session-end blocks."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from orch import host
+from orch.docs_lint.markdown import file_lines, md_section
+
+ORCH_FLOW_SKILL = Path(__file__).resolve().parents[3] / "skills" / "orch-flow" / "SKILL.md"
 
 
 @pytest.mark.parametrize("env, expected", [
@@ -47,6 +52,13 @@ def test_host_detect(env, expected):
 ], ids=["claude", "junie", "antigravity", "empty"])
 def test_flow_cmd(env, expected):
     assert host.flow_cmd(env, "next") == expected
+
+
+def test_every_flow_section_is_a_heading_of_orch_flow():
+    lines = file_lines(str(ORCH_FLOW_SKILL))
+    missing = [section for section in host.FLOW_SECTIONS.values()
+               if md_section(lines, "## " + section) is None]
+    assert missing == []
 
 
 @pytest.mark.parametrize("env, expected", [

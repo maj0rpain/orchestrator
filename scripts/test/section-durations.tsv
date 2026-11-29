@@ -30,5 +30,5 @@
 80	97	affected.sh, the ticket verification (#2023)	90a88f95d2c257e6355fc888fa972e5fe564fdea
 6	7	the row rule (#3549)	fc79b56fb6b69114a3de9d339bdfdb46120ac27e
 8	10	the shared test support, function by function (#3550)	7a0304435d520edf73c7107f17fe91ae3a508995
-188	101	docs_lint.sh	51e70cdd52584f9a413e6f4233000be2f357ccd8
+185	232	docs_lint.sh	94f7876625ec54a5560394fc08760579f0bda474
 70	148	shellcheck
