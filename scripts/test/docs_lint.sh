@@ -300,115 +300,9 @@ orch_line='ORCH="${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh"'
 # --- host capabilities (#127) -------------------------------------------------
 echo
 echo "host capabilities (#127)"
-# Skills describe capabilities and point at one reference that maps each
-# capability to each host, so a host without Claude Code's tools can still
-# follow them. Commands are Claude-only shortcuts and hold no behaviour of
-# their own: each routes to an orch- skill, or a section of one, that exists.
-
-# scan_capability_pointer <plugin root>: each skill, and each agent that
-# invokes a mattpocock-skills skill, that never points at the reference. An
-# agent brief names host capabilities as a skill does (#157); only one that
-# invokes a mattpocock-skills skill must point at the reference, since the
-# others name no capability a host could lack.
-scan_capability_pointer() {
-  local r="$1" f
-  for f in "$r"/skills/*/SKILL.md "$r"/agents/*.md; do
-    [ -f "$f" ] || continue
-    if [[ "$f" != "$r"/agents/* ]] || grep -qE 'mattpocock-skills:[a-z]' "$f"; then
-      grep -qF 'docs/host-capabilities.md' "$f" \
-        || echo "${f#"$r"/}: never points at docs/host-capabilities.md"
-    fi
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-x" "$fixture/skills/orch-y" "$fixture/agents"
-printf 'Invoke the skill `x`.\n' >"$fixture/skills/orch-x/SKILL.md"
-printf 'Invoke the skill `x` (see docs/host-capabilities.md).\n' >"$fixture/skills/orch-y/SKILL.md"
-printf 'Invoke the skill `x`.\n' >"$fixture/skills/orch-y/ref.md"
-printf 'Fix it through the `mattpocock-skills:tdd` skill.\n' >"$fixture/agents/orch-z.md"
-printf 'Fix it through the `mattpocock-skills:tdd` skill (see docs/host-capabilities.md).\n' >"$fixture/agents/orch-p.md"
-printf 'Read the diff and write the report.\n' >"$fixture/agents/orch-q.md"
-out="$(scan_capability_pointer "$fixture")"
-flags "the scan flags a skill that never points at the reference" \
-  "$out" "skills/orch-x/SKILL.md: never points at docs/host-capabilities.md"
-flags "the scan flags an agent that never points at the reference" \
-  "$out" "agents/orch-z.md: never points at docs/host-capabilities.md"
-spares "the scan accepts a skill that points at the reference" "$out" '^skills/orch-y/'
-spares "a reference file is not asked for its own pointer" "$out" 'ref\.md'
-spares "the scan accepts an agent that points at the reference" "$out" '^agents/orch-p\.md:'
-spares "the scan accepts an agent that invokes no skill without the pointer" "$out" '^agents/orch-q\.md:'
-check "every skill, and every agent invoking a mattpocock-skills skill, points at the reference" \
-  "$(scan_capability_pointer "$PLUGIN_ROOT")"
-
-# scan_claude_scoped_names <plugin root>: each line of a skill or agent that
-# names a skill by its Claude-scoped name. Junie has no plugin scope, so a
-# skill names its siblings bare (orch-flow); the Claude-scoped form is only
-# ever the generic orchestrator:<name>.
-scan_claude_scoped_names() {
-  local r="$1" f
-  local -a skill_files
-  mapfile -t skill_files < <(skill_md_files "$r")
-  for f in "${skill_files[@]}" "$r"/agents/*.md; do
-    [ -f "$f" ] || continue
-    grep -nE 'orchestrator:orch-' "$f" \
-      | sed "s|^|${f#"$r"/}: names a skill by its Claude-scoped name: |"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-flow" "$fixture/skills/orch-x"
-printf 'Invoke `orchestrator:orch-handoff`.\n' >"$fixture/skills/orch-flow/SKILL.md"
-printf 'Then invoke `orchestrator:orch-sync`.\n' >"$fixture/skills/orch-x/ref.md"
-printf 'Invoke the `orch-handoff` skill (`orchestrator:<name>` on Claude Code).\n' >"$fixture/skills/orch-x/SKILL.md"
-out="$(scan_claude_scoped_names "$fixture")"
-flags "the scan flags a sibling skill named by its Claude scope" \
-  "$out" "skills/orch-flow/SKILL.md: names a skill by its Claude-scoped name"
-flags "the scan flags a Claude-scoped skill name in a skill's reference file" \
-  "$out" "skills/orch-x/ref.md: names a skill by its Claude-scoped name"
-spares "the scan accepts a bare skill name and the generic scoped form" "$out" '^skills/orch-x/SKILL\.md'
-check "no skill or agent names a skill by its Claude-scoped name" \
-  "$(scan_claude_scoped_names "$PLUGIN_ROOT")"
-
-# scan_ask_tool_names <plugin root>: flag any hardcoded host ask-tool name
-# (AskUserQuestion, ask_user, ask_question) in skills/ or agents/. Skills and
-# agents describe the capability and point at docs/host-capabilities.md.
-scan_ask_tool_names() {
-  local r="$1" f
-  local -a skill_files
-  mapfile -t skill_files < <(skill_md_files "$r")
-  for f in "${skill_files[@]}" "$r"/agents/*.md; do
-    [ -f "$f" ] || continue
-    grep -nE '\b(AskUserQuestion|ask_user|ask_question)\b' "$f" \
-      | sed -E "s|^([0-9]+):.*|${f#"$r"/}:\\1: hardcodes host ask-tool name (use docs/host-capabilities.md)|"
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/skills/orch-a" "$fixture/skills/orch-b" "$fixture/skills/orch-c" \
-  "$fixture/skills/orch-d" "$fixture/agents"
-printf 'Ask the human with the `AskUserQuestion` tool.\n' \
-  >"$fixture/skills/orch-a/SKILL.md"
-printf 'Ask with `ask_user` on Junie.\n' >"$fixture/skills/orch-b/SKILL.md"
-printf 'Ask with `ask_question` on Antigravity.\n' >"$fixture/skills/orch-c/SKILL.md"
-printf 'Ask with the host'"'"'s ask tool (see `docs/host-capabilities.md`).\n' \
-  >"$fixture/skills/orch-d/SKILL.md"
-printf 'Ask the human with `AskUserQuestion`.\n' >"$fixture/agents/orch-z.md"
-printf 'Ask the human with `ask_user`.\n' >"$fixture/skills/orch-d/ref.md"
-out="$(scan_ask_tool_names "$fixture")"
-flags "the scan flags AskUserQuestion in a skill" \
-  "$out" "skills/orch-a/SKILL.md:1: hardcodes host ask-tool name"
-flags "the scan flags ask_user in a skill" \
-  "$out" "skills/orch-b/SKILL.md:1: hardcodes host ask-tool name"
-flags "the scan flags ask_question in a skill" \
-  "$out" "skills/orch-c/SKILL.md:1: hardcodes host ask-tool name"
-flags "the scan flags AskUserQuestion in an agent" \
-  "$out" "agents/orch-z.md:1: hardcodes host ask-tool name"
-flags "the scan flags ask_user in a reference file" \
-  "$out" "skills/orch-d/ref.md:1: hardcodes host ask-tool name"
-spares "the scan accepts host-neutral ask-tool prose" "$out" '^skills/orch-d/SKILL\.md'
-check "no skill or agent hardcodes a host ask-tool name" \
-  "$(scan_ask_tool_names "$PLUGIN_ROOT")"
+# Commands are Claude-only shortcuts and hold no behaviour of their own: each
+# routes to an orch- skill, or a section of one, that exists. The skills'
+# pointer at docs/host-capabilities.md is orch.docs_lint's capabilities.py.
 
 # scan_offered_commands <plugin root>: each plugin command a skill or agent
 # offers that has no commands/<cmd>.md. That file is the route
@@ -671,24 +565,6 @@ scan_agent_settings() {
   done
   return 0
 }
-# scan_agent_settings_section <plugin root>: docs/host-capabilities.md has
-# the **Agent settings** heading before **Fallbacks**, and the Claude Code
-# cell of its Start a fresh subagent row links to it. Structure only
-# (ADR-0027): the rule's wording is left to review.
-scan_agent_settings_section() {
-  local doc="docs/host-capabilities.md"
-  awk -F'|' -v f="$doc" '
-    /^## Agent settings[[:space:]]*$/ && !settings { settings = NR }
-    /^## Fallbacks[[:space:]]*$/ && !fallbacks { fallbacks = NR }
-    /^\| Start a fresh subagent \|/ { row = 1; if ($3 ~ /\(#agent-settings\)/) linked = 1 }
-    END {
-      if (!settings) print f ": has no ## Agent settings section"
-      else if (fallbacks && fallbacks < settings) print f ": ## Agent settings is not before ## Fallbacks"
-      if (!row) print f ": has no Start a fresh subagent row"
-      else if (!linked) print f ": the Start a fresh subagent Claude Code cell does not link to #agent-settings"
-    }' "$1/$doc"
-  return 0
-}
 fixture="$(new_fixture)"
 mkdir -p "$fixture/skills/a" "$fixture/skills/b" "$fixture/skills/c" "$fixture/agents" "$fixture/docs"
 printf 'Start `orch-reviewer-spec` with the Agent tool, `subagent_type` set to\n`orchestrator:<agent>`, as **Start a fresh subagent** says.\n' \
@@ -805,24 +681,6 @@ spares "a shadowing orch.py in cwd produces no missing-shapes diagnostic" \
   "$out" 'no AGENT_NAME_SHAPES read'
 check "every start site points at Agent settings and reads each role it starts" \
   "$(scan_agent_settings "$PLUGIN_ROOT")"
-
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Start a fresh subagent | The Agent tool. | Ignored ([settings](#agent-settings)). |' \
-  '' '## Fallbacks' '' '## Agent settings' >"$fixture/docs/host-capabilities.md"
-out="$(scan_agent_settings_section "$fixture")"
-flags "an Agent settings section after Fallbacks is flagged" \
-  "$out" "docs/host-capabilities.md: ## Agent settings is not before ## Fallbacks"
-flags "a Claude Code cell with no link to Agent settings is flagged" \
-  "$out" "docs/host-capabilities.md: the Start a fresh subagent Claude Code cell does not link to #agent-settings"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Start a fresh subagent | The Agent tool, on its [setting](#agent-settings). | Ignored. |' \
-  '' '## Agent settings' '' '## Fallbacks' >"$fixture/docs/host-capabilities.md"
-assert_empty "Agent settings before Fallbacks and a linked Claude Code cell are accepted" \
-  "$(scan_agent_settings_section "$fixture")"
-check "docs/host-capabilities.md has Agent settings before Fallbacks, linked from the table" \
-  "$(scan_agent_settings_section "$PLUGIN_ROOT")"
 
 # --- spec-review lenses run as plugin agents (#177) ---------------------------
 echo
@@ -1276,62 +1134,6 @@ check "no plugin script pipes into a quiet grep or head" "$(scan_early_exit_pipe
 # --- host capability table ----------------------------------------------------
 echo
 echo "host capability table"
-# docs/host-capabilities.md maps each capability to each host, so every row
-# carries the capability and all three hosts' cells, filled, and no stray pipe.
-# scan_capability_table <plugin root>: each row off the rule, with its line.
-scan_capability_table() {
-  local r="$1" doc="docs/host-capabilities.md"
-  awk -F'|' -v f="$doc" '
-    /^\|/ && !/^\| *---/ {
-      if (NF != 6) { print f ":" NR ": a row with " NF - 2 " cells, not 4"; next }
-      for (i = 2; i <= 5; i++) if ($i ~ /^ *$/) { print f ":" NR ": a row with an empty cell"; next }
-    }' "$r/$doc"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs"
-printf '%s\n' '| Capability | Claude Code | Junie CLI | Antigravity CLI |' '| --- | --- | --- | --- |' \
-  '| Ask | `AskUserQuestion`. | `ask_user`. | `ask_question`. |' '| Guard | A hook. | Plain text. |  |' \
-  '| Start | The Agent tool. | One | two | three. |' >"$fixture/docs/host-capabilities.md"
-out="$(scan_capability_table "$fixture")"
-flags "a row with an empty cell is flagged" "$out" "docs/host-capabilities.md:4: a row with an empty cell"
-flags "a row with a stray pipe is flagged" "$out" "docs/host-capabilities.md:5: a row with 5 cells, not 4"
-spares "a filled row is not flagged" "$out" ':(1|2|3):'
-check "every host capability row has every host's cell filled" \
-  "$(scan_capability_table "$PLUGIN_ROOT")"
-
-# scan_row_unverified <plugin root> <row>: <row> is the text of a
-# docs/host-capabilities.md row's first (Capability) cell, matched trimmed and
-# exactly. One line when no row matches, or when the matching row's third
-# (Junie CLI) cell lacks **Unverified**.
-scan_row_unverified() {
-  local doc="docs/host-capabilities.md"
-  awk -F'|' -v f="$doc" -v row="$2" '
-    function trim(s) { gsub(/^ +| +$/, "", s); return s }
-    /^\|/ && trim($2) == row { found = 1; if (index($4, "**Unverified**") == 0) bad = 1 }
-    END {
-      if (!found) print f ": no " row " row"
-      else if (bad) print f ": " row " row'"'"'s Junie cell not **Unverified**"
-    }' "$1/$doc"
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Good | Works. | **Unverified**. |' '| Bare | Works. | Works. |' \
-  '| Swapped | **Unverified**. | Works. |' \
-  '| Other | Mentions Later here. | **Unverified**. |' >"$fixture/docs/host-capabilities.md"
-out="$(scan_row_unverified "$fixture" 'Good')"
-spares "a row whose Junie cell is Unverified is not flagged" "$out" 'Good'
-out="$(scan_row_unverified "$fixture" 'Bare')"
-flags "a row whose Junie cell lacks Unverified is flagged" "$out" "docs/host-capabilities.md: Bare row's Junie cell not **Unverified**"
-out="$(scan_row_unverified "$fixture" 'Swapped')"
-flags "a row Unverified only in the Claude Code cell is flagged" "$out" "docs/host-capabilities.md: Swapped row's Junie cell not **Unverified**"
-out="$(scan_row_unverified "$fixture" 'Missing')"
-flags "a row absent from the table is flagged" "$out" "docs/host-capabilities.md: no Missing row"
-out="$(scan_row_unverified "$fixture" 'Mentions Later here.')"
-flags "a row named only in another cell is flagged" "$out" "docs/host-capabilities.md: no Mentions Later here. row"
-
 # names_with_bold <text> <token> <bold>: the text names <token>, as given,
 # and <bold> in bold, as **<bold>**.
 names_with_bold() { grep -qF -- "$2" <<<"$1" && grep -qF -- "**$3**" <<<"$1"; }
@@ -1390,8 +1192,6 @@ check "the six Bash-running agents name </dev/null in their Stdin section" \
 stdin_row='A stray stdin read in a Bash call ends instead of hanging'
 check "host-capabilities has the stdin row" \
   "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/host-capabilities.md' "$stdin_row")"
-check "the stdin row marks Junie Unverified" \
-  "$(scan_row_unverified "$PLUGIN_ROOT" "$stdin_row")"
 
 # --- run a long command in the foreground (#1986) -----------------------------
 echo
@@ -1410,8 +1210,6 @@ check "each long-command site names Run a long command" \
 long_row='| Run a long command |'
 check "host-capabilities has the Run a long command row" \
   "$(scan_names_phrase "$PLUGIN_ROOT" 'docs/host-capabilities.md' "$long_row")"
-check "the Run a long command row marks Junie Unverified" \
-  "$(scan_row_unverified "$PLUGIN_ROOT" 'Run a long command')"
 # Each site that runs a re-callable command names the term (ADR-0065), by
 # structure only: derived from long_sites by dropping the test audit's site,
 # whose timing run is not re-callable.
@@ -2092,9 +1890,7 @@ check "the Standards reviewer carries the four test-cost smells outside the smel
 echo
 echo "audit tests (#1309, #2499)"
 # orch-audit-tests is defined by its seven steps, so each step heading stays
-# present and in order, and its command routes to it. Opening its report is a
-# host capability: a row in docs/host-capabilities.md, with a fallback
-# subsection that gives the Markdown summary in its place.
+# present and in order, and its command routes to it.
 audit_tests_skill='skills/orch-audit-tests/SKILL.md'
 audit_tests_steps='Scope
 Measure
@@ -2103,7 +1899,6 @@ Hunt
 Rank
 Report
 Hand off'
-open_report_capability='Open a report in the browser'
 # scan_skill_steps <plugin root> <command> <skill file> <steps>: one line when
 # commands/<command>.md is missing or routes elsewhere than orch-<command>, and
 # one per step heading (## <n>. <step>, one step per line of <steps>) missing
@@ -2127,20 +1922,6 @@ scan_audit_tests() {
   scan_skill_steps "$r" audit-tests "$audit_tests_skill" "$audit_tests_steps"
   return 0
 }
-# scan_capability_fallback <plugin root> <capability> <phrase> <complaint>: one
-# line when docs/host-capabilities.md has no row for the capability, one when
-# its Fallbacks have no subsection of that name, and one when that subsection
-# lacks the phrase (case-insensitive), ending in the complaint words.
-scan_capability_fallback() {
-  local r="$1" cap="$2" phrase="$3" complaint="$4" doc="docs/host-capabilities.md" fallback flat
-  grep -qF -- "| $cap |" "$r/$doc" 2>/dev/null || echo "$doc: no row for $cap"
-  if ! fallback="$(md_section "$r/$doc" "### $cap" 2>/dev/null)"; then
-    echo "$doc: no fallback for $cap"
-  elif flat="$(flat_text <<<"$fallback")"; ! grep -qiF -- "$phrase" <<<"$flat"; then
-    echo "$doc: the fallback for $cap $complaint"
-  fi
-  return 0
-}
 # step_section <skill file> <step name>: the section of the skill's numbered
 # step of that name, on one line. Status 1 when the step heading is absent.
 step_section() {
@@ -2159,12 +1940,6 @@ step_names_phrase() {
   section="$(step_section "$r/$skill" "$step")"
   [[ "$section" == *"$phrase"* ]] || echo "$skill: the $step step does not name $phrase"
   return 0
-}
-# scan_report_capability <plugin root>: one line when docs/host-capabilities.md
-# has no row for opening the report, and one when its Fallbacks have no
-# subsection for it naming a Markdown summary.
-scan_report_capability() {
-  scan_capability_fallback "$1" "$open_report_capability" 'markdown summary' 'gives no Markdown summary'
 }
 fixture="$(new_fixture)"
 mkdir -p "$fixture/skills/orch-audit-tests" "$fixture/commands" "$fixture/docs"
@@ -2188,26 +1963,6 @@ assert_empty "the seven step headings in order and a wrapped route are not flagg
   "$(scan_audit_tests "$fixture")"
 check "orch-audit-tests has its command and its seven step headings in order" \
   "$(scan_audit_tests "$PLUGIN_ROOT")"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Ask | `AskUserQuestion`. | `ask_user`. |' '' '## Fallbacks' '' \
-  "### $open_report_capability" '' 'Say where the file is.' >"$fixture/docs/host-capabilities.md"
-out="$(scan_report_capability "$fixture")"
-flags "a host capability table with no report row is flagged" \
-  "$out" "docs/host-capabilities.md: no row for $open_report_capability"
-flags "a report fallback with no Markdown summary is flagged" \
-  "$out" "docs/host-capabilities.md: the fallback for $open_report_capability gives no Markdown summary"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  "| $open_report_capability | \`xdg-open\`. | Unverified. |" '' '## Fallbacks' '' \
-  '### Ask' '' 'Write a Markdown summary.' >"$fixture/docs/host-capabilities.md"
-flags "a report row with no fallback subsection is flagged" \
-  "$(scan_report_capability "$fixture")" "docs/host-capabilities.md: no fallback for $open_report_capability"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  "| $open_report_capability | \`xdg-open\`. | Unverified. |" '' '## Fallbacks' '' \
-  "### $open_report_capability" '' 'Write a Markdown' 'summary in chat.' >"$fixture/docs/host-capabilities.md"
-assert_empty "a report row with a Markdown summary fallback is not flagged" \
-  "$(scan_report_capability "$fixture")"
-check "docs/host-capabilities.md has a row for opening the report, with the Markdown fallback" \
-  "$(scan_report_capability "$PLUGIN_ROOT")"
 
 # --- audit docs (#2485) -------------------------------------------------------
 echo
@@ -2439,74 +2194,6 @@ check "orch-audit-code hands off through audit file --run" \
   "$(scan_hand_off_batch "$PLUGIN_ROOT" "$audit_code_skill")"
 check "orch-audit-tests hands off through audit file --run" \
   "$(scan_hand_off_batch "$PLUGIN_ROOT" "$audit_tests_skill")"
-
-# --- subagent pool (#3118) ----------------------------------------------------
-echo
-echo "subagent pool (#3118)"
-# scan_subagent_pool <plugin root>: one line when docs/host-capabilities.md has
-# no Run a subagent pool row, one when its Fallbacks have no subsection of that
-# name, one when that subsection names no foreground batches, and one per pool
-# site (orch-quick-autopilot's step 3, the Hunt step of each audit skill, each
-# read as that one section) that does not name Run a subagent pool. Structure
-# only, never a site's wording (ADR-0027).
-scan_subagent_pool() {
-  local r="$1" cap="Run a subagent pool" site skill step
-  scan_capability_fallback "$r" "$cap" 'foreground batches' 'names no foreground batches'
-  for site in quick-autopilot:"Run one agent per issue" audit-code:Hunt audit-docs:Hunt audit-tests:Hunt; do
-    skill="skills/orch-${site%%:*}/SKILL.md" step="${site#*:}"
-    step_names_phrase "$r" "$skill" "$step" "$cap" || true
-  done
-  return 0
-}
-fixture="$(new_fixture)"
-mkdir -p "$fixture/docs" "$fixture/skills/orch-quick-autopilot" "$fixture/skills/orch-audit-code" \
-  "$fixture/skills/orch-audit-docs" "$fixture/skills/orch-audit-tests"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Ask | `AskUserQuestion`. | `ask_user`. |' '' '## Fallbacks' '' '### Ask' '' 'Ask.' \
-  >"$fixture/docs/host-capabilities.md"
-printf '# A\n\n## 3. Run one agent per issue\n\nStart them.\n\n## 4. Summarise\n' \
-  >"$fixture/skills/orch-quick-autopilot/SKILL.md"
-printf '# A\n\n## 3. Hunt\n\nStart them.\n\n## 4. Rank\n' >"$fixture/skills/orch-audit-code/SKILL.md"
-printf '# A\n\n## 3. Hunt\n\nStart them.\n\n## 4. Rank\n' >"$fixture/skills/orch-audit-docs/SKILL.md"
-printf '# A\n\n## 4. Hunt\n\nStart them.\n\n## 5. Rank\n' >"$fixture/skills/orch-audit-tests/SKILL.md"
-out="$(scan_subagent_pool "$fixture")"
-flags "a reference with no subagent pool row is flagged" \
-  "$out" "docs/host-capabilities.md: no row for Run a subagent pool"
-flags "a reference with no subagent pool fallback is flagged" \
-  "$out" "docs/host-capabilities.md: no fallback for Run a subagent pool"
-flags "a quick autopilot step 3 not naming the capability is flagged" \
-  "$out" "skills/orch-quick-autopilot/SKILL.md: the Run one agent per issue step does not name Run a subagent pool"
-flags "an audit-code Hunt step not naming the capability is flagged" \
-  "$out" "skills/orch-audit-code/SKILL.md: the Hunt step does not name Run a subagent pool"
-flags "an audit-docs Hunt step not naming the capability is flagged" \
-  "$out" "skills/orch-audit-docs/SKILL.md: the Hunt step does not name Run a subagent pool"
-flags "an audit-tests Hunt step not naming the capability is flagged" \
-  "$out" "skills/orch-audit-tests/SKILL.md: the Hunt step does not name Run a subagent pool"
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Run a subagent pool | Background. | None. **Fallback**. |' '' '## Fallbacks' '' \
-  '### Run a subagent pool' '' 'One at a time.' >"$fixture/docs/host-capabilities.md"
-out="$(scan_subagent_pool "$fixture")"
-flags "a pool fallback naming no foreground batches is flagged" \
-  "$out" "docs/host-capabilities.md: the fallback for Run a subagent pool names no foreground batches"
-spares "a reference with the row and the subsection has neither flagged" "$out" 'docs/host-capabilities.md: no '
-printf '%s\n' '| Capability | Claude Code | Junie CLI |' '| --- | --- | --- |' \
-  '| Run a subagent pool | Background. | None. **Fallback**. |' '' '## Fallbacks' '' \
-  '### Run a subagent pool' '' 'Foreground' 'batches next.' >"$fixture/docs/host-capabilities.md"
-printf '# A\n\n## 3. Run one agent per issue\n\nHost capability *Run a subagent pool*, at most 4.\n\n## 4. Summarise\n' \
-  >"$fixture/skills/orch-quick-autopilot/SKILL.md"
-printf '# A\n\n## 3. Hunt\n\nHost capability *Run a\nsubagent pool*.\n\n## 4. Rank\n' >"$fixture/skills/orch-audit-code/SKILL.md"
-printf '# A\n\n## 3. Hunt\n\nRun a subagent pool.\n\n## 4. Rank\n' >"$fixture/skills/orch-audit-docs/SKILL.md"
-printf '# A\n\n## 4. Hunt\n\nRun a subagent pool.\n\n## 5. Rank\n' >"$fixture/skills/orch-audit-tests/SKILL.md"
-assert_empty "a conforming reference and four conforming sites are not flagged" \
-  "$(scan_subagent_pool "$fixture")"
-printf '# A\n\nRun a subagent pool.\n\n## 3. Hunt\n\nStart them.\n\n## 4. Rank\n' >"$fixture/skills/orch-audit-docs/SKILL.md"
-flags "a capability named outside the Hunt step is flagged" \
-  "$(scan_subagent_pool "$fixture")" "skills/orch-audit-docs/SKILL.md: the Hunt step does not name Run a subagent pool"
-rm "$fixture/skills/orch-audit-tests/SKILL.md"
-flags "a missing pool site skill is flagged" \
-  "$(scan_subagent_pool "$fixture")" "skills/orch-audit-tests/SKILL.md: missing"
-check "the reference and each pool site name Run a subagent pool" \
-  "$(scan_subagent_pool "$PLUGIN_ROOT")"
 
 # --- review pass skill (#1138) ------------------------------------------------
 echo

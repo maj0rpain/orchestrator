@@ -1,7 +1,7 @@
 """The docs linter's readers of Markdown and text files, the ones most rules
 share: the Markdown section reader and its first-block form, the skill-file
-listing, a skill file's frontmatter description, the files-present reader and
-the whitespace-flattening helper. Each
+listing, a skill file's frontmatter description, the numbered-step reader,
+the files-present reader and the whitespace-flattening helper. Each
 reads as its bash counterpart in docs_lint.sh does, through awk, grep, sed and
 tr: lines split on newlines alone, and whitespace POSIX [[:space:]] unless a
 reader names its own."""
@@ -75,6 +75,20 @@ def md_section_first_block(lines: List[str], heading: str) -> List[str]:
         elif block is not None:
             block.append(line.lstrip(SPACE))
     return block or []
+
+
+def step_section(path: str, step: str) -> str:
+    """The section of the first "## <n>. <step>" heading of the file at
+    <path> (trailing whitespace allowed), whatever number the step sits at,
+    on one line as flat_text flattens its lines; "" when the file has no such
+    heading or cannot be read."""
+    lines = file_lines(path)
+    shape = re.compile("## [0-9]+\\. " + re.escape(step) + "[" + SPACE + "]*")
+    for line in lines:
+        if shape.fullmatch(line):
+            section = md_section(lines, line.rstrip(SPACE)) or []
+            return flat_text("".join(text + "\n" for text in section))
+    return ""
 
 
 def skill_md_files(root: str) -> List[str]:

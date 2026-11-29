@@ -3,7 +3,7 @@ them, under the section headers it prints - the rule index. A base check is
 one the --base-rules run makes too."""
 from __future__ import annotations
 
-from orch.docs_lint import changelog, junie, ledger, names, orch_sh
+from orch.docs_lint import capabilities, changelog, junie, ledger, names, orch_sh
 from orch.docs_lint.checks import Check, Chosen, Header
 
 CHECKS = [
@@ -28,11 +28,35 @@ CHECKS = [
     Check("the Junie snippet names every agent", junie.scan_junie_snippet_drift),
     Header("Junie snippet finds the plugin (#416)"),
     Check("the Junie snippet finds the plugin", junie.scan_junie_snippet_lookup),
+    Header("host capabilities (#127)"),
+    Check("every skill, and every agent invoking a mattpocock-skills skill, points at the"
+          " reference", capabilities.scan_capability_pointer),
+    Check("no skill or agent names a skill by its Claude-scoped name",
+          capabilities.scan_claude_scoped_names),
+    Check("no skill or agent hardcodes a host ask-tool name", capabilities.scan_ask_tool_names),
+    Header("start sites read the agent setting (#1359)"),
+    Check("docs/host-capabilities.md has Agent settings before Fallbacks, linked from the table",
+          capabilities.scan_agent_settings_section),
     Header("orch- names resolve (#285)"),
     Check("every backticked orch- name resolves to a skill or an agent", names.scan_orch_names),
     Header("Junie planning snippet (ADR-0025)"),
     Check("the Junie snippet is marked once and lists orch.planning_allowlist's lists",
           junie.scan_junie_planning),
+    Header("host capability table"),
+    Check("every host capability row has every host's cell filled",
+          capabilities.scan_capability_table),
+    Header("stdin guard instruction (#2003)"),
+    Check("the stdin row marks Junie Unverified", capabilities.scan_row_unverified,
+          (capabilities.STDIN_ROW,)),
+    Header("run a long command (#1986)"),
+    Check("the Run a long command row marks Junie Unverified", capabilities.scan_row_unverified,
+          (capabilities.LONG_ROW,)),
+    Header("audit tests (#1309, #2499)"),
+    Check("docs/host-capabilities.md has a row for opening the report, with the Markdown fallback",
+          capabilities.scan_report_capability),
+    Header("subagent pool (#3118)"),
+    Check("the reference and each pool site name Run a subagent pool",
+          capabilities.scan_subagent_pool),
     Header("review pass skill (#1138)"),
     Check("Junie's custom-agent block names orch-review-pass's reviewers",
           junie.scan_junie_review_pass),
