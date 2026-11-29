@@ -1,10 +1,15 @@
-"""The docs linter's readers of Markdown and text files, each as the bash
-linter's awk, grep and sed read them: lines split on newlines alone, and
-whitespace POSIX [[:space:]]."""
+"""The docs linter's readers of Markdown and text files, the ones most rules
+share: the Markdown section reader and its first-block form, the skill-file
+listing, the files-present reader and the whitespace-flattening helper. Each
+reads as its bash counterpart in docs_lint.sh does, through awk, grep, sed and
+tr: lines split on newlines alone, and whitespace POSIX [[:space:]] unless a
+reader names its own."""
 from __future__ import annotations
 
+import glob
+import os
 import re
-from typing import List, Optional
+from typing import Iterable, List, Optional, Tuple
 
 from orch.common import lines_of, read_bytes
 
@@ -14,10 +19,27 @@ SPACE = " \t\n\v\f\r"
 _HEADING = re.compile("(#+)[" + SPACE + "]")
 
 
+_FLAT_RUN = re.compile("[ \t\n]+")
+
+
+def file_text(path: str) -> str:
+    """The text of the file at <path>, read through surrogateescape; empty
+    when it cannot be read."""
+    return read_bytes(path).decode("utf-8", "surrogateescape")
+
+
 def file_lines(path: str) -> List[str]:
     """The lines of the file at <path>, read through surrogateescape; none
     when it cannot be read."""
-    return lines_of(read_bytes(path).decode("utf-8", "surrogateescape"))
+    return lines_of(file_text(path))
+
+
+def flat_text(text: str) -> str:
+    """<text> on one line, every run of spaces, tabs and newlines collapsed to
+    one space, as `tr -s ' \\t\\n'` flattens it: other whitespace is kept, and
+    a final newline leaves a final space. A line list's text is each line
+    followed by a newline."""
+    return _FLAT_RUN.sub(" ", text)
 
 
 def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
@@ -36,3 +58,43 @@ def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
         elif line.rstrip(SPACE) == heading:
             section = []
     return section
+
+
+def md_section_first_block(lines: List[str], heading: str) -> List[str]:
+    """The lines of the first fenced code block in md_section's <heading>
+    section, each with its leading whitespace stripped, so an indented block
+    reads the same as a flush one; none when the section has no fence or the
+    heading is absent."""
+    block: Optional[List[str]] = None
+    for line in md_section(lines, heading) or []:
+        if line.lstrip(SPACE).startswith("```"):
+            if block is not None:
+                break
+            block = []
+        elif block is not None:
+            block.append(line.lstrip(SPACE))
+    return block or []
+
+
+def skill_md_files(root: str) -> List[str]:
+    """Every .md file directly in a <root>/skills/<name>/ directory, SKILL.md
+    and reference files alike, each path under <root> as given, in byte order
+    as the bash glob orders them under the C locale. It never descends into
+    subdirectories or lists other files, so a file added beside a SKILL.md
+    needs no registration."""
+    matched = glob.glob(glob.escape(root) + "/skills/*/*.md")
+    return sorted((path for path in matched if os.path.isfile(path)),
+                  key=lambda path: path.encode("utf-8", "surrogateescape"))
+
+
+def files_present(root: str, paths: Iterable[str]) -> Tuple[List[str], List[str]]:
+    """One "<path>: missing" finding line per path with no file under
+    <root>, and the paths that are files there, both in <paths>' order."""
+    missing: List[str] = []
+    present: List[str] = []
+    for path in paths:
+        if os.path.isfile(root + "/" + path):
+            present.append(path)
+        else:
+            missing.append(path + ": missing")
+    return missing, present
