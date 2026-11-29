@@ -40,7 +40,13 @@ config, and the gh fake's clone leaves its repository through
 init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
 checkout's short commit (short_head_at) and status (status_at). The dev
 width hook (orch.width_hook) reads a checkout's dirty files with their
-content hashes (dirty_file_hashes).
+content hashes (dirty_file_hashes). The lens bench (orch.lens_bench) reads
+the checkout its bench directory is in with git's refusal kept
+(toplevel_read_at), resolves the revision and snapshot (resolve_commit),
+checks and shows the lens definition at the revision (path_exists_at,
+show_at), adds the snapshot's detached worktree (worktree_add_detached_at),
+and takes it back out with a forced removal and a prune
+(worktree_force_remove_at, worktree_prune_at).
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -139,6 +145,10 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_remove": "git gave no reason",
     "fetch_branch_at": False,
     "worktree_add_detached_at": GitFailure(1, ""),
+    "toplevel_read_at": GitFailure(1, ""),
+    "show_at": GitFailure(1, ""),
+    "worktree_force_remove_at": False,
+    "worktree_prune_at": False,
     "dirty_paths": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
     "worktree_delete": GitFailure(1, ""),
@@ -643,6 +653,32 @@ class Git:
         when it was added, else git's status and stderr."""
         return self._failure(["-C", checkout, "worktree", "add", "-q", "--detach", path, ref])
 
+    # The lens bench's operations, each run in the checkout it names, as
+    # the bash lens bench's `git -C` ran them.
+
+    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
+        """The root of the checkout directory <path> is in, as `git -C <path>
+        rev-parse --show-toplevel` reads it; else git's status and stderr, for
+        a caller that lets them through as a command substitution did."""
+        output = self._output_or_failure(["-C", path, "rev-parse", "--show-toplevel"])
+        if isinstance(output, GitFailure):
+            return output
+        return output.decode("utf-8", "surrogateescape").rstrip("\n")
+
+    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
+        """`git -C <checkout> show <spec>`: what it prints, as bytes; else
+        git's status and stderr."""
+        return self._output_or_failure(["-C", checkout, "show", spec])
+
+    def worktree_force_remove_at(self, checkout: str, path: str) -> bool:
+        """`git -C <checkout> worktree remove --force <path>`: whether the
+        worktree went."""
+        return self._run(["-C", checkout, "worktree", "remove", "--force", path]).returncode == 0
+
+    def worktree_prune_at(self, checkout: str) -> bool:
+        """`git -C <checkout> worktree prune`: whether it ran."""
+        return self._run(["-C", checkout, "worktree", "prune"]).returncode == 0
+
 
     # The git exclude writer's operation, run where the adapter runs, as the
     # bash writer's `git rev-parse` is.
@@ -735,6 +771,14 @@ class Git:
         """`git branch -m <old> <new>`, its upstream moving with it: None when
         it renamed, else git's status and stderr."""
         return self._failure(["branch", "-m", old, new])
+
+    def _output_or_failure(self, args: List[str]) -> Union[bytes, GitFailure]:
+        """A `git` run where the adapter runs: what it printed on stdout, as
+        bytes, when it succeeded, else its status and stderr."""
+        run = self._run(args)
+        if run.returncode != 0:
+            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
+        return run.stdout
 
     def _failure(self, args: List[str]) -> Optional[GitFailure]:
         """A `git` run where the adapter runs: None when it succeeded, else
@@ -886,10 +930,10 @@ class Git:
         """`git -C <path> status --porcelain`'s text, empty for a clean
         tree; when status cannot run, git's status and stderr instead, never
         a str, so it cannot read as a clean tree."""
-        run = self._run(["-C", path, "status", "--porcelain"])
-        if run.returncode != 0:
-            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-        return run.stdout.decode("utf-8", "surrogateescape")
+        output = self._output_or_failure(["-C", path, "status", "--porcelain"])
+        if isinstance(output, GitFailure):
+            return output
+        return output.decode("utf-8", "surrogateescape")
 
     # The dev width hook's operation (orch.width_hook), run in the checkout it
     # names.
@@ -1204,6 +1248,18 @@ class FakeGit:
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
                                  ) -> Optional[GitFailure]:
         return self._answer("worktree_add_detached_at", checkout, path, ref)
+
+    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
+        return self._answer("toplevel_read_at", path)
+
+    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
+        return self._answer("show_at", checkout, spec)
+
+    def worktree_force_remove_at(self, checkout: str, path: str) -> bool:
+        return self._answer("worktree_force_remove_at", checkout, path)
+
+    def worktree_prune_at(self, checkout: str) -> bool:
+        return self._answer("worktree_prune_at", checkout)
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         return self._answer("worktree_add", path, branch)

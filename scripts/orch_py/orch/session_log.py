@@ -12,7 +12,7 @@ import re
 import time
 from typing import Any, List, NamedTuple, Optional
 
-from orch.common import lines_of, read_raw
+from orch.common import jq_alternative, lines_of, read_raw
 
 # The text of Claude Code's usage-limit message, with its reset time when it
 # gives one: an epoch after `|`, or a `resets <time>`. Matched within one line,
@@ -85,12 +85,6 @@ def resets_epoch(text: str, now: float) -> Optional[int]:
     return target + shift
 
 
-def _or(value: Any, default: Any) -> Any:
-    """jq's `<value> // <default>`: <default> where <value> is null or
-    false."""
-    return default if value is None or value is False else value
-
-
 def _number(value: Any) -> bool:
     """Whether <value> is a JSON number, never a boolean."""
     return isinstance(value, (int, float)) and not isinstance(value, bool)
@@ -102,16 +96,17 @@ def _rejecting_reset(event: Any) -> Any:
     allowed_warning; else the latest resetsAt among those windows, floored,
     or None when none of them names one. An event of an unexpected shape
     reads as "none"."""
-    info = _or(event.get("rate_limit_info") if isinstance(event, dict) else None, {})
+    info = jq_alternative(event.get("rate_limit_info") if isinstance(event, dict) else None, {})
     if not isinstance(info, dict):
         return "none"
-    windows = _or(info.get("unifiedWindows"), {})
+    windows = jq_alternative(info.get("unifiedWindows"), {})
     if isinstance(windows, dict):
         windows = list(windows.values())
     elif not isinstance(windows, list):
         return "none"
+    allowed = ("allowed", "allowed_warning")
     rejecting = [w for w in [info] + windows if isinstance(w, dict)
-                 and _or(w.get("status"), "allowed") not in ("allowed", "allowed_warning")]
+                 and jq_alternative(w.get("status"), "allowed") not in allowed]
     if not rejecting:
         return "none"
     resets = [math.floor(w["resetsAt"]) for w in rejecting if _number(w.get("resetsAt"))]
@@ -122,7 +117,7 @@ def _early(event: Any) -> Optional[int]:
     """The five-hour window's resetsAt, floored, when its utilization is 0.9
     or more: the event's own when its rateLimitType is five_hour, else the
     one under unifiedWindows; None otherwise."""
-    info = _or(event.get("rate_limit_info") if isinstance(event, dict) else None, {})
+    info = jq_alternative(event.get("rate_limit_info") if isinstance(event, dict) else None, {})
     if not isinstance(info, dict):
         return None
     if info.get("rateLimitType") == "five_hour":

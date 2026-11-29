@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 from typing import Mapping, NamedTuple
 
-from orch.common import jq_tostring
+from orch.common import jq_alternative, jq_tostring
 from orch.host import host_from_project_path
 
 
@@ -42,12 +42,6 @@ class Payload(NamedTuple):
     start_source: str
     prompt: str
     host: str
-
-
-def jq_alternative(value, default):
-    """<value>, or <default> when it is None or False: jq's `value // default`,
-    which the bash hooks read their payloads with."""
-    return default if value is None or value is False else value
 
 
 def jq_text_or_empty(value) -> str:

@@ -61,7 +61,7 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
-from orch.common import (ORCH_DIR_NAME, capture, die, fenced, int_as_test_reads,
+from orch.common import (ORCH_DIR_NAME, capture, die, fenced, file_lines, int_as_test_reads,
                          is_number, is_positive_int, lines_of, list_join, mkdir_p_or_die,
                          move_files_aside, plain_number, read_raw, require_poll_knobs,
                          rm_f_or_die, stdout_write, trim, warn)
@@ -1016,7 +1016,7 @@ def standards_heading_count(root: str, relative: str, heading: str) -> int:
     """How many ATX headings of the repo file <relative> read exactly
     <heading>. Lines inside a fenced code block, blank ones and its
     delimiters too, are no headings."""
-    rows = lines_of(read_raw(os.path.join(root, relative)) or "")
+    rows = file_lines(os.path.join(root, relative))
     return sum(1 for line, fence in zip(rows, fenced(rows))
                if not fence and standards_is_heading(line)
                and standards_heading_text(line) == heading)

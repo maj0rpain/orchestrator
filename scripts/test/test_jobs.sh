@@ -4,10 +4,8 @@
 # scripts/dev/section-durations.sh (which also starts orch_test.sh through
 # test_jobs_run_child), so the runners never
 # disagree on how much of the machine a test run may use, or on how they stop
-# their children when signalled; by scripts/dev/lens-bench.sh, for the child
-# start and its stop (a signal stops its running `claude -p`); and by the
-# suite that owns a temp root (lens_bench_test.sh), for that stop alone; and
-# by orch_py_test.sh, the pytest suite, for its pool slots and its child's
+# their children when signalled; and by orch_py_test.sh, the pytest suite,
+# for its pool slots and its child's
 # stop. Runs nothing; the job pool
 # below keeps its state in TEST_JOBS_* variables of the sourcing shell.
 #
@@ -172,8 +170,8 @@
 # no process table to read (test_jobs_process_table prints nothing), it signals
 # <pid> alone (TERM, then KILL after 5 s), or nothing with `below`.
 #
-# test_jobs_stop_descendants: a temp-root suite's INT/TERM handler, and a
-# sequential orch_test.sh run's: test_jobs_stop_tree $$ below, then exit 130, so
+# test_jobs_stop_descendants: a sequential orch_test.sh run's INT/TERM
+# handler: test_jobs_stop_tree $$ below, then exit 130, so
 # it never signals its own shell and the EXIT trap removes the temp root only
 # once nothing the run started can still write into it, or recreate it.
 
