@@ -38,7 +38,9 @@ container's entrypoint reads the clone's shadowing local keys through
 config_regexp_entries, every match in order and None for an unreadable
 config, and the gh fake's clone leaves its repository through
 init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
-checkout's short commit (short_head_at) and status (status_at).
+checkout's short commit (short_head_at) and status (status_at). The dev
+width hook (orch.width_hook) reads a checkout's dirty files with their
+content hashes (dirty_file_hashes).
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
@@ -50,6 +52,7 @@ GitFailure, its status and stderr.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from typing import (Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set,
@@ -148,6 +151,7 @@ COULD_NOT: Dict[str, Any] = {
     "newest_merge_commit": None,
     "second_parent": None,
     "status_at": GitFailure(1, ""),
+    "dirty_file_hashes": None,
     "short_head_at": None,
     "merge_in_progress_at": False,
     "merge_abort_at": False,
@@ -878,6 +882,48 @@ class Git:
             return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
         return run.stdout.decode("utf-8", "surrogateescape")
 
+    # The dev width hook's operation (orch.width_hook), run in the checkout it
+    # names.
+
+    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
+        """Each dirty or untracked file of the checkout at <root> as a (hash,
+        path) pair, the path relative to <root>, in `git -C <root> status
+        --porcelain -uall -z`'s order, a rename or copy under its new path,
+        each hash from one `git hash-object --stdin-paths` run, started only
+        when a file is listed: one status and at most one hash run, however
+        many files are dirty. A path that is not a regular readable file
+        (a deleted one among them), or holds a newline, is left out. Every
+        path is C-quoted for the hash run, which reads an unquoted line's
+        trailing CR as its line ending. None when the status or the hash run
+        fails, or the hash run prints another number of hashes than paths."""
+        status = self._run(["-C", root, "status", "--porcelain", "-uall", "-z"])
+        if status.returncode != 0:
+            return None
+        paths: List[str] = []
+        records = status.stdout.decode("utf-8", "surrogateescape").split("\0")[:-1]
+        source_next = False
+        for rec in records:
+            if source_next:
+                source_next = False
+                continue
+            source_next = "R" in rec[:2] or "C" in rec[:2]
+            path = rec[3:]
+            full = os.path.join(root, path)
+            if "\n" in path or not os.path.isfile(full) or not os.access(full, os.R_OK):
+                continue
+            paths.append(path)
+        if not paths:
+            return []
+        quoted = "".join('"%s"\n' % p.replace("\\", "\\\\").replace('"', '\\"') for p in paths)
+        hashed = self._run(["-C", root, "hash-object", "--stdin-paths"],
+                           data=quoted.encode("utf-8", "surrogateescape"))
+        if hashed.returncode != 0:
+            return None
+        hashes = hashed.stdout.decode("utf-8", "surrogateescape").splitlines()
+        if len(hashes) != len(paths) or not all(hashes):
+            return None
+        return list(zip(hashes, paths))
+
     def short_head_at(self, path: str) -> Optional[str]:
         """`git -C <path> rev-parse --short HEAD`, the checkout's commit
         abbreviated; None when it cannot be read."""
@@ -1189,6 +1235,9 @@ class FakeGit:
 
     def status_at(self, path: str) -> Union[str, GitFailure]:
         return self._answer("status_at", path)
+
+    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
+        return self._answer("dirty_file_hashes", root)
 
     def short_head_at(self, path: str) -> Optional[str]:
         return self._answer("short_head_at", path)
