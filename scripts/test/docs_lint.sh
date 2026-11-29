@@ -106,7 +106,9 @@ fi
 FIXTURES="$(mktemp -d)" || FIXTURES=""
 [ -n "$FIXTURES" ] || {
   echo "docs_lint.sh: cannot create the fixture root" >&2; exit 1; }
-trap 'rm -rf "$FIXTURES"' EXIT
+# The fixture guards' repository lives outside the fixture root, so the EXIT
+# trap removes it too once it is made: a TERM mid-run leaves the TMPDIR empty.
+trap 'rm -rf "$FIXTURES" ${guard_repo:+"$guard_repo"}' EXIT
 trap 'exit 143' TERM
 # The tally file lives in the fixture root, removed on exit with it.
 TMPDIR="$FIXTURES" tally_init
