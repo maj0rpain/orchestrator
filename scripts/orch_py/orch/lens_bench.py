@@ -822,8 +822,7 @@ def locations(path: str) -> List[Location]:
 def widths(path: str) -> str:
     """Each of the map at <path>'s entries' range widths, space-separated,
     or - when it has none."""
-    return " ".join(str(location.end - location.start + 1)
-                    for location in locations(path)) or "-"
+    return _listed([float(location.end - location.start + 1) for location in locations(path)])
 
 
 def _same_path(one: str, other: str) -> bool:
@@ -873,11 +872,6 @@ def runs_of(directory: str) -> List[str]:
                                           locale.strxfrm(name)))
 
 
-def _value(path: str) -> str:
-    """A one-line file's value, as bash's $(<file) reads it."""
-    return read_text(path) or ""
-
-
 def _check(directory: str) -> None:
     """Refuses a directory measure cannot read."""
     if not os.path.isdir(directory):
@@ -897,8 +891,8 @@ def _report(directory: str, out: IO[str]) -> None:
     has_baseline = os.path.isfile(baseline)
     out.write("## %s\n\n" % directory)
     out.write("Lens %s, revision %s, model %s\n\n" % (
-        _value(directory + "/lens"), _value(directory + "/revision"),
-        _value(directory + "/model")))
+        read_text(directory + "/lens") or "", read_text(directory + "/revision") or "",
+        read_text(directory + "/model") or ""))
     columns = "| Run | Turns | Input | Calls per turn | Ranged Read lines | Grep chars " \
               "| Map entry widths |"
     baseline_at: List[Location] = []
@@ -1080,7 +1074,7 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
         raise _Failed("%s: not a commit" % rev)
     if not git.path_exists_at(sha, definition):
         raise _Failed("%s: no %s at that revision" % (rev, definition))
-    snapshot_ref = _value(fixture + "/snapshot")
+    snapshot_ref = read_text(fixture + "/snapshot") or ""
     snapshot = git.resolve_commit(snapshot_ref)
     if snapshot is None:
         raise _Failed("%s/snapshot: %s is not a commit" % (fixture, snapshot_ref))
@@ -1132,7 +1126,7 @@ def agents_json(definition: str, model: str) -> str:
     agent = {"description": frontmatter(lines, "description"),
              "tools": [tool for tool in (_jq_trim(item) for item in tools.split(",")) if tool],
              "prompt": body(lines), "model": model}
-    return json.dumps({AGENT: agent}, indent=2, ensure_ascii=False).replace("\x7f", "\\u007f")
+    return _pretty({AGENT: agent})
 
 
 def lens_transcript(session: str) -> Optional[str]:

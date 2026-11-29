@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import died_of, git_repo, imported_roots, run_git, until
+from conftest import alive, died_of, git_repo, imported_roots, run_git, until
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -714,15 +714,6 @@ def checkout_copy(tmp_path, template):
     return made, env, pid_file
 
 
-def running(pid):
-    """Whether process <pid> still exists."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
-
-
 @pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["term", "int"])
 def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
         tmp_path, checkout, signum):
@@ -743,7 +734,7 @@ def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
         if process.poll() is None:
             process.kill()
             process.wait()
-    assert not running(claude)
+    assert not alive(claude)
     assert sorted(path.name for path in out.glob("run-*")) == ["run-1"]
     assert (made.worktrees(), made.leftovers()) == (1, [])
 

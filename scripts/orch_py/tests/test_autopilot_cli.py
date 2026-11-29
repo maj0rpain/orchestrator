@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import GLOBAL_CONFIG, comments_of, labels_of, origin_clone, run_git, until
+from conftest import GLOBAL_CONFIG, alive, comments_of, labels_of, origin_clone, run_git, until
 from orch import liveness
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -112,20 +112,6 @@ def args_of(pid):
     which a container may lack: one space between each."""
     raw = Path("/proc/%d/cmdline" % pid).read_bytes()
     return " ".join(raw.decode().rstrip("\0").split("\0"))
-
-
-def alive(pid):
-    """Whether the process <pid> runs, a zombie counted as gone."""
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    try:
-        stat = Path("/proc/%d/stat" % pid).read_text()
-    except OSError:
-        return False
-    # The state is the first word after the command name's closing paren.
-    return stat.rsplit(") ", 1)[-1].split()[0] != "Z"
 
 
 def held_tick(seed):

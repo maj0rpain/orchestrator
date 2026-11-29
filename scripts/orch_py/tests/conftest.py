@@ -120,6 +120,20 @@ def iso(epoch):
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(epoch))
 
 
+def alive(pid):
+    """Whether the process <pid> runs, a zombie counted as gone."""
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        stat = Path("/proc/%d/stat" % pid).read_text()
+    except OSError:
+        return False
+    # The state is the first word after the command name's closing paren.
+    return stat.rsplit(") ", 1)[-1].split()[0] != "Z"
+
+
 def stat_of(pid, start):
     """A /proc/<pid>/stat line whose field 22, the process start, is
     <start>."""
