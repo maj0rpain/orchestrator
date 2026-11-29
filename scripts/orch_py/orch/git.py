@@ -55,8 +55,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from typing import (Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Set,
-                    Tuple, Union)
+from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
+                    Sequence, Set, Tuple, Union)
 
 from orch.common import ORCH_DIR_NAME, stderr_write, trim
 
@@ -189,6 +189,19 @@ _CONFIG_SCOPES = ("local", "global")
 def _check_config_scope(scope: str) -> None:
     if scope not in _CONFIG_SCOPES:
         raise ValueError("git config scope must be 'local' or 'global', got %r" % scope)
+
+
+def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
+    """Each entry of `status --porcelain -z` output as (path, source): the
+    source of a rename or copy, the record after its entry, else None."""
+    records = stdout.decode("utf-8", "surrogateescape").split("\0")[:-1]
+    i = 0
+    while i < len(records):
+        rec = records[i]
+        moved = "R" in rec[:2] or "C" in rec[:2]
+        source = records[i + 1] if moved and i + 1 < len(records) else None
+        yield rec[3:], source
+        i += 2 if moved else 1
 
 
 def _config_entries(
@@ -480,14 +493,10 @@ class Git:
             line = run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
             return line or COULD_NOT["dirty_paths"]
         paths: List[str] = []
-        want_source = False
-        for rec in run.stdout.decode("utf-8", "surrogateescape").split("\0")[:-1]:
-            if want_source:
-                paths.append(rec)
-                want_source = False
-                continue
-            paths.append(rec[3:])
-            want_source = "R" in rec[:2] or "C" in rec[:2]
+        for path, source in _status_records(run.stdout):
+            paths.append(path)
+            if source is not None:
+                paths.append(source)
         return paths
 
     # The verification noun's operations, each run at the top level, each None
@@ -900,14 +909,7 @@ class Git:
         if status.returncode != 0:
             return None
         paths: List[str] = []
-        records = status.stdout.decode("utf-8", "surrogateescape").split("\0")[:-1]
-        source_next = False
-        for rec in records:
-            if source_next:
-                source_next = False
-                continue
-            source_next = "R" in rec[:2] or "C" in rec[:2]
-            path = rec[3:]
+        for path, _ in _status_records(status.stdout):
             full = os.path.join(root, path)
             if "\n" in path or not os.path.isfile(full) or not os.access(full, os.R_OK):
                 continue
