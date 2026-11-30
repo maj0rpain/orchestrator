@@ -139,10 +139,9 @@ may fix without asking anyone:
   function, a broken link. Rewording prose is never mechanical, however small.
   Filed otherwise.
 
-A **smell** is a Standards finding whose Source is a baseline smell,
-`possible <smell> (judgement call)`, or a Zen of Python entry, beginning
-`zen of python`. Rank both alike: a **major** when the smell has teeth, else a
-**nit**, filed unless mechanical.
+A Zen of Python finding (a Source beginning `zen of python`) ranks as a
+baseline smell does: a **major** when it has teeth, else a **nit**, filed
+unless mechanical.
 
 A major or nit on **loop-authored lines** or found in the **final iteration**
 is filed, never fixed - see **Dispositions and triage rules** above - though a
