@@ -185,7 +185,8 @@ def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsy
 def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
     assert liveness.latest_log(main, "30") == ""
     written = liveness.log_path(main, "30", "spec", lambda: STAMPED)
-    for name in (written, "30-spec-20260101-000000.log", "30-spec-notes.log",
+    write(written, "")
+    for name in ("30-spec-20260101-000000.log", "30-spec-notes.log",
                  "30-implement-20990202-000000.log", "300-spec-20991212-000000.log"):
         write(os.path.join(logs(main), name), "")
 
