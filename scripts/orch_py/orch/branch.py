@@ -165,7 +165,7 @@ def branch_retired_set(git, branch: str) -> Optional[GitFailure]:
 def branch_retire(git, old: str, new: str) -> None:
     """`branch retire <old> <new>`: renames local branch <old> to <new>,
     moves it on origin when it is there, records <new>'s retirement key and
-    prints <new>, every arm and message as bash's verb. A rename git refuses
+    prints <new>. A rename git refuses
     ends the run with git's own status and stderr, as bash's `set -e` did."""
     rerun = "rerun orch.sh branch retire %s %s" % (old, new)
     old_ok, new_ok = git.branch_exists(old), git.branch_exists(new)

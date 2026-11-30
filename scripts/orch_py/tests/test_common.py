@@ -1,4 +1,4 @@
-"""The primitives of orch.common no concept owns, each as bash's: so far the
+"""The primitives of orch.common no concept owns: so far the
 move of named files aside into a folder, an integer as bash's test reads
 one, the clean-tree refusal, on FakeGit's status answers, and the two
 runners that read a caught death as a status."""

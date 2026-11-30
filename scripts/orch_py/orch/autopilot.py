@@ -1508,7 +1508,7 @@ def tick_verb(ap: Autopilot) -> int:
                                standing_read)
 
     gate(ap)
-    # Exported, as bash's, to every child; the gh adapter's limit handling
+    # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
     ap.env["ORCH_AUTOPILOT_TICK"] = "1"  # type: ignore[index]
     # Read first: a bad value dies before any GitHub call.
@@ -1842,7 +1842,7 @@ def run_verb(ap: Autopilot, issue: str) -> int:
         die("no side checkout records issue #" + issue)
     recorded = recorded_of(side, "phase")
     # Marked before the start-up read: a GitHub limit it meets writes the
-    # pause. Exported, as bash's, to every child.
+    # pause. Exported to every child.
     ap.env["ORCH_AUTOPILOT_RUN"] = "1"  # type: ignore[index]
     pid = os.getpid()
     # The run record is made once, before the start-up read, so stale

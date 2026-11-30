@@ -89,8 +89,7 @@ class GitFailure(NamedTuple):
 
 
 def git_failed(failure: Optional[GitFailure]) -> bool:
-    """Hands a failed git run's stderr on, as bash let it through: whether
-    the run failed."""
+    """Hands a failed git run's stderr on: whether the run failed."""
     if failure is None:
         return False
     stderr_write(failure.stderr)

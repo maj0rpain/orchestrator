@@ -105,8 +105,8 @@ def test_a_failed_worktree_add_takes_the_branch_back_out(ticket_repo, capsys):
 
 def test_a_failed_parent_record_takes_the_worktree_and_branch_back_out(ticket_repo, capsys):
     # A held config lock lets the branch and the worktree be made, and stops
-    # only the parent record's write; git's own refusal comes first, as bash
-    # let it through.
+    # only the parent record's write; git's own refusal comes first, passed
+    # through unchanged.
     (ticket_repo / ".git" / "config.lock").write_text("")
 
     assert died_of(capsys, lambda: orch_tw("add", "3")) == (

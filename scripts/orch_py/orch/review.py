@@ -39,7 +39,7 @@ record path (review_record_path), the record's Terminal state section
 flat one or, while a redo is half-finished, its retired copy under
 pre-redo-<n>/ (review_terminal_record), whether the flat record is gone
 (review_flat_record_gone), and the classification itself
-(review_terminal_state), each as bash's, messages included; and `review
+(review_terminal_state), messages included; and `review
 retire <n>`'s move of the iteration records aside into pre-redo-<n>/
 (review_retire), which a redo review makes. tests/test_review.py pins this
 classification by the golden review records of tests/review_terminal/, bash's
@@ -214,7 +214,7 @@ def review_terminal_state(root: str, i: str, budget: str,
 
 
 def review_retire(root: str, n: str) -> str:
-    """`review retire <n>`'s move, as bash's: every iteration record of the
+    """`review retire <n>`'s move: every iteration record of the
     checkout at <root> moved into review/pre-redo-<n>/, the review directory
     made first; the folder's path, which the verb prints. A folder that
     exists is the one a run of this same redo made before dying, so it is

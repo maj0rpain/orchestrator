@@ -666,7 +666,7 @@ def test_run_refuses_a_bench_directory_in_no_git_checkout(tmp_path, monkeypatch,
                               str(out)], str(dev), FakeClaude(tmp_path / "config"))
     stdout, err = capfd.readouterr()
 
-    # git's own refusal comes first, as the bash lens bench let it through.
+    # git's own refusal comes first, passed through unchanged.
     assert (status, stdout, err.split("\n")[-2:]) == (
         1, "", ["lens-bench.py: %s: not in a git repo" % dev, ""])
     assert err.startswith("fatal: ")
