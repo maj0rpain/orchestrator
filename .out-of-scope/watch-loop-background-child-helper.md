@@ -1,10 +1,10 @@
 # Moving the watch loop onto the test tooling's background-child helper
 
 This project does not move the autopilot watch loop's tick start onto
-`test_jobs_run_child`, the test tooling's signal-reachable child start, even
-though the watch repeated the sequence it owns (in bash `autopilot_watch`
-when this was decided, Python's `watch_verb` and `Watch` now, in
-`scripts/orch_py/orch/autopilot.py`).
+`test_jobs_run_child`, the bash test tooling's signal-reachable child start
+(deleted with that tooling), even though the watch repeated the sequence it
+owns (in bash `autopilot_watch` when this was decided, Python's `watch_verb`
+and `Watch` now, in `scripts/orch_py/orch/autopilot.py`).
 
 ## Why this is out of scope
 
@@ -16,14 +16,15 @@ tick warns and carries on; the sleep discards it) were the caller's own, as
 with section-durations. The move was declined for the home the helper would
 need, not because the shape differs.
 
-- `test_jobs_run_child` lives in the test tooling (`scripts/test/test_jobs.sh`),
-  which the runners and dev scripts source. No `scripts/orch/` module sourced
-  the test tooling for its own code, so a shipped module sourcing it would
-  have crossed the plugin/test-tooling boundary. The Python watch is further
+- `test_jobs_run_child` lived in the test tooling (`scripts/test/test_jobs.sh`,
+  since deleted), which the runners and dev scripts sourced. No
+  `scripts/orch/` module sourced the test tooling for its own code, so a
+  shipped module sourcing it would have crossed the plugin/test-tooling
+  boundary. The Python watch is further
   still from it: a Python package sources no bash at all.
-- A home both layers source would be a new cross-layer file for a five-line
-  function. Here it would have served two sites in one function, which costs
-  more than the duplication it removes.
+- A home both layers sourced would have been a new cross-layer file for a
+  five-line function. Here it would have served two sites in one function,
+  which costs more than the duplication it removes.
 - Moving the watch would also have made its trap read the test tooling's
   `TEST_JOBS_CHILD`. The watch kept its own stop (bash
   `autopilot_watch_stop_child`, exit 0 after ending its liveness record;
@@ -51,11 +52,9 @@ wait "$AUTOPILOT_WATCH_CHILD" || true
 AUTOPILOT_WATCH_CHILD=""
 ```
 
-Reconsider if either of these happens: the plugin's own code (`scripts/orch/`
-or `scripts/orch_py/orch/`) gains a further copy of the start-and-wait
-sequence outside the autopilot module's child start, or a home both layers
-source comes to exist for other reasons. Either changes the
-weight of evidence.
+Reconsider if the plugin's own code (`scripts/orch_py/orch/`) gains a further
+copy of the start-and-wait sequence outside the autopilot module's child
+start: that changes the weight of evidence.
 
 ## Prior requests
 
