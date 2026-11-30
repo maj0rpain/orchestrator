@@ -17,7 +17,6 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import die, stdout_write
 from orch.git import Git
-from orch.root import checkout_root
 
 REPO_MISSING = "no GitHub repo to work on"
 REPO_CAUSE = REPO_MISSING + ": origin is missing or not a GitHub owner/name"
@@ -182,14 +181,13 @@ OPS = "show"
 SHOW_FLAGS = ("", "--name", "--host")
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] = None,
         pin: Optional[RepoPin] = None) -> int:
     """`orch.sh repo <op>`: the real git adapter, the process's environment
-    and a pin on them unless a test hands in others. Outside a checkout it
-    dies first, as orch.sh does, whatever the op."""
+    and a pin on them unless a test hands in others. <root> is the checkout
+    root cli.main resolved, unused here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout_root(git, env)
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     if op != "show":
         die("unknown repo op: %s (want %s)" % (op or "<none>", OPS))

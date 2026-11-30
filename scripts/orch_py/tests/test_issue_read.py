@@ -3,9 +3,6 @@ in-process against the gh adapter's fake on a tmp_path store, each checked by
 its stdout, its exit code, its `orch:` message and the store afterwards."""
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import pytest
 
 from conftest import CHECKOUT, GH_502, checkout, labels_doc, orch_issue
@@ -755,38 +752,3 @@ def test_an_op_the_noun_lacks_dies_listing_the_ops(seed, capsys, argv, op):
         "orch: unknown issue op: %s"
         " (want fetch|update|comment|comments|publish|triage|ready|next|labels|close)\n" % op
     ))
-
-
-# --- outside a checkout --------------------------------------------------------
-
-
-def outside_message(target):
-    return ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
-            " a mktemp path is for files, not the working directory\n" % (os.getcwd(), target))
-
-
-GENERIC = "the repo's checkout (its root or a worktree)"
-
-
-@pytest.mark.parametrize("argv", [
-    ("labels", "23"), ("ready", "23"), ("close", "23", "--completed"), ("bogus",), (),
-], ids=["labels", "ready", "close", "unknown-op", "no-op"])
-def test_outside_a_checkout_every_verb_dies_as_orch_sh_does_touching_nothing(seed, capsys, argv):
-    seed.issue(23, "open", "ready-for-agent")
-
-    assert orch_issue(seed, *argv, git=FakeGit()) == 1
-    assert capsys.readouterr() == ("", outside_message(GENERIC))
-    assert (Path(seed.store) / "issues" / "23" / "state").read_text() == "OPEN\n"
-
-
-@pytest.mark.parametrize("oldpwd, checkouts, target", [
-    ("/came/from/sub", {"/came/from/sub": "/came/from"},
-     "the checkout you came from, /came/from,"),
-    ("/no/repo", {}, GENERIC),
-    ("", {"": "/came/from"}, GENERIC),
-], ids=["in-a-checkout", "in-no-checkout", "empty"])
-def test_outside_a_checkout_the_remedy_names_the_checkout_oldpwd_is_in(seed, capsys, oldpwd, checkouts, target):
-    git = FakeGit(checkouts=checkouts)
-
-    assert orch_issue(seed, "labels", "23", git=git, env={"OLDPWD": oldpwd}) == 1
-    assert capsys.readouterr() == ("", outside_message(target))

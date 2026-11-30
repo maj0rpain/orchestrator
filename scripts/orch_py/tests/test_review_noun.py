@@ -14,11 +14,11 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, SESSIONS, TICKET_PARENT, FakeClock, Opens, answered, committed,
-                      died_of, hold_flow, orch_review, rebasing, record, run_git, state_json,
+                      hold_flow, orch_review, rebasing, record, run_git, state_json,
                       worktree_add, write)
 from orch import review
 from orch.common import exclude_orch_dirs
-from orch.git import FakeGit, Git
+from orch.git import Git
 
 OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
 
@@ -36,18 +36,6 @@ CLOCK = 1767323045.0
 def test_an_op_review_does_not_have_is_refused_naming_every_op(root, capsys, argv, op, env, seed):
     assert answered(capsys, orch_review(seed, root, *argv, env=env)) == (
         1, "", "orch: unknown review op: %s (want %s)\n" % (op, OPS))
-
-
-OUTSIDE = ("orch: not inside a git repository (%s) - cd into the repo's checkout (its root or a"
-           " worktree) and run orch.sh there; a mktemp path is for files, not the working"
-           " directory\n")
-
-
-@pytest.mark.parametrize("argv", [("begin",), ("terminal", "extra"), ("bogus",), ()],
-                         ids=["begin", "usage", "unknown-op", "no-op"])
-def test_outside_a_checkout_every_op_dies_as_orch_sh_does_before_its_own_guards(capsys, argv):
-    assert died_of(capsys, lambda: review.run(list(argv), git=FakeGit(), env={})) == (
-        1, "", OUTSIDE % os.getcwd())
 
 
 FILE_USAGE = ("usage: orch.sh review file <major|nit> <title> --axis <spec|standards> --finding-file"

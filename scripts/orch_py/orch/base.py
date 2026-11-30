@@ -29,7 +29,6 @@ from orch.gh import GhFailed, adapter_of
 from orch.git import Git, GitFailure, git_failed
 from orch.host import flow_cmd
 from orch.repo import RepoPin
-from orch.root import checkout_root
 
 # The sources the lookup answers from, named as the bash lookup named them.
 GITHUB = "github"
@@ -153,17 +152,16 @@ def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
     return base_in_effect(git, default)
 
 
-def run_default_branch(argv: List[str], gh=None, git=None,
+def run_default_branch(argv: List[str], root: str, gh=None, git=None,
                        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
     """`orch.sh default-branch [--sha]`: the default branch's name, or with
     --sha the default SHA - the full SHA of refs/remotes/origin/<default> as
     it stands. --sha never fetches: finding triage reads it right after its
     scan's fetch set that ref, so it names the remote tip the scan used. The
     real adapters and the process's environment unless a test hands in
-    others; outside a checkout it dies first, as orch.sh does."""
+    others. <root> is the checkout root cli.main resolved, unused here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout_root(git, env)
     if argv and argv != ["--sha"]:
         die("usage: orch.sh default-branch [--sha]")
     pin = RepoPin(env, git) if pin is None else pin
@@ -183,14 +181,13 @@ def run_default_branch(argv: List[str], gh=None, git=None,
 OPS = "set|show|clear"
 
 
-def run(argv: List[str], gh=None, git=None, env: Optional[Mapping[str, str]] = None,
-        pin=None) -> int:
-    """`orch.sh base <op>`: the real adapters and the process's environment
-    unless a test hands in others. Outside a checkout it dies first, as
-    orch.sh does, whatever the op."""
+def run(argv: List[str], root: str, gh=None, git=None,
+        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
+    """`orch.sh base <op>` in the checkout root <root> cli.main resolved:
+    the real adapters and the process's environment unless a test hands in
+    others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     pin = RepoPin(env, git) if pin is None else pin
     gh_of = adapter_of(gh, env, pin)

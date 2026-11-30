@@ -90,14 +90,6 @@ def test_each_verb_refuses_arguments_it_does_not_take_with_its_usage_line(
     assert snapshot(store) == before
 
 
-def test_outside_a_checkout_every_op_dies_as_orch_sh_does(seed, capsys):
-    code, out, err = died_of(capsys, lambda: autopilot.run(
-        ["settings"], git=FakeGit(), env=CLAUDE))
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository (")
-
-
 # --- settings, show and active ----------------------------------------------------
 
 # The setting names, in the order show prints them.
@@ -227,7 +219,7 @@ def test_show_dies_on_a_value_out_of_range_naming_the_key_and_the_value(
     git = checkout(root, {key("permission-mode"): "plan", key(name): value})
 
     code, out, err = died_of(capsys, lambda: autopilot.run(
-        ["show"], gh=FakeGh(seed.store, env), git=git, env=env))
+        ["show"], str(root), gh=FakeGh(seed.store, env), git=git, env=env))
 
     assert (code, err) == (1, "orch: orchestrator.autopilot.%s is %s - %s\n" % (name, value, why))
     assert [line.split(" ")[0] for line in out.splitlines()] == [

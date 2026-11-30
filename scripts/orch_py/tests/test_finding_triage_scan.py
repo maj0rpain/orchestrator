@@ -70,7 +70,7 @@ def orch_finding_triage(seed, *argv, git=None, fate=None, env=None):
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return finding_triage.run(list(argv), gh=gh, git=git, env=env, pin=pin,
+        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
                                   fate=Fates() if fate is None else fate)
     except SystemExit as died:
         return died.code

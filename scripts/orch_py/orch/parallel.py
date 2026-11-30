@@ -3,21 +3,19 @@ ticket subagents one frontier runs at once, 1 meaning sequential. Read here
 alone, so the default lives in one place and the skills never call git config;
 it is set with git config orchestrator.parallel.
 
-run(argv) takes the arguments after `parallel`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, exit 1. The
-verb keeps the bash noun's usage line, stdout, exit codes and `orch:`
-messages, but for one difference: git config's value is read through the git
-adapter's config_value, which trims it, so a padded value such as " 5" is
-accepted and printed trimmed where bash refused it.
+run(argv, root) takes the arguments after `parallel`, as orch.sh hands them on,
+and returns the exit code; every error dies through orch.common.die, exit 1. The
+verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
+but for one difference: git config's value is read through the git adapter's
+config_value, which trims it, so a padded value such as " 5" is accepted and
+printed trimmed where bash refused it.
 """
 from __future__ import annotations
 
-import os
-from typing import List, Mapping, Optional
+from typing import List
 
 from orch.common import die, is_positive_int
 from orch.git import Git
-from orch.root import checkout_root
 
 # The verbs.
 OPS = "show"
@@ -43,13 +41,10 @@ def show(argv: List[str], git) -> int:
     return 0
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh parallel <op> ...`: the real git adapter and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
-    env = os.environ if env is None else env
+def run(argv: List[str], root: str, git=None) -> int:
+    """`orch.sh parallel <op> ...`: the real git adapter unless a test hands in
+    another. <root> is the checkout root cli.main resolved, unused here."""
     git = Git() if git is None else git
-    checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown parallel op: %s (want %s)" % (op or "<none>", OPS))

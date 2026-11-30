@@ -13,7 +13,7 @@ import pytest
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, died_of, done_flow,
                       run_git, side_checkout, worktree_add)
 from orch import archive
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 
 
 @pytest.fixture
@@ -25,7 +25,9 @@ def orch_archive(at, monkeypatch, env=None, git=None):
     """`orch.sh archive` in-process, run from the directory <at>, under
     <env> (empty when None): its exit code."""
     monkeypatch.chdir(at)
-    return archive.run([], git=git, env={} if env is None else env, clock=archive_clock)
+    git = Git() if git is None else git
+    return archive.run([], git.toplevel(), git=git, env={} if env is None else env,
+                       clock=archive_clock)
 
 
 def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch, capsys):

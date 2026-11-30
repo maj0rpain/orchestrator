@@ -39,7 +39,7 @@ def orch_handoff(root, seed, *argv, env=None):
     """`orch.sh handoff <argv>` in-process in the checkout at <root>, on
     <seed>'s store, under <env> (Claude Code's plain session when None): its
     exit code."""
-    return handoff.run(list(argv), gh=fake(seed), git=FakeGit(toplevel=str(root)),
+    return handoff.run(list(argv), str(root), gh=fake(seed), git=FakeGit(toplevel=str(root)),
                        env=CLAUDE if env is None else env)
 
 

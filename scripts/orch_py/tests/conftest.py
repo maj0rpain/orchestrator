@@ -570,11 +570,10 @@ def conflicting(repo, n):
     committed(repo, {"feature.txt": "from-flow\n"}, "feature.txt: from-flow")
 
 
-def orch_tw(*argv, env=None):
+def orch_tw(*argv):
     """`orch.sh ticket-worktree <argv>` in-process in the working directory's
-    checkout, under <env> (Claude Code's plain session when None): its exit
-    code."""
-    return ticket_worktree.run(list(argv), env=CLAUDE if env is None else env)
+    checkout: its exit code."""
+    return ticket_worktree.run(list(argv), Git().toplevel())
 
 
 def wt_path(root, n):
@@ -956,7 +955,8 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
     if gh is None:
         gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return issue.run(list(argv), gh=gh, git=git or FakeGit(toplevel=CHECKOUT), env=env)
+        return issue.run(list(argv), CHECKOUT, gh=gh, git=git or FakeGit(toplevel=CHECKOUT),
+                         env=env)
     except SystemExit as died:
         return died.code
 
@@ -970,7 +970,7 @@ def orch_pr(seed, git, *argv, env=None, gh=None):
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
     try:
-        return pr.run(list(argv), gh=gh, git=git, env=env)
+        return pr.run(list(argv), git.toplevel(), gh=gh, git=git, env=env)
     except SystemExit as died:
         return died.code
 
@@ -984,7 +984,7 @@ def orch_autopilot(seed, git, env, *argv, gh=None, **extra):
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
     try:
-        return autopilot.run(list(argv), gh=gh, git=git, env=env, **extra)
+        return autopilot.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, **extra)
     except SystemExit as died:
         return died.code
 
@@ -1020,7 +1020,8 @@ def orch_audit(git, *argv, gh=None):
     <git>, with the gh adapter <gh>, at AUDIT_CLOCK: its exit code, a
     SystemExit's included."""
     try:
-        return audit.run(list(argv), gh=gh, git=git, env={}, clock=lambda: AUDIT_CLOCK)
+        return audit.run(list(argv), git.toplevel(), gh=gh, git=git, env={},
+                         clock=lambda: AUDIT_CLOCK)
     except SystemExit as died:
         return died.code
 
@@ -1035,7 +1036,7 @@ def orch_review_pass(seed, git, *argv, gh=None, env=None):
     if gh is None:
         gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return review_pass.run(list(argv), gh=gh, git=git, env=env, pin=pin)
+        return review_pass.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin)
     except SystemExit as died:
         return died.code
 
@@ -1082,7 +1083,8 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None):
     if gh is None:
         gh = FakeGh(seed.store, env, pin=RepoPin(env, git), sleep=clock.sleep, now=clock)
     try:
-        return review.run(list(argv), git=git, gh=gh, env=env, clock=clock, sleep=clock.sleep)
+        return review.run(list(argv), git.toplevel(), git=git, gh=gh, env=env, clock=clock,
+                          sleep=clock.sleep)
     except SystemExit as died:
         return died.code
 
@@ -1097,8 +1099,8 @@ def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     timing = {name: value for name, value in (("clock", clock), ("sleep", sleep))
               if value is not None}
     try:
-        return spec_review.run(list(argv), gh=gh, git=FakeGit(toplevel=str(root)), env=env,
-                               **timing)
+        return spec_review.run(list(argv), str(root), gh=gh, git=FakeGit(toplevel=str(root)),
+                               env=env, **timing)
     except SystemExit as died:
         return died.code
 

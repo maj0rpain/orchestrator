@@ -31,7 +31,6 @@ from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_s
 from orch.gh import adapter_of
 from orch.git import Git, GitFailure, git_failed
 from orch.repo import RepoPin
-from orch.root import checkout_root
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -279,14 +278,13 @@ def fork_new_branch(git, name: str, start: str) -> None:
 OPS = "create|off|busy|base-sha|sync|retire"
 
 
-def run(argv: List[str], gh=None, git=None, env: Optional[Mapping[str, str]] = None,
-        pin=None) -> int:
-    """`orch.sh branch <op>`: the real adapters and the process's environment
-    unless a test hands in others. Outside a checkout it dies first, as
-    orch.sh does, whatever the op."""
+def run(argv: List[str], root: str, gh=None, git=None,
+        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
+    """`orch.sh branch <op>` in the checkout root <root> cli.main resolved:
+    the real adapters and the process's environment unless a test hands in
+    others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     pin = RepoPin(env, git) if pin is None else pin
     gh_of = adapter_of(gh, env, pin)

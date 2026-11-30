@@ -22,8 +22,6 @@ from typing import Callable, List, Mapping, Optional, Sequence
 from orch.common import die, stderr_write, stdout_write
 from orch.flow_state import (STATE_KEYS, STATE_UNREADABLE_MSG, flow_state_file, flow_state_get,
                              require_state_exists, require_state_readable, state_write_many)
-from orch.git import Git
-from orch.root import checkout_root
 
 OPS = "get|set"
 
@@ -85,15 +83,14 @@ def set_key(argv: Sequence[str], state_file: str, env: Mapping[str, str],
     state_write_many(state_file, [(key, value)], clock)
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], root: str, env: Optional[Mapping[str, str]] = None,
         clock: Callable[[], float] = time.time) -> int:
-    """`orch.sh state <op>`: the real git adapter, the process's environment
-    and the system clock unless a test hands in others. Outside a checkout
-    it dies first, as orch.sh does, whatever the op; a missing or empty op
-    is get, as bash's ${1:-get} read it."""
+    """`orch.sh state <op>` on the flow state of the checkout root <root>
+    cli.main resolved: the process's environment and the system clock unless
+    a test hands in others; a missing or empty op is get, as bash's
+    ${1:-get} read it."""
     env = os.environ if env is None else env
-    git = Git() if git is None else git
-    state_file = flow_state_file(checkout_root(git, env))
+    state_file = flow_state_file(root)
     op, rest = (argv[0] or "get", argv[1:]) if argv else ("get", [])
     if op == "get":
         get(rest, state_file, env)

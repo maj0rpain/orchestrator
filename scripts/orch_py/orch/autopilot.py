@@ -2,17 +2,17 @@
 noun, and the bash autopilot module is gone: each helper is named for its bash
 one without the `autopilot_` prefix, its bash name noted as `bash <name>`, and
 keeps its messages and its order of steps.
-run(argv) takes the arguments after `autopilot`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. It dispatches
-every verb, refusing an unknown op and each verb's arguments with bash's
-messages, and runs them all - `settings`, `show`, `active`, `rounds`,
-`budget`, `start`, `candidates`, `watch`, the question, reply and re-entry
-verbs `questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the
-Sync request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over
-the Standing module's transitions, `run`, the session wrapper a tick starts,
-with its session end, the pause files it reads and extends, and the review
-budget record, and `tick` - the pause checks, the label check, the claims read
-and stale cleanup, the done read, the merged-PR close through the pr module
+run(argv, root) takes the arguments after `autopilot`, as orch.sh hands them on,
+and returns the exit code; every error dies through orch.common.die. It
+dispatches every verb, refusing an unknown op and each verb's arguments with
+bash's messages, and runs them all - `settings`, `show`, `active`, `rounds`,
+`budget`, `start`, `candidates`, `watch`, the question, reply and re-entry verbs
+`questions`, `reply`, `resume`, `ask`, `answer` and `reenter`, and the Sync
+request verbs `sync`, `sync-finish`, `sync-dropped` and `sync-fail`, over the
+Standing module's transitions, `run`, the session wrapper a tick starts, with
+its session end, the pause files it reads and extends, and the review budget
+record, and `tick` - the pause checks, the label check, the claims read and
+stale cleanup, the done read, the merged-PR close through the pr module
 in-process, the hourly housekeeping, sync detection, and ranking and Pickup
 within the Cap and the Sync slots, each run started detached as `orch.sh
 autopilot run <issue>` - with the bash noun's stdout, exit codes and `orch:`
@@ -57,7 +57,6 @@ from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, die, exit_sta
 from orch.git import Git
 from orch.host import host_detect, plugin_cmd
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
-from orch.root import checkout_root
 from orch.triage_labels import TriageLabels
 
 # A GitHub pause is never recorded further ahead than this many seconds:
@@ -1968,6 +1967,7 @@ VERBS: Mapping[str, Tuple[int, str, Callable[..., int]]] = {
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
@@ -1975,15 +1975,14 @@ def run(
     starter: Callable[..., object] = subprocess.Popen,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """`orch.sh autopilot <op> [<arg>...]`: the real adapters, the
-    process's environment, the system clock and its sleep, and
-    subprocess.Popen as the process starter unless a test hands in others.
-    Outside a checkout it dies first, as orch.sh does, whatever the op."""
+    """`orch.sh autopilot <op> [<arg>...]` in the checkout root <root>
+    cli.main resolved: the real adapters, the process's environment, the
+    system clock and its sleep, and subprocess.Popen as the process starter
+    unless a test hands in others."""
     from orch.gh import adapter_of
 
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     pin = RepoPin(env, git)
     ap = Autopilot(root, git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

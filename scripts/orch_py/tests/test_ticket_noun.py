@@ -33,7 +33,7 @@ def orch_ticket(root, seed, *argv, env=None, gh=None, git=None):
     """`orch.sh ticket <argv>` in-process in the checkout at <root>, on
     <seed>'s store unless <gh> is given, under <env> (Claude Code's plain
     session when None): its exit code."""
-    return ticket.run(list(argv), gh=fake(seed) if gh is None else gh,
+    return ticket.run(list(argv), str(root), gh=fake(seed) if gh is None else gh,
                       git=FakeGit(toplevel=str(root)) if git is None else git,
                       env=CLAUDE if env is None else env)
 
@@ -471,7 +471,7 @@ def no_repo(root, seed, *argv):
     """`orch.sh ticket <argv>` in a checkout with no origin and no GH_REPO,
     the gh fake on <seed>'s store made by the noun itself, which pins it to
     no repo: its exit code."""
-    return ticket.run(list(argv), git=FakeGit(toplevel=str(root)),
+    return ticket.run(list(argv), str(root), git=FakeGit(toplevel=str(root)),
                       env=dict(CLAUDE, ORCH_GH_FAKE_STORE=seed.store))
 
 

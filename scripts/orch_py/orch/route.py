@@ -4,21 +4,19 @@ never call git config; it is set with git config [--global] orchestrator.route
 <route>. git config --get gives the clone's local value before the user's
 global one.
 
-run(argv) takes the arguments after `route`, as orch.sh hands them on, and
+run(argv, root) takes the arguments after `route`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, exit 1. The
-verb keeps the bash noun's usage line, stdout, exit codes and `orch:`
-messages, but for one difference: git config's value is read through the git
-adapter's config_value, which trims it, so a padded value such as "flow " is
-accepted and printed trimmed where bash refused it.
+verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
+but for one difference: git config's value is read through the git adapter's
+config_value, which trims it, so a padded value such as "flow " is accepted and
+printed trimmed where bash refused it.
 """
 from __future__ import annotations
 
-import os
-from typing import List, Mapping, Optional
+from typing import List
 
 from orch.common import die
 from orch.git import Git
-from orch.root import checkout_root
 
 # The verbs.
 OPS = "show"
@@ -39,13 +37,10 @@ def show(argv: List[str], git) -> int:
     return 0
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh route <op> ...`: the real git adapter and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
-    env = os.environ if env is None else env
+def run(argv: List[str], root: str, git=None) -> int:
+    """`orch.sh route <op> ...`: the real git adapter unless a test hands in
+    another. <root> is the checkout root cli.main resolved, unused here."""
     git = Git() if git is None else git
-    checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown route op: %s (want %s)" % (op or "<none>", OPS))

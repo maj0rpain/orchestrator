@@ -33,7 +33,7 @@ def orch_breakdown(root, seed, *argv, remotes=ORIGIN, fake_gh=FakeGh):
     pin = RepoPin({}, git)
     gh = fake_gh(seed.store, {}, pin=pin, sleep=lambda _: None)
     try:
-        return breakdown.run(list(argv), gh=gh, git=git, env={}, pin=pin)
+        return breakdown.run(list(argv), str(root), gh=gh, git=git, env={}, pin=pin)
     except SystemExit as died:
         return died.code
 
@@ -691,4 +691,5 @@ def test_the_cli_module_routes_the_breakdown_noun_to_this_module(root, seed, cap
                                                                  monkeypatch):
     monkeypatch.setattr(breakdown, "Git", lambda: FakeGit(toplevel=str(root)))
 
-    assert died_of(capsys, lambda: cli.main(["breakdown", "state"])) == (2, "", STATE_USAGE)
+    assert died_of(capsys, lambda: cli.main(
+        ["breakdown", "state"], git=FakeGit(toplevel=str(root)))) == (2, "", STATE_USAGE)

@@ -34,6 +34,7 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
     try:
         return agent.run(
             list(argv),
+            git.toplevel(),
             git=git,
             env={} if env is None else env,
             plugin_root=plugin_root,
@@ -93,26 +94,18 @@ def test_roles_lists_canonical_roles_and_refuses_extra_arguments(root, capsys):
 def test_cli_routes_agent_noun_and_refuses_unknown_or_missing_op(root, capsys, monkeypatch):
     monkeypatch.setattr(agent, "Git", lambda: FakeGit(toplevel=str(root)))
 
-    assert cli.main(["agent", "roles"]) == 0
+    assert cli.main(["agent", "roles"], git=FakeGit(toplevel=str(root))) == 0
     assert capsys.readouterr() == (
         "implementer\nlens\nreviewer\nfixer\ncloser\nresolver\nauditor\n", ""
     )
 
-    assert died_of(capsys, lambda: cli.main(["agent"])) == (
+    assert died_of(capsys, lambda: cli.main(["agent"], git=FakeGit(toplevel=str(root)))) == (
         1, "", "orch: unknown agent op: <none> (want set|show|clear|get|sync|roles)\n"
     )
-    assert died_of(capsys, lambda: cli.main(["agent", "bogus"])) == (
+    assert died_of(capsys, lambda: cli.main(
+        ["agent", "bogus"], git=FakeGit(toplevel=str(root)))) == (
         1, "", "orch: unknown agent op: bogus (want set|show|clear|get|sync|roles)\n"
     )
-
-
-def test_outside_a_checkout_dies_first(capsys):
-    code, out, err = died_of(
-        capsys, lambda: agent.run(["roles"], git=FakeGit(toplevel=None), env={})
-    )
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository")
 
 
 # --- agent get, agent show, and scoped config caching -------------------------

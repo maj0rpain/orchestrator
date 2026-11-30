@@ -1,8 +1,8 @@
 """orch.sh's finding-triage noun (ADR-0067): finding triage's scan, apply and
 bundle, on the issues a review loop filed (ADR-0031).
 
-run(argv) takes the arguments after `finding-triage`, as orch.sh hands them
-on, and returns the exit code; a usage error, a refusal or a failed gh call
+run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
+them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
 `orch:` messages.
@@ -46,7 +46,6 @@ from orch.git import Git
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
 from orch.repo import RepoPin
-from orch.root import checkout_root
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each a FindingTriage method of its name.
@@ -522,6 +521,7 @@ def scan_args(args: List[str]) -> Tuple[bool, str, str]:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
@@ -531,11 +531,10 @@ def run(
 ) -> int:
     """`orch.sh finding-triage <op> ...`: the real adapters, the process's
     environment, the real Lines fate and the real temporary-file maker
-    unless a test hands in others.
-    Outside a checkout it dies first, as orch.sh does, whatever the op."""
+    unless a test hands in others. <root> is the checkout root cli.main
+    resolved, unused here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout_root(git, env)
     pin = RepoPin(env, git) if pin is None else pin
     noun = FindingTriage(adapter(env, pin=pin) if gh is None else gh, git, env, pin, fate,
                          mkstemp)

@@ -33,7 +33,7 @@ def orch(capsys, git, gh, *argv, env=None):
     """`orch.sh default-branch <argv>` in-process through <git> and the gh
     adapter <gh>: (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: module.run_default_branch(
-        list(argv), gh=gh, git=git, env={} if env is None else env))
+        list(argv), git.toplevel(), gh=gh, git=git, env={} if env is None else env))
 
 
 # --- the sources -----------------------------------------------------------------------
@@ -103,13 +103,6 @@ def test_each_run_asks_github_afresh_and_sees_a_rename(capsys, seed):
                          ids=["other-flag", "stray", "after-sha"])
 def test_any_argument_but_a_lone_sha_is_refused_with_the_usage(capsys, seed, argv):
     assert orch(capsys, checkout("main", "main"), fake(seed), *argv) == (1, "", USAGE)
-
-
-def test_outside_a_checkout_it_dies_first_as_orch_sh_does(capsys, seed):
-    code, out, err = orch(capsys, FakeGit(GITHUB_ORIGIN), fake(seed))
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository (")
 
 
 # --- --sha -----------------------------------------------------------------------------

@@ -130,7 +130,8 @@ def noun(capsys, clone, *argv):
     checkout, at NOW, the gh fake on the clone's store: (exit code, stdout,
     stderr)."""
     return outcome(capsys, lambda: side_checkout.run(
-        list(argv), gh=fake(clone.seed), git=clone.git, env={}, clock=lambda: NOW))
+        list(argv), clone.git.toplevel(), gh=fake(clone.seed), git=clone.git, env={},
+        clock=lambda: NOW))
 
 
 # --- the noun's add and prune ------------------------------------------------------

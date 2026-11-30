@@ -35,7 +35,6 @@ from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, die, file_lines,
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.root import checkout_root
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
                          ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels
@@ -301,17 +300,17 @@ def state(args: List[str], gh_of, root: str) -> int:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     pin=None,
 ) -> int:
-    """`orch.sh breakdown <op> ...`: the real adapters and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
+    """`orch.sh breakdown <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters and the process's environment unless a test
+    hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     # The Repo, resolved once and memoised, for every gh call the op makes.
     pin = RepoPin(env, git) if pin is None else pin
     op = argv[0] if argv else ""

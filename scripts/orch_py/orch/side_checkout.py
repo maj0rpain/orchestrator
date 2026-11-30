@@ -36,7 +36,6 @@ from orch.flow_state import flow_state_file, flow_state_get_many, recorded_pr
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
 from orch.git import Git, git_failed
 from orch.repo import RepoPin
-from orch.root import checkout_root
 from orch.trust import trust_filter_prs
 
 # The ownership marker's file name, in the worktree's own git folder.
@@ -775,16 +774,16 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
                                                     clock)
 
 
-def run(argv: List[str], gh=None, git=None, env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], root: str, gh=None, git=None,
+        env: Optional[Mapping[str, str]] = None,
         clock: Callable[[], float] = time.time) -> int:
-    """`orch.sh side-checkout <op>`: the real adapters and the process's
-    environment unless a test hands in others, an archive stamped by
-    <clock>. Outside a checkout it dies first, as orch.sh does, whatever the
-    op. Only add and prune reach GitHub, through the gh adapter <gh>, else
-    one made for this run's repo."""
+    """`orch.sh side-checkout <op>` in the checkout root <root> cli.main
+    resolved: the real adapters and the process's environment unless a test
+    hands in others, an archive stamped by <clock>. Only add and prune reach
+    GitHub, through the gh adapter <gh>, else one made for this run's
+    repo."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     gh_of = adapter_of(gh, env, RepoPin(env, git))
     if op == "add":

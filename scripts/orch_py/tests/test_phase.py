@@ -106,7 +106,7 @@ def orch_phase(root, seed, *argv, env=None):
     """`orch.sh phase <argv>` in-process in the checkout at <root>, on
     <seed>'s store, under <env> (Claude Code's plain session when None): its
     exit code."""
-    return phase.run(list(argv), gh=fake(seed), git=FakeGit(toplevel=str(root)),
+    return phase.run(list(argv), str(root), gh=fake(seed), git=FakeGit(toplevel=str(root)),
                      env=CLAUDE if env is None else env, clock=lambda: CLOCK)
 
 

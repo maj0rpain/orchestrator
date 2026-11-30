@@ -56,8 +56,8 @@ def orch_redo(root, seed, git, *argv, env=None):
     """`orch.sh redo <argv>` in-process in the checkout at <root>, on
     <seed>'s store, under <env> (Claude Code's plain session when None): its
     exit code."""
-    return redo.run(list(argv), gh=fake(seed), git=git, env=CLAUDE if env is None else env,
-                    clock=lambda: CLOCK)
+    return redo.run(list(argv), git.toplevel(), gh=fake(seed), git=git,
+                    env=CLAUDE if env is None else env, clock=lambda: CLOCK)
 
 
 def state_of(root):

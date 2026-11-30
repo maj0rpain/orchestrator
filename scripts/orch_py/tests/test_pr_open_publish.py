@@ -58,7 +58,7 @@ def orch_pr(root, seed, git, *argv, env=None, gh=None):
     """`orch.sh pr <argv>` in-process in the checkout <git>, on <seed>'s
     store unless <gh> is given, under <env> (Claude Code's plain session
     when None): its exit code."""
-    return pr.run(list(argv), gh=fake(seed) if gh is None else gh, git=git,
+    return pr.run(list(argv), str(root), gh=fake(seed) if gh is None else gh, git=git,
                   env=CLAUDE if env is None else env)
 
 

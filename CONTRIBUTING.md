@@ -216,9 +216,10 @@ which waives the fragment and ships no version bump; the other rules still
 hold.
 
 **The pytest fakes.** Each test uses `tmp_path` and `monkeypatch`, and an
-in-process test hands a noun's `run` its fakes (`issue.run(argv, gh=...,
-git=..., env=...)`). ADR-0067 excepts code a fake would only restate: Lines fate
-is tested against real repositories; the verification noun's `run` is handed the
+in-process test hands a noun's `run` a checkout root and its fakes
+(`issue.run(argv, root, gh=..., git=..., env=...)`). ADR-0067 excepts code a
+fake would only restate: Lines fate is tested against real repositories; the
+verification noun's `run` is handed the
 real `Git` adapter on real repositories and starts real processes, since process
 lifetime is the behaviour under test; and the init, archive and status nouns'
 `run` is handed the real `Git` adapter on real repositories where git's worktree

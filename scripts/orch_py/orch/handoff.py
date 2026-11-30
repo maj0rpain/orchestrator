@@ -49,7 +49,6 @@ from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_ha
                                  timeline_read_or_die)
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
-from orch.root import checkout_root
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
@@ -705,13 +704,13 @@ def section_verb(argv: List[str]) -> int:
     return 0
 
 
-def run(argv: List[str], gh=None, git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh handoff <op>`: the real adapters and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
+def run(argv: List[str], root: str, gh=None, git=None,
+        env: Optional[Mapping[str, str]] = None) -> int:
+    """`orch.sh handoff <op>` in the checkout root <root> cli.main resolved:
+    the real adapters and the process's environment unless a test hands in
+    others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
     # once: only the comment adapter makes one.

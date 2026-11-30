@@ -30,7 +30,7 @@ def orch(capsys, *argv, origin=WIDGETS, env=None, lookup=identity, git=None):
     if git is None:
         git = FakeGit({} if origin is None else {"origin": origin}, toplevel=ROOT)
     return outcome(capsys, lambda: module.run(
-        list(argv), git=git, env=env, pin=RepoPin(env, git, lookup)))
+        list(argv), ROOT, git=git, env=env, pin=RepoPin(env, git, lookup)))
 
 
 # --- the dispatch ----------------------------------------------------------------------
@@ -40,13 +40,6 @@ def orch(capsys, *argv, origin=WIDGETS, env=None, lookup=identity, git=None):
                          ids=["unknown", "missing", "empty"])
 def test_an_unknown_or_missing_op_is_refused_naming_show(capsys, argv, named):
     assert orch(capsys, *argv) == (1, "", "orch: unknown repo op: %s (want show)\n" % named)
-
-
-def test_outside_a_checkout_it_dies_first_as_orch_sh_does(capsys):
-    code, out, err = orch(capsys, "show", git=FakeGit({"origin": WIDGETS}))
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository (")
 
 
 # --- show ------------------------------------------------------------------------------

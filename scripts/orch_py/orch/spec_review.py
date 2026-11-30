@@ -56,7 +56,7 @@ from orch.gh import adapter_of
 from orch.git import Git
 from orch.handoff import handoff_path
 from orch.host import flow_cmd
-from orch.root import checkout_root, working_directory
+from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
                                     lens_state_line, validate)
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
@@ -660,6 +660,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
@@ -667,12 +668,11 @@ def run(
     clock: Callable[[], float] = time.time,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """`orch.sh spec-review <op> ...`: the real adapters, the process's
-    environment, clock and sleep unless a test hands in others. Outside a
-    checkout it dies first, as orch.sh does, whatever the op."""
+    """`orch.sh spec-review <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters, the process's environment, clock and sleep
+    unless a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown spec-review op: %s (want %s)" % (op or "<none>", OPS))
