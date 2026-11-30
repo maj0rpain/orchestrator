@@ -2948,7 +2948,7 @@ def test_the_repo_config_group_ends_on_agents_side_checkouts_claims_and_side_flo
 
     tail = repo_config(run).split("\n")[-8:-1]
     assert tail == [
-        "ok    agent junie auditor: model inherit (inherit), effort inherit (inherit)",
+        "ok    agent antigravity auditor: model inherit (inherit)",
         *finished_warn(tmp_path, "dfin"),
         "warn  issue #9 has been claimed by otherhost (pid 5, phase spec) since"
         " 2020-01-01T00:00:00Z - more than a day.",

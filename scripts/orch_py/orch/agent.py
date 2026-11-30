@@ -65,6 +65,18 @@ AGENT_DEFAULT_HOST = "claude"
 # for every syncing host.
 AGENT_COPY_MARKER = "# written by orch.sh agent sync"
 
+# The Antigravity CLI name of each Claude Code tool a plugin agent's tools:
+# list may name: the map's one definition, which agent sync translates
+# through.
+ANTIGRAVITY_TOOL_MAP: Mapping[str, str] = MappingProxyType({
+    "Read": "read_file",
+    "Edit": "edit_file",
+    "Write": "write_file",
+    "Grep": "grep_search",
+    "Glob": "find_by_name",
+    "Bash": "run_command",
+})
+
 
 @dataclass(frozen=True)
 class KindRule:
@@ -79,8 +91,15 @@ class KindRule:
 
 # A syncing host's frontmatter writer: what agent sync writes for a plugin
 # agent whose file holds the text, given the role's copy value per kind
-# (an invalid or unset value already read as inherit).
+# (an invalid or unset value already read as inherit). It raises
+# UntranslatableAgent when the host cannot take that agent as written.
 CopyWriter = Callable[[str, Mapping[str, str]], str]
+
+
+class UntranslatableAgent(Exception):
+    """A plugin agent a syncing host's writer cannot turn into a copy: its
+    message says why, read after the agent's name."""
+
 
 # A host-only doctor check: (cache, checkout root, HOME, records), appending
 # its records in report order.
@@ -91,13 +110,16 @@ DoctorCheck = Callable[["ConfigCache", str, str, List[Tuple[str, str]]], None]
 class CopySpec:
     """The copy fields of a syncing host: its copy directory under the
     checkout root, the .git/info/exclude pattern that keeps the copies out of
-    git, whether a role at inherit still gets copies, and its frontmatter
-    writer."""
+    git, whether a role at inherit still gets copies, its frontmatter writer,
+    and whether bare agent sync and doctor's drift check plan its copies in
+    every checkout (a host that is not planned there is synced only through
+    agent sync --host)."""
 
     directory: str
     exclude: str
     at_inherit: bool
     writer: CopyWriter
+    always_planned: bool
 
 
 @dataclass(frozen=True)
@@ -121,10 +143,11 @@ class HostSpec:
         return self.copies is not None
 
 
-# The host table, in the order agent show prints hosts: strictly Claude Code
-# and Junie. Every verb reads this table rather than branching on host names.
-# The Junie row's writer and doctor check are defined further down, so each
-# is reached through a lambda that resolves it at call time.
+# The host table, in the order agent show prints hosts: Claude Code, Junie
+# and Antigravity. Every verb reads this table rather than branching on host
+# names. The syncing rows' writers and Junie's doctor check are defined
+# further down, so each is reached through a lambda that resolves it at call
+# time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     "claude": HostSpec(
         name="claude",
@@ -165,9 +188,29 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             writer=lambda text, values: agent_copy_content(
                 text, values["model"], values["effort"]
             ),
+            always_planned=True,
         ),
         doctor_check=lambda cache, root, home, records: _check_junie_doctor(
             cache, root, home, records
+        ),
+    ),
+    "antigravity": HostSpec(
+        name="antigravity",
+        display_name="Antigravity",
+        key_prefix="orchestrator.antigravity",
+        line_prefix="antigravity ",
+        clear_flag=" --host antigravity",
+        flag_host=True,
+        kinds=("model",),
+        rules=MappingProxyType({
+            "model": KindRule(allowed=("flash_lite", "flash", "pro", "inherit")),
+        }),
+        copies=CopySpec(
+            directory=".agents/agents",
+            exclude=".agents/agents/orch-*.md",
+            at_inherit=True,
+            writer=lambda text, values: antigravity_copy_content(text, values["model"]),
+            always_planned=False,
         ),
     ),
 })
@@ -180,6 +223,13 @@ FLAG_HOSTS: Tuple[str, ...] = tuple(
 # The syncing hosts, in table order: the hosts agent sync --host takes.
 SYNC_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items() if spec.syncs_copies
+)
+
+# The syncing hosts bare agent sync and doctor's drift check plan in every
+# checkout, in table order.
+ALWAYS_PLANNED_HOSTS: Tuple[str, ...] = tuple(
+    name for name, spec in HOST_SPECS.items()
+    if spec.copies is not None and spec.copies.always_planned
 )
 
 
@@ -401,6 +451,49 @@ def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
     return "".join(line + "\n" for line in header + lines[1:])
 
 
+# The flow list a plugin agent's tools: line must hold, as the refusals show it.
+_TOOLS_WANT = "want tools: [<tool>, ...], each one of %s" % "|".join(ANTIGRAVITY_TOOL_MAP)
+
+
+def _antigravity_tools(lines: List[str]) -> None:
+    """Translates, in place, the tools: line inside the frontmatter of the
+    agent file whose <lines> are given into Antigravity CLI tool names, in
+    order; raises UntranslatableAgent when there is no such line, it holds no
+    flow list, or the list names a tool ANTIGRAVITY_TOOL_MAP has no name
+    for."""
+    end = 0
+    if lines and lines[0] == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
+    at = next((i for i in range(1, end) if lines[i].startswith("tools:")), None)
+    if at is None:
+        raise UntranslatableAgent("has no tools: line (%s)" % _TOOLS_WANT)
+    flow = re.fullmatch(r"tools:[ \t]*\[(.*)\][ \t]*", lines[at])
+    if flow is None:
+        raise UntranslatableAgent("has a tools: line that is not a flow list (%s)" % _TOOLS_WANT)
+    inner = flow.group(1).strip()
+    tools = [tool.strip() for tool in inner.split(",")] if inner else []
+    for tool in tools:
+        if tool not in ANTIGRAVITY_TOOL_MAP:
+            raise UntranslatableAgent(
+                "names tool %s, which has no Antigravity CLI name (%s)" % (tool, _TOOLS_WANT)
+            )
+    lines[at] = "tools: [%s]" % ", ".join(ANTIGRAVITY_TOOL_MAP[tool] for tool in tools)
+
+
+def antigravity_copy_content(agent_text: str, model: str) -> str:
+    """What agent sync writes on Antigravity for a plugin agent whose file
+    holds <agent_text>: that text with its tools: flow list translated
+    through ANTIGRAVITY_TOOL_MAP, and the marker, mainAgent: false and
+    model: (only when not inherit) right after its opening ---. Raises
+    UntranslatableAgent when its tools cannot be translated."""
+    lines = lines_of(agent_text)
+    _antigravity_tools(lines)
+    header = [lines[0], AGENT_COPY_MARKER, "mainAgent: false"]
+    if model != "inherit":
+        header.append("model: " + model)
+    return "".join(line + "\n" for line in header + lines[1:])
+
+
 @dataclass(frozen=True)
 class PlannedWrite:
     """One agent copy agent_sync_plan wants written or updated."""
@@ -421,6 +514,7 @@ class SyncPlan:
     want: Tuple[str, ...]
     refused: Tuple[str, ...]
     unreadable: Tuple[str, ...]
+    untranslatable: Tuple[str, ...]
     writes: Tuple[PlannedWrite, ...]
     deletes: Tuple[str, ...]
 
@@ -450,8 +544,10 @@ def agent_sync_plan(
     """Plans copy writes, stale deletes and unmarked-file refusals under the
     syncing host <host>'s copy directory in <root>, from <cache>'s settings,
     without mutating disk or git exclude. A wanted plugin agent file that
-    cannot be read is listed, by full path, in unreadable: it stays wanted, so
-    a marked copy of it is not deleted, and no write is planned for it."""
+    cannot be read is listed, by full path, in unreadable, and one the host's
+    writer cannot translate in untranslatable, as its name and the writer's
+    reason: either stays wanted, so a marked copy of it is not deleted, and no
+    write is planned for it."""
     resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
     spec = HOST_SPECS[host]
     copies = spec.copies
@@ -462,6 +558,7 @@ def agent_sync_plan(
     want: List[str] = []
     refused: List[str] = []
     unreadable: List[str] = []
+    untranslatable: List[str] = []
     writes: List[PlannedWrite] = []
     deletes: List[str] = []
 
@@ -482,8 +579,12 @@ def agent_sync_plan(
         if agent_text is None:
             unreadable.append(agent_file)
             continue
+        try:
+            content = copies.writer(agent_text, values)
+        except UntranslatableAgent as reason:
+            untranslatable.append("%s %s" % (name, reason))
+            continue
         target = os.path.join(plan_dir, filename)
-        content = copies.writer(agent_text, values)
         state = "missing"
         if os.path.exists(target):
             if not agent_copy_marked(target):
@@ -510,6 +611,7 @@ def agent_sync_plan(
         want=tuple(want),
         refused=tuple(refused),
         unreadable=tuple(unreadable),
+        untranslatable=tuple(untranslatable),
         writes=tuple(writes),
         deletes=tuple(deletes),
     )
@@ -519,6 +621,8 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
     plan = agent_sync_plan(root, cache, host, plugin_root)
     if plan.unreadable:
         die("agent sync: cannot read %s" % plan.unreadable[0])
+    if plan.untranslatable:
+        die("agent sync: %s" % plan.untranslatable[0])
     if plan.refused:
         files = " ".join(name + ".md" for name in plan.refused)
         die(
@@ -542,7 +646,7 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
 def _sync(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
     want = "|".join(SYNC_HOSTS)
     usage = "usage: orch.sh agent sync [--host %s]" % want
-    hosts = SYNC_HOSTS
+    hosts = ALWAYS_PLANNED_HOSTS
     if args:
         if args[0] != "--host":
             die(usage)
@@ -1036,7 +1140,7 @@ def settings_report(
         if spec.doctor_check is not None:
             spec.doctor_check(cache, root, home, records)
         _check_host_settings(cache, host_name, records)
-        if spec.syncs_copies:
+        if host_name in ALWAYS_PLANNED_HOSTS:
             _check_sync_drift(cache, root, plugin_root, host_name, records)
     return records
 
