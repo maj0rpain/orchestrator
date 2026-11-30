@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.9
+
+Retire the out-of-scope records on sharing `state_write`'s value coercion with
+the test fixture and on sharing the `--jq` argument scan between the gh test
+stubs: the bash test suite they discussed was deleted in #3951. Each now opens
+with a **Retired by #3951.** banner naming what replaced it (`hold_flow` and
+`state_write_many`; `orch.gh_fake`'s `FakeGh`), and keeps its original text
+under `## Former reasoning`.
+
 ## 7.0.8
 
 The `.out-of-scope` records on the plain-number guard and on long verbs now
