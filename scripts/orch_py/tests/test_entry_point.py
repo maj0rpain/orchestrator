@@ -321,7 +321,7 @@ def test_review_path_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_pat
 def test_doctor_and_health_writing_into_a_closed_pipe_die_of_sigpipe_silently(
         tmp_path, seed, monkeypatch, noun):
     """`orch.sh doctor | head` ended silently as bash's printf did, under
-    either spelling: so does the Python doctor's report."""
+    either spelling: so does the doctor noun's report."""
     git_repo(tmp_path, "https://github.com/acme/widgets.git")
     monkeypatch.setenv("ORCH_GH_FAKE_STORE", seed.store)
 
@@ -370,7 +370,7 @@ def test_the_branch_noun_is_converted(capsys):
 def test_repo_and_default_branch_writing_into_a_closed_pipe_die_of_sigpipe_silently(
         tmp_path, call, origin):
     """`orch.sh repo show | head` and `orch.sh default-branch | head` ended
-    silently as bash's printf did: so does every noun. default-branch
+    silently as bash's printf did: so do both nouns. default-branch
     runs with no origin, so it asks GitHub nothing."""
     git_repo(tmp_path, origin)
 
