@@ -14,7 +14,7 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import SPACE, file_lines, lines_of, read_raw
+from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, relative, skill_and_agent_files, sorted_glob,
                                      step_section)
@@ -91,8 +91,8 @@ def cell(line: str, number: int) -> str:
     return fields[number - 1] if number <= len(fields) else ""
 
 
-AGENT_SETTINGS = re.compile("## Agent settings[" + SPACE + "]*")
-FALLBACKS = re.compile("## Fallbacks[" + SPACE + "]*")
+AGENT_SETTINGS = re.compile("## Agent settings" + SPACE_CLASS + "*")
+FALLBACKS = re.compile("## Fallbacks" + SPACE_CLASS + "*")
 
 
 def scan_agent_settings_section(root: str) -> List[str]:

@@ -15,9 +15,9 @@ import os
 import re
 from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, file_lines, lines_of, read_bytes, read_raw
+from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, read_bytes, read_raw
 
-_HEADING = re.compile("(#+)[" + SPACE + "]")
+_HEADING = re.compile("(#+)" + SPACE_CLASS)
 
 
 _FLAT_RUN = re.compile("[ \t\n]+")
@@ -109,7 +109,7 @@ def step_section(path: str, step: str) -> str:
     on one line as flat_text flattens its lines; "" when the file has no such
     heading or cannot be read."""
     lines = file_lines(path)
-    shape = re.compile("## [0-9]+\\. " + re.escape(step) + "[" + SPACE + "]*")
+    shape = re.compile("## [0-9]+\\. " + re.escape(step) + SPACE_CLASS + "*")
     for line in lines:
         if shape.fullmatch(line):
             section = md_section(lines, line.rstrip(SPACE)) or []

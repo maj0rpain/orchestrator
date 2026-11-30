@@ -15,7 +15,7 @@ import re
 from typing import List, Sequence, Tuple
 
 from orch import glossary
-from orch.common import SPACE, byte_lines, file_lines, read_bytes
+from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
                                      skill_description, skill_md_files, sorted_glob)
 from orch.docs_lint.phrases import scan_names_phrase
@@ -301,7 +301,7 @@ def scan_side_checkout_issue(root: str) -> List[str]:
 
 
 INTERVIEW = "skills/orch-interview/SKILL.md"
-_ROUTE_OPTION = re.compile("[" + SPACE + "]*[0-9]+\\. ")
+_ROUTE_OPTION = re.compile(SPACE_CLASS + "*[0-9]+\\. ")
 
 
 def scan_interview_closing(root: str) -> List[str]:

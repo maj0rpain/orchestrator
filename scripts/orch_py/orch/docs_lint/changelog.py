@@ -18,7 +18,7 @@ from collections import Counter
 from typing import List, Optional
 
 from orch import version_bump
-from orch.common import SPACE, file_lines, lines_of
+from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
 from orch.docs_lint.markdown import md_section
 from orch.gh import GhFailed, adapter
@@ -27,8 +27,8 @@ from orch.git import Git, GitFailure
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
 CHANGELOG = "CHANGELOG.md"
-_VERSION = re.compile('[' + SPACE + ']*"version"[' + SPACE + ']*:[' + SPACE + ']*"([^"]*)"')
-_NOT_BLANK = re.compile("[^" + SPACE + "]")
+_VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
+_NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
 FRAGMENTS = "changelog.d/"
 KEEP = FRAGMENTS + ".gitkeep"
 _FRAGMENT_NAME = re.compile(r"changelog\.d/[0-9]+\.md")

@@ -15,7 +15,7 @@ import re
 from typing import List
 
 from orch import cli
-from orch.common import SPACE, file_lines
+from orch.common import SPACE_CLASS, file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
                                      md_section, relative, skill_and_agent_files,
                                      skill_and_agent_md_files, text_lines, walked_files)
@@ -122,7 +122,7 @@ def scan_unpinned_gh(root: str) -> List[str]:
 # redo's verbs are each named so in Exceptions; a bare global command - one
 # Exceptions' "Bare global commands" bullet names - has no verbs to check.
 CONVENTIONS = "docs/agents/cli-conventions.md"
-TABLE_ROW = re.compile("[" + SPACE + "]*\\|")
+TABLE_ROW = re.compile(SPACE_CLASS + "*\\|")
 VERBS_SHAPE = re.compile("[a-z|-]+")
 BACKTICKED = re.compile("`([^`]+)`")
 
@@ -180,7 +180,7 @@ def scan_cli_nouns(root: str) -> List[str]:
     found: List[str] = []
     for noun in routed_nouns():
         verbs = noun_verbs(noun)
-        head = re.compile("[" + SPACE + "]*\\|[" + SPACE + "]*`" + re.escape(noun) + "`")
+        head = re.compile(SPACE_CLASS + "*\\|" + SPACE_CLASS + "*`" + re.escape(noun) + "`")
         row = next((line for line in table if head.match(line)), "")
         if not row:
             if not re.search("`" + re.escape(noun) + "[` ]", exceptions):
