@@ -32,7 +32,10 @@ comment's call (it may have landed though the call failed), `plan <value>`
 for what a limit stop's first successful comments read fixed, and `stop
 <kind> <first line>` for the wrapper's backstop line. A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
-looked for before it is posted again. A skill's orch.sh run hands none.
+looked for before it is posted again. A line that cannot be written ends
+the attempt, dying through the chain's death like a failed write, and the
+wrapper's next attempt resumes from the record as usual. A skill's orch.sh
+run hands none.
 """
 from __future__ import annotations
 
@@ -44,7 +47,8 @@ import tempfile
 import time
 from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple)
 
-from orch.common import die, plain_number, read_raw, stdout_write, temp_text_file
+from orch.common import (die, plain_number, read_raw, stdout_write, temp_text_file,
+                         text_file_append)
 from orch.flow_state import now, phase_write_try
 from orch.gh import ClaimRow, GhFailed, gh_die, gh_reason, label_listed
 from orch.handoff import PHASES, handoff_check, handoff_comment_post_url
@@ -353,11 +357,15 @@ class Chain:
         return rows
 
     def put(self, key: str, value: str) -> None:
-        """Records the line in the landed record; nothing without one."""
+        """Records the line in the landed record; nothing without one. A
+        line that cannot be written ends the attempt: it dies "could not
+        write the <key> line to the landed record", with the writes that
+        landed and that the claim stays held."""
         if not self.state_file:
             return
-        with contextlib.suppress(OSError), open(self.state_file, "a") as record:
-            record.write("%s\t%s\n" % (key, value))
+        text_file_append(self.state_file, "%s\t%s" % (key, value),
+                         "could not write the %s line to the landed record%s"
+                         % (key, self.landed_suffix()))
 
     def get(self, key: str) -> Optional[str]:
         """The value of the record's newest <key> line; None when there is

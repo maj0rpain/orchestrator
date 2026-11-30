@@ -822,3 +822,61 @@ def test_a_claim_release_removes_running_then_deletes_the_claim_noting_its_stop(
 
     assert (labels_of(store, 90), seed.claim_held(90)) == (["orch:spec"], False)
     assert record.read_text().splitlines()[0] == "stop\tclaim release\tcould not release the claim"
+
+
+@pytest.fixture
+def unwritable_record(tmp_path):
+    """A landed record every append to fails, root included: a directory.
+    Its path, a str."""
+    record = tmp_path / "record"
+    record.mkdir()
+    return str(record)
+
+
+def test_a_stop_whose_stop_line_cannot_be_recorded_dies_before_any_write(
+        seed, store, capsys, chain_of, unwritable_record):
+    tr_seed(seed, 91, "orch:spec", "orch:running")
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: standing_stop(
+        chain_of(91, state_file=unwritable_record), "failure", "spec", "boom"))[2] == (
+        "orch: could not write the stop line to the landed record - writes that landed: none;"
+        " the claim stays held\n")
+    assert (snapshot(store), seed.claim_held(91)) == (before, True)
+
+
+def test_a_question_comment_whose_tried_line_cannot_be_recorded_dies_before_its_post(
+        seed, store, capsys, chain_of, unwritable_record, tmp_path, monkeypatch):
+    tr_seed(seed, 92, "orch:spec", "orch:running")
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(temp))
+
+    assert died_of(capsys, lambda: standing_ask(
+        chain_of(92, state_file=unwritable_record), "spec", "Q", "o"))[2] == (
+        "orch: could not write the tried line to the landed record - writes that landed: none;"
+        " the claim stays held\n")
+    assert (comments_of(store, 92), os.listdir(str(temp)), seed.claim_held(92)) == (
+        [], [], True)
+
+
+def test_a_sync_finish_whose_landed_line_cannot_be_recorded_dies_naming_its_relabel(
+        seed, store, capsys, chain_of, unwritable_record):
+    tr_seed(seed, 93, "orch:done", "orch:sync", "orch:running")
+
+    assert died_of(capsys, lambda: standing_sync_finish(
+        chain_of(93, state_file=unwritable_record)))[2] == (
+        "orch: could not write the landed line to the landed record - writes that landed:"
+        " removed orch:sync; the claim stays held\n")
+    assert (labels_of(store, 93), seed.claim_held(93)) == (["orch:done", "orch:running"], True)
+
+
+def test_a_limit_stop_whose_plan_line_cannot_be_recorded_dies_writing_nothing(
+        seed, store, capsys, chain_of, unwritable_record):
+    tr_seed(seed, 94, "orch:spec", "orch:running")
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: limit_stop(chain_of(94, state_file=unwritable_record)))[2] == (
+        "orch: could not write the plan line to the landed record - writes that landed: none;"
+        " the claim stays held\n")
+    assert (snapshot(store), seed.claim_held(94)) == (before, True)
