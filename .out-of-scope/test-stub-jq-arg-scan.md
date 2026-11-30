@@ -1,12 +1,21 @@
 # Sharing the `--jq` argument scan between the gh test stubs
 
-This project does not extract a shared helper for the few lines that find
+**Retired by #3951.** The bash gh adapter fake and the fake `gh` program the
+bash runner generated are gone. The one gh fake is `orch.gh_fake`'s `FakeGh`,
+which `orch.gh.adapter` selects rather than sources, and it does no `--jq`
+scan. The reasoning below rested on two bash stubs each repeating that scan,
+which no longer holds. It is kept for the record only. Do not cite it to
+reject a request.
+
+## Former reasoning
+
+This project did not extract a shared helper for the few lines that find
 the value after `--jq` in a stubbed `gh` call, even though the scan appears
 in both `scripts/test/gh_adapter_fake.sh` and the fake `gh` executable that
 `scripts/test/orch_test.sh` writes, and in a third variant in the fake's
 `adapter_pr_list`.
 
-## Why this is out of scope
+### Why it was out of scope
 
 The two stubs are different kinds of thing. `gh_adapter_fake.sh` is a file of
 shell functions sourced in place of the real adapter. The `orch_test.sh` stub
