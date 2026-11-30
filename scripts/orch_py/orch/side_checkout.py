@@ -1,10 +1,10 @@
-"""orch.sh side-checkout (ADR-0037), a Converted noun (ADR-0067): add, list,
-remove, prune and issue, and the side-checkout concept as the checkout scan
-and the other converted nouns need it - the ownership marker that makes a
-worktree a side checkout, where a flow is archived, the archive itself, the
-side checkout's teardown (archived first, then removed), and the finished
-check, the sweep's own, that doctor reports a side checkout left standing by.
-Python autopilot reaches add, with the name a picked-up issue's side checkout
+"""orch.sh side-checkout (ADR-0037): add, list, remove, prune and issue, and
+the side-checkout concept as the checkout scan and the other nouns need it -
+the ownership marker that makes a worktree a side checkout, where a flow is
+archived, the archive itself, the side checkout's teardown (archived first,
+then removed), and the finished check, the sweep's own, that doctor reports a
+side checkout left standing by.
+The autopilot noun reaches add, with the name a picked-up issue's side checkout
 is made under, the finished sweep (prune), whose merged-PR close calls the pr
 module's close_missed_finish in-process, and the side checkout an issue's
 marker records. A side checkout is a worktree the plugin makes under the main
@@ -446,7 +446,7 @@ def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, her
 
 # --- the finished sweep and add -------------------------------------------------
 #
-# The side-checkout verbs Python autopilot reaches too: each takes the verb's
+# The side-checkout verbs the autopilot noun reaches too: each takes the verb's
 # arguments, the gh and git adapters, the environment, the root of the
 # checkout the command runs in (an archive's directory is shown from it) and,
 # for a test, the directory it runs in and the clock. Neither starts orch.sh.

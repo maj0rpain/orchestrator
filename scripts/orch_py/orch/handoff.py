@@ -22,7 +22,7 @@ one it is part of the body.
 
 The phase table is the one statement of the flow's phases' order and of what
 each one consumes; PHASES is its first column, phase_writer and phase_next
-read it, and phases_from. Python doctor's handoff check reads through each
+read it, and phases_from. Doctor's handoff check reads through each
 adapter: handoff_ready, handoff_fetch_due, handoff_fetched and
 handoff_doctor_missing, each with its file and comment form. `handoff path`
 resolves through the Handoff store's adapter handoff_store chooses per call:

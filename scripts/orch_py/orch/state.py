@@ -8,7 +8,7 @@ orch.flow_state's STATE_KEYS.
 
 The one departure from bash: on a state.json that is not exactly one JSON
 object, `state get <key>` and `state set` die with STATE_UNREADABLE_MSG, as
-the converted nouns' entry read does, where bash passed jq's own parse error
+the nouns' entry read does, where bash passed jq's own parse error
 and status through. `state get` with no key on one that cannot be opened
 prints cat's error and status, as bash's `cat` did.
 """

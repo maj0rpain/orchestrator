@@ -902,7 +902,7 @@ def run(
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:
     """The autopilot model or effort setting <key>'s <value> checked against
     Claude Code's list for <kind>: dies naming the key, the value and the
-    allowed values when it is not one of them - the Python autopilot noun's
+    allowed values when it is not one of them - the autopilot noun's
     in-process call."""
     if not agent_allowed(kind, value, AGENT_DEFAULT_HOST):
         die(

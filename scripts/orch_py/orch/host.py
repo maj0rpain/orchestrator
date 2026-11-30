@@ -1,6 +1,6 @@
 """The host orch.sh runs under (host_detect) and the host a hook payload names
 (host_from_project_path, the payload rule the hooks read), the one definition
-of each, kept to what the Python nouns and hooks use: the plugin commands a
+of each, kept to what the nouns and hooks use: the plugin commands a
 message names for it (plugin_cmd), a flow command's among them (flow_cmd),
 their bash copies gone, and the block that ends a session
 naming the fresh one to start

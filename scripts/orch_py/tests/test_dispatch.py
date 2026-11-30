@@ -1,4 +1,4 @@
-"""orch.sh's handoff of a converted noun to the orch package, run as
+"""orch.sh's handoff of a noun to the orch package, run as
 `python3 -m orch` would be, through a `-c` bootstrap (ADR-0067), end to end:
 each check runs `orch.sh issue <verb>`, `orch.sh finding-triage <verb>`,
 `orch.sh verification <verb>`, `orch.sh audit <verb>`, `orch.sh review-pass

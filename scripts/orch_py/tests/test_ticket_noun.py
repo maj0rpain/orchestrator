@@ -1,6 +1,6 @@
 """The ticket noun's entry, run in-process in a FakeGit checkout under
 tmp_path against the gh fake on a tmp_path store - the cases of the bash
-ticket sections for the verbs the Python noun takes: the verb dispatch and
+ticket sections for the verbs the noun takes: the verb dispatch and
 its unknown-op refusal, every usage line, `publish` (its argument checks
 before any write, the second --blocked-by refusal, the verify-then-die arms
 and the `## Blocked by` rewrite), `next` and `list` ordering, `report save`

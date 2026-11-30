@@ -1,7 +1,7 @@
-"""orch.sh's autopilot noun (ADR-0067). orch.sh runs the noun as a converted
-noun, and the bash autopilot module is gone: each helper is named for its bash
-one without the `autopilot_` prefix, its bash name noted as `bash <name>`, and
-keeps its messages and its order of steps.
+"""orch.sh's autopilot noun (ADR-0067). orch.sh hands the noun to the
+package, and the bash autopilot module is gone: each helper is named for its
+bash one without the `autopilot_` prefix, its bash name noted as `bash
+<name>`, and keeps its messages and its order of steps.
 run(argv, root) takes the arguments after `autopilot`, as orch.sh hands them on,
 and returns the exit code; every error dies through orch.common.die. It
 dispatches every verb, refusing an unknown op and each verb's arguments with
@@ -16,12 +16,12 @@ stale cleanup, the done read, the merged-PR close through the pr module
 in-process, the hourly housekeeping, sync detection, and ranking and Pickup
 within the Cap and the Sync slots, each run started detached as `orch.sh
 autopilot run <issue>` - with the bash noun's stdout, exit codes and `orch:`
-messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. The only
-orch.sh children it starts run Python nouns: the watch's fresh `orch.sh
+messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. The
+orch.sh children it starts: the watch's fresh `orch.sh
 autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
 and a run's `verification stop`.
 
-Beside the noun, the concept every Python noun reads: whether this is an
+Beside the noun, the concept every noun reads: whether this is an
 autopilot session, the plan's `## Autopilot` block, as handoff_report checks
 it for 01-plan.md, the UTC timestamps the pause files hold, and the GitHub
 limit record the gh adapter's limit handling makes in an autopilot process -

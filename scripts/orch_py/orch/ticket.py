@@ -1,4 +1,4 @@
-"""orch.sh's ticket noun (ADR-0067), and the ticket concept's Python copies
+"""orch.sh's ticket noun (ADR-0067), and the ticket concept
 the spec-review, breakdown, phase and redo nouns reach: a breakdown's
 sub-issue listing (ticket_sub_issues) and the state of one ticket in it; the
 reads and rewrites of a body's markdown - the numbers a ticket's `## Blocked
@@ -9,8 +9,8 @@ helpers they reach; the create and link breakdown publish runs on each
 ticket, ticket_create and ticket_link, with ticket_links_verified,
 ticket_edges_verified and blockers_set; and the open-tickets refusal phase
 advance makes before it leaves implement, require_no_open_tickets, which
-the pr noun's `pr open` and `pr publish` call too. orch.sh runs the noun as
-a converted noun, and the bash ticket module is gone: each helper keeps the
+the pr noun's `pr open` and `pr publish` call too. orch.sh hands the noun
+to the package, and the bash ticket module is gone: each helper keeps the
 name it had there, with its messages and its order of steps, and no bash
 code calls into it.
 

@@ -25,7 +25,7 @@ the bash verb gave them, every one before the write, and the file is built
 aside and moved into place, so a refused or failed run leaves <path> as it
 was.
 
-orch.sh runs it as a converted noun (ADR-0067): the bash review-pass module
+orch.sh hands the noun to the package (ADR-0067): the bash review-pass module
 it replaced is gone.
 """
 from __future__ import annotations

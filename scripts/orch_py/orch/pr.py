@@ -5,8 +5,8 @@ standard's body check (pr_body_check) - the verbs that need no flow state,
 `pr release`, `pr comment`, `pr comments`, `pr fetch`, `pr read` and `pr
 update`, the verbs that act on the branch's open PR's draft state, `pr
 draft` and `pr ready`, and the current branch's open PR, current_open_pr,
-which the review-pass noun uses too. orch.sh runs the noun as a converted
-noun, and the bash pr module is gone: each helper keeps the name it had
+which the review-pass noun uses too. orch.sh hands the noun to the
+package, and the bash pr module is gone: each helper keeps the name it had
 there, with its messages and its order of steps.
 
 run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
