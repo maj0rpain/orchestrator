@@ -85,6 +85,7 @@ CASES = {
     "timeout-off": ({"teardown": 3}, dict(args=("-rf", "--timeout=0"))),
     "pdb": ({"teardown": 3}, dict(args=("-rf", "--timeout=1", "--pdb"), stdin=b"c\n")),
     "trace": ({"teardown": 3}, dict(args=("-rf", "--timeout=1", "--trace"), stdin=b"c\n")),
+    "faulthandler-timeout": ({"ini": "faulthandler_timeout = 5\n"}, dict(args=("--timeout=1",))),
 }
 
 
@@ -147,3 +148,11 @@ def test_no_bound_is_armed_with_the_timeout_off_or_a_debugger_on(runs, case):
     assert "FAILED test_hang.py::test_fails" in run.out, run.out
     assert STACK_DUMP not in run.err, run.err
     assert run.elapsed >= 3
+
+
+def test_a_faulthandler_timeout_setting_stops_the_run_before_any_test(runs):
+    run = runs["faulthandler-timeout"].result()
+
+    assert run.code == pytest.ExitCode.USAGE_ERROR, run.out + run.err
+    assert "faulthandler_timeout" in run.err, run.err
+    assert run.elapsed < WELL_UNDER

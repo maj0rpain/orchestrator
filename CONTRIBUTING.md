@@ -81,7 +81,9 @@ pytest-timeout's own timer: at twice the test's effective pytest-timeout
 timeout (its `timeout` marker, else `--timeout`, else `PYTEST_TIMEOUT`, else
 the settings' `timeout`), it dumps every thread's stack to the real stderr and
 ends the run, or under xdist crashes the worker so the run fails naming the
-test; it is off when that timeout is 0 and under `--pdb` or `--trace`. A
+test; it is off when that timeout is 0 and under `--pdb` or `--trace`, and a
+run that sets pytest's `faulthandler_timeout`, whose timer would replace the
+bound's, is refused as a usage error. A
 fixture teardown stops the processes it started through conftest's
 `stop(*started, group=False)`, which kills every one through the real
 `os.kill` or `os.killpg`, then waits at most `TEARDOWN_WAIT` seconds for them

@@ -12,7 +12,10 @@ nonzero; under xdist the controller reports the crashed worker and its test.
 
 pytest's own faulthandler plugin cancels any faulthandler dump in its
 pytest_exception_interact too, so the bound is armed again, for the time it
-has left, once every other pytest_exception_interact has run.
+has left, once every other pytest_exception_interact has run. A process has
+one faulthandler timer, so a run that sets pytest's faulthandler_timeout,
+whose dump would replace the bound's and never end the run, is refused as a
+usage error.
 
 No bound is armed when the effective timeout is 0 or unset, or under --pdb or
 --trace. The suite's conftest imports these hooks, and an inner pytest run
@@ -42,7 +45,13 @@ __all__ = ("pytest_configure", "pytest_exception_interact", "pytest_runtest_prot
 
 
 def pytest_configure(config):
-    """Keeps a duplicate of the real stderr: capture is suspended here."""
+    """Refuses a run that sets pytest's faulthandler_timeout, then keeps a
+    duplicate of the real stderr: capture is suspended here."""
+    if float(config.getini("faulthandler_timeout") or 0) > 0:
+        raise pytest.UsageError(
+            "protocol_bound: faulthandler_timeout is set, and its dump would replace the"
+            " protocol bound's - a process has one faulthandler timer - and never end the"
+            " run; leave faulthandler_timeout unset")
     config.stash[STDERR_KEY] = os.dup(sys.stderr.fileno())
 
 
