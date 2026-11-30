@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.16.1
+
+How-it-works's settings table now says the `github-reserve` early pause runs
+never more than an hour ahead, as the code, the Steering text and the glossary
+already do. The read-side cut of an over-long GitHub pause formats its cut time
+once, for both the pause file and the warning, and `github_paused` is tested
+directly: a cut pause warns once and prints nothing else.
+
 ## 6.16.0
 
 Antigravity CLI now runs the plugin's agents natively. `orch.sh agent sync`
