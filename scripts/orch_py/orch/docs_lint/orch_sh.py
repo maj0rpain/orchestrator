@@ -22,7 +22,7 @@ from orch.docs_lint.markdown import (command_files, file_text, flat_text, relati
 
 def skill_and_command_files(root: str) -> List[str]:
     """Every skill file, then every commands/*.md file, each a file under
-    <root>, in the order the bash globs list them."""
+    <root>, each kind in byte order (sorted_glob)."""
     return skill_md_files(root) + command_files(root)
 
 

@@ -274,7 +274,7 @@ def fork_new_branch(git, name: str, start: str) -> None:
         die("could not create %s from %s: %s" % (name, start, failed.stderr))
 
 
-# The six verbs, as the bash noun's unknown-op refusal lists them.
+# The six verbs, as the unknown-op refusal lists them.
 OPS = "create|off|busy|base-sha|sync|retire"
 
 

@@ -2,8 +2,8 @@
 in-process through the side-checkout module's run against real repositories
 under tmp_path: a side checkout is a git worktree and its marker lives in its
 git folder, git's own semantics, which a fake would only restate. Each
-message, exit code and order of checks is the bash noun's, verbatim. add and
-prune through run are test_side_checkout_add_prune.py's."""
+expected message, exit code and order of checks is the noun's contract,
+verbatim. add and prune through run are test_side_checkout_add_prune.py's."""
 from __future__ import annotations
 
 import os

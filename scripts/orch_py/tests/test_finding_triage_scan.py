@@ -1,7 +1,6 @@
 """finding-triage scan in-process, against the gh adapter's fake on a tmp_path
 store and FakeGit, with a fake Lines fate function: no repository. Each case
-is checked by the scan's stdout, its exit code and its `orch:` message, as
-the bash noun prints them."""
+is checked by the scan's stdout, its exit code and its `orch:` message."""
 from __future__ import annotations
 
 import pytest

@@ -186,7 +186,7 @@ def review_terminal_state(root: str, i: str, budget: str,
     path, err, died = capture(lambda: review_terminal_record(root, i, state))
     if died:
         # The detail is review_record_path's own last orch: line, its
-        # newline kept as bash's capture keeps it, so a blank line follows.
+        # newline kept, so a blank line follows.
         return ["unreadable"] + err.rpartition("orch: ")[2].split("\n"), 1
     # A loop can stop short of its budget, so a recorded terminal state is
     # read whatever the iteration; only its absence depends on the budget.
@@ -216,7 +216,7 @@ def review_terminal_state(root: str, i: str, budget: str,
 def review_retire(root: str, n: str) -> str:
     """`review retire <n>`'s move, as bash's: every iteration record of the
     checkout at <root> moved into review/pre-redo-<n>/, the review directory
-    made first; the folder's path, which the bash verb prints. A folder that
+    made first; the folder's path, which the verb prints. A folder that
     exists is the one a run of this same redo made before dying, so it is
     resumed into, but one already holding a record being moved is refused
     before any move (move_files_aside). Dies first when <n> is not a plain
@@ -621,7 +621,7 @@ def _begin(args: List[str], root: str, git, env: Mapping[str, str], clock,
     next iteration. A loop's first iteration - the recorded one 0, or one
     whose record has a Terminal state - renews the loop's flake rerun in the
     write that records it; resume never gets here. Its arguments are
-    ignored, as bash's."""
+    ignored."""
     state_file = flow_state_file(root)
     state = require_state_read(state_file, env, ["iteration", "budget"], 1)
     prior = state["iteration"]
@@ -638,14 +638,14 @@ def _begin(args: List[str], root: str, git, env: Mapping[str, str], clock,
     stdout_write("%d\n" % n)
 
 
-# An iteration as bash's `$(( prior + 1 ))` read one that test could read too:
-# any run of whitespace, a sign and ASCII digits, then any run of whitespace.
+# An iteration as an arithmetic integer that test could read too: any run of
+# whitespace, a sign and ASCII digits, then any run of whitespace.
 _ARITHMETIC_INTEGER = re.compile(r"[ \t\n]*([+-]?)([0-9]+)[ \t\n]*")
 
 
 def _iteration_as_arithmetic_reads(prior: str) -> int:
-    """The recorded iteration <prior> as `review begin`'s bash arithmetic read
-    it: one of only whitespace as 0, a zero-led number as octal, any other
+    """The recorded iteration <prior> read as an arithmetic integer: one of
+    only whitespace as 0, a zero-led number as octal, any other
     number as decimal. A zero-led number that is no octal one dies as bash's
     arithmetic did, exit 1; anything else dies as no iteration number, exit
     1 where bash's arithmetic died on it too (a word on an unbound
@@ -944,7 +944,7 @@ def _known_items(args: List[str], root: str, git, env: Mapping[str, str], clock,
 
 # --- review standards (#1532) ----------------------------------------------------
 
-# A URL's scheme, as bash's ^[A-Za-z][A-Za-z0-9+.-]*: reads one.
+# A URL's scheme: a letter, then any letters, digits, +, . or -, then a colon.
 URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 # A backticked span, or a Markdown link's target, as grep -oE finds them.
 MENTION = re.compile(r"`[^`]+`|\]\([^)]+\)")
@@ -1209,8 +1209,8 @@ def _ci_log(args: List[str], root: str, git, env: Mapping[str, str], clock,
             stdout_write("check %s: the log of job %s could not be read: %s\n"
                          % (check.name, job, gh_reason(failed.stderr)))
             continue
-        # Read as bash's capture reads it, its trailing newlines dropped, then
-        # printed a line at a time: an empty log is one empty line.
+        # Read with its trailing newlines dropped, then printed a line at a
+        # time: an empty log is one empty line.
         rows = log.rstrip("\n").split("\n")
         stdout_write("check %s: failed-step log of job %s\n" % (check.name, job))
         if len(rows) > LOG_TAIL:
@@ -1292,8 +1292,7 @@ def _ready(args: List[str], root: str, git, env: Mapping[str, str], clock,
     failure there dies as it does, the PR left ready and the phase review,
     so a re-run finishes the flow. stdout is the PR number alone; in a side
     checkout, which outlives its PR, stderr points at the finish command
-    that clears it once the PR merges. Its arguments are ignored, as
-    bash's."""
+    that clears it once the PR merges. Its arguments are ignored."""
     state_file = flow_state_file(root)
     state = require_state_read(state_file, env, ["pr", "issue"], 1)
     pr = state["pr"]

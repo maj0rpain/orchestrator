@@ -4,9 +4,10 @@
 `claude` runner against a tmp_path git checkout, and both end to end through
 scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every case of
 the bash lens bench's suite carries over, and every golden report in
-lens_bench/ is the bash lens bench's own output on its directory. Each test asserts only what a run
-leaves: its stdout, stderr and exit status, the output directory, the worktree
-list and the temporary directory."""
+lens_bench/ is the output the deleted bash lens bench gave on its directory.
+Each test asserts only what a run leaves: its stdout, stderr and exit
+status, the output directory, the worktree list and the temporary
+directory."""
 from __future__ import annotations
 
 import io
@@ -54,7 +55,8 @@ def report(capsys, *dirs):
 
 
 def golden(name):
-    """The golden report <name>.report.md: the bash lens bench's stdout on it."""
+    """The golden report <name>.report.md: the deleted bash lens bench's
+    stdout on it."""
     return (FIXTURES / (name + ".report.md")).read_text()
 
 

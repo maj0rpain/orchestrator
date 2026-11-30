@@ -2678,8 +2678,8 @@ def test_settings_report_junie_index_reads_past_invalid_utf8_inside_a_string_val
 def test_settings_report_with_empty_home_reads_root_junie_not_the_cwd(
     root, tmp_path, capsys, monkeypatch
 ):
-    # bash read "$HOME"/.junie/..., so an empty HOME means /.junie/..., never
-    # a .junie/ under the working directory.
+    # The path is "$HOME"/.junie/... joined as text, so an empty HOME means
+    # /.junie/..., never a .junie/ under the working directory.
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     write_junie_index(cwd, [

@@ -123,34 +123,33 @@ def step_section(path: str, step: str) -> str:
 def skill_md_files(root: str) -> List[str]:
     """Every .md file directly in a <root>/skills/<name>/ directory, SKILL.md
     and reference files alike, each path under <root> as given, in byte order
-    as the bash glob orders them under the C locale. It never descends into
+    (the C locale's glob order). It never descends into
     subdirectories or lists other files, so a file added beside a SKILL.md
     needs no registration."""
     return [path for path in sorted_glob(root, "skills/*/*.md") if os.path.isfile(path)]
 
 
 def sorted_glob(root: str, pattern: str) -> List[str]:
-    """The paths <root>/<pattern> globs to, in byte order as the bash glob
-    orders them under the C locale."""
+    """The paths <root>/<pattern> globs to, in byte order (the C locale's
+    glob order)."""
     return sorted(glob.glob(glob.escape(root) + "/" + pattern),
                   key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
 def agent_files(root: str) -> List[str]:
-    """Every agents/*.md file under <root>, in the order the bash glob lists
-    them."""
+    """Every agents/*.md file under <root>, in byte order (sorted_glob)."""
     return [path for path in sorted_glob(root, "agents/*.md") if os.path.isfile(path)]
 
 
 def skill_and_agent_files(root: str) -> List[str]:
     """Every skill file, then every agents/*.md file, each a file under
-    <root>, in the order the bash globs list them."""
+    <root>, each kind in byte order (sorted_glob)."""
     return skill_md_files(root) + agent_files(root)
 
 
 def command_files(root: str) -> List[str]:
-    """Every commands/*.md file under <root>, in the order the bash glob
-    lists them."""
+    """Every commands/*.md file under <root>, in byte order
+    (sorted_glob)."""
     return [path for path in sorted_glob(root, "commands/*.md") if os.path.isfile(path)]
 
 

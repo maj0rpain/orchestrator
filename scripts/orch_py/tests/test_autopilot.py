@@ -46,7 +46,7 @@ def test_an_unknown_op_is_refused_listing_every_verb(root, seed, capsys, env, op
         1, ("", "orch: unknown autopilot op: %s (want %s)\n" % (op or "<none>", VERBS)))
 
 
-# Each verb's arguments refused, with the usage line bash dies with.
+# Each verb's arguments refused, with the usage line the verb dies with.
 USAGES = [
     (["settings", "x"], "usage: orch.sh autopilot settings"),
     (["show", "x"], "usage: orch.sh autopilot show"),

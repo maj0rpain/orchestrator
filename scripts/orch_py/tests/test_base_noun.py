@@ -1,8 +1,8 @@
 """`orch.sh base set|show|clear` and the noun's dispatch, called in-process
 through the base module's run, against FakeGit, the gh fake and a tmp_path
 state.json: the checkout's base branch setting, the base note, a flow's own
-base (`base set --flow`) and the active-flow note. Each message, exit code
-and order of checks is the bash noun's, verbatim."""
+base (`base set --flow`) and the active-flow note. Each expected message,
+exit code and order of checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import json

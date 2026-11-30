@@ -3,7 +3,7 @@ flow" line naming the host's start command, and the listing of every other
 checkout holding a flow and every side checkout. The flow lines run
 in-process against FakeGit and the gh fake; the listing against real
 repositories under tmp_path, since git's worktree semantics are git's. Every
-expected text is a literal of bash cmd_status's output, byte for byte."""
+expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import pytest

@@ -4,8 +4,7 @@ into the main checkout's archive and then the worktree is removed, a refused
 removal kept and warned of with exit 0 (ADR-0037). Run in-process from the
 checkout, against real repositories under tmp_path, since git's worktree
 semantics are git's; only the failed checkout read runs against FakeGit.
-Every expected text is a literal of bash cmd_archive's output, byte for
-byte."""
+Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import pytest

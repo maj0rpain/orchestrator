@@ -92,7 +92,7 @@ NO_ISSUE_MSG = "no issue recorded in state - the spec phase must publish one fir
 
 def flow_state_file(root: str) -> str:
     """The state file of the checkout at <root>, one trailing / stripped
-    from <root> as bash's flow_state_file strips it."""
+    from <root>."""
     root = root[:-1] if root.endswith("/") else root
     return "%s/%s/state.json" % (root, ORCH_DIR_NAME)
 
@@ -271,10 +271,10 @@ def flow_state_get_many(path: str, keys: Sequence[str]) -> Optional[Dict[str, st
 def flow_state_get(path: str, key: str) -> Optional[str]:
     """<key>'s value in the state file at <path>, as jq's tostring prints
     it, or its table default when it is null or missing - never for a stored
-    false or 0 - as bash's flow_state_get reads one key: a NUL inside it is
-    kept, as jq -r printed it. None for a failed read: no file, or one that
-    is not exactly one JSON object. A key outside the table raises
-    ValueError, before any read: a programming error, never a failed read."""
+    false or 0. A NUL inside it is kept, as jq -r printed it. None for a
+    failed read: no file, or one that is not exactly one JSON object. A key
+    outside the table raises ValueError, before any read: a programming
+    error, never a failed read."""
     if key not in _DEFAULTS:
         raise ValueError("not a flow state key: %s" % key)
     state = _state_object(path)

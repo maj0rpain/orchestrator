@@ -24,10 +24,10 @@ which rebases the ticket branch onto its forked-from branch inside the ticket
 worktree and fast-forwards that branch in whichever checkout has it, a conflict
 aborted with exit 3; and `reclaim` (ADR-0054), its guard, the discard rule, then
 each leftover ticket's first matching case, one line per action. Each is behind
-bash's usage line and guard order, and an op it does not run dies with bash's
-"unknown ticket op" refusal, every op bash has named in it. A saved report keeps
-bash's layout, .orchestrator/reports/<n>.md, so one a bash session saved reads
-back here.
+bash's usage line and guard order, and an op it does not run dies with the
+"unknown ticket op" refusal, every op named in it. A saved report keeps the
+layout bash wrote, .orchestrator/reports/<n>.md, so one a bash-era session
+saved still reads back here.
 
 The body reads take the body as awk reads it, one line per newline, a last
 line with no newline included, and each line's trailing CR ignored, so a
@@ -108,7 +108,7 @@ def require_no_open_tickets(gh, spec: str, command: str) -> None:
 
 def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     """The state, OPEN or CLOSED, of the sub-issue in <listing> numbered
-    <n>, compared as text, as bash compares it; "" when none is."""
+    <n>, compared as text; "" when none is."""
     for row in listing:
         if str(row.number) == n:
             return row.state

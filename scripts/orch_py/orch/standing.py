@@ -158,11 +158,10 @@ def host_id(env: Mapping[str, str]) -> str:
 
 
 class Standing(NamedTuple):
-    """The label half of an issue's Standing, as bash standing_set fills
-    it: its state (OPEN or CLOSED), every label, the live phase
-    (live_phase), the text of every phase label (phase_labels_text), and
-    whether it carries orch:running, needs-human, orch:limited and
-    orch:sync."""
+    """The label half of an issue's Standing: its state (OPEN or CLOSED),
+    every label, the live phase (live_phase), the text of every phase label
+    (phase_labels_text), and whether it carries orch:running, needs-human,
+    orch:limited and orch:sync."""
 
     state: str
     labels: List[str]
@@ -246,7 +245,7 @@ def claims_read(gh) -> Tuple[Optional[List[ClaimRow]], str]:
     """The claims on origin, read once through the gh adapter <gh>, by
     issue number, and "" - bash standing_claims_read; (None, the reason)
     where origin cannot be read, saying nothing, for a caller that stays
-    silent, as bash's --quiet read does."""
+    silent."""
     try:
         return gh.claim_list(), ""
     except GhFailed as failed:

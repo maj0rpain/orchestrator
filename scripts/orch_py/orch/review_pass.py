@@ -86,7 +86,7 @@ def spec_ruling_entries(texts: List[str]) -> List[str]:
 def next_iteration(directory: str) -> int:
     """One past the largest number of an iteration-<digits>-<rest> name in
     <directory>, read as decimal; 1 when there is none. Any other name is
-    skipped, as bash's iteration-[0-9]*-* glob and digits check skip it."""
+    skipped."""
     largest = 0
     for name in os.listdir(directory):
         rest = name[len(PREFIX):]

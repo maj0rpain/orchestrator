@@ -122,12 +122,11 @@ def marked_comment_texts(comments: List[dict]) -> List[str]:
 
 
 def marked_comment_info(comment: dict) -> MarkedInfo:
-    """The comment's MarkedInfo, read from its first line less a trailing CR
-    as the bash jq prelude's marked_comment_info read it: a hidden marker of
-    a registered kind, retired only on a handoff and with a cause only on a
-    limited comment, else the spec review's heading, else a spec ruling's
-    opening, else a legacy stop's opening. NotText for a body that is no
-    text."""
+    """The comment's MarkedInfo, read from its first line less a trailing
+    CR: a hidden marker of a registered kind, retired only on a handoff and
+    with a cause only on a limited comment, else the spec review's heading,
+    else a spec ruling's opening, else a legacy stop's opening. NotText for a
+    body that is no text."""
     line = first_line(_body_text(comment))
     marker = _MARKER.fullmatch(line)
     if marker is not None:

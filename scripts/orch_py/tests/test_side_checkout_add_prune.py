@@ -267,7 +267,7 @@ def test_the_whole_sweep_asks_github_for_the_default_branch_once(capsys, clone):
     assert out.count("removed side checkout") == 2
 
 
-# --- the finished sweep: each verdict's reason, as bash's sections check it --------
+# --- the finished sweep: each verdict's reason ------------------------------------
 
 
 def test_a_side_checkout_on_no_branch_is_skipped_as_having_none(capsys, clone):
