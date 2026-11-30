@@ -132,7 +132,10 @@ OUTSIDE = "CLAUDE.md: a 'Branch verification:' line is outside the ## Testing se
     ("Ticket verification: a.sh", "Branch verification: a.sh"),
     ("## Next", "", "Full verification: b.sh"),
     ("Full verification:",),
-], ids=["no Full", "the line outside the section", "a bare Full line"])
+    ("Full verification:   ",),
+    ("Full verification:\t",),
+], ids=["no Full", "the line outside the section", "a bare Full line",
+        "a Full line of spaces only", "a Full line of a tab only"])
 def test_a_testing_section_lacking_the_full_verification_line_is_flagged(tmp_path, lines):
     write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", *lines)
 
@@ -142,6 +145,15 @@ def test_a_testing_section_lacking_the_full_verification_line_is_flagged(tmp_pat
 def test_a_testing_section_naming_only_the_full_verification_is_spared(tmp_path):
     write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Full verification: b.sh", "",
           "## Next")
+
+    assert scan_repo_verification(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("gap", ["", "\t", "  "], ids=["no space", "a tab", "two spaces"])
+def test_verification_lines_naming_their_command_after_any_whitespace_are_spared(
+        tmp_path, gap):
+    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "",
+          "Branch verification:" + gap + "a.sh", "Full verification:" + gap + "b.sh")
 
     assert scan_repo_verification(str(tmp_path)) == []
 
@@ -156,6 +168,13 @@ def test_a_claude_md_with_no_testing_section_still_flags_its_branch_lines(tmp_pa
 def test_an_extra_bare_branch_line_beside_a_good_one_is_flagged(tmp_path):
     write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Ticket verification: a.sh",
           "Branch verification: a.sh", "Branch verification:", "Full verification: b.sh")
+
+    assert scan_repo_verification(str(tmp_path)) == [BARE]
+
+
+def test_a_branch_line_of_spaces_only_beside_a_good_full_line_is_flagged(tmp_path):
+    write(tmp_path, "CLAUDE.md", "# C", "", "## Testing", "", "Branch verification:   ",
+          "Full verification: b.sh")
 
     assert scan_repo_verification(str(tmp_path)) == [BARE]
 
