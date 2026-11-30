@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.16
+
+`pr fetch` now writes the PR body through the shared `file_write_atomic`
+helper instead of its own temporary-file code. It reads the body first and
+then writes it, so an unwritable target now fails after the `gh` read, not
+before it. Any failed write of `pr fetch`, and of `issue fetch`'s plain body,
+now dies with `orch: could not write <path>`, exit 1, the wording `pr comments`
+already uses. "could not create a temp file beside <path>" is gone.
+
 ## 7.0.15
 
 Drop the "converted noun", "Python side" and "Python noun" qualifiers from the
