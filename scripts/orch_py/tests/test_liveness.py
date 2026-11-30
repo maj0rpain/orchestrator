@@ -184,15 +184,22 @@ def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsy
 
 def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
     assert liveness.latest_log(main, "30") == ""
-    for name in ("30-spec-20260101-000000.log", "30-spec-20990101-000000.log",
+    written = liveness.log_path(main, "30", "spec", lambda: STAMPED)
+    write(written, "")
+    for name in ("30-spec-20260101-000000.log", "30-spec-notes.log",
                  "30-implement-20990202-000000.log", "300-spec-20991212-000000.log"):
         write(os.path.join(logs(main), name), "")
 
-    assert liveness.latest_log(main, "30", "spec") == os.path.join(
-        logs(main), "30-spec-20990101-000000.log")
+    assert liveness.latest_log(main, "30", "spec") == written
     assert liveness.latest_log(main, "30") == os.path.join(
         logs(main), "30-implement-20990202-000000.log")
     assert liveness.latest_log(main, "3") == ""
+
+
+def test_latest_log_of_only_a_name_that_is_no_session_log_is_none(main):
+    write(os.path.join(logs(main), "30-spec-notes.log"), "")
+
+    assert (liveness.latest_log(main, "30", "spec"), liveness.latest_log(main, "30")) == ("", "")
 
 
 def aged(path, days):

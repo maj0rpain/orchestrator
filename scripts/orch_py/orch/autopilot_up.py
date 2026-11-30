@@ -45,9 +45,12 @@ from orch.git import Git
 # alive test is the probe's own, not the Liveness module's: a record is
 # alive when it is a pid and start time matching field 22 of the pid's
 # /proc stat, or a bare pid that kill -0 accepts (kept for run records
-# from older images). A run's phase comes from the newest log beside
-# run/, or ?; a live tick record prints "pickup", since a pickup has no log yet.
-# Its text is autopilot-up.sh's, byte for byte.
+# from older images). A run's phase comes from its newest session log by
+# modification time, a name of the shape the Liveness module's LOG_NAME
+# matches (<issue>-<phase>-<YYYYMMDD-HHMMSS>.log; the shell cannot share the
+# pattern, so the glob and the grep -E filter spell it out), or ?; a live
+# tick record prints "pickup", since a pickup has no log yet. The text is sent
+# with each container exec, so an image built before it runs it too.
 PROBE = '''d="${ORCH_CLONE_DIR:-/home/orch/repo}/.orchestrator/autopilot"
 alive() {
   read -r p st x <"$1"
@@ -64,7 +67,8 @@ for f in "$d"/run/*.pid; do
   [ -e "$f" ] || continue
   alive "$f" || continue
   i=$(basename "$f" .pid)
-  l=$(ls -t "$d"/logs/"$i"-*.log 2>/dev/null | sed -n 1p)
+  l=$(ls -t "$d"/logs/"$i"-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].log 2>/dev/null |
+    grep -E "/$i-"'[^-/]+-[0-9]{8}-[0-9]{6}[.]log$' | sed -n 1p)
   ph="?"
   if [ -n "$l" ]; then
     ph=${l##*/}
