@@ -1,11 +1,22 @@
 # Sharing `state_write`'s value coercion with the test fixture
 
+**Retired by #3951.** The bash test suite and its `state_fixture` helper are
+gone. The tests are pytest now. The `hold_flow` helper in the pytest conftest
+(`scripts/orch_py/tests/conftest.py`) writes a state.json directly and keeps
+no copy of the state writer's coercion, and the writer itself is the Flow
+state module's `state_write_many` (`scripts/orch_py/orch/flow_state.py`). The
+reasoning below rested on a bash fixture mirroring the writer's four lines of
+jq, which no longer holds. It is kept for the record only. Do not cite it to
+reject a request.
+
+## Former reasoning
+
 This project did not remove the copy of `state_write`'s jq coercion from
 the `state_fixture` helper in `scripts/test/orch_test.sh`, a file since
 deleted with the bash test machinery. The coercion stored `"null"` as null
 and an all-digit value as a number.
 
-## Why this is out of scope
+### Why it was out of scope
 
 `state_fixture` existed so tests could arrange keys that `state set`
 refuses on purpose. Two ways existed to drop the copy, and both would have

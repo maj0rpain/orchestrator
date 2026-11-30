@@ -18,7 +18,7 @@ None.
 
 ## Verification
 
-scripts/test/affected.sh - pass
+scripts/test/all.sh - pass
 
 ## Host fallbacks
 

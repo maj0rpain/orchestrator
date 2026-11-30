@@ -11,7 +11,7 @@ Every check reports through the Doctor's reporter - ok, warn, fail, remedy,
 under a group header - and the exit code comes from the FAIL count alone.
 Doctor is the thing you run when the world is already broken, so no check
 may abort the report: one that raises is reported as the warn `<name> could
-not run.`, <name> its registry entry's, the bash check's function name, and
+not run.`, <name> its registry entry's, the check function's `__name__`, and
 the report carries on.
 
 A check whose answer is unavailable reports *skip* rather than a FAIL it
@@ -303,7 +303,7 @@ class Head(NamedTuple):
 
 
 class Check(NamedTuple):
-    """A registry's check: its name, the bash check's function name, the
+    """A registry's check: its name (the check function's `__name__`), the
     check, run on the Doctor, and the phases it runs in - "" for every
     phase, else a comma-separated list whose `<phase>+` element stands for
     <phase> and every phase after it in the phase table."""
@@ -793,9 +793,8 @@ def check_git_exclude(d: Doctor) -> None:
 
 
 def default_known(d: Doctor) -> str:
-    """The default branch as doctor already holds it, bash's seeded memo:
-    GitHub's answer from the probe, else the local fallback - never a
-    GitHub read of its own."""
+    """The default branch as doctor already holds it: GitHub's answer from
+    the probe, else the local fallback - never a GitHub read of its own."""
     return d.repo_branch or default_branch_local(d.git).name
 
 

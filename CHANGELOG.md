@@ -1,5 +1,35 @@
 # Changelog
 
+## 7.0.12
+
+Drop a stale clause from the spec-review noun's module docstring: its `wait`
+paragraph no longer says the stored total's key is bash's, so that a wait begun
+under either language goes on under the other. The bash spec-review noun has
+been gone since the noun's cutover to Python, so the sentence now ends at the
+key.
+
+## 7.0.11
+
+Reword three docstrings in the doctor module (`orch.doctor`) that still
+described the bash version it replaced: a check's registry name is now
+described as the check function's `__name__`, and `default_known` no longer
+calls the held default branch bash's seeded memo.
+
+## 7.0.10
+
+The golden valid implement handoff fixture's Verification line now names the
+repo's full verification, `scripts/test/all.sh`, in place of the deleted
+`scripts/test/affected.sh`.
+
+## 7.0.9
+
+Retire the out-of-scope records on sharing `state_write`'s value coercion with
+the test fixture and on sharing the `--jq` argument scan between the gh test
+stubs: the bash test suite they discussed was deleted in #3951. Each now opens
+with a **Retired by #3951.** banner naming what replaced it (`hold_flow` and
+`state_write_many`; `orch.gh_fake`'s `FakeGh`), and keeps its original text
+under `## Former reasoning`.
+
 ## 7.0.8
 
 The `.out-of-scope` records on the plain-number guard and on long verbs now
