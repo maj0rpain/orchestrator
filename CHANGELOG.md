@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.0.10
+
+The golden valid implement handoff fixture's Verification line now names the
+repo's full verification, `scripts/test/all.sh`, in place of the deleted
+`scripts/test/affected.sh`.
+
 ## 7.0.9
 
 Retire the out-of-scope records on sharing `state_write`'s value coercion with
