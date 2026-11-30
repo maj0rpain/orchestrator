@@ -891,8 +891,8 @@ def pause_held(path: str, now: float, capped: bool) -> Optional[str]:
     if capped:
         cut = github_reset_cap(epoch, now)
         if cut != epoch:
-            file_write_atomic(path, epoch_iso(cut) + "\n", make_directory=False)
             shown = epoch_iso(cut)
+            file_write_atomic(path, shown + "\n", make_directory=False)
             warn("the GitHub pause until %s is more than an hour away, which no GitHub limit"
                  " names; it is cut to %s" % (epoch_iso(epoch), shown))
     return shown
@@ -1815,8 +1815,9 @@ def session_end(ap: Autopilot, main: str, issue: str, phase: str, log: str, rc: 
         return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, reset, epoch_iso(limit), rc, log))
     if outcome == "github":
+        shown = epoch_iso(gh_reset)
         return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
-            chain, phase, epoch_iso(gh_reset), epoch_iso(gh_reset), rc, log, "github"))
+            chain, phase, shown, shown, rc, log, "github"))
     detail = closing + "; "
     if said.reply:
         detail += "it ended on: *%s*; " % said.reply
