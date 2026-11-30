@@ -1815,8 +1815,9 @@ def session_end(ap: Autopilot, main: str, issue: str, phase: str, log: str, rc: 
         return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, reset, epoch_iso(limit), rc, log))
     if outcome == "github":
+        shown = epoch_iso(gh_reset)
         return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
-            chain, phase, epoch_iso(gh_reset), epoch_iso(gh_reset), rc, log, "github"))
+            chain, phase, shown, shown, rc, log, "github"))
     detail = closing + "; "
     if said.reply:
         detail += "it ended on: *%s*; " % said.reply
