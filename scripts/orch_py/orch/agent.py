@@ -27,6 +27,7 @@ from orch.common import (
     text_file_write,
 )
 from orch.git import Git
+from orch.host import host_detect
 from orch.root import checkout_root
 
 # The verbs, in the unknown-op message's order.
@@ -111,9 +112,9 @@ class CopySpec:
     """The copy fields of a syncing host: its copy directory under the
     checkout root, the .git/info/exclude pattern that keeps the copies out of
     git, whether a role at inherit still gets copies, its frontmatter writer,
-    and whether bare agent sync and doctor's drift check plan its copies in
-    every checkout (a host that is not planned there is synced only through
-    agent sync --host)."""
+    and whether its copies are planned in every checkout - by doctor's drift
+    check, and by bare agent sync when the detected host syncs no copies -
+    or, for bare sync there, only once the checkout opted into them."""
 
     directory: str
     exclude: str
@@ -225,8 +226,8 @@ SYNC_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items() if spec.syncs_copies
 )
 
-# The syncing hosts bare agent sync and doctor's drift check plan in every
-# checkout, in table order.
+# The syncing hosts doctor's drift check, and bare agent sync off a syncing
+# host, plan in every checkout, in table order.
 ALWAYS_PLANNED_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items()
     if spec.copies is not None and spec.copies.always_planned
@@ -623,19 +624,27 @@ def agent_sync_plan(
     )
 
 
-def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host: str) -> None:
-    plan = agent_sync_plan(root, cache, host, plugin_root)
+def _refusal(plan: SyncPlan, host: str) -> Optional[str]:
+    """Why agent sync must not touch any copy of <host>'s whose plan is
+    <plan>, as its die message - a plugin agent it cannot read, one its
+    writer cannot translate, then unmarked files in the way - or None."""
     if plan.unreadable:
-        die("agent sync: cannot read %s" % plan.unreadable[0])
+        return "agent sync: cannot read %s" % plan.unreadable[0]
     if plan.untranslatable:
-        die("agent sync: %s" % plan.untranslatable[0])
+        return "agent sync: %s" % plan.untranslatable[0]
     if plan.refused:
         files = " ".join(name + ".md" for name in plan.refused)
-        die(
+        return (
             "agent sync: %s in %s carries no sync marker - not written by orch.sh agent sync,"
             " so left alone; rename or remove it, then rerun orch.sh agent sync --host %s"
             % (files, plan.directory, host)
         )
+    return None
+
+
+def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
+    """Carries out <plan>, a plan for <host> with no refusal: the exclude
+    line, then deletes, then writes, dying at the first that fails."""
     copies = HOST_SPECS[host].copies
     if plan.want and copies is not None:
         exclude_line((copies.exclude,), cache.git)
@@ -649,25 +658,83 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
             text_file_write(target, entry.content, "agent sync: cannot write %s" % target)
 
 
-def _sync(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
+def _apply_sync(
+    cache: ConfigCache, root: str, plugin_root: Optional[str], hosts: Sequence[str]
+) -> None:
+    """Syncs the copies of each syncing host in <hosts>, in that order, once
+    every host's plan is built: a refusal in any of them dies before any
+    host's write. With more than one host, a refusal that does not name its
+    host by its --host remedy says which host refused."""
+    plans = [(host, agent_sync_plan(root, cache, host, plugin_root)) for host in hosts]
+    for host, plan in plans:
+        message = _refusal(plan, host)
+        if message is None:
+            continue
+        if len(plans) > 1 and not plan.refused:
+            message += " - %s's copies refused, so no host was synced" % (
+                HOST_SPECS[host].display_name
+            )
+        die(message)
+    for host, plan in plans:
+        _apply_plan(plan, cache, host)
+
+
+def agent_opted_in(cache: ConfigCache, root: str, host: str) -> bool:
+    """Whether the checkout at <root> has opted into the syncing host
+    <host>'s copies: a local setting of one of its kinds for a role, or a
+    marked copy in its copy directory. A --global key never opts in."""
+    spec = HOST_SPECS[host]
+    for kind in spec.kinds:
+        for role in AGENT_ROLES:
+            if cache.scoped("local", agent_key(host, kind, role)) is not None:
+                return True
+    copies = spec.copies
+    if copies is None:
+        return False
+    directory = os.path.join(root, copies.directory)
+    return any(
+        agent_copy_marked(os.path.join(directory, filename))
+        for filename in _list_orch_md(directory)
+    )
+
+
+def agent_bare_sync_hosts(cache: ConfigCache, root: str, env: Mapping[str, str]) -> Tuple[str, ...]:
+    """The syncing hosts bare agent sync syncs, in table order: the detected
+    host alone when it syncs copies, else every host planned in every
+    checkout, then each other syncing host the checkout opted into."""
+    detected = host_detect(env)
+    if detected in SYNC_HOSTS:
+        return (detected,)
+    return tuple(
+        host for host in SYNC_HOSTS
+        if host in ALWAYS_PLANNED_HOSTS or agent_opted_in(cache, root, host)
+    )
+
+
+def _sync(
+    args: List[str],
+    cache: ConfigCache,
+    root: str,
+    plugin_root: Optional[str],
+    env: Mapping[str, str],
+) -> int:
     want = "|".join(SYNC_HOSTS)
     usage = "usage: orch.sh agent sync [--host %s]" % want
-    hosts = ALWAYS_PLANNED_HOSTS
-    if args:
-        if args[0] != "--host":
-            die(usage)
-        if len(args) == 1:
-            die("--host needs a value (want %s)" % want)
-        if len(args) > 2:
-            die(usage)
-        value = args[1]
-        if value not in SYNC_HOSTS:
-            if value in HOST_SPECS:
-                die("host %s syncs no agent copies (want %s)" % (value, want))
-            die("host %s is not allowed (want %s)" % (value, want))
-        hosts = (value,)
-    for host_name in hosts:
-        _apply_sync(cache, root, plugin_root, host_name)
+    if not args:
+        _apply_sync(cache, root, plugin_root, agent_bare_sync_hosts(cache, root, env))
+        return 0
+    if args[0] != "--host":
+        die(usage)
+    if len(args) == 1:
+        die("--host needs a value (want %s)" % want)
+    if len(args) > 2:
+        die(usage)
+    value = args[1]
+    if value not in SYNC_HOSTS:
+        if value in HOST_SPECS:
+            die("host %s syncs no agent copies (want %s)" % (value, want))
+        die("host %s is not allowed (want %s)" % (value, want))
+    _apply_sync(cache, root, plugin_root, (value,))
     return 0
 
 
@@ -729,7 +796,7 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         else:
             cache.write(scope, key, value)
     if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, host)
+        _apply_sync(cache, root, plugin_root, (host,))
     return 0
 
 
@@ -765,7 +832,7 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
     for kind in kinds or list(HOST_SPECS[host].kinds):
         cache.unset(scope, agent_key(host, kind, role))
     if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, host)
+        _apply_sync(cache, root, plugin_root, (host,))
     return 0
 
 
@@ -795,7 +862,7 @@ def run(
         return _set(argv[1:], cache, root, plugin_root)
     if op == "clear":
         return _clear(argv[1:], cache, root, plugin_root)
-    return _sync(argv[1:], cache, root, plugin_root)
+    return _sync(argv[1:], cache, root, plugin_root, env)
 
 
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:
