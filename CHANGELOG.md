@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.16.7
+
+The docs lint's repo-verification check now accepts a `Full verification:` line in `CLAUDE.md`'s Testing section that names its command with no space, a tab or several spaces after the colon, as doctor reads it, instead of reporting the section as having no Full verification command. The Full and Branch verification lines are now judged by one rule - the label, a colon, any whitespace, then the command - so a line with nothing but whitespace after the colon is still flagged.
+
 ## 6.16.6
 
 `spec-review wait`, `check` and `apply` now stop naming a round file they cannot read, instead of taking it as empty or missing: `wait` no longer counts an unreadable lens file as 0 findings; batch.md, a lens file and tickets.md stop as `could not read <file>`; an unreadable `--reasons` or `--ticket-reasons` file stops as `<flag> file is unreadable: <file>` instead of dropping the human's reasons; and an unreadable applied.log stops apply before any GitHub write, so a resumed apply never makes a write twice, its "already landed" text saying `unknown` rather than `nothing`.
