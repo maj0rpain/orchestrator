@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.14.7
+
+In an autopilot session, tick or session wrapper, the line a call fails with
+on a GitHub API rate limit now names the capped reset the GitHub limit pause
+records, never more than an hour ahead, in place of GitHub's own reset years
+away. An interactive call still names GitHub's reset as read.
+
 ## 6.14.6
 
 A pytest test whose fixture teardown blocks after a failure no longer hangs
