@@ -9,21 +9,26 @@ exit codes. Its tests: tests/test_autopilot_container.py.
 
 Environment: REPO (owner/name), GH_TOKEN, and CLAUDE_CODE_OAUTH_TOKEN or
 ANTHROPIC_API_KEY are required. ORCH_GIT_NAME, ORCH_GIT_EMAIL,
-ORCH_PERMISSION_MODE, one ORCH_<NAME> for each other setting `orch.sh
-autopilot settings` lists (the name upper-case, each `-` as `_`),
+ORCH_PERMISSION_MODE, ORCH_PARALLEL, one ORCH_<NAME> for each other setting
+`orch.sh autopilot settings` lists (the name upper-case, each `-` as `_`),
 ORCH_MODEL_<ROLE> and ORCH_EFFORT_<ROLE> (roles from `orch.sh agent roles`,
 upper-case) are optional. ORCH_CLONE_DIR (default CLONE_DIR_DEFAULT) is not an
 env-file setting: compose sets it to the repo volume's mount target and the
 tests use it to place the clone. ORCH_SH names the installed plugin's orch.sh.
-A variable set to the empty string counts as unset. A setting variable is
-written to its global orchestrator.autopilot.<name> key; a role variable is
-that role's agent setting, written with `agent set --global`, and a role left
-unset inherits the phase session's model and effort. Unset clears: an unset
-setting or role variable clears its global key, so .env is the one source of
-truth; ORCH_PERMISSION_MODE defaults to bypassPermissions instead. Local keys
-in the clone would override .env, so each start removes the clone's local
-orchestrator.autopilot.* keys, agent-setting keys and user.name/user.email,
-warning for each. Once the clone exists the settings are written in it,
+A variable set to the empty string counts as unset. The environment check
+also refuses a set ORCH_PARALLEL that is not a positive integer, as `parallel
+show` rules, before gh or any orch call runs. ORCH_PARALLEL is the parallel
+cap, written to the global orchestrator.parallel key (not an autopilot
+setting: `parallel show` reads the same key outside the container); a setting
+variable is written to its global orchestrator.autopilot.<name> key; a role
+variable is that role's agent setting, written with `agent set --global`, and
+a role left unset inherits the phase session's model and effort. Unset
+clears: an unset ORCH_PARALLEL, setting or role variable clears its global
+key, so .env is the one source of truth; ORCH_PERMISSION_MODE defaults to
+bypassPermissions instead. Local keys in the clone would override .env, so
+each start removes the clone's local orchestrator.autopilot.* keys,
+agent-setting keys, orchestrator.parallel and user.name/user.email, warning
+for each. Once the clone exists the settings are written in it,
 `orch.sh autopilot show` validates them, and a refusal keeps what was written
 and never starts the watcher. The first failing step exits non-zero with an
 `orch:` line on stderr.
@@ -44,8 +49,8 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import (die, mkdir_p_or_die, nonempty_file, read_text, rm_f, subshell,
-                         text_file_write, warn)
+from orch.common import (die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
+                         subshell, text_file_write, warn)
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
 
@@ -56,11 +61,17 @@ CLONE_DIR_DEFAULT = "/home/orch/repo"
 CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
              " (-p <name>) for the new repo")
 PERMISSION_MODE_DEFAULT = "bypassPermissions"
+# The parallel cap's key, outside orchestrator.autopilot.*, and the env-file
+# variable that sets it.
+PARALLEL_KEY = "orchestrator.parallel"
+PARALLEL_VARIABLE = "ORCH_PARALLEL"
 
 # The clone's local keys that would shadow .env's global ones: the whole local
 # orchestrator.autopilot section (unknown keys too), each role's Claude Code
-# agent-setting keys and the commit identity. Junie's keys are not among them.
-SHADOW_PATTERN = r"^(orchestrator\.autopilot\.|orchestrator\.(model|effort)\.|user\.(name|email)$)"
+# agent-setting keys, the parallel cap and the commit identity. Junie's keys
+# are not among them.
+SHADOW_PATTERN = (r"^(orchestrator\.autopilot\.|orchestrator\.(model|effort)\.|"
+                  r"orchestrator\.parallel$|user\.(name|email)$)")
 # The blanks the default IFS splits on and trims: space, tab and newline.
 IFS_BLANKS = " \t\n"
 # The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
@@ -110,16 +121,21 @@ def orch(argv: Sequence[str], directory: str, env: Mapping[str, str], stdout: st
 
 
 def _environment(env: Mapping[str, str]) -> None:
-    """Step 1: one `environment:` line per missing variable, then one exit."""
-    missing = False
+    """Step 1: one `environment:` line per missing variable, and one for an
+    ORCH_PARALLEL set to anything but a positive integer, then one exit."""
+    refused = False
     for required in ("REPO", "GH_TOKEN"):
         if not env.get(required):
             warn("environment: %s is not set" % required)
-            missing = True
+            refused = True
     if not env.get("CLAUDE_CODE_OAUTH_TOKEN") and not env.get("ANTHROPIC_API_KEY"):
         warn("environment: neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set")
-        missing = True
-    if missing:
+        refused = True
+    parallel = env.get(PARALLEL_VARIABLE, "")
+    if parallel and not is_positive_int(parallel):
+        warn("environment: %s is %s - it must be a positive integer" % (PARALLEL_VARIABLE, parallel))
+        refused = True
+    if refused:
         sys.exit(1)
 
 
@@ -219,26 +235,31 @@ def _shadows_removed(clone: Git) -> None:
              % (key, value.strip(IFS_BLANKS)))
 
 
+def _global_from_env(clone: Git, key: str, value: str) -> None:
+    """The global <key> written with <value>, or cleared where <value> is
+    empty: .env is the one source of truth. A failure dies with its line."""
+    if not value:
+        if not clone.config_unset("global", key):
+            die("autopilot settings: cannot clear " + key)
+    elif git_failed(clone.config_set("global", key, value)):
+        die("autopilot settings: cannot write " + key)
+
+
 def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
-    """Step 6: the other settings, from .env alone - a variable set is
-    written, one unset or empty clears its global key - then each role's
-    agent setting, then `autopilot show`'s validation. A refusal exits with
-    its `orch:` line, keeps what was already written and never reaches the
-    watcher."""
+    """Step 6: the parallel cap and the other settings, from .env alone - a
+    variable set is written, one unset or empty clears its global key - then
+    each role's agent setting, then `autopilot show`'s validation. A refusal
+    exits with its `orch:` line, keeps what was already written and never
+    reaches the watcher."""
     _shadows_removed(clone)
+    _global_from_env(clone, PARALLEL_KEY, env.get(PARALLEL_VARIABLE, ""))
     code, settings = orch(["autopilot", "settings"], clone_dir, env, stdout=CAPTURE)
     if code != 0:
         die("autopilot settings: autopilot settings failed")
     for setting in settings.split():
-        if setting == "permission-mode":
-            continue
-        key = "orchestrator.autopilot." + setting
-        value = env.get("ORCH_" + setting.upper().replace("-", "_"), "")
-        if not value:
-            if not clone.config_unset("global", key):
-                die("autopilot settings: cannot clear " + key)
-        elif git_failed(clone.config_set("global", key, value)):
-            die("autopilot settings: cannot write " + key)
+        if setting != "permission-mode":
+            _global_from_env(clone, "orchestrator.autopilot." + setting,
+                             env.get("ORCH_" + setting.upper().replace("-", "_"), ""))
     code, roles = orch(["agent", "roles"], clone_dir, env, stdout=CAPTURE)
     if code != 0:
         die("autopilot settings: agent roles failed")

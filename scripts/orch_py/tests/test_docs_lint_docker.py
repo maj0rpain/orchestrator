@@ -8,6 +8,8 @@ bash rules held carries over; each test asserts only what a rule returns, or
 what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from conftest import answered, lint_section, write
@@ -16,6 +18,8 @@ from orch.docs_lint import docker
 from orch.docs_lint.docker import (scan_autopilot_env, scan_build_args, scan_clone_dir,
                                    scan_cpu_limit, scan_dockerignore_secrets,
                                    scan_memory_limit)
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
 # --- .dockerignore keeps the Secrets out (#1497) ------------------------------
 
@@ -166,16 +170,29 @@ NO_NAMES = "scripts/orch_py/orch/autopilot.py: no AUTOPILOT_SETTING_NAMES read"
 
 def test_an_env_example_naming_every_setting_is_spared(tmp_path, monkeypatch):
     monkeypatch.setattr(autopilot, "AUTOPILOT_SETTING_NAMES", ("permission-mode", "github-reserve"))
-    write(tmp_path, "docker/.env.example", "# ORCH_PERMISSION_MODE=", "ORCH_GITHUB_RESERVE=3")
+    write(tmp_path, "docker/.env.example", "# ORCH_PERMISSION_MODE=", "ORCH_GITHUB_RESERVE=3",
+          "# ORCH_PARALLEL=")
 
     assert scan_autopilot_env(str(tmp_path)) == []
+
+
+def test_an_env_example_naming_every_setting_but_not_orch_parallel_is_flagged(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(autopilot, "AUTOPILOT_SETTING_NAMES", ("cap",))
+    write(tmp_path, "docker/.env.example", "# ORCH_CAP=", "# ORCH_PARALLELISM=")
+
+    assert scan_autopilot_env(str(tmp_path)) == ["docker/.env.example: does not name ORCH_PARALLEL"]
+
+
+def test_the_repo_s_own_env_example_names_every_autopilot_variable():
+    assert scan_autopilot_env(str(PLUGIN_ROOT)) == []
 
 
 def test_an_env_example_missing_one_setting_is_flagged_naming_its_variable(
         tmp_path, monkeypatch):
     monkeypatch.setattr(autopilot, "AUTOPILOT_SETTING_NAMES", ("auto-sync", "github-reserve"))
     write(tmp_path, "docker/.env.example", "## ORCH_AUTO_SYNC=1", "# ORCH_GITHUB_RESERVES=",
-          "x ORCH_GITHUB_RESERVE=")
+          "x ORCH_GITHUB_RESERVE=", "# ORCH_PARALLEL=")
 
     assert scan_autopilot_env(str(tmp_path)) == [
         "docker/.env.example: does not name ORCH_GITHUB_RESERVE"]
@@ -332,7 +349,8 @@ def test_a_run_of_the_docker_checks_prints_each_ok_and_fail_under_their_header(
     write(root, "docker/compose.yaml", "services:", "  autopilot:", "    build:", "      args:",
           "        FOO: ${FOO:-}", "    cpus: ${ORCH_CPUS:-0}", "    mem_limit: ${ORCH_MEMORY:-0}",
           "    memswap_limit: ${ORCH_MEMORY:-0}", *PIN, "    volumes:", "      - repo:/home/r")
-    write(root, "docker/.env.example", "# ORCH_CPUS=", "# ORCH_MEMORY=", "# ORCH_CAP=")
+    write(root, "docker/.env.example", "# ORCH_CPUS=", "# ORCH_MEMORY=", "# ORCH_CAP=",
+          "# ORCH_PARALLEL=")
     write(root, ".gitignore", "# Secrets", ".env")
     write(root, ".dockerignore", "**/.env")
 
@@ -346,7 +364,8 @@ def test_a_run_of_the_docker_checks_prints_each_ok_and_fail_under_their_header(
            "  ok   docker/compose.yaml limits CPU from ORCH_CPUS and .env.example documents it\n"
            "  ok   docker/compose.yaml limits memory from ORCH_MEMORY and .env.example"
            " documents it\n"
-           "  ok   docker/.env.example names the variable of every autopilot setting\n"
+           "  ok   docker/.env.example names the variable of every autopilot setting and"
+           " ORCH_PARALLEL\n"
            "  ok   the pinned clone directory, the volume's mount target, the entrypoint's default"
            " and the image's directory are one path\n"
            "\n5 passed, 1 failed\n", "")
