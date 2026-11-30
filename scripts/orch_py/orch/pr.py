@@ -45,7 +45,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import tempfile
 import time
 from contextlib import contextmanager
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
@@ -56,7 +55,7 @@ from orch.base import base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
-                         plain_number, read_raw, rm_f, stdout_write, temp_text_file, warn)
+                         plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_pr,
                              require_state_read, require_value, state_write_many)
@@ -714,32 +713,15 @@ def pr_fetch(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     """The PR counterpart of issue fetch: the current branch's open PR's
     body written to the file, every carriage return removed, so GitHub's
     web-UI CRLF lines reach agents as LF, and gh's one newline kept. The
-    temporary file beside the target is made before the read, so a failed
-    read leaves the target as it was and no temporary file behind."""
+    body is read, then written atomically, so a failed read or write leaves
+    the target as it was and no temporary file behind."""
     if len(args) != 1:
         die("usage: orch.sh pr fetch <file>")
     path = args[0]
     number = required_open_pr(cmd)
-    directory = os.path.dirname(path) or "."
-    try:
-        os.makedirs(directory, exist_ok=True)
-    except OSError:
-        pass
-    try:
-        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", dir=directory)
-    except OSError:
-        die("could not create a temp file beside " + path)
-    try:
-        body = gh_or_die("read the body of PR #%d" % number, cmd.gh().pr_body, number)
-        with os.fdopen(fd, "wb") as out:
-            out.write((body.replace("\r", "") + "\n").encode("utf-8", "surrogateescape"))
-        os.replace(tmp, path)
-    except OSError:
-        rm_f(tmp)
+    body = gh_or_die("read the body of PR #%d" % number, cmd.gh().pr_body, number)
+    if not file_write_atomic(path, body.replace("\r", "") + "\n"):
         die("could not write " + path)
-    except BaseException:
-        rm_f(tmp)
-        raise
     return None
 
 
