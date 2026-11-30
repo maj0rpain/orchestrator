@@ -374,6 +374,14 @@ most once an hour it also sweeps finished side checkouts, as
 and its local branch deleted. The watcher's stderr is the container's output,
 shown by `docker compose logs`.
 
+The image runs `tini` as PID 1, with the watcher as its only child. tini reaps
+the orphaned processes reparented to it, such as finished session wrappers and
+their descendants, so they never pile up as zombies, and it forwards `docker
+stop`'s SIGTERM to the watcher, which ends the watch as before. A container
+built before this change has no tini: the change applies only once the
+container is recreated (`scripts/autopilot-up.py`), and recreating it kills its
+running sessions, so do it between flows.
+
 For a repo whose tests need a toolchain, set `EXTRA_APT_PACKAGES` in the
 repo's env file (`docker/.env`, or `docker/.env.<name>`) to a space-separated
 list of apt packages, e.g. `EXTRA_APT_PACKAGES=python3 make`. It is read when
