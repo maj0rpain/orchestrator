@@ -202,8 +202,8 @@ def test_a_config_with_no_name_line_names_the_project_by_its_flag_or_docker(tmp_
 
 # --- the busy probe -------------------------------------------------------------
 
-# autopilot-up.sh's probe, byte for byte: it runs inside containers built from
-# older images.
+# The probe's text, pinned: autopilot-up sends it with each container exec, so
+# containers built from older images run it too.
 PROBE_TEXT = '''d="${ORCH_CLONE_DIR:-/home/orch/repo}/.orchestrator/autopilot"
 alive() {
   read -r p st x <"$1"
@@ -220,7 +220,8 @@ for f in "$d"/run/*.pid; do
   [ -e "$f" ] || continue
   alive "$f" || continue
   i=$(basename "$f" .pid)
-  l=$(ls -t "$d"/logs/"$i"-*.log 2>/dev/null | sed -n 1p)
+  l=$(ls -t "$d"/logs/"$i"-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].log 2>/dev/null |
+    grep -E "/$i-"'[^-/]+-[0-9]{8}-[0-9]{6}[.]log$' | sed -n 1p)
   ph="?"
   if [ -n "$l" ]; then
     ph=${l##*/}
@@ -251,7 +252,7 @@ def probe_sent(tmp_path, up, docker):
     return execs[0]
 
 
-def test_the_probe_runs_with_exec_t_in_the_autopilot_service_as_autopilot_up_sh_s_text(
+def test_the_probe_runs_with_exec_t_in_the_autopilot_service_as_its_pinned_text(
         probe_sent, tmp_path):
     assert probe_sent.argv == ["compose", "--env-file", ".env.side", "-p", "side", "exec",
                                "-T", "autopilot", "sh", "-c", PROBE_TEXT]
@@ -309,7 +310,14 @@ def test_the_probe_reads_what_the_liveness_module_writes(probe_sent, tmp_path, l
     liveness.tick_begin(str(clone), "51", live_pid, env)
     liveness.tick_begin(str(clone), "52", live_pid, env)
     assert liveness.run_begin(str(clone), "52", live_pid, env)
-    Path(liveness.log_path(str(clone), "41", "review", lambda: 1767225600.0)).write_text("")
+    log = Path(liveness.log_path(str(clone), "41", "review", lambda: 1767225600.0))
+    log.write_text("")
+    newer = log.stat().st_mtime + 60
+    for issue in ("41", "52"):
+        for name in ("%s-notes.log" % issue, "%s-spec-copy-20260101-000000.log" % issue):
+            stray = log.parent / name
+            stray.write_text("")
+            os.utime(stray, (newer, newer))
 
     probed = run_probe(probe_sent.argv[-1], clone)
 
