@@ -1922,9 +1922,9 @@ def run_session(ap: Autopilot, main: str, side: str, issue: str, recorded: str,
                          stdout=out, stderr=subprocess.STDOUT)
     except OSError:
         rc = 1
-    # The session's verification runs end with it. A child process, so the
-    # stop's one failing exit (a group surviving KILL) never ends this
-    # wrapper; a failed stop is a line in the log and changes nothing else.
+    # The session's verification runs end with it. A child process, so a
+    # failing stop, whatever its cause (a group surviving KILL is one), never
+    # ends this wrapper; a failed stop is a line in the log and changes nothing else.
     try:
         with open(log, "ab") as err_log:
             stopped = started(ap, [orch_sh(), "verification", "stop", side], cwd=side,
