@@ -128,7 +128,7 @@ Leftover ticket worktrees from an interrupted run are reclaimed by
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh parallel show` | Print the parallel cap: the clone's local git config key `orchestrator.parallel` when set, 3 otherwise. 1 means one ticket at a time. Set it with `git config orchestrator.parallel <n>`: shared by every worktree, never committed. |
+| `orch.sh parallel show` | Print the parallel cap: the git config key `orchestrator.parallel`, local or global, when set, 3 otherwise. 1 means one ticket at a time. Set it with `git config orchestrator.parallel <n>`: shared by every worktree, never committed. In the autopilot container it is set from `ORCH_PARALLEL`, globally. |
 
 ### Review
 
@@ -364,7 +364,10 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   (default `bypassPermissions`); `ORCH_<NAME>` for every other setting in the
   Setup table above, the name upper-case with each `-` as `_` (`orch.sh
   autopilot settings` lists them), written to the matching
-  `orchestrator.autopilot.<name>` key.
+  `orchestrator.autopilot.<name>` key; `ORCH_PARALLEL`, the parallel cap
+  (default 3), written to the global `orchestrator.parallel` key that
+  `orch.sh parallel show` reads. A set `ORCH_PARALLEL` that is not a positive
+  integer refuses the start with an `orch: environment:` line.
 - **Models:** `ORCH_MODEL` and `ORCH_EFFORT` set the headless phase session's
   model and effort (`orchestrator.autopilot.model` / `.effort`).
   `ORCH_MODEL_<ROLE>` and `ORCH_EFFORT_<ROLE>`, with the role upper-case
@@ -375,12 +378,13 @@ container is the boundary. Copy `docker/.env.example` to `docker/.env`
   role whose model is unset,
   `ORCH_EFFORT` likewise, and a role variable overrides it.
 - **Unset clears:** `docker/.env` is the one source of truth. Every setting in
-  the Setup table has an `ORCH_<NAME>` variable; that variable and every role
-  variable, unset or empty, clears its global key at each start (the
-  permission mode defaults to `bypassPermissions` instead),
+  the Setup table has an `ORCH_<NAME>` variable; that variable, `ORCH_PARALLEL`
+  and every role variable, unset or empty, clears its global key at each start
+  (the permission mode defaults to `bypassPermissions` instead),
   so a line deleted from `.env` takes effect after `docker restart`. Local
-  `orchestrator.autopilot.*`, agent-setting and `user.name`/`user.email` keys in
-  the clone are removed at each start, so they cannot override `.env`.
+  `orchestrator.autopilot.*`, agent-setting, `orchestrator.parallel` and
+  `user.name`/`user.email` keys in the clone are removed at each start, so they
+  cannot override `.env`.
 - **Validated at startup:** once the clone exists, the entrypoint writes these
   keys inside it and runs `orch.sh autopilot show`. Any refusal exits non-zero
   with its `orch:` line, so a typo fails `docker compose up` and never runs the
@@ -398,6 +402,14 @@ most once an hour it also sweeps finished side checkouts, as
 `/orchestrator:finish` does: each has its flow archived, its worktree removed
 and its local branch deleted. The watcher's stderr is the container's output,
 shown by `docker compose logs`.
+
+The image runs `tini` as PID 1, with the watcher as its only child. tini reaps
+the orphaned processes reparented to it, such as finished session wrappers and
+their descendants, so they never pile up as zombies, and it forwards `docker
+stop`'s SIGTERM to the watcher, which ends the watch as before. A container
+built before this change has no tini: the change applies only once the
+container is recreated (`scripts/autopilot-up.py`), and recreating it kills its
+running sessions, so do it between flows.
 
 For a repo whose tests need a toolchain, set `EXTRA_APT_PACKAGES` in the
 repo's env file (`docker/.env`, or `docker/.env.<name>`) to a space-separated

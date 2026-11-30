@@ -521,6 +521,10 @@ sharing a working tree, and a ticket's landing is its branch merging.
 The open tickets of a ticket breakdown with no open blocker - what `ticket
 next` prints. Several can be built at once, up to the clone's parallel cap.
 
+**Parallel cap**:
+The most ticket subagents one frontier builds at once, 1 meaning one at a
+time. In the autopilot container the env file sets it.
+
 **Driver loop**:
 The procedure that builds a ticket breakdown, one frontier
 after another: one ticket subagent per ticket, in parallel up to the clone's

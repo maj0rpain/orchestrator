@@ -130,7 +130,8 @@ CHECKS = [
           docker.scan_cpu_limit),
     Check("docker/compose.yaml limits memory from ORCH_MEMORY and .env.example documents it",
           docker.scan_memory_limit),
-    Check("docker/.env.example names the variable of every autopilot setting",
+    Check("docker/.env.example names the variable of every autopilot setting and"
+          " ORCH_PARALLEL",
           docker.scan_autopilot_env),
     Check("the pinned clone directory, the volume's mount target, the entrypoint's default and"
           " the image's directory are one path", docker.scan_clone_dir),

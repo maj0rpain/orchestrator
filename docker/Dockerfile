@@ -4,7 +4,7 @@ FROM node:22-bookworm-slim
 ARG EXTRA_APT_PACKAGES=""
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash ca-certificates curl git gnupg python3 python3-venv \
+ && apt-get install -y --no-install-recommends bash ca-certificates curl git gnupg python3 python3-venv tini \
  && mkdir -p -m 755 /etc/apt/keyrings \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli.gpg \
  && echo "deb [signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
@@ -58,4 +58,7 @@ ENV CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 ENV CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING=1
 ENV ORCH_SH=/home/orch/orchestrator/scripts/orch.sh
 
-ENTRYPOINT ["python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]
+# tini is PID 1: it reaps the orphans reparented to it (finished session
+# wrappers and their descendants), which the watcher, waiting only on its own
+# tick, never would, and forwards signals to the watcher, its only child.
+ENTRYPOINT ["/usr/bin/tini", "--", "python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]
