@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.1
+
+The autopilot now reads only real session logs, named `<issue>-<phase>-<YYYYMMDD-HHMMSS>.log`, from its logs directory. A stray `.log` file there, such as `5-spec-notes.log`, is no longer taken for an issue's newest session log, so the tick's stale-claim stop quotes and links only the dead session's real log, or says `no session log`. `autopilot-up`'s busy probe likewise reads a live run's phase only from its session log, so a stray file no longer shows as a phase.
+
 ## 7.0.0
 
 The Zen of Python is now a plugin-wide code heuristic. A new doc, `docs/zen-of-python.md`, holds PEP 20 as fourteen language-agnostic entries in the smell baseline's shape, with the same weight: each a labelled judgement call, always overridden by a documented repo standard, and applied to code only. The Standards reviewer checks every hunk against it beside the smell baseline and reports its findings as `zen of python | possible <entry> (judgement call)`, ranked as baseline smells are. The implementer and the fixer read it before writing code, and the code auditor hunts with it inside its three existing kinds. Doctor and the repo-setup guide now say the reviewers apply the smell baseline and the Zen of Python when no standards are declared.
