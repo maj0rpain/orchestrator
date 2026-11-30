@@ -23,9 +23,11 @@ import subprocess
 import sys
 from typing import List, Mapping, NamedTuple, Optional
 
+from orch.common import SPACE_CLASS
+
 # A compose project's name line in `docker compose config`, as
 # autopilot-up.sh's sed read it.
-NAME_LINE = re.compile(r"name:[ \t\n\r\f\v]*")
+NAME_LINE = re.compile("name:" + SPACE_CLASS + "*")
 
 # The service the busy probe runs in.
 SERVICE = "autopilot"

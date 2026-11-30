@@ -9,8 +9,8 @@ import os
 import re
 from typing import List, Pattern
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import (SPACE, file_text, matching_lines, md_section,
+from orch.common import SPACE, file_lines
+from orch.docs_lint.markdown import (file_text, matching_lines, md_section,
                                      md_section_first_block, relative, skill_and_agent_md_files,
                                      sorted_glob, text_lines, tree_files)
 

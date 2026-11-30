@@ -14,8 +14,8 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import file_lines, lines_of, read_raw
-from orch.docs_lint.markdown import (SPACE, agent_files, file_text, flat_lines, matching_lines,
+from orch.common import SPACE, file_lines, lines_of, read_raw
+from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, relative, skill_and_agent_files, sorted_glob,
                                      step_section)
 

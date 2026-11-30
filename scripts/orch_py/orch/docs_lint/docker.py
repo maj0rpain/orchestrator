@@ -11,8 +11,8 @@ import re
 from typing import List
 
 from orch import autopilot, autopilot_container
-from orch.common import file_lines, lines_of
-from orch.docs_lint.markdown import SPACE, files_present
+from orch.common import file_lines, lines_of, trim
+from orch.docs_lint.markdown import files_present
 
 COMPOSE = "docker/compose.yaml"
 ENV_EXAMPLE = "docker/.env.example"
@@ -37,9 +37,9 @@ def secrets_patterns(root: str) -> List[str]:
     found: List[str] = []
     inside = False
     for line in file_lines(root + "/.gitignore"):
-        if line.startswith(SECRETS_HEADER) and not line[len(SECRETS_HEADER):].strip(SPACE):
+        if line.startswith(SECRETS_HEADER) and not trim(line[len(SECRETS_HEADER):]):
             inside = True
-        elif inside and (not line.strip(SPACE) or line.startswith("#")):
+        elif inside and (not trim(line) or line.startswith("#")):
             break
         elif inside:
             found.append(line)

@@ -15,8 +15,8 @@ import re
 from typing import List, Sequence, Tuple
 
 from orch import glossary
-from orch.common import byte_lines, file_lines, read_bytes
-from orch.docs_lint.markdown import (SPACE, file_text, flat_lines, flat_text, md_section, relative,
+from orch.common import SPACE, byte_lines, file_lines, read_bytes
+from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
                                      skill_description, skill_md_files, sorted_glob)
 from orch.docs_lint.phrases import scan_names_phrase
 

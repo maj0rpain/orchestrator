@@ -36,6 +36,7 @@ import os
 import re
 from typing import Mapping, Optional, Pattern
 
+from orch.common import SPACE_CLASS
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.git import Git
 from orch.hooks import core
@@ -47,8 +48,6 @@ PLAN_CONFIRMED = "Implement the suggested plan"
 # The planning entry points a Junie prompt may name, each under any scope.
 ENTRY_POINTS = ("grilling|grill-me|grill-with-docs|wayfinder|improve-codebase-architecture"
                 "|orch-interview")
-# The ASCII whitespace of the C locale's [[:space:]].
-_SPACE = "[ \t\n\r\v\f]"
 
 
 def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
@@ -62,7 +61,7 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     alt = "([a-z-]+:)?(%s)" % names
     if exact:
         alt += "|" + exact
-    return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (_SPACE, alt, _SPACE))
+    return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (SPACE_CLASS, alt, SPACE_CLASS))
 
 
 TRIGGER = entry_pattern(ENTRY_POINTS, "orchestrator:interview")

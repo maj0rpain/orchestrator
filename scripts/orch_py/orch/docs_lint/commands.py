@@ -15,8 +15,8 @@ import re
 from typing import List
 
 from orch import cli
-from orch.common import file_lines
-from orch.docs_lint.markdown import (SPACE, command_files, file_text, flat_text, matching_lines,
+from orch.common import SPACE, file_lines
+from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
                                      md_section, relative, skill_and_agent_files,
                                      skill_and_agent_md_files, text_lines, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH

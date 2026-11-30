@@ -18,9 +18,9 @@ from collections import Counter
 from typing import List, Optional
 
 from orch import version_bump
-from orch.common import file_lines, lines_of
+from orch.common import SPACE, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import SPACE, md_section
+from orch.docs_lint.markdown import md_section
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
 

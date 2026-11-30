@@ -14,8 +14,8 @@ from __future__ import annotations
 import re
 from typing import List
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import (SPACE, file_text, flat_lines, flat_text, md_section,
+from orch.common import file_lines, trim
+from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
                                      md_section_first_block, skill_body, skill_description)
 from orch.docs_lint.phrases import scan_names_phrase
 from orch.docs_lint.skills import QUICK, quick_step_refers
@@ -124,7 +124,7 @@ def cheapest_paragraph(path: str) -> str:
     for line in md_section(file_lines(path), TDD) or []:
         if line.startswith(CHEAPEST):
             paragraph.append(line)
-        elif paragraph and not line.strip(SPACE):
+        elif paragraph and not trim(line):
             break
         elif paragraph:
             paragraph.append(line)

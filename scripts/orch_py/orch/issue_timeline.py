@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
-from orch.common import die
+from orch.common import SPACE, die
 from orch.gh import gh_die
 from orch.marked_comment import MarkedInfo, NotText, marked_comment_info
 
@@ -169,12 +169,10 @@ def timeline_reentered(entries: List[Entry], phase: str) -> bool:
                for index in range(after + 1, len(entries)))
 
 
-# What jq's sub("\\s+$"; "") strips from a body's end.
-_TRAILING_SPACE = " \t\n\r\f\v"
-
-
 def timeline_has_body(entries: List[Entry], text: str) -> bool:
     """Whether a comment's body is <text>, trailing whitespace aside."""
-    want = text.rstrip(_TRAILING_SPACE)
-    return any((entry.comment.get("body") or "").rstrip(_TRAILING_SPACE) == want
+    # The ASCII whitespace set alone: not jq's \s, the wider Unicode set
+    # (JQ_WHITESPACE) the gone bash's sub("\\s+$"; "") stripped.
+    want = text.rstrip(SPACE)
+    return any((entry.comment.get("body") or "").rstrip(SPACE) == want
                for entry in entries)

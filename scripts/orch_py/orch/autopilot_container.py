@@ -50,7 +50,7 @@ from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import (die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
+from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
                          subshell, text_file_write, warn)
 from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
@@ -74,8 +74,6 @@ PARALLEL_VARIABLE = "ORCH_PARALLEL"
 # are not among them.
 SHADOW_PATTERN = (r"^(%s|orchestrator\.(model|effort)\.|%s$|user\.(name|email)$)"
                   % (re.escape(SETTING_PREFIX), re.escape(PARALLEL_KEY)))
-# The blanks the default IFS splits on and trims: space, tab and newline.
-IFS_BLANKS = " \t\n"
 # The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
 AGENT_KINDS = ("model", "effort")
 
@@ -234,7 +232,7 @@ def _shadows_removed(clone: Git) -> None:
         if not clone.config_unset("local", key):
             die("autopilot settings: cannot remove local " + key)
         warn("removed local %s (%s) - docker/.env is the one source of truth"
-             % (key, value.strip(IFS_BLANKS)))
+             % (key, value.strip(IFS)))
 
 
 def _global_from_env(clone: Git, key: str, value: str) -> None:

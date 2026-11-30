@@ -35,7 +35,7 @@ import re
 import stat
 from typing import List, Optional, Sequence, Union
 
-from orch.common import byte_lines, printed, read_bytes, stderr_write, stdout_write
+from orch.common import SPACE, byte_lines, printed, read_bytes, stderr_write, stdout_write
 from orch.git import Git
 from orch.shell_code import top_level
 
@@ -52,7 +52,7 @@ COVERED = (b"skills/*.md", b"agents/*.md", b"commands/*.md", b"docs/*.md",
 SCANNED = (b"skills", b"agents", b"commands", b"docs", b"scripts")
 
 # awk's POSIX [[:space:]] in the C locale.
-_SPACE = b" \t\n\v\f\r"
+_SPACE = SPACE.encode()
 _LEADING = re.compile(b"^[" + _SPACE + b"]+")
 _TRAILING = re.compile(b"[" + _SPACE + b"]+$")
 _SPACE_IN = re.compile(b"[" + _SPACE + b"]")

@@ -91,9 +91,9 @@ import tempfile
 from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import (JQ_WHITESPACE, exit_status, file_lines, jq_alternative, lines_of,
-                         plain_positive_number, read_bytes, read_raw, read_text, rm_f,
-                         stderr_write, stdout_write)
+from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, exit_status, file_lines,
+                         jq_alternative, lines_of, plain_positive_number, read_bytes, read_raw,
+                         read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
 
 NAME = "lens-bench.py"
@@ -112,8 +112,6 @@ Runner = Callable[[List[str], str, IO[bytes]], int]
 
 _JQ_TRIM = re.compile("^[%s]+|[%s]+$" % (JQ_WHITESPACE, JQ_WHITESPACE))
 _JQ_NO_SPACE = re.compile("[^%s]+" % JQ_WHITESPACE)
-# awk's [[:space:]] in the C locale.
-_AWK_SPACE = " \t\n\v\f\r"
 _WORD_CHAR = re.compile("[A-Za-z0-9_]")
 _EXTENSION = re.compile(r"\.[A-Za-z0-9]+$")
 _NUMBERED_LINE = re.compile("^ *[0-9]+(\t|→)")
@@ -792,8 +790,8 @@ def code_spans(text: str) -> List[str]:
 
 # --- map locations ---------------------------------------------------------------------
 
-_LOCATION_LEAD = re.compile("^[%s]*([-*][%s]+)?`?" % (_AWK_SPACE, _AWK_SPACE))
-_LOCATION = re.compile("[^%s`:]+:[0-9]+(-[0-9]+)?" % _AWK_SPACE)
+_LOCATION_LEAD = re.compile("^%s*([-*]%s+)?`?" % (SPACE_CLASS, SPACE_CLASS))
+_LOCATION = re.compile("[^%s`:]+:[0-9]+(-[0-9]+)?" % re.escape(SPACE))
 _AWK_NUMBER = re.compile(r"[ \t\n]*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?[ \t\n]*")
 
 
@@ -1094,7 +1092,7 @@ def frontmatter(lines: List[str], key: str) -> str:
         if line == "---":
             return ""
         if line.startswith(key + ":"):
-            value = line[len(key) + 1:].strip(_AWK_SPACE)
+            value = trim(line[len(key) + 1:])
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1]
             return value

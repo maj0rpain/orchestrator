@@ -6,8 +6,8 @@ skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
 root-relative path, a skill file's frontmatter description and its body, the
 numbered-step reader, the files-present reader and the whitespace-flattening
 helpers. Each reads a file as awk, find, grep, sed and tr read one: lines
-split on newlines alone, and whitespace POSIX [[:space:]] unless a reader
-names its own."""
+split on newlines alone, and whitespace POSIX [[:space:]] (orch.common's
+SPACE) unless a reader names its own."""
 from __future__ import annotations
 
 import glob
@@ -15,11 +15,8 @@ import os
 import re
 from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import file_lines, lines_of, read_bytes, read_raw
+from orch.common import SPACE, file_lines, lines_of, read_bytes, read_raw
 
-# POSIX [[:space:]]: space, tab, newline, vertical tab, form feed and carriage
-# return.
-SPACE = " \t\n\v\f\r"
 _HEADING = re.compile("(#+)[" + SPACE + "]")
 
 

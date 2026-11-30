@@ -7,12 +7,12 @@ import re
 from typing import List
 
 from orch import shell_code, width
-from orch.common import byte_lines, read_bytes
+from orch.common import SPACE, byte_lines, read_bytes
 
 # The finding a rule's bytes become, as the bash printed them.
 _DECODE = ("utf-8", "surrogateescape")
 # awk's POSIX [[:space:]] in the C locale.
-_SPACE = b" \t\n\v\f\r"
+_SPACE = SPACE.encode()
 _LEADING = re.compile(b"^[" + _SPACE + b"]+")
 _CONTINUED = re.compile(b"^q[" + _SPACE + b"]+")
 _OPEN_PIPE = re.compile(b"\\|[" + _SPACE + b"]*$")

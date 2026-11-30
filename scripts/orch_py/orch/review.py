@@ -61,15 +61,14 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
-from orch.common import (ORCH_DIR_NAME, capture, die, fenced, file_lines, int_as_test_reads,
-                         is_number, is_positive_int, lines_of, list_join, mkdir_p_or_die,
-                         move_files_aside, plain_number, read_raw, require_poll_knobs,
-                         rm_f_or_die, stdout_write, trim, warn)
+from orch.common import (ORCH_DIR_NAME, SPACE, SPACE_CLASS, capture, die, fenced, file_lines,
+                         int_as_test_reads, is_number, is_positive_int, lines_of, list_join,
+                         mkdir_p_or_die, move_files_aside, plain_number, read_raw,
+                         require_poll_knobs, rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
-from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, SPACE, SPACE_CLASS, FindingBody,
-                                category_for_axis, category_label_ensure, filed_severity_label,
-                                finding_body_file_new, finding_body_parse, finding_body_render,
+from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
+                                category_label_ensure, filed_severity_label, finding_body_file_new, finding_body_parse, finding_body_render,
                                 finding_flags_parse, finding_input_check, finding_location_check,
                                 needs_triage_label_ready, severity_label_ensure)
 from orch.flow_state import (Pair, flow_state_file, flow_state_get_many, recorded_pr,

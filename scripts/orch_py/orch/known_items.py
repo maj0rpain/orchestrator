@@ -19,17 +19,15 @@ from __future__ import annotations
 import re
 from typing import Iterable, List
 
-from orch.common import die, fenced, file_write_atomic, lines_of
+from orch.common import SPACE, die, fenced, file_write_atomic, lines_of
 from orch.handoff import section_body
 
-# The blanks awk's [[:space:]] matches.
-BLANKS = " \t\n\v\f\r"
 _NOTHING = re.compile(r"None( declined)?\.?")
 
 
 def text_entries(lines: Iterable[str]) -> List[str]:
     """The entries of <lines>, in order."""
-    trimmed = [line.rstrip(BLANKS) for line in lines]
+    trimmed = [line.rstrip(SPACE) for line in lines]
     entries: List[str] = []
     entry = ""
     bullet = False
@@ -44,16 +42,16 @@ def text_entries(lines: Iterable[str]) -> List[str]:
     for line, fence in zip(trimmed, fenced(trimmed)):
         if not line:
             continue
-        if fence or line[0] in BLANKS:
+        if fence or line[0] in SPACE:
             if bullet:
-                entry += " " + line.lstrip(BLANKS)
+                entry += " " + line.lstrip(SPACE)
             else:
                 flush()
-                entry = line.lstrip(BLANKS)
+                entry = line.lstrip(SPACE)
                 flush()
         elif line.startswith("- "):
             flush()
-            entry = line[2:].lstrip(BLANKS)
+            entry = line[2:].lstrip(SPACE)
             bullet = True
         else:
             flush()
