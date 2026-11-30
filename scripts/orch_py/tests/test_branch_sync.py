@@ -2,8 +2,8 @@
 module's run, against real repositories with a real bare origin under
 tmp_path: a base sync's logic is git's merge, merge-base and push, which a
 fake would only restate. Checked through tips, merge parents, git config,
-state.json and what reached the bare origin; each message, exit code and
-order of checks is the bash verb's, verbatim."""
+state.json and what reached the bare origin; each expected message, exit
+code and order of checks is the verb's contract, verbatim."""
 from __future__ import annotations
 
 import json

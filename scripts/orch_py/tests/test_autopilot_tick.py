@@ -206,8 +206,8 @@ class Ticker:
 
 @pytest.fixture
 def t(tmp_path, seed, proc, claude_bin, monkeypatch):
-    # The tick enters the main checkout, as bash's cd does: the case's
-    # directory is restored after it.
+    # The tick enters the main checkout: the case's directory is restored
+    # after it.
     monkeypatch.chdir(tmp_path)
     return Ticker(tmp_path, seed, proc, claude_bin)
 

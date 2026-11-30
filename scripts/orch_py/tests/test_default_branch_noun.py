@@ -2,8 +2,8 @@
 module's run_default_branch: the lookup's three sources against FakeGit and
 the gh fake, and --sha against a real clone of a real bare origin under
 tmp_path, since its no-fetch promise is about the remote-tracking ref a fake
-would only restate. Each output, message and exit code is the bash noun's,
-verbatim."""
+would only restate. Each expected output, message and exit code is the
+noun's contract, verbatim."""
 from __future__ import annotations
 
 import pytest

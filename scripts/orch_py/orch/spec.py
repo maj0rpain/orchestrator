@@ -248,9 +248,9 @@ def spec_round_hold(directory: str, blocks: str) -> None:
 
 
 def _ends_with(path: str, log: str) -> bool:
-    """Whether the file at <path> ends with <log> and a newline, as bash's
-    `$(tail -c <n>)` compares it, its trailing newlines dropped; false when
-    it cannot be read."""
+    """Whether the file at <path> ends with <log> and a newline: its last
+    bytes, as many as <log> and a newline take, compared to <log> with their
+    trailing newlines dropped; false when it cannot be read."""
     want = (log + "\n").encode("utf-8", "surrogateescape")
     try:
         with open(path, "rb") as f:

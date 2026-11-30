@@ -4,7 +4,8 @@ retire against FakeGit and the gh fake, base-sha against real repositories
 with a real origin under tmp_path, since its fallback is git's merge-base,
 which a fake would only restate - as are create's and off's full-ref naming
 beside same-named tags and git's own refusal of a clashing checkout. Each
-message, exit code and order of checks is the bash noun's, verbatim."""
+expected message, exit code and order of checks is the noun's contract,
+verbatim."""
 from __future__ import annotations
 
 import json

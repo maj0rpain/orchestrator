@@ -420,8 +420,8 @@ def test_a_checkout_made_again_at_its_path_is_never_handed_the_old_result(
 def bash_record(root, command, main=None, **files):
     """A record of <command> in the checkout <root>, in the store of the main
     checkout <main> (<root> when None), as a call names and writes it: its
-    root, its checkout's identity token (made, as bash makes one, when the
-    checkout has none), the checkout's state now, and <files>, each file name
+    root, its checkout's identity token (made when the checkout has none),
+    the checkout's state now, and <files>, each file name
     mapped to its text, or to None for a file left out. Its directory."""
     token_file = store(root) / "id"
     if not token_file.exists():
@@ -551,7 +551,8 @@ def planted():
     kill_recorded(*groups, group=True)
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="bash records /proc start times")
+@pytest.mark.skipif(not os.path.isdir("/proc/self"),
+                    reason="bash runners recorded /proc start times")
 def test_a_bash_left_live_record_is_attached_to_then_stopped_once_stale(
         repo, tmp_path, capsys, planted):
     command = gated(tmp_path)

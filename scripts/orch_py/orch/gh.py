@@ -265,7 +265,7 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
     return any(have.translate(_ASCII_LOWER) == want for have in labels)
 
 
-# --- answers, as the bash readers split them -------------------------------
+# --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
 ISSUE_SEARCH_CAP = 1000
@@ -307,8 +307,7 @@ def any_labelled_limit_warn(env: Mapping[str, str], count: int, *labels: str) ->
 
 
 def _captured_lines(text: str) -> List[str]:
-    """The lines of an answer read as the bash readers capture it: every
-    trailing newline dropped first."""
+    """The lines of an answer, every trailing newline dropped first."""
     return lines_of(text.rstrip("\n"))
 
 
@@ -480,8 +479,8 @@ def jq_text(value) -> str:
 
 
 def parse_user(text: str) -> Tuple[str, str]:
-    """`gh api user`'s answer as the bash entrypoint's `jq -r '.login //
-    empty'` and `'.id // empty'` read it: the login and the id, each "" where
+    """`gh api user`'s answer as `jq -r '.login // empty'` and
+    `'.id // empty'` take it: the login and the id, each "" where
     it is absent, null or false, and both "" for an answer that is no object.
     Unparsed where it is not JSON."""
     answer = _json(text)
@@ -550,8 +549,8 @@ def _jq_unique(values: list) -> list:
 
 
 def _jq_raw_lines(values: Sequence[object]) -> List[str]:
-    """The lines `jq -r` prints for <values>, captured as the bash readers
-    capture them: every trailing empty line dropped."""
+    """The lines `jq -r` prints for <values>, every trailing empty line
+    dropped."""
     return _captured_lines("".join(jq_text(value) + "\n" for value in values))
 
 
@@ -735,8 +734,8 @@ CLAIM_FIELDS = ("host", "pid", "phase", "started")
 
 
 def claim_row(ref: str, message: str) -> ClaimRow:
-    """The claim the ref <ref>'s commit <message> records, as bash
-    adapter_claim_list read it: the issue from the ref's last part, each
+    """The claim the ref <ref>'s commit <message> records: the issue from
+    the ref's last part, each
     field the first `<field>: ` line after the subject."""
     body = "\n" + message
     values = []

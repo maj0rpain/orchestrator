@@ -87,8 +87,7 @@ def run(argv: List[str], root: str, env: Optional[Mapping[str, str]] = None,
         clock: Callable[[], float] = time.time) -> int:
     """`orch.sh state <op>` on the flow state of the checkout root <root>
     cli.main resolved: the process's environment and the system clock unless
-    a test hands in others; a missing or empty op is get, as bash's
-    ${1:-get} read it."""
+    a test hands in others; a missing or empty op is get."""
     env = os.environ if env is None else env
     state_file = flow_state_file(root)
     op, rest = (argv[0] or "get", argv[1:]) if argv else ("get", [])

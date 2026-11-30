@@ -659,7 +659,8 @@ def test_a_resume_skips_every_write_a_bash_written_applied_log_records(root, see
     seed.fail("adapter_issue_comment")
     assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
     seed.unfail()
-    # bash's labels for the writes that landed, word for word.
+    # The labels the deleted bash spec_review_write wrote for the writes that
+    # landed, word for word.
     (d / "applied.log").write_text(
         "ticket #20's body\nunblock #21 by #20\nblock #20 by #21\nthe body of issue #14\n")
     for operation in ("adapter_issue_body_edit", "adapter_blocker_add",

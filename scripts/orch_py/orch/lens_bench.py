@@ -130,8 +130,8 @@ class _Usage(Exception):
 
 
 class _Exited(Exception):
-    """A step that failed with no message of ours, as bash's errexit ends
-    the script: the status it exits with."""
+    """A step that failed with no message of ours, ending the run: the
+    status it exits with."""
 
 
 class _Signalled(BaseException):

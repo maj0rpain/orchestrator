@@ -491,10 +491,9 @@ def bundled_marker(b: str):
 
 
 def scan_args(args: List[str]) -> Tuple[bool, str, str]:
-    """scan's arguments, as the bash verb reads them: whether --all is
-    given, the explicit issue and the --pr filter, each "" when not given.
-    Dies with the usage on any other shape, or on an issue or a PR that is
-    not a plain number."""
+    """scan's arguments: whether --all is given, the explicit issue and the
+    --pr filter, each "" when not given. Dies with the usage on any other
+    shape, or on an issue or a PR that is not a plain number."""
     every, pr_filter, rest = False, "", []
     i = 0
     while i < len(args):

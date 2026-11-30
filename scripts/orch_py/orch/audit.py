@@ -374,8 +374,7 @@ def list_split(text: str) -> List[str]:
 
 
 def list_lines(text: str) -> List[str]:
-    """The non-empty lines of list_split's entries, one after another, as the
-    bash reader's `read` loop over them walks them."""
+    """The non-empty lines of list_split's entries, one after another."""
     return [line for item in list_split(text) for line in item.split("\n") if line]
 
 
@@ -486,9 +485,8 @@ def _para_reference(para: str, starts: List[int], lines: List[int]) -> Optional[
 
 
 def _record_read(audit_run: Run) -> None:
-    """The run's kind and commit, read from its record as bash's `read -r
-    key val` loop reads them: each newline-ended line's first word and the
-    rest, trimmed; the last of each wins."""
+    """The run's kind and commit, read from its record: each newline-ended
+    line's first word and the rest, trimmed; the last of each wins."""
     path = audit_run.directory + "/record"
     if not os.path.isfile(path):
         die("%s holds no audit run record: make a run with orch.sh audit begin" % audit_run.directory)

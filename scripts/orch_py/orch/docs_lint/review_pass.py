@@ -158,7 +158,7 @@ def scan_test_cost_smells(root: str) -> List[str]:
     """One line per test-cost smell missing from the Standards reviewer's
     ## Test-cost smells section, or named in bold inside its ## Smell
     baseline, and one when the section is missing - a missing section then
-    leaving every smell unnamed, as the bash rule read it."""
+    leaving every smell unnamed."""
     lines = file_lines(root + "/" + STANDARDS)
     base = flat_lines(md_section(lines, "## Smell baseline"))
     section = md_section(lines, "## Test-cost smells")

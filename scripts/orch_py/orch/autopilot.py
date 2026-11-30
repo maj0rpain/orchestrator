@@ -75,8 +75,7 @@ def autopilot_active(env: Mapping[str, str]) -> bool:
 
 def autopilot_block_values(text: str, key: str) -> List[str]:
     """The value of each `<key>: <value>` line in <text>'s `## Autopilot`
-    section, trimmed, in order, as bash's autopilot_block_values read it: a
-    line whose value is blank holds none."""
+    section, trimmed, in order: a line whose value is blank holds none."""
     # Imported here: the handoff module reads this one at its own import.
     from orch.handoff import section_body
 
@@ -325,7 +324,7 @@ def watch_every(args: List[str]) -> int:
 
 def dispatch(ap: Autopilot, op: str, args: List[str]) -> int:
     """Runs the verb <op> on <args>, its exit code; refuses an unknown op
-    and arguments the verb does not take, as bash's cmd_autopilot does."""
+    and arguments the verb does not take."""
     if op in VERBS:
         count, tail, verb = VERBS[op]
         if len(args) != count:
@@ -651,8 +650,8 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
     """`autopilot sync <issue>`: a Sync request filed on an open orch:done
     issue, through the Standing sync request transition - refused, with an
     `orch: ` message, for an issue that is closed, not at orch:done or
-    already carrying orch:sync. It reads the issue's labels alone: no side
-    checkout, as bash's autopilot_sync reads none."""
+    already carrying orch:sync. It reads the issue's labels alone, and no
+    side checkout."""
     from orch.gh import gh_die
     from orch.standing import (STANDING_SYNC_LABEL, phase_label, standing_read_or_die,
                                standing_sync_request)
@@ -797,9 +796,8 @@ class Watch:
 
     def tick_status(self) -> int:
         """Starts one tick, a fresh `orch.sh autopilot tick` with stdin from
-        /dev/null and stdout dropped, as bash's background job has them,
-        held as the tick it waits on, and waits for it: its exit status as
-        bash's wait gives it (started)."""
+        /dev/null and stdout dropped, held as the tick it waits on, and
+        waits for it: its exit status as bash's wait gives it (started)."""
         code = started(self.ap, [orch_sh(), "autopilot", "tick"], hold=self.hold,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         self.tick = None
@@ -1510,11 +1508,10 @@ def tick_verb(ap: Autopilot) -> int:
                                standing_read)
 
     gate(ap)
-    # Exported, as bash's, to every child; the gh adapter's limit handling
+    # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
     ap.env["ORCH_AUTOPILOT_TICK"] = "1"  # type: ignore[index]
-    # Read first, as bash reads them: a bad value dies before any GitHub
-    # call.
+    # Read first: a bad value dies before any GitHub call.
     cap = int(ap.setting("cap")[0])
     auto_sync, _ = ap.setting("auto-sync")
     main = main_checkout_or_die(ap.git)
@@ -1845,7 +1842,7 @@ def run_verb(ap: Autopilot, issue: str) -> int:
         die("no side checkout records issue #" + issue)
     recorded = recorded_of(side, "phase")
     # Marked before the start-up read: a GitHub limit it meets writes the
-    # pause. Exported, as bash's, to every child.
+    # pause. Exported to every child.
     ap.env["ORCH_AUTOPILOT_RUN"] = "1"  # type: ignore[index]
     pid = os.getpid()
     # The run record is made once, before the start-up read, so stale

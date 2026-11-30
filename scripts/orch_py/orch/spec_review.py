@@ -177,8 +177,8 @@ def prompt_line(label: str, path: str) -> str:
 
 def plan_handoff(gh, env: Mapping[str, str], root: str) -> str:
     """The Fidelity prompt's plan handoff, the path `handoff path spec`
-    prints; dies, as bash's capture of it does, quoting its message or naming
-    the path that does not exist."""
+    prints; dies quoting its message or naming the path that does not
+    exist."""
     answer, err, code = capture(lambda: handoff_path("spec", gh, env, root))
     if code == 0 and answer[1]:
         return answer[0]

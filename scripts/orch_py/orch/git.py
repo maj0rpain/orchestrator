@@ -89,8 +89,7 @@ class GitFailure(NamedTuple):
 
 
 def git_failed(failure: Optional[GitFailure]) -> bool:
-    """Hands a failed git run's stderr on, as bash let it through: whether
-    the run failed."""
+    """Hands a failed git run's stderr on: whether the run failed."""
     if failure is None:
         return False
     stderr_write(failure.stderr)
@@ -320,8 +319,7 @@ class Git:
 
     def origin_url(self) -> Optional[str]:
         """The `origin` remote's URL; None when the repository has no origin,
-        or there is no repository - any failure of the read, as the bash
-        resolver's `git remote get-url origin 2>/dev/null` takes it."""
+        or there is no repository - any failure of the read."""
         return self._output(["remote", "get-url", "origin"])
 
     def toplevel(self) -> Optional[str]:
@@ -524,7 +522,7 @@ class Git:
         return self._run_at_top(["check-ref-format", "--branch", name]).returncode == 0
 
     # The planning allowlist's dirty-path scan's operation, run at the top
-    # level as bash's `git -C "$ROOT" status` is.
+    # level.
 
     def dirty_paths(self) -> Union[List[str], str]:
         """Every path with tracked changes, staged or not, or an untracked
@@ -670,9 +668,8 @@ class Git:
             return None
         return run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
 
-    # Side-checkout add's operations, run in the main checkout they name, as
-    # bash's add runs them after its `cd "$main_root"`: the sweep before them
-    # may have removed the checkout the command ran in.
+    # Side-checkout add's operations, run in the main checkout they name: the
+    # sweep before them may have removed the checkout the command ran in.
 
     def fetch_branch_at(self, checkout: str, branch: str) -> bool:
         """`git -C <checkout> fetch --quiet origin
@@ -715,8 +712,7 @@ class Git:
         return self._run(["-C", checkout, "worktree", "prune"]).returncode == 0
 
 
-    # The git exclude writer's operation, run where the adapter runs, as the
-    # bash writer's `git rev-parse` is.
+    # The git exclude writer's operation, run where the adapter runs.
 
     def git_common_dir(self) -> Optional[str]:
         """The clone's common directory, whose info/exclude is the one git
@@ -867,7 +863,7 @@ class Git:
         return self._failure(["checkout", "-q", name])
 
     # The ticket nouns' operations: a ticket branch made and deleted where the
-    # adapter runs, as bash's ticket-worktree add and teardown run them.
+    # adapter runs.
 
     def branch_create(self, name: str, start: str) -> Optional[GitFailure]:
         """`git branch -q --no-track <name> <start>`: a new local branch at
@@ -922,7 +918,7 @@ class Git:
         """The unmerged paths of the checkout at <path>, `git -C <path> diff
         --name-only --diff-filter=U`'s lines: what tells a rebase stopped on a
         conflict from one failing any other way. Empty when there are none,
-        and when the listing cannot run, as bash's `|| unmerged=""` read it."""
+        and when the listing cannot run."""
         run = self._run(["-C", path, "diff", "--name-only", "--diff-filter=U"])
         if run.returncode != 0:
             return []

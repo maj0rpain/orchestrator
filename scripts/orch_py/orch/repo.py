@@ -176,8 +176,8 @@ class RepoPin:
 
 OPS = "show"
 
-# The flags repo show takes, read as bash read them: its arguments joined by
-# one space, so one empty argument is no flag at all.
+# The flags repo show takes, read from its arguments joined by one space, so
+# one empty argument is no flag at all.
 SHOW_FLAGS = ("", "--name", "--host")
 
 

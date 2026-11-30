@@ -2,8 +2,8 @@
 against FakeGit with the checkout and its round directory under tmp_path:
 each call checked by its stdout, its exit code, its `orch:` lines and the
 view.md it saves or leaves, as the bash spec-review check answered. The
-expected views are the ones the bash spec-review check sections pinned, so the
-Python views match bash's for the same batch."""
+expected views are the ones the bash spec-review check sections pinned for
+the same batch."""
 from __future__ import annotations
 
 import os

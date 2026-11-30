@@ -82,8 +82,8 @@ def side_checkout_marker(git, path: str) -> Optional[str]:
 
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
-    """The issue the ownership marker of the worktree at <path> records, as
-    bash side_checkout_marker_issue_into read it; None when it carries no marker, or
+    """The issue the ownership marker of the worktree at <path> records;
+    None when it carries no marker, or
     the marker's content - the whole file, trailing newlines dropped, judged
     as one value - is no plain issue number (a marker of more than one line
     or holding a NUL byte included). For a readable git pointer it starts no
@@ -161,7 +161,7 @@ def side_checkout_free_slug(main_root: str, title: str, issue: str) -> str:
 # Finished is read from GitHub's PR state, never git ancestry: a squash or
 # rebase merge never makes the branch an ancestor of its base (ADR-0037).
 
-# A verdict's codes, as bash's finished checks return them: finished; not
+# A verdict's codes: finished; not
 # finished, the reason given; or the verdict could not be read, GitHub or
 # the checkout's own git status, the reason naming which, and its error.
 FINISHED, NOT_FINISHED, UNREAD = 0, 1, 2
@@ -491,7 +491,7 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
 
 def _default_once(gh, git, env: Mapping[str, str]) -> Tuple[object, Callable[[], str]]:
     """<gh> with its default-branch answer asked of GitHub once (pr's
-    DefaultOnce), and the default branch read through it - bash's memo of
+    DefaultOnce), and the default branch read through it: the one memo of
     the default branch, which a sweep, its merged-PR closes and add share."""
     from orch.pr import DefaultOnce
 

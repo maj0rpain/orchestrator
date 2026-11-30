@@ -73,9 +73,9 @@ def scan_ask_tool_names(root: str) -> List[str]:
 
 
 def reference_lines(root: str) -> Optional[List[str]]:
-    """The lines of <root>'s reference, as the bash's awk reads them: None
-    when the file cannot be opened, where awk dies before its END block and
-    prints nothing; none for a directory, which awk skips."""
+    """The lines of <root>'s reference: None when the file cannot be
+    opened, so a check that reads it reports nothing; none for a directory,
+    which reads as empty."""
     path = os.path.join(root, REFERENCE)
     if os.path.isdir(path):
         return []

@@ -143,9 +143,9 @@ def recorded_base_into(gh, git, pin, branch: str) -> str:
 def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
     """The base branch <branch> belongs to: the one recorded for it, else
     the base branch in effect now (base_in_effect), the default branch the
-    callable <default> answers - for a caller that already holds it, as
-    bash's seeded default-branch memo is, so the rule asks GitHub nothing of
-    its own."""
+    callable <default> answers - for a caller that already holds it, such
+    as a seeded default-branch memo, so the rule asks GitHub nothing of its
+    own."""
     recorded = branch_base_get(git, branch)
     if recorded is not None:
         return recorded
@@ -228,7 +228,7 @@ def set_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]
     now in effect, says the flow keeps it: the setting reaches only flows
     started after it. An existing state file is read once, before origin is
     asked, which doubles as its readability check. The default branch is
-    read at most once, as bash's memo read it."""
+    read at most once."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
     branch, flow = "", False
     for arg in argv:

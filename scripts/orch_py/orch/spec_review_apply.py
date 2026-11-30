@@ -20,8 +20,8 @@ the whole batch.
 The GitHub writes go in a fixed order - ticket text edits, then edges, then
 the body, then the retire, then the changelog comment - each through write(),
 which appends its label to <dir>/applied.log once it lands. The labels are
-the bash spec_review_write's, word for word, so a log bash wrote before the
-noun's cutover resumes here.
+the ones the deleted bash spec_review_write used, word for word, so a log
+bash wrote before the noun's cutover resumes here.
 The answer is saved (orch/spec.py's spec_round_answer_save) before the first
 write, so `apply <dir> --resume --round <k>/<n>` reruns a dead apply with it,
 skipping the writes applied.log records; with the changelog comment landed
@@ -91,10 +91,9 @@ def logged(directory: str, label: str) -> bool:
 
 def landed(directory: str) -> str:
     """The writes <directory>/applied.log records, joined for a message, or
-    "nothing" when none landed - each line a newline ends, as bash's read
-    loop takes them. An applied.log that exists but cannot be read gives
-    `unknown (could not read <log>)`: this text only words another death, so
-    it never dies itself."""
+    "nothing" when none landed - each line a newline ends. An applied.log
+    that exists but cannot be read gives `unknown (could not read <log>)`:
+    this text only words another death, so it never dies itself."""
     text = read_raw(_log(directory))
     if text is None and os.path.exists(_log(directory)):
         return "unknown (could not read %s)" % _log(directory)

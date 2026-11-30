@@ -3,7 +3,7 @@ unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
 @@ grammars read each line with, the plain-number tests every verb checks its
 issue numbers with - any plain number, and one with no leading zero - the
 decimal-number tests and the poll-knob check a waiting verb reads its knobs
-with, the trim bash's trim makes, the word split bash's read -r makes, the
+with, the whitespace trim, the word split bash's read -r makes, the
 atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the lines
@@ -117,7 +117,7 @@ def _stream_write(stream, text: str) -> None:
 
 def plain_number(text: str) -> bool:
     """Whether <text> is a plain number: one or more ASCII digits and nothing
-    else, as bash's `''|*[!0-9]*` refusal reads one."""
+    else."""
     return text.isdigit() and text.isascii()
 
 
@@ -135,8 +135,8 @@ def int_as_test_reads(text: str) -> Optional[int]:
 
 
 def plain_positive_number(text: str) -> bool:
-    """Whether <text> is a plain number (plain_number) with no leading zero,
-    as bash's `''|*[!0-9]*|0*` refusal reads one."""
+    """Whether <text> is a plain number (plain_number) with no leading
+    zero."""
     return plain_number(text) and not text.startswith("0")
 
 
@@ -151,7 +151,7 @@ _SPACE = " \t\n\r\v\f"
 
 
 def trim(text: str) -> str:
-    """<text> with leading and trailing whitespace removed, as bash's trim."""
+    """<text> with leading and trailing whitespace removed."""
     return text.strip(_SPACE)
 
 
@@ -178,8 +178,8 @@ _NUMBER = re.compile(r"[0-9]+\.?[0-9]*|\.[0-9]+")
 
 
 def is_number(text: str) -> bool:
-    """Whether <text> is a non-negative decimal number, as bash's is_number
-    read one: digits with at most one point, and not the point alone."""
+    """Whether <text> is a non-negative decimal number: digits with at most
+    one point, and not the point alone."""
     return _NUMBER.fullmatch(text) is not None
 
 
@@ -408,8 +408,7 @@ def move_files_aside(directory: str, dest: str, what: str, names: Sequence[str])
     was, its bash copy gone.
     A <dest> already holding one of them is refused, naming <what>, before
     any move; a <dest> that merely exists is fine. Dies, too, when <dest>
-    cannot be made or a file cannot be moved, where bash's mkdir or mv
-    stops it."""
+    cannot be made or a file cannot be moved."""
     if not any(os.path.exists(os.path.join(directory, name)) for name in names):
         return
     if any(os.path.exists(os.path.join(dest, name)) for name in names):
@@ -515,7 +514,7 @@ def dir_stamp(clock: Callable[[], float] = time.time) -> str:
 def _exclude_file(git) -> str:
     """The clone's shared info/exclude, under the common directory the git
     adapter <git> reads - the only one git reads, so a linked worktree writes
-    it too. Under "" when the read fails, as the bash writer's is."""
+    it too. Under "" when the read fails."""
     return (git.git_common_dir() or "") + "/info/exclude"
 
 

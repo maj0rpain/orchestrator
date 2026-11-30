@@ -94,8 +94,8 @@ _REFERENCE = re.compile(r"(?:^|[^\w])(?:refs|closes|fixes|resolves):?\s+#([0-9]+
 
 def current_open_pr(gh, git, code: int) -> Optional[int]:
     """The current branch's open PR number, the newest the Trust module
-    trusts, or None when the branch has none - bash's exit 1. Every other
-    failure dies with <code>, where bash dies 2: a detached HEAD;
+    trusts, or None when the branch has none. Every other failure dies
+    with <code>: a detached HEAD;
     no repo (checked here, after the detached-HEAD check, so nothing reaches
     gh unpinned); a GitHub that cannot be read; a listing that does not
     parse."""

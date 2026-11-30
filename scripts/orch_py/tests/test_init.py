@@ -3,8 +3,8 @@ planning-allowlist refusals, the adoption gate, the trust warning, the seed
 and the folders it makes run in-process against FakeGit and the gh fake, the
 dirty list faked through FakeGit's dirty_paths; the archive of a done flow and
 the git exclude run against real repositories under tmp_path, since git's
-worktree semantics are git's. Every expected message is bash cmd_init's,
-verbatim."""
+worktree semantics are git's. Every expected message is the exact text
+init prints."""
 from __future__ import annotations
 
 import json
@@ -83,8 +83,9 @@ SEED_GOLDEN = Path(__file__).resolve().parent / "flow_state" / "seed"
 @pytest.mark.parametrize("name, argv", [("no-issue", ()), ("issue", ("--issue", "42"))])
 def test_init_writes_bash_init_s_state_file_byte_for_byte_and_prints_the_slug(
         root, seed, capsys, name, argv):
-    """The seed golden files are bash init's state.json for slug seed-golden,
-    base rélease/2.0 and CLOCK (see test_flow_state)."""
+    """The seed golden files are the state.json the deleted bash init wrote
+    for slug seed-golden, base rélease/2.0 and CLOCK (see
+    test_flow_state)."""
     seed.issue(42, "open", "ready-for-agent")
 
     assert orch_init(seed, checkout_git(root, base="rélease/2.0"), "Seed Golden", *argv) == 0

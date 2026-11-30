@@ -2,8 +2,8 @@
 for the Fidelity lens under autopilot, the gh fake on a store FakeStore
 seeds, with the checkout, its round directories, its state.json and its
 handoff and scratch folders under tmp_path - each call
-checked by its stdout, its exit code and its `orch:` line, as the bash
-spec-review prompt answers. The plan handoff is the path `handoff path spec`
+checked by its stdout, its exit code and its `orch:` line. The plan
+handoff is the path `handoff path spec`
 gives: the file adapter's, and under autopilot the comment adapter's copy of
 the issue's live plan handoff comment."""
 from __future__ import annotations

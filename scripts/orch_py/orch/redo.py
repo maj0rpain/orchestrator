@@ -112,7 +112,7 @@ def redo_retire_attempt(state_file: str, git, gh_of, issue: str, slug: str, n: s
     if pr:
         gh = gh_of()
         gh_or_die("close PR #" + pr, gh.pr_close, int(pr), pr_closed_note(new_branch))
-    # branch retire's printed name is bash's `>/dev/null`'d stdout.
+    # branch retire's printed name is dropped.
     with contextlib.redirect_stdout(io.StringIO()):
         branch_retire(git, branch, new_branch)
     # Recorded immediately: the rename already happened for real, so

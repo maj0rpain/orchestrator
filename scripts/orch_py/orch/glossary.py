@@ -13,9 +13,9 @@ aliases, split at commas outside parentheses, a trailing period dropped; an
 alias ends at its first (, and one with a parenthetical note is scoped.
 
 Every file is read as UTF-8 with surrogateescape, so bytes that are not UTF-8
-never raise, and one that cannot be opened reads as empty, as bash's awk read
-it. Case-folding, whitespace and word characters are Python's Unicode defaults
-(str.lower, \\s, \\w), as gawk's are in a UTF-8 locale.
+never raise, and one that cannot be opened reads as empty. Case-folding,
+whitespace and word characters are Python's Unicode defaults (str.lower, \\s,
+\\w), as gawk's are in a UTF-8 locale.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes and
 `orch:` messages. Every op reads GLOSSARY.md at the repo root only; one that
