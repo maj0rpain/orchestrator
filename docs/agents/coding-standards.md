@@ -61,11 +61,17 @@ second value, give it a second name rather than reusing the first.
 
 ## 5. Read a process substitution to EOF
 
-Never leave a `while read … done < <(…)` loop early with `return`, `break` or
-`exit`: the producer may still be writing, and where `SIGPIPE` is ignored it
-prints a write error on stderr. Load the output with `mapfile -t` first and loop
-over the array, or iterate a variable's words directly when there is no producer
-to run.
+In the remaining bash (`scripts/orch.sh`, `scripts/test/all.sh`), never leave
+a `while read … done < <(…)` loop early with `return`, `break` or `exit`: the
+producer may still be writing, and where `SIGPIPE` is ignored it prints a write
+error on stderr. Capture the whole output into a variable first
+(`out="$(…)"`), then loop over its lines with
+`while IFS= read -r line; do …; done <<< "$out"`, which may be left early,
+since no producer is still running. Skip that loop when `out` is empty: a
+here-string of empty output still feeds it one empty line, where the
+process-substitution loop ran no iteration. Or iterate a variable's words
+directly when there is no producer to run. Both work on bash 3.2, which
+`orch.sh` must run on.
 
 ## 6. A per-item helper starts no external command for work bash can do
 
