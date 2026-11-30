@@ -454,12 +454,22 @@ def test_issue_open_blockers_is_the_summary_count_or_none(fixture_gh):
     assert gh.issue_open_blockers(6) is None
 
 
+BLOCKERS_STATES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
+                   "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
+
+
 def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
-    fixture_gh.reply(["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",
-                      "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"'],
-                     "3\tOPEN\n4\tCLOSED\n")
+    fixture_gh.reply(BLOCKERS_STATES, "3\tOPEN\n4\tCLOSED\n")
 
     assert real_gh(fixture_gh).blockers_states(5) == [(3, "OPEN"), (4, "CLOSED")]
+
+
+def test_a_blocker_states_listing_that_does_not_parse_fails(fixture_gh):
+    fixture_gh.reply(BLOCKERS_STATES, "3\tOPEN\nnull\tOPEN\n")
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).blockers_states(5)
+    assert failed.value.stderr == "gh answered a listing that does not parse: null\tOPEN"
 
 
 SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
@@ -499,7 +509,7 @@ def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh):
 
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh).blockers(5)
-    assert failed.value.stderr == "gh answered a blocker that does not parse: null"
+    assert failed.value.stderr == "gh answered a listing that does not parse: null"
 
 
 def api_id_argv(number):
@@ -566,7 +576,7 @@ def test_an_open_titles_listing_that_does_not_parse_fails(fixture_gh):
 
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh).issues_open_titles()
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == "gh answered a listing that does not parse: x\tOdd"
 
 
 AUTHORSHIP = [

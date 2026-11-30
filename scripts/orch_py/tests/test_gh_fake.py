@@ -159,6 +159,15 @@ def test_a_lagging_sub_issue_listing_answers_the_stale_listing(seed, store):
     assert gh.sub_issues(10) == [SubIssue(11, "OPEN", 0)]
 
 
+def test_a_lagging_blocker_listing_that_does_not_parse_fails_as_the_adapter_does(seed, store):
+    seed.issue(12, "open")
+    seed.lag("adapter_blockers", 1, "null")
+
+    with pytest.raises(GhFailed) as failed:
+        fake(store).blockers(12)
+    assert failed.value.stderr == "gh answered a listing that does not parse: null"
+
+
 @pytest.mark.parametrize("call", [lambda gh: gh.sub_issues(99), lambda gh: gh.blockers(99)])
 def test_a_sub_issue_or_blocker_read_of_an_issue_the_store_lacks_fails(store, call):
     with pytest.raises(GhFailed) as failed:
