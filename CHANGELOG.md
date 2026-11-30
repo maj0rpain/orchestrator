@@ -1,5 +1,15 @@
 # Changelog
 
+## 6.15.0
+
+The autopilot container's env file sets the parallel cap with a new
+`ORCH_PARALLEL` variable: a set value is written to the global
+`orchestrator.parallel` at every start, an unset or empty one clears it so the
+default of 3 applies, a local `orchestrator.parallel` in the clone is removed
+with the usual shadow-removal warning, and a value that is not a positive
+integer stops the container in its environment check. The env example's memory
+sizing now counts up to the parallel cap's verification runs per session.
+
 ## 6.14.9
 
 The autopilot image now runs `tini` as PID 1, with the watcher as its only
