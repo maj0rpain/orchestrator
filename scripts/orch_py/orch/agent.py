@@ -290,6 +290,12 @@ def agent_host(args: Sequence[str]) -> str:
     return AGENT_DEFAULT_HOST
 
 
+def agent_require_kind(host: str, kind: str) -> None:
+    """Dies unless <kind> is one of <host>'s setting kinds."""
+    if kind not in HOST_SPECS[host].kinds:
+        die("host %s has no %s setting" % (host, kind))
+
+
 def agent_require_role(role: str) -> None:
     """Dies unless <role> is one of AGENT_ROLES."""
     if role not in AGENT_ROLES:
@@ -682,6 +688,7 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         arg = rest[i]
         if arg in ("--model", "--effort"):
             kind = arg[2:]
+            agent_require_kind(host, kind)
             if i + 1 >= len(rest):
                 die("%s needs a value (want %s)" % (arg, agent_values(kind, host)))
             if kind in vals:
@@ -742,6 +749,7 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
     while i < len(rest):
         arg = rest[i]
         if arg in ("--model", "--effort"):
+            agent_require_kind(host, arg[2:])
             kinds.append(arg[2:])
             i += 1
         elif arg == "--global":
