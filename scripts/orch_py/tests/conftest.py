@@ -5,6 +5,10 @@ The real-gh guard: a stub gh first on PATH that logs its arguments and exits
 1. It answers nothing, so a test that reaches gh without a fixture gh of its
 own (which goes ahead of it) fails, and the guard's teardown fails the test
 naming each logged call.
+
+Every test's whole protocol runs under the protocol bound, whose hooks it
+imports from protocol_bound, and a fixture teardown stops a process it
+started through stop.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ import calendar
 import json
 import locale
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -30,6 +35,9 @@ from orch.git import FakeGit, Git, Worktree
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
 from orch.triage_labels import LABELS_DOC
+# The protocol bound's hooks, which pytest finds by name here.
+from protocol_bound import (pytest_configure, pytest_exception_interact,  # noqa: F401
+                            pytest_runtest_protocol, pytest_unconfigure)
 
 # A gh failure's stderr: its first line is the reason a message names.
 GH_502 = "HTTP 502: Bad Gateway\nsecond line"
@@ -51,6 +59,54 @@ PACKAGE_BOOTSTRAP = (
     "import runpy\n"
     "runpy.run_module('orch', run_name='__main__', alter_sys=True)\n"
 )
+
+# os.kill and os.killpg as they are when this setup is imported, before any
+# test fakes them, for a teardown to stop what a test started whatever the
+# test faked.
+REAL_KILL = os.kill
+REAL_KILLPG = os.killpg
+# The most seconds a teardown waits for a process it stopped. The protocol
+# bound backs it.
+TEARDOWN_WAIT = 5
+
+
+def stop(*started, group=False):
+    """Stops each of <started>, started Popens, or with <group> the process
+    group each leads: SIGKILL to every one through the real kill saved above,
+    then one wait of at most TEARDOWN_WAIT for them all. A process already
+    gone is no error. Those still there when the wait runs out are left as
+    they are, and the stop fails naming each."""
+    for popen in started:
+        try:
+            if group:
+                REAL_KILLPG(popen.pid, signal.SIGKILL)
+            elif popen.poll() is None:
+                REAL_KILL(popen.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    deadline = time.monotonic() + TEARDOWN_WAIT
+    left = []
+    for popen in started:
+        try:
+            popen.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            left.append("process %d (%s)" % (popen.pid, popen.args))
+    if left:
+        pytest.fail("teardown: %s still running %s s after SIGKILL"
+                    % (", ".join(left), TEARDOWN_WAIT))
+
+
+def kill_recorded(*pids, group=False):
+    """Sends SIGKILL to each of <pids>, processes a test only recorded, never
+    started as a Popen it can wait for, or with <group> the process group each
+    leads, through the real kill saved above, and waits for none. A pid
+    already gone is no error."""
+    kill = REAL_KILLPG if group else REAL_KILL
+    for pid in pids:
+        try:
+            kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
 
 
 @pytest.fixture

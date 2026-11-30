@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -22,8 +21,10 @@ from conftest import (
     committed,
     git_repo,
     gone,
+    kill_recorded,
     path_without,
     run_git as git,
+    stop,
     until,
     verification_records as records,
     verification_store as store,
@@ -60,24 +61,16 @@ def refusing_repo(tmp_path_factory):
     return one_commit_repo(tmp_path_factory.mktemp("refusing") / "repo")
 
 
-# os.killpg as it is before any test fakes it, for the teardown to stop every
-# group whatever the test faked.
-REAL_KILLPG = os.killpg
-
-
 @pytest.fixture(autouse=True)
 def no_runner_left():
     """Every runner a test started is stopped with its group once it ends,
-    through the real killpg, each waited for at most 5 s: a teardown after a
-    failed test runs with no per-test timeout."""
+    through the shared teardown stop: the real killpg, then a wait of at most
+    TEARDOWN_WAIT, which the protocol bound backs."""
     yield
-    for runner in list(verification.RUNNERS):
-        try:
-            REAL_KILLPG(runner.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        runner.wait(timeout=5)
-    del verification.RUNNERS[:]
+    try:
+        stop(*verification.RUNNERS, group=True)
+    finally:
+        del verification.RUNNERS[:]
 
 
 def verify(root, *argv, **knobs):
@@ -555,11 +548,7 @@ def planted():
         return pid
 
     yield plant
-    for group in groups:
-        try:
-            REAL_KILLPG(group, signal.SIGKILL)
-        except OSError:
-            pass
+    kill_recorded(*groups, group=True)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="bash records /proc start times")
