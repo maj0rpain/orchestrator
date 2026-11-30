@@ -761,6 +761,15 @@ def git_with_exclude(root, common_dir=None, **kwargs):
     return git, common
 
 
+def copy_names(directory):
+    return sorted(p.name for p in directory.iterdir())
+
+
+def excluded(common):
+    path = common / "info" / "exclude"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
 def test_name_shapes_cover_exact_roles_and_resolve_agent_names():
     assert {role for role, _ in agent.AGENT_NAME_SHAPES} == set(agent.AGENT_ROLES)
     assert agent.agent_role_of("orch-implementer") == "implementer"
@@ -829,7 +838,7 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
         git, "set", "implementer", "--host", "junie", "--model", "gpt-5", "--effort", "high",
         plugin_root=str(plugin),
     ) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-implementer.md"]
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
     assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == (
         "---\n"
         "# written by orch.sh agent sync\n"
@@ -839,16 +848,13 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
         "---\n\n"
         "Body of orch-implementer.\n"
     )
-    exclude_lines = (common / "info" / "exclude").read_text(encoding="utf-8").splitlines()
-    assert exclude_lines.count(".junie/agents/orch-*.md") == 1
+    assert excluded(common).count(".junie/agents/orch-*.md") == 1
 
     # Second sync is idempotent: does not duplicate exclude and does not rewrite unchanged copy.
     os.utime(copies_dir / "orch-implementer.md", (978307200, 978307200))
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
     assert int((copies_dir / "orch-implementer.md").stat().st_mtime) == 978307200
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines().count(
-        ".junie/agents/orch-*.md"
-    ) == 1
+    assert excluded(common).count(".junie/agents/orch-*.md") == 1
 
     # Lens writes all lens copies; model-only omits reasoningLevel; Claude keys never produce copies.
     assert orch_agent(
@@ -857,7 +863,7 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
     ) == 0
     assert orch_agent(git, "set", "reviewer", "--model", "opus", "--effort", "high",
                       plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == [
+    assert copy_names(copies_dir) == [
         "orch-implementer.md",
         "orch-lens-consistency.md",
         "orch-lens-fidelity.md",
@@ -917,14 +923,14 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
         "---\n%s\nname: orch-gone\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
     )
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-implementer.md"]
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
 
     (copies_dir / "notes.md").write_text("mine\n", encoding="utf-8")
     (copies_dir / "orch-gone.md").write_text(
         "---\nname: orch-gone\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
     )
     assert orch_agent(git, "clear", "implementer", "--host", "junie", plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["notes.md", "orch-gone.md"]
+    assert copy_names(copies_dir) == ["notes.md", "orch-gone.md"]
 
 
 def test_set_junie_model_and_effort_inherit_removes_that_roles_marked_copy(
@@ -938,14 +944,14 @@ def test_set_junie_model_and_effort_inherit_removes_that_roles_marked_copy(
             git, "set", role, "--host", "junie", "--model", "gpt-5", "--effort", "low",
             plugin_root=str(plugin),
         ) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-closer.md", "orch-fixer.md"]
+    assert copy_names(copies_dir) == ["orch-closer.md", "orch-fixer.md"]
 
     assert orch_agent(
         git, "set", "fixer", "--host", "junie", "--model", "inherit", "--effort", "inherit",
         plugin_root=str(plugin),
     ) == 0
     assert capsys.readouterr() == ("", "")
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-closer.md"]
+    assert copy_names(copies_dir) == ["orch-closer.md"]
     assert git.config_regexp("local", r"^orchestrator\.junie\..*\.fixer$") == {}
 
 
@@ -962,7 +968,7 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
 
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".junie/agents/orch-*.md"
     ]
     assert not (wt_root / ".git").exists()
@@ -981,7 +987,7 @@ def test_sync_host_junie_writes_junie_copies_from_global_only_settings(root, tmp
         "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
         "Body of orch-closer.\n"
     )
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".junie/agents/orch-*.md"
     ]
 
@@ -1361,10 +1367,6 @@ def antigravity_copy(name, tools, model=None):
     )
 
 
-def copy_names(directory):
-    return sorted(p.name for p in directory.iterdir())
-
-
 def test_antigravity_sync_copies_every_role_mapped_agent_at_inherit_with_translated_tools(
     root, tmp_path, capsys
 ):
@@ -1385,7 +1387,7 @@ def test_antigravity_sync_copies_every_role_mapped_agent_at_inherit_with_transla
     assert (copies_dir / "orch-reviewer-spec.md").read_text(encoding="utf-8") == antigravity_copy(
         "orch-reviewer-spec", "read_file, grep_search, find_by_name, run_command"
     )
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".agents/agents/orch-*.md"
     ]
     assert not (root / ".junie").exists()
@@ -1543,9 +1545,62 @@ def test_each_syncing_hosts_prune_leaves_the_other_hosts_marked_copies(root, tmp
     assert capsys.readouterr() == ("", "")
     assert copy_names(junie_dir) == []
     assert copy_names(antigravity_dir) == ALL_ANTIGRAVITY_COPIES
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".junie/agents/orch-*.md", ".agents/agents/orch-*.md"
     ]
+
+
+def block_exclude(copies_dir, common):
+    """info/exclude a directory: sync's first write, the exclude line, fails."""
+    exclude = common / "info" / "exclude"
+    exclude.mkdir(parents=True)
+    message = "orch: cannot add .agents/agents/orch-*.md to the git exclude file %s\n" % exclude
+    return message, exclude.rmdir
+
+
+def block_create(copies_dir, common):
+    """A file at .agents/agents: creating the copy directory fails."""
+    copies_dir.parent.mkdir()
+    copies_dir.write_text("blocker\n", encoding="utf-8")
+    return "orch: agent sync: cannot create %s\n" % copies_dir, copies_dir.unlink
+
+
+def block_delete(copies_dir, common):
+    """A marked copy of no agent in a read-only copy directory: its delete fails."""
+    copies_dir.mkdir(parents=True)
+    gone = copies_dir / "orch-gone.md"
+    gone.write_text("---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8")
+    copies_dir.chmod(0o555)
+    return "orch: agent sync: cannot delete %s\n" % gone, lambda: copies_dir.chmod(0o755)
+
+
+@pytest.mark.parametrize("block, lines_kept, copies_kept", [
+    pytest.param(block_exclude, [], [], id="exclude"),
+    pytest.param(block_create, [".agents/agents/orch-*.md"], [], id="create"),
+    pytest.param(
+        block_delete, [".agents/agents/orch-*.md"], ["orch-gone.md"], id="delete",
+        marks=pytest.mark.skipif(os.geteuid() == 0, reason="root removes from any directory"),
+    ),
+])
+def test_antigravity_sync_dies_naming_the_path_keeps_the_writes_made_and_a_rerun_converges(
+    root, tmp_path, capsys, block, lines_kept, copies_kept
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    message, unblock = block(copies_dir, common)
+    try:
+        assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+        assert capsys.readouterr() == ("", message)
+    finally:
+        unblock()
+    assert excluded(common) == lines_kept
+    assert (copy_names(copies_dir) if copies_dir.exists() else []) == copies_kept
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    assert excluded(common) == [".agents/agents/orch-*.md"]
 
 
 def test_antigravity_write_failure_keeps_the_writes_made_and_a_rerun_converges(
@@ -1590,11 +1645,6 @@ JUNIE_FIRST_ENVS = [
     pytest.param({}, id="undetected"),
     pytest.param({"ORCHESTRATOR_HOST": "bogus"}, id="unsupported"),
 ]
-
-
-def excluded(common):
-    path = common / "info" / "exclude"
-    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
 
 @pytest.mark.parametrize("env", [
@@ -1898,7 +1948,7 @@ def test_antigravity_set_stores_a_tier_and_refreshes_copies_from_the_effective_s
     assert git.config_regexp("local", r".") == {"orchestrator.antigravity.model.implementer": "pro"}
     assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
     assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".agents/agents/orch-*.md"
     ]
 
