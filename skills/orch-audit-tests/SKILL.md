@@ -1,6 +1,6 @@
 ---
 name: orch-audit-tests
-description: Audit a repo's test suite for quality-preserving refactors ranked by the CPU cost they save - scope git hot spots or a named direction, measure each test section (or file, on a large scope) sequentially, partition into areas, hunt each area in a fresh read-only orch-test-auditor subagent (at most 4 at once), rank the candidates, show an HTML report, and hand picked candidates to orch-interview, to orch.sh audit file, or both. Read-only. Use when the user asks to shrink, speed up or audit a test suite, or runs /orchestrator:audit-tests.
+description: Audit a repo's test suite for quality-preserving refactors ranked by the CPU cost they save - scope git hot spots or a named direction, measure each test (or file, on a large scope) sequentially, partition into areas, hunt each area in a fresh read-only orch-test-auditor subagent (at most 4 at once), rank the candidates, show an HTML report, and hand picked candidates to orch-interview, to orch.sh audit file, or both. Read-only. Use when the user asks to shrink, speed up or audit a test suite, or runs /orchestrator:audit-tests.
 ---
 
 # Orchestrator audit tests
@@ -78,11 +78,12 @@ here, for instance, `python3 -m pytest <file>` run from `scripts/orch_py/`.
 Never time parts in parallel: parts timed at once share the machine and every
 number is wrong.
 
-- When the scope holds about 40 sections or fewer, each section is one part.
+- When the scope holds about 40 tests or fewer, each test is one part.
 - When it holds more, each test file is one part. Where the documented command
-  selects sections only (as a section-name filter does), a file's part is one
-  run of that command selecting every section in the file together, e.g. one
-  ERE alternation of its section titles.
+  selects tests by name only, with no file selector, a file's part is one run
+  of that command selecting every test in the file together, as one
+  name-filter expression naming them all - in pytest's `-k` syntax, e.g.
+  `-k 'a or b'`.
 
 Time each run with bash's `time` builtin, which counts the children it waits
 for: `TIMEFORMAT='%U %S %R'; time <command>` prints user, system and wall
@@ -154,7 +155,7 @@ change. Name one **top recommendation**: the candidate to start with, and why.
 Then write the ranked file, `ranked.md` in the run directory. Its lines are
 `@@ scope <text>` (the scope in one line), `@@ areas <count>`, any number
 of `@@ note <heading>` blocks (text shown in the report's head under that
-heading), which carry the timing mode (per section, per file or only as one
+heading), which carry the timing mode (per test, per file or only as one
 whole run) and the measured cost of each part, `@@ top <n>` followed by
 why that finding comes first, and one `@@ finding <n>` block per kept
 finding, numbered from 1 in order with no gap; `@@ none` takes the place
@@ -183,7 +184,7 @@ file and run the command again. Never write HTML or a script that writes it.
 Open it in the browser - `xdg-open <file>` on Linux, `open <file>` on macOS -
 and tell the user its path. On a host that cannot open it, write a Markdown
 summary in chat instead: the scope, the area count, whether parts were timed
-per section, per file, or only as one whole run, the top
+per test, per file or only as one whole run, the top
 recommendation, and one line per candidate with its rank, kind, location,
 strength, cost saved (marked estimated where it is, as for a saving inside a
 file timed as a whole), and replacement.

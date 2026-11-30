@@ -49,7 +49,7 @@ Each candidate states:
 
 - its **kind**: one of the six above
 - its **location(s)**: each site as `<file>:<start>-<end>`, the line range of
-  its test or section
+  its test
 - its **measured cost**, from your prompt
 - its **replacement**
 - **why the replacement tests as well**
