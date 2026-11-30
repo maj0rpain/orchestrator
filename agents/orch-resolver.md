@@ -261,9 +261,10 @@ implementer follows it from here.
    stops is run again, as one that exited 75 is. The `Verification` line of
    your report names the inner command, never the `verification run` call
    around it.
-   A local test failure is reported as flaky only after its section was
-   rerun alone at least 3 times and passed every time; otherwise it is a
-   failure. This is not the CI **Flake rerun**, which stays one per loop.
+   A local test failure is reported as flaky only after the failing test was
+   rerun, by the narrowest command the repo's instructions give for running
+   it, at least 3 times and passed every time; otherwise it is a failure.
+   This is not the CI **Flake rerun**, which stays one per loop.
 8. **Fix and commit the fix on top.** Fix a failure the merge caused, within
    the two sides' intents, and commit the fix as a separate commit on top of
    the finished merge or rebase. A fix that changes nothing makes no commit;

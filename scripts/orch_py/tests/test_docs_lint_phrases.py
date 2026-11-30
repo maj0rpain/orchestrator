@@ -2,7 +2,8 @@
 tmp_path roots: each listed file, or section of one, names its phrase, read
 flattened so a phrase wrapped across lines still counts - the rule behind the
 Agent settings, stdin, long-command, autopilot docs, PR-writing, turn-final
-reply, issue labels, branch verification and Zen of Python readers checks.
+reply, issue labels, branch verification, Zen of Python readers and local
+flaky rule checks.
 Every fixture self-test the bash rule held carries over; each test asserts
 only what the rule returns, or what a run of its registry checks prints and
 exits with."""
@@ -167,3 +168,65 @@ def test_the_zen_readers_check_fails_a_reader_that_stops_naming_its_phrase(
     assert code == 1
     assert [line.strip() for line in out.splitlines() if line.startswith("     ")] == [
         "%s: does not name %s" % omit]
+
+
+FLAKY_HEADER = "the local flaky rule (#4434)"
+FLAKY_RULE = "flaky only after the failing test was rerun"
+NARROWEST = "the narrowest command the repo's instructions give for running it"
+FIXER = "agents/orch-fixer.md"
+FLAKY_AGENTS = ("agents/orch-implementer.md", FIXER, "agents/orch-resolver.md")
+CI_FOUND = "## A CI-found failure"
+NEW_RULE = ("A local test failure is reported as flaky only after the failing test was",
+            "rerun, by the narrowest command the repo's instructions give for running",
+            "it, at least 3 times and passed every time; otherwise it is a failure.")
+OLD_RULE = ("A local test failure is reported as flaky only after its section was",
+            "rerun alone at least 3 times and passed every time; otherwise it is a",
+            "failure.")
+NEW_CI_RERUN = ("Rerun the failing test, by the narrowest command the repo's",
+                "instructions give for running it.")
+OLD_CI_RERUN = ("Rerun the failing test, by the narrowest command the repo's",
+                "instructions give for running one test or section.")
+
+
+def plant_flaky_agents(root, rule, ci_rerun):
+    """The three agents stating the local flaky rule in <rule>'s words, the
+    fixer's A CI-found failure section its rerun in <ci_rerun>'s."""
+    for name in FLAKY_AGENTS:
+        ci_section = ("", CI_FOUND, "", *ci_rerun) if name == FIXER else ()
+        write(root, name, "# A", "", "## Steps", "", *rule, *ci_section)
+
+
+def flaky_rule_failures(root, capsys):
+    """(exit code, each failure line) of a run of the flaky rule's checks
+    on <root>."""
+    code, out, _ = answered(capsys, docs_lint.main(
+        [], str(root), lint_section(FLAKY_HEADER, of=phrases)))
+    return code, [line.strip() for line in out.splitlines() if line.startswith("     ")]
+
+
+def test_the_flaky_rule_check_passes_agents_naming_the_failing_test_and_its_narrowest_command(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    plant_flaky_agents(root, NEW_RULE, NEW_CI_RERUN)
+
+    assert flaky_rule_failures(root, capsys) == (0, [])
+
+
+def test_the_flaky_rule_check_fails_every_site_still_rerunning_a_section(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    plant_flaky_agents(root, OLD_RULE, OLD_CI_RERUN)
+
+    assert flaky_rule_failures(root, capsys) == (1, [
+        "%s: does not name %s" % (name, FLAKY_RULE) for name in FLAKY_AGENTS] + [
+        "%s: does not name %s" % (name, NARROWEST) for name in FLAKY_AGENTS] + [
+        "%s: %s does not name %s" % (FIXER, CI_FOUND, NARROWEST)])
+
+
+def test_the_flaky_rule_check_fails_a_ci_found_section_naming_the_phrase_only_outside_it(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    plant_flaky_agents(root, NEW_RULE, OLD_CI_RERUN)
+
+    assert flaky_rule_failures(root, capsys) == (1, [
+        "%s: %s does not name %s" % (FIXER, CI_FOUND, NARROWEST)])

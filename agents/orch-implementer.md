@@ -144,9 +144,10 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
    stops is run again, as one that exited 75 is. The `Verification` line of
    your report names the inner command, never the `verification run` call
    around it.
-   A local test failure is reported as flaky only after its section was
-   rerun alone at least 3 times and passed every time; otherwise it is a
-   failure. This is not the CI **Flake rerun**, which stays one per loop.
+   A local test failure is reported as flaky only after the failing test was
+   rerun, by the narrowest command the repo's instructions give for running
+   it, at least 3 times and passed every time; otherwise it is a failure.
+   This is not the CI **Flake rerun**, which stays one per loop.
 4. **Commit** your work to your ticket branch, already checked out in
    your ticket worktree: every commit you make lands on it, and the caller
    merges and opens the PR. Open no branch or PR of your own.
