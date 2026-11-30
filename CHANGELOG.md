@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.14.8
+
+The autopilot session wrapper's comment on its closing `verification stop`
+call now says any failing stop, whatever its cause, never ends the wrapper,
+with a group surviving KILL as one example, in place of naming that as the
+stop's only failing exit.
+
 ## 6.14.7
 
 In an autopilot session, tick or session wrapper, the line a call fails with
