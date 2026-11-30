@@ -226,8 +226,9 @@ def scan_lens_description_starters(root: str) -> List[str]:
 # skill, or block on a human (#262, ADR-0026). The fixer and the closer build
 # as the implementer does, so their allowlists are copies of its. agent sync
 # translates a role-mapped agent's list through orch.agent's
-# ANTIGRAVITY_TOOL_MAP for its Antigravity copy (ADR-0069), so each tool such
-# an agent lists must have a name there.
+# ANTIGRAVITY_TOOL_MAP for its Antigravity copy (ADR-0069), so such an agent
+# must pass that translator: the rule runs it rather than parsing the list
+# again, and approves exactly what sync accepts.
 FORBIDDEN_TOOLS = ("Agent", "Skill", "AskUserQuestion")
 IMPLEMENTER_COPIES = ("orch-fixer", "orch-closer")
 AUDITORS = ("orch-code-auditor", "orch-test-auditor")
@@ -239,10 +240,10 @@ _WORD_BREAK = re.compile("[ \t\n]+")
 def scan_agent_frontmatter(root: str) -> List[str]:
     """Each way an agent is off the rule: its name: line is not its file's
     name, it declares no tools: line, the line is no YAML flow list, it lists
-    a forbidden tool, a role-mapped agent lists a tool agent sync has no
-    Antigravity CLI name for, the fixer's or the closer's is not the
-    implementer's, or an auditor's is not exactly Read, Grep, Glob, Write. Each reads the
-    file's first name: and tools: lines."""
+    a forbidden tool, agent sync's Antigravity translator refuses a
+    role-mapped agent, with its reason, the fixer's or the closer's is not
+    the implementer's, or an auditor's is not exactly Read, Grep, Glob, Write.
+    Each but the translator reads the file's first name: and tools: lines."""
     found: List[str] = []
     implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
     for path in agent_files(root):
@@ -259,12 +260,14 @@ def scan_agent_frontmatter(root: str) -> List[str]:
         if not (tools.startswith("tools: [") and tools.endswith("]")):
             found.append(where + "tools: is not a YAML flow list")
         listed = tools[len("tools: "):] if tools.startswith("tools: ") else tools
-        mapped = agent.agent_role_of(agent_name) is not None
         for tool in _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " ")):
             if tool in FORBIDDEN_TOOLS:
                 found.append(where + "lists " + tool)
-            if mapped and tool and tool not in agent.ANTIGRAVITY_TOOL_MAP:
-                found.append(where + "lists %s, which has no Antigravity CLI name" % tool)
+        if agent.agent_role_of(agent_name) is not None:
+            try:
+                agent.antigravity_copy_content("\n".join(lines), "inherit")
+            except agent.UntranslatableAgent as reason:
+                found.append(where + "agent sync refuses its Antigravity copy: %s" % reason)
         if agent_name in IMPLEMENTER_COPIES and tools != implementer:
             found.append(where + "tools: is not the implementer's")
         if agent_name in AUDITORS and tools != AUDITOR_TOOLS:

@@ -33,6 +33,8 @@ def lens(root, name, description):
           "description: " + description, "---")
 
 AUDITOR_TOOLS = "tools: is not exactly Read, Grep, Glob, Write"
+# The tail of each reason agent sync's Antigravity translator refuses with.
+WANT = " (want tools: [<tool>, ...], each one of Read|Edit|Write|Grep|Glob|Bash)"
 
 
 def agent_file(root, name, *frontmatter):
@@ -320,8 +322,26 @@ def test_the_frontmatter_scan_holds_each_role_mapped_agent_to_the_antigravity_to
                "tools: [Read, WebFetch]")
 
     assert scan_agent_frontmatter(str(tmp_path)) == [
-        "agents/orch-reviewer-x.md: lists NotebookEdit, which has no Antigravity CLI name",
-        "agents/orch-reviewer-x.md: lists WebFetch, which has no Antigravity CLI name"]
+        "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: names tool"
+        " NotebookEdit, which has no Antigravity CLI name" + WANT]
+
+
+@pytest.mark.parametrize("lines, reason", [
+    (("---", "name: orch-reviewer-x", "tools: [Read Grep]", "---"),
+     "names tool Read Grep, which has no Antigravity CLI name"),
+    (("---", "name: orch-reviewer-x", "tools: [Read,]", "---"),
+     "names tool , which has no Antigravity CLI name"),
+    (("---", "name: orch-reviewer-x", "---", "tools: [Read]"), "has no tools: line"),
+])
+def test_the_frontmatter_scan_refuses_a_role_mapped_agent_as_agent_sync_does(
+        tmp_path, lines, reason):
+    # Each tools: line passes the rule's own word split, so only agent sync's
+    # translator refuses it; the last sits below the frontmatter, where the
+    # translator does not look.
+    write(tmp_path, "agents/orch-reviewer-x.md", *lines)
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: " + reason + WANT]
 
 
 # --- closer's filed body lines -----------------------------------------------

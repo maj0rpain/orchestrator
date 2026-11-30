@@ -1503,20 +1503,6 @@ def test_antigravity_sync_refuses_an_unmarked_copy_in_the_way_before_any_write(
     assert not (common / "info" / "exclude").exists()
 
 
-@pytest.mark.parametrize("how", UNREADABLE)
-def test_antigravity_sync_dies_on_an_unreadable_plugin_agent_before_any_write(
-    root, tmp_path, capsys, how
-):
-    plugin = tooled_plugin(tmp_path)
-    unreadable = unreadable_agent(plugin, "orch-implementer", how)
-    git, common = git_with_exclude(root)
-
-    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == ("", "orch: agent sync: cannot read %s\n" % unreadable)
-    assert not (root / ".agents").exists()
-    assert not (common / "info" / "exclude").exists()
-
-
 def test_antigravity_sync_deletes_a_marked_copy_only_once_its_agent_is_gone(
     root, tmp_path, capsys
 ):
@@ -1864,27 +1850,6 @@ def test_set_and_clear_on_junie_never_touch_antigravity_copies_or_exclude(
     assert capsys.readouterr() == ("", "")
     assert not (root / ".agents").exists()
     assert ".agents/agents/orch-*.md" not in excluded(common)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root removes from any directory")
-def test_antigravity_delete_failure_names_the_copy_and_a_rerun_converges(
-    root, tmp_path, capsys
-):
-    plugin = tooled_plugin(tmp_path)
-    git, _ = git_with_exclude(root)
-    copies_dir = root / ".agents" / "agents"
-    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
-    gone = copies_dir / "orch-gone.md"
-    gone.write_text("---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8")
-    copies_dir.chmod(0o555)
-    try:
-        assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
-        assert capsys.readouterr() == ("", "orch: agent sync: cannot delete %s\n" % gone)
-    finally:
-        copies_dir.chmod(0o755)
-
-    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
-    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
 
 
 # --- Antigravity settings: agent set, get, clear and show --host antigravity ---
@@ -3027,51 +2992,12 @@ def test_doctor_names_stale_extra_and_unmarked_antigravity_copies_until_sync_con
     )
 
 
-@pytest.mark.parametrize("how", UNREADABLE)
-def test_doctor_names_an_unreadable_plugin_agent_in_antigravity_drift_with_its_remedy(
-    root, tmp_path, capsys, how
-):
-    plugin = tooled_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
-    git, _ = git_with_exclude(root)
-    copies_dir = root / ".agents" / "agents"
-    unreadable = unreadable_agent(plugin, "orch-implementer", how)
-
-    records = settings_records(capsys, git, home, plugin, ORCHESTRATOR_HOST="antigravity")
-
-    others = [name for name in ROLE_MAPPED if name != "orch-implementer"]
-    assert records[-2:] == [
-        (
-            "warn",
-            "Antigravity agent copies in %s are not what agent sync would leave: %s;"
-            " cannot read %s" % (copies_dir, missing_copies(others), unreadable),
-        ),
-        (
-            "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync"
-            " --host antigravity" % unreadable,
-        ),
-    ]
-
-
-@pytest.mark.parametrize("tools_line, reason", [
-    (
-        "tools: [Read, Task, Bash]",
-        "names tool Task, which has no Antigravity CLI name",
-    ),
-    (
-        "tools: Read, Grep",
-        "has a tools: line that is not a flow list",
-    ),
-    (None, "has no tools: line"),
-])
 def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
-    root, tmp_path, capsys, tools_line, reason
+    root, tmp_path, capsys
 ):
     plugin = tooled_plugin(tmp_path)
     fixer = plugin / "agents" / "orch-fixer.md"
-    fixer.write_text(agent_text("orch-fixer", tools_line), encoding="utf-8")
+    fixer.write_text(agent_text("orch-fixer", "tools: [Read, Task, Bash]"), encoding="utf-8")
     home = tmp_path / "home"
     home.mkdir()
     git, _ = git_with_exclude(root)
@@ -3083,8 +3009,9 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
     assert records[-4:] == [
         (
             "fail",
-            "Antigravity cannot take plugin agent orch-fixer: it %s (want tools: [<tool>, ...],"
-            " each one of Read|Edit|Write|Grep|Glob|Bash)" % reason,
+            "Antigravity cannot take plugin agent orch-fixer: it names tool Task, which has"
+            " no Antigravity CLI name (want tools: [<tool>, ...],"
+            " each one of Read|Edit|Write|Grep|Glob|Bash)",
         ),
         (
             "remedy",

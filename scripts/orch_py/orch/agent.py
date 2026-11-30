@@ -229,11 +229,19 @@ SYNC_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items() if spec.syncs_copies
 )
 
+
+
+def _copies(host: str) -> CopySpec:
+    """The copy fields of <host>, which must be a syncing host."""
+    copies = HOST_SPECS[host].copies
+    assert copies is not None, "%s is not a syncing host" % host
+    return copies
+
+
 # The syncing hosts doctor's drift check, and bare agent sync off a syncing
 # host, plan in every checkout, in table order.
 ALWAYS_PLANNED_HOSTS: Tuple[str, ...] = tuple(
-    name for name, spec in HOST_SPECS.items()
-    if spec.copies is not None and spec.copies.always_planned
+    name for name in SYNC_HOSTS if _copies(name).always_planned
 )
 
 
@@ -578,8 +586,7 @@ def agent_sync_plan(
     write is planned for it."""
     resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
     spec = HOST_SPECS[host]
-    copies = spec.copies
-    assert copies is not None, "agent_sync_plan needs a syncing host"
+    copies = _copies(host)
     plan_dir = os.path.join(root, copies.directory)
     agents_dir = os.path.join(resolved_plugin, "agents")
 
@@ -668,9 +675,8 @@ def _refusal(plan: SyncPlan, host: str) -> Optional[Tuple[str, bool]]:
 def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
     """Carries out <plan>, a plan for <host> with no refusal: the exclude
     line, then deletes, then writes, dying at the first that fails."""
-    copies = HOST_SPECS[host].copies
-    if plan.want and copies is not None:
-        exclude_line((copies.exclude,), cache.git)
+    if plan.want:
+        exclude_line((_copies(host).exclude,), cache.git)
     for name in plan.deletes:
         target = os.path.join(plan.directory, name + ".md")
         rm_f_or_die(target, "agent sync: cannot delete %s" % target)
@@ -720,10 +726,7 @@ def agent_opted_in(cache: ConfigCache, root: str, host: str) -> bool:
     marked copy in its copy directory. A --global key never opts in."""
     if _has_local_setting(cache, host):
         return True
-    copies = HOST_SPECS[host].copies
-    if copies is None:
-        return False
-    directory = os.path.join(root, copies.directory)
+    directory = os.path.join(root, _copies(host).directory)
     return any(
         agent_copy_marked(os.path.join(directory, filename))
         for filename in _list_orch_md(directory)
@@ -1261,8 +1264,7 @@ def _drift_checked(cache: ConfigCache, root: str, env: Mapping[str, str], host: 
     only once the checkout uses it - <host> is the detected host, a local
     setting of <host>'s is stored, or any orch-*.md file, marked or not, is
     in its copy directory."""
-    copies = HOST_SPECS[host].copies
-    assert copies is not None, "_drift_checked needs a syncing host"
+    copies = _copies(host)
     return (
         copies.always_planned
         or host_detect(env) == host
@@ -1291,7 +1293,7 @@ def settings_report(
         if spec.doctor_check is not None:
             spec.doctor_check(cache, root, home, records)
         _check_host_settings(cache, host_name, records)
-        if spec.copies is not None and _drift_checked(cache, root, env, host_name):
+        if spec.syncs_copies and _drift_checked(cache, root, env, host_name):
             _check_sync_drift(cache, root, plugin_root, host_name, records)
     return records
 
