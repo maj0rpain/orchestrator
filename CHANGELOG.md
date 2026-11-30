@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.3
+
+`orch.common`'s `capture` and `subshell` now read a caught `SystemExit` as one status, by Python's own exit rule: `capture` gave `sys.exit()` with no argument 1 where `subshell` gave 0, and both now give 0.
+
 ## 7.0.2
 
 A malformed open-issues, blocker or blocker-states listing from gh now fails with one message, `gh answered a listing that does not parse: <line>`, naming the line that failed. The open-issues listing used to omit the line, and the two blocker listings said `gh answered a blocker that does not parse: <line>`. The gh adapter's two number-per-line parsers no longer take a callback for their wording, and the gh fake's stale blocker listing fails with the same message as the adapter.
