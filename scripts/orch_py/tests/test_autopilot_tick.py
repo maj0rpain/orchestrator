@@ -188,6 +188,13 @@ class Ticker:
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
+    def github_paused(self):
+        """autopilot.github_paused, called directly on this checkout at
+        the fixed clock: whether a GitHub pause holds."""
+        ap = autopilot.Autopilot(self.main, self.git, self.env, None, None, self.clock,
+                                 self.children)
+        return autopilot.github_paused(ap)
+
     def labels(self, n):
         return sorted(labels_of(self.store, n))
 
@@ -253,6 +260,29 @@ def test_an_early_pool_file_over_an_hour_ahead_is_cut_the_same_way(t, capsys):
     assert err.endswith("orch: GitHub core pool is below the github-reserve: no issue is"
                         " picked up until %s\n" % iso(NOW + 3600))
     assert t.text("github-early-core") == iso(NOW + 3600) + "\n"
+
+
+def test_github_paused_on_a_pause_over_an_hour_ahead_holds_and_says_only_the_cut_warning(
+        t, capsys):
+    t.pause("github-limit", NOW + 7200)
+
+    assert t.github_paused() is True
+    assert capsys.readouterr() == (
+        "", "orch: the GitHub pause until %s is more than an hour away, which no GitHub limit"
+        " names; it is cut to %s\n" % (iso(NOW + 7200), iso(NOW + 3600)))
+    assert t.text("github-limit") == iso(NOW + 3600) + "\n"
+
+
+def test_github_paused_on_a_pause_within_the_hour_holds_and_says_nothing(t, capsys):
+    t.pause("github-limit", NOW + 1800)
+
+    assert t.github_paused() is True
+    assert capsys.readouterr() == ("", "")
+
+
+def test_github_paused_with_no_github_pause_file_holds_nothing_and_says_nothing(t, capsys):
+    assert t.github_paused() is False
+    assert capsys.readouterr() == ("", "")
 
 
 def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys):
