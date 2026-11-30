@@ -272,12 +272,6 @@ ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 
 
-def blocker_unparsed(line: str) -> str:
-    """The failure of a blocker listing whose <line> does not parse - the
-    adapter's and its fake's one wording."""
-    return "gh answered a blocker that does not parse: " + line
-
-
 def issue_list_limit(env: Mapping[str, str]) -> int:
     """The most issues one listing asks gh for: ORCH_ISSUE_LIST_LIMIT, a
     test's knob, else 1000."""
@@ -418,14 +412,15 @@ def parse_state_labels_body(text: str) -> Tuple[str, List[str], str]:
     return state, labels, rest
 
 
-def parse_numbered_lines(text: str, unparsed: Callable[[str], str]) -> List[Tuple[int, str]]:
+def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
     """<number><TAB><value> lines, as each number and the rest; GhFailed
-    with unparsed(<line>) on a line whose number is not one."""
+    with the listing-unparsed message and the line on a line whose number
+    is not one."""
     rows = []
     for line in _captured_lines(text):
         number, _, value = line.partition("\t")
         if not plain_number(number):
-            raise GhFailed(unparsed(line))
+            raise GhFailed(LISTING_UNPARSED + ": " + line)
         rows.append((int(number), value))
     return rows
 
@@ -444,13 +439,13 @@ def parse_sub_issues(text: str) -> List[SubIssue]:
     return rows
 
 
-def parse_numbers(text: str, unparsed: Callable[[str], str]) -> List[int]:
-    """One number a line; GhFailed with unparsed(<line>) on a line that is
-    not one."""
+def parse_numbers(text: str) -> List[int]:
+    """One number a line; GhFailed with the listing-unparsed message and the
+    line on a line that is not one."""
     numbers = []
     for line in _captured_lines(text):
         if not plain_number(line):
-            raise GhFailed(unparsed(line))
+            raise GhFailed(LISTING_UNPARSED + ": " + line)
         numbers.append(int(line))
     return numbers
 
@@ -962,7 +957,7 @@ class Gh:
         return parse_numbered_lines(self._gh(
             ["api", "--paginate", "repos/{owner}/{repo}/issues?state=open&per_page=100",
              "--jq", '.[] | select(has("pull_request") | not) | "\\(.number)\\t\\(.title)"']
-        ), lambda line: LISTING_UNPARSED)
+        ))
 
     def issues_labelled_bodies(self, *labels: str) -> List[LabelledBody]:
         """The open issues carrying every label named, oldest first and cut
@@ -1501,7 +1496,7 @@ class Gh:
              "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
              "--jq", ".[].number"]
         )
-        return parse_numbers(answer, blocker_unparsed)
+        return parse_numbers(answer)
 
     def _issue_api_id(self, n: int) -> str:
         """The issue's REST id, which the sub-issue and dependency writes name
@@ -1555,7 +1550,7 @@ class Gh:
              "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by" % n,
              "--jq", '.[] | "\\(.number)\\t\\(.state | ascii_upcase)"']
         )
-        return parse_numbered_lines(answer, blocker_unparsed)
+        return parse_numbered_lines(answer)
 
 
 def open_issue_read(
