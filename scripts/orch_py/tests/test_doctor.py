@@ -599,6 +599,14 @@ def test_the_host_gaps_are_read_from_the_plugin_s_own_reference(capsys, seed, tm
     assert "Start a fresh subagent" in lacks.split(", ")
 
 
+def test_antigravity_starts_the_plugin_s_agents_natively(capsys, seed, tmp_path):
+    run = orch_doctor(capsys, seed, tmp_path, "--env",
+                      env=doctor_env(tmp_path, ANTIGRAVITY_AGENT="1"), plugin=str(REPO_ROOT))
+
+    lacks = re.search(r"^warn  host: Antigravity CLI lacks: ([^;]*);", run.out, re.M).group(1)
+    assert "Start a fresh subagent" not in lacks.split(", ")
+
+
 def test_doctor_names_the_orch_sh_of_its_own_plugin_root_by_default(capsys, seed, tmp_path):
     git = checkout_git(tmp_path)
     env = doctor_env(tmp_path)
@@ -2948,7 +2956,7 @@ def test_the_repo_config_group_ends_on_agents_side_checkouts_claims_and_side_flo
 
     tail = repo_config(run).split("\n")[-8:-1]
     assert tail == [
-        "ok    agent junie auditor: model inherit (inherit), effort inherit (inherit)",
+        "ok    agent antigravity auditor: model inherit (inherit)",
         *finished_warn(tmp_path, "dfin"),
         "warn  issue #9 has been claimed by otherhost (pid 5, phase spec) since"
         " 2020-01-01T00:00:00Z - more than a day.",

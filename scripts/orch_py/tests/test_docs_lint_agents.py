@@ -33,6 +33,8 @@ def lens(root, name, description):
           "description: " + description, "---")
 
 AUDITOR_TOOLS = "tools: is not exactly Read, Grep, Glob, Write"
+# The tail of each reason agent sync's Antigravity translator refuses with.
+WANT = " (want tools: [<tool>, ...], each one of Read|Edit|Write|Grep|Glob|Bash)"
 
 
 def agent_file(root, name, *frontmatter):
@@ -307,6 +309,39 @@ def test_the_frontmatter_scan_flags_each_forbidden_tool_and_an_unnamed_agent(tmp
     assert scan_agent_frontmatter(str(tmp_path)) == [
         "agents/orch-x.md: name: is '', not its file",
         "agents/orch-x.md: lists Agent", "agents/orch-x.md: lists AskUserQuestion"]
+
+
+def test_the_frontmatter_scan_holds_each_role_mapped_agent_to_the_antigravity_tool_map(
+        tmp_path):
+    agent_file(tmp_path, "orch-reviewer-x", "name: orch-reviewer-x",
+               "tools: [Read, NotebookEdit, Bash, WebFetch]")
+    agent_file(tmp_path, "orch-lens-y", "name: orch-lens-y",
+               "tools: [Read, Edit, Write, Grep, Glob, Bash]")
+    # A role-less agent never reaches Antigravity, so its tools go unchecked.
+    agent_file(tmp_path, "orch-autopilot-planner", "name: orch-autopilot-planner",
+               "tools: [Read, WebFetch]")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: names tool"
+        " NotebookEdit, which has no Antigravity CLI name" + WANT]
+
+
+@pytest.mark.parametrize("lines, reason", [
+    (("---", "name: orch-reviewer-x", "tools: [Read Grep]", "---"),
+     "names tool Read Grep, which has no Antigravity CLI name"),
+    (("---", "name: orch-reviewer-x", "tools: [Read,]", "---"),
+     "names tool , which has no Antigravity CLI name"),
+    (("---", "name: orch-reviewer-x", "---", "tools: [Read]"), "has no tools: line"),
+])
+def test_the_frontmatter_scan_refuses_a_role_mapped_agent_as_agent_sync_does(
+        tmp_path, lines, reason):
+    # Each tools: line passes the rule's own word split, so only agent sync's
+    # translator refuses it; the last sits below the frontmatter, where the
+    # translator does not look.
+    write(tmp_path, "agents/orch-reviewer-x.md", *lines)
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: " + reason + WANT]
 
 
 # --- closer's filed body lines -----------------------------------------------

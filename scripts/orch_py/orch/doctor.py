@@ -963,8 +963,9 @@ AGENT_REPORTERS = {"ok": Doctor.ok, "warn": Doctor.warn, "fail": Doctor.fail,
 
 
 def check_agent_settings(d: Doctor) -> None:
-    """Claude Code's and Junie's agent settings, the Junie session and the
-    models Junie did not recognise, and the copies' sync drift, single-
+    """Claude Code's, Junie's and Antigravity's agent settings, the Junie
+    session and the models Junie did not recognise, Antigravity's stray
+    effort and untranslatable agents, and the copies' sync drift, single-
     sourced in the agent module and read from it in-process: each record
     reported as its kind. A read that dies is this check's one FAIL."""
     records = d.answer_or_fail(lambda: agent.settings_report(d.git, d.root, d.env, d.plugin))

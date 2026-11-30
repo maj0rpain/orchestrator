@@ -1,6 +1,7 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
-`orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, moved
-verbatim from bash cmd_help's here-document, byte for byte.
+`orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
+began as bash cmd_help's here-document and is now edited in place here, with
+tests/help/golden.txt pinning the current text byte for byte.
 
 run(argv) takes the arguments after `help` and ignores them, as cmd_help did,
 printing the text and returning 0. A pipe closed before the text is all read
@@ -144,33 +145,53 @@ orch.sh - deterministic operations for the orchestrator flow
                               on and no reply follows the newest question (a
                               re-entry comment is no reply)
   autopilot resume <issue>    remove needs-human from the issue, nothing else
-  agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]
+  agent set <role> [--model <m>] [--effort <e>] [--global]
+              [--host junie|antigravity]
                               set a role's agent setting in local config,
                               or global with --global. agent show lists the
                               roles; a refused value names the allowed ones;
                               inherit clears the key at that scope. Validates
                               everything before writing; refuses a call with
-                              neither flag. --host junie sets the Junie keys
-                              instead
+                              neither flag. --host sets that host's keys
+                              instead, then syncs that host's copies;
+                              --host antigravity takes --model alone
+                              (flash_lite|flash|pro|inherit) and refuses
+                              --effort
   agent show                  print each role's model and effort with each
                               one's source: local, global or inherit; a
                               disallowed hand-set value is marked invalid;
                               then the same for Junie, each line prefixed
-                              junie
-  agent clear <role> [--model] [--effort] [--global] [--host junie]
-                              clear both keys, or only the one named, in
-                              local config, or global with --global;
-                              succeeds silently when nothing was set
-  agent get <role> [--host junie]
+                              junie, and for Antigravity, each line
+                              prefixed antigravity and holding its model
+                              alone, with no effort
+  agent clear <role> [--model] [--effort] [--global]
+              [--host junie|antigravity]
+                              clear the host's keys, or only the one named,
+                              in local config, or global with --global;
+                              succeeds silently when nothing was set; a
+                              syncing host's copies are then synced, an
+                              Antigravity copy rewritten without model:
+  agent get <role> [--host junie|antigravity]
                               print exactly `model <alias|inherit>` and
                               `effort <level|inherit>`, each looked up local,
-                              then global, else inherit; refuses a
-                              disallowed value, naming its key
+                              then global, else inherit - for --host
+                              antigravity one line, `model <tier|inherit>`;
+                              refuses a disallowed value, naming its key
   agent roles                 print the agent setting's roles, one per line
-  agent sync                  write, refresh and delete this checkout's
-                              .junie/agents/ copies of the plugin's agents
-                              to match the Junie agent setting; refuses an
-                              unmarked orch-*.md in the way, changing nothing
+  agent sync [--host junie|antigravity]
+                              write, refresh and delete this checkout's
+                              copies of the plugin's agents for each
+                              syncing host: .junie/agents/ to match the
+                              Junie agent setting, .agents/agents/ with
+                              Antigravity's tool names, mainAgent: false
+                              and model tier. --host names the one syncing
+                              host to sync, refusing any other; bare sync
+                              syncs the detected host when it syncs copies,
+                              else Junie, and Antigravity once the checkout
+                              holds a local Antigravity setting or a marked
+                              copy. Refuses an unmarked orch-*.md in the
+                              way or an agent with a tool Antigravity
+                              cannot name, changing nothing
   repo show [--name|--host]   print the GitHub repo orch.sh works on and its
                               source: GH_REPO when set, else the checkout's
                               origin - never gh's default repo. --name prints

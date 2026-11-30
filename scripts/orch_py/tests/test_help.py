@@ -1,7 +1,8 @@
 """The help noun run in-process: `help` prints orch.sh's command list, byte
-for byte the text of help/golden.txt - bash cmd_help's output, captured from
-`orch.sh help` before the bash noun was deleted - whatever arguments follow
-it, as cmd_help ignored them. The entries the deleted bash sections pinned are
+for byte the text of help/golden.txt - first captured from bash cmd_help's
+`orch.sh help` before the bash noun was deleted, and now updated with each
+edit to help.py's command list, so it pins the current text - whatever
+arguments follow it, as cmd_help ignored them. The entries the deleted bash sections pinned are
 checked here by name too, so a regenerated golden file cannot drop one
 unnoticed."""
 from __future__ import annotations
@@ -61,6 +62,16 @@ def test_help_gives_review_file_the_finding_s_parts_as_flags(capsys):
             " --location <<file>:<line>> --why <reason> [--spec-question <q>]"
             % (severities, axes)) in " ".join(out.split())
     assert "--body-file" not in "\n".join(lines[first:first + 4])
+
+
+@pytest.mark.parametrize("synopsis", [
+    "agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]",
+    "agent clear <role> [--model] [--effort] [--global] [--host junie|antigravity]",
+    "agent get <role> [--host junie|antigravity]",
+    "agent sync [--host junie|antigravity]",
+])
+def test_help_gives_the_agent_verbs_every_flag_host(capsys, synopsis):
+    assert synopsis in " ".join(help_text(capsys).split())
 
 
 def test_help_names_none_of_the_retired_loop_machinery(capsys):

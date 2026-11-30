@@ -1,7 +1,7 @@
 """The agent noun run in-process on FakeGit and tmp_path: immutable HostSpec
 table, canonical roles and name shapes, scoped config caching, all six CLI
 verbs (set, show, clear, get, sync, roles), partial-mutation order on errors,
-shared agent_sync_plan, and .junie/agents/ copy-sync."""
+shared agent_sync_plan, and .junie/agents/ and .agents/agents/ copy-sync."""
 from __future__ import annotations
 
 import io
@@ -45,10 +45,18 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
 # --- HostSpec table, roles, CLI routing, checkout guard -----------------------
 
 
-def test_host_spec_table_is_immutable_and_models_claude_and_junie_only():
-    assert tuple(agent.HOST_SPECS.keys()) == ("claude", "junie")
+def test_host_spec_table_is_immutable_and_models_claude_junie_and_antigravity():
+    assert tuple(agent.HOST_SPECS.keys()) == ("claude", "junie", "antigravity")
     claude = agent.HOST_SPECS["claude"]
     junie = agent.HOST_SPECS["junie"]
+    antigravity = agent.HOST_SPECS["antigravity"]
+    assert (antigravity.key_prefix, antigravity.line_prefix, antigravity.clear_flag) == (
+        "orchestrator.antigravity", "antigravity ", " --host antigravity"
+    )
+    assert (antigravity.flag_host, antigravity.syncs_copies) == (True, True)
+    assert antigravity.kinds == ("model",)
+    assert antigravity.rules["model"].allowed == ("flash_lite", "flash", "pro", "inherit")
+    assert antigravity.display_name == "Antigravity"
 
     assert (claude.key_prefix, claude.line_prefix, claude.clear_flag) == ("orchestrator", "", "")
     assert (claude.flag_host, claude.syncs_copies) == (False, False)
@@ -63,7 +71,7 @@ def test_host_spec_table_is_immutable_and_models_claude_and_junie_only():
     assert junie.rules["model"].note is not None
 
     with pytest.raises(TypeError):
-        agent.HOST_SPECS["antigravity"] = junie  # type: ignore[index]
+        agent.HOST_SPECS["codex"] = junie  # type: ignore[index]
     with pytest.raises(AttributeError):
         junie.syncs_copies = False  # type: ignore[misc]
     with pytest.raises(TypeError):
@@ -219,19 +227,19 @@ def test_get_validates_flag_shape_host_and_role_in_order(root, capsys):
     git = FakeGit(toplevel=str(root))
 
     assert orch_agent(git, "get") == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie]\n")
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie|antigravity]\n")
 
     assert orch_agent(git, "get", "lens", "--host", "junie", "--host", "junie") == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie]\n")
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie|antigravity]\n")
 
     assert orch_agent(git, "get", "lens", "--global") == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie]\n")
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent get <role> [--host junie|antigravity]\n")
 
     assert orch_agent(git, "get", "lens", "--host") == 1
-    assert capsys.readouterr() == ("", "orch: --host needs a value (want junie)\n")
+    assert capsys.readouterr() == ("", "orch: --host needs a value (want junie|antigravity)\n")
 
     assert orch_agent(git, "get", "bogus", "--host", "codex") == 1
-    assert capsys.readouterr() == ("", "orch: host codex is not allowed (want junie)\n")
+    assert capsys.readouterr() == ("", "orch: host codex is not allowed (want junie|antigravity)\n")
 
     assert orch_agent(git, "get", "implementor") == 1
     assert capsys.readouterr() == (
@@ -248,7 +256,7 @@ def test_get_validates_flag_shape_host_and_role_in_order(root, capsys):
     )
 
 
-def test_show_lists_all_roles_for_claude_then_junie_marking_invalid_values(root, capsys):
+def test_show_lists_all_roles_for_each_host_in_table_order_marking_invalid_values(root, capsys):
     git = FakeGit(
         toplevel=str(root),
         local_config=[
@@ -288,7 +296,10 @@ def test_show_lists_all_roles_for_claude_then_junie_marking_invalid_values(root,
         "junie fixer model inherit (inherit) effort extreme (local, invalid)\n"
         "junie closer model bad model (global, invalid) effort inherit (inherit)\n"
         "junie resolver model inherit (inherit) effort inherit (inherit)\n"
-        "junie auditor model inherit (inherit) effort inherit (inherit)\n",
+        "junie auditor model inherit (inherit) effort inherit (inherit)\n"
+        + "".join(
+            "antigravity %s model inherit (inherit)\n" % role for role in agent.AGENT_ROLES
+        ),
         "",
     )
 
@@ -421,23 +432,23 @@ def test_set_validates_flags_and_values_in_order_without_mutating_config(root, c
         (["set", "lens", "--model", "opus", "--model"],
          "orch: --model needs a value (want sonnet|opus|haiku|fable|inherit)\n"),
         (["set", "lens", "--model", "opus", "--model", "haiku"],
-         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]\n"),
+         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]\n"),
         (["set", "implementer", "--model", "bogus", "--global", "--global"],
          "orch: model bogus is not allowed (want sonnet|opus|haiku|fable|inherit)\n"),
         (["set", "implementer", "--model", "opus", "--global", "--global"],
-         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]\n"),
+         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]\n"),
         (["set", "lens", "--effort", "high", "--effort", "low"],
-         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]\n"),
+         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]\n"),
         (["set", "implementer", "--effort", "bad", "--model"],
          "orch: effort bad is not allowed (want low|medium|high|xhigh|max|inherit)\n"),
         (["set", "implementer", "--effort", "bad", "--model", "bad"],
          "orch: effort bad is not allowed (want low|medium|high|xhigh|max|inherit)\n"),
         (["set", "lens", "--host", "codex", "--model", "opus"],
-         "orch: host codex is not allowed (want junie)\n"),
+         "orch: host codex is not allowed (want junie|antigravity)\n"),
         (["set", "lens", "--host"],
-         "orch: --host needs a value (want junie)\n"),
+         "orch: --host needs a value (want junie|antigravity)\n"),
         (["set", "lens", "--host", "junie", "--host", "junie", "--model", "gpt-5"],
-         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]\n"),
+         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]\n"),
         (["set", "lens", "--host", "junie", "--effort", "xhigh"],
          "orch: effort xhigh is not allowed (want low|medium|high|inherit)\n"),
         (["set", "lens", "--host", "junie", "--model", "GPT 5"],
@@ -450,7 +461,7 @@ def test_set_validates_flags_and_values_in_order_without_mutating_config(root, c
          "orch: model gpt\nx is not allowed (want inherit or a name matching [A-Za-z0-9._:/-]+"
          " - use the names Junie's /model picker and --model flag take; aliases resolve unpredictably)\n"),
         (["set", "lens", "--unknown"],
-         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie]\n"),
+         "orch: usage: orch.sh agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]\n"),
     ]
     for argv, expected_err in cases:
         assert orch_agent(git, *argv) == 1
@@ -588,15 +599,15 @@ def test_clear_unsets_in_flag_order_or_canonical_order_and_aborts_on_error_witho
     assert orch_agent(git, "clear", "implementor") == 1
     assert "want implementer|lens|reviewer|fixer|closer|resolver|auditor" in capsys.readouterr()[1]
     assert orch_agent(git, "clear", "implementer", "--host", "codex") == 1
-    assert capsys.readouterr() == ("", "orch: host codex is not allowed (want junie)\n")
+    assert capsys.readouterr() == ("", "orch: host codex is not allowed (want junie|antigravity)\n")
     assert git.config_regexp("local", r"^orchestrator\.model\.implementer$") == {
         "orchestrator.model.implementer": "opus",
     }
     assert orch_agent(git, "clear", "lens", "--host") == 1
-    assert capsys.readouterr() == ("", "orch: --host needs a value (want junie)\n")
+    assert capsys.readouterr() == ("", "orch: --host needs a value (want junie|antigravity)\n")
     assert orch_agent(git, "clear", "lens", "--host", "junie", "--host", "junie") == 1
     assert capsys.readouterr() == (
-        "", "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global] [--host junie]\n"
+        "", "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global] [--host junie|antigravity]\n"
     )
 
     # Flag order with no rollback: --effort --model unsets effort first, then fails on model.
@@ -680,7 +691,7 @@ def test_clear_accepts_repeated_kind_and_scope_flags_and_refuses_an_unknown_flag
     before = (git.config_regexp("local", r"."), git.config_regexp("global", r"."))
     assert orch_agent(git, "clear", "lens", "--bogus") == 1
     assert capsys.readouterr() == (
-        "", "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global] [--host junie]\n"
+        "", "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global] [--host junie|antigravity]\n"
     )
     assert orch_agent(git, "clear") == 1
     assert capsys.readouterr() == (
@@ -750,6 +761,15 @@ def git_with_exclude(root, common_dir=None, **kwargs):
     return git, common
 
 
+def copy_names(directory):
+    return sorted(p.name for p in directory.iterdir())
+
+
+def excluded(common):
+    path = common / "info" / "exclude"
+    return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
 def test_name_shapes_cover_exact_roles_and_resolve_agent_names():
     assert {role for role, _ in agent.AGENT_NAME_SHAPES} == set(agent.AGENT_ROLES)
     assert agent.agent_role_of("orch-implementer") == "implementer"
@@ -811,14 +831,14 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
 
     # Sync rejects extra arguments.
     assert orch_agent(git, "sync", "extra", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent sync\n")
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent sync [--host junie|antigravity]\n")
 
     # Set Junie model & effort writes copy with marker, model, reasoningLevel, and exclude.
     assert orch_agent(
         git, "set", "implementer", "--host", "junie", "--model", "gpt-5", "--effort", "high",
         plugin_root=str(plugin),
     ) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-implementer.md"]
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
     assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == (
         "---\n"
         "# written by orch.sh agent sync\n"
@@ -828,16 +848,13 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
         "---\n\n"
         "Body of orch-implementer.\n"
     )
-    exclude_lines = (common / "info" / "exclude").read_text(encoding="utf-8").splitlines()
-    assert exclude_lines.count(".junie/agents/orch-*.md") == 1
+    assert excluded(common).count(".junie/agents/orch-*.md") == 1
 
     # Second sync is idempotent: does not duplicate exclude and does not rewrite unchanged copy.
     os.utime(copies_dir / "orch-implementer.md", (978307200, 978307200))
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
     assert int((copies_dir / "orch-implementer.md").stat().st_mtime) == 978307200
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines().count(
-        ".junie/agents/orch-*.md"
-    ) == 1
+    assert excluded(common).count(".junie/agents/orch-*.md") == 1
 
     # Lens writes all lens copies; model-only omits reasoningLevel; Claude keys never produce copies.
     assert orch_agent(
@@ -846,7 +863,7 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
     ) == 0
     assert orch_agent(git, "set", "reviewer", "--model", "opus", "--effort", "high",
                       plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == [
+    assert copy_names(copies_dir) == [
         "orch-implementer.md",
         "orch-lens-consistency.md",
         "orch-lens-fidelity.md",
@@ -906,14 +923,14 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
         "---\n%s\nname: orch-gone\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
     )
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-implementer.md"]
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
 
     (copies_dir / "notes.md").write_text("mine\n", encoding="utf-8")
     (copies_dir / "orch-gone.md").write_text(
         "---\nname: orch-gone\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
     )
     assert orch_agent(git, "clear", "implementer", "--host", "junie", plugin_root=str(plugin)) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["notes.md", "orch-gone.md"]
+    assert copy_names(copies_dir) == ["notes.md", "orch-gone.md"]
 
 
 def test_set_junie_model_and_effort_inherit_removes_that_roles_marked_copy(
@@ -927,14 +944,14 @@ def test_set_junie_model_and_effort_inherit_removes_that_roles_marked_copy(
             git, "set", role, "--host", "junie", "--model", "gpt-5", "--effort", "low",
             plugin_root=str(plugin),
         ) == 0
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-closer.md", "orch-fixer.md"]
+    assert copy_names(copies_dir) == ["orch-closer.md", "orch-fixer.md"]
 
     assert orch_agent(
         git, "set", "fixer", "--host", "junie", "--model", "inherit", "--effort", "inherit",
         plugin_root=str(plugin),
     ) == 0
     assert capsys.readouterr() == ("", "")
-    assert sorted(p.name for p in copies_dir.iterdir()) == ["orch-closer.md"]
+    assert copy_names(copies_dir) == ["orch-closer.md"]
     assert git.config_regexp("local", r"^orchestrator\.junie\..*\.fixer$") == {}
 
 
@@ -951,11 +968,49 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
 
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+    assert excluded(common) == [
         ".junie/agents/orch-*.md"
     ]
     assert not (wt_root / ".git").exists()
     assert (wt_root / ".junie" / "agents" / "orch-closer.md").is_file()
+
+
+def test_sync_host_junie_writes_junie_copies_from_global_only_settings(root, tmp_path, capsys):
+    plugin = fake_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, global_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
+        "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
+        "Body of orch-closer.\n"
+    )
+    assert excluded(common) == [
+        ".junie/agents/orch-*.md"
+    ]
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("--host", "claude"), "orch: host claude syncs no agent copies (want junie|antigravity)\n"),
+    (("--host", "bogus"), "orch: host bogus is not allowed (want junie|antigravity)\n"),
+    (("--host",), "orch: --host needs a value (want junie|antigravity)\n"),
+    (("--host", "junie", "--host", "junie"), "orch: usage: orch.sh agent sync [--host junie|antigravity]\n"),
+    (("extra",), "orch: usage: orch.sh agent sync [--host junie|antigravity]\n"),
+])
+def test_sync_refuses_a_non_syncing_or_unknown_host_and_writes_nothing(
+    root, tmp_path, capsys, argv, message
+):
+    plugin = fake_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, local_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+
+    assert orch_agent(git, "sync", *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", message)
+    assert not (root / ".junie").exists()
+    assert not (common / "info" / "exclude").exists()
 
 
 def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
@@ -987,7 +1042,7 @@ def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
     assert err == (
         "orch: agent sync: orch-closer.md orch-reviewer-spec.md orch-reviewer-standards.md"
         " in %s carries no sync marker - not written by orch.sh agent sync, so left alone;"
-        " rename or remove it, then rerun orch.sh agent sync\n" % copies_dir
+        " rename or remove it, then rerun orch.sh agent sync --host junie\n" % copies_dir
     )
     # Nothing mutated: no exclude written, no implementer written, stale fixer kept,
     # unmarked files untouched.
@@ -1033,7 +1088,7 @@ def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
             assert err == (
                 "orch: agent sync: orch-closer.md in %s carries no sync marker"
                 " - not written by orch.sh agent sync, so left alone; rename or remove it,"
-                " then rerun orch.sh agent sync\n" % udir
+                " then rerun orch.sh agent sync --host junie\n" % udir
             )
             assert not (ucommon / "info" / "exclude").exists()
         finally:
@@ -1249,6 +1304,927 @@ def test_sync_fails_fast_with_exact_messages_on_exclude_delete_create_and_write_
             d4.chmod(0o755)
 
 
+# --- Antigravity copies: .agents/agents/ -------------------------------------
+
+# Every plugin agent of the real plugin, with the tools: list it declares.
+ANTIGRAVITY_AGENTS = (
+    ("orch-autopilot-planner", "Read, Edit, Write, Grep, Glob, Bash"),
+    ("orch-closer", "Read, Edit, Write, Grep, Glob, Bash"),
+    ("orch-code-auditor", "Read, Grep, Glob, Write"),
+    ("orch-doc-auditor", "Read, Grep, Glob, Write"),
+    ("orch-fixer", "Read, Edit, Write, Grep, Glob, Bash"),
+    ("orch-implementer", "Read, Edit, Write, Grep, Glob, Bash"),
+    ("orch-lens-consistency", "Read, Grep, Glob, Write"),
+    ("orch-lens-fidelity", "Read, Grep, Glob, Write"),
+    ("orch-lens-implementability", "Read, Grep, Glob, Write"),
+    ("orch-lens-testability", "Read, Grep, Glob, Write"),
+    ("orch-resolver", "Read, Edit, Write, Grep, Glob, Bash"),
+    ("orch-reviewer-spec", "Read, Grep, Glob, Bash"),
+    ("orch-reviewer-standards", "Read, Grep, Glob, Bash"),
+    ("orch-test-auditor", "Read, Grep, Glob, Write"),
+)
+
+# The 13 role-mapped agents: every one but the Claude-only planner.
+ROLE_MAPPED = tuple(name for name, _ in ANTIGRAVITY_AGENTS if name != "orch-autopilot-planner")
+
+# The copy files agent sync leaves in .agents/agents/: one per role-mapped agent.
+ALL_ANTIGRAVITY_COPIES = [name + ".md" for name in ROLE_MAPPED]
+
+# What the Read, Edit, Write, Grep, Glob, Bash tools: list translates to.
+FULL_TOOLS = "read_file, edit_file, write_file, grep_search, find_by_name, run_command"
+
+
+def agent_text(name, tools_line):
+    """A plugin agent file's text, with <tools_line> as its frontmatter's
+    tools line (None for none)."""
+    tools = "" if tools_line is None else tools_line + "\n"
+    return "---\nname: %s\ndescription: Does %s things.\n%s---\n\nBody of %s.\n" % (
+        name, name, tools, name
+    )
+
+
+def tooled_plugin(tmp_path):
+    """A plugin tree under tmp_path/plugin with every real plugin agent, each
+    declaring its real tools: flow list."""
+    plugin = tmp_path / "plugin"
+    agents_dir = plugin / "agents"
+    agents_dir.mkdir(parents=True)
+    for name, tools in ANTIGRAVITY_AGENTS:
+        (agents_dir / (name + ".md")).write_text(
+            agent_text(name, "tools: [%s]" % tools), encoding="utf-8"
+        )
+    return plugin
+
+
+def antigravity_copy(name, tools, model=None):
+    """The Antigravity copy agent sync writes for <name>: the marker,
+    mainAgent: false and any model: line, then the agent with <tools>."""
+    model_line = "" if model is None else "model: %s\n" % model
+    return (
+        "---\n# written by orch.sh agent sync\nmainAgent: false\n%s"
+        "name: %s\ndescription: Does %s things.\ntools: [%s]\n---\n\nBody of %s.\n"
+        % (model_line, name, name, tools, name)
+    )
+
+
+def test_antigravity_sync_copies_every_role_mapped_agent_at_inherit_with_translated_tools(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-implementer",
+        FULL_TOOLS,
+    )
+    assert (copies_dir / "orch-lens-fidelity.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-lens-fidelity", "read_file, grep_search, find_by_name, write_file"
+    )
+    assert (copies_dir / "orch-reviewer-spec.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-reviewer-spec", "read_file, grep_search, find_by_name, run_command"
+    )
+    assert excluded(common) == [
+        ".agents/agents/orch-*.md"
+    ]
+    assert not (root / ".junie").exists()
+
+
+def test_antigravity_copy_carries_a_valid_effective_model_and_none_otherwise(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(
+        root,
+        local_config={
+            "orchestrator.antigravity.model.implementer": "pro",
+            "orchestrator.antigravity.model.closer": "inherit",
+            "orchestrator.antigravity.model.fixer": "gemini-3.8-flash-low",
+        },
+        global_config={
+            "orchestrator.antigravity.model.implementer": "flash",
+            "orchestrator.antigravity.model.resolver": "flash_lite",
+            "orchestrator.antigravity.model.closer": "pro",
+        },
+    )
+    copies_dir = root / ".agents" / "agents"
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    expected = {
+        "orch-implementer": antigravity_copy("orch-implementer", FULL_TOOLS, "pro"),
+        "orch-resolver": antigravity_copy("orch-resolver", FULL_TOOLS, "flash_lite"),
+        "orch-closer": antigravity_copy("orch-closer", FULL_TOOLS),
+        "orch-fixer": antigravity_copy("orch-fixer", FULL_TOOLS),
+    }
+    for name, text in expected.items():
+        assert (copies_dir / (name + ".md")).read_text(encoding="utf-8") == text
+
+    # Clearing the setting rewrites the copy without model:, never deleting it.
+    git.config_unset("local", "orchestrator.antigravity.model.implementer")
+    git.config_unset("global", "orchestrator.antigravity.model.implementer")
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-implementer", FULL_TOOLS
+    )
+
+
+@pytest.mark.parametrize("tools_line, reason", [
+    (
+        "tools: [Read, Task, Bash]",
+        "names tool Task, which has no Antigravity CLI name",
+    ),
+    (
+        "tools: Read, Grep",
+        "has a tools: line that is not a flow list",
+    ),
+    (
+        "tools:\n  - Read",
+        "has a tools: line that is not a flow list",
+    ),
+    (None, "has no tools: line"),
+])
+def test_antigravity_sync_dies_naming_an_untranslatable_agent_before_any_write(
+    root, tmp_path, capsys, tools_line, reason
+):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-fixer.md").write_text(
+        agent_text("orch-fixer", tools_line), encoding="utf-8"
+    )
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    gone = copies_dir / "orch-gone.md"
+    gone.write_text("---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: orch-fixer %s (want tools: [<tool>, ...], each one of"
+        " Read|Edit|Write|Grep|Glob|Bash)\n" % reason,
+    )
+    assert copy_names(copies_dir) == ["orch-gone.md"]
+    assert not (common / "info" / "exclude").exists()
+
+
+def test_antigravity_sync_skips_a_role_less_agent_whatever_its_tools(root, tmp_path, capsys):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-autopilot-planner.md").write_text(
+        agent_text("orch-autopilot-planner", "tools: [Task]"), encoding="utf-8"
+    )
+    git, _ = git_with_exclude(root)
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
+
+
+def test_antigravity_sync_refuses_an_unmarked_copy_in_the_way_before_any_write(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text("hand made\n", encoding="utf-8")
+    (copies_dir / "orch-fixer.md").write_text("hand made too\n", encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: orch-closer.md orch-fixer.md in %s carries no sync marker"
+        " - not written by orch.sh agent sync, so left alone; rename or remove it,"
+        " then rerun orch.sh agent sync --host antigravity\n" % copies_dir,
+    )
+    assert copy_names(copies_dir) == ["orch-closer.md", "orch-fixer.md"]
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == "hand made\n"
+    assert not (common / "info" / "exclude").exists()
+
+
+def test_antigravity_sync_deletes_a_marked_copy_only_once_its_agent_is_gone(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    (copies_dir / "notes.md").write_text("mine\n", encoding="utf-8")
+
+    (plugin / "agents" / "orch-lens-fidelity.md").unlink()
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == sorted(
+        [name + ".md" for name in ROLE_MAPPED if name != "orch-lens-fidelity"] + ["notes.md"]
+    )
+
+
+def test_each_syncing_hosts_prune_leaves_the_other_hosts_marked_copies(root, tmp_path, capsys):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, local_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+    junie_dir = root / ".junie" / "agents"
+    antigravity_dir = root / ".agents" / "agents"
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    for directory in (junie_dir, antigravity_dir):
+        (directory / "orch-gone.md").write_text(
+            "---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
+        )
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert copy_names(junie_dir) == ["orch-closer.md", "orch-gone.md"]
+    assert copy_names(antigravity_dir) == ALL_ANTIGRAVITY_COPIES
+
+    git.config_unset("local", "orchestrator.junie.model.closer")
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(junie_dir) == []
+    assert copy_names(antigravity_dir) == ALL_ANTIGRAVITY_COPIES
+    assert excluded(common) == [
+        ".junie/agents/orch-*.md", ".agents/agents/orch-*.md"
+    ]
+
+
+def block_exclude(copies_dir, common):
+    """info/exclude a directory: sync's first write, the exclude line, fails."""
+    exclude = common / "info" / "exclude"
+    exclude.mkdir(parents=True)
+    message = "orch: cannot add .agents/agents/orch-*.md to the git exclude file %s\n" % exclude
+    return message, exclude.rmdir
+
+
+def block_create(copies_dir, common):
+    """A file at .agents/agents: creating the copy directory fails."""
+    copies_dir.parent.mkdir()
+    copies_dir.write_text("blocker\n", encoding="utf-8")
+    return "orch: agent sync: cannot create %s\n" % copies_dir, copies_dir.unlink
+
+
+def block_delete(copies_dir, common):
+    """A marked copy of no agent in a read-only copy directory: its delete fails."""
+    copies_dir.mkdir(parents=True)
+    gone = copies_dir / "orch-gone.md"
+    gone.write_text("---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8")
+    copies_dir.chmod(0o555)
+    return "orch: agent sync: cannot delete %s\n" % gone, lambda: copies_dir.chmod(0o755)
+
+
+@pytest.mark.parametrize("block, lines_kept, copies_kept", [
+    pytest.param(block_exclude, [], [], id="exclude"),
+    pytest.param(block_create, [".agents/agents/orch-*.md"], [], id="create"),
+    pytest.param(
+        block_delete, [".agents/agents/orch-*.md"], ["orch-gone.md"], id="delete",
+        marks=pytest.mark.skipif(os.geteuid() == 0, reason="root removes from any directory"),
+    ),
+])
+def test_antigravity_sync_dies_naming_the_path_keeps_the_writes_made_and_a_rerun_converges(
+    root, tmp_path, capsys, block, lines_kept, copies_kept
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    message, unblock = block(copies_dir, common)
+    try:
+        assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+        assert capsys.readouterr() == ("", message)
+    finally:
+        unblock()
+    assert excluded(common) == lines_kept
+    assert (copy_names(copies_dir) if copies_dir.exists() else []) == copies_kept
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    assert excluded(common) == [".agents/agents/orch-*.md"]
+
+
+def test_antigravity_write_failure_keeps_the_writes_made_and_a_rerun_converges(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    # A dangling link at the last copy's path: sync plans it missing, and its
+    # write fails after every other copy is written.
+    blocked = copies_dir / "orch-test-auditor.md"
+    blocked.symlink_to(tmp_path / "nowhere" / "orch-test-auditor.md")
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: agent sync: cannot write %s\n" % blocked)
+    written = [name + ".md" for name in ROLE_MAPPED if name != "orch-test-auditor"]
+    assert [name for name in copy_names(copies_dir) if name != "orch-test-auditor.md"] == written
+
+    blocked.unlink()
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    assert (copies_dir / "orch-test-auditor.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-test-auditor", "read_file, grep_search, find_by_name, write_file"
+    )
+
+
+# --- bare agent sync: the detected host, and Antigravity's opt-in --------------
+
+# Settings that would give each host copies, set together so a test sees
+# which host bare sync planned.
+BOTH_HOSTS_SET = {
+    "orchestrator.junie.model.closer": "gpt-5",
+    "orchestrator.antigravity.model.closer": "flash",
+}
+
+# The environments in which bare sync plans Junie, and Antigravity only once
+# the checkout opted in: Claude Code, nothing detected, an unsupported host.
+JUNIE_FIRST_ENVS = [
+    pytest.param({"CLAUDECODE": "1"}, id="claude"),
+    pytest.param({}, id="undetected"),
+    pytest.param({"ORCHESTRATOR_HOST": "bogus"}, id="unsupported"),
+]
+
+
+@pytest.mark.parametrize("env", [
+    {"ORCHESTRATOR_HOST": "antigravity"},
+    {"ANTIGRAVITY_AGENT": "1"},
+])
+def test_bare_sync_on_antigravity_syncs_antigravity_alone(root, tmp_path, capsys, env):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
+    assert (root / ".agents" / "agents" / "orch-closer.md").read_text(
+        encoding="utf-8"
+    ) == antigravity_copy("orch-closer", FULL_TOOLS, model="flash")
+    assert not (root / ".junie").exists()
+    assert excluded(common) == [".agents/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("env", [
+    {"ORCHESTRATOR_HOST": "junie"},
+    {"JUNIE_EXTENSION_ROOT": "/opt/junie"},
+])
+def test_bare_sync_on_junie_syncs_junie_alone(root, tmp_path, capsys, env):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+    marked = root / ".agents" / "agents" / "orch-gone.md"
+    marked.parent.mkdir(parents=True)
+    marked.write_text("---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8")
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
+    assert copy_names(root / ".agents" / "agents") == ["orch-gone.md"]
+    assert excluded(common) == [".junie/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
+def test_bare_sync_off_a_syncing_host_writes_junie_copies_from_global_only_settings(
+    root, tmp_path, capsys, env
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, global_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
+    assert not (root / ".agents").exists()
+    assert excluded(common) == [".junie/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
+def test_bare_sync_off_a_syncing_host_creates_nothing_in_a_clean_checkout(
+    root, tmp_path, capsys, env
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert not (root / ".junie").exists()
+    assert not (root / ".agents").exists()
+    assert excluded(common) == []
+
+
+@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
+@pytest.mark.parametrize("scope, key", [
+    ("global", "orchestrator.antigravity.model.closer"),
+    ("local", "orchestrator.antigravity.effort.closer"),
+    ("local", "orchestrator.antigravity.model.bogus"),
+    ("local", "orchestrator.model.closer"),
+])
+def test_bare_sync_off_a_syncing_host_ignores_keys_that_do_not_opt_into_antigravity(
+    root, tmp_path, capsys, env, scope, key
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, local_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+    git.config_set(scope, key, "flash")
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
+    assert not (root / ".agents").exists()
+    assert excluded(common) == [".junie/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
+def test_bare_sync_off_a_syncing_host_syncs_antigravity_after_a_local_model_key(
+    root, tmp_path, capsys, env
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
+    assert excluded(common) == [".junie/agents/orch-*.md", ".agents/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
+def test_bare_sync_off_a_syncing_host_syncs_antigravity_after_a_marked_copy(
+    root, tmp_path, capsys, env
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-gone.md").write_text(
+        "---\n%s\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
+    )
+
+    assert orch_agent(git, "sync", env=env, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
+    assert not (root / ".junie").exists()
+    assert excluded(common) == [".agents/agents/orch-*.md"]
+
+
+def test_bare_sync_off_a_syncing_host_ignores_an_unmarked_antigravity_file(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text("hand made\n", encoding="utf-8")
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert copy_names(copies_dir) == ["orch-closer.md"]
+    assert excluded(common) == []
+
+
+def test_dual_host_bare_sync_refuses_on_an_unmarked_antigravity_file_changing_neither_host(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-fixer.md").write_text("hand made\n", encoding="utf-8")
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: orch-fixer.md in %s carries no sync marker"
+        " - not written by orch.sh agent sync, so left alone; rename or remove it,"
+        " then rerun orch.sh agent sync --host antigravity\n" % copies_dir,
+    )
+    assert not (root / ".junie").exists()
+    assert copy_names(copies_dir) == ["orch-fixer.md"]
+    assert excluded(common) == []
+
+
+def test_dual_host_bare_sync_names_antigravity_on_an_untranslatable_agent_beside_an_unmarked_file(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-fixer.md").write_text(
+        agent_text("orch-fixer", "tools: Read, Grep"), encoding="utf-8"
+    )
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text("hand made\n", encoding="utf-8")
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: orch-fixer has a tools: line that is not a flow list"
+        " (want tools: [<tool>, ...], each one of Read|Edit|Write|Grep|Glob|Bash)"
+        " - Antigravity's copies refused, so no host was synced\n",
+    )
+    assert not (root / ".junie").exists()
+    assert copy_names(copies_dir) == ["orch-closer.md"]
+    assert excluded(common) == []
+
+
+@pytest.mark.parametrize("how", UNREADABLE)
+def test_dual_host_bare_sync_refuses_on_an_unreadable_antigravity_agent_changing_neither_host(
+    root, tmp_path, capsys, how
+):
+    plugin = tooled_plugin(tmp_path)
+    # Junie sets only closer, so only Antigravity's plan reads the implementer.
+    unreadable = unreadable_agent(plugin, "orch-implementer", how)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: cannot read %s - Antigravity's copies refused, so no host"
+        " was synced\n" % unreadable,
+    )
+    assert not (root / ".junie").exists()
+    assert not (root / ".agents").exists()
+    assert excluded(common) == []
+
+
+def test_dual_host_bare_sync_keeps_junies_copies_when_an_antigravity_write_fails(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    blocked = copies_dir / "orch-test-auditor.md"
+    blocked.symlink_to(tmp_path / "nowhere" / "orch-test-auditor.md")
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: agent sync: cannot write %s\n" % blocked)
+    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
+    assert excluded(common) == [".junie/agents/orch-*.md", ".agents/agents/orch-*.md"]
+
+
+@pytest.mark.parametrize("argv", [
+    ("set", "fixer", "--host", "junie", "--model", "gpt-5"),
+    ("clear", "closer", "--host", "junie"),
+])
+def test_set_and_clear_on_junie_never_touch_antigravity_copies_or_exclude(
+    root, tmp_path, capsys, argv
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+
+    assert orch_agent(git, *argv, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert not (root / ".agents").exists()
+    assert ".agents/agents/orch-*.md" not in excluded(common)
+
+
+# --- Antigravity settings: agent set, get, clear and show --host antigravity ---
+
+
+@pytest.mark.parametrize("argv", [
+    ("set", "lens", "--host", "antigravity", "--effort", "high"),
+    ("set", "lens", "--model", "pro", "--effort", "low", "--host", "antigravity"),
+    ("set", "lens", "--host", "antigravity", "--effort"),
+    ("clear", "lens", "--host", "antigravity", "--effort"),
+    ("clear", "lens", "--effort", "--global", "--host", "antigravity"),
+])
+def test_antigravity_set_and_clear_refuse_effort_without_touching_config_or_copies(
+    root, tmp_path, capsys, argv
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root,
+        local_config={
+            "orchestrator.antigravity.model.lens": "flash",
+            "orchestrator.antigravity.effort.lens": "high",
+        },
+    )
+    before = (git.config_regexp("local", r"."), git.config_regexp("global", r"."))
+
+    assert orch_agent(git, *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: host antigravity has no effort setting\n")
+    assert (git.config_regexp("local", r"."), git.config_regexp("global", r".")) == before
+    assert not (root / ".agents").exists()
+    assert not (common / "info" / "exclude").exists()
+
+
+
+def test_antigravity_set_stores_a_tier_and_refreshes_copies_from_the_effective_setting(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    copy = root / ".agents" / "agents" / "orch-implementer.md"
+
+    assert orch_agent(
+        git, "set", "implementer", "--host", "antigravity", "--model", "pro",
+        plugin_root=str(plugin),
+    ) == 0
+    assert capsys.readouterr() == ("", "")
+    assert git.config_regexp("local", r".") == {"orchestrator.antigravity.model.implementer": "pro"}
+    assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
+    assert excluded(common) == [
+        ".agents/agents/orch-*.md"
+    ]
+
+    # A --global tier the local one overrides leaves the copy on the local tier.
+    assert orch_agent(
+        git, "set", "implementer", "--model", "flash_lite", "--global", "--host", "antigravity",
+        plugin_root=str(plugin),
+    ) == 0
+    assert git.config_regexp("global", r".") == {
+        "orchestrator.antigravity.model.implementer": "flash_lite"
+    }
+    assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
+
+    # --model inherit clears the local key, and the copy takes the global tier.
+    assert orch_agent(
+        git, "set", "implementer", "--host", "antigravity", "--model", "inherit",
+        plugin_root=str(plugin),
+    ) == 0
+    assert git.config_regexp("local", r".") == {}
+    assert copy.read_text(encoding="utf-8") == antigravity_copy(
+        "orch-implementer", FULL_TOOLS, "flash_lite"
+    )
+
+    # --global --model inherit clears the global key; the copy stays, with no model:.
+    assert orch_agent(
+        git, "set", "implementer", "--host", "antigravity", "--model", "inherit", "--global",
+        plugin_root=str(plugin),
+    ) == 0
+    assert git.config_regexp("global", r".") == {}
+    assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-implementer", FULL_TOOLS)
+
+    assert orch_agent(
+        git, "set", "lens", "--host", "antigravity", "--model", "flash", plugin_root=str(plugin),
+    ) == 0
+    for lens in ("orch-lens-consistency", "orch-lens-fidelity"):
+        assert (root / ".agents" / "agents" / (lens + ".md")).read_text(encoding="utf-8") == (
+            antigravity_copy(lens, "read_file, grep_search, find_by_name, write_file", "flash")
+        )
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize("argv, expected_err", [
+    (("--model", "gemini-3.8-flash-low"),
+     "orch: model gemini-3.8-flash-low is not allowed (want flash_lite|flash|pro|inherit)\n"),
+    (("--model", "opus"), "orch: model opus is not allowed (want flash_lite|flash|pro|inherit)\n"),
+    (("--model", "Flash"), "orch: model Flash is not allowed (want flash_lite|flash|pro|inherit)\n"),
+    (("--model",), "orch: --model needs a value (want flash_lite|flash|pro|inherit)\n"),
+    ((), "orch: agent set needs --model (models: flash_lite|flash|pro|inherit)\n"),
+    (("--global",), "orch: agent set needs --model (models: flash_lite|flash|pro|inherit)\n"),
+])
+def test_antigravity_set_refuses_raw_model_ids_and_other_values_naming_only_model_tiers(
+    root, tmp_path, capsys, argv, expected_err
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, local_config={"orchestrator.antigravity.model.lens": "flash"}
+    )
+    before = (git.config_regexp("local", r"."), git.config_regexp("global", r"."))
+
+    assert orch_agent(
+        git, "set", "lens", "--host", "antigravity", *argv, plugin_root=str(plugin)
+    ) == 1
+    assert capsys.readouterr() == ("", expected_err)
+    assert (git.config_regexp("local", r"."), git.config_regexp("global", r".")) == before
+    assert not (root / ".agents").exists()
+    assert not (common / "info" / "exclude").exists()
+
+
+def test_antigravity_get_prints_one_model_line_local_then_global_else_inherit(root, capsys):
+    git = FakeGit(
+        toplevel=str(root),
+        local_config={
+            "orchestrator.antigravity.model.implementer": "pro",
+            "orchestrator.antigravity.effort.lens": "high",
+        },
+        global_config={
+            "orchestrator.antigravity.model.implementer": "flash",
+            "orchestrator.antigravity.model.fixer": "flash_lite",
+        },
+    )
+
+    assert orch_agent(git, "get", "implementer", "--host", "antigravity") == 0
+    assert capsys.readouterr() == ("model pro\n", "")
+    assert orch_agent(git, "get", "fixer", "--host", "antigravity") == 0
+    assert capsys.readouterr() == ("model flash_lite\n", "")
+    assert orch_agent(git, "get", "lens", "--host", "antigravity") == 0
+    assert capsys.readouterr() == ("model inherit\n", "")
+
+
+@pytest.mark.parametrize("scope, flag", [("local", ""), ("global", " --global")])
+def test_antigravity_get_refuses_a_stored_disallowed_model_with_its_clear_remedy(
+    root, capsys, scope, flag
+):
+    config = {"orchestrator.antigravity.model.closer": "gemini-3.8-flash-low"}
+    git = FakeGit(
+        toplevel=str(root),
+        local_config=config if scope == "local" else {},
+        global_config=config if scope == "global" else {},
+    )
+
+    assert orch_agent(git, "get", "closer", "--host", "antigravity") == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: orchestrator.antigravity.model.closer is gemini-3.8-flash-low - not an allowed"
+        " model (want flash_lite|flash|pro|inherit) - clear it:"
+        " orch.sh agent clear closer --host antigravity --model%s\n" % flag,
+    )
+
+
+@pytest.mark.parametrize("argv", [(), ("--model",)])
+def test_antigravity_clear_unsets_only_model_and_rewrites_copies_without_model(
+    root, tmp_path, capsys, argv
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(
+        root,
+        local_config={
+            "orchestrator.antigravity.model.resolver": "pro",
+            "orchestrator.antigravity.effort.resolver": "high",
+        },
+    )
+    copy = root / ".agents" / "agents" / "orch-resolver.md"
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-resolver", FULL_TOOLS, "pro")
+
+    assert orch_agent(
+        git, "clear", "resolver", "--host", "antigravity", *argv, plugin_root=str(plugin)
+    ) == 0
+    assert capsys.readouterr() == ("", "")
+    assert git.config_regexp("local", r".") == {"orchestrator.antigravity.effort.resolver": "high"}
+    assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-resolver", FULL_TOOLS)
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
+
+
+def test_antigravity_clear_global_refreshes_copies_from_the_local_tier_left(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(
+        root,
+        local_config={"orchestrator.antigravity.model.fixer": "flash"},
+        global_config={
+            "orchestrator.antigravity.model.fixer": "pro",
+            "orchestrator.antigravity.model.closer": "pro",
+        },
+    )
+    copies_dir = root / ".agents" / "agents"
+
+    assert orch_agent(
+        git, "clear", "fixer", "--host", "antigravity", "--global", plugin_root=str(plugin)
+    ) == 0
+    assert capsys.readouterr() == ("", "")
+    assert git.config_regexp("global", r".") == {"orchestrator.antigravity.model.closer": "pro"}
+    assert (copies_dir / "orch-fixer.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-fixer", FULL_TOOLS, "flash"
+    )
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == antigravity_copy(
+        "orch-closer", FULL_TOOLS, "pro"
+    )
+
+
+def test_show_prints_the_antigravity_block_with_no_effort_marking_a_disallowed_value(
+    root, capsys
+):
+    git = FakeGit(
+        toplevel=str(root),
+        local_config={
+            "orchestrator.antigravity.model.implementer": "pro",
+            "orchestrator.antigravity.model.fixer": "gemini-3.8-flash-low",
+            "orchestrator.antigravity.effort.lens": "high",
+        },
+        global_config={
+            "orchestrator.antigravity.model.implementer": "flash",
+            "orchestrator.antigravity.model.closer": "flash_lite",
+            "orchestrator.antigravity.model.auditor": "opus",
+        },
+    )
+
+    assert orch_agent(git, "show") == 0
+    out, err = capsys.readouterr()
+    assert err == ""
+    lines = out.splitlines(keepends=True)
+    assert lines[:14] == [
+        "%s%s model inherit (inherit) effort inherit (inherit)\n" % (prefix, role)
+        for prefix in ("", "junie ") for role in agent.AGENT_ROLES
+    ]
+    assert "".join(lines[14:]) == (
+        "antigravity implementer model pro (local)\n"
+        "antigravity lens model inherit (inherit)\n"
+        "antigravity reviewer model inherit (inherit)\n"
+        "antigravity fixer model gemini-3.8-flash-low (local, invalid)\n"
+        "antigravity closer model flash_lite (global)\n"
+        "antigravity resolver model inherit (inherit)\n"
+        "antigravity auditor model opus (global, invalid)\n"
+    )
+
+
+def test_host_flag_isolates_antigravity_from_junie_and_claude_keys_and_copies(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git, common = git_with_exclude(root)
+    junie_dir = root / ".junie" / "agents"
+    antigravity_dir = root / ".agents" / "agents"
+
+    # Antigravity verbs write only Antigravity's key and copies.
+    assert orch_agent(
+        git, "set", "closer", "--host", "antigravity", "--model", "pro", plugin_root=str(plugin)
+    ) == 0
+    assert git.config_regexp("local", r".") == {"orchestrator.antigravity.model.closer": "pro"}
+    assert not (root / ".junie").exists()
+
+    # Junie and Claude Code verbs leave Antigravity's key and copies alone.
+    assert orch_agent(
+        git, "set", "closer", "--host", "junie", "--model", "gpt-5", plugin_root=str(plugin)
+    ) == 0
+    assert orch_agent(git, "set", "closer", "--model", "opus", plugin_root=str(plugin)) == 0
+    antigravity_before = {p.name: p.read_text(encoding="utf-8") for p in antigravity_dir.iterdir()}
+    assert copy_names(junie_dir) == ["orch-closer.md"]
+    assert orch_agent(git, "clear", "closer", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert orch_agent(git, "clear", "closer", plugin_root=str(plugin)) == 0
+    assert git.config_regexp("local", r".") == {"orchestrator.antigravity.model.closer": "pro"}
+    assert copy_names(junie_dir) == []
+    assert {
+        p.name: p.read_text(encoding="utf-8") for p in antigravity_dir.iterdir()
+    } == antigravity_before
+
+    # Antigravity's clear leaves Junie's and Claude Code's keys and Junie's copy alone.
+    for argv in (("--host", "junie", "--model", "gpt-5"), ("--model", "opus")):
+        assert orch_agent(git, "set", "closer", *argv, plugin_root=str(plugin)) == 0
+    junie_before = (junie_dir / "orch-closer.md").read_text(encoding="utf-8")
+    assert orch_agent(git, "clear", "closer", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert git.config_regexp("local", r".") == {
+        "orchestrator.junie.model.closer": "gpt-5",
+        "orchestrator.model.closer": "opus",
+    }
+    assert (junie_dir / "orch-closer.md").read_text(encoding="utf-8") == junie_before
+    assert copy_names(junie_dir) == ["orch-closer.md"]
+
+
+@pytest.mark.parametrize("scope_args, scope", [((), "local"), (("--global",), "global")])
+def test_antigravity_set_and_clear_keep_the_config_change_when_the_trailing_sync_refuses(
+    root, tmp_path, capsys, scope_args, scope
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-fixer.md").write_text("hand made\n", encoding="utf-8")
+    refusal = (
+        "orch: agent sync: orch-fixer.md in %s carries no sync marker - not written by"
+        " orch.sh agent sync, so left alone; rename or remove it, then rerun orch.sh agent"
+        " sync --host antigravity\n" % copies_dir
+    )
+
+    assert orch_agent(
+        git, "set", "fixer", "--host", "antigravity", "--model", "pro", *scope_args,
+        plugin_root=str(plugin),
+    ) == 1
+    assert capsys.readouterr() == ("", refusal)
+    assert git.config_regexp(scope, r".") == {"orchestrator.antigravity.model.fixer": "pro"}
+    assert copy_names(copies_dir) == ["orch-fixer.md"]
+
+    assert orch_agent(
+        git, "clear", "fixer", "--host", "antigravity", *scope_args, plugin_root=str(plugin)
+    ) == 1
+    assert capsys.readouterr() == ("", refusal)
+    assert git.config_regexp(scope, r".") == {}
+    assert (copies_dir / "orch-fixer.md").read_text(encoding="utf-8") == "hand made\n"
+
+
+@pytest.mark.parametrize("scope_args, scope", [((), "local"), (("--global",), "global")])
+def test_antigravity_set_and_clear_keep_the_config_change_when_a_trailing_sync_write_fails(
+    root, tmp_path, capsys, scope_args, scope
+):
+    plugin = tooled_plugin(tmp_path)
+    git, _ = git_with_exclude(root)
+    (root / ".agents").mkdir()
+    blocker = root / ".agents" / "agents"
+    blocker.write_text("blocker\n", encoding="utf-8")
+    failure = "orch: agent sync: cannot create %s\n" % blocker
+
+    assert orch_agent(
+        git, "set", "reviewer", "--host", "antigravity", "--model", "flash", *scope_args,
+        plugin_root=str(plugin),
+    ) == 1
+    assert capsys.readouterr() == ("", failure)
+    assert git.config_regexp(scope, r".") == {"orchestrator.antigravity.model.reviewer": "flash"}
+
+    assert orch_agent(
+        git, "clear", "reviewer", "--host", "antigravity", *scope_args, plugin_root=str(plugin)
+    ) == 1
+    assert capsys.readouterr() == ("", failure)
+    assert git.config_regexp(scope, r".") == {}
+
+
 # --- in-process reads: autopilot; doctor's settings report --------------------
 
 
@@ -1261,11 +2237,20 @@ def test_autopilot_setting_check_passes_an_allowed_value_and_dies_on_another(cap
                " (want low|medium|high|xhigh|max|inherit)\n")
 
 
-def settings_records(capsys, git, home, plugin_root):
+# Antigravity's settings lines, after Junie's, in a checkout with no
+# Antigravity setting.
+ANTIGRAVITY_OK = [
+    ("ok", "agent antigravity %s: model inherit (inherit)" % role)
+    for role in agent.AGENT_ROLES
+]
+
+
+def settings_records(capsys, git, home, plugin_root, **env_extra):
     """agent.settings_report's records - doctor's agent settings check, as
-    data - for the checkout <git> is in, Junie's files under <home>,
-    asserting the read printed nothing."""
-    env = {"HOME": str(home)}
+    data - for the checkout <git> is in, Junie's files under <home> and any
+    further variables of <env_extra> in its environment, asserting the read
+    printed nothing."""
+    env = {"HOME": str(home), **env_extra}
     records = agent.settings_report(git, checkout_root(git, env), env, str(plugin_root))
     assert capsys.readouterr() == ("", "")
     assert all(kind in ("ok", "warn", "fail", "remedy") for kind, _ in records)
@@ -1743,8 +2728,8 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
             " missing orch-implementer.md orch-reviewer-spec.md orch-reviewer-standards.md"
             % copies_dir,
         ),
-        ("remedy", "orch.sh agent sync"),
-    ]
+        ("remedy", "orch.sh agent sync --host junie"),
+    ] + ANTIGRAVITY_OK
 
     # 2. Once agent sync runs, no drift warning is emitted.
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
@@ -1761,7 +2746,7 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
         "Junie agent copies in %s are not what agent sync would leave: stale orch-implementer.md"
         % copies_dir,
     ) in records
-    assert ("remedy", "orch.sh agent sync") in records
+    assert ("remedy", "orch.sh agent sync --host junie") in records
 
     # 4. Unsetting a role's config leaves an extra marked copy.
     git.config_unset("local", "orchestrator.junie.effort.implementer")
@@ -1804,7 +2789,7 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
         " orch-reviewer-spec.md orch-reviewer-standards.md carries no sync marker and is in the way"
         % copies_dir,
     ) in records
-    assert ("remedy", "orch.sh agent sync") in records
+    assert ("remedy", "orch.sh agent sync --host junie") in records
 
 
 @pytest.mark.parametrize("how", UNREADABLE)
@@ -1838,9 +2823,9 @@ def test_unreadable_plugin_agent_keeps_its_marked_copy_and_doctor_names_it_with_
         ),
         (
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync" % unreadable,
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host junie" % unreadable,
         ),
-    ]
+    ] + ANTIGRAVITY_OK
 
 
 @pytest.mark.parametrize("how", UNREADABLE)
@@ -1864,7 +2849,7 @@ def test_doctor_adds_a_cannot_read_part_per_unreadable_plugin_agent_after_other_
     second = plugin / "agents" / "orch-fixer.md"
 
     records = settings_records(capsys, git, home, plugin)
-    assert records[-2:] == [
+    assert records[-9:] == [
         (
             "warn",
             "Junie agent copies in %s are not what agent sync would leave:"
@@ -1873,6 +2858,193 @@ def test_doctor_adds_a_cannot_read_part_per_unreadable_plugin_agent_after_other_
         ),
         (
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync" % first,
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host junie" % first,
         ),
+    ] + ANTIGRAVITY_OK
+
+
+# --- doctor's Antigravity checks ----------------------------------------------
+
+
+def antigravity_records(records):
+    """<records> from Antigravity's first settings line on."""
+    return records[records.index(ANTIGRAVITY_OK[0]):]
+
+
+def test_settings_report_fails_each_disallowed_antigravity_model_and_stray_effort_key_per_scope(
+    root, tmp_path, capsys
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    git = FakeGit(
+        toplevel=str(root),
+        local_config={
+            "orchestrator.antigravity.effort.lens": "high",
+            "orchestrator.antigravity.model.fixer": "gemini-3.8-flash-low",
+            "orchestrator.antigravity.model.closer": "pro",
+        },
+        global_config={
+            "orchestrator.antigravity.effort.lens": "low",
+            "orchestrator.antigravity.model.closer": "ultra",
+            "orchestrator.antigravity.effort.auditor": "max",
+        },
+    )
+
+    records = settings_records(capsys, git, home, tmp_path / "no-agents")
+
+    want = "not an allowed model (want flash_lite|flash|pro|inherit)"
+    assert antigravity_records(records) == [
+        ("ok", "agent antigravity implementer: model inherit (inherit)"),
+        ("ok", "agent antigravity lens: model inherit (inherit)"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.lens is high (local)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --unset orchestrator.antigravity.effort.lens"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.lens is low (global)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --global --unset orchestrator.antigravity.effort.lens"),
+        ("ok", "agent antigravity reviewer: model inherit (inherit)"),
+        ("ok", "agent antigravity fixer: model gemini-3.8-flash-low (local, invalid)"),
+        ("fail", "orchestrator.antigravity.model.fixer is gemini-3.8-flash-low (local) - " + want),
+        ("remedy", "orch.sh agent clear fixer --host antigravity --model"),
+        ("ok", "agent antigravity closer: model pro (local)"),
+        ("fail", "orchestrator.antigravity.model.closer is ultra (global) - " + want),
+        ("remedy", "orch.sh agent clear closer --host antigravity --model --global"),
+        ("ok", "agent antigravity resolver: model inherit (inherit)"),
+        ("ok", "agent antigravity auditor: model inherit (inherit)"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.auditor is max (global)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --global --unset orchestrator.antigravity.effort.auditor"),
     ]
+
+
+def antigravity_drift(copies_dir, parts):
+    """Antigravity's copy-drift warn over <copies_dir> with <parts>, and its
+    remedy."""
+    return [
+        (
+            "warn",
+            "Antigravity agent copies in %s are not what agent sync would leave: %s"
+            % (copies_dir, parts),
+        ),
+        ("remedy", "orch.sh agent sync --host antigravity"),
+    ]
+
+
+def missing_copies(names):
+    return "missing " + " ".join(name + ".md" for name in names)
+
+
+@pytest.mark.parametrize("local_config, files, env", [
+    ({}, (), {"ORCHESTRATOR_HOST": "antigravity"}),
+    ({}, (), {"ANTIGRAVITY_AGENT": "1"}),
+    ({"orchestrator.antigravity.model.lens": "flash"}, (), {}),
+    ({"orchestrator.antigravity.model.lens": "inherit"}, (), {"ORCHESTRATOR_HOST": "junie"}),
+    ({}, ("orch-mine.md",), {}),
+    ({}, ("orch-mine.md",), {"CLAUDECODE": "1"}),
+])
+def test_doctor_warns_of_missing_antigravity_copies_once_the_checkout_uses_antigravity(
+    root, tmp_path, capsys, local_config, files, env
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config=local_config)
+    copies_dir = root / ".agents" / "agents"
+    for name in files:
+        copies_dir.mkdir(parents=True, exist_ok=True)
+        (copies_dir / name).write_text("mine\n", encoding="utf-8")
+
+    records = settings_records(capsys, git, home, plugin, **env)
+
+    assert records[-2:] == antigravity_drift(copies_dir, missing_copies(ROLE_MAPPED))
+
+
+@pytest.mark.parametrize("local_config, global_config, env", [
+    ({}, {}, {}),
+    ({}, {}, {"CLAUDECODE": "1"}),
+    ({}, {}, {"ORCHESTRATOR_HOST": "junie"}),
+    ({}, {"orchestrator.antigravity.model.lens": "flash"}, {"CLAUDECODE": "1"}),
+    ({}, {"orchestrator.antigravity.model.lens": "flash"}, {"ORCHESTRATOR_HOST": "junie"}),
+    ({"orchestrator.antigravity.effort.lens": "high"}, {}, {}),
+    ({"orchestrator.junie.model.lens": "gpt-5", "orchestrator.model.lens": "opus"}, {}, {}),
+])
+def test_doctor_is_silent_on_antigravity_copies_in_a_checkout_that_does_not_use_antigravity(
+    root, tmp_path, capsys, local_config, global_config, env
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config=local_config, global_config=global_config)
+
+    records = settings_records(capsys, git, home, plugin, **env)
+
+    assert not any("Antigravity agent copies" in msg for _, msg in records)
+    assert ("remedy", "orch.sh agent sync --host antigravity") not in records
+
+
+def test_doctor_names_stale_extra_and_unmarked_antigravity_copies_until_sync_converges(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config={"orchestrator.antigravity.model.fixer": "pro"})
+    copies_dir = root / ".agents" / "agents"
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    capsys.readouterr()
+    assert not any(
+        "Antigravity agent copies" in msg for _, msg in settings_records(capsys, git, home, plugin)
+    )
+
+    (copies_dir / "orch-closer.md").unlink()
+    with open(copies_dir / "orch-fixer.md", "a", encoding="utf-8") as f:
+        f.write("# hand edit\n")
+    (copies_dir / "orch-gone.md").write_text(
+        "---\n%s\nname: orch-gone\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
+    )
+    (copies_dir / "orch-resolver.md").write_text("mine\n", encoding="utf-8")
+
+    records = settings_records(capsys, git, home, plugin)
+    assert records[-2:] == antigravity_drift(
+        copies_dir,
+        "missing orch-closer.md; stale orch-fixer.md; extra orch-gone.md;"
+        " orch-resolver.md carries no sync marker and is in the way",
+    )
+
+
+def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    fixer = plugin / "agents" / "orch-fixer.md"
+    fixer.write_text(agent_text("orch-fixer", "tools: [Read, Task, Bash]"), encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+
+    records = settings_records(capsys, git, home, plugin, ORCHESTRATOR_HOST="antigravity")
+
+    others = [name for name in ROLE_MAPPED if name != "orch-fixer"]
+    assert records[-4:] == [
+        (
+            "fail",
+            "Antigravity cannot take plugin agent orch-fixer: it names tool Task, which has"
+            " no Antigravity CLI name (want tools: [<tool>, ...],"
+            " each one of Read|Edit|Write|Grep|Glob|Bash)",
+        ),
+        (
+            "remedy",
+            "fix the tools: line of %s or reinstall the plugin, then run orch.sh agent sync"
+            " --host antigravity" % fixer,
+        ),
+    ] + antigravity_drift(copies_dir, missing_copies(others))

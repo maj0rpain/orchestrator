@@ -1,6 +1,12 @@
-"""orch.sh's agent noun (ADR-0067): per-role model and reasoning effort
-settings stored in git config, modeled per host through an immutable
-data-driven HostSpec table, plus .junie/agents/ copy-sync."""
+"""orch.sh's agent noun (ADR-0067): per-role agent settings stored in git
+config for Claude Code, Junie and Antigravity - model and reasoning effort on
+Claude Code and Junie, a model tier alone on Antigravity - modeled per host
+through an immutable data-driven HostSpec table, plus copy-sync of the
+plugin's agents into each syncing host's copy directory: .junie/agents/ for
+Junie (ADR-0052), carrying the role's setting, and .agents/agents/ for
+Antigravity (ADR-0069), carrying Antigravity CLI tool names, mainAgent: false
+and the role's tier. Every host difference - setting kinds, copy fields,
+display name, host-only doctor checks - lives in that table's rows."""
 from __future__ import annotations
 
 import json
@@ -10,7 +16,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -24,6 +30,7 @@ from orch.common import (
     text_file_write,
 )
 from orch.git import Git
+from orch.host import host_detect
 from orch.root import checkout_root
 
 # The verbs, in the unknown-op message's order.
@@ -58,10 +65,21 @@ AGENT_KINDS: Tuple[str, ...] = ("model", "effort")
 # The host meant when no --host flag names one.
 AGENT_DEFAULT_HOST = "claude"
 
-# The marker sync puts on the line right after a copy's opening ---, and the
-# exclude line that keeps the copies out of git.
+# The marker sync puts on the line right after a copy's opening ---, the same
+# for every syncing host.
 AGENT_COPY_MARKER = "# written by orch.sh agent sync"
-AGENT_COPY_EXCLUDE = ".junie/agents/orch-*.md"
+
+# The Antigravity CLI name of each Claude Code tool a plugin agent's tools:
+# list may name: the map's one definition, which agent sync translates
+# through.
+ANTIGRAVITY_TOOL_MAP: Mapping[str, str] = MappingProxyType({
+    "Read": "read_file",
+    "Edit": "edit_file",
+    "Write": "write_file",
+    "Grep": "grep_search",
+    "Glob": "find_by_name",
+    "Bash": "run_command",
+})
 
 
 @dataclass(frozen=True)
@@ -75,29 +93,77 @@ class KindRule:
     note: Optional[str] = None
 
 
+# A syncing host's frontmatter writer: what agent sync writes for a plugin
+# agent whose file holds the text, given the role's copy value per kind
+# (an invalid or unset value already read as inherit). It raises
+# UntranslatableAgent when the host cannot take that agent as written.
+CopyWriter = Callable[[str, Mapping[str, str]], str]
+
+
+class UntranslatableAgent(Exception):
+    """A plugin agent a syncing host's writer cannot turn into a copy: its
+    message says why, read after the agent's name."""
+
+
+# A host-only doctor check: (cache, checkout root, HOME, records), appending
+# its records in report order.
+DoctorCheck = Callable[["ConfigCache", str, str, List[Tuple[str, str]]], None]
+
+
+@dataclass(frozen=True)
+class CopySpec:
+    """The copy fields of a syncing host: its copy directory under the
+    checkout root, the .git/info/exclude pattern that keeps the copies out of
+    git, whether a role at inherit still gets copies, its frontmatter writer,
+    and whether its copies are planned in every checkout - by doctor's drift
+    check, and by bare agent sync when the detected host syncs no copies -
+    or, for bare sync there, only once the checkout opted into them."""
+
+    directory: str
+    exclude: str
+    at_inherit: bool
+    writer: CopyWriter
+    always_planned: bool
+
+
 @dataclass(frozen=True)
 class HostSpec:
-    """Immutable specification of one host in the agent host table."""
+    """Immutable specification of one host in the agent host table. Its
+    setting kinds are the keys of its rules, in the order show and doctor
+    print them. A host with copies is a syncing host."""
 
     name: str
+    display_name: str
     key_prefix: str
     line_prefix: str
     clear_flag: str
     flag_host: bool
-    syncs_copies: bool
     rules: Mapping[str, KindRule]
+    copies: Optional[CopySpec] = None
+    doctor_check: Optional[DoctorCheck] = None
+
+    @property
+    def kinds(self) -> Tuple[str, ...]:
+        return tuple(self.rules)
+
+    @property
+    def syncs_copies(self) -> bool:
+        return self.copies is not None
 
 
-# The host table, in the order agent show prints hosts: strictly Claude Code
-# and Junie. Every verb reads this table rather than branching on host names.
+# The host table, in the order agent show prints hosts: Claude Code, Junie
+# and Antigravity. Every verb reads this table rather than branching on host
+# names. The syncing rows' writers and Junie's doctor check are defined
+# further down, so each is reached through a lambda that resolves it at call
+# time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     "claude": HostSpec(
         name="claude",
+        display_name="Claude Code",
         key_prefix="orchestrator",
         line_prefix="",
         clear_flag="",
         flag_host=False,
-        syncs_copies=False,
         rules=MappingProxyType({
             "model": KindRule(allowed=("sonnet", "opus", "haiku", "fable", "inherit")),
             "effort": KindRule(allowed=("low", "medium", "high", "xhigh", "max", "inherit")),
@@ -105,11 +171,11 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     ),
     "junie": HostSpec(
         name="junie",
+        display_name="Junie",
         key_prefix="orchestrator.junie",
         line_prefix="junie ",
         clear_flag=" --host junie",
         flag_host=True,
-        syncs_copies=True,
         rules=MappingProxyType({
             "model": KindRule(
                 pattern=r"[A-Za-z0-9._:/-]+",
@@ -121,12 +187,62 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             ),
             "effort": KindRule(allowed=("low", "medium", "high", "inherit")),
         }),
+        copies=CopySpec(
+            directory=".junie/agents",
+            exclude=".junie/agents/orch-*.md",
+            at_inherit=False,
+            writer=lambda text, values: agent_copy_content(
+                text, values["model"], values["effort"]
+            ),
+            always_planned=True,
+        ),
+        doctor_check=lambda cache, root, home, records: _check_junie_doctor(
+            cache, root, home, records
+        ),
+    ),
+    "antigravity": HostSpec(
+        name="antigravity",
+        display_name="Antigravity",
+        key_prefix="orchestrator.antigravity",
+        line_prefix="antigravity ",
+        clear_flag=" --host antigravity",
+        flag_host=True,
+        rules=MappingProxyType({
+            "model": KindRule(allowed=("flash_lite", "flash", "pro", "inherit")),
+        }),
+        copies=CopySpec(
+            directory=".agents/agents",
+            exclude=".agents/agents/orch-*.md",
+            at_inherit=True,
+            writer=lambda text, values: antigravity_copy_content(text, values["model"]),
+            always_planned=False,
+        ),
     ),
 })
 
 
 FLAG_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items() if spec.flag_host
+)
+
+# The syncing hosts, in table order: the hosts agent sync --host takes.
+SYNC_HOSTS: Tuple[str, ...] = tuple(
+    name for name, spec in HOST_SPECS.items() if spec.syncs_copies
+)
+
+
+
+def _copies(host: str) -> CopySpec:
+    """The copy fields of <host>, which must be a syncing host."""
+    copies = HOST_SPECS[host].copies
+    assert copies is not None, "%s is not a syncing host" % host
+    return copies
+
+
+# The syncing hosts doctor's drift check, and bare agent sync off a syncing
+# host, plan in every checkout, in table order.
+ALWAYS_PLANNED_HOSTS: Tuple[str, ...] = tuple(
+    name for name in SYNC_HOSTS if _copies(name).always_planned
 )
 
 
@@ -185,6 +301,12 @@ def agent_host(args: Sequence[str]) -> str:
                 die("host %s is not allowed (want %s)" % (value, want))
             return value
     return AGENT_DEFAULT_HOST
+
+
+def agent_require_kind(host: str, kind: str) -> None:
+    """Dies unless <kind> is one of <host>'s setting kinds."""
+    if kind not in HOST_SPECS[host].kinds:
+        die("host %s has no %s setting" % (host, kind))
 
 
 def agent_require_role(role: str) -> None:
@@ -250,11 +372,11 @@ class ConfigCache:
 
 
 def agent_role_values(cache: ConfigCache, host: str, role: str, sep: str) -> str:
-    """<role>'s effective model and effort for <host>, each with its source (a
-    disallowed value marked invalid rather than refused), formatted as
-    `model <v> (<label>)<sep> effort <v> (<label>)`."""
+    """<role>'s effective value of each of <host>'s kinds, each with its
+    source (a disallowed value marked invalid rather than refused), formatted
+    as `model <v> (<label>)<sep> effort <v> (<label>)` for a host with both."""
     parts: List[str] = []
-    for kind in AGENT_KINDS:
+    for kind in HOST_SPECS[host].kinds:
         value, src = cache.lookup(kind, role, host)
         label = src if agent_allowed(kind, value, host) else "%s, invalid" % src
         parts.append("%s %s (%s)" % (kind, value, label))
@@ -289,7 +411,7 @@ def _get(args: List[str], cache: ConfigCache) -> int:
         die(usage)
     agent_require_role(role)
     lines: List[str] = []
-    for kind in AGENT_KINDS:
+    for kind in HOST_SPECS[host].kinds:
         value, src = cache.lookup(kind, role, host)
         if not agent_allowed(kind, value, host):
             key = agent_key(host, kind, role)
@@ -333,19 +455,69 @@ def agent_copy_marked(path: str) -> bool:
     return first == b"---" and second == AGENT_COPY_MARKER.encode("utf-8")
 
 
+def _marked_copy(lines: List[str], extra: Sequence[str]) -> str:
+    """An agent copy's text from the agent file's <lines>: its opening ---,
+    the marker, then the <extra> header lines, then the rest of the file."""
+    header = [lines[0], AGENT_COPY_MARKER, *extra]
+    return "".join(line + "\n" for line in header + lines[1:])
+
+
 def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
-    """What agent sync writes for a plugin agent whose file holds
+    """What agent sync writes on Junie for a plugin agent whose file holds
     <agent_text>: that text with the marker, then model: and reasoningLevel:
     (each only when not inherit) right after its opening ---."""
     lines = lines_of(agent_text)
     if not lines:
         return ""
-    header = [lines[0], AGENT_COPY_MARKER]
+    extra: List[str] = []
     if model != "inherit":
-        header.append("model: " + model)
+        extra.append("model: " + model)
     if effort != "inherit":
-        header.append("reasoningLevel: " + effort)
-    return "".join(line + "\n" for line in header + lines[1:])
+        extra.append("reasoningLevel: " + effort)
+    return _marked_copy(lines, extra)
+
+
+# The flow list a plugin agent's tools: line must hold, as the refusals show it.
+_TOOLS_WANT = "want tools: [<tool>, ...], each one of %s" % "|".join(ANTIGRAVITY_TOOL_MAP)
+
+
+def _antigravity_tools(lines: List[str]) -> None:
+    """Translates, in place, the tools: line inside the frontmatter of the
+    agent file whose <lines> are given into Antigravity CLI tool names, in
+    order; raises UntranslatableAgent when there is no such line, it holds no
+    flow list, or the list names a tool ANTIGRAVITY_TOOL_MAP has no name
+    for."""
+    end = 0
+    if lines and lines[0] == "---":
+        end = next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
+    at = next((i for i in range(1, end) if lines[i].startswith("tools:")), None)
+    if at is None:
+        raise UntranslatableAgent("has no tools: line (%s)" % _TOOLS_WANT)
+    flow = re.fullmatch(r"tools:[ \t]*\[(.*)\][ \t]*", lines[at])
+    if flow is None:
+        raise UntranslatableAgent("has a tools: line that is not a flow list (%s)" % _TOOLS_WANT)
+    inner = flow.group(1).strip()
+    tools = [tool.strip() for tool in inner.split(",")] if inner else []
+    for tool in tools:
+        if tool not in ANTIGRAVITY_TOOL_MAP:
+            raise UntranslatableAgent(
+                "names tool %s, which has no Antigravity CLI name (%s)" % (tool, _TOOLS_WANT)
+            )
+    lines[at] = "tools: [%s]" % ", ".join(ANTIGRAVITY_TOOL_MAP[tool] for tool in tools)
+
+
+def antigravity_copy_content(agent_text: str, model: str) -> str:
+    """What agent sync writes on Antigravity for a plugin agent whose file
+    holds <agent_text>: that text with its tools: flow list translated
+    through ANTIGRAVITY_TOOL_MAP, and the marker, mainAgent: false and
+    model: (only when not inherit) right after its opening ---. Raises
+    UntranslatableAgent when its tools cannot be translated."""
+    lines = lines_of(agent_text)
+    _antigravity_tools(lines)
+    extra = ["mainAgent: false"]
+    if model != "inherit":
+        extra.append("model: " + model)
+    return _marked_copy(lines, extra)
 
 
 @dataclass(frozen=True)
@@ -360,6 +532,17 @@ class PlannedWrite:
 
 
 @dataclass(frozen=True)
+class UntranslatedAgent:
+    """A wanted plugin agent the host's writer could not turn into a copy:
+    its name, its file's full path and the writer's reason, read after the
+    name."""
+
+    name: str
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class SyncPlan:
     """What agent sync would change in a checkout's copy directory without
     mutating disk - the one comparison agent sync and doctor share."""
@@ -368,6 +551,7 @@ class SyncPlan:
     want: Tuple[str, ...]
     refused: Tuple[str, ...]
     unreadable: Tuple[str, ...]
+    untranslatable: Tuple[UntranslatedAgent, ...]
     writes: Tuple[PlannedWrite, ...]
     deletes: Tuple[str, ...]
 
@@ -394,18 +578,23 @@ def agent_sync_plan(
     host: str,
     plugin_root: Optional[str] = None,
 ) -> SyncPlan:
-    """Plans copy writes, stale deletes and unmarked-file refusals under
-    <root>/.junie/agents for <host>, from <cache>'s settings, without mutating
-    disk or git exclude. A wanted plugin agent file that cannot be read is
-    listed, by full path, in unreadable: it stays wanted, so a marked copy of
-    it is not deleted, and no write is planned for it."""
+    """Plans copy writes, stale deletes and unmarked-file refusals under the
+    syncing host <host>'s copy directory in <root>, from <cache>'s settings,
+    without mutating disk or git exclude. A wanted plugin agent file that
+    cannot be read is listed, by full path, in unreadable, and one the host's
+    writer cannot translate in untranslatable, with the writer's reason:
+    either stays wanted, so a marked copy of it is not deleted, and no
+    write is planned for it."""
     resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
-    plan_dir = os.path.join(root, ".junie", "agents")
+    spec = HOST_SPECS[host]
+    copies = _copies(host)
+    plan_dir = os.path.join(root, copies.directory)
     agents_dir = os.path.join(resolved_plugin, "agents")
 
     want: List[str] = []
     refused: List[str] = []
     unreadable: List[str] = []
+    untranslatable: List[UntranslatedAgent] = []
     writes: List[PlannedWrite] = []
     deletes: List[str] = []
 
@@ -414,11 +603,11 @@ def agent_sync_plan(
         role = agent_role_of(name)
         if role is None:
             continue
-        model, _ = cache.lookup("model", role, host)
-        effort, _ = cache.lookup("effort", role, host)
-        copy_model = model if agent_allowed("model", model, host) else "inherit"
-        copy_effort = effort if agent_allowed("effort", effort, host) else "inherit"
-        if copy_model == "inherit" and copy_effort == "inherit":
+        values: Dict[str, str] = {}
+        for kind in spec.kinds:
+            value, _ = cache.lookup(kind, role, host)
+            values[kind] = value if agent_allowed(kind, value, host) else "inherit"
+        if not copies.at_inherit and all(v == "inherit" for v in values.values()):
             continue
         want.append(name)
         agent_file = os.path.join(agents_dir, filename)
@@ -426,8 +615,12 @@ def agent_sync_plan(
         if agent_text is None:
             unreadable.append(agent_file)
             continue
+        try:
+            content = copies.writer(agent_text, values)
+        except UntranslatableAgent as reason:
+            untranslatable.append(UntranslatedAgent(name, agent_file, str(reason)))
+            continue
         target = os.path.join(plan_dir, filename)
-        content = agent_copy_content(agent_text, copy_model, copy_effort)
         state = "missing"
         if os.path.exists(target):
             if not agent_copy_marked(target):
@@ -436,7 +629,9 @@ def agent_sync_plan(
             if read_raw(target) == content:
                 continue
             state = "stale"
-        writes.append(PlannedWrite(name, copy_model, copy_effort, state, content))
+        writes.append(PlannedWrite(
+            name, values.get("model", "inherit"), values.get("effort", "inherit"), state, content
+        ))
 
     want_set = set(want)
     for filename in _list_orch_md(plan_dir):
@@ -452,24 +647,37 @@ def agent_sync_plan(
         want=tuple(want),
         refused=tuple(refused),
         unreadable=tuple(unreadable),
+        untranslatable=tuple(untranslatable),
         writes=tuple(writes),
         deletes=tuple(deletes),
     )
 
 
-def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host: str) -> None:
-    plan = agent_sync_plan(root, cache, host, plugin_root)
+def _refusal(plan: SyncPlan, host: str) -> Optional[Tuple[str, bool]]:
+    """Why agent sync must not touch any copy of <host>'s whose plan is
+    <plan> - a plugin agent it cannot read, one its writer cannot translate,
+    then unmarked files in the way - as its die message and whether that
+    message names <host> by its --host remedy; or None."""
     if plan.unreadable:
-        die("agent sync: cannot read %s" % plan.unreadable[0])
+        return "agent sync: cannot read %s" % plan.unreadable[0], False
+    if plan.untranslatable:
+        first = plan.untranslatable[0]
+        return "agent sync: %s %s" % (first.name, first.reason), False
     if plan.refused:
         files = " ".join(name + ".md" for name in plan.refused)
-        die(
+        return (
             "agent sync: %s in %s carries no sync marker - not written by orch.sh agent sync,"
-            " so left alone; rename or remove it, then rerun orch.sh agent sync"
-            % (files, plan.directory)
-        )
+            " so left alone; rename or remove it, then rerun orch.sh agent sync --host %s"
+            % (files, plan.directory, host)
+        ), True
+    return None
+
+
+def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
+    """Carries out <plan>, a plan for <host> with no refusal: the exclude
+    line, then deletes, then writes, dying at the first that fails."""
     if plan.want:
-        exclude_line((AGENT_COPY_EXCLUDE,), cache.git)
+        exclude_line((_copies(host).exclude,), cache.git)
     for name in plan.deletes:
         target = os.path.join(plan.directory, name + ".md")
         rm_f_or_die(target, "agent sync: cannot delete %s" % target)
@@ -480,12 +688,89 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
             text_file_write(target, entry.content, "agent sync: cannot write %s" % target)
 
 
-def _sync(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
-    if args:
-        die("usage: orch.sh agent sync")
-    for host_name, spec in HOST_SPECS.items():
-        if spec.syncs_copies:
-            _apply_sync(cache, root, plugin_root, host_name)
+def _apply_sync(
+    cache: ConfigCache, root: str, plugin_root: Optional[str], hosts: Sequence[str]
+) -> None:
+    """Syncs the copies of each syncing host in <hosts>, in that order, once
+    every host's plan is built: a refusal in any of them dies before any
+    host's write. With more than one host, a refusal that does not name its
+    host by its --host remedy says which host refused."""
+    plans = [(host, agent_sync_plan(root, cache, host, plugin_root)) for host in hosts]
+    for host, plan in plans:
+        refusal = _refusal(plan, host)
+        if refusal is None:
+            continue
+        message, names_host = refusal
+        if len(plans) > 1 and not names_host:
+            message += " - %s's copies refused, so no host was synced" % (
+                HOST_SPECS[host].display_name
+            )
+        die(message)
+    for host, plan in plans:
+        _apply_plan(plan, cache, host)
+
+
+def _has_local_setting(cache: ConfigCache, host: str) -> bool:
+    """Whether the checkout holds a local key of one of <host>'s setting
+    kinds for any role - never a global key, nor a stray key of a kind the
+    host has no setting of."""
+    return any(
+        cache.scoped("local", agent_key(host, kind, role)) is not None
+        for kind in HOST_SPECS[host].kinds
+        for role in AGENT_ROLES
+    )
+
+
+def agent_opted_in(cache: ConfigCache, root: str, host: str) -> bool:
+    """Whether the checkout at <root> has opted into the syncing host
+    <host>'s copies: a local setting of one of its kinds for a role, or a
+    marked copy in its copy directory. A --global key never opts in."""
+    if _has_local_setting(cache, host):
+        return True
+    directory = os.path.join(root, _copies(host).directory)
+    return any(
+        agent_copy_marked(os.path.join(directory, filename))
+        for filename in _list_orch_md(directory)
+    )
+
+
+def agent_bare_sync_hosts(cache: ConfigCache, root: str, env: Mapping[str, str]) -> Tuple[str, ...]:
+    """The syncing hosts bare agent sync syncs, in table order: the detected
+    host alone when it syncs copies, else every host planned in every
+    checkout, then each other syncing host the checkout opted into."""
+    detected = host_detect(env)
+    if detected in SYNC_HOSTS:
+        return (detected,)
+    return tuple(
+        host for host in SYNC_HOSTS
+        if host in ALWAYS_PLANNED_HOSTS or agent_opted_in(cache, root, host)
+    )
+
+
+def _sync(
+    args: List[str],
+    cache: ConfigCache,
+    root: str,
+    plugin_root: Optional[str],
+    env: Mapping[str, str],
+) -> int:
+    want = "|".join(SYNC_HOSTS)
+    usage = "usage: orch.sh agent sync [--host %s]" % want
+    if not args:
+        _apply_sync(cache, root, plugin_root, agent_bare_sync_hosts(cache, root, env))
+        return 0
+    if args[0] != "--host":
+        die(usage)
+    if len(args) == 1:
+        die("--host needs a value (want %s)" % want)
+    if len(args) > 2:
+        die(usage)
+    value = args[1]
+    if value not in SYNC_HOSTS:
+        if value in HOST_SPECS:
+            die("host %s syncs no agent copies (want %s)" % (value, want))
+        die("host %s is not allowed (want %s)" % (value, want))
+    _apply_sync(cache, root, plugin_root, (value,))
     return 0
 
 
@@ -506,6 +791,7 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         arg = rest[i]
         if arg in ("--model", "--effort"):
             kind = arg[2:]
+            agent_require_kind(host, kind)
             if i + 1 >= len(rest):
                 die("%s needs a value (want %s)" % (arg, agent_values(kind, host)))
             if kind in vals:
@@ -528,9 +814,13 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         else:
             die(usage)
     if not vals:
+        kinds = HOST_SPECS[host].kinds
         die(
-            "agent set needs --model or --effort (models: %s; efforts: %s)"
-            % (agent_values("model", host), agent_values("effort", host))
+            "agent set needs %s (%s)"
+            % (
+                " or ".join("--" + kind for kind in kinds),
+                "; ".join("%ss: %s" % (kind, agent_values(kind, host)) for kind in kinds),
+            )
         )
     for kind in AGENT_KINDS:
         value = vals.get(kind)
@@ -542,7 +832,7 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         else:
             cache.write(scope, key, value)
     if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, host)
+        _apply_sync(cache, root, plugin_root, (host,))
     return 0
 
 
@@ -562,6 +852,7 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
     while i < len(rest):
         arg = rest[i]
         if arg in ("--model", "--effort"):
+            agent_require_kind(host, arg[2:])
             kinds.append(arg[2:])
             i += 1
         elif arg == "--global":
@@ -574,10 +865,10 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
             i += 2
         else:
             die(usage)
-    for kind in kinds or list(AGENT_KINDS):
+    for kind in kinds or list(HOST_SPECS[host].kinds):
         cache.unset(scope, agent_key(host, kind, role))
     if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, host)
+        _apply_sync(cache, root, plugin_root, (host,))
     return 0
 
 
@@ -607,7 +898,7 @@ def run(
         return _set(argv[1:], cache, root, plugin_root)
     if op == "clear":
         return _clear(argv[1:], cache, root, plugin_root)
-    return _sync(argv[1:], cache, root, plugin_root)
+    return _sync(argv[1:], cache, root, plugin_root, env)
 
 
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:
@@ -627,9 +918,11 @@ def _check_host_settings(
     host: str,
     records: List[Tuple[str, str]],
 ) -> None:
-    """One ok record per role with its effective model and effort for <host>
-    and their sources, plus fail + clear-remedy records for every disallowed
-    stored value at local or global scope."""
+    """One ok record per role with its effective value of each of <host>'s
+    kinds and their sources, plus fail + remedy records for every disallowed
+    stored value at local or global scope, and for every stray key of a kind
+    <host> has no setting of - one agent clear cannot reach, so git config
+    --unset is its remedy."""
     cache.load()
     spec = HOST_SPECS[host]
     for role in AGENT_ROLES:
@@ -641,7 +934,19 @@ def _check_host_settings(
             key = agent_key(host, kind, role)
             for scope in ("local", "global"):
                 scoped = cache.scoped(scope, key)
-                if scoped is None or agent_allowed(kind, scoped, host):
+                if scoped is None:
+                    continue
+                if kind not in spec.kinds:
+                    records.append((
+                        "fail",
+                        "%s is %s (%s) - host %s has no %s setting" % (key, scoped, scope, host, kind),
+                    ))
+                    records.append((
+                        "remedy",
+                        "git config%s --unset %s" % (" --global" if scope == "global" else "", key),
+                    ))
+                    continue
+                if agent_allowed(kind, scoped, host):
                     continue
                 records.append((
                     "fail",
@@ -887,6 +1192,18 @@ def _check_junie_unrecognized(
             records.append(("remedy", "orch.sh agent set %s --host junie --model <id>" % role))
 
 
+def _check_junie_doctor(
+    cache: ConfigCache,
+    root: str,
+    home: str,
+    records: List[Tuple[str, str]],
+) -> None:
+    """Junie's host-only doctor checks, run from its row: the newest Junie
+    session's agent runs, then the models Junie did not recognise."""
+    _check_junie_session(cache, root, home, records)
+    _check_junie_unrecognized(cache, home, records)
+
+
 def _check_sync_drift(
     cache: ConfigCache,
     root: str,
@@ -894,10 +1211,23 @@ def _check_sync_drift(
     host: str,
     records: List[Tuple[str, str]],
 ) -> None:
-    """Warns when this checkout's copy directory for <host> differs from what
-    agent_sync_plan would leave (missing, stale, extra, unmarked in the way,
-    or a plugin agent file it cannot read)."""
+    """Fails on each plugin agent <host>'s writer cannot turn into a copy,
+    then warns when this checkout's copy directory for <host> differs from
+    what agent_sync_plan would leave (missing, stale, extra, unmarked in the
+    way, or a plugin agent file it cannot read)."""
     plan = agent_sync_plan(root, cache, host, plugin_root)
+    display_name = HOST_SPECS[host].display_name
+    for agent_untranslated in plan.untranslatable:
+        records.append((
+            "fail",
+            "%s cannot take plugin agent %s: it %s"
+            % (display_name, agent_untranslated.name, agent_untranslated.reason),
+        ))
+        records.append((
+            "remedy",
+            "fix the tools: line of %s or reinstall the plugin, then run orch.sh agent sync --host %s"
+            % (agent_untranslated.path, host),
+        ))
     missing = [w.name + ".md" for w in plan.writes if w.state == "missing"]
     stale = [w.name + ".md" for w in plan.writes if w.state != "missing"]
     extra = [name + ".md" for name in plan.deletes]
@@ -917,16 +1247,31 @@ def _check_sync_drift(
     records.append((
         "warn",
         "%s agent copies in %s are not what agent sync would leave: %s"
-        % (host.capitalize(), plan.directory, "; ".join(parts)),
+        % (display_name, plan.directory, "; ".join(parts)),
     ))
     if plan.unreadable:
         records.append((
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync"
-            % plan.unreadable[0],
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host %s"
+            % (plan.unreadable[0], host),
         ))
     else:
-        records.append(("remedy", "orch.sh agent sync"))
+        records.append(("remedy", "orch.sh agent sync --host %s" % host))
+
+
+def _drift_checked(cache: ConfigCache, root: str, env: Mapping[str, str], host: str) -> bool:
+    """Whether doctor checks the syncing host <host>'s copy drift in the
+    checkout at <root>: always for a host planned in every checkout, else
+    only once the checkout uses it - <host> is the detected host, a local
+    setting of <host>'s is stored, or any orch-*.md file, marked or not, is
+    in its copy directory."""
+    copies = _copies(host)
+    return (
+        copies.always_planned
+        or host_detect(env) == host
+        or _has_local_setting(cache, host)
+        or bool(_list_orch_md(os.path.join(root, copies.directory)))
+    )
 
 
 def settings_report(
@@ -935,24 +1280,21 @@ def settings_report(
     env: Mapping[str, str],
     plugin_root: Optional[str] = None,
 ) -> List[Tuple[str, str]]:
-    """Doctor's agent settings check, as data: the four sub-checks' records,
-    each a kind (`ok`, `warn`, `fail` or `remedy`) and its message, in
-    report order - the default host's settings, the Junie session and the
-    models Junie did not recognise, then each other host's settings and,
-    for a host that syncs copies, its copies' drift - for the checkout at
-    <root>, read through the git adapter <git>, Junie's files under <env>'s
-    HOME."""
+    """Doctor's agent settings check, as data: each record a kind (`ok`,
+    `warn`, `fail` or `remedy`) and its message, in report order - for each
+    host in table order, its host-only doctor check (Junie's session and the
+    models Junie did not recognise), its settings and, for a syncing host
+    the checkout uses, its copies' drift - for the checkout at <root>, read
+    through the git adapter <git>, a host's own files under <env>'s HOME,
+    the detected host from <env>."""
     home = env.get("HOME", "")
     cache = ConfigCache(git)
     records: List[Tuple[str, str]] = []
-    _check_host_settings(cache, AGENT_DEFAULT_HOST, records)
-    _check_junie_session(cache, root, home, records)
-    _check_junie_unrecognized(cache, home, records)
     for host_name, spec in HOST_SPECS.items():
-        if host_name == AGENT_DEFAULT_HOST:
-            continue
+        if spec.doctor_check is not None:
+            spec.doctor_check(cache, root, home, records)
         _check_host_settings(cache, host_name, records)
-        if spec.syncs_copies:
+        if spec.syncs_copies and _drift_checked(cache, root, env, host_name):
             _check_sync_drift(cache, root, plugin_root, host_name, records)
     return records
 
