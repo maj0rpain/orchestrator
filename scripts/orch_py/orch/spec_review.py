@@ -16,8 +16,7 @@ taking a turn of its own. A lens is back when its findings file exists: each
 lens writes it last. It is a re-callable command (ADR-0065): a call blocks at
 most ORCH_WAIT_BLOCK seconds, and the total is stored across calls
 (orch/wait.py's StoredTotal) under the key `spec-review wait <resolved dir>
-<lens>...`, bash's, so a wait begun under either language goes on under the
-other. How long it lasts and how often it looks are the
+<lens>...`. How long it lasts and how often it looks are the
 ORCH_SPEC_REVIEW_WAIT_TIMEOUT and ORCH_SPEC_REVIEW_WAIT_INTERVAL knobs.
 
 prompt prints a lens's whole prompt, for the session to pass unchanged: path
