@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.0.14
+
+Rewrite the comments and docstrings across the `orch` package and its tests
+that compared the Python to the deleted bash code in the present tense, as if
+it still ran beside it ("as bash's cmd_autopilot does", "as the bash glob
+orders them", "is the bash noun's, verbatim"). Each now states what the Python
+does on its own terms; where the bash origin is the point - a report, log or
+golden file a bash-era session wrote - it is put in the past tense. Comparisons
+to bash the shell itself are unchanged. No code changes.
+
 ## 7.0.13
 
 Three `.out-of-scope` records now speak of the deleted bash test tooling in the past tense: the watch loop's background-child helper record, which also reconsiders only on a further copy in `scripts/orch_py/orch/`, and the state-fixture coercion and gh-stub `--jq` scan records.
