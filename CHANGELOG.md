@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.4
+
+Every `orch.sh` command now resolves the checkout root once: `orch.cli`'s dispatcher hands the root it resolved to the noun it runs, so no noun starts a second `git rev-parse --show-toplevel` of its own. Every noun's arguments, output, exit codes and `orch:` messages are unchanged, and every noun still dies outside a checkout with the same message.
+
 ## 7.0.3
 
 `orch.common`'s `capture` and `subshell` now read a caught `SystemExit` as one status, by Python's own exit rule: `capture` gave `sys.exit()` with no argument 1 where `subshell` gave 0, and both now give 0.
