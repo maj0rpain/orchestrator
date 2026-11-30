@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.5
+
+The Coding Standards' rule 5, "Read a process substitution to EOF", now names the remaining bash it governs, `scripts/orch.sh` and `scripts/test/all.sh`, and prescribes a fix that works on bash 3.2: capture the producer's whole output into a variable, then loop over it with a here-string, skipping the loop when the output is empty. It no longer prescribes `mapfile`, which `orch.sh` may not use.
+
 ## 7.0.4
 
 Every `orch.sh` command now resolves the checkout root once: `orch.cli`'s dispatcher hands the root it resolved to the noun it runs, so no noun starts a second `git rev-parse --show-toplevel` of its own. Every noun's arguments, output, exit codes and `orch:` messages are unchanged, and every noun still dies outside a checkout with the same message.
