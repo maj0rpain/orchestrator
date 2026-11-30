@@ -1026,6 +1026,97 @@ def test_agent_sync_writes_and_prunes_junie_copies_through_the_python_noun(tmp_p
     assert (tmp_path / "shim.log").read_text() == "ran\nran\n"
 
 
+# The Antigravity copies agent sync writes from the real plugin: one per
+# role-mapped agent, the Claude-only autopilot planner left out.
+ANTIGRAVITY_COPIES = [
+    "orch-closer.md", "orch-code-auditor.md", "orch-doc-auditor.md", "orch-fixer.md",
+    "orch-implementer.md", "orch-lens-consistency.md", "orch-lens-fidelity.md",
+    "orch-lens-implementability.md", "orch-lens-testability.md", "orch-resolver.md",
+    "orch-reviewer-spec.md", "orch-reviewer-standards.md", "orch-test-auditor.md",
+]
+
+
+def local_config(repo):
+    """<repo>'s local git config, as `git config --local --list` prints it:
+    its key=value lines."""
+    return run_git(repo, "config", "--local", "--list").splitlines()
+
+
+def test_agent_set_get_show_and_clear_antigravity_copies_through_the_python_noun(
+        tmp_path, repo, seed):
+    path = python3_shim(tmp_path)
+    copies_dir = repo / ".agents" / "agents"
+
+    assert orch_sh(tmp_path, repo, seed, "agent", "set", "implementer", "--host", "antigravity",
+                   "--model", "pro", path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
+    assert "orchestrator.antigravity.model.implementer=pro" in local_config(repo)
+    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
+    copy = copies_dir / "orch-implementer.md"
+    assert copy.read_text().startswith(
+        "---\n# written by orch.sh agent sync\nmainAgent: false\nmodel: pro\n"
+    )
+    assert "tools: [read_file, edit_file, write_file, grep_search, find_by_name, run_command]\n" \
+        in copy.read_text()
+    assert ".agents/agents/orch-*.md" in (repo / ".git" / "info" / "exclude").read_text().splitlines()
+    assert orch_sh(tmp_path, repo, seed, "agent", "get", "implementer", "--host", "antigravity",
+                   path=path, unset=GLOBAL_CONFIG) == ("model pro\n", "", 0)
+    out, err, code = orch_sh(tmp_path, repo, seed, "agent", "show",
+                             path=path, unset=GLOBAL_CONFIG)
+    assert (err, code) == ("", 0)
+    assert "antigravity implementer model pro (local)" in out.splitlines()
+
+    assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer", "--host", "antigravity",
+                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
+    assert not any(line.startswith("orchestrator.antigravity.") for line in local_config(repo))
+    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
+    assert copy.read_text().startswith(
+        "---\n# written by orch.sh agent sync\nmainAgent: false\nname: orch-implementer\n"
+    )
+    assert (tmp_path / "shim.log").read_text() == "ran\n" * 4
+
+
+@pytest.mark.parametrize("knobs", [
+    {"ORCHESTRATOR_HOST": "antigravity"},
+    {"ANTIGRAVITY_AGENT": "1"},
+])
+def test_bare_agent_sync_on_antigravity_writes_only_antigravity_copies_through_the_python_noun(
+        tmp_path, repo, seed, knobs):
+    git_config(tmp_path, repo, "orchestrator.junie.model.closer", "gpt-5")
+    git_config(tmp_path, repo, "orchestrator.antigravity.model.closer", "flash")
+
+    assert orch_sh(tmp_path, repo, seed, "agent", "sync", path=python3_shim(tmp_path),
+                   knobs=knobs, unset=GLOBAL_CONFIG) == ("", "", 0)
+    copies_dir = repo / ".agents" / "agents"
+    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
+    assert (copies_dir / "orch-closer.md").read_text().startswith(
+        "---\n# written by orch.sh agent sync\nmainAgent: false\nmodel: flash\n"
+    )
+    assert not (repo / ".junie").exists()
+    assert (tmp_path / "shim.log").read_text() == "ran\n"
+
+
+def test_doctor_names_each_syncing_hosts_copy_drift_with_its_host_remedy_through_the_python_noun(
+        tmp_path, repo, seed):
+    git_config(tmp_path, repo, "orchestrator.junie.model.closer", "gpt-5")
+    git_config(tmp_path, repo, "orchestrator.antigravity.model.fixer", "pro")
+    root = os.path.realpath(str(repo))
+
+    out, _, _ = orch_sh(tmp_path, repo, seed, "doctor", "--env", unset=GLOBAL_CONFIG)
+
+    lines = out.splitlines()
+    assert "ok    agent antigravity fixer: model pro (local)" in lines
+    junie = lines.index(
+        "warn  Junie agent copies in %s/.junie/agents are not what agent sync would leave:"
+        " missing orch-closer.md" % root
+    )
+    assert lines[junie + 1] == "      orch.sh agent sync --host junie"
+    antigravity = lines.index(
+        "warn  Antigravity agent copies in %s/.agents/agents are not what agent sync would"
+        " leave: missing %s" % (root, " ".join(ANTIGRAVITY_COPIES))
+    )
+    assert lines[antigravity + 1] == "      orch.sh agent sync --host antigravity"
+
+
 def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install(
         tmp_path, repo, seed):
     # Install directory with symlinked scripts/ and no local agents/ proves

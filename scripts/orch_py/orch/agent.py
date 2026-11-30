@@ -446,6 +446,13 @@ def agent_copy_marked(path: str) -> bool:
     return first == b"---" and second == AGENT_COPY_MARKER.encode("utf-8")
 
 
+def _marked_copy(lines: List[str], extra: Sequence[str]) -> str:
+    """An agent copy's text from the agent file's <lines>: its opening ---,
+    the marker, then the <extra> header lines, then the rest of the file."""
+    header = [lines[0], AGENT_COPY_MARKER, *extra]
+    return "".join(line + "\n" for line in header + lines[1:])
+
+
 def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
     """What agent sync writes for a plugin agent whose file holds
     <agent_text>: that text with the marker, then model: and reasoningLevel:
@@ -453,12 +460,12 @@ def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
     lines = lines_of(agent_text)
     if not lines:
         return ""
-    header = [lines[0], AGENT_COPY_MARKER]
+    extra: List[str] = []
     if model != "inherit":
-        header.append("model: " + model)
+        extra.append("model: " + model)
     if effort != "inherit":
-        header.append("reasoningLevel: " + effort)
-    return "".join(line + "\n" for line in header + lines[1:])
+        extra.append("reasoningLevel: " + effort)
+    return _marked_copy(lines, extra)
 
 
 # The flow list a plugin agent's tools: line must hold, as the refusals show it.
@@ -498,10 +505,10 @@ def antigravity_copy_content(agent_text: str, model: str) -> str:
     UntranslatableAgent when its tools cannot be translated."""
     lines = lines_of(agent_text)
     _antigravity_tools(lines)
-    header = [lines[0], AGENT_COPY_MARKER, "mainAgent: false"]
+    extra = ["mainAgent: false"]
     if model != "inherit":
-        header.append("model: " + model)
-    return "".join(line + "\n" for line in header + lines[1:])
+        extra.append("model: " + model)
+    return _marked_copy(lines, extra)
 
 
 @dataclass(frozen=True)
@@ -638,22 +645,23 @@ def agent_sync_plan(
     )
 
 
-def _refusal(plan: SyncPlan, host: str) -> Optional[str]:
+def _refusal(plan: SyncPlan, host: str) -> Optional[Tuple[str, bool]]:
     """Why agent sync must not touch any copy of <host>'s whose plan is
-    <plan>, as its die message - a plugin agent it cannot read, one its
-    writer cannot translate, then unmarked files in the way - or None."""
+    <plan> - a plugin agent it cannot read, one its writer cannot translate,
+    then unmarked files in the way - as its die message and whether that
+    message names <host> by its --host remedy; or None."""
     if plan.unreadable:
-        return "agent sync: cannot read %s" % plan.unreadable[0]
+        return "agent sync: cannot read %s" % plan.unreadable[0], False
     if plan.untranslatable:
         first = plan.untranslatable[0]
-        return "agent sync: %s %s" % (first.name, first.reason)
+        return "agent sync: %s %s" % (first.name, first.reason), False
     if plan.refused:
         files = " ".join(name + ".md" for name in plan.refused)
         return (
             "agent sync: %s in %s carries no sync marker - not written by orch.sh agent sync,"
             " so left alone; rename or remove it, then rerun orch.sh agent sync --host %s"
             % (files, plan.directory, host)
-        )
+        ), True
     return None
 
 
@@ -682,10 +690,11 @@ def _apply_sync(
     host by its --host remedy says which host refused."""
     plans = [(host, agent_sync_plan(root, cache, host, plugin_root)) for host in hosts]
     for host, plan in plans:
-        message = _refusal(plan, host)
-        if message is None:
+        refusal = _refusal(plan, host)
+        if refusal is None:
             continue
-        if len(plans) > 1 and not plan.refused:
+        message, names_host = refusal
+        if len(plans) > 1 and not names_host:
             message += " - %s's copies refused, so no host was synced" % (
                 HOST_SPECS[host].display_name
             )

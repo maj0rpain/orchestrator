@@ -969,16 +969,13 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
     assert (wt_root / ".junie" / "agents" / "orch-closer.md").is_file()
 
 
-@pytest.mark.parametrize("argv", [(), ("--host", "junie")])
-def test_sync_bare_or_host_junie_writes_junie_copies_from_global_only_settings(
-    root, tmp_path, capsys, argv
-):
+def test_sync_host_junie_writes_junie_copies_from_global_only_settings(root, tmp_path, capsys):
     plugin = fake_plugin(tmp_path)
     git, common = git_with_exclude(
         root, global_config={"orchestrator.junie.model.closer": "gpt-5"}
     )
 
-    assert orch_agent(git, "sync", *argv, plugin_root=str(plugin)) == 0
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
     assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
         "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
@@ -1324,6 +1321,12 @@ ANTIGRAVITY_AGENTS = (
 # The 13 role-mapped agents: every one but the Claude-only planner.
 ROLE_MAPPED = tuple(name for name, _ in ANTIGRAVITY_AGENTS if name != "orch-autopilot-planner")
 
+# The copy files agent sync leaves in .agents/agents/: one per role-mapped agent.
+ALL_ANTIGRAVITY_COPIES = [name + ".md" for name in ROLE_MAPPED]
+
+# What the Read, Edit, Write, Grep, Glob, Bash tools: list translates to.
+FULL_TOOLS = "read_file, edit_file, write_file, grep_search, find_by_name, run_command"
+
 
 def agent_text(name, tools_line):
     """A plugin agent file's text, with <tools_line> as its frontmatter's
@@ -1371,10 +1374,10 @@ def test_antigravity_sync_copies_every_role_mapped_agent_at_inherit_with_transla
 
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert copy_names(copies_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
     assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == antigravity_copy(
         "orch-implementer",
-        "read_file, edit_file, write_file, grep_search, find_by_name, run_command",
+        FULL_TOOLS,
     )
     assert (copies_dir / "orch-lens-fidelity.md").read_text(encoding="utf-8") == antigravity_copy(
         "orch-lens-fidelity", "read_file, grep_search, find_by_name, write_file"
@@ -1406,16 +1409,15 @@ def test_antigravity_copy_carries_a_valid_effective_model_and_none_otherwise(
         },
     )
     copies_dir = root / ".agents" / "agents"
-    full = "read_file, edit_file, write_file, grep_search, find_by_name, run_command"
 
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert copy_names(copies_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
     expected = {
-        "orch-implementer": antigravity_copy("orch-implementer", full, "pro"),
-        "orch-resolver": antigravity_copy("orch-resolver", full, "flash_lite"),
-        "orch-closer": antigravity_copy("orch-closer", full),
-        "orch-fixer": antigravity_copy("orch-fixer", full),
+        "orch-implementer": antigravity_copy("orch-implementer", FULL_TOOLS, "pro"),
+        "orch-resolver": antigravity_copy("orch-resolver", FULL_TOOLS, "flash_lite"),
+        "orch-closer": antigravity_copy("orch-closer", FULL_TOOLS),
+        "orch-fixer": antigravity_copy("orch-fixer", FULL_TOOLS),
     }
     for name, text in expected.items():
         assert (copies_dir / (name + ".md")).read_text(encoding="utf-8") == text
@@ -1425,7 +1427,7 @@ def test_antigravity_copy_carries_a_valid_effective_model_and_none_otherwise(
     git.config_unset("global", "orchestrator.antigravity.model.implementer")
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == antigravity_copy(
-        "orch-implementer", full
+        "orch-implementer", FULL_TOOLS
     )
 
 
@@ -1476,7 +1478,7 @@ def test_antigravity_sync_skips_a_role_less_agent_whatever_its_tools(root, tmp_p
 
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert copy_names(root / ".agents" / "agents") == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
 
 
 def test_antigravity_sync_refuses_an_unmarked_copy_in_the_way_before_any_write(
@@ -1548,13 +1550,13 @@ def test_each_syncing_hosts_prune_leaves_the_other_hosts_marked_copies(root, tmp
 
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert copy_names(junie_dir) == ["orch-closer.md", "orch-gone.md"]
-    assert copy_names(antigravity_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(antigravity_dir) == ALL_ANTIGRAVITY_COPIES
 
     git.config_unset("local", "orchestrator.junie.model.closer")
     assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
     assert copy_names(junie_dir) == []
-    assert copy_names(antigravity_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(antigravity_dir) == ALL_ANTIGRAVITY_COPIES
     assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
         ".junie/agents/orch-*.md", ".agents/agents/orch-*.md"
     ]
@@ -1609,30 +1611,10 @@ def test_antigravity_write_failure_keeps_the_writes_made_and_a_rerun_converges(
     blocked.unlink()
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert copy_names(copies_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
     assert (copies_dir / "orch-test-auditor.md").read_text(encoding="utf-8") == antigravity_copy(
         "orch-test-auditor", "read_file, grep_search, find_by_name, write_file"
     )
-
-
-def test_bare_sync_and_doctor_leave_antigravity_copies_alone_in_a_clean_checkout(
-    root, tmp_path, capsys
-):
-    plugin = tooled_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
-    git, common = git_with_exclude(
-        root, local_config={"orchestrator.junie.model.closer": "gpt-5"}
-    )
-
-    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
-    assert capsys.readouterr() == ("", "")
-    assert copy_names(root / ".junie" / "agents") == ["orch-closer.md"]
-    assert not (root / ".agents").exists()
-    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
-        ".junie/agents/orch-*.md"
-    ]
-    assert not any("Antigravity" in msg for _, msg in settings_records(capsys, git, home, plugin))
 
 
 # --- bare agent sync: the detected host, and Antigravity's opt-in --------------
@@ -1651,8 +1633,6 @@ JUNIE_FIRST_ENVS = [
     pytest.param({}, id="undetected"),
     pytest.param({"ORCHESTRATOR_HOST": "bogus"}, id="unsupported"),
 ]
-
-ALL_ANTIGRAVITY_COPIES = [name + ".md" for name in ROLE_MAPPED]
 
 
 def excluded(common):
@@ -1673,8 +1653,7 @@ def test_bare_sync_on_antigravity_syncs_antigravity_alone(root, tmp_path, capsys
     assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
     assert (root / ".agents" / "agents" / "orch-closer.md").read_text(
         encoding="utf-8"
-    ) == antigravity_copy("orch-closer", "read_file, edit_file, write_file, grep_search,"
-                          " find_by_name, run_command", model="flash")
+    ) == antigravity_copy("orch-closer", FULL_TOOLS, model="flash")
     assert not (root / ".junie").exists()
     assert excluded(common) == [".agents/agents/orch-*.md"]
 
@@ -1840,6 +1819,30 @@ def test_dual_host_bare_sync_refuses_on_an_untranslatable_agent_changing_neither
     assert excluded(common) == []
 
 
+def test_dual_host_bare_sync_names_antigravity_on_an_untranslatable_agent_beside_an_unmarked_file(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-fixer.md").write_text(
+        agent_text("orch-fixer", "tools: Read, Grep"), encoding="utf-8"
+    )
+    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text("hand made\n", encoding="utf-8")
+
+    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == (
+        "",
+        "orch: agent sync: orch-fixer has a tools: line that is not a flow list"
+        " (want tools: [<tool>, ...], each one of Read|Edit|Write|Grep|Glob|Bash)"
+        " - Antigravity's copies refused, so no host was synced\n",
+    )
+    assert not (root / ".junie").exists()
+    assert copy_names(copies_dir) == ["orch-closer.md"]
+    assert excluded(common) == []
+
+
 @pytest.mark.parametrize("how", UNREADABLE)
 def test_dual_host_bare_sync_refuses_on_an_unreadable_antigravity_agent_changing_neither_host(
     root, tmp_path, capsys, how
@@ -1910,7 +1913,7 @@ def test_antigravity_delete_failure_names_the_copy_and_a_rerun_converges(
         copies_dir.chmod(0o755)
 
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
-    assert copy_names(copies_dir) == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(copies_dir) == ALL_ANTIGRAVITY_COPIES
 
 
 # --- Antigravity settings: agent set, get, clear and show --host antigravity ---
@@ -1943,8 +1946,6 @@ def test_antigravity_set_and_clear_refuse_effort_without_touching_config_or_copi
     assert not (common / "info" / "exclude").exists()
 
 
-FULL_TOOLS = "read_file, edit_file, write_file, grep_search, find_by_name, run_command"
-
 
 def test_antigravity_set_stores_a_tier_and_refreshes_copies_from_the_effective_setting(
     root, tmp_path, capsys
@@ -1960,7 +1961,7 @@ def test_antigravity_set_stores_a_tier_and_refreshes_copies_from_the_effective_s
     assert capsys.readouterr() == ("", "")
     assert git.config_regexp("local", r".") == {"orchestrator.antigravity.model.implementer": "pro"}
     assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
-    assert copy_names(root / ".agents" / "agents") == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
     assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
         ".agents/agents/orch-*.md"
     ]
@@ -2093,7 +2094,7 @@ def test_antigravity_clear_unsets_only_model_and_rewrites_copies_without_model(
     assert capsys.readouterr() == ("", "")
     assert git.config_regexp("local", r".") == {"orchestrator.antigravity.effort.resolver": "high"}
     assert copy.read_text(encoding="utf-8") == antigravity_copy("orch-resolver", FULL_TOOLS)
-    assert copy_names(root / ".agents" / "agents") == [name + ".md" for name in ROLE_MAPPED]
+    assert copy_names(root / ".agents" / "agents") == ALL_ANTIGRAVITY_COPIES
 
 
 def test_antigravity_clear_global_refreshes_copies_from_the_local_tier_left(

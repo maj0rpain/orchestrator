@@ -1,7 +1,8 @@
 """The help noun run in-process: `help` prints orch.sh's command list, byte
-for byte the text of help/golden.txt - bash cmd_help's output, captured from
-`orch.sh help` before the bash noun was deleted - whatever arguments follow
-it, as cmd_help ignored them. The entries the deleted bash sections pinned are
+for byte the text of help/golden.txt - first captured from bash cmd_help's
+`orch.sh help` before the bash noun was deleted, and now updated with each
+edit to help.py's command list, so it pins the current text - whatever
+arguments follow it, as cmd_help ignored them. The entries the deleted bash sections pinned are
 checked here by name too, so a regenerated golden file cannot drop one
 unnoticed."""
 from __future__ import annotations

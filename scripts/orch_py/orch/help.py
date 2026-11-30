@@ -1,6 +1,7 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
-`orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, moved
-verbatim from bash cmd_help's here-document, byte for byte.
+`orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
+began as bash cmd_help's here-document and is now edited in place here, with
+tests/help/golden.txt pinning the current text byte for byte.
 
 run(argv) takes the arguments after `help` and ignores them, as cmd_help did,
 printing the text and returning 0. A pipe closed before the text is all read
