@@ -1,4 +1,4 @@
-"""The audit noun, a converted noun orch.sh hands to the package: its begin
+"""The audit noun, which orch.sh hands to the package: its begin
 verb, which makes an audit run's working directory (ADR-0064), its report
 verb, which renders a run directory's ranked file and area files into one
 HTML page, byte for byte as the bash renderer it replaced did (the golden

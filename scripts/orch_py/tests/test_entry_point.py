@@ -332,7 +332,7 @@ def test_doctor_and_health_writing_into_a_closed_pipe_die_of_sigpipe_silently(
 
 def test_autopilot_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     """`orch.sh autopilot settings | head` ended silently as bash's printf
-    did: so does the Python autopilot noun."""
+    did: so does the autopilot noun."""
     git_repo(tmp_path)
 
     run = into_a_closed_pipe(tmp_path, "autopilot", "settings")
@@ -347,7 +347,7 @@ def test_the_autopilot_noun_is_converted(capsys):
 
 def test_branch_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     """`orch.sh branch base-sha | head` ended silently as bash's printf did:
-    so does the Python branch noun."""
+    so does the branch noun."""
     git_repo(tmp_path)
     run_git(tmp_path, "commit", "-q", "--allow-empty", "-m", "first")
     run_git(tmp_path, "checkout", "-q", "-b", "quick/1-x")
@@ -370,7 +370,7 @@ def test_the_branch_noun_is_converted(capsys):
 def test_repo_and_default_branch_writing_into_a_closed_pipe_die_of_sigpipe_silently(
         tmp_path, call, origin):
     """`orch.sh repo show | head` and `orch.sh default-branch | head` ended
-    silently as bash's printf did: so do the Python nouns. default-branch
+    silently as bash's printf did: so does every noun. default-branch
     runs with no origin, so it asks GitHub nothing."""
     git_repo(tmp_path, origin)
 
@@ -381,7 +381,7 @@ def test_repo_and_default_branch_writing_into_a_closed_pipe_die_of_sigpipe_silen
 
 def test_base_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     """`orch.sh base show | head` ended silently as bash's printf did: so
-    does the Python base noun."""
+    does the base noun."""
     git_repo(tmp_path)
     run_git(tmp_path, "config", "orchestrator.base", "uat")
 

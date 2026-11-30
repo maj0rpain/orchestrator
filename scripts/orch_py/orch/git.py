@@ -1,4 +1,4 @@
-"""The git adapter: the one place the Python side runs `git`, and its fake.
+"""The git adapter: the one place the orch package runs `git`, and its fake.
 
 Each operation is named for what its callers need, as the gh adapter's are
 (ADR-0033): the origin URL the repo pin reads, the checkout's toplevel

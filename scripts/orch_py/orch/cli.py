@@ -1,4 +1,4 @@
-"""The converted nouns' dispatch, run by the entry point (orch/__main__.py)
+"""The nouns' dispatch, run by the entry point (orch/__main__.py)
 once its interpreter check has passed.
 
 main(argv) takes `<noun> <verb> ...` as orch.sh hands them on. It resolves
@@ -219,7 +219,7 @@ def _state(argv: List[str], root: str) -> int:
     return run(argv, root)
 
 
-# The converted nouns: each takes the arguments after the noun and the checkout
+# The nouns: each takes the arguments after the noun and the checkout
 # root main resolved, and returns its exit code.
 NOUNS: Dict[str, Callable[[List[str], str], int]] = {
     "issue": _issue,

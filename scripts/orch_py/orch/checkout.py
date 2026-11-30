@@ -1,11 +1,11 @@
-"""The checkout concept's module, as far as a converted noun needs it: the
-main checkout, the current branch and a checkout's branch, the branch a
-rebase in progress is rebasing, the checkout a branch is checked out in,
-whether a path is a ticket worktree's, the checkout scan, one checkout's
-kind, what a checkout holds, whether a merge or a rebase is in progress,
-the ticket-worktree refusal, the busy-checkout refusal, and the discard
-rule's pieces (ADR-0054): the flow-branch proof, the work to discard, the
-discard sequence in a checkout and the flow-branch discard. All of it is
+"""The checkout concept's module: the main checkout, the current branch and
+a checkout's branch, the branch a rebase in progress is rebasing, the
+checkout a branch is checked out in, whether a path is a ticket worktree's,
+the checkout scan, one checkout's kind, what a checkout holds, whether a
+merge or a rebase is in progress, the ticket-worktree refusal, the
+busy-checkout refusal, and the discard rule's pieces (ADR-0054): the
+flow-branch proof, the work to discard, the discard sequence in a checkout
+and the flow-branch discard. All of it is
 this module's alone, the bash copies gone with the bash side-checkout,
 ticket and branch nouns (ADR-0067), but for the main checkout's read itself,
 which the git adapter keeps (orch.git's main_checkout), the gh adapter's

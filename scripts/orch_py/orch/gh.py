@@ -1,4 +1,4 @@
-"""The gh adapter (ADR-0033): the one place the Python side runs `gh`, the
+"""The gh adapter (ADR-0033): the one place the orch package runs `gh`, the
 failure contract its callers die by, and the factory that picks the real
 adapter or the store-backed fake.
 
