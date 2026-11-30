@@ -1,5 +1,19 @@
 # Changelog
 
+## 6.16.0
+
+Antigravity CLI now runs the plugin's agents natively. `orch.sh agent sync`
+writes a git-excluded copy of every role-mapped plugin agent into
+`.agents/agents/orch-*.md`, translating its `tools:` to Antigravity CLI names,
+adding `mainAgent: false`, and carrying any non-`inherit` model tier. `orch.sh
+agent set|get|clear --host antigravity` stores a model-only agent setting
+(`flash_lite`, `flash`, `pro` or `inherit`, refusing `--effort`), `agent show`
+and `doctor` report it, and `doctor` warns on Antigravity copy drift. `agent
+sync` takes `--host junie|antigravity`; bare, it follows the detected host,
+and off a syncing host it syncs Antigravity only once the checkout already
+uses it. Every host difference now lives in the `agent` noun's host table, and
+Junie's remedies name `orch.sh agent sync --host junie` (ADR-0069).
+
 ## 6.15.0
 
 The autopilot container's env file sets the parallel cap with a new
