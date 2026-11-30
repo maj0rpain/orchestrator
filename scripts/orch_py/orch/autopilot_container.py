@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
@@ -51,8 +52,10 @@ from typing import Mapping, Sequence, Tuple
 from orch import cli
 from orch.common import (die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
                          subshell, text_file_write, warn)
+from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
+from orch.parallel import PARALLEL_KEY
 
 # The clone's directory when ORCH_CLONE_DIR is unset: the repo volume's mount
 # target.
@@ -61,17 +64,16 @@ CLONE_DIR_DEFAULT = "/home/orch/repo"
 CLONE_FIX = ("remove the repo volume (docker compose down -v) or run a separate compose project"
              " (-p <name>) for the new repo")
 PERMISSION_MODE_DEFAULT = "bypassPermissions"
-# The parallel cap's key, outside orchestrator.autopilot.*, and the env-file
-# variable that sets it.
-PARALLEL_KEY = "orchestrator.parallel"
+# The env-file variable that sets the parallel cap, orch.parallel's key,
+# outside orchestrator.autopilot.*.
 PARALLEL_VARIABLE = "ORCH_PARALLEL"
 
 # The clone's local keys that would shadow .env's global ones: the whole local
 # orchestrator.autopilot section (unknown keys too), each role's Claude Code
 # agent-setting keys, the parallel cap and the commit identity. Junie's keys
 # are not among them.
-SHADOW_PATTERN = (r"^(orchestrator\.autopilot\.|orchestrator\.(model|effort)\.|"
-                  r"orchestrator\.parallel$|user\.(name|email)$)")
+SHADOW_PATTERN = (r"^(%s|orchestrator\.(model|effort)\.|%s$|user\.(name|email)$)"
+                  % (re.escape(SETTING_PREFIX), re.escape(PARALLEL_KEY)))
 # The blanks the default IFS splits on and trims: space, tab and newline.
 IFS_BLANKS = " \t\n"
 # The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
@@ -258,7 +260,7 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
         die("autopilot settings: autopilot settings failed")
     for setting in settings.split():
         if setting != "permission-mode":
-            _global_from_env(clone, "orchestrator.autopilot." + setting,
+            _global_from_env(clone, SETTING_PREFIX + setting,
                              env.get("ORCH_" + setting.upper().replace("-", "_"), ""))
     code, roles = orch(["agent", "roles"], clone_dir, env, stdout=CAPTURE)
     if code != 0:

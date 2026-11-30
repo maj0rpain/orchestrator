@@ -25,11 +25,12 @@ from typing import Callable, List, NamedTuple, Optional
 import pytest
 
 from conftest import git_repo, imported_roots, path_without, run_git, writable_after
-from orch import autopilot_container, cli
+from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
 from orch.common import subshell
 from orch.gh_fake import FakeStore
+from orch.git import Git
 
 REPO = "owner/name"
 # The stub orch.sh: one line per run - its pid, directory, ORCH_HOST_ID and
@@ -209,13 +210,10 @@ def test_a_bad_orch_parallel_and_a_missing_repo_are_one_line_each_then_one_exit(
     assert (container.seed.gh_calls(), container.events) == ([], [])
 
 
-@pytest.mark.parametrize("value, shown", [("007", "7\n"), ("", "3\n")],
-                         ids=["leading-zeros", "empty"])
-def test_an_orch_parallel_with_leading_zeros_or_empty_is_accepted(
-        container, capsys, value, shown):
-    started = start(container, capsys, ORCH_PARALLEL=value)
+def test_an_orch_parallel_with_leading_zeros_is_accepted_and_written_as_given(container, capsys):
+    started = start(container, capsys, ORCH_PARALLEL="007")
 
-    assert (started.code, parallel_show(container)) == (0, shown)
+    assert (started.code, container.cfg("orchestrator.parallel")) == (0, "007")
 
 
 def test_the_api_key_alone_is_accepted(container, capsys):
@@ -520,22 +518,20 @@ def test_a_setting_write_failing_inside_the_loop_stops_the_start(container, caps
         1, ["orch: autopilot settings: cannot write orchestrator.autopilot.cap"], [])
 
 
-ORCH_SH = Path(__file__).resolve().parents[3] / "scripts" / "orch.sh"
-
-
-def parallel_show(container):
-    """`orch.sh parallel show` run in the clone as a process, HOME the
-    container's: its stdout."""
-    return subprocess.run(["bash", str(ORCH_SH), "parallel", "show"], cwd=str(container.clone),
-                          env=dict(os.environ, HOME=str(container.home)),
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True).stdout
+def parallel_show(container, capsys):
+    """`parallel show` run in process in the clone, HOME the container's, on
+    the real git config: its stdout."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(container.home)}
+    capsys.readouterr()
+    parallel.run(["show"], git=Git(cwd=str(container.clone), env=env), env=env)
+    return capsys.readouterr().out
 
 
 def test_orch_parallel_is_written_to_the_global_parallel_cap_that_parallel_show_reads(
         container, capsys):
     start(container, capsys, ORCH_PARALLEL="1")
 
-    assert (container.cfg("orchestrator.parallel"), parallel_show(container)) == ("1", "1\n")
+    assert (container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == ("1", "1\n")
 
 
 @pytest.mark.parametrize("cleared", ["", None], ids=["empty", "unset"])
@@ -546,7 +542,7 @@ def test_orch_parallel_emptied_or_unset_on_a_later_start_clears_the_parallel_cap
 
     start(container, capsys, ORCH_PARALLEL=cleared)
 
-    assert (written, container.cfg("orchestrator.parallel"), parallel_show(container)) == (
+    assert (written, container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == (
         "2", None, "3\n")
 
 
