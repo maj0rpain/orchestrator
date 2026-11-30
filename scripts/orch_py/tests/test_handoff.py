@@ -2,6 +2,11 @@
 retire a redo sets the stale ones aside with, in each Handoff store."""
 from __future__ import annotations
 
+import os
+import tempfile
+
+import pytest
+
 from conftest import GH_502, comments_of, died_of, fake, flow_state, orch_files, read
 from orch.handoff import handoff_retire, handoffs_due, handoffs_written_from
 
@@ -108,6 +113,41 @@ def test_the_comment_retire_s_first_failed_post_names_no_comment_posted(root, se
         "orch: could not retire the 03-implement handoff on issue #7: HTTP 502: Bad Gateway"
         " - comments posted: none; the recorded phase is unchanged, so a re-run retires"
         " the rest\n")
+
+
+def second_fails(failing):
+    """A temp-file maker whose first call makes a real temp file and whose
+    later ones run <failing>."""
+    calls = []
+
+    def mkstemp():
+        calls.append(None)
+        return tempfile.mkstemp() if len(calls) == 1 else failing()
+    return mkstemp
+
+
+@pytest.mark.parametrize("written, death", [
+    (False, "could not create a temp file for the retired 02-spec handoff comment"),
+    (True, "could not write the retired 02-spec handoff comment"),
+], ids=["not made", "not written"])
+def test_the_comment_retire_s_temp_file_death_names_the_comments_already_posted(
+        root, seed, capsys, tmp_path, written, death):
+    flow_state(root, "review", 7)
+    handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
+                     "<!-- orch:handoff 02-spec -->\nthe spec")
+    body = tmp_path / "body"
+
+    def failing():
+        if not written:
+            raise OSError("no temp directory")
+        return os.open(str(body), os.O_RDONLY | os.O_CREAT), str(body)
+
+    assert died_of(capsys, lambda: handoff_retire(
+        "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root),
+        mkstemp=second_fails(failing)))[2] == (
+        "orch: %s on issue #7 - comments posted: 01-plan; the recorded phase is unchanged, so a"
+        " re-run retires the rest\n" % death)
+    assert comments_of(seed.store, 7)[2:] == [retired_comment("01-plan")]
 
 
 def test_the_comment_retire_dies_with_gh_s_reason_when_the_comments_cannot_be_read(

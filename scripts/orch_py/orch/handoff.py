@@ -33,8 +33,9 @@ copied to the scratch directory to be read as files.
 from __future__ import annotations
 
 import os
+import tempfile
 from contextlib import contextmanager
-from typing import Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple
+from typing import Callable, Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple
 
 from orch.autopilot import autopilot_active, autopilot_block_report
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of,
@@ -539,45 +540,53 @@ def handoff_file_retire(label: str, names: Sequence[str], root: str) -> None:
 
 
 def handoff_retire(label: str, names: Sequence[str], gh_of, env: Mapping[str, str],
-                   root: str) -> None:
+                   root: str,
+                   mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
     """Sets the handoffs <names> of the checkout at <root> aside, as a redo
     does, through this session's adapter (handoff_store), as bash's
     handoff_retire was. The file adapter moves each existing one into the
     handoff directory's <label> folder. The comment adapter ignores the
     label: it requires the recorded issue - with no handoff named too - then
     retires each handoff on it, through the gh adapter <gh_of> makes only
-    when one is named (_handoff_comment_retire)."""
+    when one is named (_handoff_comment_retire), handing it <mkstemp>, the
+    maker of each retired comment's temp body file."""
     if handoff_store(env) == "file":
         handoff_file_retire(label, names, root)
         return
     issue = require_issue(flow_state_file(root), env)["issue"]
     if names:
-        _handoff_comment_retire(gh_of(), issue, names)
+        _handoff_comment_retire(gh_of(), issue, names, mkstemp)
 
 
-def _handoff_comment_retire(gh, issue: str, names: Sequence[str]) -> None:
+def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
+                            mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
     """Retires each of the handoffs <names> by posting a newer comment
     tagged retired on issue #<issue>, as bash's handoff_comment_retire was. The
     comments are read once, before any post - a failed read dies with gh's
     reason - and every handoff is decided from that read: one with no
     comment, or whose newest is already retired, posts nothing, so a redo
-    that died partway is finished by the next. A post that fails dies naming
-    the comments already posted."""
+    that died partway is finished by the next. A temp body file that cannot
+    be made or written, made by <mkstemp>, and a post that fails, each die
+    naming the comments already posted."""
     entries = timeline_read_or_die(gh, issue)
     posted: List[str] = []
     for name in names:
         stem = _stem(name)
         if timeline_handoff(entries, stem) is None:
             continue
-        unmade = "could not create a temp file for the retired comment"
+        tail = (" - comments posted: %s; the recorded phase is unchanged, so a re-run"
+                " retires the rest" % (", ".join(posted) or "none"))
+        on = " handoff comment on issue #%s" % issue
         with temp_text_file(marked_comment_write("handoff", stem, "retired") + RETIRED_TEXT,
-                            unmade, unmade) as path:
+                            "could not create a temp file for the retired %s%s%s"
+                            % (stem, on, tail),
+                            "could not write the retired %s%s%s" % (stem, on, tail),
+                            mkstemp) as path:
             try:
                 gh.issue_comment(int(issue), path)
             except GhFailed as failed:
-                die("could not retire the %s handoff on issue #%s: %s - comments posted: %s;"
-                    " the recorded phase is unchanged, so a re-run retires the rest"
-                    % (stem, issue, gh_reason(failed.stderr), ", ".join(posted) or "none"))
+                die("could not retire the %s handoff on issue #%s: %s%s"
+                    % (stem, issue, gh_reason(failed.stderr), tail))
         posted.append(stem)
 
 
