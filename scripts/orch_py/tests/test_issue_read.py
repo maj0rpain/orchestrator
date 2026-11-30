@@ -451,6 +451,16 @@ def test_a_failed_body_read_dies_leaving_the_target_and_no_temp_file(seed, capsy
     assert sorted(p.name for p in tmp_path.iterdir()) == ["body.md", "store"]
 
 
+def test_fetch_into_a_place_no_file_can_be_made_says_it_could_not_write(seed, capsys, tmp_path):
+    seed.issue(23, "open")
+    seed.body(23, "Body of #23.")
+    (tmp_path / "plain").write_text("a file, not a directory\n")
+    path = str(tmp_path / "plain" / "body.md")
+
+    assert orch_issue(seed, "fetch", "23", path) == 1
+    assert capsys.readouterr() == ("", "orch: could not write %s\n" % path)
+
+
 def test_fetch_of_an_issue_gh_cannot_read_writes_no_file(seed, capsys, tmp_path):
     out = tmp_path / "body.md"
 

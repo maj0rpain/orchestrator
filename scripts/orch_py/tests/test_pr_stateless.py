@@ -565,14 +565,31 @@ def test_a_failed_fetch_read_leaves_the_target_untouched_and_no_temp_file(
     assert os.listdir(str(fetched.parent)) == ["body.md"]
 
 
-def test_fetch_into_a_place_no_file_can_be_made_dies_before_reading(root, seed, tmp_path,
-                                                                     capsys, mine):
+def test_fetch_into_a_place_no_file_can_be_made_says_it_could_not_write(root, seed, tmp_path,
+                                                                        capsys, mine):
     (tmp_path / "plain").write_text("a file, not a directory\n")
     path = str(tmp_path / "plain" / "body.md")
-    seed.fail("adapter_pr_body", GH_502)
 
     assert orch_pr(seed, checkout_git(root), "fetch", path) == 1
-    assert capsys.readouterr() == ("", "orch: could not create a temp file beside %s\n" % path)
+    assert capsys.readouterr() == ("", "orch: could not write %s\n" % path)
+
+
+def test_a_fetch_whose_rename_fails_says_it_could_not_write_and_leaves_no_temp_file(
+        root, seed, capsys, mine, fetched):
+    fetched.mkdir()
+
+    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 1
+    assert capsys.readouterr() == ("", "orch: could not write %s\n" % fetched)
+    assert os.listdir(str(fetched.parent)) == ["body.md"]
+
+
+def test_fetch_reads_before_it_writes(root, seed, tmp_path, capsys, mine):
+    (tmp_path / "plain").write_text("a file, not a directory\n")
+    seed.fail("adapter_pr_body", GH_502)
+
+    assert orch_pr(seed, checkout_git(root), "fetch", str(tmp_path / "plain" / "body.md")) == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read the body of PR #57: HTTP 502: Bad Gateway\n")
 
 
 @SESSIONS

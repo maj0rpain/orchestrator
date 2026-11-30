@@ -104,7 +104,7 @@ class Issue:
         body = gh_or_die("read the body of issue #%s" % n, self.gh.issue_body, int(n))
         text = body.replace("\r", "") + "\n"
         if not file_write_atomic(path, text):
-            die("could not create a temp file beside %s" % path)
+            die("could not write %s" % path)
         if audit.MARKER in text:
             line = audit.drift_line(text, self.git)
             if line is not None:
