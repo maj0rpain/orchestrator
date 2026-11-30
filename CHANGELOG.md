@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.8
+
+The `.out-of-scope` records on the plain-number guard and on long verbs now
+describe the Python code, the phase-order single-table record is narrowed to
+the two phase-membership checks (`phase-membership-checks.md`), noting that
+the phase table now exists as `PHASE_TABLE`, and the record declining a shared
+cleanup helper is dropped, since `file_write_atomic` and `temp_text_file` are
+that helper.
+
 ## 7.0.7
 
 The fixer, implementer and resolver agents' local flaky rule now reruns the
