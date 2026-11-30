@@ -1037,8 +1037,8 @@ def check_autopilot_side_flows(d: Doctor) -> None:
     a side checkout other than this one: the watcher makes those, so a plain
     doctor in the main checkout is where a label that disagrees with a side
     checkout's recorded phase is seen. One whose marker records no issue,
-    with no flow, or whose state file will not parse is passed over, and so
-    is one whose issue cannot be read."""
+    with no flow, or whose state file is not exactly one JSON object is
+    passed over, and so is one whose issue cannot be read."""
     found = checkouts(d.git)
     here = os.path.realpath(d.root)
     for checkout in found or ():
@@ -1081,9 +1081,9 @@ ENV_CHECKS: List[Entry] = [
 
 # --- flow state -----------------------------------------------------------------
 # The checks below read the values the probe read from state.json in one read
-# (Doctor.flow), never state.json itself, so a file that will not parse
-# settles all of them at once, in flow_scope, before any runs: reaching a check
-# at all is the proof that its preconditions held.
+# (Doctor.flow), never state.json itself, so a file that is not exactly one
+# JSON object settles all of them at once, in flow_scope, before any runs:
+# reaching a check at all is the proof that its preconditions held.
 
 
 def check_state_phase(d: Doctor) -> None:
