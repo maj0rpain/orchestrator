@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.13
+
+Three `.out-of-scope` records now speak of the deleted bash test tooling in the past tense: the watch loop's background-child helper record, which also reconsiders only on a further copy in `scripts/orch_py/orch/`, and the state-fixture coercion and gh-stub `--jq` scan records.
+
 ## 7.0.12
 
 Drop a stale clause from the spec-review noun's module docstring: its `wait`
