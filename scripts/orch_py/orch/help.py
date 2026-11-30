@@ -167,10 +167,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               then global, else inherit; refuses a
                               disallowed value, naming its key
   agent roles                 print the agent setting's roles, one per line
-  agent sync                  write, refresh and delete this checkout's
+  agent sync [--host junie]   write, refresh and delete this checkout's
                               .junie/agents/ copies of the plugin's agents
-                              to match the Junie agent setting; refuses an
-                              unmarked orch-*.md in the way, changing nothing
+                              to match the Junie agent setting; --host names
+                              the one syncing host to sync, refusing any
+                              other; refuses an unmarked orch-*.md in the
+                              way, changing nothing
   repo show [--name|--host]   print the GitHub repo orch.sh works on and its
                               source: GH_REPO when set, else the checkout's
                               origin - never gh's default repo. --name prints

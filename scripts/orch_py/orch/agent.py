@@ -1,6 +1,9 @@
 """orch.sh's agent noun (ADR-0067): per-role model and reasoning effort
 settings stored in git config, modeled per host through an immutable
-data-driven HostSpec table, plus .junie/agents/ copy-sync."""
+data-driven HostSpec table, plus copy-sync of the plugin's agents into each
+syncing host's copy directory (.junie/agents/ for Junie). Every host
+difference - setting kinds, copy fields, display name, host-only doctor
+checks - lives in that table's rows."""
 from __future__ import annotations
 
 import json
@@ -10,7 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     die,
@@ -58,10 +61,9 @@ AGENT_KINDS: Tuple[str, ...] = ("model", "effort")
 # The host meant when no --host flag names one.
 AGENT_DEFAULT_HOST = "claude"
 
-# The marker sync puts on the line right after a copy's opening ---, and the
-# exclude line that keeps the copies out of git.
+# The marker sync puts on the line right after a copy's opening ---, the same
+# for every syncing host.
 AGENT_COPY_MARKER = "# written by orch.sh agent sync"
-AGENT_COPY_EXCLUDE = ".junie/agents/orch-*.md"
 
 
 @dataclass(frozen=True)
@@ -75,29 +77,63 @@ class KindRule:
     note: Optional[str] = None
 
 
+# A syncing host's frontmatter writer: what agent sync writes for a plugin
+# agent whose file holds the text, given the role's copy value per kind
+# (an invalid or unset value already read as inherit).
+CopyWriter = Callable[[str, Mapping[str, str]], str]
+
+# A host-only doctor check: (cache, checkout root, HOME, records), appending
+# its records in report order.
+DoctorCheck = Callable[["ConfigCache", str, str, List[Tuple[str, str]]], None]
+
+
+@dataclass(frozen=True)
+class CopySpec:
+    """The copy fields of a syncing host: its copy directory under the
+    checkout root, the .git/info/exclude pattern that keeps the copies out of
+    git, whether a role at inherit still gets copies, and its frontmatter
+    writer."""
+
+    directory: str
+    exclude: str
+    at_inherit: bool
+    writer: CopyWriter
+
+
 @dataclass(frozen=True)
 class HostSpec:
-    """Immutable specification of one host in the agent host table."""
+    """Immutable specification of one host in the agent host table. A host
+    with copies is a syncing host."""
 
     name: str
+    display_name: str
     key_prefix: str
     line_prefix: str
     clear_flag: str
     flag_host: bool
-    syncs_copies: bool
+    kinds: Tuple[str, ...]
     rules: Mapping[str, KindRule]
+    copies: Optional[CopySpec] = None
+    doctor_check: Optional[DoctorCheck] = None
+
+    @property
+    def syncs_copies(self) -> bool:
+        return self.copies is not None
 
 
 # The host table, in the order agent show prints hosts: strictly Claude Code
 # and Junie. Every verb reads this table rather than branching on host names.
+# The Junie row's writer and doctor check are defined further down, so each
+# is reached through a lambda that resolves it at call time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     "claude": HostSpec(
         name="claude",
+        display_name="Claude Code",
         key_prefix="orchestrator",
         line_prefix="",
         clear_flag="",
         flag_host=False,
-        syncs_copies=False,
+        kinds=("model", "effort"),
         rules=MappingProxyType({
             "model": KindRule(allowed=("sonnet", "opus", "haiku", "fable", "inherit")),
             "effort": KindRule(allowed=("low", "medium", "high", "xhigh", "max", "inherit")),
@@ -105,11 +141,12 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     ),
     "junie": HostSpec(
         name="junie",
+        display_name="Junie",
         key_prefix="orchestrator.junie",
         line_prefix="junie ",
         clear_flag=" --host junie",
         flag_host=True,
-        syncs_copies=True,
+        kinds=("model", "effort"),
         rules=MappingProxyType({
             "model": KindRule(
                 pattern=r"[A-Za-z0-9._:/-]+",
@@ -121,12 +158,28 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             ),
             "effort": KindRule(allowed=("low", "medium", "high", "inherit")),
         }),
+        copies=CopySpec(
+            directory=".junie/agents",
+            exclude=".junie/agents/orch-*.md",
+            at_inherit=False,
+            writer=lambda text, values: agent_copy_content(
+                text, values["model"], values["effort"]
+            ),
+        ),
+        doctor_check=lambda cache, root, home, records: _check_junie_doctor(
+            cache, root, home, records
+        ),
     ),
 })
 
 
 FLAG_HOSTS: Tuple[str, ...] = tuple(
     name for name, spec in HOST_SPECS.items() if spec.flag_host
+)
+
+# The syncing hosts, in table order: the hosts agent sync --host takes.
+SYNC_HOSTS: Tuple[str, ...] = tuple(
+    name for name, spec in HOST_SPECS.items() if spec.syncs_copies
 )
 
 
@@ -250,11 +303,11 @@ class ConfigCache:
 
 
 def agent_role_values(cache: ConfigCache, host: str, role: str, sep: str) -> str:
-    """<role>'s effective model and effort for <host>, each with its source (a
-    disallowed value marked invalid rather than refused), formatted as
-    `model <v> (<label>)<sep> effort <v> (<label>)`."""
+    """<role>'s effective value of each of <host>'s kinds, each with its
+    source (a disallowed value marked invalid rather than refused), formatted
+    as `model <v> (<label>)<sep> effort <v> (<label>)` for a host with both."""
     parts: List[str] = []
-    for kind in AGENT_KINDS:
+    for kind in HOST_SPECS[host].kinds:
         value, src = cache.lookup(kind, role, host)
         label = src if agent_allowed(kind, value, host) else "%s, invalid" % src
         parts.append("%s %s (%s)" % (kind, value, label))
@@ -289,7 +342,7 @@ def _get(args: List[str], cache: ConfigCache) -> int:
         die(usage)
     agent_require_role(role)
     lines: List[str] = []
-    for kind in AGENT_KINDS:
+    for kind in HOST_SPECS[host].kinds:
         value, src = cache.lookup(kind, role, host)
         if not agent_allowed(kind, value, host):
             key = agent_key(host, kind, role)
@@ -394,13 +447,16 @@ def agent_sync_plan(
     host: str,
     plugin_root: Optional[str] = None,
 ) -> SyncPlan:
-    """Plans copy writes, stale deletes and unmarked-file refusals under
-    <root>/.junie/agents for <host>, from <cache>'s settings, without mutating
-    disk or git exclude. A wanted plugin agent file that cannot be read is
-    listed, by full path, in unreadable: it stays wanted, so a marked copy of
-    it is not deleted, and no write is planned for it."""
+    """Plans copy writes, stale deletes and unmarked-file refusals under the
+    syncing host <host>'s copy directory in <root>, from <cache>'s settings,
+    without mutating disk or git exclude. A wanted plugin agent file that
+    cannot be read is listed, by full path, in unreadable: it stays wanted, so
+    a marked copy of it is not deleted, and no write is planned for it."""
     resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
-    plan_dir = os.path.join(root, ".junie", "agents")
+    spec = HOST_SPECS[host]
+    copies = spec.copies
+    assert copies is not None, "agent_sync_plan needs a syncing host"
+    plan_dir = os.path.join(root, copies.directory)
     agents_dir = os.path.join(resolved_plugin, "agents")
 
     want: List[str] = []
@@ -414,11 +470,11 @@ def agent_sync_plan(
         role = agent_role_of(name)
         if role is None:
             continue
-        model, _ = cache.lookup("model", role, host)
-        effort, _ = cache.lookup("effort", role, host)
-        copy_model = model if agent_allowed("model", model, host) else "inherit"
-        copy_effort = effort if agent_allowed("effort", effort, host) else "inherit"
-        if copy_model == "inherit" and copy_effort == "inherit":
+        values: Dict[str, str] = {}
+        for kind in spec.kinds:
+            value, _ = cache.lookup(kind, role, host)
+            values[kind] = value if agent_allowed(kind, value, host) else "inherit"
+        if not copies.at_inherit and all(v == "inherit" for v in values.values()):
             continue
         want.append(name)
         agent_file = os.path.join(agents_dir, filename)
@@ -427,7 +483,7 @@ def agent_sync_plan(
             unreadable.append(agent_file)
             continue
         target = os.path.join(plan_dir, filename)
-        content = agent_copy_content(agent_text, copy_model, copy_effort)
+        content = copies.writer(agent_text, values)
         state = "missing"
         if os.path.exists(target):
             if not agent_copy_marked(target):
@@ -436,7 +492,9 @@ def agent_sync_plan(
             if read_raw(target) == content:
                 continue
             state = "stale"
-        writes.append(PlannedWrite(name, copy_model, copy_effort, state, content))
+        writes.append(PlannedWrite(
+            name, values.get("model", "inherit"), values.get("effort", "inherit"), state, content
+        ))
 
     want_set = set(want)
     for filename in _list_orch_md(plan_dir):
@@ -465,11 +523,12 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
         files = " ".join(name + ".md" for name in plan.refused)
         die(
             "agent sync: %s in %s carries no sync marker - not written by orch.sh agent sync,"
-            " so left alone; rename or remove it, then rerun orch.sh agent sync"
-            % (files, plan.directory)
+            " so left alone; rename or remove it, then rerun orch.sh agent sync --host %s"
+            % (files, plan.directory, host)
         )
-    if plan.want:
-        exclude_line((AGENT_COPY_EXCLUDE,), cache.git)
+    copies = HOST_SPECS[host].copies
+    if plan.want and copies is not None:
+        exclude_line((copies.exclude,), cache.git)
     for name in plan.deletes:
         target = os.path.join(plan.directory, name + ".md")
         rm_f_or_die(target, "agent sync: cannot delete %s" % target)
@@ -481,11 +540,24 @@ def _apply_sync(cache: ConfigCache, root: str, plugin_root: Optional[str], host:
 
 
 def _sync(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
+    want = "|".join(SYNC_HOSTS)
+    usage = "usage: orch.sh agent sync [--host %s]" % want
+    hosts = SYNC_HOSTS
     if args:
-        die("usage: orch.sh agent sync")
-    for host_name, spec in HOST_SPECS.items():
-        if spec.syncs_copies:
-            _apply_sync(cache, root, plugin_root, host_name)
+        if args[0] != "--host":
+            die(usage)
+        if len(args) == 1:
+            die("--host needs a value (want %s)" % want)
+        if len(args) > 2:
+            die(usage)
+        value = args[1]
+        if value not in SYNC_HOSTS:
+            if value in HOST_SPECS:
+                die("host %s syncs no agent copies (want %s)" % (value, want))
+            die("host %s is not allowed (want %s)" % (value, want))
+        hosts = (value,)
+    for host_name in hosts:
+        _apply_sync(cache, root, plugin_root, host_name)
     return 0
 
 
@@ -528,9 +600,13 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
         else:
             die(usage)
     if not vals:
+        kinds = HOST_SPECS[host].kinds
         die(
-            "agent set needs --model or --effort (models: %s; efforts: %s)"
-            % (agent_values("model", host), agent_values("effort", host))
+            "agent set needs %s (%s)"
+            % (
+                " or ".join("--" + kind for kind in kinds),
+                "; ".join("%ss: %s" % (kind, agent_values(kind, host)) for kind in kinds),
+            )
         )
     for kind in AGENT_KINDS:
         value = vals.get(kind)
@@ -574,7 +650,7 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
             i += 2
         else:
             die(usage)
-    for kind in kinds or list(AGENT_KINDS):
+    for kind in kinds or list(HOST_SPECS[host].kinds):
         cache.unset(scope, agent_key(host, kind, role))
     if HOST_SPECS[host].syncs_copies:
         _apply_sync(cache, root, plugin_root, host)
@@ -627,9 +703,9 @@ def _check_host_settings(
     host: str,
     records: List[Tuple[str, str]],
 ) -> None:
-    """One ok record per role with its effective model and effort for <host>
-    and their sources, plus fail + clear-remedy records for every disallowed
-    stored value at local or global scope."""
+    """One ok record per role with its effective value of each of <host>'s
+    kinds and their sources, plus fail + clear-remedy records for every
+    disallowed stored value at local or global scope."""
     cache.load()
     spec = HOST_SPECS[host]
     for role in AGENT_ROLES:
@@ -637,7 +713,7 @@ def _check_host_settings(
             "ok",
             "agent %s%s: %s" % (spec.line_prefix, role, agent_role_values(cache, host, role, ",")),
         ))
-        for kind in AGENT_KINDS:
+        for kind in spec.kinds:
             key = agent_key(host, kind, role)
             for scope in ("local", "global"):
                 scoped = cache.scoped(scope, key)
@@ -887,6 +963,18 @@ def _check_junie_unrecognized(
             records.append(("remedy", "orch.sh agent set %s --host junie --model <id>" % role))
 
 
+def _check_junie_doctor(
+    cache: ConfigCache,
+    root: str,
+    home: str,
+    records: List[Tuple[str, str]],
+) -> None:
+    """Junie's host-only doctor checks, run from its row: the newest Junie
+    session's agent runs, then the models Junie did not recognise."""
+    _check_junie_session(cache, root, home, records)
+    _check_junie_unrecognized(cache, home, records)
+
+
 def _check_sync_drift(
     cache: ConfigCache,
     root: str,
@@ -917,16 +1005,16 @@ def _check_sync_drift(
     records.append((
         "warn",
         "%s agent copies in %s are not what agent sync would leave: %s"
-        % (host.capitalize(), plan.directory, "; ".join(parts)),
+        % (HOST_SPECS[host].display_name, plan.directory, "; ".join(parts)),
     ))
     if plan.unreadable:
         records.append((
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync"
-            % plan.unreadable[0],
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host %s"
+            % (plan.unreadable[0], host),
         ))
     else:
-        records.append(("remedy", "orch.sh agent sync"))
+        records.append(("remedy", "orch.sh agent sync --host %s" % host))
 
 
 def settings_report(
@@ -935,22 +1023,18 @@ def settings_report(
     env: Mapping[str, str],
     plugin_root: Optional[str] = None,
 ) -> List[Tuple[str, str]]:
-    """Doctor's agent settings check, as data: the four sub-checks' records,
-    each a kind (`ok`, `warn`, `fail` or `remedy`) and its message, in
-    report order - the default host's settings, the Junie session and the
-    models Junie did not recognise, then each other host's settings and,
-    for a host that syncs copies, its copies' drift - for the checkout at
-    <root>, read through the git adapter <git>, Junie's files under <env>'s
-    HOME."""
+    """Doctor's agent settings check, as data: each record a kind (`ok`,
+    `warn`, `fail` or `remedy`) and its message, in report order - for each
+    host in table order, its host-only doctor check (Junie's session and the
+    models Junie did not recognise), its settings and, for a syncing host,
+    its copies' drift - for the checkout at <root>, read through the git
+    adapter <git>, a host's own files under <env>'s HOME."""
     home = env.get("HOME", "")
     cache = ConfigCache(git)
     records: List[Tuple[str, str]] = []
-    _check_host_settings(cache, AGENT_DEFAULT_HOST, records)
-    _check_junie_session(cache, root, home, records)
-    _check_junie_unrecognized(cache, home, records)
     for host_name, spec in HOST_SPECS.items():
-        if host_name == AGENT_DEFAULT_HOST:
-            continue
+        if spec.doctor_check is not None:
+            spec.doctor_check(cache, root, home, records)
         _check_host_settings(cache, host_name, records)
         if spec.syncs_copies:
             _check_sync_drift(cache, root, plugin_root, host_name, records)

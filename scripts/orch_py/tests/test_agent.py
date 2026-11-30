@@ -811,7 +811,7 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
 
     # Sync rejects extra arguments.
     assert orch_agent(git, "sync", "extra", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent sync\n")
+    assert capsys.readouterr() == ("", "orch: usage: orch.sh agent sync [--host junie]\n")
 
     # Set Junie model & effort writes copy with marker, model, reasoningLevel, and exclude.
     assert orch_agent(
@@ -958,6 +958,44 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
     assert (wt_root / ".junie" / "agents" / "orch-closer.md").is_file()
 
 
+def test_sync_host_junie_syncs_junie_copies_as_bare_sync_does(root, tmp_path, capsys):
+    plugin = fake_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, global_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == ("", "")
+    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
+        "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
+        "Body of orch-closer.\n"
+    )
+    assert (common / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
+        ".junie/agents/orch-*.md"
+    ]
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("--host", "claude"), "orch: host claude syncs no agent copies (want junie)\n"),
+    (("--host", "bogus"), "orch: host bogus is not allowed (want junie)\n"),
+    (("--host",), "orch: --host needs a value (want junie)\n"),
+    (("--host", "junie", "--host", "junie"), "orch: usage: orch.sh agent sync [--host junie]\n"),
+    (("extra",), "orch: usage: orch.sh agent sync [--host junie]\n"),
+])
+def test_sync_refuses_a_non_syncing_or_unknown_host_and_writes_nothing(
+    root, tmp_path, capsys, argv, message
+):
+    plugin = fake_plugin(tmp_path)
+    git, common = git_with_exclude(
+        root, local_config={"orchestrator.junie.model.closer": "gpt-5"}
+    )
+
+    assert orch_agent(git, "sync", *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", message)
+    assert not (root / ".junie").exists()
+    assert not (common / "info" / "exclude").exists()
+
+
 def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
     root, tmp_path, capsys
 ):
@@ -987,7 +1025,7 @@ def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
     assert err == (
         "orch: agent sync: orch-closer.md orch-reviewer-spec.md orch-reviewer-standards.md"
         " in %s carries no sync marker - not written by orch.sh agent sync, so left alone;"
-        " rename or remove it, then rerun orch.sh agent sync\n" % copies_dir
+        " rename or remove it, then rerun orch.sh agent sync --host junie\n" % copies_dir
     )
     # Nothing mutated: no exclude written, no implementer written, stale fixer kept,
     # unmarked files untouched.
@@ -1033,7 +1071,7 @@ def test_sync_refuses_all_unmarked_conflicts_before_mutating_disk_or_exclude(
             assert err == (
                 "orch: agent sync: orch-closer.md in %s carries no sync marker"
                 " - not written by orch.sh agent sync, so left alone; rename or remove it,"
-                " then rerun orch.sh agent sync\n" % udir
+                " then rerun orch.sh agent sync --host junie\n" % udir
             )
             assert not (ucommon / "info" / "exclude").exists()
         finally:
@@ -1743,7 +1781,7 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
             " missing orch-implementer.md orch-reviewer-spec.md orch-reviewer-standards.md"
             % copies_dir,
         ),
-        ("remedy", "orch.sh agent sync"),
+        ("remedy", "orch.sh agent sync --host junie"),
     ]
 
     # 2. Once agent sync runs, no drift warning is emitted.
@@ -1761,7 +1799,7 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
         "Junie agent copies in %s are not what agent sync would leave: stale orch-implementer.md"
         % copies_dir,
     ) in records
-    assert ("remedy", "orch.sh agent sync") in records
+    assert ("remedy", "orch.sh agent sync --host junie") in records
 
     # 4. Unsetting a role's config leaves an extra marked copy.
     git.config_unset("local", "orchestrator.junie.effort.implementer")
@@ -1804,7 +1842,7 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
         " orch-reviewer-spec.md orch-reviewer-standards.md carries no sync marker and is in the way"
         % copies_dir,
     ) in records
-    assert ("remedy", "orch.sh agent sync") in records
+    assert ("remedy", "orch.sh agent sync --host junie") in records
 
 
 @pytest.mark.parametrize("how", UNREADABLE)
@@ -1838,7 +1876,7 @@ def test_unreadable_plugin_agent_keeps_its_marked_copy_and_doctor_names_it_with_
         ),
         (
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync" % unreadable,
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host junie" % unreadable,
         ),
     ]
 
@@ -1873,6 +1911,6 @@ def test_doctor_adds_a_cannot_read_part_per_unreadable_plugin_agent_after_other_
         ),
         (
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync" % first,
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host junie" % first,
         ),
     ]
