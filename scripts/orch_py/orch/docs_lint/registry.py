@@ -75,7 +75,7 @@ CHECKS = [
     Header("host capability table"),
     Check("every host capability row has every host's cell filled",
           capabilities.scan_capability_table),
-    Check("host-capabilities Agent settings names agent sync, the Junie sync step",
+    Check("host-capabilities Agent settings names agent sync, the sync step",
           phrases.scan_names_phrase, (("docs/host-capabilities.md|## Agent settings",),
                                       "agent sync")),
     Check("the Junie README has an Agent settings on Junie section naming --host junie",

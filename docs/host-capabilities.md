@@ -85,7 +85,7 @@ agent names the roles it starts and points here, and states none of this itself.
   `orch-audit-docs`, `orch-audit-code` and `orch-audit-tests`, which never sync
   (ADR-0060): their
   hunters carry the `auditor` setting only from copies the user wrote with
-  `orch.sh agent sync`. A failed sync stops the run, relaying its
+  `orch.sh agent sync --host <host>`. A failed sync stops the run, relaying its
   message. The skill reads no `agent get` and passes nothing to the start:
   the copy carries the setting. On Antigravity bare `agent sync` syncs
   Antigravity's copies, and the skill starts each agent by its bare name with

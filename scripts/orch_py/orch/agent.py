@@ -462,7 +462,7 @@ def _marked_copy(lines: List[str], extra: Sequence[str]) -> str:
 
 
 def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
-    """What agent sync writes for a plugin agent whose file holds
+    """What agent sync writes on Junie for a plugin agent whose file holds
     <agent_text>: that text with the marker, then model: and reasoningLevel:
     (each only when not inherit) right after its opening ---."""
     lines = lines_of(agent_text)
