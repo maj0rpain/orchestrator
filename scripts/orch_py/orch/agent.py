@@ -513,6 +513,17 @@ class PlannedWrite:
 
 
 @dataclass(frozen=True)
+class UntranslatedAgent:
+    """A wanted plugin agent the host's writer could not turn into a copy:
+    its name, its file's full path and the writer's reason, read after the
+    name."""
+
+    name: str
+    path: str
+    reason: str
+
+
+@dataclass(frozen=True)
 class SyncPlan:
     """What agent sync would change in a checkout's copy directory without
     mutating disk - the one comparison agent sync and doctor share."""
@@ -521,7 +532,7 @@ class SyncPlan:
     want: Tuple[str, ...]
     refused: Tuple[str, ...]
     unreadable: Tuple[str, ...]
-    untranslatable: Tuple[str, ...]
+    untranslatable: Tuple[UntranslatedAgent, ...]
     writes: Tuple[PlannedWrite, ...]
     deletes: Tuple[str, ...]
 
@@ -552,8 +563,8 @@ def agent_sync_plan(
     syncing host <host>'s copy directory in <root>, from <cache>'s settings,
     without mutating disk or git exclude. A wanted plugin agent file that
     cannot be read is listed, by full path, in unreadable, and one the host's
-    writer cannot translate in untranslatable, as its name and the writer's
-    reason: either stays wanted, so a marked copy of it is not deleted, and no
+    writer cannot translate in untranslatable, with the writer's reason:
+    either stays wanted, so a marked copy of it is not deleted, and no
     write is planned for it."""
     resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
     spec = HOST_SPECS[host]
@@ -565,7 +576,7 @@ def agent_sync_plan(
     want: List[str] = []
     refused: List[str] = []
     unreadable: List[str] = []
-    untranslatable: List[str] = []
+    untranslatable: List[UntranslatedAgent] = []
     writes: List[PlannedWrite] = []
     deletes: List[str] = []
 
@@ -589,7 +600,7 @@ def agent_sync_plan(
         try:
             content = copies.writer(agent_text, values)
         except UntranslatableAgent as reason:
-            untranslatable.append("%s %s" % (name, reason))
+            untranslatable.append(UntranslatedAgent(name, agent_file, str(reason)))
             continue
         target = os.path.join(plan_dir, filename)
         state = "missing"
@@ -631,7 +642,8 @@ def _refusal(plan: SyncPlan, host: str) -> Optional[str]:
     if plan.unreadable:
         return "agent sync: cannot read %s" % plan.unreadable[0]
     if plan.untranslatable:
-        return "agent sync: %s" % plan.untranslatable[0]
+        first = plan.untranslatable[0]
+        return "agent sync: %s %s" % (first.name, first.reason)
     if plan.refused:
         files = " ".join(name + ".md" for name in plan.refused)
         return (
@@ -883,8 +895,10 @@ def _check_host_settings(
     records: List[Tuple[str, str]],
 ) -> None:
     """One ok record per role with its effective value of each of <host>'s
-    kinds and their sources, plus fail + clear-remedy records for every
-    disallowed stored value at local or global scope."""
+    kinds and their sources, plus fail + remedy records for every disallowed
+    stored value at local or global scope, and for every stray key of a kind
+    <host> has no setting of - one agent clear cannot reach, so git config
+    --unset is its remedy."""
     cache.load()
     spec = HOST_SPECS[host]
     for role in AGENT_ROLES:
@@ -892,11 +906,23 @@ def _check_host_settings(
             "ok",
             "agent %s%s: %s" % (spec.line_prefix, role, agent_role_values(cache, host, role, ",")),
         ))
-        for kind in spec.kinds:
+        for kind in AGENT_KINDS:
             key = agent_key(host, kind, role)
             for scope in ("local", "global"):
                 scoped = cache.scoped(scope, key)
-                if scoped is None or agent_allowed(kind, scoped, host):
+                if scoped is None:
+                    continue
+                if kind not in spec.kinds:
+                    records.append((
+                        "fail",
+                        "%s is %s (%s) - host %s has no %s setting" % (key, scoped, scope, host, kind),
+                    ))
+                    records.append((
+                        "remedy",
+                        "git config%s --unset %s" % (" --global" if scope == "global" else "", key),
+                    ))
+                    continue
+                if agent_allowed(kind, scoped, host):
                     continue
                 records.append((
                     "fail",
@@ -1161,10 +1187,23 @@ def _check_sync_drift(
     host: str,
     records: List[Tuple[str, str]],
 ) -> None:
-    """Warns when this checkout's copy directory for <host> differs from what
-    agent_sync_plan would leave (missing, stale, extra, unmarked in the way,
-    or a plugin agent file it cannot read)."""
+    """Fails on each plugin agent <host>'s writer cannot turn into a copy,
+    then warns when this checkout's copy directory for <host> differs from
+    what agent_sync_plan would leave (missing, stale, extra, unmarked in the
+    way, or a plugin agent file it cannot read)."""
     plan = agent_sync_plan(root, cache, host, plugin_root)
+    display_name = HOST_SPECS[host].display_name
+    for agent_untranslated in plan.untranslatable:
+        records.append((
+            "fail",
+            "%s cannot take plugin agent %s: it %s"
+            % (display_name, agent_untranslated.name, agent_untranslated.reason),
+        ))
+        records.append((
+            "remedy",
+            "fix the tools: line of %s or reinstall the plugin, then run orch.sh agent sync --host %s"
+            % (agent_untranslated.path, host),
+        ))
     missing = [w.name + ".md" for w in plan.writes if w.state == "missing"]
     stale = [w.name + ".md" for w in plan.writes if w.state != "missing"]
     extra = [name + ".md" for name in plan.deletes]
@@ -1184,7 +1223,7 @@ def _check_sync_drift(
     records.append((
         "warn",
         "%s agent copies in %s are not what agent sync would leave: %s"
-        % (HOST_SPECS[host].display_name, plan.directory, "; ".join(parts)),
+        % (display_name, plan.directory, "; ".join(parts)),
     ))
     if plan.unreadable:
         records.append((
@@ -1196,6 +1235,33 @@ def _check_sync_drift(
         records.append(("remedy", "orch.sh agent sync --host %s" % host))
 
 
+def _has_local_setting(cache: ConfigCache, host: str) -> bool:
+    """Whether the checkout holds a local key of one of <host>'s setting
+    kinds for any role - never a global key, nor a stray key of a kind the
+    host has no setting of."""
+    return any(
+        cache.scoped("local", agent_key(host, kind, role)) is not None
+        for kind in HOST_SPECS[host].kinds
+        for role in AGENT_ROLES
+    )
+
+
+def _drift_checked(cache: ConfigCache, root: str, env: Mapping[str, str], host: str) -> bool:
+    """Whether doctor checks the syncing host <host>'s copy drift in the
+    checkout at <root>: always for a host planned in every checkout, else
+    only once the checkout uses it - <host> is the detected host, a local
+    setting of <host>'s is stored, or any orch-*.md file, marked or not, is
+    in its copy directory."""
+    copies = HOST_SPECS[host].copies
+    assert copies is not None, "_drift_checked needs a syncing host"
+    return (
+        copies.always_planned
+        or host_detect(env) == host
+        or _has_local_setting(cache, host)
+        or bool(_list_orch_md(os.path.join(root, copies.directory)))
+    )
+
+
 def settings_report(
     git,
     root: str,
@@ -1205,9 +1271,10 @@ def settings_report(
     """Doctor's agent settings check, as data: each record a kind (`ok`,
     `warn`, `fail` or `remedy`) and its message, in report order - for each
     host in table order, its host-only doctor check (Junie's session and the
-    models Junie did not recognise), its settings and, for a syncing host,
-    its copies' drift - for the checkout at <root>, read through the git
-    adapter <git>, a host's own files under <env>'s HOME."""
+    models Junie did not recognise), its settings and, for a syncing host
+    the checkout uses, its copies' drift - for the checkout at <root>, read
+    through the git adapter <git>, a host's own files under <env>'s HOME,
+    the detected host from <env>."""
     home = env.get("HOME", "")
     cache = ConfigCache(git)
     records: List[Tuple[str, str]] = []
@@ -1215,7 +1282,7 @@ def settings_report(
         if spec.doctor_check is not None:
             spec.doctor_check(cache, root, home, records)
         _check_host_settings(cache, host_name, records)
-        if host_name in ALWAYS_PLANNED_HOSTS:
+        if spec.copies is not None and _drift_checked(cache, root, env, host_name):
             _check_sync_drift(cache, root, plugin_root, host_name, records)
     return records
 

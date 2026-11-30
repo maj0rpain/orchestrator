@@ -2279,11 +2279,12 @@ ANTIGRAVITY_OK = [
 ]
 
 
-def settings_records(capsys, git, home, plugin_root):
+def settings_records(capsys, git, home, plugin_root, **env_extra):
     """agent.settings_report's records - doctor's agent settings check, as
-    data - for the checkout <git> is in, Junie's files under <home>,
-    asserting the read printed nothing."""
-    env = {"HOME": str(home)}
+    data - for the checkout <git> is in, Junie's files under <home> and any
+    further variables of <env_extra> in its environment, asserting the read
+    printed nothing."""
+    env = {"HOME": str(home), **env_extra}
     records = agent.settings_report(git, checkout_root(git, env), env, str(plugin_root))
     assert capsys.readouterr() == ("", "")
     assert all(kind in ("ok", "warn", "fail", "remedy") for kind, _ in records)
@@ -2894,3 +2895,228 @@ def test_doctor_adds_a_cannot_read_part_per_unreadable_plugin_agent_after_other_
             "make %s readable or reinstall the plugin, then run orch.sh agent sync --host junie" % first,
         ),
     ] + ANTIGRAVITY_OK
+
+
+# --- doctor's Antigravity checks ----------------------------------------------
+
+
+def antigravity_records(records):
+    """<records> from Antigravity's first settings line on."""
+    return records[records.index(ANTIGRAVITY_OK[0]):]
+
+
+def test_settings_report_fails_each_disallowed_antigravity_model_and_stray_effort_key_per_scope(
+    root, tmp_path, capsys
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    git = FakeGit(
+        toplevel=str(root),
+        local_config={
+            "orchestrator.antigravity.effort.lens": "high",
+            "orchestrator.antigravity.model.fixer": "gemini-3.8-flash-low",
+            "orchestrator.antigravity.model.closer": "pro",
+        },
+        global_config={
+            "orchestrator.antigravity.effort.lens": "low",
+            "orchestrator.antigravity.model.closer": "ultra",
+            "orchestrator.antigravity.effort.auditor": "max",
+        },
+    )
+
+    records = settings_records(capsys, git, home, tmp_path / "no-agents")
+
+    want = "not an allowed model (want flash_lite|flash|pro|inherit)"
+    assert antigravity_records(records) == [
+        ("ok", "agent antigravity implementer: model inherit (inherit)"),
+        ("ok", "agent antigravity lens: model inherit (inherit)"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.lens is high (local)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --unset orchestrator.antigravity.effort.lens"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.lens is low (global)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --global --unset orchestrator.antigravity.effort.lens"),
+        ("ok", "agent antigravity reviewer: model inherit (inherit)"),
+        ("ok", "agent antigravity fixer: model gemini-3.8-flash-low (local, invalid)"),
+        ("fail", "orchestrator.antigravity.model.fixer is gemini-3.8-flash-low (local) - " + want),
+        ("remedy", "orch.sh agent clear fixer --host antigravity --model"),
+        ("ok", "agent antigravity closer: model pro (local)"),
+        ("fail", "orchestrator.antigravity.model.closer is ultra (global) - " + want),
+        ("remedy", "orch.sh agent clear closer --host antigravity --model --global"),
+        ("ok", "agent antigravity resolver: model inherit (inherit)"),
+        ("ok", "agent antigravity auditor: model inherit (inherit)"),
+        (
+            "fail",
+            "orchestrator.antigravity.effort.auditor is max (global)"
+            " - host antigravity has no effort setting",
+        ),
+        ("remedy", "git config --global --unset orchestrator.antigravity.effort.auditor"),
+    ]
+
+
+def antigravity_drift(copies_dir, parts):
+    """Antigravity's copy-drift warn over <copies_dir> with <parts>, and its
+    remedy."""
+    return [
+        (
+            "warn",
+            "Antigravity agent copies in %s are not what agent sync would leave: %s"
+            % (copies_dir, parts),
+        ),
+        ("remedy", "orch.sh agent sync --host antigravity"),
+    ]
+
+
+def missing_copies(names):
+    return "missing " + " ".join(name + ".md" for name in names)
+
+
+@pytest.mark.parametrize("local_config, files, env", [
+    ({}, (), {"ORCHESTRATOR_HOST": "antigravity"}),
+    ({}, (), {"ANTIGRAVITY_AGENT": "1"}),
+    ({"orchestrator.antigravity.model.lens": "flash"}, (), {}),
+    ({"orchestrator.antigravity.model.lens": "inherit"}, (), {"ORCHESTRATOR_HOST": "junie"}),
+    ({}, ("orch-mine.md",), {}),
+    ({}, ("orch-mine.md",), {"CLAUDECODE": "1"}),
+])
+def test_doctor_warns_of_missing_antigravity_copies_once_the_checkout_uses_antigravity(
+    root, tmp_path, capsys, local_config, files, env
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config=local_config)
+    copies_dir = root / ".agents" / "agents"
+    for name in files:
+        copies_dir.mkdir(parents=True, exist_ok=True)
+        (copies_dir / name).write_text("mine\n", encoding="utf-8")
+
+    records = settings_records(capsys, git, home, plugin, **env)
+
+    assert records[-2:] == antigravity_drift(copies_dir, missing_copies(ROLE_MAPPED))
+
+
+@pytest.mark.parametrize("local_config, global_config, env", [
+    ({}, {}, {}),
+    ({}, {}, {"CLAUDECODE": "1"}),
+    ({}, {}, {"ORCHESTRATOR_HOST": "junie"}),
+    ({}, {"orchestrator.antigravity.model.lens": "flash"}, {"CLAUDECODE": "1"}),
+    ({}, {"orchestrator.antigravity.model.lens": "flash"}, {"ORCHESTRATOR_HOST": "junie"}),
+    ({"orchestrator.antigravity.effort.lens": "high"}, {}, {}),
+    ({"orchestrator.junie.model.lens": "gpt-5", "orchestrator.model.lens": "opus"}, {}, {}),
+])
+def test_doctor_is_silent_on_antigravity_copies_in_a_checkout_that_does_not_use_antigravity(
+    root, tmp_path, capsys, local_config, global_config, env
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config=local_config, global_config=global_config)
+
+    records = settings_records(capsys, git, home, plugin, **env)
+
+    assert not any("Antigravity agent copies" in msg for _, msg in records)
+    assert ("remedy", "orch.sh agent sync --host antigravity") not in records
+
+
+def test_doctor_names_stale_extra_and_unmarked_antigravity_copies_until_sync_converges(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root, local_config={"orchestrator.antigravity.model.fixer": "pro"})
+    copies_dir = root / ".agents" / "agents"
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
+    capsys.readouterr()
+    assert not any(
+        "Antigravity agent copies" in msg for _, msg in settings_records(capsys, git, home, plugin)
+    )
+
+    (copies_dir / "orch-closer.md").unlink()
+    with open(copies_dir / "orch-fixer.md", "a", encoding="utf-8") as f:
+        f.write("# hand edit\n")
+    (copies_dir / "orch-gone.md").write_text(
+        "---\n%s\nname: orch-gone\n---\n" % agent.AGENT_COPY_MARKER, encoding="utf-8"
+    )
+    (copies_dir / "orch-resolver.md").write_text("mine\n", encoding="utf-8")
+
+    records = settings_records(capsys, git, home, plugin)
+    assert records[-2:] == antigravity_drift(
+        copies_dir,
+        "missing orch-closer.md; stale orch-fixer.md; extra orch-gone.md;"
+        " orch-resolver.md carries no sync marker and is in the way",
+    )
+
+
+@pytest.mark.parametrize("how", UNREADABLE)
+def test_doctor_names_an_unreadable_plugin_agent_in_antigravity_drift_with_its_remedy(
+    root, tmp_path, capsys, how
+):
+    plugin = tooled_plugin(tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+    unreadable = unreadable_agent(plugin, "orch-implementer", how)
+
+    records = settings_records(capsys, git, home, plugin, ORCHESTRATOR_HOST="antigravity")
+
+    others = [name for name in ROLE_MAPPED if name != "orch-implementer"]
+    assert records[-2:] == [
+        (
+            "warn",
+            "Antigravity agent copies in %s are not what agent sync would leave: %s;"
+            " cannot read %s" % (copies_dir, missing_copies(others), unreadable),
+        ),
+        (
+            "remedy",
+            "make %s readable or reinstall the plugin, then run orch.sh agent sync"
+            " --host antigravity" % unreadable,
+        ),
+    ]
+
+
+@pytest.mark.parametrize("tools_line, reason", [
+    (
+        "tools: [Read, Task, Bash]",
+        "names tool Task, which has no Antigravity CLI name",
+    ),
+    (
+        "tools: Read, Grep",
+        "has a tools: line that is not a flow list",
+    ),
+    (None, "has no tools: line"),
+])
+def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
+    root, tmp_path, capsys, tools_line, reason
+):
+    plugin = tooled_plugin(tmp_path)
+    fixer = plugin / "agents" / "orch-fixer.md"
+    fixer.write_text(agent_text("orch-fixer", tools_line), encoding="utf-8")
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root)
+    copies_dir = root / ".agents" / "agents"
+
+    records = settings_records(capsys, git, home, plugin, ORCHESTRATOR_HOST="antigravity")
+
+    others = [name for name in ROLE_MAPPED if name != "orch-fixer"]
+    assert records[-4:] == [
+        (
+            "fail",
+            "Antigravity cannot take plugin agent orch-fixer: it %s (want tools: [<tool>, ...],"
+            " each one of Read|Edit|Write|Grep|Glob|Bash)" % reason,
+        ),
+        (
+            "remedy",
+            "fix the tools: line of %s or reinstall the plugin, then run orch.sh agent sync"
+            " --host antigravity" % fixer,
+        ),
+    ] + antigravity_drift(copies_dir, missing_copies(others))
