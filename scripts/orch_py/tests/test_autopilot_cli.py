@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import GLOBAL_CONFIG, alive, comments_of, labels_of, origin_clone, run_git, until
+from conftest import (GLOBAL_CONFIG, REAL_KILL, alive, comments_of, labels_of, origin_clone,
+                      run_git, stop, until)
 from orch import liveness
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -60,8 +61,9 @@ def pidfile(clone):
 
 
 class Processes:
-    """The processes a test started, each killed at its end if still
-    running."""
+    """The processes a test started, each stopped at its end, and the pids it
+    recorded - processes it did not start, which it cannot wait for - each
+    sent SIGKILL through the real kill."""
 
     def __init__(self):
         self.started = []
@@ -75,13 +77,11 @@ class Processes:
     def end(self):
         for pid in self.pids:
             try:
-                os.kill(pid, signal.SIGKILL)
+                REAL_KILL(pid, signal.SIGKILL)
             except OSError:
                 pass
         for proc in self.started:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait()
+            stop(proc)
 
 
 @pytest.fixture

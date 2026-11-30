@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, has_locale, imported_roots, run_git
+from conftest import git_repo, has_locale, imported_roots, run_git, stop
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -276,8 +276,7 @@ def live_pid():
     """A sleeping process's pid, killed after the test."""
     sleeper = subprocess.Popen(["sleep", "30"])
     yield sleeper.pid
-    sleeper.kill()
-    sleeper.wait()
+    stop(sleeper)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="needs /proc")

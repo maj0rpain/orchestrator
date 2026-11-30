@@ -18,12 +18,14 @@ import time
 import pytest
 
 from conftest import (
+    REAL_KILLPG,
     VERIFICATION_KNOBS,
     committed,
     git_repo,
     gone,
     path_without,
     run_git as git,
+    stop,
     until,
     verification_records as records,
     verification_store as store,
@@ -60,24 +62,17 @@ def refusing_repo(tmp_path_factory):
     return one_commit_repo(tmp_path_factory.mktemp("refusing") / "repo")
 
 
-# os.killpg as it is before any test fakes it, for the teardown to stop every
-# group whatever the test faked.
-REAL_KILLPG = os.killpg
-
-
 @pytest.fixture(autouse=True)
 def no_runner_left():
     """Every runner a test started is stopped with its group once it ends,
-    through the real killpg, each waited for at most 5 s: a teardown after a
-    failed test runs with no per-test timeout."""
+    through the shared teardown stop: the real killpg, then a wait of at most
+    TEARDOWN_WAIT, which the protocol bound backs."""
     yield
-    for runner in list(verification.RUNNERS):
-        try:
-            REAL_KILLPG(runner.pid, signal.SIGKILL)
-        except OSError:
-            pass
-        runner.wait(timeout=5)
-    del verification.RUNNERS[:]
+    try:
+        for runner in list(verification.RUNNERS):
+            stop(runner, group=True)
+    finally:
+        del verification.RUNNERS[:]
 
 
 def verify(root, *argv, **knobs):

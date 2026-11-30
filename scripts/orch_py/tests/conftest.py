@@ -5,6 +5,10 @@ The real-gh guard: a stub gh first on PATH that logs its arguments and exits
 1. It answers nothing, so a test that reaches gh without a fixture gh of its
 own (which goes ahead of it) fails, and the guard's teardown fails the test
 naming each logged call.
+
+Every test's whole protocol runs under the protocol bound, whose hooks it
+imports from protocol_bound, and a fixture teardown stops a process it
+started through stop.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ import calendar
 import json
 import locale
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -30,6 +35,9 @@ from orch.git import FakeGit, Git, Worktree
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
 from orch.triage_labels import LABELS_DOC
+# The protocol bound's hooks, which pytest finds by name here.
+from protocol_bound import (pytest_configure, pytest_exception_interact,  # noqa: F401
+                            pytest_runtest_protocol, pytest_unconfigure)
 
 # A gh failure's stderr: its first line is the reason a message names.
 GH_502 = "HTTP 502: Bad Gateway\nsecond line"
@@ -51,6 +59,34 @@ PACKAGE_BOOTSTRAP = (
     "import runpy\n"
     "runpy.run_module('orch', run_name='__main__', alter_sys=True)\n"
 )
+
+# os.kill and os.killpg as they are when this setup is imported, before any
+# test fakes them, for a teardown to stop what a test started whatever the
+# test faked.
+REAL_KILL = os.kill
+REAL_KILLPG = os.killpg
+# The most seconds a teardown waits for a process it stopped. The protocol
+# bound backs it.
+TEARDOWN_WAIT = 5
+
+
+def stop(proc, group=False):
+    """Stops <proc>, a started Popen, or with <group> the process group it
+    leads: SIGKILL through the real kill saved above, then a wait of at most
+    TEARDOWN_WAIT. A process already gone is no error. One still there when
+    the wait runs out is left as it is, and the stop fails naming it."""
+    try:
+        if group:
+            REAL_KILLPG(proc.pid, signal.SIGKILL)
+        elif proc.poll() is None:
+            REAL_KILL(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        proc.wait(timeout=TEARDOWN_WAIT)
+    except subprocess.TimeoutExpired:
+        pytest.fail("teardown: process %d (%s) still running %s s after SIGKILL"
+                    % (proc.pid, proc.args, TEARDOWN_WAIT))
 
 
 @pytest.fixture
