@@ -686,14 +686,15 @@ that names it. A standalone review pass marks ready a PR held in draft for spec
 questions once every one is ruled. A quick implementation takes one before its
 PR opens. A human may also ask for one on demand, against an issue and the
 branch they are on - after a quick implementation, say - which is a standalone
-review pass. A standalone review pass leaves out the Standards reviewer's
-smell-baseline findings unless the human asks for them, and reports only how
-many it left out; a quick implementation's review pass keeps them. Another look
-is another review pass. A standalone review pass drops any finding an earlier
-review pass on the same PR already declined, and lists it as previously
-declined. A branch or issue an active flow holds belongs to that flow, never to
-a review pass. Its reviewers are told the pass's known items, and drop the
-findings those already carry. _Avoid_: single pass, quick review
+review pass. A standalone review pass keeps the Standards reviewer's
+smell-baseline and Zen of Python findings unless the human asks to leave them
+out, and then reports only how many it left out; a quick implementation's
+review pass always keeps them. Another look is another review pass. A
+standalone review pass drops any finding an earlier review pass on the same PR
+already declined, and lists it as previously declined. A branch or issue an
+active flow holds belongs to that flow, never to a review pass. Its reviewers
+are told the pass's known items, and drop the findings those already carry.
+_Avoid_: single pass, quick review
 
 **Budget**:
 The number of iterations a review loop runs, chosen by a human when the loop
@@ -843,12 +844,12 @@ Only a finding about the change from the review phase carries a **severity**,
 which the review phase assigns; the reviewer itself reports findings unranked.
 A finding from a review pass carries none: the session that ran the pass
 fixes it, declines it, or, when it is a spec question, puts it to a human,
-unless a standalone review pass left it out as a
-smell-baseline finding. A finding about the spec carries no severity: the spec
-review's session marks the item proposing its edit material or minor, a human
-accepts or declines that edit, or an unattended spec review applies it as
-recommended, and it is never filed. A docs-audit, code-audit or test-audit
-finding carries no severity and
+unless a standalone review pass left it out, at the human's asking, as a
+smell-baseline or Zen of Python finding. A finding about the spec carries no
+severity: the spec review's session marks the item proposing its edit
+material or minor, a human accepts or declines that edit, or an unattended
+spec review applies it as recommended, and it is never filed. A docs-audit,
+code-audit or test-audit finding carries no severity and
 is never a **filed finding**: the human picks it for an interview or files it
 with `orch.sh audit file`.
 

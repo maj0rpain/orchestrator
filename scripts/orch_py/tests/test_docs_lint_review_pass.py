@@ -2,8 +2,9 @@
 orch.docs_lint.review_pass, in process on tmp_path roots: the pass is defined
 once and quick implementation runs it (#342), a standalone pass reads earlier
 declines and both reviewer prompts are the seven variables (#418, #1532), a
-standalone pass takes --smells (#419), the test-cost paragraph and smells sit
-where they belong (#1307), and the pass lives in its own skill (#1138). Every
+standalone pass takes --no-smells (#419, #4524), the test-cost paragraph and
+smells sit where they belong (#1307), and the pass lives in its own skill
+(#1138). Every
 fixture self-test the bash rules held carries over; each test asserts only
 what a rule returns, or what a run of their registry checks prints and exits
 with."""
@@ -120,30 +121,68 @@ def test_the_seven_variable_loop_prompt_is_spared(tmp_path):
     assert scan_review_loop_prompt(str(tmp_path)) == []
 
 
-# --- standalone pass smells (#419) --------------------------------------------
+# --- standalone pass smells (#419, #4524) -------------------------------------
 
-def test_a_standalone_pass_and_an_argument_hint_without_smells_are_flagged(tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", "Run the pass.", "",
-          "## Other", "", "--smells")
-    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue>"', "---", "", "Pass --smells along.")
-
-    assert scan_standalone_smells(str(tmp_path)) == [
-        PASS + ": ## Standalone review pass does not name --smells",
-        COMMAND + ": argument-hint does not name --smells"]
+HIDDEN = "With `--no-smells`, hide them: `<N> hidden (--no-smells).`"
+ZEN = "A Source beginning `zen of python` is hidden too."
+NO_SMELLS_HINT = 'argument-hint: "<issue> [--no-smells]"'
 
 
-def test_a_standalone_pass_and_argument_hint_naming_smells_are_spared(tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", "With `--smells`, keep them.")
-    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue> [--smells]"', "---")
+def test_a_standalone_pass_and_argument_hint_naming_no_smells_are_spared(tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", HIDDEN, ZEN)
+    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
 
     assert scan_standalone_smells(str(tmp_path)) == []
 
 
-def test_a_smells_flag_opening_a_wrapped_line_in_the_section_is_spared(tmp_path):
+def test_a_standalone_pass_and_argument_hint_naming_only_smells_are_flagged(tmp_path):
     write(tmp_path, PASS, "# R", "", "## Standalone review pass", "",
-          "Keep the smell findings when the", "human passes", "--smells, and drop them",
-          "otherwise.")
+          "With `--smells`, keep them: `<N> hidden (--smells).`", ZEN)
     write(tmp_path, COMMAND, "---", 'argument-hint: "<issue> [--smells]"', "---")
+
+    assert scan_standalone_smells(str(tmp_path)) == [
+        PASS + ": ## Standalone review pass does not name --no-smells",
+        PASS + ": ## Standalone review pass does not name hidden (--no-smells).",
+        COMMAND + ": argument-hint does not name --no-smells"]
+
+
+def test_a_standalone_pass_and_an_argument_hint_naming_neither_flag_are_flagged(tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", "Run the pass.", ZEN, "",
+          "## Other", "", "--no-smells")
+    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue>"', "---", "",
+          "Pass --no-smells along.")
+
+    assert scan_standalone_smells(str(tmp_path)) == [
+        PASS + ": ## Standalone review pass does not name --no-smells",
+        PASS + ": ## Standalone review pass does not name hidden (--no-smells).",
+        COMMAND + ": argument-hint does not name --no-smells"]
+
+
+def test_a_standalone_pass_without_the_hidden_line_is_flagged_though_review_pass_names_it(
+        tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Review pass", "", "`0 hidden (--no-smells).`", "",
+          "## Standalone review pass", "", "With `--no-smells`, hide them.", ZEN)
+    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
+
+    assert scan_standalone_smells(str(tmp_path)) == [
+        PASS + ": ## Standalone review pass does not name hidden (--no-smells)."]
+
+
+def test_a_standalone_pass_without_the_zen_rule_is_flagged_though_review_pass_names_it(
+        tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Review pass", "", ZEN, "",
+          "## Standalone review pass", "", HIDDEN)
+    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
+
+    assert scan_standalone_smells(str(tmp_path)) == [
+        PASS + ": ## Standalone review pass does not name zen of python"]
+
+
+def test_a_no_smells_flag_and_hidden_line_wrapped_across_lines_are_spared(tmp_path):
+    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "",
+          "Hide the smell findings when the", "human passes", "--no-smells, and report `<N>",
+          "hidden (--no-smells).`", "A Source beginning `zen of python`", "is hidden too.")
+    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
 
     assert scan_standalone_smells(str(tmp_path)) == []
 
@@ -337,14 +376,15 @@ def test_a_run_of_the_review_pass_checks_prints_each_ok_and_fail_under_its_heade
         tmp_path, lint_env, capsys):
     root = tmp_path / "root"
     write(root, REVIEW, "# R", "", "## The reviewers", "", "```", *LOOP_PROMPT, STANDARDS_LINE, "```")
-    write(root, PASS, "# R", "", "## Standalone review pass", "", "With `--smells`.")
-    checks = lint_section("review loop reviewer prompt (#1532)", "standalone pass smells (#419)",
-                          of=review_pass)
+    write(root, PASS, "# R", "", "## Standalone review pass", "", HIDDEN, ZEN)
+    checks = lint_section("review loop reviewer prompt (#1532)",
+                          "standalone pass smells (#419, #4524)", of=review_pass)
 
     assert answered(capsys, docs_lint.main([], str(root), checks)) == (
         1, "\nreview loop reviewer prompt (#1532)\n"
            "  ok   the review loop's reviewer prompt is the seven variables\n"
-           "\nstandalone pass smells (#419)\n"
-           "  FAIL a standalone review pass takes --smells, and review-pass offers it\n"
-           "     " + COMMAND + ": argument-hint does not name --smells\n"
+           "\nstandalone pass smells (#419, #4524)\n"
+           "  FAIL a standalone review pass takes --no-smells, hides zen of python findings with"
+           " it, and review-pass offers it\n"
+           "     " + COMMAND + ": argument-hint does not name --no-smells\n"
            "\n1 passed, 1 failed\n", "")

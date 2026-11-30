@@ -2,7 +2,8 @@
 defined once, in orch-review-pass, and quick implementation's step 6 runs it
 (#342); a standalone pass reads earlier declines through pr comments, and the
 pass's and the loop's reviewer prompts are the seven variables (#418, #1532,
-ADR-0045); a standalone pass takes --smells and the command offers it (#419);
+ADR-0045); a standalone pass takes --no-smells, which hides zen of python
+findings too, and the command offers it (#419, #4524);
 the agents that write tests carry one Cheapest sufficient test paragraph, and
 the Standards reviewer its four test-cost smells outside the smell baseline
 (#1307, ADR-0018); and the pass lives in its own skill, which refers into no
@@ -85,17 +86,25 @@ def scan_review_loop_prompt(root: str) -> List[str]:
 REVIEW_PASS_COMMAND = "commands/review-pass.md"
 
 
-# A standalone review pass leaves out the Standards reviewer's smell-baseline
-# findings unless the human passes --smells. Under ADR-0027 a flag name is a
-# token, as review-pass begin is: the skill's ## Standalone review pass section
-# names --smells, and the command's argument-hint offers it.
+# A standalone review pass shows the Standards reviewer's smell-baseline and
+# Zen of Python findings unless the human passes --no-smells (#4524, reversing
+# #419's default). Under ADR-0027 each is a token, as review-pass begin is: the
+# skill's ## Standalone review pass section names --no-smells, its step 5's
+# hidden (--no-smells). report line and its step 2's zen of python hiding rule,
+# and the command's argument-hint offers the flag. The shared ## Review pass
+# section quick implementation runs hides nothing, so it never stands in.
+STANDALONE_SMELL_TOKENS = ("--no-smells", "hidden (--no-smells).", "zen of python")
+
+
 def scan_standalone_smells(root: str) -> List[str]:
-    """One line per place that drops the flag."""
-    found = scan_names_phrase(root, (STANDALONE,), "--smells")
+    """One line per token the standalone section drops, and one when the
+    argument-hint drops the flag."""
+    found = [line for token in STANDALONE_SMELL_TOKENS
+             for line in scan_names_phrase(root, (STANDALONE,), token)]
     hints = [line for line in file_lines(root + "/" + REVIEW_PASS_COMMAND)
              if line.startswith("argument-hint:")]
-    if not any("--smells" in line for line in hints):
-        found.append("%s: argument-hint does not name --smells" % REVIEW_PASS_COMMAND)
+    if not any("--no-smells" in line for line in hints):
+        found.append("%s: argument-hint does not name --no-smells" % REVIEW_PASS_COMMAND)
     return found
 
 

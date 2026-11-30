@@ -151,8 +151,9 @@ CHECKS = [
     Header("review loop reviewer prompt (#1532)"),
     Check("the review loop's reviewer prompt is the seven variables",
           review_pass.scan_review_loop_prompt),
-    Header("standalone pass smells (#419)"),
-    Check("a standalone review pass takes --smells, and review-pass offers it",
+    Header("standalone pass smells (#419, #4524)"),
+    Check("a standalone review pass takes --no-smells, hides zen of python findings with it,"
+          " and review-pass offers it",
           review_pass.scan_standalone_smells),
     Header("test cost (#1307)"),
     Check("both Test-driven development sections carry the same Cheapest sufficient test"
