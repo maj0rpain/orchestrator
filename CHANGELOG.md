@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.14.9
+
+The autopilot image now runs `tini` as PID 1, with the watcher as its only
+child, so orphaned processes such as finished session wrappers are reaped
+instead of piling up as zombies. In the container, `verification stop` and
+stale-run handling now see a killed process group as gone, a session wrapper
+that died abnormally stops looking alive, and the verification stop and kill
+tests pass. The fix applies only once a container is recreated
+(`scripts/autopilot-up.py`), and recreating one kills its running sessions, so
+do it between flows.
+
 ## 6.14.8
 
 The autopilot session wrapper's comment on its closing `verification stop`
