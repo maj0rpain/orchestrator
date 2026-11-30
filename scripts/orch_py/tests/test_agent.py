@@ -958,13 +958,16 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
     assert (wt_root / ".junie" / "agents" / "orch-closer.md").is_file()
 
 
-def test_sync_host_junie_syncs_junie_copies_as_bare_sync_does(root, tmp_path, capsys):
+@pytest.mark.parametrize("argv", [(), ("--host", "junie")])
+def test_sync_bare_or_host_junie_writes_junie_copies_from_global_only_settings(
+    root, tmp_path, capsys, argv
+):
     plugin = fake_plugin(tmp_path)
     git, common = git_with_exclude(
         root, global_config={"orchestrator.junie.model.closer": "gpt-5"}
     )
 
-    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
+    assert orch_agent(git, "sync", *argv, plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
     assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
         "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
