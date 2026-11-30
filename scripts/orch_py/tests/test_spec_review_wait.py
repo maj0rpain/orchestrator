@@ -256,6 +256,24 @@ def test_a_delivered_wait_forgets_its_total_and_its_mark(root, lenses, capsys):
     assert wait_folder(root) == []
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_lens_file_is_named_after_its_total_is_forgotten(root, lenses, capsys):
+    total = total_of(root, lenses, "fidelity", "consistency")
+    total.parent.mkdir(parents=True)
+    total.write_text("1800000000\n1.900\n")
+    back(lenses, "fidelity", "@@ finding 1\nOne.\n")
+    back(lenses, "consistency", "@@ finding 1\nOne.\n")
+    (lenses / "lens-consistency.md").chmod(0)
+
+    code = call(root, lenses, "fidelity", "consistency", env=BLOCKED)
+    (lenses / "lens-consistency.md").chmod(0o600)
+
+    assert code == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not read %s/lens-consistency.md\n" % lenses)
+    assert wait_folder(root) == []
+
+
 def test_other_lenses_keep_a_total_of_their_own(root, lenses):
     clock = FakeClock()
     for _ in range(3):

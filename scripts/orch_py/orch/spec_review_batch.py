@@ -617,12 +617,15 @@ def batch_parse(text: str, violations: Violations, autopilot: bool) -> Batch:
 def lens_parse(directory: str, lens: str, violations: Violations) -> List[Tuple[str, int, str]]:
     """<directory>/lens-<lens>.md's `@@ finding <k>` blocks, numbered from 1
     in order, as (lens, k, text), or none for the single line `@@ none`;
-    stops on a missing file or a malformed line."""
+    stops on a missing or unreadable file or a malformed line."""
     name = "lens-%s.md" % lens
-    text = read_raw("%s/%s" % (directory, name))
-    if text is None:
+    path = "%s/%s" % (directory, name)
+    text = read_raw(path)
+    if text is None and not os.path.isfile(path):
         violations.stop("%s not found in %s - lens %s is marked ran in batch.md"
                         % (name, directory, lens))
+    if text is None:
+        violations.stop("could not read " + path)
     findings: List[List] = []
     none = False
     lines = lines_of(text)
@@ -881,13 +884,16 @@ def reasons_read(flag: str, path: str, numbers: List[str], declined: List[bool],
     index of <n> in <numbers>. Blank lines are skipped; a malformed line, or
     one naming an item <source> does not have, one whose item <answer_name>
     does not decline (per <declined>), or one named twice, dies, calling the
-    item a <noun>."""
+    item a <noun>; so does a file that is not found or cannot be read."""
     reasons: Dict[int, str] = {}
     if not path:
         return reasons
     if not os.path.isfile(path):
         die("%s file not found: %s" % (flag, path))
-    text = (read_raw(path) or "").replace("\x00", "")
+    text = read_raw(path)
+    if text is None:
+        die("%s file is unreadable: %s" % (flag, path))
+    text = text.replace("\x00", "")
     for lineno, line in enumerate(text.split("\n") if text else [], 1):
         line = without_cr(line)
         if not trim(line):
@@ -923,9 +929,11 @@ def validate(directory: str, body: str, violations: Violations, env, answer: str
     and the lens files of the lenses that ran, checks the citations, takes
     <answer> (answer_dispositions, in the autopilot <run>), and visits every
     anchor, in batch order, against the file <body>. Stops on the first
-    structure violation or malformed lens file; each anchor problem is in the
+    structure violation, unreadable file or malformed lens file; each anchor problem is in the
     answer's problems, for the caller to react to."""
-    text = read_raw(directory + "/batch.md") or ""
+    text = read_raw(directory + "/batch.md")
+    if text is None:
+        violations.stop("could not read %s/batch.md" % directory)
     batch = batch_parse(text, violations, autopilot_active(env))
     for name in SPEC_REVIEW_LENSES:
         if batch.lens(name).state == "ran":
