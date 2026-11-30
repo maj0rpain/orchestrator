@@ -128,8 +128,9 @@ class CopySpec:
 
 @dataclass(frozen=True)
 class HostSpec:
-    """Immutable specification of one host in the agent host table. A host
-    with copies is a syncing host."""
+    """Immutable specification of one host in the agent host table. Its
+    setting kinds are the keys of its rules, in the order show and doctor
+    print them. A host with copies is a syncing host."""
 
     name: str
     display_name: str
@@ -137,10 +138,13 @@ class HostSpec:
     line_prefix: str
     clear_flag: str
     flag_host: bool
-    kinds: Tuple[str, ...]
     rules: Mapping[str, KindRule]
     copies: Optional[CopySpec] = None
     doctor_check: Optional[DoctorCheck] = None
+
+    @property
+    def kinds(self) -> Tuple[str, ...]:
+        return tuple(self.rules)
 
     @property
     def syncs_copies(self) -> bool:
@@ -160,7 +164,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         line_prefix="",
         clear_flag="",
         flag_host=False,
-        kinds=("model", "effort"),
         rules=MappingProxyType({
             "model": KindRule(allowed=("sonnet", "opus", "haiku", "fable", "inherit")),
             "effort": KindRule(allowed=("low", "medium", "high", "xhigh", "max", "inherit")),
@@ -173,7 +176,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         line_prefix="junie ",
         clear_flag=" --host junie",
         flag_host=True,
-        kinds=("model", "effort"),
         rules=MappingProxyType({
             "model": KindRule(
                 pattern=r"[A-Za-z0-9._:/-]+",
@@ -205,7 +207,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         line_prefix="antigravity ",
         clear_flag=" --host antigravity",
         flag_host=True,
-        kinds=("model",),
         rules=MappingProxyType({
             "model": KindRule(allowed=("flash_lite", "flash", "pro", "inherit")),
         }),
