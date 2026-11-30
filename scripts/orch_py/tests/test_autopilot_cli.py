@@ -80,8 +80,7 @@ class Processes:
                 REAL_KILL(pid, signal.SIGKILL)
             except OSError:
                 pass
-        for proc in self.started:
-            stop(proc)
+        stop(*self.started)
 
 
 @pytest.fixture

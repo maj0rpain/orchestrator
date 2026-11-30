@@ -69,8 +69,7 @@ def no_runner_left():
     TEARDOWN_WAIT, which the protocol bound backs."""
     yield
     try:
-        for runner in list(verification.RUNNERS):
-            stop(runner, group=True)
+        stop(*verification.RUNNERS, group=True)
     finally:
         del verification.RUNNERS[:]
 

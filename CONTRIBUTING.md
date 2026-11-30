@@ -82,9 +82,10 @@ timeout (its `timeout` marker, else `--timeout`, else `PYTEST_TIMEOUT`, else
 the settings' `timeout`), it dumps every thread's stack to the real stderr and
 ends the run, or under xdist crashes the worker so the run fails naming the
 test; it is off when that timeout is 0 and under `--pdb` or `--trace`. A
-fixture teardown stops a process it started through conftest's `stop(proc,
-group=False)`, which kills through the real `os.kill` or `os.killpg` and
-waits at most `TEARDOWN_WAIT` seconds.
+fixture teardown stops the processes it started through conftest's
+`stop(*started, group=False)`, which kills every one through the real
+`os.kill` or `os.killpg`, then waits at most `TEARDOWN_WAIT` seconds for them
+all.
 `orch.sh` itself (its `python3` check and its handoff to the package) is tested
 by pytest, in `test_entry_point.py` and `test_dispatch.py`, and `all.sh` in
 `test_all_sh.py`, each run as a process.

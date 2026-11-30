@@ -70,23 +70,30 @@ REAL_KILLPG = os.killpg
 TEARDOWN_WAIT = 5
 
 
-def stop(proc, group=False):
-    """Stops <proc>, a started Popen, or with <group> the process group it
-    leads: SIGKILL through the real kill saved above, then a wait of at most
-    TEARDOWN_WAIT. A process already gone is no error. One still there when
-    the wait runs out is left as it is, and the stop fails naming it."""
-    try:
-        if group:
-            REAL_KILLPG(proc.pid, signal.SIGKILL)
-        elif proc.poll() is None:
-            REAL_KILL(proc.pid, signal.SIGKILL)
-    except OSError:
-        pass
-    try:
-        proc.wait(timeout=TEARDOWN_WAIT)
-    except subprocess.TimeoutExpired:
-        pytest.fail("teardown: process %d (%s) still running %s s after SIGKILL"
-                    % (proc.pid, proc.args, TEARDOWN_WAIT))
+def stop(*started, group=False):
+    """Stops each of <started>, started Popens, or with <group> the process
+    group each leads: SIGKILL to every one through the real kill saved above,
+    then one wait of at most TEARDOWN_WAIT for them all. A process already
+    gone is no error. Those still there when the wait runs out are left as
+    they are, and the stop fails naming each."""
+    for popen in started:
+        try:
+            if group:
+                REAL_KILLPG(popen.pid, signal.SIGKILL)
+            elif popen.poll() is None:
+                REAL_KILL(popen.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    deadline = time.monotonic() + TEARDOWN_WAIT
+    left = []
+    for popen in started:
+        try:
+            popen.wait(timeout=max(0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            left.append("process %d (%s)" % (popen.pid, popen.args))
+    if left:
+        pytest.fail("teardown: %s still running %s s after SIGKILL"
+                    % (", ".join(left), TEARDOWN_WAIT))
 
 
 @pytest.fixture
