@@ -596,8 +596,7 @@ def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:
         with redirect_stderr(err):
             answer = call()
     except SystemExit as died:
-        code = died.code if isinstance(died.code, int) else 1
-        return None, err.getvalue(), code
+        return None, err.getvalue(), died_status(died)
     return answer, err.getvalue(), 0
 
 
@@ -607,6 +606,15 @@ def exit_status(code: int) -> int:
     return 128 - code if code < 0 else code
 
 
+def died_status(died: SystemExit) -> int:
+    """The status a caught death stands for, by Python's own process-exit
+    rule: 0 for a code of None, an int code as itself, 1 for any other.
+    Unlike a real exit, it writes no message for a string code."""
+    if died.code is None:
+        return 0
+    return died.code if isinstance(died.code, int) else 1
+
+
 def subshell(call: Callable[[], Optional[int]]) -> int:
     """bash's `(<call>) || st=$?`: runs <call>, its output let through, and
     gives the status it ended with - what it returned (None read as 0), or
@@ -614,9 +622,7 @@ def subshell(call: Callable[[], Optional[int]]) -> int:
     try:
         answer = call()
     except SystemExit as died:
-        if died.code is None:
-            return 0
-        return died.code if isinstance(died.code, int) else 1
+        return died_status(died)
     return 0 if answer is None else answer
 
 

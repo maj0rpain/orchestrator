@@ -1,12 +1,16 @@
 """The primitives of orch.common no concept owns, each as bash's: so far the
 move of named files aside into a folder, an integer as bash's test reads
-one, and the clean-tree refusal, on FakeGit's status answers."""
+one, the clean-tree refusal, on FakeGit's status answers, and the two
+runners that read a caught death as a status."""
 from __future__ import annotations
+
+import sys
 
 import pytest
 
 from conftest import died_of, files_under
-from orch.common import int_as_test_reads, move_files_aside, require_clean_tree
+from orch.common import (capture, int_as_test_reads, move_files_aside, require_clean_tree,
+                         subshell)
 from orch.git import FakeGit, GitFailure
 
 
@@ -92,3 +96,45 @@ def test_a_status_that_cannot_run_dies_naming_git_s_first_line_never_read_as_cle
     assert died_of(capsys, lambda: require_clean_tree(status(failed), WT, DIRTY)) == (
         1, "", "orch: git status failed - cannot check the working tree:"
         " fatal: not a git repository\n")
+
+
+# --- the runners that catch a death ---------------------------------------------
+
+def dies_with(code):
+    """A call that writes a line to stderr, then dies with SystemExit(<code>)."""
+    def call():
+        sys.stderr.write("before the exit\n")
+        raise SystemExit(code)
+    return call
+
+
+# Each runner's status for a call that died, read off what it returns.
+RUNNERS = {
+    "capture": lambda call: capture(call)[2],
+    "subshell": subshell,
+}
+
+
+# Python's own process-exit rule: what `python3 -c 'raise SystemExit(<code>)'`
+# exits with.
+@pytest.mark.parametrize("runner", sorted(RUNNERS))
+@pytest.mark.parametrize("code, status", [(None, 0), (3, 3), ("x", 1)])
+def test_a_death_reads_as_the_status_the_process_would_exit_with_whichever_runner_catches_it(
+        runner, code, status):
+    assert RUNNERS[runner](dies_with(code)) == status
+
+
+def test_capture_answers_none_on_a_death_with_the_stderr_written_before_it_byte_for_byte():
+    assert capture(dies_with(3)) == (None, "before the exit\n", 3)
+
+
+def test_capture_takes_no_stderr_for_a_string_exit_code():
+    def call():
+        raise SystemExit("x")
+
+    assert capture(call) == (None, "", 1)
+
+
+@pytest.mark.parametrize("answer, status", [(None, 0), (0, 0), (4, 4)])
+def test_subshell_reads_a_returned_answer_as_its_status(answer, status):
+    assert subshell(lambda: answer) == status
