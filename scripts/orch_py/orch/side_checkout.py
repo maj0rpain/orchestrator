@@ -350,8 +350,9 @@ def archive_flow(git, root: str, home: str, here_root: str,
     orch = os.path.join(root, ORCH_DIR_NAME)
     state_file = flow_state_file(root)
     side_checkout_refuse_ticket_worktrees(git, root)
-    # A state.json that does not parse still archives - abort is the remedy
-    # for it - under a slug standing in for the one it cannot give.
+    # A state.json that is not exactly one JSON object still archives - abort
+    # is the remedy for it - under a slug standing in for the one it cannot
+    # give.
     state = flow_state_get_many(state_file, ("slug",))
     slug = state["slug"] if state is not None else "unreadable"
     dest = os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug)

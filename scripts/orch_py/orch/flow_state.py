@@ -83,7 +83,8 @@ STATE_KEYS = (
 )
 _DEFAULTS = {key: default for key, default, _, _ in STATE_KEYS}
 
-# The one spelling of the refusal an unparseable state.json earns.
+# The one spelling of the refusal a state.json that is not exactly one JSON
+# object earns.
 STATE_UNREADABLE_MSG = "state.json cannot be read - run orch.sh doctor --flow"
 # The one spelling of the issue's required-field message.
 NO_ISSUE_MSG = "no issue recorded in state - the spec phase must publish one first"
