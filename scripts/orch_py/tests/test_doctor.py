@@ -845,7 +845,7 @@ def line_of(run, prefix):
 
 @pytest.mark.parametrize("files, line", [
     ({}, "ok    no Standards: declaration and nothing to crawl - the reviewers apply the smell"
-         " baseline alone"),
+         " baseline and the Zen of Python"),
     ({"docs/rules.md": "rules\n", "CLAUDE.md": "See `docs/rules.md`.\n"},
      "ok    no Standards: declaration - the list is crawled: CLAUDE.md, docs/rules.md"),
     ({"docs/rules.md": "rules\n", "docs/more.md": "more\n",

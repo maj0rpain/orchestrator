@@ -22,14 +22,14 @@ it has none.
 - **Missing**: the list is crawled instead: the root agent files and the
   documents they point to, two hops, and the reviewer keeps those about how
   code is written. When the crawl finds nothing, the reviewers apply the smell
-  baseline alone.
+  baseline and the Zen of Python.
 - **Unreadable**: a declaration with no entries, an entry naming a missing
   file, a `#Heading` that matches no heading or several, or a path that leaves
   the repo stops the review with a message naming the cause.
 - **Doctor line**: "Standards declared in ...", or "no Standards: declaration
   - the list is crawled ...", or "no Standards: declaration and nothing to
-  crawl - the reviewers apply the smell baseline alone", or a `FAIL` carrying
-  the resolution's message.
+  crawl - the reviewers apply the smell baseline and the Zen of Python", or a
+  `FAIL` carrying the resolution's message.
 
 ## Verification lines
 

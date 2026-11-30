@@ -162,16 +162,21 @@ the differences below, never a review loop: no budget, and nothing filed. See
 
 The issue number comes from the human: the command's one numeric argument, or
 the issue they named. With no number, ask for one and wait. Never take it from
-`state.json` or the active flow. `--smells` may come before or after the
-number, and keeps the Standards reviewer's smell-baseline findings (step 2).
-Any other argument starting `--` stops the pass before `review-pass begin`:
-say so, naming the argument.
+`state.json` or the active flow. `--no-smells` may come before or after the
+number, and leaves out the Standards reviewer's smell-baseline and Zen of
+Python findings (step 2). `--smells` stops the pass before `review-pass
+begin`: say that smells are now shown by default, and that `--no-smells`
+hides them. Any other argument starting `--` stops the pass before
+`review-pass begin`: say so, naming the argument.
 
-By default a standalone pass leaves out the smell-baseline findings: in PR
-138's retro every pass listed 7 to 9 minor smells, fixing them added new diff
-for the next pass to pick at, and the passes never converged. A quick
-implementation's pass, **Review pass** above, keeps them: it is one look, and
-the only Standards look the change gets before its PR (ADR-0021).
+By default a standalone pass shows everything, as a quick implementation's
+pass, **Review pass** above, does: every smell-baseline and Zen of Python
+finding is fixed or declined like any other. `--no-smells` exists for passes
+that stop converging: in PR 138's retro every pass listed 7 to 9 minor
+smells, fixing them added new diff for the next pass to pick at, and the
+passes never converged. A quick implementation's pass always keeps them: it
+is one look, and the only Standards look the change gets before its PR
+(ADR-0021).
 
 1. **Run the pass**: **Review pass** steps 1 to 4, with the human's issue.
    When step 1 dies because an active flow holds this issue or this branch,
@@ -216,18 +221,20 @@ the only Standards look the change gets before its PR (ADR-0021).
    are the rulings already recorded - by an earlier pass, or by this one
    before a commit or push failed (step 4).
 
-   Then, unless the human passed `--smells`, drop every smell-baseline
-   finding still kept, and count them: that count is step 5's hidden
-   smells. A **smell-baseline finding** is a Standards-report finding whose
-   Source reads `possible <smell> (judgement call)`, with `<smell>` one of
-   the twelve in `agents/orch-reviewer-standards.md`'s **Smell baseline**.
-   A Source beginning `root-cause check`, `test-cost check`,
-   `doc-agreement check` or `glossary parse check`, or naming no baseline
-   smell, is never one; nor is any Spec-report finding. A smell that
-   matched an earlier decline is already under **Previously declined** and is
-   not counted.
+   Then, only when the human passed `--no-smells`, drop every
+   smell-baseline finding and every Zen finding still kept, and count them
+   together: that count is step 5's hidden smells. A **smell-baseline
+   finding** is a Standards-report finding whose Source reads
+   `possible <smell> (judgement call)`, with `<smell>` one of the twelve in
+   `agents/orch-reviewer-standards.md`'s **Smell baseline**. A **Zen
+   finding** is a Standards-report finding whose Source begins
+   `zen of python`. A Source beginning `root-cause check`,
+   `test-cost check`, `doc-agreement check` or `glossary parse check`, or
+   naming no baseline smell and not beginning `zen of python`, is never
+   hidden; nor is any Spec-report finding. A smell that matched an earlier
+   decline is already under **Previously declined** and is not counted.
    Hidden smells are neither fixed nor declined. The reviewers are unchanged:
-   the Standards reviewer still reports smells.
+   the Standards reviewer still reports smells and Zen findings.
 3. **Fix, decline and ask**: **Review pass** steps 5 to 7, on the
    findings step 2 kept, with three differences.
    - **Ask first.** Before fixing anything, put the spec questions - the
@@ -281,9 +288,9 @@ the only Standards look the change gets before its PR (ADR-0021).
      - `## Spec questions` - each question left unruled, as **Review
        pass** step 7 records it, or `None.`;
      - `## Host fallbacks` - each fallback taken, or `None (<host>).`;
-     - `## Smells` - exactly one line: `<N> hidden - rerun with --smells to
-       see them.` when step 2 hid N >= 1, `None hidden.` when it hid none,
-       or `Included (--smells).` with `--smells`;
+     - `## Smells` - exactly one line: `Included.` by default, or
+       `<N> hidden (--no-smells).` with `--no-smells`, N being step 2's
+       count, 0 included;
      - `## PR body` - step 4's check's outcome value, `Not checked - no
        commit` when the pass made no commit, or `Not checked - no open PR`
        when it committed on a branch with no open PR.

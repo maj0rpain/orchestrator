@@ -84,8 +84,12 @@ never a fork, each an `orch-code-auditor`, run as a subagent pool of 4 (host
 capability *Run a subagent pool*, size hint: the area's file count; see that row
 of `docs/host-capabilities.md`).
 Each prompt names its area (the source files), the kinds to hunt, the repo root,
-and its own findings file, `area-<k>.md` in the run directory (<k> the area's
-number from 1). The auditor has no Edit or Bash tool; its brief holds the three
+its own findings file, `area-<k>.md` in the run directory (<k> the area's
+number from 1), and the **Zen doc**: the absolute path of
+`docs/zen-of-python.md` under the plugin root, the directory two above the
+`orch.sh` `ORCH` holds. The auditor's prompt carries no `orch.sh` to find the
+plugin root from, so the path is what lets it read the doc. The auditor has
+no Edit or Bash tool; its brief holds the three
 kinds, the evidence each needs, the ADR rule and the findings-file format
 (`@@ finding <k>` blocks, `@@ none` when empty).
 A reply is the file's path and a

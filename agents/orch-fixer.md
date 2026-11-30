@@ -51,6 +51,12 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
 
 ## Steps
 
+Before writing any code, read the plugin's `docs/zen-of-python.md` once, in
+full - the plugin root is two directories above the `orch.sh` your prompt
+names - and write no fix its entries would flag, so a fix draws no new Zen
+finding at the next iteration. A documented repo standard still wins over an
+entry.
+
 1. **Fix every item on the fixable list**, and only those. A blocking finding
    about behaviour is fixed per **Test-driven development** below, so the
    fix arrives with a failing test that proves the problem was real. A

@@ -1,6 +1,6 @@
 ---
 description: Review the current branch against an issue on demand, outside a flow - a standalone review pass.
-argument-hint: "<issue> [--smells]"
+argument-hint: "<issue> [--no-smells]"
 ---
 
 Call the Skill tool with `orchestrator:orch-review-pass` and follow its

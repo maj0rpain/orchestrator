@@ -716,7 +716,7 @@ def check_standards_declaration(d: Doctor) -> None:
         d.ok("no Standards: declaration - the list is crawled: " + list_join(listed))
     else:
         d.ok("no Standards: declaration and nothing to crawl - the reviewers apply the smell"
-             " baseline alone")
+             " baseline and the Zen of Python")
 
 
 def check_glossary(d: Doctor) -> None:

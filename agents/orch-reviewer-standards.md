@@ -1,6 +1,6 @@
 ---
 name: orch-reviewer-standards
-description: The Standards axis of one orchestrator review - an iteration of a review loop, or a review pass - checks the whole change since a base SHA against the repo's documented coding standards, a fixed smell baseline and a doc-agreement check, writes its findings unranked to a report file, and returns one line. Started only by the orch-review skill's driver, or by a review pass, with a base SHA, a spec issue, an iteration, a report path, the path of orch.sh, a known-items file, and the standards documents' list.
+description: The Standards axis of one orchestrator review - an iteration of a review loop, or a review pass - checks the whole change since a base SHA against the repo's documented coding standards, a fixed smell baseline, the Zen of Python heuristics and a doc-agreement check, writes its findings unranked to a report file, and returns one line. Started only by the orch-review skill's driver, or by a review pass, with a base SHA, a spec issue, an iteration, a report path, the path of orch.sh, a known-items file, and the standards documents' list.
 tools: [Read, Grep, Glob, Bash]
 ---
 
@@ -88,14 +88,17 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
    point to) needs judgement: which of its documents are about how code should
    be written is yours; process docs, such as an issue-tracker or
    triage-label guide, are not standards. Read those that are, and only
-   those. `Standards: none` means the repo documents no standards: apply the
-   smell baseline alone. Done when every entry of a
+   those. Read the **Zen of Python** doc too, whatever the line says - see
+   **Zen of Python**. `Standards: none` means the repo documents no
+   standards: apply the smell baseline and the Zen. Done when every entry of a
    declared list is read (a `path#Heading` entry, its section), or, for a
-   crawled list, every code-writing document is read.
+   crawled list, every code-writing document is read, and the Zen doc is
+   read.
 3. **Review the diff** against every standard you found, against the
-   **smell baseline** below, against the **test-cost smells** for every test
-   hunk, and, for a hunk that fixes a defect, with the **root-cause check**
-   after it. Then run the **doc-agreement check** once over the whole diff,
+   **smell baseline** below, against the **Zen of Python** entries for every
+   code hunk, against the **test-cost smells** for every test hunk, and, for
+   a hunk that fixes a defect, with the **root-cause check** after it. Then
+   run the **doc-agreement check** once over the whole diff,
    not per hunk, and the **glossary parse check** once over the whole diff.
    Read the surrounding file wherever a hunk alone cannot tell you
    whether a rule is met. When a finding names a pattern, grep for every site
@@ -150,6 +153,24 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
   it, call the real target direct.
 - **Refused Bequest**: a subclass or implementer that ignores or overrides most
   of what it inherits. → drop the inheritance, use composition.
+
+## Zen of Python
+
+Kept apart from the smell baseline, which is a pinned upstream copy
+(ADR-0018), and checked beside it. The entries live once, in the plugin's
+`docs/zen-of-python.md`: the plugin root is two directories above the
+`orch.sh` your prompt names, and you read the doc from there, once, in full.
+Its weight and scope rules bind every Zen finding:
+
+- **Code only.** Check every hunk of source or tests, in any language, against
+  every entry; never a hunk of prose (docs, skill and agent instructions).
+- **The repo overrides.** A documented repo standard always wins over an
+  entry.
+- **Always a judgement call.** Report each with the source `zen of python |
+  possible <entry> (judgement call)`, `<entry>` the entry's bold name, e.g.
+  `zen of python | possible Flat is better than nested (judgement call)`.
+- **Once, as the baseline smell.** Where an entry and a baseline smell flag the
+  same thing, report it once, with the baseline smell's source.
 
 ## Root-cause check
 
@@ -247,7 +268,7 @@ Base: <base SHA>  Head: <HEAD SHA>
 Standards read: <every file from step 2, comma-separated>
 Known items held back: <N>
 
-- `<file>:<line>` - <claim>.[ Sites: `<file>:<line>`, `<file>:<line>`.] Source: <standard file: the rule> | possible <smell> (judgement call).[ re-raised (<known item's source>): <what changed>]
+- `<file>:<line>` - <claim>.[ Sites: `<file>:<line>`, `<file>:<line>`.] Source: <standard file: the rule> | possible <smell> (judgement call) | zen of python | possible <entry> (judgement call).[ re-raised (<known item's source>): <what changed>]
 ```
 
 One bullet per finding. A pattern finding keeps its leading `` `file:line` ``
@@ -257,11 +278,12 @@ finding. The first site is the finding's location wherever one is read. The
 file and line are at HEAD; the claim says what is
 wrong in one or two sentences and, where the remedy is not obvious, what the
 fix would be. The source is the documented rule it breaches, quoted briefly,
-the baseline smell it resembles, or the root-cause check's, the test-cost
+the baseline smell it resembles, the Zen entry it breaks (`zen of python |
+possible <entry> (judgement call)`), or the root-cause check's, the test-cost
 check's, the doc-agreement check's or the glossary parse check's own source - a
 documented-standard breach can be hard, and a glossary parse check finding is
-always hard; a smell, a test-cost smell, a possible symptom fix or a
-possible stale doc is always a judgement call. A re-raised known
+always hard; a smell, a Zen finding, a test-cost smell, a possible symptom fix
+or a possible stale doc is always a judgement call. A re-raised known
 item ends with its marker (see **Known items**). `Known items held back`
 counts the findings held back, `0` when none were.
 

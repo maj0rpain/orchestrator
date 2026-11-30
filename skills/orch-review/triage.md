@@ -139,6 +139,10 @@ may fix without asking anyone:
   function, a broken link. Rewording prose is never mechanical, however small.
   Filed otherwise.
 
+A Zen of Python finding (a Source beginning `zen of python`) ranks as a
+baseline smell does: a **major** when it has teeth, else a **nit**, filed
+unless mechanical.
+
 A major or nit on **loop-authored lines** or found in the **final iteration**
 is filed, never fixed - see **Dispositions and triage rules** above - though a
 spec question found there still holds the PR out of **Ready**.

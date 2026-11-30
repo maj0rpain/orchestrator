@@ -5,7 +5,8 @@ settings sync step, the six Bash-running agents' Stdin sections (#2003), the
 long-command and re-callable sites (#1986, ADR-0065), CI looked at without
 waiting (#3179), the autopilot docs (#1497, #1502), the PR-writing standard's
 sites (#1389), the turn-final reply's sites and glossary term (#1562), the
-interview's issue labels and the step f sites' branch verification (#3545).
+interview's issue labels, the step f sites' branch verification (#3545) and
+the Zen of Python doc's readers (#4524).
 A site is "<file>" or "<file>|<heading>", the file under the plugin root."""
 from __future__ import annotations
 
@@ -60,6 +61,15 @@ TURN_FINAL_SITES = (
 # The sites that state the step f rule name the branch verification (#3545).
 BRANCH_SITES = ("docs/driver-loop.md", "skills/orch-handoff/SKILL.md", "agents/orch-fixer.md",
                 "skills/orch-review/SKILL.md", "skills/orch-quick-implement/SKILL.md")
+
+# The plugin agents that read the Zen of Python doc, and the code audit skill
+# that passes its path to each auditor, name it (#4524); the Standards
+# reviewer also names the Source prefix its Zen findings carry.
+ZEN_DOC = "docs/zen-of-python.md"
+ZEN_SITES = ("agents/orch-reviewer-standards.md", "agents/orch-implementer.md",
+             "agents/orch-fixer.md", "agents/orch-code-auditor.md",
+             "skills/orch-audit-code/SKILL.md")
+ZEN_PREFIX = "zen of python | possible"
 
 
 def scan_names_phrase(root: str, sites: Sequence[str], phrase: str) -> List[str]:
