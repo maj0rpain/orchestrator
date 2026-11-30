@@ -74,7 +74,7 @@ def advance(repo, name, text, branch="main"):
 def sync(capsys, repo, seed, *argv):
     """`orch.sh branch sync <argv>` in the checkout: (exit, stdout, stderr)."""
     return outcome(capsys, lambda: module.run(
-        ["sync", *argv], gh=fake(seed), git=Git(cwd=str(repo.root)), env={}))
+        ["sync", *argv], str(repo.root), gh=fake(seed), git=Git(cwd=str(repo.root)), env={}))
 
 
 def synced(branch, tip_sha):

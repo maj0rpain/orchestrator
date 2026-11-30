@@ -46,7 +46,8 @@ def orch_init(seed, git, *argv, env=None):
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
-        return init.run(list(argv), gh=gh, git=git, env=env, pin=pin, clock=lambda: CLOCK)
+        return init.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
+                        clock=lambda: CLOCK)
     except SystemExit as died:
         return died.code
 

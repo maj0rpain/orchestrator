@@ -18,7 +18,6 @@ import pytest
 
 from conftest import CLAUDE, hold_flow, outcome, state_json, write
 from orch import state
-from orch.git import FakeGit
 
 # A clock reading 2026-01-02T03:04:05Z, the updated stamp a set writes.
 CLOCK = 1767323045.0
@@ -33,7 +32,7 @@ def orch_state(capsys, root, *argv):
     """`orch.sh state <argv>` in-process in the checkout at <root>, in Claude
     Code's plain session: (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: state.run(
-        list(argv), git=FakeGit(toplevel=str(root)), env=CLAUDE, clock=lambda: CLOCK))
+        list(argv), str(root), env=CLAUDE, clock=lambda: CLOCK))
 
 
 def a_flow(root, **state):

@@ -53,7 +53,6 @@ from orch.known_items import known_items_write, section_entries_append, text_ent
 from orch.marked_comment import NotText, marked_comment_texts
 from orch.pr import current_open_pr
 from orch.repo import RepoPin
-from orch.root import checkout_root
 
 # The verbs.
 OPS = "begin|known-items"
@@ -182,17 +181,17 @@ def known_items(argv: List[str], gh, git) -> int:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     pin=None,
 ) -> int:
-    """`orch.sh review-pass <op> ...`: the real adapters and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
+    """`orch.sh review-pass <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters and the process's environment unless a test
+    hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))

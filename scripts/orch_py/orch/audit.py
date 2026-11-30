@@ -66,7 +66,6 @@ from orch.filed_finding import (
 )
 from orch.gh import adapter, gh_or_die
 from orch.git import Git
-from orch.root import checkout_root
 from orch.triage_labels import TriageLabels
 
 # The verbs, each of which run() calls by name.
@@ -1026,17 +1025,17 @@ def _related_write_all(audit_run: Run, picked: List[int], base: Dict[int, str],
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh audit <op> ...`: the real adapters, the process's environment
-    and the system clock unless a test hands in others. Outside a checkout it
-    dies first, as orch.sh does, whatever the op."""
+    """`orch.sh audit <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters, the process's environment and the system
+    clock unless a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(audit_usage())

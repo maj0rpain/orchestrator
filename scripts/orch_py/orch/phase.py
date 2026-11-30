@@ -4,10 +4,10 @@ state the next one needs is recorded, and `phase boundary`, the block that
 ends a phase's session. Beside them finish, the finished phase's close,
 which phase advance runs and review ready calls in process.
 
-run(argv) takes the arguments after `phase`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. It keeps
-the bash noun's stdout, exit codes and `orch:` messages, in a plain and an
-autopilot (ORCH_AUTOPILOT=1) session.
+run(argv, root) takes the arguments after `phase`, as orch.sh hands them on, and
+returns the exit code; every error dies through orch.common.die. It keeps the
+bash noun's stdout, exit codes and `orch:` messages, in a plain and an autopilot
+(ORCH_AUTOPILOT=1) session.
 """
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from orch.handoff import (handoff_check, handoff_dir, handoff_file_for, handoff_
                           handoff_read, phase_next, phase_writer)
 from orch.host import print_next_block
 from orch.repo import RepoPin
-from orch.root import checkout_root
 
 OPS = "advance|boundary"
 
@@ -103,17 +102,17 @@ def boundary(args: List[str], root: str, env: Mapping[str, str]) -> None:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh phase <op>`: the real adapters, the process's environment
-    and the system clock unless a test hands in others. Outside a checkout
-    it dies first, as orch.sh does, whatever the op."""
+    """`orch.sh phase <op>` in the checkout root <root> cli.main resolved:
+    the real adapters, the process's environment and the system clock unless
+    a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     if op == "advance":
         # The gh adapter, made at the first GitHub call, on a repo pin

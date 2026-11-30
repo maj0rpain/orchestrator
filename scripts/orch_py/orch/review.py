@@ -26,12 +26,12 @@ process: review_terminal_report, the terminal-state check's classification as
 a list of lines; ci_probe, the CI check's verdict over the required checks;
 and standards_resolve_source, the Standards declaration check's resolution.
 
-run(argv) takes the arguments after `review`, as orch.sh would hand them on,
-and returns the exit code; every error dies through orch.common.die, with
-bash's messages and in bash's order of guards and side effects, in a plain
-and an autopilot session. Each verb reads its flow state once. orch.sh hands
-every `review` verb here; the bash noun is gone, and nothing here calls back
-into bash.
+run(argv, root) takes the arguments after `review`, as orch.sh would hand them
+on, and returns the exit code; every error dies through orch.common.die, with
+bash's messages and in bash's order of guards and side effects, in a plain and
+an autopilot session. Each verb reads its flow state once. orch.sh hands every
+`review` verb here; the bash noun is gone, and nothing here calls back into
+bash.
 
 Under the verbs sits the review loop's terminal-state read: an iteration's
 record path (review_record_path), the record's Terminal state section
@@ -84,7 +84,6 @@ from orch.known_items import (entries_append_from, known_items_write, section_en
 from orch.phase import finish
 from orch.redo import redo_midway
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.root import checkout_root
 from orch.triage_labels import TriageLabels
 from orch.wait import Guard, StoredTotal, still_running, wait_block
 
@@ -598,17 +597,16 @@ def review_budget_fallback(raw: str) -> str:
 OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None,
+def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] = None,
         clock: Callable[[], float] = time.time, gh=None,
         sleep: Callable[[float], None] = time.sleep) -> int:
-    """`orch.sh review <op>`: the real git and gh adapters, the process's
-    environment and the system clock and sleep unless a test hands in
-    others; the exit code. Outside a checkout it dies first, as orch.sh
-    does, whatever the op. The gh adapter is made at an op's first GitHub
-    call (adapter_of), pinned to the repo of the checkout <git> runs in."""
+    """`orch.sh review <op>` in the checkout root <root> cli.main resolved:
+    the real git and gh adapters, the process's environment and the system
+    clock and sleep unless a test hands in others; the exit code. The gh
+    adapter is made at an op's first GitHub call (adapter_of), pinned to the
+    repo of the checkout <git> runs in."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:

@@ -28,7 +28,7 @@ def orch(capsys, seed, git, *argv, env=None, gh=None):
     """`orch.sh base <argv>` in-process, through <git> and the gh fake over
     <seed>'s store (or <gh>): (exit code, stdout, stderr)."""
     gh = fake(seed) if gh is None else gh
-    return outcome(capsys, lambda: module.run(list(argv), gh=gh, git=git,
+    return outcome(capsys, lambda: module.run(list(argv), git.toplevel(), gh=gh, git=git,
                                               env={} if env is None else env))
 
 

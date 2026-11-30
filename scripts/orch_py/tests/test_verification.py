@@ -80,7 +80,7 @@ def verify(root, *argv, **knobs):
     env = dict(os.environ, **KNOBS)
     env.update(knobs)
     try:
-        return verification.run(list(argv), git=Git(cwd=str(root)), env=env)
+        return verification.run(list(argv), str(root), git=Git(cwd=str(root)), env=env)
     except SystemExit as died:
         return died.code
 

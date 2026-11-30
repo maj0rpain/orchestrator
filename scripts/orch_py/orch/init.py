@@ -1,10 +1,10 @@
 """orch.sh's init noun (ADR-0067), which starts a flow.
 
-run(argv) takes the arguments after `init`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die, exit 1, but
-the busy-checkout refusal's exit 3 and make_folders' failure, which prints
-mkdir's own bare message and exits 1 without die. It keeps the bash noun's
-usage line, stdout, exit codes and `orch:` messages.
+run(argv, root) takes the arguments after `init`, as orch.sh hands them on, and
+returns the exit code; every error dies through orch.common.die, exit 1, but the
+busy-checkout refusal's exit 3 and make_folders' failure, which prints mkdir's
+own bare message and exits 1 without die. It keeps the bash noun's usage line,
+stdout, exit codes and `orch:` messages.
 """
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from orch.handoff import handoff_dir
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_allowlist,
                                      planning_allowlist_text, planning_record)
 from orch.repo import RepoPin
-from orch.root import checkout_root
 from orch.side_checkout import archive_flow, archive_root
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
@@ -145,18 +144,18 @@ def make_folders(*folders: str) -> None:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     pin=None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh init <slug> [--issue N]`: the real adapters, the process's
-    environment and the real clock unless a test hands in others. Outside a
-    checkout it dies first, as orch.sh does."""
+    """`orch.sh init <slug> [--issue N]` in the checkout root <root> cli.main
+    resolved: the real adapters, the process's environment and the real
+    clock unless a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     raw_slug, issue = parse_args(argv)
     slug = normalize_slug(raw_slug)
     # A busy checkout - a flow mid-pipeline, or a branch the plugin made with

@@ -13,7 +13,6 @@ import sys
 
 import pytest
 
-from conftest import died_of
 from orch import cli, glossary
 from orch.git import FakeGit
 
@@ -75,7 +74,7 @@ def orch_glossary(root, *argv):
     """`orch.sh glossary <argv>` in-process, in the checkout at <root>: its
     exit code, a SystemExit's included."""
     try:
-        return glossary.run(list(argv), git=FakeGit(toplevel=str(root)), env={})
+        return glossary.run(list(argv), str(root))
     except SystemExit as died:
         return died.code
 
@@ -133,19 +132,10 @@ def test_an_unknown_op_is_an_error_naming_the_ops_that_exist(root, capsys, argv,
         "", "orch: unknown glossary op: %s (want terms|show|match)\n" % op)
 
 
-def test_outside_a_checkout_every_op_dies_first(capsys):
-    code, out, err = died_of(
-        capsys, lambda: glossary.run(["terms"], git=FakeGit(toplevel=None), env={}))
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository")
-
-
-def test_the_cli_module_routes_the_glossary_noun_to_this_module(root, capsys, monkeypatch):
+def test_the_cli_module_routes_the_glossary_noun_to_this_module(root, capsys):
     write_glossary(root, FIXTURE)
-    monkeypatch.setattr(glossary, "Git", lambda: FakeGit(toplevel=str(root)))
 
-    assert cli.main(["glossary", "terms"]) == 0
+    assert cli.main(["glossary", "terms"], git=FakeGit(toplevel=str(root))) == 0
     assert capsys.readouterr() == ("Flow\nRound\nSide checkout\nBudget\n", "")
 
 

@@ -124,7 +124,7 @@ def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=Fake
         os.makedirs(plugin, exist_ok=True)
     pin = RepoPin(env, git, ssh_lookup=ssh_lookup)
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
-    code = doctor.run(list(argv), gh=gh, git=git, env=env, pin=pin, plugin=plugin)
+    code = doctor.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
     assert printed == err
     return Run(code, out, gh)
@@ -142,8 +142,8 @@ def test_doctor_refuses_an_extra_argument_and_an_unknown_flag(
     git = checkout_git(tmp_path)
     env = {"PATH": stub_path(tmp_path, *TOOLS)}
 
-    assert died_of(capsys, lambda: doctor.run(argv, gh=FakeGh(seed.store, env), git=git,
-                                              env=env)) == (1, "", message)
+    assert died_of(capsys, lambda: doctor.run(argv, str(tmp_path), gh=FakeGh(seed.store, env),
+                                              git=git, env=env)) == (1, "", message)
 
 
 def test_the_cli_runs_doctor_with_its_arguments(capsys):
@@ -160,10 +160,11 @@ def test_health_answers_every_argument_as_doctor_does(capsys, seed, tmp_path, mo
     for name, value in doctor_env(tmp_path, ORCH_GH_FAKE_STORE=str(seed.store)).items():
         monkeypatch.setenv(name, value)
 
-    doctor_said = outcome(capsys, lambda: cli.main(["doctor", *argv]))
+    doctor_said = outcome(capsys, lambda: cli.main(["doctor", *argv], git=checkout_git(tmp_path)))
 
     assert doctor_said[0] in (0, 1) and (doctor_said[1] or doctor_said[2])
-    assert outcome(capsys, lambda: cli.main(["health", *argv])) == doctor_said
+    assert outcome(capsys, lambda: cli.main(["health", *argv], git=checkout_git(tmp_path))) == \
+        doctor_said
 
 
 @pytest.mark.parametrize("argv", [[], [""], ["--env"]])
@@ -183,17 +184,6 @@ def test_doctor_flow_runs_no_environment_group(capsys, seed, tmp_path):
 
     assert run.out.startswith("flow state\n")
     assert run.code == 0
-
-
-def test_doctor_outside_a_checkout_dies_as_orch_sh_does(capsys, seed, tmp_path, monkeypatch):
-    monkeypatch.chdir(str(tmp_path))
-    env = {"PATH": stub_path(tmp_path, *TOOLS)}
-
-    code, out, err = died_of(capsys, lambda: doctor.run(
-        [], gh=FakeGh(seed.store, env), git=FakeGit(), env=env))
-
-    assert (code, out) == (1, "")
-    assert err.startswith("orch: not inside a git repository")
 
 
 # --- tools --------------------------------------------------------------------
@@ -611,7 +601,8 @@ def test_doctor_names_the_orch_sh_of_its_own_plugin_root_by_default(capsys, seed
     git = checkout_git(tmp_path)
     env = doctor_env(tmp_path)
 
-    doctor.run(["--env"], gh=FakeGh(seed.store, env, pin=RepoPin(env, git)), git=git, env=env)
+    doctor.run(["--env"], str(tmp_path), gh=FakeGh(seed.store, env, pin=RepoPin(env, git)),
+               git=git, env=env)
 
     assert "ok    orch.sh: %s/scripts/orch.sh\n" % REPO_ROOT in capsys.readouterr().out
 
@@ -1304,7 +1295,8 @@ def test_bare_doctor_with_no_flow_states_there_is_none(capsys, seed, tmp_path):
 def test_doctor_flow_with_no_flow_refuses_to_answer(capsys, seed, tmp_path):
     env = {"PATH": stub_path(tmp_path, *TOOLS), "ORCHESTRATOR_HOST": "claude"}
 
-    assert died_of(capsys, lambda: doctor.run(["--flow"], gh=FakeGh(seed.store, env),
+    assert died_of(capsys, lambda: doctor.run(["--flow"], str(tmp_path),
+                                              gh=FakeGh(seed.store, env),
                                               git=checkout_git(tmp_path), env=env)) == (
         1, "", "orch: no active flow (.orchestrator/state.json not found)."
                " Run /orchestrator:start first.\n")

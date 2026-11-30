@@ -20,8 +20,8 @@ the clone's exclude file. Its ticket branch, <current-branch>--t<n>, records
 the branch it was forked from under
 branch.<ticket branch>.orchestrator-ticket-parent.
 
-run(argv) takes the arguments after `ticket-worktree`, as orch.sh hands them
-on, and returns the exit code; every error dies through orch.common.die. A
+run(argv, root) takes the arguments after `ticket-worktree`, as orch.sh hands
+them on, and returns the exit code; every error dies through orch.common.die. A
 git command whose stderr bash let through hands it on here too, before the
 `orch:` line, through orch.git's git_failed.
 """
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import os
 import sys
-from typing import List, Mapping, NamedTuple, Optional, Tuple
+from typing import List, NamedTuple, Tuple
 
 from orch.branch import branch_name_ticket, forked_from_branch, forked_from_set
 from orch.checkout import (current_branch_or_die, discard_work_in, rebase_in_progress,
@@ -37,7 +37,6 @@ from orch.checkout import (current_branch_or_die, discard_work_in, rebase_in_pro
 from orch.common import (die, exclude_orch_dirs, plain_positive_number, require_clean_tree,
                          stdout_write, warn)
 from orch.git import Git, git_failed
-from orch.root import checkout_root
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
 # the path; git's record names the path and nothing is there; git's record
@@ -283,13 +282,11 @@ VERBS = {"add": add, "list": list_, "remove": remove}
 OPS = "add|list|remove"
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh ticket-worktree <op> ...`: the real git adapter and the
-    process's environment unless a test hands in others. Outside a checkout
-    it dies first, as orch.sh does, whatever the op."""
-    env = os.environ if env is None else env
+def run(argv: List[str], root: str, git=None) -> int:
+    """`orch.sh ticket-worktree <op> ...` in the checkout root <root>
+    cli.main resolved: the real git adapter unless a test hands in
+    another."""
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     verb = VERBS.get(op)
     if verb is None:

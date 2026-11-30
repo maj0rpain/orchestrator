@@ -14,20 +14,20 @@ a converted noun, and the bash ticket module is gone: each helper keeps the
 name it had there, with its messages and its order of steps, and no bash
 code calls into it.
 
-run(argv) takes the arguments after `ticket`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. Its verbs
+run(argv, root) takes the arguments after `ticket`, as orch.sh hands them on,
+and returns the exit code; every error dies through orch.common.die. Its verbs
 are `publish`, `next`, `list`, `parent`, `report` (`save`, `show`), the five
 above, and the three that land a ticket on the ticket worktree concept
-(orch.ticket_worktree): `close`, which refuses a ticket whose ticket branch
-is not merged into its forked-from branch before any gh call (#1146);
-`merge`, which rebases the ticket branch onto its forked-from branch inside
-the ticket worktree and fast-forwards that branch in whichever checkout has
-it, a conflict aborted with exit 3; and `reclaim` (ADR-0054), its guard, the
-discard rule, then each leftover ticket's first matching case, one line per
-action. Each is behind bash's usage line and guard order, and an op it does
-not run dies with bash's "unknown ticket op" refusal, every op bash has named
-in it. A saved report keeps bash's layout, .orchestrator/reports/<n>.md, so
-one a bash session saved reads back here.
+(orch.ticket_worktree): `close`, which refuses a ticket whose ticket branch is
+not merged into its forked-from branch before any gh call (#1146); `merge`,
+which rebases the ticket branch onto its forked-from branch inside the ticket
+worktree and fast-forwards that branch in whichever checkout has it, a conflict
+aborted with exit 3; and `reclaim` (ADR-0054), its guard, the discard rule, then
+each leftover ticket's first matching case, one line per action. Each is behind
+bash's usage line and guard order, and an op it does not run dies with bash's
+"unknown ticket op" refusal, every op bash has named in it. A saved report keeps
+bash's layout, .orchestrator/reports/<n>.md, so one a bash session saved reads
+back here.
 
 The body reads take the body as awk reads it, one line per newline, a last
 line with no newline included, and each line's trailing CR ignored, so a
@@ -58,7 +58,6 @@ from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.root import checkout_root
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
                                   ticket_branch_merged_or_die, ticket_facts,
@@ -885,16 +884,16 @@ VERBS: Dict[str, Callable[[List[str], Callable[[], object], str], Optional[int]]
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
 ) -> int:
-    """`orch.sh ticket <op> ...`: the real adapters and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
+    """`orch.sh ticket <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters and the process's environment unless a test
+    hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     # The Repo, resolved once and memoised, for every gh call the op makes;
     # the adapter itself is made at the op's first GitHub call.
     gh_of = adapter_of(gh, env, pin=RepoPin(env, git))

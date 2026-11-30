@@ -56,7 +56,6 @@ from orch.gh import adapter_of
 from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.host import print_next_block
-from orch.root import checkout_root
 
 # The verbs, in the unknown-op message's order.
 OPS = "fetch|update|comment|comments|pause|round|round-dir"
@@ -524,19 +523,19 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
 ) -> int:
-    """`orch.sh spec <op> ...`: the real adapters and the process's
-    environment unless a test hands in fakes. Outside a checkout it dies
-    first, as orch.sh does, whatever the op. Every op but round makes the
-    entry read of the flow's issue and phase here, before the op is checked,
-    and hands both on; round reserves exit 1 for "no round marker", so it
-    makes its own read, dying exit 2."""
+    """`orch.sh spec <op> ...` in the checkout root <root> cli.main
+    resolved: the real adapters and the process's environment unless a test
+    hands in fakes. Every op but round makes the entry read of the flow's
+    issue and phase here, before the op is checked, and hands both on; round
+    reserves exit 1 for "no round marker", so it makes its own read, dying
+    exit 2."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     args = argv[1:]
     state = {"issue": "", "phase": ""}

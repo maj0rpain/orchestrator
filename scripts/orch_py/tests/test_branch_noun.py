@@ -26,7 +26,7 @@ def orch(capsys, *argv, git=None, env=None, gh=None):
     when None) and the gh adapter <gh>: (exit code, stdout, stderr)."""
     git = FakeGit(toplevel=ROOT) if git is None else git
     return outcome(capsys, lambda: module.run(
-        list(argv), gh=gh, git=git, env={} if env is None else env))
+        list(argv), git.toplevel(), gh=gh, git=git, env={} if env is None else env))
 
 
 # --- the dispatch ----------------------------------------------------------------------
@@ -105,7 +105,8 @@ def test_off_with_a_base_setting_never_looks_up_an_ssh_alias_origin_s_host(tmp_p
     looked_up = []
     pin = RepoPin({}, git, ssh_lookup=lambda host: looked_up.append(host) or host)
 
-    assert outcome(capsys, lambda: module.run(["off", NAME], git=git, env={}, pin=pin)) == (
+    assert outcome(capsys, lambda: module.run(["off", NAME], git.toplevel(), git=git, env={},
+                                              pin=pin)) == (
         0, NAME + "\n", "")
     assert looked_up == []
 

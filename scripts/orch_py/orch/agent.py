@@ -31,7 +31,6 @@ from orch.common import (
 )
 from orch.git import Git
 from orch.host import host_detect
-from orch.root import checkout_root
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|sync|roles"
@@ -874,16 +873,16 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
 
 def run(
     argv: List[str],
+    root: str,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     plugin_root: Optional[str] = None,
 ) -> int:
-    """`orch.sh agent <op> ...`: the real git adapter, the process's
-    environment, and the resolved plugin root unless a test hands in others.
-    Outside a checkout it dies first, as orch.sh does, whatever the op."""
+    """`orch.sh agent <op> ...` in the checkout root <root> cli.main
+    resolved: the real git adapter, the process's environment, and the
+    resolved plugin root unless a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown agent op: %s (want %s)" % (op or "<none>", OPS))

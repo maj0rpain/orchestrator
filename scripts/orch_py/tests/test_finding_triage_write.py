@@ -50,7 +50,8 @@ class Noun:
         pin = RepoPin(self.env, self.git)
         gh = self.gh_class(self.seed.store, self.env, pin=pin, sleep=lambda _: None)
         return outcome(self.capsys, lambda: finding_triage.run(
-            list(argv), gh=gh, git=self.git, env=self.env, pin=pin, mkstemp=self.mkstemp))
+            list(argv), self.git.toplevel(), gh=gh, git=self.git, env=self.env, pin=pin,
+            mkstemp=self.mkstemp))
 
     def leftovers(self):
         """The temporary files the verbs left behind."""

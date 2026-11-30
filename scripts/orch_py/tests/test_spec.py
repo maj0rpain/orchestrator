@@ -27,7 +27,8 @@ def orch_spec(root, seed, *argv, env=None, git=None):
     env = {} if env is None else env
     gh = FakeGh(seed.store, env, sleep=lambda _: None)
     try:
-        return spec.run(list(argv), gh=gh, git=git or FakeGit(toplevel=str(root)), env=env)
+        return spec.run(list(argv), str(root), gh=gh, git=git or FakeGit(toplevel=str(root)),
+                        env=env)
     except SystemExit as died:
         return died.code
 
@@ -50,7 +51,8 @@ def test_the_cli_module_routes_the_spec_noun_to_this_module(root, capsys, monkey
     monkeypatch.setattr(spec, "Git", lambda: FakeGit(toplevel=str(root)))
     monkeypatch.setenv("CLAUDECODE", "1")
 
-    assert died_of(capsys, lambda: cli.main(["spec", "pause"])) == (
+    assert died_of(capsys, lambda: cli.main(
+        ["spec", "pause"], git=FakeGit(toplevel=str(root)))) == (
         1, "", "orch: no active flow (.orchestrator/state.json not found)."
         " Run /orchestrator:start first.\n")
 

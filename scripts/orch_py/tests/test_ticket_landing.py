@@ -29,7 +29,8 @@ def orch_ticket(seed, *argv, env=None):
     """`orch.sh ticket <argv>` in-process in the working directory's
     checkout, on <seed>'s store, under <env> (Claude Code's plain session
     when None): its exit code."""
-    return ticket.run(list(argv), gh=fake(seed), env=CLAUDE if env is None else env)
+    return ticket.run(list(argv), Git().toplevel(), gh=fake(seed),
+                      env=CLAUDE if env is None else env)
 
 
 def state_of(seed, n):

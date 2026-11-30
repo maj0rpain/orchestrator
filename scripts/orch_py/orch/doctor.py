@@ -21,9 +21,8 @@ answer per run: the probe reads gh's auth status (which doubles as the
 reachability probe) and the repo's default branch, and every check takes
 those answers.
 
-run(argv) takes the arguments after `doctor`, as orch.sh hands them on; it
-returns the exit code, and a usage error dies through orch.common.die, exit
-1.
+run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
+returns the exit code, and a usage error dies through orch.common.die, exit 1.
 """
 from __future__ import annotations
 
@@ -55,7 +54,6 @@ from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
 from orch.review import (ci_probe, review_budget_fallback, review_terminal_report,
                          standards_resolve_source)
-from orch.root import checkout_root
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
@@ -1464,18 +1462,18 @@ def run_flow(d: Doctor) -> None:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     pin: Optional[RepoPin] = None,
     plugin: str = PLUGIN_ROOT,
 ) -> int:
-    """`orch.sh doctor [--env|--flow]`: the real adapters, the process's
-    environment and this package's plugin root unless a test hands in
-    others. Outside a checkout it dies first, as orch.sh does."""
+    """`orch.sh doctor [--env|--flow]` in the checkout root <root> cli.main
+    resolved: the real adapters, the process's environment and this
+    package's plugin root unless a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     if len(argv) > 1:
         die(USAGE)
     flag = argv[0] if argv else ""

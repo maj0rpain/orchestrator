@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (SESSIONS, TICKET7, TICKET_PARENT, added, committed, conflicting, died_of,
+from conftest import (TICKET7, TICKET_PARENT, added, committed, conflicting, died_of,
                       git_of, has_branch, lock_ref, orch_tw, rebasing, run_git, wt_path)
 from orch import ticket_worktree
 from orch.git import Git, GitFailure
@@ -28,12 +28,10 @@ def exclude_count(root, line):
 # --- ticket-worktree add ------------------------------------------------------------
 
 
-@SESSIONS
-def test_add_forks_the_ticket_branch_records_its_parent_and_prints_the_path(ticket_repo, capsys,
-                                                                            env):
+def test_add_forks_the_ticket_branch_records_its_parent_and_prints_the_path(ticket_repo, capsys):
     tip = run_git(ticket_repo, "rev-parse", "HEAD")
 
-    assert orch_tw("add", "7", env=env) == 0
+    assert orch_tw("add", "7") == 0
 
     path = wt_path(ticket_repo, 7)
     assert capsys.readouterr() == (path + "\n", "")

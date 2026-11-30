@@ -14,7 +14,7 @@ import shutil
 
 import pytest
 
-from orch import audit, common
+from orch import common
 from orch.git import FakeGit
 from conftest import AUDIT_FIXTURES, AUDIT_USAGE, CHECKOUT, edit, orch_audit
 
@@ -263,11 +263,3 @@ def test_an_out_html_in_a_read_only_directory_keeps_the_earlier_report(tmp_path,
 def test_report_refuses_any_count_of_arguments_but_two_with_the_usage(capsys, args):
     assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", *args) == 1
     assert capsys.readouterr() == ("", AUDIT_USAGE)
-
-
-def test_audit_outside_a_checkout_dies_before_reading_the_run(tmp_path, capsys):
-    with pytest.raises(SystemExit) as death:
-        audit.run(["report", str(tmp_path / "missing"), str(tmp_path / "r.html")],
-                  git=FakeGit(), env={})
-    assert death.value.code == 1
-    assert capsys.readouterr().err.startswith("orch: not inside a git repository (")

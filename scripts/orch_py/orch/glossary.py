@@ -28,11 +28,9 @@ from __future__ import annotations
 import os
 import re
 import sys
-from typing import List, Mapping, NamedTuple, Optional, Tuple
+from typing import List, NamedTuple, Optional, Tuple
 
 from orch.common import die, lines_of, read_raw, stderr_write, stdout_write, warn
-from orch.git import Git
-from orch.root import checkout_root
 
 # The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"
@@ -248,13 +246,9 @@ def _match(args: List[str], glossary: str) -> int:
     return 0
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh glossary <op> ...`: the real git adapter and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
-    env = os.environ if env is None else env
-    git = Git() if git is None else git
-    root = checkout_root(git, env)
+def run(argv: List[str], root: str) -> int:
+    """`orch.sh glossary <op> ...` on the GLOSSARY.md of the checkout root
+    <root> cli.main resolved."""
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown glossary op: %s (want %s)" % (op or "<none>", OPS), 2)

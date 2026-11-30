@@ -8,10 +8,10 @@ reaches the bash verbs it used to run - branch retire, ticket reset, review
 retire and ticket retire - through their Python copies in their concept
 modules, never through a bridge back into bash.
 
-run(argv) takes the arguments after `redo`, as orch.sh hands them on, and
-returns the exit code; every error dies through orch.common.die. It keeps
-the bash noun's guard order, its order of side effects, its stdout, exit
-codes, comment texts and `orch:` messages, in a plain and an autopilot
+run(argv, root) takes the arguments after `redo`, as orch.sh hands them on, and
+returns the exit code; every error dies through orch.common.die. It keeps the
+bash noun's guard order, its order of side effects, its stdout, exit codes,
+comment texts and `orch:` messages, in a plain and an autopilot
 (ORCH_AUTOPILOT=1) session.
 """
 from __future__ import annotations
@@ -32,7 +32,6 @@ from orch.git import Git
 from orch.handoff import handoff_file_retire, handoff_retire, handoffs_written_from
 from orch.host import flow_cmd
 from orch.repo import RepoPin
-from orch.root import checkout_root
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
 from orch.ticket import ticket_reset, ticket_retire
 
@@ -267,17 +266,17 @@ def spec(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """`orch.sh redo <op>`: the real adapters, the process's environment and
-    the system clock unless a test hands in others. Outside a checkout it
-    dies first, as orch.sh does, whatever the op."""
+    """`orch.sh redo <op>` in the checkout root <root> cli.main resolved:
+    the real adapters, the process's environment and the system clock unless
+    a test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
     # once.

@@ -3,10 +3,10 @@ the checkout's own flow - or the "No active flow" line naming the host's
 start command - then every other checkout holding a flow, and every side
 checkout without one, under a heading of their own.
 
-run(argv) takes the arguments after `status`, as orch.sh hands them on, and
-ignores them, as the bash noun did; it returns the exit code, and every error
-dies through orch.common.die, exit 1. It keeps the bash noun's stdout, exit
-codes and `orch:` messages.
+run(argv, root) takes the arguments after `status`, as orch.sh hands them on,
+and ignores them, as the bash noun did; it returns the exit code, and every
+error dies through orch.common.die, exit 1. It keeps the bash noun's stdout,
+exit codes and `orch:` messages.
 """
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from orch.handoff import handoff_dir
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 from orch.review import review_budget_fallback
-from orch.root import checkout_root
 
 # The keys the flow lines read, in one read.
 FLOW_KEYS = ("slug", "phase", "issue", "branch", "pr", "iteration", "redo_count", "base",
@@ -77,18 +76,18 @@ def others(git, root: str) -> str:
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
     pin=None,
 ) -> int:
-    """`orch.sh status`: the real adapters and the process's environment
-    unless a test hands in others. Outside a checkout it dies first, as
-    orch.sh does. The gh adapter is made only when a flow's base falls back
-    to the default branch."""
+    """`orch.sh status` in the checkout root <root> cli.main resolved: the
+    real adapters and the process's environment unless a test hands in
+    others. The gh adapter is made only when a flow's base falls back to the
+    default branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     pin = RepoPin(env, git) if pin is None else pin
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):

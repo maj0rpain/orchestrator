@@ -26,202 +26,202 @@ from orch.git import Git
 from orch.root import checkout_root
 
 
-def _issue(argv: List[str]) -> int:
+def _issue(argv: List[str], root: str) -> int:
     # Imported on call, so a run loads only the noun it runs.
     from orch.issue import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _finding_triage(argv: List[str]) -> int:
+def _finding_triage(argv: List[str], root: str) -> int:
     from orch.finding_triage import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _verification(argv: List[str]) -> int:
+def _verification(argv: List[str], root: str) -> int:
     from orch.verification import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _audit(argv: List[str]) -> int:
+def _audit(argv: List[str], root: str) -> int:
     from orch.audit import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _review_pass(argv: List[str]) -> int:
+def _review_pass(argv: List[str], root: str) -> int:
     from orch.review_pass import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _spec(argv: List[str]) -> int:
+def _spec(argv: List[str], root: str) -> int:
     from orch.spec import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _spec_review(argv: List[str]) -> int:
+def _spec_review(argv: List[str], root: str) -> int:
     from orch.spec_review import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _breakdown(argv: List[str]) -> int:
+def _breakdown(argv: List[str], root: str) -> int:
     from orch.breakdown import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _glossary(argv: List[str]) -> int:
+def _glossary(argv: List[str], root: str) -> int:
     from orch.glossary import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _parallel(argv: List[str]) -> int:
+def _parallel(argv: List[str], root: str) -> int:
     from orch.parallel import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _route(argv: List[str]) -> int:
+def _route(argv: List[str], root: str) -> int:
     from orch.route import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _agent(argv: List[str]) -> int:
+def _agent(argv: List[str], root: str) -> int:
     from orch.agent import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _slug(argv: List[str]) -> int:
+def _slug(argv: List[str], root: str) -> int:
     from orch.slug import run
 
     return run(argv)
 
 
-def _status(argv: List[str]) -> int:
+def _status(argv: List[str], root: str) -> int:
     from orch.status import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _archive(argv: List[str]) -> int:
+def _archive(argv: List[str], root: str) -> int:
     from orch.archive import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _init(argv: List[str]) -> int:
+def _init(argv: List[str], root: str) -> int:
     from orch.init import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _phase(argv: List[str]) -> int:
+def _phase(argv: List[str], root: str) -> int:
     from orch.phase import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _handoff(argv: List[str]) -> int:
+def _handoff(argv: List[str], root: str) -> int:
     from orch.handoff import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _redo(argv: List[str]) -> int:
+def _redo(argv: List[str], root: str) -> int:
     from orch.redo import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _ticket(argv: List[str]) -> int:
+def _ticket(argv: List[str], root: str) -> int:
     from orch.ticket import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _ticket_worktree(argv: List[str]) -> int:
+def _ticket_worktree(argv: List[str], root: str) -> int:
     from orch.ticket_worktree import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _pr(argv: List[str]) -> int:
+def _pr(argv: List[str], root: str) -> int:
     from orch.pr import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _review(argv: List[str]) -> int:
+def _review(argv: List[str], root: str) -> int:
     from orch.review import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _doctor(argv: List[str]) -> int:
+def _doctor(argv: List[str], root: str) -> int:
     from orch.doctor import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _help(argv: List[str]) -> int:
+def _help(argv: List[str], root: str) -> int:
     from orch.help import run
 
     return run(argv)
 
 
-def _autopilot(argv: List[str]) -> int:
+def _autopilot(argv: List[str], root: str) -> int:
     from orch.autopilot import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _side_checkout(argv: List[str]) -> int:
+def _side_checkout(argv: List[str], root: str) -> int:
     from orch.side_checkout import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _branch(argv: List[str]) -> int:
+def _branch(argv: List[str], root: str) -> int:
     from orch.branch import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _repo(argv: List[str]) -> int:
+def _repo(argv: List[str], root: str) -> int:
     from orch.repo import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _default_branch(argv: List[str]) -> int:
+def _default_branch(argv: List[str], root: str) -> int:
     from orch.base import run_default_branch
 
-    return run_default_branch(argv)
+    return run_default_branch(argv, root)
 
 
-def _base(argv: List[str]) -> int:
+def _base(argv: List[str], root: str) -> int:
     from orch.base import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-def _state(argv: List[str]) -> int:
+def _state(argv: List[str], root: str) -> int:
     from orch.state import run
 
-    return run(argv)
+    return run(argv, root)
 
 
-# The converted nouns: each takes the arguments after the noun and returns its
-# exit code.
-NOUNS: Dict[str, Callable[[List[str]], int]] = {
+# The converted nouns: each takes the arguments after the noun and the checkout
+# root main resolved, and returns its exit code.
+NOUNS: Dict[str, Callable[[List[str], str], int]] = {
     "issue": _issue,
     "finding-triage": _finding_triage,
     "verification": _verification,
@@ -269,13 +269,13 @@ SIGPIPE_NOUNS = frozenset({"init", "slug", "status", "archive", "help", "phase",
                            "default-branch", "base", "state"})
 
 
-def _sigpipe_as_bash(run: Callable[[List[str]], int], argv: List[str]) -> int:
-    """run(<argv>) and its exit code, stdout flushed before it returns. Python
-    ignores SIGPIPE, so a write into a pipe whose reader is gone raises
-    BrokenPipeError where bash died of the signal: die of it too, so the
-    shell sees bash's status and nothing is printed."""
+def _sigpipe_as_bash(run: Callable[[List[str], str], int], argv: List[str], root: str) -> int:
+    """run(<argv>, <root>) and its exit code, stdout flushed before it
+    returns. Python ignores SIGPIPE, so a write into a pipe whose reader is
+    gone raises BrokenPipeError where bash died of the signal: die of it too,
+    so the shell sees bash's status and nothing is printed."""
     try:
-        code = run(argv)
+        code = run(argv, root)
         sys.stdout.flush()
         return code
     except BrokenPipeError:
@@ -289,14 +289,15 @@ def main(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> 
     argument is empty (bash's ${1:-help}), once the checkout root resolves
     through the git adapter <git> (a real one when None) and the environment
     <env> (os.environ when None): outside a checkout every noun dies first,
-    help and an unknown noun included, as the bash orch.sh made it."""
-    checkout_root(Git() if git is None else git, os.environ if env is None else env)
+    help and an unknown noun included, as the bash orch.sh made it. The noun
+    is handed the arguments after it and that root."""
+    root = checkout_root(Git() if git is None else git, os.environ if env is None else env)
     noun = (argv[0] if argv else "") or "help"
     name = ALIASES.get(noun, noun)
     run = NOUNS.get(name)
     if run is None:
         die("unknown command: %s (run 'orch.sh help')" % noun)
     if name in SIGPIPE_NOUNS:
-        return _sigpipe_as_bash(run, argv[1:])
-    return run(argv[1:])
+        return _sigpipe_as_bash(run, argv[1:], root)
+    return run(argv[1:], root)
 

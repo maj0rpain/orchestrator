@@ -67,7 +67,8 @@ def test_sync_with_no_repo_dies_with_the_remedy(root, capsys):
     git = checkout(root, origin=None)
 
     with pytest.raises(SystemExit) as died:
-        autopilot.run(["sync", "5"], gh=Gh(RepoPin(CLAUDE, git), CLAUDE), git=git, env=CLAUDE)
+        autopilot.run(["sync", "5"], str(root), gh=Gh(RepoPin(CLAUDE, git), CLAUDE), git=git,
+                      env=CLAUDE)
     assert (died.value.code, capsys.readouterr()) == (1, ("", "orch: %s\n" % REPO_REMEDY))
 
 

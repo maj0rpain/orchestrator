@@ -9,10 +9,10 @@ which the review-pass noun uses too. orch.sh runs the noun as a converted
 noun, and the bash pr module is gone: each helper keeps the name it had
 there, with its messages and its order of steps.
 
-run(argv) takes the arguments after `pr`, as orch.sh hands them on, and
+run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, with bash's
-messages and in bash's order of guards and side effects. An op it does not
-run dies with bash's "unknown pr op" refusal, naming every op.
+messages and in bash's order of guards and side effects. An op it does not run
+dies with bash's "unknown pr op" refusal, naming every op.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind
@@ -65,7 +65,6 @@ from orch.gh import (GhFailed, Unparsed, adapter_of, gh_or_die, gh_reason, jq_te
 from orch.git import Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.review import ci_ready_gate
-from orch.root import checkout_root
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 
@@ -897,16 +896,16 @@ VERBS = {
 
 def run(
     argv: List[str],
+    root: str,
     gh=None,
     git=None,
     env: Optional[Mapping[str, str]] = None,
 ) -> int:
-    """`orch.sh pr <op> ...`: the real adapters and the process's
-    environment unless a test hands in others. Outside a checkout it dies
-    first, as orch.sh does, whatever the op."""
+    """`orch.sh pr <op> ...` in the checkout root <root> cli.main resolved:
+    the real adapters and the process's environment unless a test hands in
+    others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    root = checkout_root(git, env)
     op = argv[0] if argv else ""
     verb = VERBS.get(op)
     if verb is None:

@@ -79,14 +79,29 @@ def test_a_python_below_3_9_refuses_a_run_naming_no_noun_as_help(monkeypatch, ca
         " - run orch.sh doctor\n")
 
 
-@pytest.mark.parametrize("argv", [("help",), ("slug", "Some Text"), ("no-such-noun",),
-                                  ("status",), ()],
-                         ids=["help", "slug", "unknown-noun", "noun", "no-noun"])
+OUTSIDE_A_CHECKOUT = [(noun,) for noun in sorted(set(cli.NOUNS) | {"health"})] + [
+    ("slug", "Some Text"), ("no-such-noun",), ()]
+
+
+@pytest.mark.parametrize("argv", OUTSIDE_A_CHECKOUT,
+                         ids=[" ".join(argv) or "no-noun" for argv in OUTSIDE_A_CHECKOUT])
 def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
     assert died_of(capsys, lambda: cli.main(list(argv), git=FakeGit(toplevel=None), env={})) == (
         1, "", "orch: not inside a git repository (%s) - cd into the repo's checkout (its root"
         " or a worktree) and run orch.sh there; a mktemp path is for files, not the working"
         " directory\n" % os.getcwd())
+
+
+@pytest.mark.parametrize("noun", ["state", "route"], ids=["sigpipe-noun", "other-noun"])
+def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun):
+    """The root cli.main resolved reaches the noun it dispatches, through the
+    SIGPIPE wrapper or directly: the fake toplevel, not the working
+    directory."""
+    calls = []
+    monkeypatch.setitem(cli.NOUNS, noun, lambda argv, root: calls.append((argv, root)) or 0)
+
+    assert cli.main([noun, "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
+    assert calls == [(["get", "x"], "/the/checkout")]
 
 
 def test_every_module_imports_with_site_packages_disabled():
@@ -225,7 +240,7 @@ def a_merged_leftover(root, seed, capsys):
     exclude_orch_dirs(Git())
     hold_flow(root, phase="implement", branch=TICKET_PARENT, issue=90)
     a_saved_report(root, seed, capsys)
-    assert ticket.run(["merge", "7"], gh=fake(seed), env=CLAUDE) == 0
+    assert ticket.run(["merge", "7"], str(root), gh=fake(seed), env=CLAUDE) == 0
     capsys.readouterr()
     return ["ticket", "reclaim", "90"]
 

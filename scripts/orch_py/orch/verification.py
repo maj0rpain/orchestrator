@@ -2,8 +2,8 @@
 from the call that started it and waited for in bounded calls (a re-callable
 command, ADR-0065).
 
-run(argv) takes the arguments after `verification`, as orch.sh hands them on,
-and returns the exit code; a usage error or a failure dies through
+run(argv, root) takes the arguments after `verification`, as orch.sh hands them
+on, and returns the exit code; a usage error or a failure dies through
 orch.common.die, exit 1. Both verbs keep the bash noun's usage lines, stdout,
 exit codes and `orch:` messages.
 
@@ -120,7 +120,6 @@ from orch.common import (
 )
 from orch.git import Git
 from orch.liveness import record_alive, record_of, record_pid
-from orch.root import checkout_root
 from orch.wait import still_running, wait_block
 
 # The verbs, each a Verification method of its name.
@@ -560,13 +559,14 @@ class Verification:
         return code
 
 
-def run(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> int:
-    """`orch.sh verification <op> ...`: the real git adapter and the
-    process's environment unless a test hands in others. Outside a checkout
-    it dies first, as orch.sh does, whatever the op."""
+def run(argv: List[str], root: str, git=None,
+        env: Optional[Mapping[str, str]] = None) -> int:
+    """`orch.sh verification <op> ...` in the checkout root <root> cli.main
+    resolved: the real git adapter and the process's environment unless a
+    test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    noun = Verification(git, env, checkout_root(git, env))
+    noun = Verification(git, env, root)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(USAGE)
