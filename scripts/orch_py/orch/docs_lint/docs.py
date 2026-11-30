@@ -118,7 +118,8 @@ def scan_layout_map(root: str) -> List[str]:
 # This repo's CLAUDE.md Testing section names its full verification (ADR-0058),
 # the one command every ticket and the combined-branch check run here.
 FULL = "Full verification"
-BRANCH = "Branch verification:"
+BRANCH_LABEL = "Branch verification"
+BRANCH = BRANCH_LABEL + ":"
 
 
 def _with_command(label: str) -> Pattern[str]:
@@ -129,7 +130,7 @@ def _with_command(label: str) -> Pattern[str]:
 
 
 _FULL_COMMAND = _with_command(FULL)
-_BRANCH_COMMAND = _with_command(BRANCH[:-1])
+_BRANCH_COMMAND = _with_command(BRANCH_LABEL)
 
 
 def scan_repo_verification(root: str) -> List[str]:
