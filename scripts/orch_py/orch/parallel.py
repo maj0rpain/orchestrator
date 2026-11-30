@@ -22,6 +22,9 @@ from orch.root import checkout_root
 # The verbs.
 OPS = "show"
 
+# The parallel cap's git config key, its one spelling: the autopilot
+# container's entrypoint writes it from ORCH_PARALLEL.
+PARALLEL_KEY = "orchestrator.parallel"
 # The cap when orchestrator.parallel is unset.
 PARALLEL_DEFAULT = 3
 
@@ -32,10 +35,10 @@ def show(argv: List[str], git) -> int:
     number of 1 or more dies, as bash's is_positive_int ruled."""
     if argv:
         die("usage: orch.sh parallel show")
-    value = git.config_value("orchestrator.parallel") or str(PARALLEL_DEFAULT)
+    value = git.config_value(PARALLEL_KEY) or str(PARALLEL_DEFAULT)
     if not is_positive_int(value):
-        die("orchestrator.parallel is %s - it must be a positive integer"
-            " (git config orchestrator.parallel <n>)" % value)
+        die("%s is %s - it must be a positive integer (git config %s <n>)"
+            % (PARALLEL_KEY, value, PARALLEL_KEY))
     print(int(value))
     return 0
 

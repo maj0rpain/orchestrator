@@ -2,8 +2,9 @@
 .dockerignore keeps .gitignore's Secrets out of the image (#1497), every build
 arg docker/compose.yaml interpolates is named in docker/.env.example (#1569),
 the autopilot service's CPU and memory limits read ORCH_CPUS and ORCH_MEMORY
-(#1587), the env example names every autopilot setting's variable (#3103), and
-the clone directory is one path everywhere (#3046)."""
+(#1587), the env example names every autopilot setting's variable and
+ORCH_PARALLEL (#3103, #4502), and the clone directory is one path everywhere
+(#3046)."""
 from __future__ import annotations
 
 import re
@@ -157,13 +158,15 @@ def setting_names() -> List[str]:
 
 def scan_autopilot_env(root: str) -> List[str]:
     """One line per autopilot setting whose ORCH_<NAME> variable
-    docker/.env.example does not name, or one line when no setting names
-    are read (#3103)."""
+    docker/.env.example does not name, then one when it does not name
+    ORCH_PARALLEL, the parallel cap's variable (#4502); or one line when no
+    setting names are read (#3103)."""
     names = setting_names()
     if not names:
         return [SETTINGS_MODULE + ": no AUTOPILOT_SETTING_NAMES read"]
     example = file_lines(root + "/" + ENV_EXAMPLE)
-    variables = ("ORCH_" + name.translate(_VARIABLE_FORM) for name in names)
+    variables = ["ORCH_" + name.translate(_VARIABLE_FORM) for name in names]
+    variables.append(autopilot_container.PARALLEL_VARIABLE)
     return [ENV_EXAMPLE + ": does not name " + variable
             for variable in variables if not names_variable(example, variable)]
 

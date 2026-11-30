@@ -25,11 +25,12 @@ from typing import Callable, List, NamedTuple, Optional
 import pytest
 
 from conftest import git_repo, imported_roots, path_without, run_git, writable_after
-from orch import autopilot_container, cli
+from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
 from orch.common import subshell
 from orch.gh_fake import FakeStore
+from orch.git import Git
 
 REPO = "owner/name"
 # The stub orch.sh: one line per run - its pid, directory, ORCH_HOST_ID and
@@ -186,6 +187,33 @@ def test_all_three_missing_is_one_line_each_then_one_exit(container, capsys):
                                               "orch: environment: neither CLAUDE_CODE_OAUTH_TOKEN"
                                               " nor ANTHROPIC_API_KEY is set\n")
     assert (container.seed.gh_calls(), container.events) == ([], [])
+
+
+@pytest.mark.parametrize("value", ["0", "two", "-1"])
+def test_an_orch_parallel_that_is_not_a_positive_integer_refuses_before_anything_runs(
+        container, capsys, value):
+    started = start(container, capsys, ORCH_PARALLEL=value)
+
+    assert (started.code, started.err) == (
+        1, "orch: environment: ORCH_PARALLEL is %s - it must be a positive integer\n" % value)
+    assert (container.seed.gh_calls(), container.events, list(container.home.iterdir()),
+            container.clone.exists()) == ([], [], [], False)
+
+
+def test_a_bad_orch_parallel_and_a_missing_repo_are_one_line_each_then_one_exit(
+        container, capsys):
+    started = start(container, capsys, REPO=None, ORCH_PARALLEL="two")
+
+    assert (started.code, started.err) == (1, "orch: environment: REPO is not set\n"
+                                              "orch: environment: ORCH_PARALLEL is two - it must"
+                                              " be a positive integer\n")
+    assert (container.seed.gh_calls(), container.events) == ([], [])
+
+
+def test_an_orch_parallel_with_leading_zeros_is_accepted_and_written_as_given(container, capsys):
+    started = start(container, capsys, ORCH_PARALLEL="007")
+
+    assert (started.code, container.cfg("orchestrator.parallel")) == (0, "007")
 
 
 def test_the_api_key_alone_is_accepted(container, capsys):
@@ -490,6 +518,51 @@ def test_a_setting_write_failing_inside_the_loop_stops_the_start(container, caps
         1, ["orch: autopilot settings: cannot write orchestrator.autopilot.cap"], [])
 
 
+def parallel_show(container, capsys):
+    """`parallel show` run in process in the clone, HOME the container's, on
+    the real git config: its stdout."""
+    env = {"PATH": os.environ["PATH"], "HOME": str(container.home)}
+    capsys.readouterr()
+    parallel.run(["show"], git=Git(cwd=str(container.clone), env=env), env=env)
+    return capsys.readouterr().out
+
+
+def test_orch_parallel_is_written_to_the_global_parallel_cap_that_parallel_show_reads(
+        container, capsys):
+    start(container, capsys, ORCH_PARALLEL="1")
+
+    assert (container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == ("1", "1\n")
+
+
+@pytest.mark.parametrize("cleared", ["", None], ids=["empty", "unset"])
+def test_orch_parallel_emptied_or_unset_on_a_later_start_clears_the_parallel_cap(
+        container, capsys, cleared):
+    start(container, capsys, ORCH_PARALLEL="2")
+    written = container.cfg("orchestrator.parallel")
+
+    start(container, capsys, ORCH_PARALLEL=cleared)
+
+    assert (written, container.cfg("orchestrator.parallel"), parallel_show(container, capsys)) == (
+        "2", None, "3\n")
+
+
+@pytest.mark.parametrize("given, verb", [("2", "write"), (None, "clear")],
+                         ids=["write", "clear"])
+def test_a_failing_write_or_clear_of_the_parallel_cap_stops_the_start(
+        container, capsys, given, verb):
+    def lock_global(argv):
+        if argv == "repo show --name":
+            (container.home / ".gitconfig.lock").mkdir()
+
+    start(container, capsys, ORCH_PARALLEL="5")
+    container.orch.before = lock_global
+
+    started = start(container, capsys, ORCH_PARALLEL=given)
+
+    assert (started.code, orch_lines(started.err)[-1:], container.watched()[1:]) == (
+        1, ["orch: autopilot settings: cannot %s orchestrator.parallel" % verb], [])
+
+
 ROLE_CALLS = 2 * len(AGENT_ROLES)
 
 
@@ -668,6 +741,19 @@ def test_the_global_agent_writes_precede_autopilot_show_and_the_watcher(containe
     first_write = min(i for i, name in enumerate(names) if name.startswith("agent set")
                       or name.startswith("agent clear"))
     assert first_write < names.index("autopilot show") < names.index("watch")
+
+
+def test_a_local_parallel_cap_is_removed_with_one_warning_naming_its_value(container, capsys):
+    reused(container, "https://github.com/%s.git" % REPO)
+    run_git(container.clone, "config", "orchestrator.parallel", "7")
+    run_git(container.clone, "config", "orchestrator.parallelism", "keepme")
+
+    started = start(container, capsys)
+
+    assert (started.code, local(container, "orchestrator.parallel"),
+            local(container, "orchestrator.parallelism")) == (0, None, "keepme")
+    assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
+        == ["orch: removed local orchestrator.parallel (7) - docker/.env is the one source of truth"]
 
 
 def test_a_clean_clone_warns_of_no_removal(container, capsys):
