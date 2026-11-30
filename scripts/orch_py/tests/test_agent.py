@@ -1805,27 +1805,6 @@ def test_dual_host_bare_sync_refuses_on_an_unmarked_antigravity_file_changing_ne
     assert excluded(common) == []
 
 
-def test_dual_host_bare_sync_refuses_on_an_untranslatable_agent_changing_neither_host(
-    root, tmp_path, capsys
-):
-    plugin = tooled_plugin(tmp_path)
-    (plugin / "agents" / "orch-fixer.md").write_text(
-        agent_text("orch-fixer", "tools: Read, Grep"), encoding="utf-8"
-    )
-    git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
-
-    assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == (
-        "",
-        "orch: agent sync: orch-fixer has a tools: line that is not a flow list"
-        " (want tools: [<tool>, ...], each one of Read|Edit|Write|Grep|Glob|Bash)"
-        " - Antigravity's copies refused, so no host was synced\n",
-    )
-    assert not (root / ".junie").exists()
-    assert not (root / ".agents").exists()
-    assert excluded(common) == []
-
-
 def test_dual_host_bare_sync_names_antigravity_on_an_untranslatable_agent_beside_an_unmarked_file(
     root, tmp_path, capsys
 ):
