@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.16.6
+
+`spec-review wait`, `check` and `apply` now stop naming a round file they cannot read, instead of taking it as empty or missing: `wait` no longer counts an unreadable lens file as 0 findings; batch.md, a lens file and tickets.md stop as `could not read <file>`; an unreadable `--reasons` or `--ticket-reasons` file stops as `<flag> file is unreadable: <file>` instead of dropping the human's reasons; and an unreadable applied.log stops apply before any GitHub write, so a resumed apply never makes a write twice, its "already landed" text saying `unknown` rather than `nothing`.
+
 ## 6.16.5
 
 The comments on the state.json readability rule, on the refusal message in the Flow state module, on the archive step in the side-checkout module and on doctor's flow-state checks, now say a state.json is readable only when it holds exactly one JSON object, as the readers apply it, instead of whenever it parses. Behaviour is unchanged.
