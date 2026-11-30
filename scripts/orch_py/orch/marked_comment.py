@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from typing import List, NamedTuple, Optional
 
-from orch.common import die, first_line
+from orch.common import SPACE_CLASS, die, first_line
 
 SPEC_REVIEW_OPENING = "## Spec review"
 SPEC_RULING_OPENING = "Spec ruling:"
@@ -36,7 +36,7 @@ _MARKER = re.compile(
     % ("|".join(MARKED_COMMENT_KINDS), "|".join(MARKED_COMMENT_CAUSES)))
 _LEGACY = re.compile(r"(?P<p>[^ ]+) phase")
 # What bash's [[:space:]] matches.
-_WHITESPACE = re.compile(r"[ \t\n\v\f\r]")
+_WHITESPACE = re.compile(SPACE_CLASS)
 
 
 class MarkedInfo(NamedTuple):

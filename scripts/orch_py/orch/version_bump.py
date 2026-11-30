@@ -29,7 +29,7 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import byte_lines, printed, read_bytes, stderr_write, stdout_write
+from orch.common import SPACE, byte_lines, printed, read_bytes, stderr_write, stdout_write
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
@@ -39,9 +39,8 @@ KEEP = ".gitkeep"
 # Each first line a fragment may have, and the level it bumps by.
 LEVELS = {b"bump: patch": 1, b"bump: minor": 2, b"bump: major": 3}
 
-# awk's POSIX [[:space:]]: space, tab, newline, vertical tab, form feed and
-# carriage return.
-_SPACE = b" \t\n\v\f\r"
+# awk's POSIX [[:space:]], as bytes.
+_SPACE = SPACE.encode()
 FRAGMENT_NAME = re.compile(r"[0-9]+\.md")
 NOT_A_FRAGMENT = b"not a fragment: changelog.d/ holds only <issue>.md files"
 BAD_FIRST_LINE = b"its first line is not 'bump: patch', 'bump: minor' or 'bump: major'"

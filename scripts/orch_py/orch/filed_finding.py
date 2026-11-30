@@ -18,7 +18,7 @@ import re
 from contextlib import contextmanager
 from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import die, read_raw, temp_text_file, text_file_write
+from orch.common import SPACE, SPACE_CLASS, die, read_raw, temp_text_file, text_file_write, trim
 from orch.gh import GhFailed, gh_or_die, label_listed
 from orch.triage_labels import TriageLabels
 
@@ -60,10 +60,6 @@ FILED_CATEGORY_NAMES = tuple(name for name, _, _ in FILED_CATEGORIES)
 # other: bug and enhancement alone have one.
 CATEGORY_OTHER = {"bug": "enhancement", "enhancement": "bug"}
 
-# The whitespace bash's [:space:] trims, ASCII alone.
-SPACE = " \t\n\v\f\r"
-# SPACE as one regex character class.
-SPACE_CLASS = "[%s]" % re.escape(SPACE)
 LOCATION = re.compile(r"`([^`:]+):([0-9]+(-[0-9]+)?)`")
 AT_SHA = re.compile(r" at ([0-9a-fA-F]+)")
 PR_URL = re.compile(r"/pull/([0-9]+)/*" + SPACE_CLASS + r"*$")
@@ -198,7 +194,7 @@ def finding_flags_parse(usage: str, allowed: Sequence[str],
     for i in range(0, len(args), 2):
         if args[i] not in allowed or i + 1 >= len(args):
             die(usage)
-        value = args[i + 1].strip(SPACE)
+        value = trim(args[i + 1])
         if not value:
             die(usage)
         pairs.append((args[i], value))
@@ -276,7 +272,7 @@ def finding_body_render(finding: str, fields: FindingBody) -> str:
 
 def _labelled(line: str, label: str) -> Optional[str]:
     """The rest of <line>, trimmed, when it starts with <label>; else None."""
-    return line[len(label):].strip(SPACE) if line.startswith(label) else None
+    return trim(line[len(label):]) if line.startswith(label) else None
 
 
 def finding_body_parse(body: str) -> FindingBody:
@@ -303,8 +299,8 @@ def finding_body_parse(body: str) -> FindingBody:
                 found["axis"] = value.lower()
             elif field == "severity":
                 severity, dash, reason = value.partition(" - ")
-                found["severity"] = severity.strip(SPACE) if dash else value
-                found["reason"] = reason.strip(SPACE)
+                found["severity"] = trim(severity) if dash else value
+                found["reason"] = trim(reason)
             elif field == "location":
                 location = LOCATION.search(line)
                 shas = AT_SHA.findall(line)

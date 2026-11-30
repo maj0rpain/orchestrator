@@ -33,7 +33,7 @@ import re
 from typing import List, Mapping, Sequence
 
 from orch import docker as docker_adapter
-from orch.common import die, read_raw, stdout_write, subshell, warn
+from orch.common import SPACE_CLASS, die, read_raw, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
 
@@ -87,9 +87,9 @@ done'''
 
 # The manifest's version line, and the value autopilot-up.sh's sed took from
 # it; a version line not of that shape is read whole, as the sed printed it.
-SPACE = "[ \t\n\r\f\v]"
-VERSION_LINE = re.compile("^%s*\"version\"" % SPACE)
-VERSION_VALUE = re.compile("^%s*\"version\"%s*:%s*\"([^\"]*)\".*" % (SPACE, SPACE, SPACE))
+VERSION_LINE = re.compile("^%s*\"version\"" % SPACE_CLASS)
+VERSION_VALUE = re.compile("^%s*\"version\"%s*:%s*\"([^\"]*)\".*"
+                           % (SPACE_CLASS, SPACE_CLASS, SPACE_CLASS))
 # A field separator of the probe's lines, as awk's default reads them.
 FIELDS = re.compile("[ \t]+")
 

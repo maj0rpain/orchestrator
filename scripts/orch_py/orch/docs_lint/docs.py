@@ -9,8 +9,8 @@ import os
 import re
 from typing import List, Pattern
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import (SPACE, file_text, matching_lines, md_section,
+from orch.common import SPACE, SPACE_CLASS, file_lines
+from orch.docs_lint.markdown import (file_text, matching_lines, md_section,
                                      md_section_first_block, relative, skill_and_agent_md_files,
                                      sorted_glob, text_lines, tree_files)
 
@@ -126,7 +126,7 @@ def _with_command(label: str) -> Pattern[str]:
     """A line naming its command after `label`, written without its colon:
     the label, a colon, any whitespace (none included), then a non-whitespace
     character - the line as doctor's verification-line reader takes it."""
-    return re.compile(re.escape(label) + ":[" + SPACE + "]*[^" + SPACE + "]")
+    return re.compile(re.escape(label) + ":" + SPACE_CLASS + "*[^" + re.escape(SPACE) + "]")
 
 
 _FULL_COMMAND = _with_command(FULL)

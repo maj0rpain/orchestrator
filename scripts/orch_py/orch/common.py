@@ -3,8 +3,9 @@ unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
 @@ grammars read each line with, the plain-number tests every verb checks its
 issue numbers with - any plain number, and one with no leading zero - the
 decimal-number tests and the poll-knob check a waiting verb reads its knobs
-with, the whitespace trim, the word split bash's read -r makes, the
-atomic file write, the plain file write and append, the surrogateescape
+with, the ASCII whitespace set bash's [:space:] names (SPACE) and its
+regex character class (SPACE_CLASS), the whitespace trim over it, the word
+split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
@@ -121,9 +122,14 @@ def plain_number(text: str) -> bool:
     return text.isdigit() and text.isascii()
 
 
+# bash's [:space:], the ASCII whitespace set: the characters trim drops.
+SPACE = " \t\n\r\v\f"
+# SPACE as one regex character class.
+SPACE_CLASS = "[%s]" % re.escape(SPACE)
+
 # An integer as bash's test reads one for -eq, -gt and -lt: any run of
 # whitespace, a sign and ASCII digits, then any run of whitespace.
-_TEST_INTEGER = re.compile(r"[ \t\n\v\f\r]*([+-]?[0-9]+)[ \t\n\v\f\r]*")
+_TEST_INTEGER = re.compile(SPACE_CLASS + "*([+-]?[0-9]+)" + SPACE_CLASS + "*")
 
 
 def int_as_test_reads(text: str) -> Optional[int]:
@@ -146,13 +152,9 @@ def is_positive_int(text: str) -> bool:
     return plain_number(text) and int(text) > 0
 
 
-# bash's [:space:], the characters trim drops.
-_SPACE = " \t\n\r\v\f"
-
-
 def trim(text: str) -> str:
     """<text> with leading and trailing whitespace removed."""
-    return text.strip(_SPACE)
+    return text.strip(SPACE)
 
 
 # bash's default IFS, the characters `read` splits words on.

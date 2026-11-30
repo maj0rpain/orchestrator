@@ -37,6 +37,7 @@ import json
 import re
 from typing import Mapping
 
+from orch.common import SPACE
 from orch.hooks import bash_walk, core
 
 # The line a bypassPermissions rewrite puts before the command.
@@ -178,7 +179,7 @@ class _Scan:
             self.poll = True
             return True
         if self.readers_wanted and not inside and not self.reader and is_reader(head):
-            self.reader = part.lstrip(bash_walk.SPACE)
+            self.reader = part.lstrip(SPACE)
         return False
 
 

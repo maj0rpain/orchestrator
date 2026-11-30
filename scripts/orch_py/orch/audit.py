@@ -39,6 +39,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
     ORCH_DIR_NAME,
+    SPACE_CLASS,
     die,
     dir_stamp,
     exclude_orch_dirs,
@@ -49,12 +50,11 @@ from orch.common import (
     read_raw,
     read_text,
     text_file_write,
+    trim,
     warn,
 )
 from orch.filed_finding import (
     FILED_CATEGORY_NAMES,
-    SPACE,
-    SPACE_CLASS,
     category_label_ensure,
     finding_body_file_new,
     finding_body_file_rewrite,
@@ -247,7 +247,7 @@ def body_parse(body: str) -> Tuple[List[str], List[str]]:
             match = _LOCATION_LINE.fullmatch(line)
             locations.append(match.group(1) if match else "")
         elif line.startswith(MARKER):
-            shas.append(line[len(MARKER):].strip(SPACE))
+            shas.append(trim(line[len(MARKER):]))
     return locations, shas
 
 
@@ -360,17 +360,9 @@ class Run:
         self.findings: List[Finding] = []
 
 
-def _trim(text: str) -> str:
-    return text.strip(SPACE)
-
-
-def _blank(line: str) -> bool:
-    return _trim(line) == ""
-
-
 def list_split(text: str) -> List[str]:
     """<text>'s comma-separated entries, trimmed, empty ones dropped."""
-    return [item for item in (_trim(part) for part in text.split(",")) if item]
+    return [item for item in (trim(part) for part in text.split(",")) if item]
 
 
 def list_lines(text: str) -> List[str]:
@@ -398,7 +390,7 @@ def fields_split(text: str, first: int) -> List[Tuple[str, str, int]]:
         elif fields:
             fields[-1][1] += "\n" + line
         line_number += 1
-    return [(label, _trim(value), at) for label, value, at in fields]
+    return [(label, trim(value), at) for label, value, at in fields]
 
 
 def area_load(directory: str, name: str) -> Optional[Dict[str, Tuple[str, int]]]:
@@ -433,7 +425,7 @@ def ref_find(text: str) -> Optional[Tuple[str, int]]:
     starts: List[int] = []
     lines: List[int] = []
     for number, line in enumerate(text.split("\n") + [""], 1):
-        if line.startswith(FENCE) or _blank(line):
+        if line.startswith(FENCE) or not trim(line):
             if para:
                 found = _para_reference(para, starts, lines)
                 if found:
@@ -514,10 +506,10 @@ def _ranked_sections(path: str) -> List[Tuple[str, str, str, int]]:
             kind = match.group(1)
             if kind not in _SECTION_KINDS:
                 die("ranked.md line %d: unknown line @@ %s" % (number, kind))
-            sections.append([kind, _trim(match.group(3) or ""), "", number])
+            sections.append([kind, trim(match.group(3) or ""), "", number])
         elif sections:
             sections[-1][2] += line + "\n"
-        elif not _blank(line):
+        elif trim(line):
             die("ranked.md line %d: text before the first @@ line" % number)
     return [tuple(section) for section in sections]
 
@@ -668,7 +660,7 @@ def ranked_read(directory: str) -> Run:
     blocks: List[Tuple[str, int]] = []
     top_line = 0
     for kind, arg, text, line in _ranked_sections(directory + "/ranked.md"):
-        body = _trim(text)
+        body = trim(text)
         if kind in counts:
             counts[kind] += 1
             if counts[kind] > 1:
@@ -783,12 +775,12 @@ def md_render(text: str) -> str:
                 fence, code = False, []
             else:
                 code.append(line)
-        elif line.startswith(FENCE) or _blank(line):
+        elif line.startswith(FENCE) or not trim(line):
             if para:
                 out.append(_para("\n".join(para)))
                 para = []
             if line.startswith(FENCE):
-                tag, fence = _trim(line[len(FENCE):]), True
+                tag, fence = trim(line[len(FENCE):]), True
         else:
             para.append(line)
     if para:

@@ -34,12 +34,13 @@ from __future__ import annotations
 import re
 from typing import Callable
 
+from orch.common import SPACE, SPACE_CLASS
+
 # The longest command walk scans; a longer one is not scanned (a false
 # negative), to stay fast.
 MAX_COMMAND = 8192
 
-# bash's [[:space:]] and [[:blank:]].
-SPACE = " \t\n\v\f\r"
+# bash's [[:blank:]].
 BLANK = " \t"
 
 # A test: (part, unquoted text, head, inside) to True, which ends the walk.
@@ -53,9 +54,9 @@ _RUNS = {
     '"': re.compile(r'[^"\\]+'),
 }
 # A trailing lone `|`, which continues the pipeline on the next line.
-_PIPE_AT_END = re.compile(r"\|[ \t\n\v\f\r]*\Z")
+_PIPE_AT_END = re.compile(r"\|" + SPACE_CLASS + r"*\Z")
 # The characters of a word in the compound scan.
-_WORD_RUN = re.compile(r"[^\\ \t\n\v\f\r;&|<>()]+")
+_WORD_RUN = re.compile(r"[^\\" + re.escape(SPACE) + r";&|<>()]+")
 
 # The reserved words that open a compound, each with its letter on the open
 # compounds; the closers, each with the letter it closes; the words after
