@@ -246,4 +246,9 @@ CHECKS = [
           docs.scan_repo_verification),
     Check("each step f site names the branch verification", phrases.scan_names_phrase,
           (phrases.BRANCH_SITES, "branch verification")),
+    Header("the Zen of Python's readers (#4524)"),
+    Check("each Zen of Python reader names docs/zen-of-python.md", phrases.scan_names_phrase,
+          (phrases.ZEN_SITES, phrases.ZEN_DOC)),
+    Check("the Standards reviewer names the Zen Source prefix", phrases.scan_names_phrase,
+          (("agents/orch-reviewer-standards.md",), phrases.ZEN_PREFIX)),
 ]

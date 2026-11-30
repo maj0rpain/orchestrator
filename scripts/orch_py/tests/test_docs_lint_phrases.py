@@ -2,10 +2,13 @@
 tmp_path roots: each listed file, or section of one, names its phrase, read
 flattened so a phrase wrapped across lines still counts - the rule behind the
 Agent settings, stdin, long-command, autopilot docs, PR-writing, turn-final
-reply, issue labels and branch verification checks. Every fixture self-test
-the bash rule held carries over; each test asserts only what the rule returns,
-or what a run of its registry checks prints and exits with."""
+reply, issue labels, branch verification and Zen of Python readers checks.
+Every fixture self-test the bash rule held carries over; each test asserts
+only what the rule returns, or what a run of its registry checks prints and
+exits with."""
 from __future__ import annotations
+
+import pytest
 
 from conftest import answered, lint_section, write
 from orch import docs_lint
@@ -121,3 +124,46 @@ def test_the_antigravity_readme_checks_pass_a_subagents_section_naming_its_phras
     code, out, _ = answered(capsys, docs_lint.main([], str(root), antigravity_readme_checks()))
 
     assert (code, out.endswith("\n3 passed, 0 failed\n")) == (0, True)
+
+
+ZEN_DOC = "docs/zen-of-python.md"
+ZEN_PREFIX = "zen of python | possible"
+STANDARDS_REVIEWER = "agents/orch-reviewer-standards.md"
+ZEN_READERS = (STANDARDS_REVIEWER, "agents/orch-implementer.md", "agents/orch-fixer.md",
+               "agents/orch-code-auditor.md", "skills/orch-audit-code/SKILL.md")
+
+
+def plant_zen_readers(root, omit=None):
+    """The five Zen of Python readers, each naming the doc, the Standards
+    reviewer its Source prefix too - but for <omit>, a (file, phrase) pair
+    whose phrase that file leaves out."""
+    for name in ZEN_READERS:
+        phrases_named = [ZEN_DOC] + ([ZEN_PREFIX] if name == STANDARDS_REVIEWER else [])
+        named = [phrase for phrase in phrases_named if (name, phrase) != omit]
+        write(root, name, "# R", "", *["Read `%s`." % phrase for phrase in named])
+
+
+def test_the_zen_readers_check_passes_every_reader_naming_the_doc_and_the_source_prefix(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    plant_zen_readers(root)
+
+    code, out, _ = answered(capsys, docs_lint.main(
+        [], str(root), lint_section("the Zen of Python's readers (#4524)", of=phrases)))
+
+    assert (code, out.endswith("\n2 passed, 0 failed\n")) == (0, True)
+
+
+@pytest.mark.parametrize("omit", [(name, ZEN_DOC) for name in ZEN_READERS]
+                         + [(STANDARDS_REVIEWER, ZEN_PREFIX)])
+def test_the_zen_readers_check_fails_a_reader_that_stops_naming_its_phrase(
+        tmp_path, lint_env, capsys, omit):
+    root = tmp_path / "root"
+    plant_zen_readers(root, omit=omit)
+
+    code, out, _ = answered(capsys, docs_lint.main(
+        [], str(root), lint_section("the Zen of Python's readers (#4524)", of=phrases)))
+
+    assert code == 1
+    assert [line.strip() for line in out.splitlines() if line.startswith("     ")] == [
+        "%s: does not name %s" % omit]

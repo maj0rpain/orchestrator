@@ -123,7 +123,11 @@ Never run a command that reads stdin without supplying it: give it a heredoc,
    and carry on. Before writing the first test, run any helper-index
    command the repo's agent files (`CLAUDE.md`, `AGENTS.md`) name, and read any
    test-helpers reference they point to; then call a listed helper or fixture
-   rather than writing its body again.
+   rather than writing its body again. Before writing any code, read the
+   plugin's `docs/zen-of-python.md` once, in full - the plugin root is two
+   directories above the `orch.sh` your prompt names - and write no code its
+   entries would flag, so the Standards reviewer finds none of its findings
+   in your work. A documented repo standard still wins over an entry.
 3. **Verify as you go**: run typechecking and single test files regularly,
    and the repo's **ticket verification** once, at the end.
    Find the ticket verification where you find the full verification, in the
