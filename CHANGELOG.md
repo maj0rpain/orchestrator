@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.11
+
+Reword three docstrings in the doctor module (`orch.doctor`) that still
+described the bash version it replaced: a check's registry name is now
+described as the check function's `__name__`, and `default_known` no longer
+calls the held default branch bash's seeded memo.
+
 ## 7.0.10
 
 The golden valid implement handoff fixture's Verification line now names the
