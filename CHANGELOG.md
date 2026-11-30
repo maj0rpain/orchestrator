@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.6
+
+The test audit (`/orchestrator:audit-tests`) now measures a repo's suite in tests, not in the deleted bash harness's sections: about 40 tests or fewer, each test is one part; more, each test file is one part. Its name-filter clause serves runners that select tests by name only, with a pytest `-k 'a or b'` example in place of an ERE alternation of section titles, and the timing mode, the test auditor's location field and the how-it-works command table now speak of tests.
+
 ## 7.0.5
 
 The Coding Standards' rule 5, "Read a process substitution to EOF", now names the remaining bash it governs, `scripts/orch.sh` and `scripts/test/all.sh`, and prescribes a fix that works on bash 3.2: capture the producer's whole output into a variable, then loop over it with a here-string, skipping the loop when the output is empty. It no longer prescribes `mapfile`, which `orch.sh` may not use.
