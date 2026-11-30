@@ -7,12 +7,13 @@ verbs repeat it. The predicate is already shared: `plain_number` in
 
 ## Why this is out of scope
 
-Each copy is two lines, and a helper would not shorten it. The copies also
-differ: each names its own command's usage or context in the message, and
-some exit 2 where the rest exit 1. A helper would need a message parameter on
-every call, and would replace the two lines with one call that a reader must
-look up to learn what the inline form already shows. Coding-standards section
-1 rules that out.
+The copies share the check but not the reaction to it: each words its own
+message, naming its own command's usage or context, and some exit 2 where the
+rest exit 1. Coding-standards section 1 extracts a helper only for call sites
+that share both the shape and the reaction, and these do not. A helper would
+take the whole message from every caller, so a reader would still find the
+words at the call site, plus a lookup to learn what the inline form already
+shows: the check, the message and the exit in one place.
 
 ```python
 # what each verb carries today - the check, the message and the exit in one place
@@ -33,9 +34,9 @@ number and are set apart from these issue-number guards.
 This fits `command-function-decomposition.md`: a verb shows its whole
 precondition check in place.
 
-Reconsider if the guard grows beyond its two lines, for example into a remedy
-hint shared by every caller. Keeping many multi-line copies in step would then
-cost more than the lookup does.
+Reconsider if the copies come to share one reaction - one message form across
+nouns, or a remedy hint every caller adds. Keeping many copies of the same
+reaction in step would then cost more than the lookup does.
 
 ## Prior requests
 
