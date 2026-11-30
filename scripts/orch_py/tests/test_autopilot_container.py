@@ -812,13 +812,21 @@ def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_
                                        % (pid, clone, host_id)), err
 
 
-def test_the_image_starts_the_entry_script_with_python3_and_the_script_exists():
+def test_the_image_starts_the_entry_script_with_python3_under_tini_and_the_script_exists():
     entrypoints = [line for line in DOCKERFILE.read_text().splitlines()
                    if line.startswith("ENTRYPOINT ")]
 
     assert [json.loads(line[len("ENTRYPOINT "):]) for line in entrypoints] == [
-        ["python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]]
+        ["/usr/bin/tini", "--",
+         "python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]]
     assert ENTRY.is_file()
+
+
+def test_the_image_installs_tini_on_its_base_apt_line_beside_python3():
+    base = [line.split() for line in DOCKERFILE.read_text().splitlines()
+            if "apt-get install" in line and "python3" in line.split()]
+
+    assert [("tini" in words) for words in base] == [True]
 
 
 @pytest.mark.parametrize("variable", ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",

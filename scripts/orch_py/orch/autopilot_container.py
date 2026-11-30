@@ -2,7 +2,8 @@
 scripts/orch_py/autopilot_container.py (the image's ENTRYPOINT): it checks
 the environment, sets git and `orchestrator.autopilot.*` up from it, clones
 the repo (or reuses the clone) and execs `orch.sh autopilot watch` in the
-clone, so the watcher is the container's main process. A port of the bash
+clone, so the watcher is the only child of the container's init (tini, PID
+1, which reaps the orphans reparented to it). A port of the bash
 autopilot-container.sh, step for step, with its `orch:` lines, warnings and
 exit codes. Its tests: tests/test_autopilot_container.py.
 
@@ -72,7 +73,7 @@ THROUGH, CAPTURE, TO_STDERR, DISCARD = "through", "capture", "to-stderr", "disca
 
 def watch(command: Sequence[str], directory: str, env: Mapping[str, str]) -> None:
     """Replaces this process with <command>, run in <directory> with <env>:
-    the watcher becomes the container's main process."""
+    the watcher is the only child of the container's init (tini, PID 1)."""
     sys.stdout.flush()
     sys.stderr.flush()
     os.chdir(directory)
@@ -290,7 +291,7 @@ def main(argv: Sequence[str], env: Mapping[str, str]) -> int:
     _clone(env, gh, orch_sh, clone_dir)
     _settings(env, clone_dir, Git(cwd=clone_dir, env=env))
     host_id = _host_id(clone_dir)
-    # 7. The watcher becomes the main process.
+    # 7. The watcher becomes the only child of the container's init (tini, PID 1).
     watch(["bash", orch_sh, "autopilot", "watch"], clone_dir,
           dict(env, PWD=clone_dir, ORCH_HOST_ID=host_id))
     return 0

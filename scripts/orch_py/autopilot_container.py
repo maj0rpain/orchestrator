@@ -1,5 +1,6 @@
 """`python3 autopilot_container.py`: the autopilot container's entrypoint,
-the image's ENTRYPOINT, called through python3 so it relies on no exec bit.
+run by the image's ENTRYPOINT under tini (PID 1), called through python3 so
+it relies on no exec bit.
 It hands the process's argv and a copy of its environment to
 orch.autopilot_container's main, which ends by exec-ing the watcher.
 
