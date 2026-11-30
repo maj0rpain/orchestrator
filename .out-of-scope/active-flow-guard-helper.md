@@ -43,10 +43,9 @@ same. A helper that covered both callers would need a mode for the
 issue-or-branch match and would still leave each caller its own phase switch
 for its messages, so it would save that one fallback line. That is the same
 balance as `review-terminal-state-shared-accessor.md`: callers that react
-differently keep their own few lines. It also fits the file's
-transaction-script style (`command-function-decomposition.md`), where a
-command shows its whole precondition check in place. Merging per-phase
-`case` ladders is turned down separately in `phase-order-single-table.md`.
+differently keep their own few lines. It also fits
+`command-function-decomposition.md`: a verb shows its whole precondition check
+in place.
 
 Reconsider if a third command grows the same guard *with the same reactions*,
 or if the fallback grows beyond one line.
