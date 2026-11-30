@@ -6,9 +6,10 @@ joined onto the one limit line after " - ". Met through the gh fake on its
 store, the main checkout a FakeGit's, the clock handed in - and the pause
 file pinned to github_pause/github-limit, a golden file the deleted bash gh
 adapter's pause put wrote (ADR-0067): the reset NOW + 1800 as the pause
-file holds it. Which processes write the pause and the hit file, the reset capped
-at an hour and a later reset already recorded kept are test_review_rerun.py's
-cases, met through `review rerun`."""
+file holds it - and a failed write's clause following the reset capped at an
+hour. Which processes write the pause and the hit file, the reset capped at an
+hour and a later reset already recorded kept are test_review_rerun.py's cases,
+met through `review rerun`."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -76,6 +77,15 @@ def test_a_failed_pause_write_is_joined_onto_the_limit_line(seed, main):
     stderr = limited(seed, main, {"ORCH_AUTOPILOT": "1"})
 
     assert stderr == (LIMIT % "2027-01-15T08:30:00Z"
+                      + " - could not write the GitHub limit pause under %s\n" % main)
+
+
+def test_a_failed_pause_write_follows_a_reset_named_an_hour_on(seed, main):
+    pause_of(main).mkdir(parents=True)
+
+    stderr = limited(seed, main, {"ORCH_AUTOPILOT": "1"}, reset=NOW + 7200)
+
+    assert stderr == (LIMIT % "2027-01-15T09:00:00Z"
                       + " - could not write the GitHub limit pause under %s\n" % main)
 
 

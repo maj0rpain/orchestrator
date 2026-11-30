@@ -165,18 +165,20 @@ def github_reset_cap(epoch: int, now: float) -> int:
 
 
 def github_limit_record(env: Mapping[str, str], reset: int, now: float,
-                        main_checkout: Callable[[], Optional[str]]) -> List[str]:
+                        main_checkout: Callable[[], Optional[str]]) -> Tuple[int, List[str]]:
     """The GitHub limit record of <reset>: in an autopilot process -
     a tick or the session wrapper, each by a flag of its own, or a session
     (ORCH_AUTOPILOT=1) - the GitHub limit pause under the main checkout
     <main_checkout> answers (None when it cannot be read), its reset capped
     at an hour from <now>, kept if a later one is recorded; in a session,
     which has the wrapper's hit file path, the hit file too. A plain process
-    writes nothing. Never fails: one clause per failed write, in order, for
-    the limit line to carry."""
+    writes nothing. Never fails. Returns the reset this call records - capped
+    in an autopilot process, whatever the writes do, and <reset> as read in
+    a plain one; never a later one already recorded - for the limit line to
+    name, and one clause per failed write, in order, for it to carry."""
     if not (autopilot_active(env) or env.get("ORCH_AUTOPILOT_TICK", "")
             or env.get("ORCH_AUTOPILOT_RUN", "")):
-        return []
+        return reset, []
     capped = github_reset_cap(reset, now)
     clauses = []
     main = main_checkout()
@@ -188,7 +190,7 @@ def github_limit_record(env: Mapping[str, str], reset: int, now: float,
     hit = env.get("ORCH_AUTOPILOT_HIT_FILE", "")
     if autopilot_active(env) and hit and not pause_put(hit, capped):
         clauses.append("could not write the GitHub limit hit file " + hit)
-    return clauses
+    return capped, clauses
 
 
 # --- the noun -------------------------------------------------------------------

@@ -225,11 +225,38 @@ def test_a_plain_process_meeting_a_limit_records_nothing(root, seed, capsys, mai
     assert not hit.exists()
 
 
-def test_a_reset_past_the_hour_is_recorded_an_hour_on(root, seed, capsys, main):
-    code = limited(seed, root, main, AUTOPILOT, reset=NOW + 7200)
+@pytest.mark.parametrize("env, hit_text", [
+    (lambda hit: dict(AUTOPILOT, ORCH_AUTOPILOT_HIT_FILE=str(hit)), "2027-01-15T09:00:00Z\n"),
+    (lambda hit: dict(CLAUDE, ORCH_AUTOPILOT_TICK="1"), None),
+    (lambda hit: dict(CLAUDE, ORCH_AUTOPILOT_RUN="1"), None),
+], ids=["session", "tick", "wrapper"])
+def test_a_reset_past_the_hour_is_named_and_recorded_an_hour_on(root, seed, capsys, main,
+                                                                 tmp_path, env, hit_text):
+    hit = tmp_path / "run" / "7.hit"
+
+    code = limited(seed, root, main, env(hit), reset=NOW + 7200)
+
+    assert answered(capsys, code) == (2, "", limit_death("2027-01-15T09:00:00Z"))
+    assert pause_of(main).read_text() == "2027-01-15T09:00:00Z\n"
+    assert (hit.read_text() if hit.exists() else None) == hit_text
+
+
+def test_a_plain_process_names_a_reset_past_the_hour_as_read(root, seed, capsys, main):
+    code = limited(seed, root, main, CLAUDE, reset=NOW + 7200)
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T10:00:00Z"))
-    assert pause_of(main).read_text() == "2027-01-15T09:00:00Z\n"
+    assert not (main / ".orchestrator").exists()
+
+
+def test_a_reset_past_the_hour_is_named_an_hour_on_while_a_later_pause_is_kept(root, seed,
+                                                                               capsys, main):
+    pause_of(main).parent.mkdir(parents=True)
+    pause_of(main).write_text("2027-01-15T09:30:00Z\n")
+
+    code = limited(seed, root, main, AUTOPILOT, reset=NOW + 7200)
+
+    assert answered(capsys, code) == (2, "", limit_death("2027-01-15T09:00:00Z"))
+    assert pause_of(main).read_text() == "2027-01-15T09:30:00Z\n"
 
 
 def test_a_later_reset_already_recorded_is_kept(root, seed, capsys, main):

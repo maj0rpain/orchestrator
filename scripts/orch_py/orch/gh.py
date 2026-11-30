@@ -653,7 +653,9 @@ class Limits:
     (orch.autopilot's github_limit_record: the GitHub limit pause under the
     main checkout <main_checkout> answers, and a session's hit file), each
     failed write one clause joined onto the limit line after " - ", as the
-    bash gh adapter joined them.
+    bash gh adapter joined them. The limit line names the reset the record
+    returns: in an autopilot process the one it records, capped at an hour
+    ahead, and in any other the reset as read.
 
     Two settings serve a re-callable wait, `review ci`'s: <wait>, the open
     wait (an orch.wait OpenWait), asked whether a first secondary limit's
@@ -714,15 +716,17 @@ class Limits:
         return latest or int(self.now()) + LIMIT_RESET_FALLBACK
 
     def message(self) -> str:
-        """The one limit line, naming the reset, any failed write of the
-        autopilot record joined on after " - "."""
-        reset = self.reset()
+        """The one limit line, naming the reset the GitHub limit record
+        returns - the one this call records, capped in an autopilot process,
+        as read otherwise - any failed write of the record joined on after
+        " - "."""
+        reset, clauses = github_limit_record(self.env, self.reset(), self.now(),
+                                             self.main_checkout)
         line = (
             "GitHub API rate limit reached - it resets at %s. An autopilot session"
             " ends its turn now and does not retry; the watcher picks the work up"
             " after the reset." % epoch_iso(reset)
         )
-        clauses = github_limit_record(self.env, reset, self.now(), self.main_checkout)
         return line + " - " + "; ".join(clauses) if clauses else line
 
 
