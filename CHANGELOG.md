@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.7
+
+The fixer, implementer and resolver agents' local flaky rule now reruns the
+failing test by the narrowest command the repo's instructions give for running
+it, in place of a test "section" a pytest suite no longer has; the fixer's
+CI-found rerun uses the same phrase, and a docs-lint check pins it at every
+site.
+
 ## 7.0.6
 
 The test audit (`/orchestrator:audit-tests`) now measures a repo's suite in tests, not in the deleted bash harness's sections: about 40 tests or fewer, each test is one part; more, each test file is one part. Its name-filter clause serves runners that select tests by name only, with a pytest `-k 'a or b'` example in place of an ERE alternation of section titles, and the timing mode, the test auditor's location field and the how-it-works command table now speak of tests.
