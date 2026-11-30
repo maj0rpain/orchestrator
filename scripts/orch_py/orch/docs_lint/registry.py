@@ -7,6 +7,10 @@ from orch.docs_lint import (agents, audits, capabilities, changelog, commands, d
                             junie, names, orch_sh, phrases, review_pass, shell, skills)
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
+# The Antigravity README's section on its native subagents and their agent
+# setting, the counterpart of the Junie README's Agent settings on Junie.
+ANTIGRAVITY_SUBAGENTS = "docs/antigravity/README.md|## Subagents and agent settings"
+
 CHECKS = [
     Title("docs lint"),
     Header("skill names (ADR-0014)"),
@@ -80,6 +84,13 @@ CHECKS = [
     Check("the Junie README's Agent settings on Junie section names orch.sh doctor",
           phrases.scan_names_phrase, (("docs/junie/README.md|## Agent settings on Junie",),
                                       "orch.sh doctor")),
+    Check("the Antigravity README has a Subagents and agent settings section naming"
+          " --host antigravity",
+          phrases.scan_names_phrase, ((ANTIGRAVITY_SUBAGENTS,), "--host antigravity")),
+    Check("the Antigravity README's Subagents and agent settings section names agent sync",
+          phrases.scan_names_phrase, ((ANTIGRAVITY_SUBAGENTS,), "agent sync")),
+    Check("the Antigravity README's Subagents and agent settings section names orch.sh doctor",
+          phrases.scan_names_phrase, ((ANTIGRAVITY_SUBAGENTS,), "orch.sh doctor")),
     Header("stdin guard instruction (#2003)"),
     Check("the six Bash-running agents name </dev/null in their Stdin section",
           phrases.scan_names_phrase, (phrases.STDIN_AGENTS, "</dev/null")),

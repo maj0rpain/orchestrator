@@ -55,14 +55,81 @@ on or leaves unverified, checks for stray skills-only copies in
 runs on `python3` 3.9 or newer, reporting the one it runs on; without one, it
 dies naming the install.
 
+## Subagents and agent settings
+
+Standalone `agy` starts the plugin's agents natively through
+`invoke_subagent`, from generated, git-excluded copies in the checkout's
+`.agents/agents/orch-*.md` (ADR-0069). Antigravity does not know Claude Code's
+tool names, so the plugin's own `agents/` files fail fast there; a workspace
+copy of the same name wins over the plugin's agent, so the copy is what runs.
+`orch.sh agent sync` writes one copy for every agent with a role - every agent
+but the Claude-Code-only `orch-autopilot-planner` - even when every role is
+`inherit`, each with:
+
+- the sync marker line, `# written by orch.sh agent sync`, right after its
+  opening `---`;
+- its `tools:` list translated to Antigravity CLI's names, in order: `Read` to
+  `read_file`, `Edit` to `edit_file`, `Write` to `write_file`, `Grep` to
+  `grep_search`, `Glob` to `find_by_name`, `Bash` to `run_command`, so the
+  lenses, reviewers and auditors keep their mechanical tool allowlists;
+- `mainAgent: false`, which keeps the internal agents out of `agy`'s
+  main-agent choices while they stay invocable;
+- `model: <tier>`, only when the role's tier is not `inherit`.
+
+Every skill but the read-only audits (`orch-audit-docs`, `orch-audit-code`,
+`orch-audit-tests`) runs `agent sync` once per run, before its first plugin
+agent: on Antigravity, bare `agent sync` syncs Antigravity's copies alone. It
+then starts each agent by its bare name, `TypeName: "orch-<name>"` with no
+`orchestrator:` prefix and no `Model` argument (the copy carries the tier),
+and resumes a finished subagent with `send_message` to its `conversationId`.
+
+The read-only audits run no `agent sync` (ADR-0060). Run `orch.sh agent sync
+--host antigravity` yourself first for their hunters to run natively, with
+their tool allowlist and the `auditor` tier; in a checkout never synced, an
+audit starts a general-purpose subagent briefed with the hunter's file and
+tells you so.
+
+Antigravity's agent setting is a model tier per role, set with `--host
+antigravity`. For example, to run the reviewers on the `pro` tier:
+
+```
+orch.sh agent set reviewer --host antigravity --model pro
+```
+
+That stores `orchestrator.antigravity.model.reviewer` in git config and syncs
+the copies. A tier is `flash_lite`, `flash`, `pro` or `inherit`: `agy` takes
+only tier names in an agent's `model:` and silently drops an agent whose
+`model:` holds a raw model ID, so `set` refuses one. Antigravity has no effort
+setting, so `--effort` is refused. `orch.sh agent get reviewer --host
+antigravity` prints the one line `model <tier|inherit>`, and `orch.sh agent
+clear reviewer --host antigravity` (or `--model inherit`) rewrites the role's
+copies without `model:`, never deleting them.
+
+Sync deletes a marked copy only once its agent is gone from the plugin, and
+never touches an `orch-*.md` without the marker: it refuses, naming each such
+file, before writing anything. From Claude Code or a plain terminal, bare
+`agent sync` syncs Antigravity's copies only once the checkout holds a local
+Antigravity setting or a marked copy; `--host antigravity` syncs them from any
+host.
+
+Run `orch.sh doctor` to check the setting. It lists each role's Antigravity
+tier on every host, and fails on a tier that is not allowed or on a hand-set
+`orchestrator.antigravity.effort.<role>` key. On Antigravity, or once the
+checkout holds a local Antigravity setting or `.agents/agents/orch-*.md` files,
+it also warns when the copies are missing, stale, extra or unmarked, naming
+`orch.sh agent sync --host antigravity` as the remedy.
+
 ## Current fallbacks
 
-- **Plugin subagents (#4056)**: native loading of `agents/` is not wired yet,
-  so skills start a fresh general-purpose subagent briefed with the agent's
-  file under `agents/` (using `invoke_subagent` in standalone `agy`, or
-  `delegate_task` when running through T3 Code so subagents inherit runtime
-  permissions: #4055's review passes saw `invoke_subagent` subagents there
-  time out on tool approvals it never surfaced).
+- **Subagents in T3 Code**: through T3 Code's ACP, `invoke_subagent`
+  subagents hit 60 s tool-approval timeouts (`agy 1.5.13` to `1.5.14`), so
+  where `delegate_task` is available skills start subagents with it instead,
+  as a fresh general-purpose subagent briefed with the agent's file, and
+  record that as a host fallback. `agy 1.5.16`'s changelog says the stall is
+  fixed; #4493 re-tests it.
+- **Read-only audits in an unsynced checkout**: they run no `agent sync`
+  (ADR-0060), so without copies their hunters start as general-purpose
+  subagents briefed with the hunter's file, which the audit reports to you.
 - **Lifecycle hooks (#4057)**: planning-context injection, the planning edit
   guard, the batch paste guard, and the Bash stdin/pgrep guard hooks are not
   wired yet; skills follow their documented fallbacks and `orch.sh init` checks

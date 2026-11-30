@@ -47,14 +47,18 @@ orch.sh agent set reviewer --host junie --model gpt-5 --effort high
 ```
 
 That stores `orchestrator.junie.model.reviewer` and
-`orchestrator.junie.effort.reviewer` in git config and runs `orch.sh agent
-sync`, which writes generated copies of the role's agents into the checkout's
-`.junie/agents/` (git-excluded, never committed). Junie runs a project copy in
-place of the plugin's agent of the same name. On Junie every skill but the
-read-only audits (`audit-docs`, `audit-code`, `audit-tests`) runs `agent sync`
-once per run, before its first plugin agent; run `orch.sh agent sync` yourself
-before an audit
-for its hunters to carry the `auditor` setting.
+`orchestrator.junie.effort.reviewer` in git config and syncs Junie's copies, as
+`orch.sh agent sync --host junie` does: generated copies of the role's agents
+in the checkout's `.junie/agents/` (git-excluded, never committed). Junie runs
+a project copy in place of the plugin's agent of the same name. On Junie every
+skill but the read-only audits (`audit-docs`, `audit-code`, `audit-tests`)
+runs `agent sync` once per run, before its first plugin agent; run `orch.sh
+agent sync --host junie` yourself before an audit for its hunters to carry the
+`auditor` setting.
+
+Bare `orch.sh agent sync` syncs Junie's copies on Junie, from Claude Code and
+from a plain terminal, as it always has; on Antigravity it syncs Antigravity's
+copies alone. `--host junie` names Junie from any host.
 
 A model is a Junie LLM name or `custom:<profile-id>`, never an alias: Junie's
 aliases resolve unpredictably (`opus` runs an old Opus). LLM names come from
@@ -66,8 +70,8 @@ An unknown model name falls back silently to the session's model, and the
 subagent still reports success. To check the setting took:
 
 - Run `orch.sh doctor`. It lists each role's Junie setting, warns when the
-  checkout's copies are missing, stale or extra, shows what each `orch-*` agent
-  ran on in your last Junie session, and fails on a model Junie did not
-  recognise.
+  checkout's copies are missing, stale or extra (its remedy, `orch.sh agent
+  sync --host junie`, works from any host), shows what each `orch-*` agent ran
+  on in your last Junie session, and fails on a model Junie did not recognise.
 - Look at the agent block in Junie's TUI.
 - Read `~/.junie/sessions/<id>/events.jsonl`.
