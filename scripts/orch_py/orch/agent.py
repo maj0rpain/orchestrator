@@ -691,16 +691,24 @@ def _apply_sync(
         _apply_plan(plan, cache, host)
 
 
+def _has_local_setting(cache: ConfigCache, host: str) -> bool:
+    """Whether the checkout holds a local key of one of <host>'s setting
+    kinds for any role - never a global key, nor a stray key of a kind the
+    host has no setting of."""
+    return any(
+        cache.scoped("local", agent_key(host, kind, role)) is not None
+        for kind in HOST_SPECS[host].kinds
+        for role in AGENT_ROLES
+    )
+
+
 def agent_opted_in(cache: ConfigCache, root: str, host: str) -> bool:
     """Whether the checkout at <root> has opted into the syncing host
     <host>'s copies: a local setting of one of its kinds for a role, or a
     marked copy in its copy directory. A --global key never opts in."""
-    spec = HOST_SPECS[host]
-    for kind in spec.kinds:
-        for role in AGENT_ROLES:
-            if cache.scoped("local", agent_key(host, kind, role)) is not None:
-                return True
-    copies = spec.copies
+    if _has_local_setting(cache, host):
+        return True
+    copies = HOST_SPECS[host].copies
     if copies is None:
         return False
     directory = os.path.join(root, copies.directory)
@@ -1233,17 +1241,6 @@ def _check_sync_drift(
         ))
     else:
         records.append(("remedy", "orch.sh agent sync --host %s" % host))
-
-
-def _has_local_setting(cache: ConfigCache, host: str) -> bool:
-    """Whether the checkout holds a local key of one of <host>'s setting
-    kinds for any role - never a global key, nor a stray key of a kind the
-    host has no setting of."""
-    return any(
-        cache.scoped("local", agent_key(host, kind, role)) is not None
-        for kind in HOST_SPECS[host].kinds
-        for role in AGENT_ROLES
-    )
 
 
 def _drift_checked(cache: ConfigCache, root: str, env: Mapping[str, str], host: str) -> bool:
