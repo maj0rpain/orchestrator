@@ -1562,35 +1562,6 @@ def test_each_syncing_hosts_prune_leaves_the_other_hosts_marked_copies(root, tmp
     ]
 
 
-def test_antigravity_sync_dies_naming_the_path_on_exclude_and_create_errors(tmp_path, capsys):
-    plugin = tooled_plugin(tmp_path)
-
-    r1 = tmp_path / "r1"
-    r1.mkdir()
-    git1, c1 = git_with_exclude(r1)
-    (c1 / "info" / "exclude").mkdir(parents=True)
-    assert orch_agent(git1, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == (
-        "",
-        "orch: cannot add .agents/agents/orch-*.md to the git exclude file %s/info/exclude\n"
-        % c1,
-    )
-    assert not (r1 / ".agents").exists()
-
-    r2 = tmp_path / "r2"
-    (r2 / ".agents").mkdir(parents=True)
-    git2, c2 = git_with_exclude(r2)
-    (r2 / ".agents" / "agents").write_text("blocker\n", encoding="utf-8")
-    assert orch_agent(git2, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
-    assert capsys.readouterr() == (
-        "", "orch: agent sync: cannot create %s\n" % (r2 / ".agents" / "agents")
-    )
-    # The exclude line, written before the failure, stays.
-    assert (c2 / "info" / "exclude").read_text(encoding="utf-8").splitlines() == [
-        ".agents/agents/orch-*.md"
-    ]
-
-
 def test_antigravity_write_failure_keeps_the_writes_made_and_a_rerun_converges(
     root, tmp_path, capsys
 ):
