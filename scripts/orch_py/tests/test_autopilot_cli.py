@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, REAL_KILL, alive, comments_of, labels_of, origin_clone,
-                      run_git, stop, until)
+from conftest import (GLOBAL_CONFIG, alive, comments_of, kill_recorded, labels_of,
+                      origin_clone, run_git, stop, until)
 from orch import liveness
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -75,11 +75,7 @@ class Processes:
         return proc
 
     def end(self):
-        for pid in self.pids:
-            try:
-                REAL_KILL(pid, signal.SIGKILL)
-            except OSError:
-                pass
+        kill_recorded(*self.pids)
         stop(*self.started)
 
 

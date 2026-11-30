@@ -1,6 +1,7 @@
 """conftest's stop(*started, group=False), the one way a fixture teardown
-stops the processes it started: on real tiny processes, each checked by how it
-ended."""
+stops the processes it started, and kill_recorded(*pids, group=False), the one
+way it signals the pids it only recorded: on real tiny processes, each checked
+by how it ended."""
 from __future__ import annotations
 
 import os
@@ -11,7 +12,7 @@ import time
 import pytest
 
 import conftest
-from conftest import stop
+from conftest import kill_recorded, stop
 
 GROUPS = pytest.mark.parametrize("group", [False, True], ids=["process", "group"])
 
@@ -57,22 +58,7 @@ def test_a_process_is_killed_while_the_test_fakes_kill_and_killpg(
 
 
 @GROUPS
-def test_a_process_still_there_when_the_wait_runs_out_fails_the_stop_naming_it(
-        sleepers, monkeypatch, group):
-    popen = sleepers()
-    monkeypatch.setattr(conftest, "REAL_KILL", lambda pid, sig: None)
-    monkeypatch.setattr(conftest, "REAL_KILLPG", lambda pgid, sig: None)
-    monkeypatch.setattr(conftest, "TEARDOWN_WAIT", 0.2)
-    start = time.monotonic()
-
-    with pytest.raises(pytest.fail.Exception, match="process %d " % popen.pid):
-        stop(popen, group=group)
-
-    assert (time.monotonic() - start < 2, popen.poll()) == (True, None)
-
-
-@GROUPS
-def test_one_process_still_there_leaves_every_other_one_killed(
+def test_a_process_still_there_when_the_wait_runs_out_fails_the_stop_naming_it_and_every_other_one_killed(
         sleepers, monkeypatch, group):
     stuck, others = sleepers(), [sleepers(), sleepers()]
     real = conftest.REAL_KILLPG if group else conftest.REAL_KILL
@@ -83,10 +69,24 @@ def test_one_process_still_there_leaves_every_other_one_killed(
 
     monkeypatch.setattr(conftest, "REAL_KILLPG" if group else "REAL_KILL", all_but_stuck)
     monkeypatch.setattr(conftest, "TEARDOWN_WAIT", 0.2)
+    start = time.monotonic()
 
     with pytest.raises(pytest.fail.Exception) as failed:
         stop(stuck, *others, group=group)
 
-    assert ("process %d " % stuck.pid in str(failed.value),
-            [popen.returncode for popen in others]) == (
-                True, [-signal.SIGKILL, -signal.SIGKILL])
+    assert (time.monotonic() - start < 2, "process %d " % stuck.pid in str(failed.value),
+            stuck.poll(), [popen.returncode for popen in others]) == (
+                True, True, None, [-signal.SIGKILL, -signal.SIGKILL])
+
+
+@GROUPS
+def test_a_recorded_pid_is_killed_while_the_test_fakes_kill_and_killpg_and_a_gone_one_is_no_error(
+        sleepers, monkeypatch, group):
+    popen, gone = sleepers(), subprocess.Popen(["true"], start_new_session=True)
+    gone.wait()
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    monkeypatch.setattr(os, "killpg", lambda pgid, sig: None)
+
+    kill_recorded(gone.pid, popen.pid, group=group)
+
+    assert popen.wait(timeout=5) == -signal.SIGKILL

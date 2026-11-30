@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -18,11 +17,11 @@ import time
 import pytest
 
 from conftest import (
-    REAL_KILLPG,
     VERIFICATION_KNOBS,
     committed,
     git_repo,
     gone,
+    kill_recorded,
     path_without,
     run_git as git,
     stop,
@@ -549,11 +548,7 @@ def planted():
         return pid
 
     yield plant
-    for group in groups:
-        try:
-            REAL_KILLPG(group, signal.SIGKILL)
-        except OSError:
-            pass
+    kill_recorded(*groups, group=True)
 
 
 @pytest.mark.skipif(not os.path.isdir("/proc/self"), reason="bash records /proc start times")

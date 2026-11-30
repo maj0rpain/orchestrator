@@ -96,6 +96,19 @@ def stop(*started, group=False):
                     % (", ".join(left), TEARDOWN_WAIT))
 
 
+def kill_recorded(*pids, group=False):
+    """Sends SIGKILL to each of <pids>, processes a test only recorded, never
+    started as a Popen it can wait for, or with <group> the process group each
+    leads, through the real kill saved above, and waits for none. A pid
+    already gone is no error."""
+    kill = REAL_KILLPG if group else REAL_KILL
+    for pid in pids:
+        try:
+            kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 @pytest.fixture
 def store(tmp_path):
     """The gh fake's store, an empty directory: tmp_path/store."""

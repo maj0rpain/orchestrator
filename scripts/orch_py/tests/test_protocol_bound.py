@@ -76,6 +76,7 @@ def suite(directory, teardown=30, call=0, marker="", ini=""):
 # Each case's suite, then how it is run.
 CASES = {
     "hung-teardown": ({}, dict(args=("--timeout=1",))),
+    "no-faulthandler-plugin": ({}, dict(args=("-p", "no:faulthandler", "--timeout=1"))),
     "xdist": ({}, dict(args=("-n", "1", "--timeout=1"))),
     "marker": ({"marker": "@pytest.mark.timeout(2)"}, dict(args=("--timeout=1",))),
     "settings": ({"ini": "timeout = 1\n"}, {}),
@@ -102,9 +103,10 @@ def runs(tmp_path_factory):
         yield {name: pool.submit(run, name) for name in CASES}
 
 
+@pytest.mark.parametrize("case", ["hung-teardown", "no-faulthandler-plugin"])
 def test_a_hung_teardown_after_a_failure_is_cut_by_twice_the_timeout_with_every_stack_dumped(
-        runs):
-    run = runs["hung-teardown"].result()
+        runs, case):
+    run = runs[case].result()
 
     assert (run.code != 0, STACK_DUMP in run.err) == (True, True), run.err
     assert 2 <= run.elapsed < WELL_UNDER

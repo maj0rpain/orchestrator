@@ -46,8 +46,14 @@ __all__ = ("pytest_configure", "pytest_exception_interact", "pytest_runtest_prot
 
 def pytest_configure(config):
     """Refuses a run that sets pytest's faulthandler_timeout, then keeps a
-    duplicate of the real stderr: capture is suspended here."""
-    if float(config.getini("faulthandler_timeout") or 0) > 0:
+    duplicate of the real stderr: capture is suspended here. With pytest's
+    faulthandler plugin off, the setting does not exist and nothing is
+    refused."""
+    try:
+        faulthandler_timeout = config.getini("faulthandler_timeout")
+    except ValueError:
+        faulthandler_timeout = None
+    if float(faulthandler_timeout or 0) > 0:
         raise pytest.UsageError(
             "protocol_bound: faulthandler_timeout is set, and its dump would replace the"
             " protocol bound's - a process has one faulthandler timer - and never end the"
