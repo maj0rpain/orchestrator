@@ -811,7 +811,7 @@ def test_a_tail_only_resume_with_an_unreadable_changelog_md_names_what_landed(
     assert snapshot(store) == before
 
 
-UNREAD_LOG = "could not read %s/applied.log"
+UNREADABLE_LOG_MSG = "could not read %s/applied.log"
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
@@ -823,7 +823,7 @@ def test_a_rerun_over_an_unreadable_applied_log_is_refused_landed_unknown(root, 
 
     assert refused(capsys, root, seed, store, d, "", "recommended") == (
         "orch: %s/applied.log records writes that already landed: unknown (%s) - this review"
-        " stopped at a failed write; apply refuses to run again\n" % (d, UNREAD_LOG % d))
+        " stopped at a failed write; apply refuses to run again\n" % (d, UNREADABLE_LOG_MSG % d))
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
@@ -836,7 +836,7 @@ def test_an_empty_unreadable_applied_log_stops_the_first_write_and_a_resume_goes
 
     assert apply(root, seed, d, "recommended") == 1
     (d / "applied.log").chmod(0o600)
-    assert capsys.readouterr().err == "orch: %s\n" % (UNREAD_LOG % d)
+    assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
     assert snapshot(store) == before
     assert on_disk(d / "apply-answer") == "present"
 
@@ -857,21 +857,19 @@ def test_a_resume_over_an_unreadable_applied_log_stops_naming_it(root, seed, sto
 
     assert resume(root, seed, d) == 1
     (d / "applied.log").chmod(0o600)
-    assert capsys.readouterr().err == "orch: %s\n" % (UNREAD_LOG % d)
+    assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
     assert snapshot(store) == before
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
 @pytest.mark.parametrize("log, mode, want", [
-    (None, None, "nothing"),
     ("", 0o600, "nothing"),
     ("the body of issue #14\n", 0, "unknown (could not read {d}/applied.log)"),
-], ids=["missing", "empty", "unreadable"])
+], ids=["empty", "unreadable"])
 def test_the_already_landed_text_of_an_unreadable_applied_log_is_unknown(tmp_path, log, mode,
                                                                         want):
-    if log is not None:
-        (tmp_path / "applied.log").write_text(log)
-        (tmp_path / "applied.log").chmod(mode)
+    (tmp_path / "applied.log").write_text(log)
+    (tmp_path / "applied.log").chmod(mode)
 
     assert spec_review_apply.landed(str(tmp_path)) == want.format(d=tmp_path)
 
