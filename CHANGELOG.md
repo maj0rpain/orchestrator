@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.12
+
+Drop a stale clause from the spec-review noun's module docstring: its `wait`
+paragraph no longer says the stored total's key is bash's, so that a wait begun
+under either language goes on under the other. The bash spec-review noun has
+been gone since the noun's cutover to Python, so the sentence now ends at the
+key.
+
 ## 7.0.11
 
 Reword three docstrings in the doctor module (`orch.doctor`) that still
