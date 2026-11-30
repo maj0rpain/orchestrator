@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.15
+
+Drop the "converted noun", "Python side" and "Python noun" qualifiers from the
+`orch` package's docstrings and comments, its tests, its dev requirements and
+CONTRIBUTING's Layout section. Every `orch.sh` noun is now Python, so each
+passage now says what the module is, with no bash side to set it against: the
+gh and git adapters are the one place the orch package runs `gh` and `git`.
+Sentences that tell the history of the move are unchanged. No code changes.
+
 ## 7.0.14
 
 Rewrite the comments and docstrings across the `orch` package and its tests
