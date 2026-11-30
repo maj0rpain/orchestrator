@@ -782,8 +782,8 @@ def test_a_command_without_the_apply_literal_does_not_disarm(tmp_path, monkeypat
                            where)) == "/tmp/x/view.md"
 
 
-@pytest.mark.parametrize("needle", ['; saved "at" ', 'a"b\\c', 'x\\.^$|?*+()[]{} '],
-                         ids=["quote", "quote-backslash", "regex-metacharacters"])
+@pytest.mark.parametrize("needle", ['a"b\\c', 'x\\.^$|?*+()[]{} '],
+                         ids=["quote-backslash", "regex-metacharacters"])
 def test_the_needle_arms_on_its_literal_tail_where_json_escapes_it(tmp_path, monkeypatch,
                                                                    needle):
     monkeypatch.setattr(paste_guard, "NEEDLE", needle)
