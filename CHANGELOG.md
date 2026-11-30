@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.2
+
+A malformed open-issues, blocker or blocker-states listing from gh now fails with one message, `gh answered a listing that does not parse: <line>`, naming the line that failed. The open-issues listing used to omit the line, and the two blocker listings said `gh answered a blocker that does not parse: <line>`. The gh adapter's two number-per-line parsers no longer take a callback for their wording, and the gh fake's stale blocker listing fails with the same message as the adapter.
+
 ## 7.0.1
 
 The autopilot now reads only real session logs, named `<issue>-<phase>-<YYYYMMDD-HHMMSS>.log`, from its logs directory. A stray `.log` file there, such as `5-spec-notes.log`, is no longer taken for an issue's newest session log, so the tick's stale-claim stop quotes and links only the dead session's real log, or says `no session log`. `autopilot-up`'s busy probe likewise reads a live run's phase only from its session log, so a stray file no longer shows as a phase.
