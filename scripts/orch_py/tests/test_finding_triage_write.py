@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (GH_502, checkout, comments_of, labels_doc, labels_of, outcome, read,
-                      snapshot, write_labels_doc)
+                      snapshot, unwritable_temp_file, write_labels_doc)
 from orch import finding_triage
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
@@ -414,16 +414,6 @@ def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, store,
                " - nothing was posted\n")
     assert comments_of(store, 2) == []
     assert state_of(store, 2) == ("OPEN", "")
-
-
-def unwritable_temp_file(tmp):
-    """A temporary-file maker whose file, made under <tmp>, cannot be
-    written: its descriptor is opened read-only."""
-    def mkstemp():
-        fd, path = tempfile.mkstemp(dir=str(tmp))
-        os.close(fd)
-        return os.open(path, os.O_RDONLY), path
-    return mkstemp
 
 
 def test_a_temp_file_that_cannot_be_written_dies_naming_the_comment_file_posting_nothing(

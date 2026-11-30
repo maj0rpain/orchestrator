@@ -576,12 +576,12 @@ def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
             continue
         tail = (" - comments posted: %s; the recorded phase is unchanged, so a re-run"
                 " retires the rest" % (", ".join(posted) or "none"))
-        on = " handoff comment on issue #%s" % issue
+        unmade = ("could not create a temp file for the retired %s handoff comment on issue"
+                  " #%s%s" % (stem, issue, tail))
+        unwritten = ("could not write the retired %s handoff comment on issue #%s%s"
+                     % (stem, issue, tail))
         with temp_text_file(marked_comment_write("handoff", stem, "retired") + RETIRED_TEXT,
-                            "could not create a temp file for the retired %s%s%s"
-                            % (stem, on, tail),
-                            "could not write the retired %s%s%s" % (stem, on, tail),
-                            mkstemp) as path:
+                            unmade, unwritten, mkstemp) as path:
             try:
                 gh.issue_comment(int(issue), path)
             except GhFailed as failed:

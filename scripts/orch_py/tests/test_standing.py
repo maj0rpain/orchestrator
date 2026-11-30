@@ -16,7 +16,8 @@ import socket
 
 import pytest
 
-from conftest import comments_of, died_of, fake, hold_flow, labels_of, marker_of, snapshot
+from conftest import (comments_of, died_of, fake, hold_flow, labels_of, marker_of, snapshot,
+                      unwritable_temp_file)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die,
@@ -521,16 +522,15 @@ def test_a_stop_whose_body_file_cannot_be_made_dies_after_its_label(
 def test_a_stop_whose_body_cannot_be_written_posts_nothing_and_leaves_no_file(
         seed, store, capsys, chain_of, tmp_path):
     tr_seed(seed, 72, "orch:spec", "orch:running")
-    body = tmp_path / "body"
-
-    def unwritable():
-        return os.open(str(body), os.O_RDONLY | os.O_CREAT), str(body)
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    unwritable = unwritable_temp_file(tmp)
 
     assert died_of(capsys, lambda: standing_stop(chain_of(72, mkstemp=unwritable), "failure",
                                                  "spec", "boom"))[2] == (
         "orch: could not write the temp file to post the failure comment - writes that landed:"
         " added needs-human, removed orch:limited; the claim stays held\n")
-    assert (seed.claim_held(72), comments_of(store, 72), body.exists()) == (True, [], False)
+    assert (seed.claim_held(72), comments_of(store, 72), os.listdir(str(tmp))) == (True, [], [])
 
 
 def test_ask_with_a_blank_phase_dies_before_any_write(seed, store, capsys, chain_of):

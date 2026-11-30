@@ -2,12 +2,12 @@
 retire a redo sets the stale ones aside with, in each Handoff store."""
 from __future__ import annotations
 
-import os
 import tempfile
 
 import pytest
 
-from conftest import GH_502, comments_of, died_of, fake, flow_state, orch_files, read
+from conftest import (GH_502, comments_of, died_of, fake, flow_state, orch_files, read,
+                      unwritable_temp_file)
 from orch.handoff import handoff_retire, handoffs_due, handoffs_written_from
 
 
@@ -135,12 +135,12 @@ def test_the_comment_retire_s_temp_file_death_names_the_comments_already_posted(
     flow_state(root, "review", 7)
     handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
                      "<!-- orch:handoff 02-spec -->\nthe spec")
-    body = tmp_path / "body"
+    unwritable = unwritable_temp_file(tmp_path)
 
     def failing():
         if not written:
             raise OSError("no temp directory")
-        return os.open(str(body), os.O_RDONLY | os.O_CREAT), str(body)
+        return unwritable()
 
     assert died_of(capsys, lambda: handoff_retire(
         "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root),

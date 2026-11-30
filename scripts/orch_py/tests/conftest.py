@@ -22,6 +22,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -242,6 +243,16 @@ def files_under(path):
     """Every file under <path>, a Path, by its POSIX path relative to it,
     sorted."""
     return sorted(p.relative_to(path).as_posix() for p in path.rglob("*") if p.is_file())
+
+
+def unwritable_temp_file(tmp):
+    """A temporary-file maker whose file, made under <tmp>, cannot be
+    written: its descriptor is opened read-only."""
+    def mkstemp():
+        fd, path = tempfile.mkstemp(dir=str(tmp))
+        os.close(fd)
+        return os.open(path, os.O_RDONLY), path
+    return mkstemp
 
 
 def orch_files(root, folder, *names):
