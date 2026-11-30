@@ -191,6 +191,12 @@ def logs_dir(main: str) -> str:
     return autopilot_dir(main) + "/logs"
 
 
+# A session log's name, as log_path writes it: its issue, its phase word (a
+# flow phase, or sync for a sync session's log) and its stamp.
+LOG_NAME = re.compile(r"(?P<issue>[0-9]+)-(?P<phase>[^-]+)-(?P<stamp>%s)\.log"
+                      % DIR_STAMP_PATTERN)
+
+
 def log_path(main: str, issue: str, phase: str, clock: Callable[[], float]) -> str:
     """A new session log's path, logs/<issue>-<phase>-<stamp>.log, stamped
     with the time <clock> reads; makes the logs directory, dying "could not
@@ -202,17 +208,20 @@ def log_path(main: str, issue: str, phase: str, clock: Callable[[], float]) -> s
 
 def latest_log(main: str, issue: str, phase: str = "") -> str:
     """The newest session log of issue <issue> (of <phase>, when given),
-    ordered by its stamp whatever its phase; "" when there is none."""
-    prefix = "%s-%s-" % (issue, phase) if phase else issue + "-"
+    ordered by its stamp whatever its phase; "" when there is none. A name
+    LOG_NAME does not match in full is no session log."""
     try:
         names = os.listdir(logs_dir(main))
     except OSError:
         return ""
     stamped = []
     for name in names:
-        if name.startswith(prefix) and name.endswith(".log"):
-            rest = name[len(issue) + 1:]
-            stamped.append((rest.split("-", 1)[-1], name))
+        parsed = LOG_NAME.fullmatch(name)
+        if not parsed or parsed["issue"] != issue:
+            continue
+        if phase and parsed["phase"] != phase:
+            continue
+        stamped.append((parsed["stamp"], name))
     if not stamped:
         return ""
     return "%s/%s" % (logs_dir(main), max(stamped)[1])
@@ -221,8 +230,6 @@ def latest_log(main: str, issue: str, phase: str = "") -> str:
 # How old a session log must be to be pruned: 14 days, a fixed constant and
 # no setting.
 LOG_RETENTION_SECONDS = 14 * 24 * 60 * 60
-# A session log's name, as log_path writes it.
-LOG_NAME = re.compile(r"[0-9]+-[^-]+-%s\.log" % DIR_STAMP_PATTERN)
 
 
 def logs_prune(main: str, now: float) -> bool:

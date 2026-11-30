@@ -507,6 +507,27 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     assert t.text("run/10.pid") is None
 
 
+def test_a_stale_stop_names_the_session_log_never_a_stray_log_beside_it(t):
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+    t.put("logs/5-spec-20250101-000000.log", "")
+    t.put("logs/5-spec-notes.log", "")
+
+    assert t.tick() == 0
+    assert ("; log: %s\n" % t.path("logs", "5-spec-20250101-000000.log")
+            ) in comments_of(t.store, 5)[-1]
+
+
+def test_a_stale_stop_with_only_a_stray_log_has_no_session_log(t):
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+    t.put("logs/5-spec-notes.log", "")
+
+    assert t.tick() == 0
+    assert "is gone and the claim was never released - no exit code is known; no session log\n" in (
+        comments_of(t.store, 5)[-1])
+
+
 def test_a_stale_claim_whose_stop_cannot_land_is_contained_and_the_next_still_stopped(
         t, capsys):
     t.claim(5)
