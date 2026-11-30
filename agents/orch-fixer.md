@@ -87,9 +87,10 @@ entry.
    stops is run again, as one that exited 75 is. The `Verification` line of
    your report names the inner command, never the `verification run` call
    around it.
-   A local test failure is reported as flaky only after its section was
-   rerun alone at least 3 times and passed every time; otherwise it is a
-   failure. This is not the CI **Flake rerun**, which stays one per loop.
+   A local test failure is reported as flaky only after the failing test was
+   rerun, by the narrowest command the repo's instructions give for running
+   it, at least 3 times and passed every time; otherwise it is a failure.
+   This is not the CI **Flake rerun**, which stays one per loop.
    A failure is a
    blocking finding of this iteration: fix it. When a fix of yours turns it
    red and you cannot make it pass, undo that fix and move its finding to
@@ -212,7 +213,7 @@ is a deviation, named on the finding's line under **Findings** in the record.
 
 For a finding marked CI-found, before you commit, also rerun the failing test
 the log excerpt names, by the narrowest command the repo's instructions give
-for running one test or section.
+for running it.
 
 - When the instructions give none narrower than the full verification, or the
   log names no test, run only your ticket verification, and the record's
