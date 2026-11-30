@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.16.2
+
+`orch.sh help`'s `review ci` entry now lists the Repo refusal among its exit-2 refusals: "A refusal (usage, knob, state or Repo) exits 2". An unresolvable Repo was always an exit-2 refusal; the help left it out, so it could be read as an exit-1 outcome. `review ci` itself behaves as before.
+
 ## 6.16.1
 
 How-it-works's settings table now says the `github-reserve` early pause runs
