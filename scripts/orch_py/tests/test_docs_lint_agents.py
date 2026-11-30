@@ -309,6 +309,21 @@ def test_the_frontmatter_scan_flags_each_forbidden_tool_and_an_unnamed_agent(tmp
         "agents/orch-x.md: lists Agent", "agents/orch-x.md: lists AskUserQuestion"]
 
 
+def test_the_frontmatter_scan_holds_each_role_mapped_agent_to_the_antigravity_tool_map(
+        tmp_path):
+    agent_file(tmp_path, "orch-reviewer-x", "name: orch-reviewer-x",
+               "tools: [Read, NotebookEdit, Bash, WebFetch]")
+    agent_file(tmp_path, "orch-lens-y", "name: orch-lens-y",
+               "tools: [Read, Edit, Write, Grep, Glob, Bash]")
+    # A role-less agent never reaches Antigravity, so its tools go unchecked.
+    agent_file(tmp_path, "orch-autopilot-planner", "name: orch-autopilot-planner",
+               "tools: [Read, WebFetch]")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: lists NotebookEdit, which has no Antigravity CLI name",
+        "agents/orch-reviewer-x.md: lists WebFetch, which has no Antigravity CLI name"]
+
+
 # --- closer's filed body lines -----------------------------------------------
 
 def test_the_filing_scan_flags_a_labelled_line_the_section_drops(tmp_path):
