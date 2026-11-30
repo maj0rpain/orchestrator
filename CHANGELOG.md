@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.16.5
+
+The comments on the state.json readability rule, on the refusal message in the Flow state module, on the archive step in the side-checkout module and on doctor's flow-state checks, now say a state.json is readable only when it holds exactly one JSON object, as the readers apply it, instead of whenever it parses. Behaviour is unchanged.
+
 ## 6.16.4
 
 A stop chain attempt whose landed record cannot take a line - its `landed`, `tried`, `plan` or `stop` line - now dies through the chain's own death, "could not write the <key> line to the landed record" with the writes that landed and the claim held, instead of carrying on unrecorded: a lost `tried` line could make a later attempt post a comment again without looking first. A chain with no landed record is unchanged. A redo's handoff comment retire now names the handoff, the issue and the comments already posted when a retired comment's temp file cannot be made or written, as its failed post already did.
