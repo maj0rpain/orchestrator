@@ -63,6 +63,16 @@ def test_help_gives_review_file_the_finding_s_parts_as_flags(capsys):
     assert "--body-file" not in "\n".join(lines[first:first + 4])
 
 
+@pytest.mark.parametrize("synopsis", [
+    "agent set <role> [--model <m>] [--effort <e>] [--global] [--host junie|antigravity]",
+    "agent clear <role> [--model] [--effort] [--global] [--host junie|antigravity]",
+    "agent get <role> [--host junie|antigravity]",
+    "agent sync [--host junie|antigravity]",
+])
+def test_help_gives_the_agent_verbs_every_flag_host(capsys, synopsis):
+    assert synopsis in " ".join(help_text(capsys).split())
+
+
 def test_help_names_none_of_the_retired_loop_machinery(capsys):
     assert "loop-next" not in help_text(capsys)
 

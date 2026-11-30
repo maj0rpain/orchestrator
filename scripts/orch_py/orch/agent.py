@@ -1,9 +1,12 @@
-"""orch.sh's agent noun (ADR-0067): per-role model and reasoning effort
-settings stored in git config, modeled per host through an immutable
-data-driven HostSpec table, plus copy-sync of the plugin's agents into each
-syncing host's copy directory (.junie/agents/ for Junie). Every host
-difference - setting kinds, copy fields, display name, host-only doctor
-checks - lives in that table's rows."""
+"""orch.sh's agent noun (ADR-0067): per-role agent settings stored in git
+config for Claude Code, Junie and Antigravity - model and reasoning effort on
+Claude Code and Junie, a model tier alone on Antigravity - modeled per host
+through an immutable data-driven HostSpec table, plus copy-sync of the
+plugin's agents into each syncing host's copy directory: .junie/agents/ for
+Junie (ADR-0052), carrying the role's setting, and .agents/agents/ for
+Antigravity (ADR-0069), carrying Antigravity CLI tool names, mainAgent: false
+and the role's tier. Every host difference - setting kinds, copy fields,
+display name, host-only doctor checks - lives in that table's rows."""
 from __future__ import annotations
 
 import json

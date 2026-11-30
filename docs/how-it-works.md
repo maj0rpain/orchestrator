@@ -253,6 +253,31 @@ which `orch.sh agent sync` writes, refreshes and deletes; `set` and `clear`
 with `--host junie` run it, and on Junie every skill but the read-only audits
 runs it once per run.
 
+Antigravity's setting is a model tier alone. Its key,
+`orchestrator.antigravity.model.<role>`, is set with `--host antigravity` on
+`set`, `clear` and `get`, and takes `flash_lite`, `flash`, `pro` or `inherit`;
+`--effort` is refused (ADR-0069). `agent get
+<role> --host antigravity` prints the one line `model <tier|inherit>`, and
+`agent show` adds an `antigravity` block with no effort. Antigravity runs the
+plugin's agents from generated, git-excluded copies in the checkout's
+`.agents/agents/`: every agent with a role gets one even at `inherit`, its
+`tools:` translated to Antigravity CLI's tool names and `mainAgent: false`
+added, with `model:` only for a tier other than `inherit`. `set` and `clear`
+with `--host antigravity` sync those copies - clearing a tier rewrites them
+without `model:` - and on Antigravity every skill but the read-only audits
+(ADR-0060) runs `agent sync` once per run, as on Junie.
+
+`orch.sh agent sync --host junie|antigravity` syncs that host's copies alone.
+Bare `agent sync` syncs the detected host's when it is Junie or Antigravity;
+from Claude Code or a plain terminal it syncs Junie's, and Antigravity's only
+once the checkout holds a local Antigravity setting or a marked copy in
+`.agents/agents/`, so a checkout that never used Antigravity gets no
+`.agents/agents/` files. A sync that would overwrite a hand-written
+`orch-*.md` without the sync marker refuses before writing anything, for every
+host it syncs. `orch.sh doctor` lists every host's role settings and warns
+when a host's copies drift, its remedy naming the host: `orch.sh agent sync
+--host junie` or `--host antigravity`.
+
 ## Autopilot
 
 The autopilot flow runs a flow's phases unattended. See GLOSSARY.md's
