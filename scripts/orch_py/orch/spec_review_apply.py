@@ -40,7 +40,7 @@ from typing import Callable, Dict, List, Mapping, Tuple
 
 from orch import spec, ticket
 from orch.autopilot import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, file_lines, lines_of,
+from orch.common import (capture, copy_or_die, die, err_line, lines_of,
                          nonempty_file, read_raw, text_file_append, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
@@ -81,15 +81,23 @@ def round_file_required(directory: str, name: str, shown: str = "") -> None:
 
 def logged(directory: str, label: str) -> bool:
     """Whether <directory>/applied.log records <label>, as a line of its
-    own."""
-    return label in file_lines(_log(directory))
+    own; not when there is no applied.log. Dies naming the log when it
+    exists but cannot be read, so no write is made a second time."""
+    text = read_raw(_log(directory))
+    if text is None and os.path.exists(_log(directory)):
+        die("could not read " + _log(directory))
+    return label in lines_of(text or "")
 
 
 def landed(directory: str) -> str:
     """The writes <directory>/applied.log records, joined for a message, or
     "nothing" when none landed - each line a newline ends, as bash's read
-    loop takes them."""
-    text = read_raw(_log(directory)) if os.path.isfile(_log(directory)) else None
+    loop takes them. An applied.log that exists but cannot be read gives
+    `unknown (could not read <log>)`: this text only words another death, so
+    it never dies itself."""
+    text = read_raw(_log(directory))
+    if text is None and os.path.exists(_log(directory)):
+        return "unknown (could not read %s)" % _log(directory)
     labels = [line for line in (text or "").split("\n")[:-1] if line]
     return "; ".join(labels) or "nothing"
 
@@ -350,8 +358,10 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         if not os.path.isfile(directory + "/tickets.md"):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"
                 % directory)
-        ticket_items = tickets_parse(read_raw(directory + "/tickets.md") or "",
-                                     Violations(collect=False))
+        tickets_text = read_raw(directory + "/tickets.md")
+        if tickets_text is None:
+            die("could not read %s/tickets.md" % directory)
+        ticket_items = tickets_parse(tickets_text, Violations(collect=False))
         taken = tickets_answer(ticket_items, ticket_answer)
         ticket_reasons = reasons_read(
             "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],

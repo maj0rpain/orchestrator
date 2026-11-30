@@ -13,8 +13,8 @@ import os
 import pytest
 
 from conftest import comments_of, edit, flow_state, read, snapshot
-from test_spec_review_apply import (AUTOPILOT, BODY, CLEAN, apply, batch_edit, on_disk,
-                                    refused, resume, round_dir)
+from test_spec_review_apply import (AUTOPILOT, BODY, CLEAN, ROOT_USER, apply, batch_edit,
+                                    on_disk, refused, resume, round_dir)
 
 T20 = "## What to build\n\nBuild alpha.\n\n## Blocked by\n\nNone (can start immediately)\n"
 T21 = "## What to build\n\nBuild gamma.\n\n## Blocked by\n\n- #20\n"
@@ -393,6 +393,16 @@ def test_tickets_md_missing_is_refused(root, seed, store, capsys):
         "orch: tickets.md not found in %s - --tickets answers the ticket items it holds\n" % d)
 
 
+@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
+def test_an_unreadable_tickets_md_is_refused_naming_it(root, seed, store, capsys):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    (d / "tickets.md").chmod(0)
+
+    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
+                          "recommended") == "orch: could not read %s/tickets.md\n" % d
+
+
 @pytest.mark.parametrize("tickets, answer, reasons, message", [
     ("@@ item 1 ticket 20 apply\n", "recommended", None,
      "tickets.md line 1: @@ recommend comes first: @@ recommend apply or @@ recommend retire"),
@@ -422,6 +432,19 @@ def test_a_ticket_file_answer_or_reason_refused_before_any_write(
 
     assert ticket_refused(capsys, root, seed, store, d, "recommended", *flags) == (
         "orch: %s\n" % message)
+
+
+@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
+def test_an_unreadable_ticket_reasons_file_is_refused_with_its_own_message(root, seed, store,
+                                                                          capsys):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    (d / "treasons").write_text("1: why\n")
+    (d / "treasons").chmod(0)
+
+    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets", "none",
+                          "--ticket-reasons", str(d / "treasons")) == (
+        "orch: --ticket-reasons file is unreadable: %s/treasons\n" % d)
 
 
 def test_a_malformed_edge_item_and_a_crowded_none_affected_are_refused(root, seed, store,

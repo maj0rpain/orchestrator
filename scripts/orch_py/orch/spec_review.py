@@ -49,7 +49,7 @@ import time
 from typing import Callable, List, Mapping, Optional, Sequence
 
 from orch import spec, spec_review_apply
-from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, plain_number,
+from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
                          read_raw, require_poll_knobs, rm_f_or_die, text_file_write, warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
@@ -121,9 +121,12 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
 
 
 def finding_count(path: str) -> int:
-    """The `@@ finding ` lines of the findings file at <path>; 0 when it
-    cannot be read."""
-    return sum(1 for line in file_lines(path) if line.startswith("@@ finding "))
+    """The `@@ finding ` lines of the findings file at <path>; dies naming
+    <path> when it cannot be read."""
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
+    return sum(1 for line in lines_of(text) if line.startswith("@@ finding "))
 
 
 def wait(argv: List[str], env: Mapping[str, str], root: str,
@@ -161,8 +164,9 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
         if not total.tick(interval):
             return still_running(block)
     total.forget()
+    counts = [finding_count("%s/lens-%s.md" % (directory, lens)) for lens in lenses]
     print("lenses back: " + ", ".join(
-        "%s %d" % (lens, finding_count("%s/lens-%s.md" % (directory, lens))) for lens in lenses))
+        "%s %d" % (lens, count) for lens, count in zip(lenses, counts)))
     return 0
 
 
@@ -436,7 +440,10 @@ def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> i
     spec_review_apply.round_file_required(directory, "tickets.md")
     spec_review_apply.round_file_required(directory, "spec.md")
     violations = Violations(collect=True)
-    tickets = tickets_parse(read_raw(directory + "/tickets.md") or "", violations)
+    tickets_text = read_raw(directory + "/tickets.md")
+    if tickets_text is None:
+        violations.stop("could not read %s/tickets.md" % directory)
+    tickets = tickets_parse(tickets_text, violations)
     body = read_raw(directory + "/spec.md")
     if body is None:
         violations.stop("could not read %s/spec.md" % directory)

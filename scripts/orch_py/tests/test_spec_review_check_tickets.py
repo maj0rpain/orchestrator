@@ -8,6 +8,8 @@ lines and the view.md it saves, removes or leaves; the expected views and
 messages are the ones the bash spec-review check --tickets section pinned."""
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from conftest import (UNATTENDED_TAIL, assert_check_passes, assert_check_refused,
@@ -463,6 +465,14 @@ def test_an_unreadable_copy_reports_the_content_violations_first(root, capsys):
         "tickets.md line 12: item 4 has no @@ summary",
         "tickets.md line 2: ticket item 1: could not read %s/ticket-20.fetched.md - nothing"
         " written" % d))
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_tickets_md_is_refused_naming_it(root, capsys):
+    d = tickets_dir(root)
+    (d / "tickets.md").chmod(0)
+
+    assert_refused(root, capsys, d, refused("could not read %s/tickets.md" % d))
 
 
 def test_no_tickets_md_and_no_spec_md_are_refused(root, capsys):

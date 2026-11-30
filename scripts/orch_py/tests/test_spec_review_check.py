@@ -16,6 +16,7 @@ from conftest import (UNATTENDED_TAIL, assert_check_passes as assert_passes,
                       orch_spec_review, refused_lines as refused, rewrite_lines, write)
 from orch import spec_review
 
+ROOT_USER = os.geteuid() == 0
 USAGE = "usage: orch.sh spec-review check <dir> [--tickets | --full <n>...]"
 
 SRC_BODY = """# Spec
@@ -790,6 +791,26 @@ def test_no_batch_md_is_refused(root, capsys):
     (d / "batch.md").unlink()
 
     assert_refused(root, capsys, d, refused("batch.md not found in %s" % d))
+
+
+@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
+@pytest.mark.parametrize("name", ["batch.md", "lens-consistency.md"])
+def test_an_unreadable_batch_or_lens_file_is_refused_naming_it(root, capsys, name):
+    d = round_dir(root)
+    (d / name).chmod(0)
+
+    assert_refused(root, capsys, d, refused("could not read %s/%s" % (d, name)))
+
+
+@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
+def test_an_unreadable_lens_file_after_a_content_violation_prints_both(root, capsys):
+    d = round_dir(root)
+    rewrite_lines(d / "batch.md", {17: ["@@ summary " + W31]})
+    (d / "lens-consistency.md").chmod(0)
+
+    assert_refused(root, capsys, d, refused(
+        "batch.md line 17: item 2's @@ summary has 31 words, more than 30",
+        "could not read %s/lens-consistency.md" % d))
 
 
 # --- every finding cited (#1914) ----------------------------------------------------

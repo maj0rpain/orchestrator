@@ -1116,13 +1116,17 @@ def nudge(d):
 
 
 def _round_files(d):
-    """Every file under <d>, by its path under <d>, with its bytes."""
+    """Every file under <d>, by its path under <d>, with its bytes - None
+    for one a test made unreadable."""
     files = {}
     for here, _, names in os.walk(str(d)):
         for name in names:
             path = os.path.join(here, name)
-            with open(path, "rb") as f:
-                files[os.path.relpath(path, str(d))] = f.read()
+            try:
+                with open(path, "rb") as f:
+                    files[os.path.relpath(path, str(d))] = f.read()
+            except PermissionError:
+                files[os.path.relpath(path, str(d))] = None
     return files
 
 
