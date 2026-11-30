@@ -176,9 +176,16 @@ NARROWEST = "the narrowest command the repo's instructions give for running it"
 FIXER = "agents/orch-fixer.md"
 FLAKY_AGENTS = ("agents/orch-implementer.md", FIXER, "agents/orch-resolver.md")
 CI_FOUND = "## A CI-found failure"
+STEPS = "## Steps"
+# How each narrowest-command site is named in a failure line, in check order.
+NARROWEST_SITES = ("agents/orch-implementer.md:", "%s: %s" % (FIXER, STEPS),
+                   "agents/orch-resolver.md:", "%s: %s" % (FIXER, CI_FOUND))
 NEW_RULE = ("A local test failure is reported as flaky only after the failing test was",
             "rerun, by the narrowest command the repo's instructions give for running",
             "it, at least 3 times and passed every time; otherwise it is a failure.")
+HALF_RULE = ("A local test failure is reported as flaky only after the failing test was",
+             "rerun alone at least 3 times and passed every time; otherwise it is a",
+             "failure.")
 OLD_RULE = ("A local test failure is reported as flaky only after its section was",
             "rerun alone at least 3 times and passed every time; otherwise it is a",
             "failure.")
@@ -193,7 +200,7 @@ def plant_flaky_agents(root, rule, ci_rerun):
     fixer's A CI-found failure section its rerun in <ci_rerun>'s."""
     for name in FLAKY_AGENTS:
         ci_section = ("", CI_FOUND, "", *ci_rerun) if name == FIXER else ()
-        write(root, name, "# A", "", "## Steps", "", *rule, *ci_section)
+        write(root, name, "# A", "", STEPS, "", *rule, *ci_section)
 
 
 def flaky_rule_failures(root, capsys):
@@ -219,14 +226,14 @@ def test_the_flaky_rule_check_fails_every_site_still_rerunning_a_section(
 
     assert flaky_rule_failures(root, capsys) == (1, [
         "%s: does not name %s" % (name, FLAKY_RULE) for name in FLAKY_AGENTS] + [
-        "%s: does not name %s" % (name, NARROWEST) for name in FLAKY_AGENTS] + [
-        "%s: %s does not name %s" % (FIXER, CI_FOUND, NARROWEST)])
+        "%s does not name %s" % (site, NARROWEST) for site in NARROWEST_SITES])
 
 
-def test_the_flaky_rule_check_fails_a_ci_found_section_naming_the_phrase_only_outside_it(
+def test_the_flaky_rule_check_fails_a_fixer_flaky_rule_the_ci_found_rerun_cannot_stand_in_for(
         tmp_path, lint_env, capsys):
     root = tmp_path / "root"
-    plant_flaky_agents(root, NEW_RULE, OLD_CI_RERUN)
+    plant_flaky_agents(root, NEW_RULE, NEW_CI_RERUN)
+    write(root, FIXER, "# A", "", STEPS, "", *HALF_RULE, "", CI_FOUND, "", *NEW_CI_RERUN)
 
     assert flaky_rule_failures(root, capsys) == (1, [
-        "%s: %s does not name %s" % (FIXER, CI_FOUND, NARROWEST)])
+        "%s: %s does not name %s" % (FIXER, STEPS, NARROWEST)])

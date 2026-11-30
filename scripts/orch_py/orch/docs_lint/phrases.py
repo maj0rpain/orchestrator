@@ -74,10 +74,13 @@ ZEN_PREFIX = "zen of python | possible"
 # The agents that state the local flaky rule rerun the failing test, by the
 # narrowest command the repo's instructions give for running it - never a
 # section or a framework's command - as does the fixer's CI-found rerun (#4434).
+# The fixer names the narrowest command twice, so each of its sites is its own
+# section: one cannot stand in for the other.
 FLAKY_AGENTS = ("agents/orch-implementer.md", "agents/orch-fixer.md",
                 "agents/orch-resolver.md")
 FLAKY_RULE = "flaky only after the failing test was rerun"
-NARROWEST_SITES = FLAKY_AGENTS + ("agents/orch-fixer.md|## A CI-found failure",)
+NARROWEST_SITES = ("agents/orch-implementer.md", "agents/orch-fixer.md|## Steps",
+                   "agents/orch-resolver.md", "agents/orch-fixer.md|## A CI-found failure")
 NARROWEST = "the narrowest command the repo's instructions give for running it"
 
 
