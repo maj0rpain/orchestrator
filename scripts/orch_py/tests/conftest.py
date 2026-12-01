@@ -49,18 +49,6 @@ CHECKOUT = "/nonexistent/checkout"
 # The variables naming a git config file other than $HOME's, unset so a test's
 # HOME holds the only global config git reads or writes.
 GLOBAL_CONFIG = ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME")
-# orch.sh's -c bootstrap, as `python3 -c PACKAGE_BOOTSTRAP <package dir>
-# <noun> ...`: the package directory, argv[1], goes first on sys.path - never
-# on PYTHONPATH, which splits a path holding a colon - and orch's __main__ runs
-# as `python3 -m orch` would.
-PACKAGE_BOOTSTRAP = (
-    "import sys\n"
-    "if sys.path and sys.path[0] == '':\n"
-    "    del sys.path[0]\n"
-    "sys.path.insert(0, sys.argv.pop(1))\n"
-    "import runpy\n"
-    "runpy.run_module('orch', run_name='__main__', alter_sys=True)\n"
-)
 
 # os.kill and os.killpg as they are when this setup is imported, before any
 # test fakes them, for a teardown to stop what a test started whatever the
@@ -795,10 +783,10 @@ def verification_records(root):
     """The names of the records in the verification store of the main
     checkout <root>, its temporary directories (and the main checkout's own
     identity token) left out."""
-    store = verification_store(root)
-    if not store.is_dir():
+    directory = verification_store(root)
+    if not directory.is_dir():
         return []
-    return sorted(path.name for path in store.iterdir()
+    return sorted(path.name for path in directory.iterdir()
                   if path.is_dir() and not path.name.startswith("."))
 
 
@@ -816,6 +804,7 @@ def gone(group):
     """Whether the process group <group> is gone, the verification module's
     in-process runners reaped first, so an ended one is never counted as a
     zombie."""
+    # Not verification.group_there: it is under test (groups_left's KILL escalation).
     verification.reap_runners()
     try:
         os.killpg(group, 0)

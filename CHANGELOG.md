@@ -1,5 +1,34 @@
 # Changelog
 
+## 7.0.21
+
+The verification tests call `verification_store` by its own name, so `store`
+there means only the gh fake's store fixture; `verification_records` names its
+local `directory`, and `gone` says why it stays independent of
+`verification.group_there`. The duplicated ceiling test is gone: its neighbour,
+the run nobody waits on, now asserts its second call's whole stderr. Test-only:
+no behaviour changes.
+
+## 7.0.20
+
+`orch.sh` now starts the `orch` package by `exec`ing the entry script
+`scripts/orch_py/orch_entry.py` in place of its `-c` bootstrap string. Python
+puts the script's own directory first on `sys.path`, never the caller's, so a
+`json.py` or `orch.py` in the working directory still shadows nothing, and
+every noun's arguments, streams, exit code and pid are as before. The tests now
+run that file rather than a hand-written copy of the bootstrap; the
+closed-pipe checks for `help`, a long `handoff section` and a long `state get`
+move to the cheaper entry-point check, and the unknown-noun test is renamed.
+
+## 7.0.19
+
+The verification noun's record has its own type, `RunRecord`, in place of a
+bare path threaded through six `record_*` functions, and the methods that did
+work behind question names say what they do: `attach_or_clear`,
+`build_and_start` (now run in the body of `run`'s loop) and `wait_for_pids`.
+`breakdown`'s draft save passes `make_directory=False` by keyword. No
+behaviour of `orch.sh verification run` or `stop` changes.
+
 ## 7.0.18
 
 gh's reads - a PR's checks, the token owner, a branch's required checks and

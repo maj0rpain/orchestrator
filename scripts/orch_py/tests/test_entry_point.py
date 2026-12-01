@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (CLAUDE, PACKAGE_BOOTSTRAP, TICKET_PARENT, added, comments_of, committed,
-                      died_of, fake, git_repo, hold_flow, record_base, run_git, wt_path)
+from conftest import (CLAUDE, TICKET_PARENT, added, comments_of, committed, died_of,
+                      fake, git_repo, hold_flow, record_base, run_git, wt_path)
 from orch import cli, ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeStore
@@ -20,6 +20,8 @@ from orch.help import HELP
 from orch.__main__ import main
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+# The file orch.sh execs: `python3 orch_entry.py <noun> ...`.
+ENTRY_SCRIPT = PACKAGE_ROOT / "orch_entry.py"
 
 
 def test_a_python_below_3_9_dies_before_doing_anything(monkeypatch, capsys):
@@ -52,7 +54,7 @@ def test_python_3_9_passes_the_check(monkeypatch, capsys):
     assert code == 1
 
 
-def test_an_unconverted_noun_is_an_unknown_command(capsys):
+def test_an_unknown_noun_is_an_unknown_command(capsys):
     assert died_of(capsys, lambda: main(["no-such-noun", "verb"])) == (
         1, "", "orch: unknown command: no-such-noun (run 'orch.sh help')\n"
     )
@@ -129,13 +131,13 @@ def test_every_module_imports_with_site_packages_disabled():
 
 
 def into_a_closed_pipe(cwd, *call):
-    """The entry point run with <call> in <cwd>, its stdout a pipe whose
-    reader is already gone: the completed process."""
+    """The entry script run with <call> in <cwd>, as orch.sh runs it, its
+    stdout a pipe whose reader is already gone: the completed process."""
     reader, writer = os.pipe()
     os.close(reader)
     try:
         return subprocess.run(
-            [sys.executable, "-c", PACKAGE_BOOTSTRAP, str(PACKAGE_ROOT), *call],
+            [sys.executable, str(ENTRY_SCRIPT), *call],
             cwd=str(cwd), env=dict(os.environ, HOME=str(cwd)),
             stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE,
             universal_newlines=True, timeout=30,
@@ -162,6 +164,39 @@ def test_phase_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     hold_flow(tmp_path, slug="x", phase="spec", issue=7)
 
     run = into_a_closed_pipe(tmp_path, "phase", "boundary")
+
+    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
+
+
+def test_help_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
+    """The help text is longer than a pipe holds, so its write fails mid-run,
+    not at the final flush: help still dies silently of SIGPIPE."""
+    git_repo(tmp_path)
+
+    run = into_a_closed_pipe(tmp_path, "help")
+
+    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
+
+
+def test_a_long_handoff_section_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
+    """The section's body is longer than a pipe holds, so its write fails
+    mid-run: handoff section still dies silently of SIGPIPE."""
+    git_repo(tmp_path)
+    handoff = tmp_path / "h.md"
+    handoff.write_text("## Decisions\n" + "Use X, then Y.\n" * 20000)
+
+    run = into_a_closed_pipe(tmp_path, "handoff", "section", str(handoff), "Decisions")
+
+    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
+
+
+def test_a_long_state_get_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
+    """The state file is longer than a pipe holds, so its write fails
+    mid-run: state get still dies silently of SIGPIPE."""
+    git_repo(tmp_path)
+    hold_flow(tmp_path, slug="s" * 200000, phase="review")
+
+    run = into_a_closed_pipe(tmp_path, "state", "get")
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
 
