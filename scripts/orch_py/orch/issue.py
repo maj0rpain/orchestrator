@@ -24,6 +24,7 @@ from orch.common import (
     jq_tostring,
     list_join,
     plain_number,
+    read_text,
     state_word,
     temp_text_file,
     warn,
@@ -49,7 +50,7 @@ from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 OPS = "fetch|update|comment|comments|publish|triage|ready|next|labels|close"
 
 
-def issue_number(n: str, usage: str, code: int = 1) -> None:
+def require_issue_number(n: str, usage: str, code: int = 1) -> None:
     """Dies, exit <code>, naming <usage>, unless <n> is a plain issue
     number."""
     if not plain_number(n):
@@ -73,14 +74,14 @@ class Issue:
         self.env = env
         self.triage_labels = TriageLabels(git.toplevel)
 
-    def file_op(self, op: str, flag: str, args: List[str]) -> str:
+    def file_args_issue(self, op: str, flag: str, args: List[str]) -> str:
         """The shared check of `issue <op> <n> <file> [<flag>]`: exactly the
         issue and the file, or <flag> alone third where the op has one; the
         issue a plain number. Returns the issue, as given."""
         usage = "usage: orch.sh issue %s <n> <file>%s" % (op, " [%s]" % flag if flag else "")
         if not (len(args) == 2 or (flag and len(args) == 3 and args[2] == flag)):
             die(usage)
-        issue_number(args[0], usage)
+        require_issue_number(args[0], usage)
         return args[0]
 
     # --- the reads ---
@@ -93,7 +94,7 @@ class Issue:
         for byte), labels and the trusted comments, each {author, createdAt,
         body}. Either way the trust warning comes first, and a failed read
         leaves the file as it was."""
-        n = self.file_op("fetch", "--json", args)
+        n = self.file_args_issue("fetch", "--json", args)
         path, as_json = args[1], len(args) == 3
         trust.warn_issue(self.gh, n, self.env)
         if as_json:
@@ -129,7 +130,7 @@ class Issue:
         shape, and by default without the spec review's own changelogs
         (--with-spec-review keeps them); no comments is an empty file. The
         file is written only once the read has succeeded."""
-        n = self.file_op("comments", "--with-spec-review", args)
+        n = self.file_args_issue("comments", "--with-spec-review", args)
         path, keep_reviews = args[1], len(args) == 3
         kept = comments.trusted(self.gh, "read the comments of issue #%s" % n, n)
         try:
@@ -152,7 +153,7 @@ class Issue:
         if not args:
             die(usage)
         for n in args:
-            issue_number(n, usage)
+            require_issue_number(n, usage)
         for n in args:
             state, labels = gh_or_die("read issue #%s" % n, self.gh.issue_state_labels, int(n))
             joined = list_join(labels)
@@ -169,7 +170,7 @@ class Issue:
         if len(args) != 1:
             die(usage, 2)
         n = args[0]
-        issue_number(n, usage, 2)
+        require_issue_number(n, usage, 2)
         if not self.gh.pin():
             die(REPO_REMEDY, 2)
         ready = self.triage_labels.label("ready-for-agent")
@@ -214,7 +215,7 @@ class Issue:
     # --- the writes ---
 
     def update(self, args: List[str]) -> int:
-        n = self.file_op("update", "", args)
+        n = self.file_args_issue("update", "", args)
         path = args[1]
         check_body_file(path)
         # --body-file, never --body: an issue body carries tables, fences and
@@ -225,7 +226,7 @@ class Issue:
     def comment(self, args: List[str]) -> int:
         """The stateless counterpart to spec comment: a standalone spec review
         posts its summary on whatever issue it was pointed at."""
-        n = self.file_op("comment", "", args)
+        n = self.file_args_issue("comment", "", args)
         path = args[1]
         check_body_file(path)
         gh_or_die("comment on issue #" + n, self.gh.issue_comment, int(n), path)
@@ -392,7 +393,7 @@ class Issue:
             i += 1
         if not n:
             die(usage)
-        issue_number(n, usage)
+        require_issue_number(n, usage)
         if completed and dup is not None:
             die("give one of --completed or --duplicate-of, not both (%s)" % usage)
         if not completed and dup is None:
@@ -409,9 +410,9 @@ class Issue:
         if os.path.getsize(path) == 0:
             die("comment file is empty: " + path)
 
-        # As "$(cat)" reads it: every trailing newline dropped.
-        with open(path, "rb") as f:
-            comment = f.read().decode("utf-8", "surrogateescape").rstrip("\n")
+        comment = read_text(path)
+        if comment is None:
+            die("could not read comment file: " + path)
         if dup is not None:
             gh_or_die(
                 "close issue #" + n, self.gh.issue_close, int(n),

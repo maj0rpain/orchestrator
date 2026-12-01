@@ -4,6 +4,7 @@ stdout, its exit code, its `orch:` message and the GitHub state the store
 holds afterwards."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -706,6 +707,20 @@ def test_close_refuses_bad_input_closing_nothing(
 
     assert orch("close", *(a.format(**paths) for a in args)) == (
         1, "", "orch: " + message.format(**paths) + "\n"
+    )
+    assert snapshot(store) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_close_refuses_an_unreadable_comment_file_closing_nothing(
+    orch, seed, store, close_comment
+):
+    seed.issue(83, "open")
+    before = snapshot(store)
+    close_comment.chmod(0)
+
+    assert orch("close", "83", "--completed", "--comment-file", str(close_comment)) == (
+        1, "", "orch: could not read comment file: %s\n" % close_comment
     )
     assert snapshot(store) == before
 
