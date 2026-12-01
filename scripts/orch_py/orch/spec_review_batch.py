@@ -382,7 +382,7 @@ class _BatchParser(_BlockParser):
         self.quote_wanted = False
 
     def content(self, line: int, message: str) -> None:
-        self.violations.content("batch.md line %d: %s" % (line, message))
+        self.violations.content("%s line %d: %s" % (self.name, line, message))
 
     def mark_check(self, line: int, n: str, rec: str, mark: str) -> None:
         if mark in ("material", "minor"):
