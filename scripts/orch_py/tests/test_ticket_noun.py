@@ -16,8 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, SESSIONS, blockers_of, comments_of, died_of, fake, labels_of,
-                      read, snapshot)
+from conftest import CLAUDE, GH_502, SESSIONS, died_of, fake, snapshot
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -251,19 +250,19 @@ def parent(seed):
     seed.next_issue(100)
 
 
-def test_publish_creates_labels_links_and_prints_the_new_ticket(root, seed, store, capsys, body,
+def test_publish_creates_labels_links_and_prints_the_new_ticket(root, seed, capsys, body,
                                                                parent):
     assert orch_ticket(root, seed, "publish", "50", "First ticket", body) == 0
 
     assert capsys.readouterr() == ("100\n", "")
-    assert read(store, "issues", 100, "title") == "First ticket\n"
-    assert read(store, "issues", 100, "body") == UNBLOCKED
-    assert labels_of(store, 100) == ["ready-for-agent"]
-    assert read(store, "subs", 50) == "100\n"
+    assert seed.title_of(100) == "First ticket"
+    assert seed.body_of(100) == UNBLOCKED
+    assert seed.labels_of(100) == ["ready-for-agent"]
+    assert seed.sub_issues_of(50) == [100]
     assert not (root / ".orchestrator").exists()
 
 
-def test_publish_adds_each_blocking_edge_once_and_lists_them_ascending(root, seed, store, capsys,
+def test_publish_adds_each_blocking_edge_once_and_lists_them_ascending(root, seed, capsys,
                                                                        body, parent):
     for title in ("A", "B"):
         orch_ticket(root, seed, "publish", "50", title, body)
@@ -271,17 +270,17 @@ def test_publish_adds_each_blocking_edge_once_and_lists_them_ascending(root, see
     assert orch_ticket(root, seed, "publish", "50", "C", body, "--blocked-by", "101,100,101") == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert blockers_of(store, 102) == ["100", "101"]
-    assert read(store, "issues", 102, "body") == (
+    assert seed.blockers_of(102) == [100, 101]
+    assert seed.body_of(102) == (
         "Build the thing.\n\n## Blocked by\n\n- #100\n- #101\n")
 
 
-def test_publish_with_an_empty_blocked_by_publishes_unblocked(root, seed, store, capsys, body,
+def test_publish_with_an_empty_blocked_by_publishes_unblocked(root, seed, capsys, body,
                                                               parent):
     assert orch_ticket(root, seed, "publish", "50", "Unblocked", body, "--blocked-by", "") == 0
 
     assert capsys.readouterr() == ("100\n", "")
-    assert blockers_of(store, 100) == []
+    assert seed.blockers_of(100) == []
 
 
 @pytest.mark.parametrize("argv, message", [
@@ -335,13 +334,13 @@ def test_a_publish_github_fails_dies_naming_the_step(root, seed, capsys, body, p
                                                *blocked)) == (1, "", "orch: %s\n" % message)
 
 
-def test_a_failed_pre_link_listing_leaves_the_ticket_created_and_unlinked(root, seed, store,
-                                                                         capsys, body, parent):
+def test_a_failed_pre_link_listing_leaves_the_ticket_created_and_unlinked(root, seed, capsys,
+                                                                         body, parent):
     seed.fail("adapter_sub_issues")
 
     died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "Third", body))
 
-    assert (read(store, "issues", 100, "title"), read(store, "subs", 50)) == ("Third\n", None)
+    assert (seed.title_of(100), seed.sub_issues_of(50)) == ("Third", [])
 
 
 # --- ticket publish verify-then-die -----------------------------------------------------
@@ -361,14 +360,14 @@ def blocker(seed):
     lambda seed: seed.fail_times_after("adapter_sub_issues", 1, 1, GH_502),
     lambda seed: (blocker(seed), seed.fail_times_after("adapter_blockers", 1, 1, GH_502)),
 ], ids=["stale-once", "sub-issues-failed-once", "blockers-failed-once"])
-def test_a_link_read_back_wrong_once_is_retried_and_publishes(root, seed, store, capsys, body,
+def test_a_link_read_back_wrong_once_is_retried_and_publishes(root, seed, capsys, body,
                                                               parent, arm):
     blocked = ("--blocked-by", "99") if arm(seed) else ()
 
     assert orch_ticket(root, seed, "publish", "50", "T", body, *blocked) == 0
 
     assert capsys.readouterr() == ("100\n", "")
-    assert "100" in read(store, "subs", 50).split()
+    assert 100 in seed.sub_issues_of(50)
 
 
 NOT_VERIFIED = ("ticket #100's sub-issue/blocked-by links did not verify - checked twice, both"
@@ -397,7 +396,7 @@ NOT_VERIFIED = ("ticket #100's sub-issue/blocked-by links did not verify - check
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
 ], ids=["links-stale", "blockers-stale", "blockers-failed", "links-failed-502",
         "blockers-failed-502", "links-failed-silent", "failed-then-stale", "stale-then-failed"])
-def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, store, capsys, body,
+def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, capsys, body,
                                                                  parent, arm, blocked, message):
     blocker(seed)
     arm(seed)
@@ -405,15 +404,15 @@ def test_links_that_do_not_read_back_twice_die_leaving_the_draft(root, seed, sto
     assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "T", body,
                                                *blocked)) == (1, "", "orch: %s\n" % message)
     seed.unfail()
-    assert read(store, "issues", 100, "body") == "Build the thing.\n"
-    assert read(store, "subs", 50) == "99\n100\n"
+    assert seed.body_of(100) == "Build the thing.\n"
+    assert seed.sub_issues_of(50) == [99, 100]
 
 
 # --- ticket publish rewrites ## Blocked by (#3115) ------------------------------------
 
 
 def test_publish_rewrites_the_draft_s_blocked_by_section_from_the_verified_edges(
-        root, seed, store, capsys, tmp_path, parent):
+        root, seed, capsys, tmp_path, parent):
     draft = tmp_path / "draft.md"
     draft.write_text("Intro.\n\n## Blocked by\n\nNone (can start immediately)")
     for title in ("A", "B"):
@@ -423,12 +422,12 @@ def test_publish_rewrites_the_draft_s_blocked_by_section_from_the_verified_edges
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
     # No blockers: the draft's section already reads None, so no body is written.
-    assert read(store, "issues", 100, "body") == (
+    assert seed.body_of(100) == (
         "Intro.\n\n## Blocked by\n\nNone (can start immediately)")
-    assert read(store, "issues", 102, "body") == "Intro.\n\n## Blocked by\n\n- #100\n- #101\n"
+    assert seed.body_of(102) == "Intro.\n\n## Blocked by\n\n- #100\n- #101\n"
 
 
-def test_a_failed_rewrite_dies_leaving_the_ticket_linked_with_its_edge(root, seed, store, capsys,
+def test_a_failed_rewrite_dies_leaving_the_ticket_linked_with_its_edge(root, seed, capsys,
                                                                        body, parent):
     blocker(seed)
     seed.fail("adapter_issue_body_edit", GH_502)
@@ -437,8 +436,8 @@ def test_a_failed_rewrite_dies_leaving_the_ticket_linked_with_its_edge(root, see
                                                "--blocked-by", "99")) == (
         1, "", "orch: gh could not rewrite ticket #100's ## Blocked by section:"
                " HTTP 502: Bad Gateway\n")
-    assert (read(store, "subs", 50), blockers_of(store, 100)) == ("99\n100\n", ["99"])
-    assert read(store, "issues", 100, "body") == "Build the thing.\n"
+    assert (seed.sub_issues_of(50), seed.blockers_of(100)) == ([99, 100], [99])
+    assert seed.body_of(100) == "Build the thing.\n"
 
 
 # --- ticket exists ----------------------------------------------------------------------
@@ -504,13 +503,13 @@ def siblings(seed):
     seed.blocked_by(802, 801)
 
 
-def test_block_and_unblock_change_the_edges_printing_nothing(root, seed, store, capsys, siblings):
+def test_block_and_unblock_change_the_edges_printing_nothing(root, seed, capsys, siblings):
     assert orch_ticket(root, seed, "block", "803", "--by", "802,801") == 0
     assert orch_ticket(root, seed, "unblock", "--by", "801", "803") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert blockers_of(store, 803) == ["802"]
-    assert read(store, "issues", 803, "body") == "Build the thing.\n\n## Blocked by\n\n- #802\n"
+    assert seed.blockers_of(803) == [802]
+    assert seed.body_of(803) == "Build the thing.\n\n## Blocked by\n\n- #802\n"
 
 
 @pytest.mark.parametrize("verb", ["block", "unblock"])
@@ -534,7 +533,7 @@ def test_an_edge_change_s_bad_arguments_are_refused_with_its_usage_before_any_wr
 
 
 @pytest.mark.parametrize("verb", ["block", "unblock"])
-def test_an_edge_change_s_empty_by_is_refused_as_nothing(root, seed, store, capsys, siblings,
+def test_an_edge_change_s_empty_by_is_refused_as_nothing(root, seed, capsys, siblings,
                                                         verb):
     assert died_of(capsys, lambda: orch_ticket(root, seed, verb, "803", "--by", "")) == (
         1, "", "orch: --by must be plain issue numbers, got nothing\n")
@@ -558,7 +557,7 @@ def test_retire_removes_the_parent_s_save_point_and_report_keeping_another_s(roo
         "breakdown", "breakdown/51", "breakdown/51/draft.md", "reports"]
 
 
-def test_retire_ignores_a_stranger_s_copy_of_the_retire_comment(root, seed, store, capsys):
+def test_retire_ignores_a_stranger_s_copy_of_the_retire_comment(root, seed, capsys):
     message = ("This ticket was retired: its spec, #70, changed and will be broken down into"
                " tickets again.")
     seed.issue(70, "open")
@@ -570,14 +569,13 @@ def test_retire_ignores_a_stranger_s_copy_of_the_retire_comment(root, seed, stor
 
     assert capsys.readouterr() == (
         "", "orch: ignored 1 comment(s) from untrusted authors on #700\n")
-    assert comments_of(store, 700) == [message, message + "\n"]
+    assert seed.comments_of(700) == [message, message + "\n"]
 
 
 # --- ticket reset -----------------------------------------------------------------------
 
 
-def test_reset_through_the_noun_reopens_the_closed_and_drops_their_reports(root, seed, store,
-                                                                          capsys):
+def test_reset_through_the_noun_reopens_the_closed_and_drops_their_reports(root, seed, capsys):
     seed.issue(90, "open")
     for n, state in ((600, "closed"), (601, "closed"), (602, "open")):
         seed.issue(n, state)
@@ -589,7 +587,7 @@ def test_reset_through_the_noun_reopens_the_closed_and_drops_their_reports(root,
     assert orch_ticket(root, seed, "reset", "90") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert [read(store, "issues", n, "state") for n in (600, 601, 602)] == ["OPEN\n"] * 3
+    assert [seed.state_of(n) for n in (600, 601, 602)] == ["OPEN"] * 3
     assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == ["602.md"]
 
 
