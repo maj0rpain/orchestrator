@@ -10,7 +10,7 @@ import os
 import pytest
 
 from orch import wait
-from conftest import FakeClock, orch_spec_review
+from conftest import FakeClock, orch_spec_review, unmakeable_wait_folder
 
 FAST = {"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "1", "ORCH_SPEC_REVIEW_WAIT_INTERVAL": "0.05"}
 USAGE = "orch: usage: orch.sh spec-review wait <dir> <lens>...\n"
@@ -275,8 +275,7 @@ def test_the_key_names_the_directory_resolved(root, lenses, tmp_path):
 
 
 def test_a_wait_folder_that_cannot_be_made_dies_exit_1_naming_it(root, lenses, capsys):
-    (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "wait").write_text("a file\n")
+    unmakeable_wait_folder(root)
 
     assert call(root, lenses, "fidelity") == 1
 

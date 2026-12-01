@@ -12,12 +12,10 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, died_of
+from conftest import NOW, WAIT_CODES, died_of, unmakeable_wait_folder
 from conftest import FakeClock as Clock
 
 KEY = "review ci 4 0123abc"
-# An open wait's code given at open, and the exit its wait-store deaths use.
-CODES = [({}, 1), ({"code": 2}, 2)]
 
 
 def orch_dir(tmp_path):
@@ -34,12 +32,6 @@ def opened(tmp_path, block="5", clock=None, key=KEY, **given):
     clock = Clock() if clock is None else clock
     return wait.StoredTotal.open(orch_dir(tmp_path), key, block, clock=clock, sleep=clock.sleep,
                                  **given)
-
-
-def unmakeable_wait_folder(tmp_path):
-    """The wait folder's path taken by a file, so it cannot be made."""
-    (tmp_path / ".orchestrator").mkdir()
-    (tmp_path / ".orchestrator" / "wait").write_text("a file\n")
 
 
 # --- the provisional guard ---------------------------------------------------
@@ -159,7 +151,7 @@ def test_a_bad_block_dies_through_the_dier_given(capsys, value, message, code):
 # --- a failed key, folder or total write -----------------------------------------
 
 
-@pytest.mark.parametrize("given, code", CODES, ids=["default", "code-2"])
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_guard_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
         tmp_path, capsys, given, code):
     unmakeable_wait_folder(tmp_path)
@@ -170,7 +162,7 @@ def test_a_guard_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
                     % tmp_path)
 
 
-@pytest.mark.parametrize("given, code", CODES, ids=["default", "code-2"])
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_wait_that_cannot_be_keyed_dies_with_its_code_making_no_folder(
         tmp_path, capsys, given, code):
     died = died_of(capsys, lambda: opened(tmp_path, key="review ci \ud800", **given))
@@ -179,30 +171,8 @@ def test_a_wait_that_cannot_be_keyed_dies_with_its_code_making_no_folder(
     assert not (tmp_path / ".orchestrator").exists()
 
 
-def test_a_total_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
-        tmp_path, capsys):
-    unmakeable_wait_folder(tmp_path)
-
-    died = died_of(capsys, lambda: opened(tmp_path, code=2))
-
-    assert died == (2, "", "orch: could not create %s/.orchestrator/wait\n" % tmp_path)
-
-
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_fresh_total_that_cannot_be_stored_dies_with_its_code(tmp_path, capsys):
-    folder = tmp_path / ".orchestrator" / "wait"
-    folder.mkdir(parents=True)
-    folder.chmod(0o555)
-    try:
-        died = died_of(capsys, lambda: opened(tmp_path, code=2))
-    finally:
-        folder.chmod(0o755)
-
-    assert died == (2, "", "orch: could not store the wait\n")
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-@pytest.mark.parametrize("given, code", CODES, ids=["default", "code-2"])
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_total(
         tmp_path, capsys, given, code):
     clock = Clock()

@@ -919,6 +919,16 @@ def lint_env(tmp_path, monkeypatch):
     return path
 
 
+# An open wait's code given at open, and the exit its wait-store deaths use.
+WAIT_CODES = [({}, 1), ({"code": 2}, 2)]
+
+
+def unmakeable_wait_folder(root):
+    """<root>'s wait folder path taken by a file, so it cannot be made."""
+    (root / ".orchestrator").mkdir()
+    (root / ".orchestrator" / "wait").write_text("a file\n")
+
+
 def died_of(capsys, run):
     """(exit code, stdout, stderr) of <run>, which must die."""
     with pytest.raises(SystemExit) as died:
