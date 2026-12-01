@@ -41,11 +41,12 @@ is orch/spec_review_apply.py's.
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import sys
 import time
-from typing import Callable, List, Mapping, Optional, Sequence
+from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import spec, spec_review_apply
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
@@ -58,7 +59,7 @@ from orch.handoff import handoff_path
 from orch.host import flow_cmd
 from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
-                                    lens_state_line, validate)
+                                    lens_state_line, round_file_required, validate)
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
 from orch.wait import StoredTotal, still_running, wait_block
 
@@ -188,14 +189,16 @@ def plan_handoff(gh, env: Mapping[str, str], root: str) -> str:
     die("no plan handoff for the Fidelity prompt: %s does not exist" % answer[0])
 
 
-def prompt(argv: List[str], gh, env: Mapping[str, str], root: str) -> int:
+def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
+           root: str) -> int:
     """`spec-review prompt <dir> <lens>`: prints <lens>'s prompt, one
     labelled line per path in its row of the lens table, every path
     absolute, the findings file last. <dir> is a standalone review's
     directory or a flow's round directory, holding spec.md and comments.md,
     which the session fetched first. A missing optional input prints none;
     the findings file and the Implementability map file are write targets,
-    always given."""
+    always given. <gh_of> answers the gh adapter, called for the Fidelity
+    lens alone."""
     if len(argv) != 2:
         die("usage: orch.sh spec-review prompt <dir> <lens>")
     given, lens = argv
@@ -216,7 +219,7 @@ def prompt(argv: List[str], gh, env: Mapping[str, str], root: str) -> int:
         if not spec.spec_round_in_flow(directory, rounds):
             die("the Fidelity lens runs only in a flow's spec review: %s is not under %s/"
                 % (directory, rounds))
-        plan = plan_handoff(gh(), env, root)
+        plan = plan_handoff(gh_of(), env, root)
     lines = ["Spec body: %s/spec.md" % directory, "Comments: %s/comments.md" % directory]
     if lens == "consistency":
         lines += [prompt_line("Glossary", directory + "/glossary.md"),
@@ -436,8 +439,8 @@ def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> i
     view.md, and the pass line; with @@ none-affected its stdout is a stub,
     any earlier view.md is removed, none written, and the pass line names
     none."""
-    spec_review_apply.round_file_required(directory, "tickets.md")
-    spec_review_apply.round_file_required(directory, "spec.md")
+    round_file_required(directory, "tickets.md")
+    round_file_required(directory, "spec.md")
     violations = Violations(collect=True)
     tickets_text = read_raw(directory + "/tickets.md")
     if tickets_text is None:
@@ -505,11 +508,11 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
         die("no such directory: " + directory)
     if tickets:
         return tickets_check(directory, unattended, env)
-    spec_review_apply.round_file_required(directory, "batch.md")
+    round_file_required(directory, "batch.md")
     body = "spec.fetched.md"
     if not os.path.exists("%s/%s" % (directory, body)):
         body = "spec.md"
-    spec_review_apply.round_file_required(directory, body, "spec.md")
+    round_file_required(directory, body, "spec.md")
     violations = Violations(collect=True)
     result = validate(directory, "%s/%s" % (directory, body), violations, env)
     if violations.recorded or result.problems:
@@ -586,9 +589,10 @@ def _apply_parse(args: List[str]) -> ApplyOptions:
     return options
 
 
-def _apply_resume_args(given: List[str]) -> List[str]:
-    """`apply <dir> --resume --round <k>/<n>`'s arguments: <dir>, then the
-    answer the dead apply saved, after its own checks."""
+def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
+    """`apply <dir> --resume --round <k>/<n>`'s arguments, after their own
+    checks: the round directory the saved answer resolves, the --round value
+    given, and the arguments the dead apply saved."""
     directory = round_arg = ""
     i = 0
     while i < len(given):
@@ -609,7 +613,7 @@ def _apply_resume_args(given: List[str]) -> List[str]:
     if not directory or not round_arg:
         die(APPLY_USAGE)
     directory, saved = spec_review_apply.saved_answer(directory)
-    return [directory, round_arg] + saved
+    return directory, round_arg, saved
 
 
 def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, str],
@@ -618,15 +622,14 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     [--tickets <answer> [--ticket-reasons <file>]] [--issue <n>]
     [--unattended] [--host-fallbacks <file>]`, or `spec-review apply <dir>
     --resume --round <k>/<n>`: its exit code, 3 for the ticket pause. <gh_of>
-    makes the gh adapter, at the first GitHub call. The arguments are checked
-    here; the run is orch/spec_review_apply.py's apply_answer."""
+    answers the run's one gh adapter, made at its first call. The arguments
+    are checked here; the run is orch/spec_review_apply.py's apply_answer."""
     resume = "--resume" in argv
     given = [arg for arg in argv if arg != "--resume"]
     resumed_round = ""
     if resume:
-        resumed = _apply_resume_args(given)
-        resumed_dir, resumed_round = resumed[0], resumed[1]
-        given = [resumed_dir] + resumed[2:]
+        resumed_dir, resumed_round, saved = _apply_resume_args(given)
+        given = [resumed_dir] + saved
     options = _apply_parse(given)
     if resume and resumed_round != options.round:
         die("--resume --round %s: the saved answer in %s is for round %s"
@@ -676,8 +679,9 @@ def run(
         die("unknown spec-review op: %s (want %s)" % (op or "<none>", OPS))
     # The gh adapter, made at the first GitHub call: apply's refusals before
     # it make none, and prompt makes one only for the Fidelity lens, the one
-    # whose plan handoff may be read from a comment.
-    gh_of = adapter_of(gh, env, pin=pin)
+    # whose plan handoff may be read from a comment. adapter_of makes one at
+    # each call, so it is cached: every later call answers the same one.
+    gh_of = functools.cache(adapter_of(gh, env, pin=pin))
     if op == "apply":
         return apply(argv[1:], gh_of, git, env, root)
     if op == "check":
