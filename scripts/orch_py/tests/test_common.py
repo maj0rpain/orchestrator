@@ -1,7 +1,8 @@
 """The primitives of orch.common no concept owns: so far the
 move of named files aside into a folder, an integer as bash's test reads
-one, the clean-tree refusal, on FakeGit's status answers, and the two
-runners that read a caught death as a status."""
+one, the clean-tree refusal, on FakeGit's status answers, the two
+runners that read a caught death as a status, and the file writer the fake
+stores share."""
 from __future__ import annotations
 
 import sys
@@ -9,8 +10,8 @@ import sys
 import pytest
 
 from conftest import died_of, files_under
-from orch.common import (capture, int_as_test_reads, move_files_aside, require_clean_tree,
-                         subshell)
+from orch.common import (capture, file_write, int_as_test_reads, move_files_aside, read_raw,
+                         require_clean_tree, subshell)
 from orch.git import FakeGit, GitFailure
 
 
@@ -138,3 +139,41 @@ def test_capture_takes_no_stderr_for_a_string_exit_code():
 @pytest.mark.parametrize("answer, status", [(None, 0), (0, 0), (4, 4)])
 def test_subshell_reads_a_returned_answer_as_its_status(answer, status):
     assert subshell(lambda: answer) == status
+
+
+# --- the file writer ------------------------------------------------------------
+
+
+def test_file_write_makes_a_missing_parent_directory(tmp_path):
+    path = str(tmp_path / "made" / "deeper" / "file")
+
+    file_write(path, "text\n")
+
+    assert read_raw(path) == "text\n"
+
+
+# "\udcff" is the lone surrogate surrogateescape decodes the non-UTF-8 byte
+# 0xff to, so a byte read_raw read must write back as it was.
+@pytest.mark.parametrize("text", ["café → 日本\n", "byte \udcff\n"])
+def test_file_write_writes_text_that_read_raw_reads_back_unchanged(tmp_path, text):
+    path = str(tmp_path / "file")
+
+    file_write(path, text)
+
+    assert read_raw(path) == text
+
+
+def test_file_write_appends_when_asked(tmp_path):
+    path = str(tmp_path / "file")
+    file_write(path, "first\n")
+
+    file_write(path, "second\n", append=True)
+
+    assert read_raw(path) == "first\nsecond\n"
+
+
+def test_file_write_raises_os_error_where_the_parent_is_a_file(tmp_path):
+    (tmp_path / "parent").write_text("a file")
+
+    with pytest.raises(OSError):
+        file_write(str(tmp_path / "parent" / "file"), "text\n")

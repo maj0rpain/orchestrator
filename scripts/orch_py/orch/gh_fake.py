@@ -178,7 +178,7 @@ import time
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import file_lines, plain_number, read_raw, read_text, stderr_write
+from orch.common import file_lines, file_write, plain_number, read_raw, read_text, stderr_write
 from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
 from orch.git import Git
 
@@ -223,12 +223,6 @@ CHECKS_ANSWERS = {
 }
 
 
-def _write(path: str, text: str, mode: str = "wb") -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, mode) as f:
-        f.write(text.encode("utf-8", "surrogateescape"))
-
-
 def _mode(path: str) -> int:
     """The file's mode, os.stat's; 0 where it is missing."""
     try:
@@ -257,7 +251,7 @@ def _countdown(path: str) -> bool:
     count = real.number_of(text)
     if count <= 0:
         return False
-    _write(path, "%d\n" % (count - 1))
+    file_write(path, "%d\n" % (count - 1))
     return True
 
 
@@ -265,7 +259,7 @@ def _line_append_once(path: str, n: int) -> None:
     """<n> appended to the file as a line of its own, unless a line already
     holds it - the counterpart of _lines_drop."""
     if str(n) not in _lines(path):
-        _write(path, "%d\n" % n, "ab")
+        file_write(path, "%d\n" % n, append=True)
 
 
 def _lines_drop(path: str, line: str) -> None:
@@ -274,7 +268,7 @@ def _lines_drop(path: str, line: str) -> None:
     text = read_raw(path)
     if text is None:
         return
-    _write(path, "".join(kept + "\n" for kept in real.lines_of(text) if kept != line))
+    file_write(path, "".join(kept + "\n" for kept in real.lines_of(text) if kept != line))
 
 
 def _numbered(directory: str) -> List[str]:
@@ -305,7 +299,7 @@ def _pr_path(store: str, n: int, *parts: str) -> str:
 def _labels_write(store: str, n: int, labels: Sequence[str]) -> None:
     """Issue #n's labels in the store at <store>: exactly <labels>, one a
     line, in order."""
-    _write(_issue_path(store, n, "labels"), "".join(label + "\n" for label in labels))
+    file_write(_issue_path(store, n, "labels"), "".join(label + "\n" for label in labels))
 
 
 def _comment_write(directory: str, author: str, created: str, association: str,
@@ -313,10 +307,10 @@ def _comment_write(directory: str, author: str, created: str, association: str,
     """A comment after any <directory> holds: the next number's directory,
     with its author, created, association and body files."""
     comment = os.path.join(directory, str(len(_numbered(directory)) + 1))
-    _write(os.path.join(comment, "author"), author + "\n")
-    _write(os.path.join(comment, "created"), created + "\n")
-    _write(os.path.join(comment, "association"), association + "\n")
-    _write(os.path.join(comment, "body"), body)
+    file_write(os.path.join(comment, "author"), author + "\n")
+    file_write(os.path.join(comment, "created"), created + "\n")
+    file_write(os.path.join(comment, "association"), association + "\n")
+    file_write(os.path.join(comment, "body"), body)
 
 
 class FakeGh:
@@ -375,7 +369,7 @@ class FakeGh:
                 os.remove(fail)
                 os.remove(fail + ".times")
             else:
-                _write(fail + ".times", "%d\n" % (real.number_of(times) - 1))
+                file_write(fail + ".times", "%d\n" % (real.number_of(times) - 1))
         return stderr
 
     def _hold(self, operation: str) -> None:
@@ -385,7 +379,7 @@ class FakeGh:
         fifo = _store_path(self.store, "hold", operation)
         if not stat.S_ISFIFO(_mode(fifo)):
             return
-        _write(_store_path(self.store, "held"), "%d\n" % os.getpid())
+        file_write(_store_path(self.store, "held"), "%d\n" % os.getpid())
         with open(fifo, "rb") as held:
             held.readline()
 
@@ -487,7 +481,7 @@ class FakeGh:
             held = [int(name) for kind in ("issues", "prs")
                     for name in _numbered(_store_path(self.store, kind)) if plain_number(name)]
             n = max(held, default=0) + 1
-        _write(counter, "%d\n" % (n + 1))
+        file_write(counter, "%d\n" % (n + 1))
         return n
 
     # --- issue operations ---
@@ -508,7 +502,7 @@ class FakeGh:
         }
 
     def issue_comments(self, n: int) -> List[dict]:
-        _write(_store_path(self.store, "comment_reads"), "x\n", "ab")
+        file_write(_store_path(self.store, "comment_reads"), "x\n", append=True)
         self._failing("adapter_issue_comments")
         stale = self._lagging("adapter_issue_comments")
         if stale is not None:
@@ -628,9 +622,9 @@ class FakeGh:
     def issue_create(self, title: str, body_file: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")
         n = self._next_number()
-        _write(_issue_path(self.store, n, "state"), "OPEN\n")
-        _write(_issue_path(self.store, n, "title"), title + "\n")
-        _write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
+        file_write(_issue_path(self.store, n, "state"), "OPEN\n")
+        file_write(_issue_path(self.store, n, "title"), title + "\n")
+        file_write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
         kept: List[str] = []
         for label in labels:
             if not real.label_listed(kept, label):
@@ -641,7 +635,7 @@ class FakeGh:
     def issue_body_edit(self, n: int, body_file: str) -> None:
         self._failing("adapter_issue_body_edit")
         self._known(n)
-        _write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
+        file_write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
 
     def issue_comment(self, n: int, body_file: str) -> None:
         self._failing("adapter_issue_comment")
@@ -688,18 +682,18 @@ class FakeGh:
             return
         if comment:
             self._comment_append(_issue_path(self.store, n, "comments"), comment)
-        _write(_issue_path(self.store, n, "state"), "CLOSED\n")
+        file_write(_issue_path(self.store, n, "state"), "CLOSED\n")
         if duplicate_of is not None:
-            _write(_issue_path(self.store, n, "reason"), "duplicate\n")
-            _write(_issue_path(self.store, n, "duplicate_of"), "%d\n" % duplicate_of)
+            file_write(_issue_path(self.store, n, "reason"), "duplicate\n")
+            file_write(_issue_path(self.store, n, "duplicate_of"), "%d\n" % duplicate_of)
         else:
-            _write(_issue_path(self.store, n, "reason"), (reason or "completed") + "\n")
+            file_write(_issue_path(self.store, n, "reason"), (reason or "completed") + "\n")
 
     def issue_reopen(self, n: int) -> None:
         """The stored issue OPEN again, its close reason and duplicate gone."""
         self._failing("adapter_issue_reopen")
         self._known(n)
-        _write(_issue_path(self.store, n, "state"), "OPEN\n")
+        file_write(_issue_path(self.store, n, "state"), "OPEN\n")
         for name in ("reason", "duplicate_of"):
             path = _issue_path(self.store, n, name)
             if os.path.lexists(path):
@@ -717,7 +711,7 @@ class FakeGh:
                 'label with name "%s" already exists; use `--force` to update its color'
                 " and description\n" % name
             )
-        _write(labels, "%s\t%s\t%s\n" % (name, colour, description), "ab")
+        file_write(labels, "%s\t%s\t%s\n" % (name, colour, description), append=True)
 
     def label_upsert(self, name: str, colour: str, description: str) -> None:
         """The label, created or rewritten, in the store: named as the
@@ -727,7 +721,7 @@ class FakeGh:
         name = self._label_canon(name)
         kept = "".join(line + "\n" for line in file_lines(labels)
                        if line.split("\t", 1)[0] != name)
-        _write(labels, "%s%s\t%s\t%s\n" % (kept, name, colour, description))
+        file_write(labels, "%s%s\t%s\t%s\n" % (kept, name, colour, description))
 
     def labels(self, limit: int) -> List[str]:
         """The stored labels' names, the first <limit> of them; none where
@@ -775,7 +769,7 @@ class FakeGh:
         rate-limit handling, as the real unpinned calls run: the stderr
         passed through, as gh's is, and GhFailed carrying none. The pin is
         never read."""
-        _write(_store_path(self.store, "gh_calls"), " ".join(args) + "\n", "ab")
+        file_write(_store_path(self.store, "gh_calls"), " ".join(args) + "\n", append=True)
         self._hold(operation)
         stderr = self._seeded_failure(operation)
         if stderr is not None:
@@ -801,11 +795,11 @@ class FakeGh:
         shape = _first_line(_store_path(self.store, "clone"))
         if shape == "notadir":
             shutil.rmtree(directory, ignore_errors=True)
-            _write(directory, "notadir\n")
+            file_write(directory, "notadir\n")
             return
         if shape in ("leftover", "stuck"):
             leftover = os.path.join(directory, *(["stuck"] if shape == "stuck" else []))
-            _write(os.path.join(leftover, "leftover"), "partial\n")
+            file_write(os.path.join(leftover, "leftover"), "partial\n")
             if shape == "stuck":
                 os.chmod(leftover, 0o555)
             raise GhFailed("")
@@ -993,16 +987,16 @@ class FakeGh:
         self._failing("adapter_pr_create", compound=bool(labels))
         n = self._next_number("next_pr")
         for name, value in (("state", "OPEN"), ("base", base), ("head", head), ("title", title)):
-            _write(_pr_path(self.store, n, name), value + "\n")
-        _write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
+            file_write(_pr_path(self.store, n, name), value + "\n")
+        file_write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
         if draft:
-            _write(_pr_path(self.store, n, "draft"), "")
+            file_write(_pr_path(self.store, n, "draft"), "")
         drops = _lines(_store_path(self.store, "pr_label_drops"))
         kept: List[str] = []
         for label in labels:
             if not real.label_listed(drops, label) and not real.label_listed(kept, label):
                 kept.append(self._label_canon(label))
-        _write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in kept))
+        file_write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in kept))
         return n
 
     def pr_labels(self, n: int) -> List[str]:
@@ -1051,7 +1045,7 @@ class FakeGh:
         """The stored PR a draft."""
         self._failing("adapter_pr_draft")
         self._pr_known(n)
-        _write(_pr_path(self.store, n, "draft"), "")
+        file_write(_pr_path(self.store, n, "draft"), "")
 
     def pr_comment(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_comment")
@@ -1061,12 +1055,12 @@ class FakeGh:
     def pr_body_edit(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_body_edit")
         self._pr_known(n)
-        _write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
+        file_write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
 
     def pr_title_edit(self, n: int, title: str) -> None:
         self._failing("adapter_pr_title_edit")
         self._pr_known(n)
-        _write(_pr_path(self.store, n, "title"), title + "\n")
+        file_write(_pr_path(self.store, n, "title"), title + "\n")
 
     def pr_label_add(self, n: int, label: str) -> None:
         """The label appended to the stored ones in the repo's casing,
@@ -1075,7 +1069,8 @@ class FakeGh:
         self._pr_known(n)
         labels = _lines(_pr_path(self.store, n, "labels"))
         if not real.label_listed(labels, label):
-            _write(_pr_path(self.store, n, "labels"), self._label_canon(label) + "\n", "ab")
+            file_write(_pr_path(self.store, n, "labels"), self._label_canon(label) + "\n",
+                       append=True)
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
@@ -1089,13 +1084,13 @@ class FakeGh:
         checks, gh's NO_CHECKS line saying so."""
         self._failing("adapter_pr_checks")
         directory = _store_path(self.store, "checks", n)
-        _write(os.path.join(directory, "reads"), "read\n", "ab")
+        file_write(os.path.join(directory, "reads"), "read\n", append=True)
         script = os.path.join(directory, scope)
         if not os.path.isfile(script):
             return Checks(reported=NO_CHECKS)
         answers = file_lines(script)
         i = real.number_of(read_raw(script + ".n") or "") + 1
-        _write(script + ".n", "%d\n" % i)
+        file_write(script + ".n", "%d\n" % i)
         answer = answers[i - 1] if i <= len(answers) else ""
         if not answer:
             answer = answers[-1] if answers else ""
@@ -1126,7 +1121,7 @@ class FakeGh:
         if read_text(_pr_path(self.store, n, "state")) == "CLOSED":
             return
         self._comment_append(_pr_path(self.store, n, "comments"), comment)
-        _write(_pr_path(self.store, n, "state"), "CLOSED\n")
+        file_write(_pr_path(self.store, n, "state"), "CLOSED\n")
 
     # --- CI-evidence operations ---
 
@@ -1156,7 +1151,7 @@ class FakeGh:
         no_base_ref leaves the base tip's answer empty."""
         self._failing("adapter_pr_commits_checked")
         self._pr_known(n)
-        _write(_pr_path(self.store, n, "evidence_reads"), "read\n", "ab")
+        file_write(_pr_path(self.store, n, "evidence_reads"), "read\n", append=True)
         raw = read_raw(_pr_path(self.store, n, "evidence_raw"))
         if raw is not None:
             return real.parse_commits_checked(raw)
@@ -1181,7 +1176,7 @@ class FakeGh:
     def run_rerun(self, run: int) -> None:
         """The run appended to reruns."""
         self._failing("adapter_run_rerun")
-        _write(_store_path(self.store, "reruns"), "%d\n" % run, "ab")
+        file_write(_store_path(self.store, "reruns"), "%d\n" % run, append=True)
 
     def job_failed_log(self, job: int) -> str:
         """The log stored under job_logs/<job>; a job with none stored fails,
@@ -1213,7 +1208,7 @@ class FakeGh:
         path = _store_path(self.store, "claims", n)
         if os.path.lexists(path):
             return False
-        _write(path, "%d\t%s\t%s\t%s\t%s\n" % (n, host, pid, phase, started))
+        file_write(path, "%d\t%s\t%s\t%s\t%s\n" % (n, host, pid, phase, started))
         return True
 
     def claim_delete(self, n: int) -> None:
@@ -1237,17 +1232,17 @@ class FakeStore:
         title, body or comments."""
         directory = _issue_path(self.store, n)
         shutil.rmtree(directory, ignore_errors=True)
-        _write(os.path.join(directory, "state"), state.upper() + "\n")
+        file_write(os.path.join(directory, "state"), state.upper() + "\n")
         self.labels(n, *labels)
 
     def labels(self, n: int, *labels: str) -> None:
         _labels_write(self.store, n, labels)
 
     def title(self, n: int, title: str) -> None:
-        _write(_issue_path(self.store, n,"title"), title + "\n")
+        file_write(_issue_path(self.store, n,"title"), title + "\n")
 
     def body(self, n: int, body: str) -> None:
-        _write(_issue_path(self.store, n,"body"), body)
+        file_write(_issue_path(self.store, n,"body"), body)
 
     def comment(self, n: int, author: str, created: str, body: str, association: str = "") -> None:
         """A comment after any issue #n has; its association OWNER unless
@@ -1262,84 +1257,84 @@ class FakeStore:
         title's latest renamer, in the store."""
         for name, value in (("author", author), ("association", association),
                             ("editor", editor), ("renamer", renamer)):
-            _write(_issue_path(self.store, n,name), value + "\n")
+            file_write(_issue_path(self.store, n,name), value + "\n")
 
     def sub_issue(self, parent: int, child: int) -> None:
         """Issue #child a sub-issue of #parent."""
-        _write(_store_path(self.store, "subs", parent), "%d\n" % child, "ab")
+        file_write(_store_path(self.store, "subs", parent), "%d\n" % child, append=True)
 
     def blocked_by(self, n: int, *blockers: int) -> None:
         """Issue #n blocked by the issues named, in that order; none named, an
         empty blocked-by list."""
-        _write(_store_path(self.store, "blocked_by", n), "".join("%d\n" % b for b in blockers))
+        file_write(_store_path(self.store, "blocked_by", n), "".join("%d\n" % b for b in blockers))
 
     def no_dependency_summary(self, n: int) -> None:
         """GitHub leaves #n's dependency summary off, so only its blocked-by
         listing answers."""
-        _write(_store_path(self.store, "no_dependency_summary"), "%d\n" % n, "ab")
+        file_write(_store_path(self.store, "no_dependency_summary"), "%d\n" % n, append=True)
 
     def pr(self, n: int, state: str, head: str, base: str) -> None:
         """PR #n afresh, open, closed or merged, from <head> into <base> - no
         body or comments, same-repo."""
         directory = _pr_path(self.store, n)
         shutil.rmtree(directory, ignore_errors=True)
-        _write(os.path.join(directory, "state"), state.upper() + "\n")
-        _write(os.path.join(directory, "head"), head + "\n")
-        _write(os.path.join(directory, "base"), base + "\n")
+        file_write(os.path.join(directory, "state"), state.upper() + "\n")
+        file_write(os.path.join(directory, "head"), head + "\n")
+        file_write(os.path.join(directory, "base"), base + "\n")
 
     def pr_body(self, n: int, body: str) -> None:
-        _write(_pr_path(self.store, n, "body"), body)
+        file_write(_pr_path(self.store, n, "body"), body)
 
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""
-        _write(_pr_path(self.store, n, "draft"), "")
+        file_write(_pr_path(self.store, n, "draft"), "")
 
     def pr_labels(self, n: int, *labels: str) -> None:
         """PR #n's labels: exactly <labels>, one a line, in order."""
-        _write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in labels))
+        file_write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in labels))
 
     def pr_head(self, n: int, oid: str, *commits: str) -> None:
         """PR #n's head SHA and its commits, oldest first, in the store -
         given none, the head alone, or none when the head is
         empty."""
-        _write(_pr_path(self.store, n, "head_oid"), oid + "\n")
+        file_write(_pr_path(self.store, n, "head_oid"), oid + "\n")
         path = _pr_path(self.store, n, "commits")
         if os.path.lexists(path):
             os.remove(path)
         if commits:
-            _write(path, "".join(sha + "\n" for sha in commits))
+            file_write(path, "".join(sha + "\n" for sha in commits))
 
     def pr_url(self, n: int, url: str) -> None:
         """PR #n's canonical URL, the one pr_url_head answers."""
-        _write(_pr_path(self.store, n, "url"), url + "\n")
+        file_write(_pr_path(self.store, n, "url"), url + "\n")
 
     def required_checks(self, branch: str, *contexts: str) -> None:
         """Classic branch protection on <branch>, requiring the checks
         named."""
-        _write(_store_path(self.store, "protection", branch),
-               "".join(context + "\n" for context in contexts))
+        file_write(_store_path(self.store, "protection", branch),
+                   "".join(context + "\n" for context in contexts))
 
     def rules(self, branch: str, *types: str) -> None:
         """The rules the repo's rulesets apply to <branch>, by type."""
-        _write(_store_path(self.store, "rules", branch), "".join(t + "\n" for t in types))
+        file_write(_store_path(self.store, "rules", branch), "".join(t + "\n" for t in types))
 
     def check_run(self, ref: str) -> None:
         """<ref> - a SHA, or a branch name for its tip - has a check run."""
-        _write(_store_path(self.store, "check_runs"), ref + "\n", "ab")
+        file_write(_store_path(self.store, "check_runs"), ref + "\n", append=True)
 
     def status(self, ref: str) -> None:
         """<ref> - a SHA, or a branch name for its tip - has a commit
         status."""
-        _write(_store_path(self.store, "statuses"), ref + "\n", "ab")
+        file_write(_store_path(self.store, "statuses"), ref + "\n", append=True)
 
     def no_base_ref(self, n: int) -> None:
         """PR #n's evidence read has no answer for the base tip."""
-        _write(_pr_path(self.store, n, "no_base_ref"), "")
+        file_write(_pr_path(self.store, n, "no_base_ref"), "")
 
     def evidence_raw(self, n: int, *lines: str) -> None:
         """PR #n's evidence read answers <lines>, as its jq prints them, in
         place of the answer the store would build."""
-        _write(_pr_path(self.store, n, "evidence_raw"), "".join(line + "\n" for line in lines))
+        file_write(_pr_path(self.store, n, "evidence_raw"), "".join(line + "\n" for line in lines))
 
     def evidence_reads(self, n: int) -> int:
         """How many times PR #n's evidence read was made."""
@@ -1347,35 +1342,35 @@ class FakeStore:
 
     def job_log(self, job: int, log: str) -> None:
         """Actions job <job>'s failed-step log, byte for byte."""
-        _write(_store_path(self.store, "job_logs", job), log)
+        file_write(_store_path(self.store, "job_logs", job), log)
 
     def reruns(self) -> List[str]:
         """The Actions run ids rerun, in order."""
         return file_lines(_store_path(self.store, "reruns"))
 
     def pr_diff(self, n: int, diff: str) -> None:
-        _write(_pr_path(self.store, n, "diff"), diff)
+        file_write(_pr_path(self.store, n, "diff"), diff)
 
     def pr_merged(self, n: int, merged_at: str, *closing: int) -> None:
         """PR #n merged at the UTC timestamp <merged_at>, its
         closingIssuesReferences the issues given."""
-        _write(_pr_path(self.store, n, "merged_at"), merged_at + "\n")
-        _write(_pr_path(self.store, n, "closing"), "".join("%d\n" % i for i in closing))
+        file_write(_pr_path(self.store, n, "merged_at"), merged_at + "\n")
+        file_write(_pr_path(self.store, n, "closing"), "".join("%d\n" % i for i in closing))
 
     def issue_created(self, n: int, created_at: str) -> None:
         """Issue #n created at the UTC timestamp <created_at>."""
-        _write(_issue_path(self.store, n, "created_at"), created_at + "\n")
+        file_write(_issue_path(self.store, n, "created_at"), created_at + "\n")
 
     def checks(self, n: int, scope: str, *answers: str) -> None:
         """PR #n's checks for <scope>, required or all, scripted: one answer
         a call, the last repeating."""
         script = _store_path(self.store, "checks", n, scope)
-        _write(script, "".join(answer + "\n" for answer in answers))
+        file_write(script, "".join(answer + "\n" for answer in answers))
         if os.path.lexists(script + ".n"):
             os.remove(script + ".n")
 
     def next_pr(self, n: int) -> None:
-        _write(_store_path(self.store, "next_pr"), "%d\n" % n)
+        file_write(_store_path(self.store, "next_pr"), "%d\n" % n)
 
     def pr_comment(self, n: int, author: str, created: str, body: str,
                    association: str = "") -> None:
@@ -1387,45 +1382,45 @@ class FakeStore:
     def pr_cross(self, n: int, flag: str = "true") -> None:
         """PR #n's cross-repository flag, a fork PR's by default, stored as
         given."""
-        _write(_pr_path(self.store, n, "cross_repository"), flag + "\n")
+        file_write(_pr_path(self.store, n, "cross_repository"), flag + "\n")
 
     def default_branch(self, answer: str) -> None:
         """The repo's default branch as GitHub answers it, byte for byte."""
-        _write(_store_path(self.store, "default_branch"), answer)
+        file_write(_store_path(self.store, "default_branch"), answer)
 
     def local_default(self, name: str) -> None:
         """gh's own local default repo for the checkout, OWNER/REPO."""
-        _write(_store_path(self.store, "local_default"), name + "\n")
+        file_write(_store_path(self.store, "local_default"), name + "\n")
 
     def label(self, name: str, colour: str, description: str) -> None:
         """One more repo label, appended."""
-        _write(_store_path(self.store, "labels"), "%s\t%s\t%s\n" % (name, colour, description),
-               "ab")
+        file_write(_store_path(self.store, "labels"),
+                   "%s\t%s\t%s\n" % (name, colour, description), append=True)
 
     def pr_mergeable(self, n: int, value: str) -> None:
         """PR #n's mergeability - MERGEABLE, CONFLICTING or UNKNOWN, which a
         PR never seeded reports."""
-        _write(_pr_path(self.store, n, "mergeable"), value + "\n")
+        file_write(_pr_path(self.store, n, "mergeable"), value + "\n")
 
     def label_names(self, *names: str) -> None:
         """The repo's labels: exactly <names>, with no colour or
         description."""
-        _write(_store_path(self.store, "labels"), "".join("%s\t\t\n" % name for name in names))
+        file_write(_store_path(self.store, "labels"), "".join("%s\t\t\n" % name for name in names))
 
     def no_sub_issues(self) -> None:
         """The sub-issues endpoint refuses every issue, as on a GitHub that
         does not support them."""
-        _write(_store_path(self.store, "no_sub_issues"), "")
+        file_write(_store_path(self.store, "no_sub_issues"), "")
 
     def next_issue(self, n: int) -> None:
-        _write(_store_path(self.store, "next_issue"), "%d\n" % n)
+        file_write(_store_path(self.store, "next_issue"), "%d\n" % n)
 
     def claim(self, n: int, host: Optional[str] = None, pid: int = 1,
               started: str = "2026-01-01T00:00:00Z", phase: str = "spec") -> None:
         """A claim on issue #n, held by <host> (this host when None) with
         <pid>, from <started> at <phase> - by default pid 1, a start long
         past and the spec phase."""
-        _write(_store_path(self.store, "claims", n), "%d\t%s\t%d\t%s\t%s\n" % (
+        file_write(_store_path(self.store, "claims", n), "%d\t%s\t%d\t%s\t%s\n" % (
             n, socket.gethostname() if host is None else host, pid, phase, started))
 
     def claim_held(self, n: int) -> bool:
@@ -1436,30 +1431,30 @@ class FakeStore:
         """Every later call of the operation fails with <stderr>, default
         "fake gh: <operation> failed"; an empty one prints nothing."""
         text = "fake gh: %s failed" % operation if stderr is None else stderr
-        _write(_store_path(self.store, "fail", operation), text + "\n" if text else "")
+        file_write(_store_path(self.store, "fail", operation), text + "\n" if text else "")
 
     def fail_times(self, operation: str, times: int, stderr: str = "") -> None:
         """The next <times> calls of the operation fail, then it succeeds."""
-        _write(_store_path(self.store, "fail", operation), stderr)
-        _write(_store_path(self.store, "fail", operation + ".times"), "%d\n" % times)
+        file_write(_store_path(self.store, "fail", operation), stderr)
+        file_write(_store_path(self.store, "fail", operation + ".times"), "%d\n" % times)
 
     def fail_after(self, operation: str, after: int, stderr: Optional[str] = None) -> None:
         """fail, but only once <after> calls of the operation have answered."""
         self.fail(operation, stderr)
-        _write(_store_path(self.store, "fail", operation + ".after"), "%d\n" % after)
+        file_write(_store_path(self.store, "fail", operation + ".after"), "%d\n" % after)
 
     def fail_times_after(self, operation: str, after: int, times: int, stderr: str = "") -> None:
         """fail_times, but only once <after> calls of the operation have
         answered."""
         self.fail_times(operation, times, stderr)
-        _write(_store_path(self.store, "fail", operation + ".after"), "%d\n" % after)
+        file_write(_store_path(self.store, "fail", operation + ".after"), "%d\n" % after)
 
     def lag(self, operation: str, times: int, stale: Optional[str] = None) -> None:
         """The next <times> reads of the operation answer <stale>, in the
         shape gh prints it - nothing where none is given - then current."""
-        _write(_store_path(self.store, "lag", operation), "%d\n" % times)
+        file_write(_store_path(self.store, "lag", operation), "%d\n" % times)
         if stale is not None:
-            _write(_store_path(self.store, "lag", operation + ".stale"), stale + "\n")
+            file_write(_store_path(self.store, "lag", operation + ".stale"), stale + "\n")
 
     def lag_after(
         self, operation: str, after: int, times: int, stale: Optional[str] = None
@@ -1467,36 +1462,36 @@ class FakeStore:
         """lag, but only once <after> reads of the operation have answered
         current."""
         self.lag(operation, times, stale)
-        _write(_store_path(self.store, "lag", operation + ".after"), "%d\n" % after)
+        file_write(_store_path(self.store, "lag", operation + ".after"), "%d\n" % after)
 
     def unfail(self) -> None:
         shutil.rmtree(_store_path(self.store, "fail"), ignore_errors=True)
 
     def ratelimit(self, stderr: str = "API rate limit exceeded for user ID 1.") -> None:
         """Every operation but the quota read fails with <stderr>."""
-        _write(_store_path(self.store, "ratelimit"), stderr + "\n")
+        file_write(_store_path(self.store, "ratelimit"), stderr + "\n")
 
     def quota(self, pool: str, remaining: int, limit: int, reset: int) -> None:
         """The quota read answers one more pool line."""
-        _write(_store_path(self.store, "quota"),
-               "%s\t%d\t%d\t%d\n" % (pool, remaining, limit, reset), "ab")
+        file_write(_store_path(self.store, "quota"),
+                   "%s\t%d\t%d\t%d\n" % (pool, remaining, limit, reset), append=True)
 
     def offline(self) -> None:
-        _write(_store_path(self.store, "offline"), "")
+        file_write(_store_path(self.store, "offline"), "")
 
     def noauth(self) -> None:
         """gh is not authenticated: the auth status fails saying so, every
         other operation as unauthorised; online undoes it."""
-        _write(_store_path(self.store, "noauth"), "")
+        file_write(_store_path(self.store, "noauth"), "")
 
     def user(self, answer: str) -> None:
         """The token owner read's answer, gh api user's JSON."""
-        _write(_store_path(self.store, "user"), answer + "\n")
+        file_write(_store_path(self.store, "user"), answer + "\n")
 
     def clone_fails(self, shape: str) -> None:
         """The clone's canned failure: leftover, notadir or stuck (see
         FakeGh.repo_clone)."""
-        _write(_store_path(self.store, "clone"), shape + "\n")
+        file_write(_store_path(self.store, "clone"), shape + "\n")
 
     def gh_calls(self) -> List[str]:
         """The unpinned calls the fake answered, each its gh arguments, in

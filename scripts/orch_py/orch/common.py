@@ -206,6 +206,15 @@ def require_poll_knobs(knobs: Sequence[Tuple[str, str]], code: int = 1) -> None:
         die("%s must be greater than zero: %s" % (name, value), code)
 
 
+def file_write(path: str, text: str, append: bool = False) -> None:
+    """Writes <text> to <path>, or appends it when <append>, as UTF-8 with
+    surrogateescape, so text read_raw read writes back byte for byte, its
+    directory made first. An OSError is raised to the caller."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "ab" if append else "wb") as f:
+        f.write(text.encode("utf-8", "surrogateescape"))
+
+
 def file_write_atomic(path: str, text: str, make_directory: bool = True) -> bool:
     """Writes <text> to <path> through a temporary file beside it, renamed
     over it, its directory made first unless <make_directory> is False: a
