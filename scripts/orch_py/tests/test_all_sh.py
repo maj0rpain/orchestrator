@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from conftest import write
+
 REPO = Path(__file__).resolve().parents[3]
 ALL_SH = REPO / "scripts" / "test" / "all.sh"
 
@@ -36,10 +38,7 @@ esac
 
 def plant(directory, name):
     """The planted python as <directory>/<name>, executable."""
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / name
-    path.write_text(PLANTED)
-    path.chmod(0o755)
+    write(directory, name, raw=PLANTED).chmod(0o755)
 
 
 class Run:

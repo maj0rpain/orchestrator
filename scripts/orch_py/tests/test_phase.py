@@ -16,7 +16,7 @@ import os
 import pytest
 
 from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, PINNED_CLOCK, died_of, fake, flow_state,
-                      hold_flow, snapshot, state_json)
+                      hold_flow, snapshot, state_json, write)
 from orch import phase
 from orch.git import FakeGit
 from orch.handoff import PHASE_TABLE
@@ -123,10 +123,8 @@ def complete(path):
     requires, then `## Host fallbacks`, each with a placeholder body. Its
     path."""
     sections = next(row[3] for row in PHASE_TABLE if row[1] == path.name)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join("## %s\nPlaceholder for %s.\n\n" % (s, s)
-                            for s in sections + ("Host fallbacks",)))
-    return path
+    text = "".join("## %s\nPlaceholder for %s.\n\n" % (s, s) for s in sections + ("Host fallbacks",))
+    return write(path.parent, path.name, raw=text)
 
 
 @pytest.mark.parametrize("phase_name, writer, name", [

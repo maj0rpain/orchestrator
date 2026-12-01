@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot
+from conftest import AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot, write
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -388,9 +388,7 @@ def write_files(directory, files):
     """<files>, by name, written into <directory>, made as needed."""
     directory.mkdir(parents=True, exist_ok=True)
     for name, text in files.items():
-        path = directory / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        write(directory, name, raw=text)
 
 
 def test_round_dir_empties_a_populated_round_directory(root, seed):
@@ -599,8 +597,8 @@ def test_a_carried_file_that_cannot_be_copied_dies_naming_it_before_the_marker(
 
 
 def write_marker(root, text):
-    round_marker(root).parent.mkdir(parents=True, exist_ok=True)
-    round_marker(root).write_text(text)
+    marker = round_marker(root)
+    write(marker.parent, marker.name, raw=text)
 
 
 @pytest.mark.parametrize("files, printed", [
