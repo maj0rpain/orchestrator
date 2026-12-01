@@ -50,7 +50,7 @@ _KEY_BYTES = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 Shellcheck = Callable[[str, str], Optional[Tuple[str, str]]]
 
 
-def run_shellcheck(env: Mapping[str, str]) -> Shellcheck:
+def shellcheck_runner(env: Mapping[str, str]) -> Shellcheck:
     """The real shellcheck runner, finding shellcheck on <env>'s PATH and
     running it in <env>."""
     def runner(root: str, file: str) -> Optional[Tuple[str, str]]:
@@ -189,6 +189,6 @@ def main(stdin_text: str, env: Mapping[str, str], git: Optional[Git] = None,
     result, findings on stderr at exit 2, else nothing at exit 0."""
     try:
         return _hook(stdin_text, env, git if git is not None else Git(env=env),
-                     shellcheck if shellcheck is not None else run_shellcheck(env))
+                     shellcheck if shellcheck is not None else shellcheck_runner(env))
     except Exception:  # noqa: BLE001 - every unexpected failure exits 0 silently
         return Result()
