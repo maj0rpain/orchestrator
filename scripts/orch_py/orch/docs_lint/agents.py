@@ -110,6 +110,7 @@ def started_roles(text: str, context: str,
             if name.startswith("/") or name.endswith(".md"):
                 continue
             role = agent.agent_role_of(name)
+            # Truthiness, not `is not None`: a role-less shape's "" names no role.
             if role:
                 roles.append(role)
     if "**Dispatching a subagent**" in text:
