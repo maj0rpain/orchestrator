@@ -600,6 +600,15 @@ def test_a_stale_record_still_starting_has_its_runner_stopped_once_its_pid_is_th
     assert (code, gone(leader), records(repo)) == (0, True, [])
 
 
+def test_a_stale_record_still_starting_whose_pid_never_comes_exits_75_and_is_left(
+        repo, capsys):
+    record = bash_record(repo, "true", state="stale\n")
+
+    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="0.2")
+
+    assert (code, capsys.readouterr().out, records(repo)) == (75, "", [record.name])
+
+
 def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed(
         repo, tmp_path, capsys, monkeypatch):
     # A proc directory holding this process alone: no runner's start time
