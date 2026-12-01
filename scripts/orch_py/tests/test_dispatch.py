@@ -17,7 +17,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -417,12 +416,10 @@ def test_audit_file_files_one_finding_through_the_dispatch(tmp_path, repo, seed)
     assert sorted(labels_of(seed.store, 31)) == ["documentation", "needs-triage"]
 
 
-def test_audit_file_run_files_a_run_s_pick_through_the_dispatch(tmp_path, repo, seed):
-    run = tmp_path / "run"
-    shutil.copytree(str(AUDIT_FIXTURES / "full"), str(run))
+def test_audit_file_run_files_a_run_s_pick_through_the_dispatch(tmp_path, repo, seed, full_run):
     seed.next_issue(40)
 
-    answer = orch_sh(tmp_path, repo, seed, "audit", "file", "--run", str(run), "2")
+    answer = orch_sh(tmp_path, repo, seed, "audit", "file", "--run", str(full_run), "2")
 
     assert answer == ("2\t40\tfiled\n", "", 0)
     assert read(seed.store, "issues", 40, "title") == "Deepen d.sh\n"

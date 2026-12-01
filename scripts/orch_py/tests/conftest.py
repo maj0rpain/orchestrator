@@ -18,6 +18,7 @@ import calendar
 import json
 import locale
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -1017,6 +1018,16 @@ AUDIT_USAGE = (
 )
 # The audit report golden files and the run directories they render.
 AUDIT_FIXTURES = Path(__file__).resolve().parent / "audit_report"
+
+
+@pytest.fixture
+def full_run(tmp_path):
+    """A copy of the committed full/ run directory, at tmp_path/run."""
+    path = tmp_path / "run"
+    shutil.copytree(str(AUDIT_FIXTURES / "full"), str(path))
+    return path
+
+
 # The clock an in-process audit reads, pinned so a run directory's name is
 # known.
 AUDIT_CLOCK = float(calendar.timegm((2030, 1, 2, 3, 4, 5)))
