@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.34
+
+`checkout_holding` takes the checkout scan's `Checkout` and reads its branch
+from the scan, so `orch.sh status` and `orch.sh side-checkout list` run one git
+process fewer per listed checkout. The tests share one `run_git_failing`
+helper for a git command expected to fail, and `ticket_t5` and
+`conflict_edits` for the conflicting-ticket setup. The checkout tests'
+conflicting-rebase and conflicting-merge starters are renamed `start_rebase`
+and `start_merge`. Duplicated holding and busy-checkout cases are dropped,
+and `checkout_busy`'s mid-pipeline rule is now tested for every phase in the
+checkout module. No output or command line changes.
+
 ## 7.0.33
 
 The ticket landing and ticket-worktree tests build far fewer real
