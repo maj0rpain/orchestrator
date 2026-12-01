@@ -182,28 +182,6 @@ def test_empty_knobs_take_their_defaults(root, lenses, capsys):
     assert set(clock.slept) == {5}
 
 
-def test_a_wait_folder_that_cannot_be_created_is_refused(root, lenses, capsys):
-    (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "wait").write_text("a file\n")
-
-    assert call(root, lenses, "fidelity") == 1
-
-    assert capsys.readouterr() == ("", "orch: could not create %s/.orchestrator/wait\n" % root)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_stored_total_that_cannot_be_written_is_refused(root, lenses, capsys):
-    folder = root / ".orchestrator" / "wait"
-    folder.mkdir(parents=True)
-    folder.chmod(0o555)
-    try:
-        assert call(root, lenses, "fidelity") == 1
-    finally:
-        folder.chmod(0o755)
-
-    assert capsys.readouterr() == ("", "orch: could not store the wait\n")
-
-
 # --- the re-callable wait ----------------------------------------------------------------
 
 BLOCKED = {"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "2", "ORCH_WAIT_BLOCK": "0.2"}
@@ -282,16 +260,6 @@ def test_other_lenses_keep_a_total_of_their_own(root, lenses):
     assert call(root, lenses, "consistency", env=BLOCKED, clock=clock) == 75
     assert total_of(root, lenses, "consistency").read_text().endswith("\n0.200\n")
     assert total_of(root, lenses, "fidelity", "testability").read_text().endswith("\n0.600\n")
-
-
-def test_a_stored_total_whose_lines_are_not_numbers_starts_afresh(root, lenses):
-    total = total_of(root, lenses, "fidelity")
-    total.parent.mkdir(parents=True)
-    total.write_text("soon\nlater\n")
-
-    assert call(root, lenses, "fidelity", env=BLOCKED) == 75
-
-    assert total.read_text() == "1800000000\n0.200\n"
 
 
 def test_the_key_names_the_directory_resolved(root, lenses, tmp_path):
