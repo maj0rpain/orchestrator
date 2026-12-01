@@ -23,8 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (PROC_START as START, comments_of, hold_flow, iso, labels_of,
-                      orch_autopilot, proc_add, read)
+from conftest import PROC_START as START, hold_flow, iso, orch_autopilot, proc_add
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
@@ -198,10 +197,10 @@ class Ticker:
         return autopilot.github_paused(ap)
 
     def labels(self, n):
-        return sorted(labels_of(self.store, n))
+        return sorted(self.seed.labels_of(n))
 
     def state(self, n):
-        return (read(self.store, "issues", n, "state") or "").strip()
+        return self.seed.state_of(n) or ""
 
 
 @pytest.fixture
@@ -223,7 +222,7 @@ def test_a_tick_under_a_github_pause_makes_no_github_call_and_says_why_on_stderr
     assert capsys.readouterr() == (
         "", "orch: GitHub API rate limit: the tick does nothing until %s\n" % iso(NOW + 1800))
     assert t.gh.claim_reads == 0
-    assert not os.path.exists(os.path.join(t.store, "labels"))
+    assert t.seed.repo_labels() == []
     assert t.labels(7) == ["orch:spec", "ready-for-agent"]
 
 
@@ -375,22 +374,21 @@ def test_the_tick_marks_its_process_an_autopilot_tick_for_all_it_starts(t):
 # --- the label check --------------------------------------------------------------
 
 
-def store_labels(store):
-    return sorted((read(store, "labels") or "").split("\n")[:-1])
-
-
-def seed_labels(seed, skip=None, **changed):
+def seed_labels(seed, skip=None, cased=(), **changed):
     """Every standing label, as the label check writes them, but <skip>,
-    and each label of <changed>'s keys (underscores for colons) with its
+    each label <cased> names in another casing named in that casing, and
+    each label of <changed>'s keys (underscores for colons) with its
     (colour, description) replaced."""
+    spelled = {name.lower(): name for name in cased}
     for name, colour, description in label_entries():
         if name != skip:
-            seed.label(name, *changed.get(name.replace(":", "_"), (colour, description)))
+            seed.label(spelled.get(name, name),
+                       *changed.get(name.replace(":", "_"), (colour, description)))
 
 
 def test_a_repo_with_no_labels_gets_every_standing_label_with_its_colour_and_description(t):
     assert t.tick() == 0
-    assert store_labels(t.store) == [
+    assert sorted(t.seed.repo_labels()) == [
         "needs-human\td93f0b\tWaiting on the human",
         "orch:done\tc2e0c6\tAutopilot flow: done",
         "orch:implement\t0e8a16\tAutopilot flow: implement phase next",
@@ -411,12 +409,8 @@ def test_every_standing_label_present_and_matching_makes_no_label_write(t):
 
 
 def test_a_label_differing_only_in_name_or_colour_casing_is_left_alone(t):
-    seed_labels(t.seed, orch_review=("5319E7", "Autopilot flow: review phase next"))
-    labels = os.path.join(t.store, "labels")
-    with open(labels) as f:
-        text = f.read().replace("orch:spec\t", "ORCH:SPEC\t")
-    with open(labels, "w") as f:
-        f.write(text)
+    seed_labels(t.seed, cased=["ORCH:SPEC"],
+                orch_review=("5319E7", "Autopilot flow: review phase next"))
     t.seed.fail("adapter_label_upsert", "HTTP 500 a label write")
 
     assert t.tick() == 0
@@ -430,7 +424,7 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
     assert {"orch:review\t5319e7\tAutopilot flow: review phase next",
             "orch:running\tfbca04\tAutopilot session running",
             "orch:sync\t0075ca\tAutopilot: base sync requested on a done flow"} <= set(
-        store_labels(t.store))
+        sorted(t.seed.repo_labels()))
 
 
 @pytest.mark.parametrize("operation,message", [
@@ -475,7 +469,7 @@ def test_a_stale_claim_of_this_host_is_a_failure_stop_that_releases_it(t):
     assert t.seed.claim_held(5) is False
     assert ("Autopilot failed in the spec phase: the session's process (pid unknown) is gone and"
             " the claim was never released - no exit code is known; no session log\n"
-            ) in comments_of(t.store, 5)[-1]
+            ) in t.seed.comments_of(5)[-1]
 
 
 def test_a_live_claim_and_another_host_s_claim_are_left_alone(t):
@@ -503,7 +497,7 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     assert ('the session\'s process (pid 999999) is gone and the claim was never released -'
             ' the session log says: "the stop chain failed after 3 attempts - failure: Autopilot'
             ' failed; the session exited with code 3"; log: %s\n' % log
-            ) in comments_of(t.store, 10)[-1]
+            ) in t.seed.comments_of(10)[-1]
     assert t.text("run/10.pid") is None
 
 
@@ -515,7 +509,7 @@ def test_a_stale_stop_names_the_session_log_never_a_stray_log_beside_it(t):
 
     assert t.tick() == 0
     assert ("; log: %s\n" % t.path("logs", "5-spec-20250101-000000.log")
-            ) in comments_of(t.store, 5)[-1]
+            ) in t.seed.comments_of(5)[-1]
 
 
 def test_a_stale_stop_with_only_a_stray_log_has_no_session_log(t):
@@ -525,7 +519,7 @@ def test_a_stale_stop_with_only_a_stray_log_has_no_session_log(t):
 
     assert t.tick() == 0
     assert "is gone and the claim was never released - no exit code is known; no session log\n" in (
-        comments_of(t.store, 5)[-1])
+        t.seed.comments_of(5)[-1])
 
 
 def test_a_stale_claim_whose_stop_cannot_land_is_contained_and_the_next_still_stopped(
@@ -560,8 +554,8 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
 
     t.tick()
     assert t.seed.claim_held(10) is False
-    assert "pid 999999) is gone" in comments_of(t.store, 10)[-1]
-    assert "logs/10-spec-20250101-000000.log" in comments_of(t.store, 10)[-1]
+    assert "pid 999999) is gone" in t.seed.comments_of(10)[-1]
+    assert "logs/10-spec-20250101-000000.log" in t.seed.comments_of(10)[-1]
 
 
 def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, capsys):
@@ -640,7 +634,7 @@ def test_a_failed_or_empty_pool_read_pauses_nothing(t, capsys, quota):
     if quota == "fail":
         t.seed.fail("adapter_rate_limit", "HTTP 502")
     else:
-        Path(t.store, "quota").write_text("")
+        t.seed.quota_empty()
 
     assert t.tick() == 0
     assert "below the github-reserve" not in capsys.readouterr().err
@@ -693,12 +687,12 @@ def test_the_close_closes_each_done_issue_whose_pr_github_left_open(t):
     assert t.tick() == 0
     assert [t.state(n) for n in range(50, 59)] == [
         "CLOSED", "OPEN", "OPEN", "OPEN", "CLOSED", "OPEN", "OPEN", "CLOSED", "OPEN"]
-    assert read(t.store, "issues", 50, "reason") == "completed\n"
-    assert comments_of(t.store, 50) == [
+    assert t.seed.reason_of(50) == "completed"
+    assert t.seed.comments_of(50) == [
         "Closed by the orchestrator: PR #150 merged into `main` with `Closes #50`, but GitHub"
         " did not close this issue."]
     assert t.labels(50) == ["orch:done"]
-    assert comments_of(t.store, 54) == []
+    assert t.seed.comments_of(54) == []
     assert t.gh.done_reads == 1
 
 
@@ -1087,7 +1081,8 @@ def test_a_limit_the_tick_meets_and_an_early_pause_match_the_github_pause_golden
     assert Path(t.path("github-early-graphql")).read_bytes() == GOLDEN.read_bytes()
 
     t.seed.ratelimit()
-    Path(t.store, "quota").write_text("core\t0\t5000\t%d\n" % (conftest.NOW + 1800))
+    t.seed.quota_empty()
+    t.seed.quota("core", 0, 5000, conftest.NOW + 1800)
     assert t.tick() == 1
     assert Path(t.path("github-limit")).read_bytes() == GOLDEN.read_bytes()
 

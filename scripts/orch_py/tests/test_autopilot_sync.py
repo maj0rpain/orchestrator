@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, SESSIONS, comments_of, hold_flow, labels_of, marker_of,
-                      orch_autopilot, snapshot)
+from conftest import AUTOPILOT, CLAUDE, SESSIONS, hold_flow, marker_of, orch_autopilot, snapshot
 from orch import autopilot
 from orch.gh import Gh
 from orch.repo import REPO_REMEDY, RepoPin
@@ -26,11 +25,11 @@ AUTO_SYNC = "orchestrator.autopilot.auto-sync"
 
 
 @SESSIONS
-def test_sync_on_an_open_done_issue_adds_only_orch_sync(root, seed, store, capsys, env):
+def test_sync_on_an_open_done_issue_adds_only_orch_sync(root, seed, capsys, env):
     seed.issue(60, "open", "orch:done")
 
     assert (run_ap(seed, root, env, "sync", "60"), capsys.readouterr()) == (0, ("", ""))
-    assert labels_of(store, 60) == ["orch:done", "orch:sync"]
+    assert seed.labels_of(60) == ["orch:done", "orch:sync"]
 
 
 @pytest.mark.parametrize("seeding, issue, message", [
@@ -120,9 +119,9 @@ def test_a_sync_end_with_no_issue_recorded_refuses_making_no_gh_call(
 
 
 def test_sync_finish_takes_orch_sync_off_and_releases_the_claim(
-        root, seed, store, capsys, syncing):
+        root, seed, capsys, syncing):
     assert (run_ap(seed, root, AUTOPILOT, "sync-finish"), capsys.readouterr()) == (0, ("", ""))
-    assert (labels_of(store, 145), comments_of(store, 145)) == (["orch:done"], [])
+    assert (seed.labels_of(145), seed.comments_of(145)) == (["orch:done"], [])
     assert seed.claim_held(145) is False
 
 
@@ -142,27 +141,27 @@ def test_sync_finish_failing_on_the_release_passes_the_transition_s_message_thro
     ({AUTO_SYNC: "false"}, MANUAL_WORDING),
 ], ids=["unset", "true", "false"])
 def test_sync_dropped_posts_the_intents_with_the_auto_sync_wording_and_releases(
-        root, seed, store, capsys, syncing, dropped, local, wording):
+        root, seed, capsys, syncing, dropped, local, wording):
     git = checkout(root, local=local)
 
     assert (orch_autopilot(seed, git, AUTOPILOT, "sync-dropped", dropped),
             capsys.readouterr()) == (
         0, ("", ""))
-    assert comments_of(store, 145) == [dropped_comment("- dropped thing\n", wording)]
-    assert labels_of(store, 145) == ["orch:done", "needs-human"]
+    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", wording)]
+    assert seed.labels_of(145) == ["orch:done", "needs-human"]
     assert seed.claim_held(145) is False
 
 
 def test_sync_dropped_with_a_bad_auto_sync_warns_and_still_lands_the_manual_stop(
-        root, seed, store, capsys, syncing, dropped):
+        root, seed, capsys, syncing, dropped):
     git = checkout(root, local={AUTO_SYNC: "maybe"})
 
     assert (orch_autopilot(seed, git, AUTOPILOT, "sync-dropped", dropped),
             capsys.readouterr()) == (
         0, ("", "orch: orchestrator.autopilot.auto-sync is maybe - it must be true or false"
                 " (git config orchestrator.autopilot.auto-sync true|false)\n"))
-    assert comments_of(store, 145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
-    assert (labels_of(store, 145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
+    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
+    assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
 
 
 def test_sync_dropped_failing_partway_dies_naming_the_writes_that_landed(
@@ -186,17 +185,17 @@ def test_sync_dropped_with_a_missing_file_is_refused_before_any_read(
 
 
 def test_sync_fail_stops_the_sync_keeping_orch_sync_and_resume_lifts_it(
-        root, seed, store, capsys, syncing):
+        root, seed, capsys, syncing):
     assert (run_ap(seed, root, AUTOPILOT, "sync-fail", "push rejected"),
             capsys.readouterr()) == (0, ("", ""))
-    assert sorted(labels_of(store, 145)) == ["needs-human", "orch:done", "orch:sync"]
+    assert sorted(seed.labels_of(145)) == ["needs-human", "orch:done", "orch:sync"]
     assert seed.claim_held(145) is False
-    [comment] = comments_of(store, 145)
+    [comment] = seed.comments_of(145)
     assert comment.startswith(marker_of("failure", "sync") + "\nAutopilot failed in the sync:"
                                                             " push rejected\n")
 
     assert run_ap(seed, root, CLAUDE, "resume", "145") == 0
-    assert sorted(labels_of(store, 145)) == ["orch:done", "orch:sync"]
+    assert sorted(seed.labels_of(145)) == ["orch:done", "orch:sync"]
 
 
 def test_sync_fail_with_an_empty_reason_is_refused_before_any_read(

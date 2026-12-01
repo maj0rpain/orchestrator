@@ -15,8 +15,8 @@ import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, SESSIONS, comments_of, died_of, flow_state, labels_doc,
-                      labels_of, orch_autopilot, snapshot, write_labels_doc)
+from conftest import (CLAUDE, GH_502, SESSIONS, died_of, flow_state, labels_doc, orch_autopilot,
+                      snapshot, write_labels_doc)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -326,18 +326,12 @@ def test_a_failed_comments_read_dies_with_gh_s_reason(root, seed, capsys, env, p
 
 
 @SESSIONS
-def test_rounds_with_no_issue_recorded_dies_before_any_read(root, seed, store, capsys, env):
+def test_rounds_with_no_issue_recorded_dies_before_any_read(root, seed, capsys, env):
     flow_state(root, "spec", None)
 
     assert (orch_autopilot(seed, checkout(root), env, "rounds"), capsys.readouterr()) == (
         1, ("", "orch: no issue recorded in state - the spec phase must publish one first\n"))
-    assert read_count(store) == 0
-
-
-def read_count(store):
-    """How many times the store's comments were read."""
-    reads = store / "comment_reads"
-    return len(reads.read_text().splitlines()) if reads.exists() else 0
+    assert seed.comment_reads() == 0
 
 
 # --- start -------------------------------------------------------------------------
@@ -355,22 +349,22 @@ def plan(tmp_path):
 
 @SESSIONS
 def test_start_posts_the_plan_comment_then_adds_the_first_phase_label(
-        root, seed, store, capsys, env, plan):
+        root, seed, capsys, env, plan):
     seed.issue(7, "open", "ready-for-agent")
 
     assert (orch_autopilot(seed, checkout(root), env, "start", "7", str(plan)),
             capsys.readouterr()) == (
         0, ("posted the plan comment on issue #7: https://github.com/o/r/issues/7#issuecomment-1\n"
             "added orch:spec to issue #7\n", ""))
-    assert comments_of(store, 7) == [PLAN_MARKER + plan.read_text()]
-    assert labels_of(store, 7) == ["ready-for-agent", "orch:spec"]
+    assert seed.comments_of(7) == [PLAN_MARKER + plan.read_text()]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
 
 
 @SESSIONS
 def test_start_with_no_url_from_gh_ends_its_first_line_at_the_issue(
-        root, seed, store, capsys, env, plan):
+        root, seed, capsys, env, plan):
     seed.issue(13, "open", "ready-for-agent")
-    (store / "no_comment_url").write_text("")
+    seed.no_comment_url()
 
     assert (orch_autopilot(seed, checkout(root), env, "start", "13", str(plan)),
             capsys.readouterr()) == (
@@ -454,7 +448,7 @@ def test_start_refuses_a_missing_plan_file(root, seed, capsys, env, tmp_path):
 
 @SESSIONS
 def test_a_failed_plan_post_dies_with_the_reason_adding_no_label_and_leaving_no_temp_file(
-        root, seed, store, capsys, monkeypatch, env, plan, tmp_path):
+        root, seed, capsys, monkeypatch, env, plan, tmp_path):
     seed.issue(7, "open", "ready-for-agent")
     seed.fail("adapter_issue_comment_url", "HTTP 502 post")
     temp = tmp_path / "tmp"
@@ -464,13 +458,13 @@ def test_a_failed_plan_post_dies_with_the_reason_adding_no_label_and_leaving_no_
     assert (orch_autopilot(seed, checkout(root), env, "start", "7", str(plan)),
             capsys.readouterr()) == (
         1, ("", "orch: gh could not post the 01-plan handoff on issue #7: HTTP 502 post\n"))
-    assert labels_of(store, 7) == ["ready-for-agent"]
+    assert seed.labels_of(7) == ["ready-for-agent"]
     assert list(temp.iterdir()) == []
 
 
 @SESSIONS
 def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_it(
-        root, seed, store, capsys, env, plan):
+        root, seed, capsys, env, plan):
     seed.issue(7, "open", "ready-for-agent")
     seed.fail("adapter_issue_relabel", "HTTP 502")
     git = checkout(root)
@@ -479,8 +473,8 @@ def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_i
         1, ("", "orch: posted the 01-plan comment on issue #7 but adding orch:spec failed:"
                 " HTTP 502 - the issue is unlabelled, so no watcher picks it up; re-run"
                 " autopilot start\n"))
-    assert labels_of(store, 7) == ["ready-for-agent"]
-    assert comments_of(store, 7) == [PLAN_MARKER + plan.read_text()]
+    assert seed.labels_of(7) == ["ready-for-agent"]
+    assert seed.comments_of(7) == [PLAN_MARKER + plan.read_text()]
 
     seed.unfail()
     plan.write_text(plan_text("Rounds: 6\nBudget: 5"))
@@ -488,8 +482,8 @@ def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_i
     assert (orch_autopilot(seed, git, env, "start", "7", str(plan)), capsys.readouterr()) == (
         0, ("posted the plan comment on issue #7: https://github.com/o/r/issues/7#issuecomment-2\n"
             "added orch:spec to issue #7\n", ""))
-    assert len(comments_of(store, 7)) == 2
-    assert labels_of(store, 7) == ["ready-for-agent", "orch:spec"]
+    assert len(seed.comments_of(7)) == 2
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec"]
     flow_state(root, "spec", 7)
     assert (orch_autopilot(seed, git, env, "rounds"), capsys.readouterr()) == (0, ("6\n", ""))
 

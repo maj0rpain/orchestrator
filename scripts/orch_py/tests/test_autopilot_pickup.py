@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import comments_of, hold_flow
+from conftest import hold_flow
 from orch.side_checkout import short_slug
 from test_autopilot_tick import API_LIMIT, NOW, CountingGh, Ticker
 
@@ -374,7 +374,7 @@ def test_a_hand_labelled_issue_gets_a_side_checkout_its_flow_and_the_minimal_pla
         side, "1", subprocess.DEVNULL)
     assert "ORCH_AUTOPILOT" not in p.env
     assert p.recorded(side) == "spec"
-    plan = comments_of(p.store, 7)[-1]
+    plan = p.seed.comments_of(7)[-1]
     assert plan.startswith("<!-- orch:handoff 01-plan -->\n")
     assert "Rounds: 2\nBudget: 3\n" in plan
     assert "This issue was adopted to be reviewed as it stands: no spec was written for it." in plan
@@ -387,7 +387,7 @@ def test_a_plan_comment_the_issue_already_has_is_not_posted_again(p):
     p.flowing(7)
 
     assert p.tick() == 0
-    assert len(comments_of(p.store, 7)) == 1
+    assert len(p.seed.comments_of(7)) == 1
     assert p.children.of("init") == []
     assert p.runs() == ["7"]
 
@@ -432,8 +432,8 @@ def test_an_init_refusal_stops_the_issue_keeping_its_side_checkout_and_the_tick_
     assert p.labels(7) == ["needs-human", "orch:spec"]
     assert p.seed.claim_held(7) is False
     assert ("step init failed: orch: issue #7 does not carry ready-for-agent"
-            in comments_of(p.store, 7)[-1])
-    assert "spec phase" in comments_of(p.store, 7)[-1]
+            in p.seed.comments_of(7)[-1])
+    assert "spec phase" in p.seed.comments_of(7)[-1]
 
 
 def test_a_failed_title_read_is_a_failed_side_checkout_add(p):
@@ -442,7 +442,7 @@ def test_a_failed_title_read_is_a_failed_side_checkout_add(p):
 
     assert p.tick() == 0
     assert ("step side-checkout add failed: could not read the issue's title: HTTP 502 title"
-            in comments_of(p.store, 8)[-1])
+            in p.seed.comments_of(8)[-1])
     assert p.seed.claim_held(8) is False
 
 
@@ -452,7 +452,7 @@ def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr
     p.git.seed("fetch_branch_at", p.main, "main", answer=False)
 
     assert p.tick() == 0
-    comment = comments_of(p.store, 8)[-1]
+    comment = p.seed.comments_of(8)[-1]
     assert ("step side-checkout add failed: orch: could not fetch base branch main from origin"
             " - no side checkout was made") in comment
     assert "no finished side checkouts" not in comment
@@ -472,7 +472,7 @@ def test_a_failed_plan_comment_post_is_a_failure_leaving_no_temp_file(
 
     assert p.tick() == 0
     assert ("step minimal plan comment failed: orch: gh could not post the 01-plan handoff on"
-            " issue #9: HTTP 500 comment") in comments_of(p.store, 9)[-1]
+            " issue #9: HTTP 500 comment") in p.seed.comments_of(9)[-1]
     assert (p.labels(9), p.seed.claim_held(9), p.runs()) == (HUMAN_SPEC, False, [])
     assert list(scratch.iterdir()) == []
 
@@ -483,7 +483,7 @@ def test_a_failed_comments_read_is_a_failed_plan_comment_step(p):
 
     assert p.tick() == 0
     assert ("step minimal plan comment failed: orch: gh could not read the comments of issue"
-            " #9: HTTP 502 comments") in comments_of(p.store, 9)[-1]
+            " #9: HTTP 502 comments") in p.seed.comments_of(9)[-1]
 
 
 def test_a_failed_orch_running_write_keeps_begin_s_own_wording(p):
@@ -492,7 +492,7 @@ def test_a_failed_orch_running_write_keeps_begin_s_own_wording(p):
 
     assert p.tick() == 0
     assert ("Autopilot failed in the spec phase: step adding orch:running failed: HTTP 500"
-            in comments_of(p.store, 21)[-1])
+            in p.seed.comments_of(21)[-1])
     assert p.seed.claim_held(21) is False
 
 
@@ -501,7 +501,7 @@ def test_a_step_s_reason_is_its_last_orch_line_the_other_lines_reaching_stderr(p
     p.children.fails["init"] = "warning one\norch: first\nwarning two\norch: the real cause\n"
 
     assert p.tick() == 0
-    assert "step init failed: orch: the real cause" in comments_of(p.store, 7)[-1]
+    assert "step init failed: orch: the real cause" in p.seed.comments_of(7)[-1]
     assert "warning one\norch: first\nwarning two\n" in capsys.readouterr().err
 
 
@@ -514,7 +514,7 @@ def test_with_no_orch_line_the_reason_is_the_last_non_empty_line_or_none_given(p
     p.children.fails["init"] = err
 
     assert p.tick() == 0
-    assert "step init failed: %s\n" % reason in comments_of(p.store, 7)[-1]
+    assert "step init failed: %s\n" % reason in p.seed.comments_of(7)[-1]
 
 
 def test_a_succeeding_step_passes_its_stderr_on(p, capsys):
@@ -540,7 +540,7 @@ def test_a_label_not_one_step_back_from_the_recorded_phase_is_refused_naming_the
     assert (p.runs(), p.children.of("redo")) == ([], [])
     assert ("the issue is labelled %s, but its side checkout last moved to phase %s - only a step"
             " back from review to implement or from implement to spec is a redo"
-            % (label, recorded)) in comments_of(p.store, 7)[-1]
+            % (label, recorded)) in p.seed.comments_of(7)[-1]
     assert sorted(p.labels(7)) == sorted(["needs-human", label, "ready-for-agent"])
     assert p.seed.claim_held(7) is False
 
@@ -562,7 +562,7 @@ def test_a_redo_refusal_is_a_refusal(p):
     p.children.fails["redo"] = "orch: the review loop has not reached a terminal state\n"
 
     assert p.tick() == 0
-    comment = comments_of(p.store, 7)[-1]
+    comment = p.seed.comments_of(7)[-1]
     assert ("redo review refused: orch: the review loop has not reached a terminal state"
             in comment)
     assert "refused to run the implement phase" in comment
@@ -575,7 +575,7 @@ def test_an_unreadable_state_file_stops_the_issue_with_the_plain_reason(p):
 
     assert p.tick() == 0
     assert ("step reading the recorded phase failed: state.json in %s cannot be read - run"
-            " orch.sh doctor --flow" % side) in comments_of(p.store, 7)[-1]
+            " orch.sh doctor --flow" % side) in p.seed.comments_of(7)[-1]
     assert (p.labels(7), p.seed.claim_held(7), p.runs()) == (HUMAN_SPEC, False, [])
 
 
@@ -588,7 +588,7 @@ def test_an_untrusted_issue_is_refused_first_leaving_no_side_checkout_flow_or_pl
 
     assert p.tick() == 0
     assert p.children.calls == []
-    comment = comments_of(p.store, 8)[-1]
+    comment = p.seed.comments_of(8)[-1]
     assert ("the issue's title and body was last written by stranger, who is not an owner,"
             " member or collaborator of the repository - an owner, member or collaborator must"
             " edit it before autopilot runs on it") in comment
@@ -596,7 +596,7 @@ def test_an_untrusted_issue_is_refused_first_leaving_no_side_checkout_flow_or_pl
     assert (p.labels(8), p.seed.claim_held(8)) == (["needs-human", "orch:spec",
                                                      "ready-for-agent"], False)
     assert not os.path.exists(os.path.join(p.main, ".orchestrator", "checkouts"))
-    assert not any("01-plan" in body for body in comments_of(p.store, 8))
+    assert not any("01-plan" in body for body in p.seed.comments_of(8))
 
 
 def test_a_stranger_re_editing_a_trusted_issue_is_refused_at_the_next_phase(p):
@@ -605,7 +605,7 @@ def test_a_stranger_re_editing_a_trusted_issue_is_refused_at_the_next_phase(p):
 
     assert p.tick() == 0
     assert p.runs() == []
-    assert "the issue's title and body was last written by stranger" in comments_of(p.store, 11)[-1]
+    assert "the issue's title and body was last written by stranger" in p.seed.comments_of(11)[-1]
 
 
 def test_a_failed_trust_read_fails_closed(p):
@@ -614,7 +614,7 @@ def test_a_failed_trust_read_fails_closed(p):
 
     assert p.tick() == 0
     assert p.children.calls == []
-    assert "step trust read failed: HTTP 502 authorship" in comments_of(p.store, 12)[-1]
+    assert "step trust read failed: HTTP 502 authorship" in p.seed.comments_of(12)[-1]
     assert (p.labels(12), p.seed.claim_held(12)) == (HUMAN_SPEC, False)
 
 
@@ -654,7 +654,7 @@ def test_a_failed_orch_limited_removal_ends_needs_human_with_no_orch_limited(p):
     p.seed.fail_times("adapter_issue_relabel", 1, "HTTP 500")
 
     assert p.tick() == 0
-    assert "step removing orch:limited failed: HTTP 500" in comments_of(p.store, 6)[-1]
+    assert "step removing orch:limited failed: HTTP 500" in p.seed.comments_of(6)[-1]
     assert (p.labels(6), p.runs()) == (HUMAN_SPEC, [])
 
 
@@ -664,7 +664,7 @@ def test_an_early_step_failing_on_a_limited_issue_ends_needs_human_only(p):
 
     assert p.tick() == 0
     assert p.labels(9) == ["needs-human", "orch:spec"]
-    assert "step init failed" in comments_of(p.store, 9)[-1]
+    assert "step init failed" in p.seed.comments_of(9)[-1]
 
 
 # --- sync requests --------------------------------------------------------------------
@@ -678,7 +678,7 @@ def test_a_sync_request_with_a_done_side_checkout_starts_its_run_and_adds_nothin
     assert p.runs() == ["7"]
     assert p.labels(7) == ["orch:done", "orch:running", "orch:sync"]
     assert [argv[1] for argv, _ in p.children.calls] == ["autopilot"]
-    assert comments_of(p.store, 7) == []
+    assert p.seed.comments_of(7) == []
     assert p.recorded(side) == "done"
 
 
@@ -708,7 +708,7 @@ def test_a_sync_request_whose_side_checkout_is_not_at_done_is_refused_naming_it(
     p.seed.issue(7, "open", "orch:done", "orch:sync")
 
     assert p.tick() == 0
-    comment = comments_of(p.store, 7)[-1]
+    comment = p.seed.comments_of(7)[-1]
     assert comment.startswith("<!-- orch:refusal sync -->\n")
     assert ("the issue carries a sync request, but its side checkout records phase review, not"
             " done") in comment
@@ -720,7 +720,7 @@ def test_a_sync_request_with_no_side_checkout_is_refused_saying_where_to_sync(p)
     p.seed.issue(12, "open", "orch:done", "orch:sync")
 
     assert p.tick() == 0
-    comment = comments_of(p.store, 12)[-1]
+    comment = p.seed.comments_of(12)[-1]
     assert comment.startswith("<!-- orch:refusal sync -->\n")
     assert ("no side checkout on this host holds issue #12 - run /orchestrator:sync where it"
             " lives") in comment
@@ -736,7 +736,7 @@ def test_an_untrusted_sync_request_is_refused_by_the_trust_check(p):
     p.seed.authorship(13, "stranger", "NONE")
 
     assert p.tick() == 0
-    assert "last written by stranger" in comments_of(p.store, 13)[-1]
+    assert "last written by stranger" in p.seed.comments_of(13)[-1]
     assert p.labels(13) == ["needs-human", "orch:done", "orch:sync"]
 
 
@@ -762,7 +762,7 @@ def test_a_pickup_that_meets_a_github_limit_only_deletes_the_claim_and_ends_the_
 
     assert p.tick() == 0
     assert p.seed.claim_held(7) is False
-    assert not any("orch:" in body for body in comments_of(p.store, 7))
+    assert not any("orch:" in body for body in p.seed.comments_of(7))
     assert p.labels(7) == READY_SPEC
     assert (p.seed.claim_held(8), p.runs()) == (False, [])
     assert p.text("github-limit") is not None
