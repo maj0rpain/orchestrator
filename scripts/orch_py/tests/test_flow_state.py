@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 
 from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
-                             flow_state_get_many, flow_state_seed, phase_write, phase_write_try, require_value,
-                             state_write_many)
+                             flow_state_get_many, flow_state_seed, phase_write, phase_write_try,
+                             recorded_number, require_value, state_write_many)
 from conftest import PINNED_CLOCK, died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
@@ -178,6 +178,12 @@ def test_a_required_value_dies_through_the_code_it_is_given(capsys):
 def test_a_required_value_whose_key_has_no_message_exits_2_whatever_its_value(capsys):
     assert died_of(capsys, lambda: require_value("slug", "x")) == (
         2, "", "orch: no required-field message for state key: slug\n")
+
+
+@pytest.mark.parametrize("value, number", [("42", 42), ("abc", "abc"), ("12x", "12x"),
+                                           ("-3", "-3")])
+def test_a_recorded_number_is_an_int_only_when_it_is_a_plain_number(value, number):
+    assert recorded_number(value) == number
 
 
 def test_the_create_fails_making_nothing_when_the_state_directory_is_gone(tmp_path):

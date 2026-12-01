@@ -16,6 +16,7 @@ from typing import List, Optional, Tuple
 
 from orch import trust
 from orch.common import die, jq_tostring, lines_of
+from orch.flow_state import recorded_number
 from orch.gh import GhFailed, Unparsed, gh_die, gh_reason
 
 FIELDS = ("createdAt", "body", "url")
@@ -46,15 +47,16 @@ def normalised(comments: List[object]) -> List[dict]:
 
 def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:
     """Issue or PR <n>'s trusted comments, by <kind> (issue or pr), each
-    {author, createdAt, body, url}, <n> a plain number as given, and "" -
-    never dying: on a gh failure None and gh's reason; on an answer that is
-    no comment list None and "". The trust filter's line names #<n>. Any
+    {author, createdAt, body, url}, and "" - never dying: on a gh failure
+    None and gh's reason; on an answer that is no comment list None and "".
+    <n> goes to gh through recorded_number, so one that is no plain number
+    reaches gh as it is. The trust filter's line names #<n>. Any
     other <kind> is a programming error, a ValueError."""
     if kind not in KINDS:
         raise ValueError("comments: unknown kind: %s (want issue|pr)" % kind)
     read = gh.issue_comments if kind == "issue" else gh.pr_comments
     try:
-        raw = read(int(n))
+        raw = read(recorded_number(n))
         comments = normalised(raw)
     except GhFailed as failed:
         return None, gh_reason(failed.stderr)

@@ -7,6 +7,7 @@ autopilot session and their refusals in bash's order, every usage line and
 the unknown-op refusal. The orch-handoff skill's templates validate."""
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 from pathlib import Path
@@ -382,6 +383,19 @@ def test_a_post_gh_refuses_exits_1_with_gh_s_reason_leaving_no_temp_file(
         "", "orch: gh could not post the 01-plan handoff on issue #7: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(7) == []
     assert list(temp.iterdir()) == []
+
+
+def test_a_post_on_a_recorded_issue_that_is_no_number_exits_1_with_gh_s_refusal(
+        root, seed, capsys, tmp_path):
+    flow_state(root, "spec", "abc")
+    path = write(tmp_path, "draft.md", raw=PLAN)
+    refusal = 'could not resolve to an Issue with the number of "abc"'
+    seed.fail("adapter_issue_comment", refusal)
+
+    assert orch_handoff(root, seed, "post", "01-plan", str(path), env=AUTOPILOT) == 1
+    assert capsys.readouterr() == (
+        "", "orch: gh could not post the 01-plan handoff on issue #abc: %s\n" % refusal)
+    assert json.loads(state_json(root).read_text())["phase"] == "spec"
 
 
 # --- handoff fetch ------------------------------------------------------------

@@ -7,8 +7,9 @@ taken-destination refusal, the rerun after `review retire` (#2569) and the
 ticket reopen. `redo spec`: each refusal in its guard order, a clean redo and
 --new-issue, the markers moved aside, the breakdown retire (#334) and the
 implement-attempt retire (#1910). Both redos per handoff mode (#1820), the
-single closing write and its failure, the single state read, and a resumed
-rerun after a death at each step."""
+single closing write and its failure, the single state read, a resumed
+rerun after a death at each step, and a recorded issue or PR that is no
+number reaching gh as it is."""
 from __future__ import annotations
 
 import json
@@ -290,6 +291,35 @@ def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
         True, False, True)
 
 
+# gh's refusal of a recorded number that is no number: the redos hand it to
+# gh as it is (recorded_number) and die with this reason.
+NOT_FOUND_ABC = 'could not resolve to a PullRequest or Issue with the number of "abc"'
+
+
+def _stopped_review_on_pr_abc(root, seed):
+    """A review loop stopped at its budget, its recorded PR abc."""
+    reviewing(root, seed, iteration=1, budget=1, pr="abc")
+    record(root, 1, *STOPPED)
+
+
+def _implement_attempt_on_pr_abc(root, seed):
+    """An implement attempt on BRANCH, its recorded PR abc."""
+    implementing(root, seed, issue=ISSUE, branch=BRANCH, pr="abc")
+
+
+@pytest.mark.parametrize("op, held, phase", [
+    ("review", _stopped_review_on_pr_abc, "review"),
+    ("spec", _implement_attempt_on_pr_abc, "implement")])
+def test_a_recorded_pr_that_is_no_number_goes_to_gh_as_it_is_and_the_redo_dies_with_gh_s_reason(
+        root, seed, capsys, op, held, phase):
+    held(root, seed)
+    seed.fail("adapter_pr_close", NOT_FOUND_ABC)
+
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), op)) == (
+        1, "", "orch: gh could not close PR #abc: %s\n" % NOT_FOUND_ABC)
+    assert state_of(root)["phase"] == phase
+
+
 @pytest.mark.parametrize("terminal", ["stop - base sync failed.", "stop"])
 def test_a_loop_stopped_short_of_its_budget_redoes(root, seed, capsys, terminal):
     reviewing(root, seed, iteration=2, budget=5)
@@ -449,6 +479,18 @@ def test_an_issue_that_will_not_close_fails_new_issue_at_implement(root, seed, c
                                              "--new-issue")) == (
         1, "", "orch: gh could not close issue #42: HTTP 502: Bad Gateway\n")
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["implement", 42]
+
+
+def test_new_issue_on_a_recorded_issue_that_is_no_number_dies_with_gh_s_reason_at_its_close(
+        root, seed, capsys):
+    implementing(root, seed, issue=None)
+    hold_flow(root, **dict(state_of(root), issue="abc"))
+    seed.fail("adapter_issue_close", NOT_FOUND_ABC)
+
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec",
+                                             "--new-issue")) == (
+        1, "", "orch: gh could not close issue #abc: %s\n" % NOT_FOUND_ABC)
+    assert [state_of(root)[k] for k in ("phase", "issue")] == ["implement", "abc"]
 
 
 def test_redo_spec_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
@@ -755,6 +797,18 @@ def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
     assert state_of(root)["phase"] == "implement"
     assert retired_count(seed, ISSUE, "03-implement") == 1
     assert orch(root, "review", "pre-redo-1", "iteration-01.md").exists()
+
+
+def test_redo_review_in_an_autopilot_session_on_an_issue_that_is_no_number_dies_with_gh_s_reason(
+        root, seed, capsys):
+    reviewing(root, seed, iteration=1, budget=1, issue="abc")
+    record(root, 1, *STOPPED)
+    seed.fail("adapter_issue_comments", NOT_FOUND_ABC)
+
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review",
+                                             env=AUTOPILOT)) == (
+        1, "", "orch: gh could not read the comments of issue #abc: %s\n" % NOT_FOUND_ABC)
+    assert state_of(root)["phase"] == "review"
 
 
 # --- the one closing state write ----------------------------------------------
