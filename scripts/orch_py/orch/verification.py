@@ -101,6 +101,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from subprocess import DEVNULL, Popen
 from typing import Dict, List, Mapping, Optional, Sequence, Set
 
@@ -228,13 +229,14 @@ def stop_batch(groups: Sequence[int], grace: float) -> Set[int]:
     return set(left)
 
 
+@dataclass(frozen=True)
 class RunRecord:
     """A verification record: one run's directory in the store, at <path>,
     or a temporary directory one is built in. Every file name is joined onto
-    <path> here."""
+    <path> here. A record is its directory: two for the same path are
+    equal, and hash alike as dict keys."""
 
-    def __init__(self, path: str) -> None:
-        self.path = path
+    path: str
 
     def file(self, name: str) -> str:
         """The path of the file <name> in the record."""
