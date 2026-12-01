@@ -248,7 +248,7 @@ def new_branch_start(git, name: str, base: str, remedy: str = GONE_BASE_REMEDY) 
     if git.branch_exists(name):
         die("branch %s already exists" % name)
     tracking = "refs/remotes/origin/" + base
-    if git.fetch_default_branch(base):
+    if git.fetch_branch(base):
         return tracking
     # Only an origin that could not be asked earns the local fallback: one
     # that answered "no such branch" means the base is gone, and forking from

@@ -58,7 +58,7 @@ def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(
                   branches=dict.fromkeys(b for b in (base, on) + tuple(branches) if b))
     git.seed("current_branch", answer=on)
     git.seed("dirty_paths", answer=dirty if isinstance(dirty, str) else list(dirty))
-    git.seed("fetch_default_branch", base, answer=fetched)
+    git.seed("fetch_branch", base, answer=fetched)
     git.seed("resolve_commit", "refs/remotes/origin/" + base, answer=ORIGIN_TIP)
     git.seed("resolve_commit", "refs/heads/" + base, answer=LOCAL_TIP)
     return git
@@ -406,7 +406,7 @@ def test_a_state_json_recording_no_base_forks_from_the_flow_base_fallback_s_base
     for name in ("trunk", "main", "uat"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer="main")
-    git.seed("fetch_default_branch", "trunk", answer=True)
+    git.seed("fetch_branch", "trunk", answer=True)
     git.seed("resolve_commit", "refs/remotes/origin/trunk", answer=LOCAL_TIP)
 
     assert create(capsys, seed, git) == (0, FLOW + "\n", "")

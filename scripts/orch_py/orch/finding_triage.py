@@ -152,7 +152,7 @@ class FindingTriage:
                 for row in listed:
                     found[str(row.number)] = (row.labels, row.body)
         branch = default_branch(self.adapters).name
-        if not self.git.fetch_default_branch(branch):
+        if not self.git.fetch_branch(branch):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
         for n in sorted(found, key=int):
