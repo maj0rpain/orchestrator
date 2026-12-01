@@ -794,10 +794,10 @@ def verification_records(root):
     """The names of the records in the verification store of the main
     checkout <root>, its temporary directories (and the main checkout's own
     identity token) left out."""
-    store = verification_store(root)
-    if not store.is_dir():
+    directory = verification_store(root)
+    if not directory.is_dir():
         return []
-    return sorted(path.name for path in store.iterdir()
+    return sorted(path.name for path in directory.iterdir()
                   if path.is_dir() and not path.name.startswith("."))
 
 
@@ -815,6 +815,7 @@ def gone(group):
     """Whether the process group <group> is gone, the verification module's
     in-process runners reaped first, so an ended one is never counted as a
     zombie."""
+    # Not verification.group_there: it is under test (groups_left's KILL escalation).
     verification.reap_runners()
     try:
         os.killpg(group, 0)

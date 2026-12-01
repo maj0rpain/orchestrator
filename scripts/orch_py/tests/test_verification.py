@@ -27,7 +27,7 @@ from conftest import (
     stop,
     until,
     verification_records as records,
-    verification_store as store,
+    verification_store,
     worktree_add,
 )
 from orch import verification
@@ -89,7 +89,7 @@ def the_record(root):
     """The one record in the store of <root>."""
     names = records(root)
     assert len(names) == 1, names
-    return store(root) / names[0]
+    return verification_store(root) / names[0]
 
 
 def gated(tmp_path, tail="echo done", gate="gate"):
@@ -139,21 +139,12 @@ def test_a_command_s_own_75_is_delivered_as_1(repo, capsys):
         1, "orch: the command exited 75 - delivered as exit 1, its real status\n")
 
 
-def test_a_run_past_the_ceiling_is_delivered_as_1_with_its_message(repo, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.3")
-
-    code = verify(repo, "run", "echo partial; sleep 30")
-
-    out, err = capsys.readouterr()
-    assert (code, out, err) == (1, "partial\n", "orch: the run was still going after the ceiling"
-                                " of 0.3s (orchestrator.verification.timeout) and was stopped\n")
-
-
 def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails_it(
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.3")
-    command = "trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial; while :; do sleep 0.02; done" \
-        % (tmp_path / "termed")
+    # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
+    command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
+               " while :; do { sleep 0.02; } 2>/dev/null; done") % (tmp_path / "termed")
 
     running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     record = the_record(repo)
@@ -163,7 +154,8 @@ def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails
 
     out, err = capsys.readouterr()
     assert (running, code, out, (tmp_path / "termed").read_text()) == (75, 1, "partial\n", "TERM\n")
-    assert "after the ceiling of 0.3s" in err
+    assert err == ("orch: the run was still going after the ceiling of 0.3s"
+                   " (orchestrator.verification.timeout) and was stopped\n")
 
 
 @pytest.mark.parametrize("knob, value, message", [
@@ -200,10 +192,9 @@ def ceiling_unset_after(refusing_repo):
 @pytest.mark.parametrize("ceiling", ["abc", "0", "-1", "1.2.3"])
 def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
         ceiling_unset_after, capsys, ceiling):
-    repo = ceiling_unset_after
-    git(repo, "config", "orchestrator.verification.timeout", ceiling)
+    git(ceiling_unset_after, "config", "orchestrator.verification.timeout", ceiling)
 
-    code = verify(repo, "run", "true")
+    code = verify(ceiling_unset_after, "run", "true")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: orchestrator.verification.timeout is %s - it must be a positive number of"
@@ -236,7 +227,7 @@ def started(capsys, root, tmp_path, command, at=None, **knobs):
     assert until(lambda: starts(tmp_path) == count + 1)
     capsys.readouterr()
     (name,) = set(records(main)) - before
-    return store(main) / name
+    return verification_store(main) / name
 
 
 def test_a_stale_live_run_is_stopped_inside_the_call_and_a_fresh_one_started(
@@ -424,7 +415,7 @@ def bash_record(root, command, main=None, **files):
     root, its checkout's identity token (made when the checkout has none),
     the checkout's state now, and <files>, each file name
     mapped to its text, or to None for a file left out. Its directory."""
-    token_file = store(root) / "id"
+    token_file = verification_store(root) / "id"
     if not token_file.exists():
         token_file.parent.mkdir(parents=True, exist_ok=True)
         token_file.write_text("a-bash-token\n")
@@ -433,7 +424,7 @@ def bash_record(root, command, main=None, **files):
         ["git", "hash-object", "--stdin"], cwd=str(root), check=True, stdout=subprocess.PIPE,
         input=("root %s\nid %s\ncommand %s\n" % (root, token, command)).encode(),
     ).stdout.decode().strip()
-    record = store(root if main is None else main) / key
+    record = verification_store(root if main is None else main) / key
     record.mkdir(parents=True)
     texts = {"root": "%s\n" % root, "id": token + "\n",
              "state": Git(cwd=str(root)).tree_state() + "\n"}
@@ -452,11 +443,11 @@ def backdated(path):
 
 
 def test_the_orphan_sweep_removes_old_leftovers_of_calls_that_died_partway(repo, capsys):
-    old_tmp = store(repo) / ".old-tmp"
+    old_tmp = verification_store(repo) / ".old-tmp"
     old_tmp.mkdir(parents=True)
     (old_tmp / "root").write_text("%s\n" % repo)
     backdated(old_tmp)
-    fresh_tmp = store(repo) / ".fresh-tmp"
+    fresh_tmp = verification_store(repo) / ".fresh-tmp"
     fresh_tmp.mkdir()
     old_pidless = backdated(bash_record(repo, "old"))
     fresh_pidless = bash_record(repo, "fresh")
@@ -480,7 +471,7 @@ def test_a_failed_runner_start_removes_its_record_and_dies_naming_the_failure(
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         1, "orch: could not start the run in %s: no room for a process\n" % repo, [])
-    assert [path.name for path in store(repo).iterdir() if path.is_dir()] == []
+    assert [path.name for path in verification_store(repo).iterdir() if path.is_dir()] == []
 
 
 def test_a_matching_record_with_no_pid_is_a_run_starting_and_is_waited_on(
@@ -511,7 +502,7 @@ def test_a_call_losing_the_rename_attaches_to_the_winner(repo, tmp_path, capsys,
 
     assert (code, capsys.readouterr().out, starts(tmp_path), verification.RUNNERS) == (
         0, "winner\n", 0, [])
-    assert [path.name for path in store(repo).iterdir() if path.is_dir()] == []
+    assert [path.name for path in verification_store(repo).iterdir() if path.is_dir()] == []
 
 
 def proc_record(pid):
@@ -561,11 +552,11 @@ def test_a_bash_left_live_record_is_attached_to_then_stopped_once_stale(
     bash_record(repo, command, pid=proc_record(leader), out="", err="")
 
     attached = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.1")
-    attached_group = gone(leader)
+    there = not gone(leader)
     (repo / "README.md").write_text("edited\n")
     stale = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.1")
 
-    assert (attached, attached_group, stale, gone(leader)) == (75, False, 75, True)
+    assert (attached, there, stale, gone(leader)) == (75, True, 75, True)
     assert until(lambda: starts(tmp_path) == 1)
 
 
@@ -738,7 +729,7 @@ def test_a_runner_whose_identity_token_is_rewritten_stops_and_its_waiting_call_d
     record = the_record(repo)
     group = group_of(record)
 
-    (store(repo) / "id").write_text("another-token\n")
+    (verification_store(repo) / "id").write_text("another-token\n")
 
     assert watch_stop(tmp_path, record, group) == WATCH_STOPPED
     waiting.join(timeout=5)
