@@ -528,12 +528,6 @@ class _Field(NamedTuple):
     where: str
 
 
-def _label_index(fields: List[_Field], label: str) -> Optional[int]:
-    """The index of the first of <fields> labelled <label>; None when none
-    is."""
-    return next((k for k, field in enumerate(fields) if field.label == label), None)
-
-
 def _finding_resolve(n: int, body: str, first: int, directory: str,
                      areas: Dict[str, Optional[AreaBlocks]]) -> Finding:
     """Ranked finding <n>, resolved against its From: sources: the first
@@ -588,7 +582,7 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
             for location in list_lines(value):
                 finding.location_where.setdefault(location, "%s.md line %d" % (area, at))
     for field in restated:
-        k = _label_index(resolved, field.label)
+        k = next((i for i, kept in enumerate(resolved) if kept.label == field.label), None)
         if k is None:
             resolved.append(field)
         else:
@@ -598,7 +592,7 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
         for location in list_lines(locations):
             if location not in merged:
                 merged.append(location)
-        k = _label_index(resolved, "Location")
+        k = next((i for i, kept in enumerate(resolved) if kept.label == "Location"), None)
         if k is None:
             resolved.append(_Field("Location", ", ".join(merged),
                                    "ranked.md line %d" % source_line))
