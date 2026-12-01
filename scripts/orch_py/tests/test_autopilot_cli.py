@@ -17,8 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, alive, comments_of, kill_recorded, labels_of,
-                      origin_clone, run_git, stop, until)
+from conftest import GLOBAL_CONFIG, alive, kill_recorded, origin_clone, run_git, stop, until
 from orch import liveness
 
 SCRIPTS = Path(__file__).resolve().parents[2]
@@ -251,7 +250,7 @@ def test_a_tick_starts_the_run_detached_and_the_run_outlives_the_tick_and_its_gr
     # The session ran its course: it exited 0, not of the INT, with its
     # claim still held, which the run, alive to its end, settles as a
     # failure.
-    assert comments_of(seed.store, 7)[-1].startswith(
+    assert seed.comments_of(7)[-1].startswith(
         "<!-- orch:failure spec -->\nAutopilot failed in the spec phase: the session exited"
         " with code 0; log: ")
-    assert "needs-human" in labels_of(seed.store, 7)
+    assert "needs-human" in seed.labels_of(7)

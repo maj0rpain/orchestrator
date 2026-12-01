@@ -15,7 +15,7 @@ import os
 
 import pytest
 
-from conftest import CLAUDE, died_of, fake, flow_state, hold_flow, labels_of, snapshot, state_json
+from conftest import CLAUDE, died_of, fake, flow_state, hold_flow, snapshot, state_json
 from orch import phase
 from orch.git import FakeGit
 from orch.handoff import PHASE_TABLE
@@ -67,10 +67,10 @@ def test_a_plain_session_s_failed_phase_write_dies_leaving_the_flow_unchanged(
 
 
 def test_an_autopilot_session_moves_the_label_records_the_phase_and_releases_the_claim(
-        root, seed, store, capsys, reviewing):
+        root, seed, capsys, reviewing):
     assert finish(root, seed, "done", "marked PR #9 ready", "7", env=AUTOPILOT) is None
     assert capsys.readouterr() == ("", "")
-    assert labels_of(store, 7) == ["ready-for-agent", "orch:done"]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:done"]
     assert state_of(root) == "done"
     assert seed.claim_held(7) is False
 
@@ -416,53 +416,53 @@ def autopilot_advance(root, seed):
 
 
 def test_autopilot_advance_moves_the_label_records_the_phase_releases_the_claim_and_notes(
-        root, seed, store, capsys, posted_spec):
+        root, seed, capsys, posted_spec):
     assert autopilot_advance(root, seed) == 0
     assert capsys.readouterr() == (
         "Phase spec complete. Handoff posted on issue #7; the watcher starts the implement"
         " phase.\n", "")
-    assert labels_of(store, 7) == ["ready-for-agent", "orch:implement"]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:implement"]
     assert state_of(root) == "implement"
     assert seed.claim_held(7) is False
 
 
-def assert_unmoved(root, seed, store):
+def assert_unmoved(root, seed):
     assert state_of(root) == "spec"
-    assert labels_of(store, 7) == ["ready-for-agent", "orch:spec", "orch:running"]
+    assert seed.labels_of(7) == ["ready-for-agent", "orch:spec", "orch:running"]
     assert seed.claim_held(7) is True
 
 
 def test_autopilot_advance_with_no_posted_handoff_dies_naming_the_comment(
-        root, seed, store, capsys, autopilot_spec):
+        root, seed, capsys, autopilot_spec):
     assert died_of(capsys, lambda: autopilot_advance(root, seed)) == (
         1, "", "orch: issue #7 has no 02-spec handoff comment - post it with handoff post"
                " before leaving the spec phase\n")
-    assert_unmoved(root, seed, store)
+    assert_unmoved(root, seed)
 
 
 def test_autopilot_advance_with_an_invalid_posted_handoff_dies_naming_the_comment(
-        root, seed, store, capsys, autopilot_spec):
+        root, seed, capsys, autopilot_spec):
     spec_comment(seed, "## Decisions\n")
 
     assert died_of(capsys, lambda: autopilot_advance(root, seed))[2] == (
         "orch: the 02-spec comment on issue #7 is not valid - post a fixed one, then run phase"
         " advance again; the flow stays at spec\n")
-    assert_unmoved(root, seed, store)
+    assert_unmoved(root, seed)
 
 
 def test_autopilot_advance_with_a_failed_comments_read_dies_with_gh_s_reason(
-        root, seed, store, capsys, posted_spec):
+        root, seed, capsys, posted_spec):
     """#2538: a failed read is a read failure, never a missing handoff."""
     seed.fail("adapter_issue_comments", "HTTP 503 read")
 
     assert died_of(capsys, lambda: autopilot_advance(root, seed)) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 503 read\n")
-    assert_unmoved(root, seed, store)
+    assert_unmoved(root, seed)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_autopilot_advance_with_an_unwritable_scratch_copy_dies_saying_so(
-        root, seed, store, capsys, posted_spec):
+        root, seed, capsys, posted_spec):
     scratch = root / ".orchestrator" / "scratch"
     scratch.mkdir()
     os.chmod(str(scratch), 0o555)
@@ -471,7 +471,7 @@ def test_autopilot_advance_with_an_unwritable_scratch_copy_dies_saying_so(
             1, "", "orch: could not write %s\n" % (scratch / "02-spec.md"))
     finally:
         os.chmod(str(scratch), 0o755)
-    assert_unmoved(root, seed, store)
+    assert_unmoved(root, seed)
 
 
 def test_autopilot_advance_failing_partway_dies_with_the_writes_that_landed(

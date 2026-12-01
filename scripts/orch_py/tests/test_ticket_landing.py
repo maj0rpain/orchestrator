@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET7, TICKET_PARENT, added, committed,
-                      conflicting, died_of, fake, has_branch, hold_flow, lock_ref, orch_tw, read,
+                      conflicting, died_of, fake, has_branch, hold_flow, lock_ref, orch_tw,
                       rebasing, run_git, state_json, tip, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
@@ -31,11 +31,6 @@ def orch_ticket(seed, *argv, env=None):
     when None): its exit code."""
     return ticket.run(list(argv), Git().toplevel(), gh=fake(seed),
                       env=CLAUDE if env is None else env)
-
-
-def state_of(seed, n):
-    """Issue #n's state in <seed>'s store: OPEN or CLOSED."""
-    return (read(seed.store, "issues", n, "state") or "").strip()
 
 
 def work(path, name, text):
@@ -64,7 +59,7 @@ def test_close_of_a_ticket_with_no_worktree_closes_it(ticket_repo, seed, capsys,
     assert orch_ticket(seed, "close", "7", env=env) == 0
 
     assert capsys.readouterr() == ("", "")
-    assert state_of(seed, 7) == "CLOSED"
+    assert seed.state_of(7) == "CLOSED"
 
 
 @SESSIONS
@@ -75,7 +70,7 @@ def test_close_refuses_a_ticket_whose_ticket_branch_is_unmerged(ticket_repo, see
     assert died_of(capsys, lambda: orch_ticket(seed, "close", "7", env=env)) == (
         1, "", "orch: branch %s is not merged into %s - merge it first, or pass --unmerged to"
                " close it anyway\n" % (TICKET7, TICKET_PARENT))
-    assert state_of(seed, 7) == "OPEN"
+    assert seed.state_of(7) == "OPEN"
 
 
 @pytest.mark.parametrize("argv", [("7", "--unmerged"), ("--unmerged", "7")])
@@ -89,7 +84,7 @@ def test_close_unmerged_closes_an_unmerged_ticket_reading_no_checkouts(ticket_re
     assert orch_ticket(seed, "close", *argv, env=env) == 0
 
     assert capsys.readouterr() == ("", "")
-    assert state_of(seed, 7) == "CLOSED"
+    assert seed.state_of(7) == "CLOSED"
 
 
 @SESSIONS
@@ -100,7 +95,7 @@ def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys, env):
 
     assert orch_ticket(seed, "close", "8", env=env) == 0
 
-    assert state_of(seed, 8) == "CLOSED"
+    assert seed.state_of(8) == "CLOSED"
 
 
 @SESSIONS
@@ -112,7 +107,7 @@ def test_close_from_a_detached_head_closes_a_merged_ticket(ticket_repo, seed, ca
 
     assert orch_ticket(seed, "close", "20", env=env) == 0
 
-    assert state_of(seed, 20) == "CLOSED"
+    assert seed.state_of(20) == "CLOSED"
 
 
 @SESSIONS
@@ -126,7 +121,7 @@ def test_close_refuses_a_ticket_branch_recording_no_forked_from_branch(ticket_re
     assert died_of(capsys, lambda: orch_ticket(seed, "close", "9", env=env)) == (
         1, "", "orch: branch %s--t9 records no forked-from branch - pass --unmerged to close it"
                " anyway\n" % TICKET_PARENT)
-    assert state_of(seed, 9) == "OPEN"
+    assert seed.state_of(9) == "OPEN"
 
 
 @SESSIONS
@@ -137,7 +132,7 @@ def test_close_refuses_a_ticket_worktree_on_a_detached_head(ticket_repo, seed, c
 
     assert died_of(capsys, lambda: orch_ticket(seed, "close", "10", env=env)) == (
         1, "", "orch: ticket worktree %s is not on a branch (detached HEAD)\n" % wt)
-    assert state_of(seed, 10) == "OPEN"
+    assert seed.state_of(10) == "OPEN"
 
 
 @SESSIONS
@@ -148,7 +143,7 @@ def test_close_asks_the_merged_check_of_the_checked_out_branch(ticket_repo, seed
     assert died_of(capsys, lambda: orch_ticket(seed, "close", "24", env=env)) == (
         1, "", "orch: branch other-24 is not merged into %s - merge it first, or pass --unmerged"
                " to close it anyway\n" % TICKET_PARENT)
-    assert state_of(seed, 24) == "OPEN"
+    assert seed.state_of(24) == "OPEN"
 
 
 @SESSIONS
@@ -159,7 +154,7 @@ def test_close_dies_when_the_checkouts_cannot_be_read(ticket_repo, seed, capsys,
 
     assert died_of(capsys, lambda: orch_ticket(seed, "close", "22", env=env)) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
-    assert state_of(seed, 22) == "OPEN"
+    assert seed.state_of(22) == "OPEN"
 
 
 @SESSIONS
@@ -176,7 +171,7 @@ def test_close_ignores_a_leftover_directory_and_a_worktree_whose_directory_is_go
     assert orch_ticket(seed, "close", "11", env=env) == 0
     assert orch_ticket(seed, "close", "25", env=env) == 0
 
-    assert (state_of(seed, 11), state_of(seed, 25)) == ("CLOSED", "CLOSED")
+    assert (seed.state_of(11), seed.state_of(25)) == ("CLOSED", "CLOSED")
 
 
 @pytest.mark.parametrize("argv, err", [
@@ -193,7 +188,7 @@ def test_close_refuses_bad_arguments_leaving_the_issue_open(ticket_repo, seed, c
     seed.issue(7, "open")
 
     assert died_of(capsys, lambda: orch_ticket(seed, "close", *argv, env=env)) == (1, "", err)
-    assert state_of(seed, 7) == "OPEN"
+    assert seed.state_of(7) == "OPEN"
 
 
 @SESSIONS
@@ -539,7 +534,7 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
     assert reclaim(seed) == 0
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
-    assert state_of(seed, 7) == "CLOSED"
+    assert seed.state_of(7) == "CLOSED"
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
     assert reclaim(seed) == 0
     assert capsys.readouterr() == ("", "")
@@ -575,8 +570,8 @@ def test_a_conflict_exits_3_with_both_tips_kept_and_later_leftovers_untouched(ti
 
     assert died_of(capsys, lambda: reclaim(seed)) == (3, "conflict 7\n", CONFLICT)
     assert tips(ticket_repo) == before
-    assert state_of(seed, 7) == "OPEN"
-    assert (has_worktree(ticket_repo, 8), state_of(seed, 8)) == (True, "OPEN")
+    assert seed.state_of(7) == "OPEN"
+    assert (has_worktree(ticket_repo, 8), seed.state_of(8)) == (True, "OPEN")
 
 
 def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported(ticket_repo, seed,
@@ -602,7 +597,7 @@ def test_unreported_worktrees_are_discarded_leaving_their_tickets_open(ticket_re
                                    + "discarded ticket #8\n", "")
     assert not any(has_worktree(ticket_repo, n)
                    or has_branch(ticket_repo, "%s--t%s" % (TICKET_PARENT, n)) for n in (7, 8))
-    assert (state_of(seed, 7), state_of(seed, 8)) == ("OPEN", "OPEN")
+    assert (seed.state_of(7), seed.state_of(8)) == ("OPEN", "OPEN")
 
 
 def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec(ticket_repo, seed,
@@ -615,7 +610,7 @@ def test_a_collapsed_breakdown_s_merged_ticket_is_removed_never_closing_the_spec
     assert reclaim(seed) == 0
 
     assert capsys.readouterr() == ("ticket #90 already landed\n" + removed(SPEC), "")
-    assert state_of(seed, SPEC) == "OPEN"
+    assert seed.state_of(SPEC) == "OPEN"
     assert not has_worktree(ticket_repo, SPEC)
 
 
@@ -628,7 +623,7 @@ def test_a_collapsed_ticket_already_landed_keeps_its_report_and_the_spec_open(ti
 
     assert capsys.readouterr() == ("ticket #90 already landed\n", "")
     assert (ticket_repo / ".orchestrator" / "reports" / "90.md").read_text() == "Ticket: #90\n"
-    assert state_of(seed, SPEC) == "OPEN"
+    assert seed.state_of(SPEC) == "OPEN"
 
 
 def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket_repo, seed,
@@ -641,7 +636,7 @@ def test_a_failed_close_dies_naming_the_ticket_touching_no_later_leftover(ticket
 
     assert died_of(capsys, lambda: reclaim(seed)) == (
         1, "", "orch: gh could not close ticket #7: HTTP 502: Bad Gateway\n")
-    assert (has_worktree(ticket_repo, 8), state_of(seed, 8)) == (True, "OPEN")
+    assert (has_worktree(ticket_repo, 8), seed.state_of(8)) == (True, "OPEN")
 
 
 def test_a_branch_left_with_no_worktree_is_deleted_and_only_the_branch_noted(ticket_repo, seed,
@@ -793,11 +788,11 @@ def test_a_dirty_flow_branch_is_refused_in_a_plain_main_checkout_and_discarded_b
 
     assert (code, out) == (1, "")
     assert "reset --hard" in err
-    assert (has_worktree(ticket_repo, 7), state_of(seed, 7)) == (True, "OPEN")
+    assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (True, "OPEN")
     assert run_git(ticket_repo, "status", "--porcelain") == "M README.md"
     assert reclaim(seed, env=AUTOPILOT) == 0
     assert run_git(ticket_repo, "status", "--porcelain") == ""
-    assert (has_worktree(ticket_repo, 7), state_of(seed, 7)) == (False, "CLOSED")
+    assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (False, "CLOSED")
 
 
 def on_branch(repo, name, base=True):
@@ -842,7 +837,7 @@ def test_the_guard_refuses_any_branch_but_the_run_s_own_discarding_nothing(ticke
     assert (code, out) == (1, "")
     assert message in err and err.endswith(" - nothing was discarded\n")
     assert run_git(ticket_repo, "status", "--porcelain") == "M README.md"
-    assert (has_worktree(ticket_repo, 7), state_of(seed, 7)) == (True, "OPEN")
+    assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (True, "OPEN")
 
 
 @pytest.mark.parametrize("name", ["quick/90-thing", "quick/90-6-x"])
@@ -855,7 +850,7 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
     assert reclaim(seed, env=AUTOPILOT) == 0
 
     assert run_git(ticket_repo, "status", "--porcelain") == ""
-    assert (has_worktree(ticket_repo, 7), state_of(seed, 7)) == (False, "OPEN")
+    assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (False, "OPEN")
 
 
 def test_a_state_file_that_cannot_be_read_is_refused_discarding_nothing(ticket_repo, seed, capsys):

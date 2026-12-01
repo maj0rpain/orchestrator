@@ -14,8 +14,9 @@ import subprocess
 
 import pytest
 
-from conftest import comments_of, flow_state, orch_spec_review, read, rewrite_lines, snapshot
+from conftest import flow_state, orch_spec_review, rewrite_lines, snapshot
 from orch import spec_review_apply
+from orch.common import read_raw
 
 BODY = """# Spec
 
@@ -187,14 +188,10 @@ def on_disk(path):
     return "present" if os.path.lexists(str(path)) else "absent"
 
 
-def body_of(store):
-    return read(store, "issues", 14, "body")
-
-
 def kept(d):
     """What a refusal must leave as it was: spec.md, changelog.md and
     settled.md."""
-    return [read(d, name) for name in ("spec.md", "changelog.md", "settled.md")]
+    return [read_raw(str(d / name)) for name in ("spec.md", "changelog.md", "settled.md")]
 
 
 def refused(capsys, root, seed, store, d, want, *args, env=None):
@@ -214,18 +211,19 @@ def refused(capsys, root, seed, store, d, want, *args, env=None):
 # --- the recommended answer ---------------------------------------------------------
 
 
-def test_recommended_applies_publishes_and_posts_the_changelog(root, seed, store):
+def test_recommended_applies_publishes_and_posts_the_changelog(root, seed):
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "recommended") == 0
-    assert read(d, "spec.md") == CLEAN
-    assert body_of(store) == CLEAN
-    assert read(d, "spec.fetched.md") == BODY
-    assert read(d, "changelog.md") == LOG
-    assert comments_of(store, 14) == [LOG]
-    assert read(d, "applied.log") == "the body of issue #14\nthe changelog comment on issue #14\n"
-    assert read(d, "settled.md") == LOG
-    assert read(d, "round-complete") == ""
+    assert read_raw(str(d / "spec.md")) == CLEAN
+    assert seed.body_of(14) == CLEAN
+    assert read_raw(str(d / "spec.fetched.md")) == BODY
+    assert read_raw(str(d / "changelog.md")) == LOG
+    assert seed.comments_of(14) == [LOG]
+    assert read_raw(str(d / "applied.log")) == (
+        "the body of issue #14\nthe changelog comment on issue #14\n")
+    assert read_raw(str(d / "settled.md")) == LOG
+    assert read_raw(str(d / "round-complete")) == ""
     assert on_disk(d / "apply-answer") == "absent"
 
 
@@ -246,7 +244,7 @@ def test_a_second_round_appends_its_changelog_after_the_first(root, seed):
     (d / "settled.md").write_text(LOG)
 
     assert apply(root, seed, d, "recommended", rnd="2/2") == 0
-    assert read(d, "settled.md") == LOG + LOG.replace("Round 1 of 2", "Round 2 of 2")
+    assert read_raw(str(d / "settled.md")) == LOG + LOG.replace("Round 1 of 2", "Round 2 of 2")
 
 
 # --- the answer forms ----------------------------------------------------------------
@@ -256,42 +254,42 @@ def test_all_applies_the_recommend_decline_item_too(root, seed):
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "all") == 0
-    assert "Beta reversed." in read(d, "spec.md")
-    assert "- (2) Reverse the plan on Beta\n" in read(d, "changelog.md")
+    assert "Beta reversed." in read_raw(str(d / "spec.md"))
+    assert "- (2) Reverse the plan on Beta\n" in read_raw(str(d / "changelog.md"))
 
 
-def test_none_writes_no_body_and_quotes_each_declined_item(root, seed, store):
+def test_none_writes_no_body_and_quotes_each_declined_item(root, seed):
     d = round_dir(root, seed)
     (d / "reasons").write_text("1: the comment is stale\n")
     seed.fail("adapter_issue_body_edit")
 
     assert apply(root, seed, d, "none", "--reasons", str(d / "reasons")) == 0
-    log = read(d, "changelog.md")
-    assert read(d, "spec.md") == BODY
-    assert body_of(store) == BODY
+    log = read_raw(str(d / "changelog.md"))
+    assert read_raw(str(d / "spec.md")) == BODY
+    assert seed.body_of(14) == BODY
     assert '- (1) "Alpha should say alpha prime." - the comment is stale\n' in log
     assert ('- (3) "Gamma contradicts the summary." / "Gamma is untestable." - left undecided\n'
             in log)
     assert '- (4) "Delta has no test." - declined\n' in log
     assert log.endswith("### Tickets\nNot checked - no edit applied\n")
-    assert comments_of(store, 14) == [log]
-    assert read(d, "applied.log") == "the changelog comment on issue #14\n"
+    assert seed.comments_of(14) == [log]
+    assert read_raw(str(d / "applied.log")) == "the changelog comment on issue #14\n"
 
 
-def test_an_override_answer_names_only_its_departures(root, seed, store):
+def test_an_override_answer_names_only_its_departures(root, seed):
     d = round_dir(root, seed)
     (d / "reasons").write_text("\n1: the comment is stale\n")
 
     assert apply(root, seed, d, "3B, -1", "--reasons", str(d / "reasons")) == 0
-    assert read(d, "spec.md") == BODY.replace("Gamma line.", "Gamma dropped.").replace(
+    assert read_raw(str(d / "spec.md")) == BODY.replace("Gamma line.", "Gamma dropped.").replace(
         "Delta line.\n", "Delta line.\nTest note.\n")
-    log = read(d, "changelog.md")
+    log = read_raw(str(d / "changelog.md"))
     assert "- (3) decision: took B - Drop gamma\n" in log
     assert '- (1) "Alpha should say alpha prime." - the comment is stale\n' in log
     assert ('- (2) "The spec reverses the plan\'s choice of beta." - spec departs from the plan:'
             ' declined as recommended: the plan chose this\n') in log
     assert "- (4) Insert a test note after Delta\n" in log
-    assert comments_of(store, 14) == [log]
+    assert seed.comments_of(14) == [log]
 
 
 @pytest.mark.parametrize("answer", ["-3, +2, -4", "  -3 ,+2 ,  -4  "])
@@ -300,9 +298,9 @@ def test_plus_applies_a_recommend_decline_and_minus_leaves_a_decision_undecided(
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, answer) == 0
-    assert read(d, "spec.md") == BODY.replace("Alpha line.", "Alpha prime line.").replace(
+    assert read_raw(str(d / "spec.md")) == BODY.replace("Alpha line.", "Alpha prime line.").replace(
         "Beta line.", "Beta reversed.")
-    log = read(d, "changelog.md")
+    log = read_raw(str(d / "changelog.md"))
     assert "- (2) Reverse the plan on Beta\n" in log
     assert sum(1 for line in log.split("\n")
                if line.startswith("- (3) ") and line.endswith(" - left undecided")) == 2
@@ -314,14 +312,14 @@ def test_a_departure_matching_the_recommendation_is_recorded_as_recommended(root
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "3A, -2") == 0
-    assert (read(d, "changelog.md"), read(d, "spec.md")) == (LOG, CLEAN)
+    assert (read_raw(str(d / "changelog.md")), read_raw(str(d / "spec.md"))) == (LOG, CLEAN)
 
 
 def test_a_single_dash_answer_after_the_directory_is_the_answer(root, seed):
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "-4") == 0
-    assert "Test note." not in read(d, "spec.md")
+    assert "Test note." not in read_raw(str(d / "spec.md"))
 
 
 @pytest.mark.parametrize("answer", ["all", "+2"])
@@ -332,8 +330,8 @@ def test_a_minor_recommend_decline_item_applied_is_untagged(root, seed, answer):
     batch_edit(d, "@@ why Beta follows the plan's reversal", "")
 
     assert apply(root, seed, d, answer) == 0
-    assert "- (2) Reverse the plan on Beta\n" in read(d, "changelog.md")
-    assert "- (2) Reverse the plan on Beta\n" in read(d, "settled.md")
+    assert "- (2) Reverse the plan on Beta\n" in read_raw(str(d / "changelog.md"))
+    assert "- (2) Reverse the plan on Beta\n" in read_raw(str(d / "settled.md"))
 
 
 def test_an_unattended_changelog_with_minor_items_tags_none(root, seed):
@@ -343,7 +341,7 @@ def test_an_unattended_changelog_with_minor_items_tags_none(root, seed):
     batch_edit(d, "@@ why Beta follows the plan's reversal", "")
 
     assert apply(root, seed, d, "recommended", "--unattended") == 0
-    log = read(d, "changelog.md")
+    log = read_raw(str(d / "changelog.md"))
     assert "minor)" not in log
     assert "- (4) Insert a test note after Delta\n" in log
     assert ('- (2) "The spec reverses the plan\'s choice of beta." - declined as recommended:'
@@ -475,7 +473,7 @@ def test_a_corrected_batch_rerun_applies_from_the_fetched_copy(root, seed, capsy
     batch_line(d, 49, "Delta line.")
 
     assert apply(root, seed, d, "recommended") == 0
-    assert read(d, "spec.md") == CLEAN
+    assert read_raw(str(d / "spec.md")) == CLEAN
 
 
 def test_the_fundamental_mark_is_refused_outside_autopilot(root, seed, store, capsys):
@@ -486,7 +484,7 @@ def test_the_fundamental_mark_is_refused_outside_autopilot(root, seed, store, ca
     assert "got 'fundamental'" in refused(capsys, root, seed, store, d, "", "recommended")
 
 
-def test_escaped_grammar_lines_publish_unescaped_from_a_crlf_batch(root, seed, store):
+def test_escaped_grammar_lines_publish_unescaped_from_a_crlf_batch(root, seed):
     body = "# Spec\n\nAlpha line.\n@@ note <text>\n\\@@ keep\nOmega.\n"
     batch = ("@@ lens fidelity ran\n@@ lens consistency not-run timed out\n"
              "@@ lens testability not-run timed out\n@@ lens implementability not-run timed"
@@ -499,7 +497,7 @@ def test_escaped_grammar_lines_publish_unescaped_from_a_crlf_batch(root, seed, s
         os.remove(str(d / ("lens-%s.md" % lens)))
 
     assert apply(root, seed, d, "recommended") == 0
-    assert body_of(store) == body.replace("@@ note <text>", "@@ remark <text>")
+    assert seed.body_of(14) == body.replace("@@ note <text>", "@@ remark <text>")
 
 
 # --- --reasons and --host-fallbacks ----------------------------------------------------
@@ -550,7 +548,7 @@ def test_unattended_with_host_fallbacks_writes_its_own_changelog(root, seed):
 
     assert apply(root, seed, d, "recommended", "--unattended", "--host-fallbacks",
                  str(d / "hosts")) == 0
-    assert read(d, "changelog.md") == """## Spec review
+    assert read_raw(str(d / "changelog.md")) == """## Spec review
 Round 1 of 2
 Unattended spec review, run from a quick implementation: applied as recommended.
 
@@ -576,7 +574,7 @@ None - no ticket breakdown
 
 **Host fallbacks:** AskUserQuestion fell back to a plain question
 """
-    assert read(d, "settled.md") == read(d, "changelog.md")
+    assert read_raw(str(d / "settled.md")) == read_raw(str(d / "changelog.md"))
 
 
 @pytest.mark.parametrize("make, message", [
@@ -628,13 +626,13 @@ def test_a_failed_github_write_stops_apply_naming_what_landed(root, seed, capsys
     assert apply(root, seed, d, "recommended", issue=None if in_flow else "14") == 1
     assert capsys.readouterr().err == (
         "orch: %s; %s/changelog.md is kept, and the review stops here\n" % (message, d))
-    assert read(d, "changelog.md") == LOG
-    assert read(d, "settled.md") == "earlier round\n"
+    assert read_raw(str(d / "changelog.md")) == LOG
+    assert read_raw(str(d / "settled.md")) == "earlier round\n"
     assert on_disk(d / "round-complete") == "absent"
     assert on_disk(d / "apply-answer") == "present"
 
 
-def test_resume_reruns_with_the_saved_answer_skipping_what_landed(root, seed, store, capsys,
+def test_resume_reruns_with_the_saved_answer_skipping_what_landed(root, seed, capsys,
                                                                  tmp_path):
     d = round_dir(root, seed)
     source = tmp_path / "source"
@@ -644,8 +642,8 @@ def test_resume_reruns_with_the_saved_answer_skipping_what_landed(root, seed, st
     seed.fail("adapter_issue_comment")
     assert apply(root, seed, d, "recommended", "--reasons", str(source / "reasons.src")) == 1
     seed.unfail()
-    assert str(source) not in read(d, "apply-answer")
-    assert read(d, "apply-reasons.copy") == "2: the plan chose this\n"
+    assert str(source) not in read_raw(str(d / "apply-answer"))
+    assert read_raw(str(d / "apply-reasons.copy")) == "2: the plan chose this\n"
     (source / "reasons.src").unlink()
     capsys.readouterr()
 
@@ -659,9 +657,9 @@ def test_resume_reruns_with_the_saved_answer_skipping_what_landed(root, seed, st
 
     assert resume(root, seed, d) == 0
     log = LOG.replace("declined as recommended: the plan chose this", "the plan chose this")
-    assert comments_of(store, 14) == [log]
-    assert body_of(store) == CLEAN
-    assert read(d, "settled.md") == "earlier round\n" + log
+    assert seed.comments_of(14) == [log]
+    assert seed.body_of(14) == CLEAN
+    assert read_raw(str(d / "settled.md")) == "earlier round\n" + log
     assert on_disk(d / "round-complete") == "present"
     assert [on_disk(d / name) for name in ("apply-answer", "apply-reasons.copy")] == [
         "absent", "absent"]
@@ -682,7 +680,7 @@ def test_a_resume_with_no_apply_to_resume_is_refused(root, seed, capsys, argv, m
     assert message.replace("{d}", str(d)) in capsys.readouterr().err
 
 
-def test_a_bash_written_saved_answer_resumes(root, seed, store, monkeypatch):
+def test_a_bash_written_saved_answer_resumes(root, seed, monkeypatch):
     monkeypatch.chdir(str(root))
     d = round_dir(root, seed)
     (d / "apply-reasons.copy").write_text("1: the comment is stale\n")
@@ -696,10 +694,10 @@ def test_a_bash_written_saved_answer_resumes(root, seed, store, monkeypatch):
     (d / "apply-answer").write_text(line)
 
     assert orch_spec_review(root, "apply", "round", "--resume", "--round", "1/2", seed=seed) == 0
-    log = read(d, "changelog.md")
+    log = read_raw(str(d / "changelog.md"))
     assert "- (3) decision: took B - Drop gamma\n" in log
     assert '- (1) "Alpha should say alpha prime." - the comment is stale\n' in log
-    assert comments_of(store, 14) == [log]
+    assert seed.comments_of(14) == [log]
     assert on_disk(d / "apply-answer") == "absent"
 
 
@@ -741,7 +739,7 @@ def test_a_bash_written_applied_log_with_the_changelog_landed_runs_only_the_loca
     (d / "settled.md").rmdir()
     assert resume(root, seed, d) == 0
     assert snapshot(store) == before
-    assert read(d, "settled.md") == LOG
+    assert read_raw(str(d / "settled.md")) == LOG
     assert on_disk(d / "apply-answer") == "absent"
 
 
@@ -808,8 +806,8 @@ def test_an_empty_unreadable_applied_log_stops_the_first_write_and_a_resume_goes
     assert on_disk(d / "apply-answer") == "present"
 
     assert resume(root, seed, d) == 0
-    assert body_of(store) == CLEAN
-    assert comments_of(store, 14) == [LOG]
+    assert seed.body_of(14) == CLEAN
+    assert seed.comments_of(14) == [LOG]
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
@@ -841,14 +839,14 @@ def test_the_already_landed_text_of_an_unreadable_applied_log_is_unknown(tmp_pat
     assert spec_review_apply.landed(str(tmp_path)) == want.format(d=tmp_path)
 
 
-def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed, store, capsys):
+def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed, capsys):
     d = round_dir(root, seed)
     (d / "applied.log").symlink_to(str(root / "nowhere" / "applied.log"))
 
     assert apply(root, seed, d, "recommended") == 1
     assert capsys.readouterr().err == (
         "orch: the body of issue #14 landed, but %s/applied.log could not record it\n" % d)
-    assert body_of(store) == CLEAN
+    assert seed.body_of(14) == CLEAN
 
 
 # --- the round's local steps -------------------------------------------------------------
@@ -911,7 +909,7 @@ def test_a_local_write_refused_by_the_file_system_writes_nothing_to_github(
      " appended: {landed}"),
 ])
 def test_a_local_step_after_every_write_that_fails_names_what_landed_and_resumes(
-        root, seed, store, capsys, make, message):
+        root, seed, capsys, make, message):
     d = round_dir(root, seed)
     make(d)
 
@@ -919,7 +917,7 @@ def test_a_local_step_after_every_write_that_fails_names_what_landed_and_resumes
     landed = "the body of issue #14; the changelog comment on issue #14"
     assert capsys.readouterr().err == "orch: %s\n" % message.replace("{d}", str(d)).replace(
         "{landed}", landed)
-    assert comments_of(store, 14) == [LOG]
+    assert seed.comments_of(14) == [LOG]
     for name in ("settled.md", "fundamental.md", "round-complete"):
         path = d / name
         if path.is_dir():
@@ -927,8 +925,8 @@ def test_a_local_step_after_every_write_that_fails_names_what_landed_and_resumes
                 child.unlink()
             path.rmdir()
     assert resume(root, seed, d) == 0
-    assert comments_of(store, 14) == [LOG]
-    assert read(d, "settled.md") == LOG
+    assert seed.comments_of(14) == [LOG]
+    assert read_raw(str(d / "settled.md")) == LOG
     assert on_disk(d / "round-complete") == "present"
 
 
@@ -941,7 +939,7 @@ def test_a_saved_answer_that_cannot_be_cleared_leaves_the_round_complete(root, s
         "orch: could not remove %s/apply-answer - every GitHub write landed: the body of issue"
         " #14; the changelog comment on issue #14\n" % d)
     assert [on_disk(d / n) for n in ("round-complete", "apply-answer")] == ["present", "absent"]
-    assert read(d, "settled.md") == LOG
+    assert read_raw(str(d / "settled.md")) == LOG
 
 
 # --- the autopilot hold ------------------------------------------------------------------
@@ -961,9 +959,9 @@ def test_the_hold_run_writes_fundamental_md_and_nothing_to_github(root, seed, st
 
     assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
     assert snapshot(store) == before
-    assert (read(d, "spec.md"), read(d, "spec.fetched.md")) == (BODY, BODY)
+    assert (read_raw(str(d / "spec.md")), read_raw(str(d / "spec.fetched.md"))) == (BODY, BODY)
     held = BATCH.split("@@ item 3 ")[1].split("@@ item 4 ")[0]
-    assert read(d, "fundamental.md") == "".join(
+    assert read_raw(str(d / "fundamental.md")) == "".join(
         line + "\n" for line in BATCH.split("\n")[:4]) + (
         "@@ item 3 " + held).replace("decision A material", "decision A fundamental")
     assert [on_disk(d / n) for n in ("apply-answer", "round-complete", "settled.md")] == [
@@ -976,7 +974,7 @@ def test_a_held_item_followed_by_another_keeps_its_trailing_blank_line(root, see
     batch_edit(d, "@@ finding testability 2", "@@ finding testability 2\n@@ why held back")
 
     assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
-    assert read(d, "fundamental.md").endswith("Test note.\n@@ end\n\n")
+    assert read_raw(str(d / "fundamental.md")).endswith("Test note.\n@@ end\n\n")
 
 
 @pytest.mark.parametrize("answer, message", [
@@ -1001,22 +999,22 @@ def test_the_hold_run_refuses_an_answer_naming_a_held_item(root, seed, store, ca
         " it takes no answer in this run\n")
 
 
-def test_the_reply_run_applies_the_whole_batch_and_posts_one_changelog(root, seed, store):
+def test_the_reply_run_applies_the_whole_batch_and_posts_one_changelog(root, seed):
     d = fundamental_dir(root, seed)
     apply(root, seed, d, "recommended", env=AUTOPILOT)
 
     assert apply(root, seed, d, "3B", env=AUTOPILOT) == 0
-    assert read(d, "spec.md").split("\n")[4] == "Gamma dropped."
-    assert body_of(store) == read(d, "spec.md")
-    [log] = comments_of(store, 14)
+    assert read_raw(str(d / "spec.md")).split("\n")[4] == "Gamma dropped."
+    assert seed.body_of(14) == read_raw(str(d / "spec.md"))
+    [log] = seed.comments_of(14)
     assert "- (1) Folded in @alice's comment on Alpha\n" in log
     assert "- (3) decision: took B - Drop gamma\n" in log
-    assert read(d, "settled.md").count("## Spec review\n") == 1
+    assert read_raw(str(d / "settled.md")).count("## Spec review\n") == 1
     assert on_disk(d / "fundamental.md") == "absent"
     assert on_disk(d / "round-complete") == "present"
 
 
-def test_a_reply_run_whose_changelog_failed_resumes_keeping_fundamental_md(root, seed, store,
+def test_a_reply_run_whose_changelog_failed_resumes_keeping_fundamental_md(root, seed,
                                                                           capsys):
     d = fundamental_dir(root, seed)
     apply(root, seed, d, "recommended", env=AUTOPILOT)
@@ -1029,7 +1027,7 @@ def test_a_reply_run_whose_changelog_failed_resumes_keeping_fundamental_md(root,
     assert on_disk(d / "fundamental.md") == "present"
 
     assert resume(root, seed, d, env=AUTOPILOT) == 0
-    assert len(comments_of(store, 14)) == 1
+    assert len(seed.comments_of(14)) == 1
     assert on_disk(d / "fundamental.md") == "absent"
     assert on_disk(d / "round-complete") == "present"
 
@@ -1072,15 +1070,15 @@ write one file
     ("-1", "Exports run each night and write one file."),
     ("none", "Exports run each night and write one file."),
 ])
-def test_the_reply_run_applies_the_batch_in_batch_order(root, seed, store, answer, published):
+def test_the_reply_run_applies_the_batch_in_batch_order(root, seed, answer, published):
     batch = "".join(line + "\n" for line in BATCH.split("\n")[:5]) + NIGHTLY_ITEMS
     d = round_dir(root, seed, batch=batch, body=NIGHTLY)
     assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
-    assert (read(d, "spec.md"), body_of(store)) == (NIGHTLY, NIGHTLY)
+    assert (read_raw(str(d / "spec.md")), seed.body_of(14)) == (NIGHTLY, NIGHTLY)
 
     assert apply(root, seed, d, answer, env=AUTOPILOT) == 0
-    assert body_of(store) == published
-    [log] = comments_of(store, 14)
+    assert seed.body_of(14) == published
+    [log] = seed.comments_of(14)
     if answer != "recommended":
         assert '- (1) "Gamma contradicts the summary." - declined\n' in log
 
@@ -1099,13 +1097,13 @@ def test_an_attended_apply_of_a_held_round_completes_it(root, seed):
 # --- flow mode ---------------------------------------------------------------------------
 
 
-def test_flow_mode_applies_on_the_flow_s_issue(root, seed, store):
+def test_flow_mode_applies_on_the_flow_s_issue(root, seed):
     flow_state(root, "spec", "14")
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "recommended", issue=None, rnd="1/1") == 0
-    assert body_of(store) == CLEAN
-    assert "Round 1 of 1" in comments_of(store, 14)[0]
+    assert seed.body_of(14) == CLEAN
+    assert "Round 1 of 1" in seed.comments_of(14)[0]
 
 
 @pytest.mark.parametrize("state, message", [
@@ -1132,9 +1130,9 @@ def test_flow_mode_refuses_before_any_write(root, seed, store, capsys, state, me
     assert on_disk(d / "spec.fetched.md") == "absent"
 
 
-def test_issue_mode_never_reads_state_json(root, seed, store):
+def test_issue_mode_never_reads_state_json(root, seed):
     flow_state(root, "done", "14").write_text('{"phase": "do')
     d = round_dir(root, seed)
 
     assert apply(root, seed, d, "recommended") == 0
-    assert body_of(store) == CLEAN
+    assert seed.body_of(14) == CLEAN

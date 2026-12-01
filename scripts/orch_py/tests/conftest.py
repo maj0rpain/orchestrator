@@ -111,7 +111,17 @@ def store(tmp_path):
 
 @pytest.fixture
 def seed(store):
-    """The store's seeder and reader."""
+    """The store's FakeStore, which seeds the store and reads it back - where
+    a test reads or writes a store field, but for the exceptions
+    CONTRIBUTING's Develop section names: the gh fake's own layout tests, a
+    held operation's fifo, and a whole-store snapshot. Its readers answer the
+    parsed values the fake itself reads: state_of, labels_of, title_of,
+    body_of, comments_of, reason_of and duplicate_of for an issue;
+    pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
+    pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers,
+    blockers_of, sub_issues_of, repo_labels and comment_reads; and
+    evidence_reads, checks_reads, reruns, gh_calls and claim_held. A single
+    value the store lacks reads as None, a list as empty."""
     return FakeStore(str(store))
 
 
@@ -150,20 +160,6 @@ def byte_stdout(monkeypatch):
     return written
 
 
-def read(store, *parts):
-    """A file of the store, or None where it is absent."""
-    path = os.path.join(str(store), *(str(part) for part in parts))
-    if not os.path.isfile(path):
-        return None
-    with open(path, encoding="utf-8") as f:
-        return f.read()
-
-
-def blockers_of(store, n):
-    """The numbers the store lists as issue #n's blockers, in edge order."""
-    return (read(store, "blocked_by", n) or "").split()
-
-
 def snapshot(store):
     """Every file the store holds, with its contents - but the comment-read
     counter, which a read bumps."""
@@ -176,10 +172,6 @@ def snapshot(store):
                 with open(path, "rb") as f:
                     files[relative] = f.read()
     return files
-
-
-def labels_of(store, n):
-    return (read(store, "issues", n, "labels") or "").split("\n")[:-1]
 
 
 def marker_of(kind, phase, tag=""):
@@ -242,17 +234,6 @@ def claude_bin(tmp_path):
     (path / "claude").write_text("#!/bin/sh\nexit 0\n")
     (path / "claude").chmod(0o755)
     return path
-
-
-def comments_of(store, n, kind="issues"):
-    """The bodies of issue #n's comments, in order - PR #n's with <kind>
-    "prs"."""
-    bodies = []
-    k = 1
-    while read(store, kind, n, "comments", k, "body") is not None:
-        bodies.append(read(store, kind, n, "comments", k, "body"))
-        k += 1
-    return bodies
 
 
 def files_under(path):
@@ -1031,17 +1012,6 @@ def orch_autopilot(seed, git, env, *argv, gh=None, **extra):
         return autopilot.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, **extra)
     except SystemExit as died:
         return died.code
-
-
-def is_draft(seed, n):
-    """Whether PR #<n> in <seed>'s store is a draft."""
-    return os.path.isfile(os.path.join(seed.store, "prs", str(n), "draft"))
-
-
-def prs_of(store):
-    """The numbers of the PRs the store holds, in order."""
-    directory = os.path.join(str(store), "prs")
-    return sorted(int(n) for n in os.listdir(directory)) if os.path.isdir(directory) else []
 
 
 # The audit noun's usage text, naming every form, as a refused audit prints it.

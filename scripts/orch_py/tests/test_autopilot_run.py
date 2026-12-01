@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (SideCheckouts, comments_of, hold_flow, iso, labels_of, marker_of,
-                      orch_autopilot, snapshot)
+from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot, snapshot
 from orch import autopilot
+from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from test_autopilot import ORIGIN, plan_comment
 
@@ -86,12 +86,12 @@ class Started:
 class Starter:
     """The fake process starter. A session - argv[0] the launcher - writes
     <out> to its log, runs <effect> (given the env it was started with),
-    releases the claims of <release>, and exits <exit>. The `verification
+    releases the claims of <release> through the gh fake, and exits <exit>. The `verification
     stop` child writes <stop_err> to its stderr and exits <stop_exit>.
     Every start is kept in <calls>: (argv, cwd, env)."""
 
     def __init__(self, store):
-        self.store = store
+        self.gh = FakeGh(store, {})
         self.calls = []
         self.out = ""
         self.exit = 0
@@ -108,7 +108,7 @@ class Starter:
             if self.effect:
                 self.effect(env)
             for n in self.release:
-                os.remove(os.path.join(self.store, "claims", str(n)))
+                self.gh.claim_delete(n)
             return Started(self.exit)
         stderr.write(self.stop_err.encode())
         stderr.flush()
@@ -173,10 +173,10 @@ class Wrapper:
         return file_text(self.path("github-limit"))
 
     def labels(self):
-        return sorted(labels_of(self.store, 7))
+        return sorted(self.seed.labels_of(7))
 
     def last_comment(self):
-        comments = comments_of(self.store, 7)
+        comments = self.seed.comments_of(7)
         return comments[-1] if comments else ""
 
 
@@ -273,7 +273,7 @@ def test_a_released_claim_and_a_non_zero_exit_is_no_failure_noted_in_the_log(w, 
 
     assert w.run() == 0
     assert w.labels() == RUNNING
-    assert comments_of(w.store, 7) == []
+    assert w.seed.comments_of(7) == []
     note = "autopilot run: issue #7's session exited 3 with its claim released"
     assert note in w.log()
     assert capsys.readouterr().out == note + "\n"
@@ -384,7 +384,7 @@ def test_a_start_up_read_that_meets_a_github_limit_only_releases_the_claim(w):
     assert w.run() == 0
     assert w.labels() == ["orch:spec", "ready-for-agent"]
     assert w.seed.claim_held(7) is False
-    assert comments_of(w.store, 7) == []
+    assert w.seed.comments_of(7) == []
     assert w.starter.calls == []
     assert w.github_limit() is not None
     assert not os.path.exists(w.path("run", "7.pid"))
@@ -473,12 +473,12 @@ def test_an_unreadable_plan_budget_stops_the_issue_with_the_reader_s_own_cause(b
 def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgeted):
     w = budgeted
     w.state(phase="review", iteration=0, budget=4)
-    before = comments_of(w.store, 7)
+    before = w.seed.comments_of(7)
     w.seed.fail_times("adapter_issue_comments", 2, API_LIMIT)
 
     assert w.run() == 0
     assert w.seed.claim_held(7) is False
-    assert comments_of(w.store, 7) == before
+    assert w.seed.comments_of(7) == before
     assert "needs-human" not in w.labels()
     assert w.starter.calls == []
     assert w.github_limit() is not None
@@ -542,7 +542,7 @@ def test_the_final_reply_of_an_exit_0_session_is_quoted_collapsed_and_cut(w):
 def usage_after(w):
     """The session spends 10 core and 50 graphql calls."""
     def effect(env):
-        os.remove(os.path.join(w.store, "quota"))
+        w.seed.quota_empty()
         w.seed.quota("core", 4990, 5000, 9999999999)
         w.seed.quota("graphql", 4900, 5000, 9999999999)
     return effect
@@ -576,8 +576,7 @@ def test_a_failed_rate_limit_read_at_the_start_writes_no_usage_line(w):
 
 
 def test_an_empty_rate_limit_read_writes_no_usage_line(w):
-    with open(os.path.join(w.store, "quota"), "w"):
-        pass
+    w.seed.quota_empty()
     w.starter.release = [7]
 
     w.run()
@@ -807,7 +806,7 @@ def test_a_claim_the_session_released_is_no_stop_and_writes_no_limit_file(w, cap
 
     ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
 
-    assert (kind(w), w.limit(), comments_of(w.store, 7)) == ("released", None, [])
+    assert (kind(w), w.limit(), w.seed.comments_of(7)) == ("released", None, [])
     assert "autopilot run: issue #7's session exited 1 with its claim released" in w.log()
 
 
@@ -820,7 +819,7 @@ def test_the_next_phase_s_claim_taken_by_the_session_is_released(w):
 
 
 def test_no_claim_before_the_session_but_one_after_is_held(w):
-    os.remove(os.path.join(w.store, "claims", "7"))
+    FakeGh(w.store, {}).claim_delete(7)
     w.starter.effect = lambda env: w.seed.claim(7)
 
     ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
@@ -833,7 +832,7 @@ def test_released_over_a_rejecting_log_writes_only_the_early_pause(w):
 
     ended(w, rl_event("rejected", 0.95, R1, "allowed", 0.2, R3) + "\n")
 
-    assert (kind(w), w.limit(), comments_of(w.store, 7)) == ("released", iso(R1) + "\n", [])
+    assert (kind(w), w.limit(), w.seed.comments_of(7)) == ("released", iso(R1) + "\n", [])
 
 
 def test_a_first_limit_stop_is_retry_1_of_2_naming_the_log(w):
@@ -859,7 +858,7 @@ def test_a_hit_file_naming_a_reset_is_a_github_limit_stop_extending_the_github_p
 
     ended(w, "the session ended\n")
 
-    assert comments_of(w.store, 7)[0].split("\n", 1)[0] == marker_of("limited", "spec", "github")
+    assert w.seed.comments_of(7)[0].split("\n", 1)[0] == marker_of("limited", "spec", "github")
     assert (w.github_limit(), w.limit()) == (iso(NOW + 1800) + "\n", None)
     assert not os.path.exists(w.path("run", "7.hit"))
 
@@ -870,7 +869,7 @@ def test_a_hit_file_naming_a_reset_days_out_pauses_github_for_an_hour_only(w):
     ended(w, "the session ended\n")
 
     assert w.github_limit() == iso(NOW + 3600) + "\n"
-    assert iso(NOW + 172800) not in "".join(comments_of(w.store, 7))
+    assert iso(NOW + 172800) not in "".join(w.seed.comments_of(7))
 
 
 def test_a_hit_file_naming_no_reset_is_a_plain_failure_and_is_removed(w):
@@ -937,7 +936,7 @@ def test_a_failed_comment_is_retried_and_the_stop_lands_once(w):
 
     code = ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
 
-    markers = [c for c in comments_of(w.store, 7) if c.startswith(marker_of("limited", "spec"))]
+    markers = [c for c in w.seed.comments_of(7) if c.startswith(marker_of("limited", "spec"))]
     assert (len(markers), kind(w), w.seed.claim_held(7), code) == (1, "limited", False, 0)
 
 

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import GH_502, GITHUB_ORIGIN, comments_of, died_of, fake, read
+from conftest import GH_502, GITHUB_ORIGIN, died_of, fake
 from orch import pr
 from orch.gh import GhFailed
 from orch.gh_fake import FakeGh
@@ -66,10 +66,9 @@ def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_commen
     assert close_missed(seed, 50, HOUR_AGO, "12,50") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert (read(seed.store, "issues", 50, "state"), read(seed.store, "issues", 50, "reason")) \
-        == ("CLOSED\n", "completed\n")
-    assert comments_of(seed.store, 50) == [CLOSE_COMMENT % (150, 50)]
-    assert read(seed.store, "issues", 50, "labels") == "orch:done\n"
+    assert (seed.state_of(50), seed.reason_of(50)) == ("CLOSED", "completed")
+    assert seed.comments_of(50) == [CLOSE_COMMENT % (150, 50)]
+    assert seed.labels_of(50) == ["orch:done"]
 
 
 @pytest.mark.parametrize("closing", ["", "5", "500,150", "5,0"],
@@ -80,7 +79,7 @@ def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, clos
     assert close_missed(seed, 50, HOUR_AGO, closing) == 1
 
     assert capsys.readouterr() == ("", "")
-    assert read(seed.store, "issues", 50, "state") == "OPEN\n"
+    assert seed.state_of(50) == "OPEN"
 
 
 def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
@@ -89,7 +88,7 @@ def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
     assert close_missed(seed, 50, "yesterday", "50") == 1
 
     assert capsys.readouterr() == ("", "")
-    assert read(seed.store, "issues", 50, "state") == "OPEN\n"
+    assert seed.state_of(50) == "OPEN"
 
 
 def test_a_merge_inside_the_grace_period_leaves_the_issue_open_for_the_caller_to_warn(seed, capsys):
@@ -100,7 +99,7 @@ def test_a_merge_inside_the_grace_period_leaves_the_issue_open_for_the_caller_to
     assert close_missed(seed, 50, "2026-06-01T11:55:01Z", "50") == 3
 
     assert capsys.readouterr() == ("", "")
-    assert read(seed.store, "issues", 50, "state") == "OPEN\n"
+    assert seed.state_of(50) == "OPEN"
     # Five minutes to the second is past it.
     assert close_missed(seed, 50, "2026-06-01T11:55:00Z", "50") == 0
 
@@ -113,7 +112,7 @@ def test_a_failed_close_warns_naming_the_issue_and_the_pr(seed, capsys):
 
     assert capsys.readouterr() == (
         "", "orch: could not close issue #50 after PR #150 merged: HTTP 502: Bad Gateway\n")
-    assert read(seed.store, "issues", 50, "state") == "OPEN\n"
+    assert seed.state_of(50) == "OPEN"
 
 
 # --- the tick's close, close_missed_rows (#2478) ----------------------------------------
@@ -154,10 +153,6 @@ def tick(seed, table, gh=None):
     return "".join(" ".join(row) + "\n" for row in kept)
 
 
-def state_of(seed, n):
-    return read(seed.store, "issues", n, "state")
-
-
 def test_a_tick_keeps_the_done_table_less_exactly_the_issues_it_closed(github, capsys):
     merged(github, 50, HOUR_AGO)
     merged(github, 51, MINUTE_AGO)
@@ -175,11 +170,11 @@ def test_a_tick_keeps_the_done_table_less_exactly_the_issues_it_closed(github, c
 
     assert (kept, capsys.readouterr().err) == (
         "51 0 0 0\n52 1 0 0\n54 0 0 0\n55 0 0 0\n56 0 0 0\n57 0 0 0\n", "")
-    assert comments_of(github.store, 50) == [CLOSE_COMMENT % (150, 50)]
+    assert github.comments_of(50) == [CLOSE_COMMENT % (150, 50)]
     # orch:sync and needs-human do not stop the close.
-    assert state_of(github, 53) == "CLOSED\n"
+    assert github.state_of(53) == "CLOSED"
     for n in (51, 52, 54, 55, 56, 57):
-        assert state_of(github, n) == "OPEN\n"
+        assert github.state_of(n) == "OPEN"
 
 
 def test_a_fork_pr_is_not_the_issues_pr(github, capsys):
@@ -190,7 +185,7 @@ def test_a_fork_pr_is_not_the_issues_pr(github, capsys):
 
     assert (kept, capsys.readouterr().err) == (
         "50 0 0 0\n", "orch: ignored 1 PR(s) from forks for the merged PRs\n")
-    assert state_of(github, 50) == "OPEN\n"
+    assert github.state_of(50) == "OPEN"
 
 
 def test_a_tick_whose_every_issue_is_running_reads_nothing(github, capsys):
@@ -217,7 +212,7 @@ def test_the_one_read_is_bounded_by_the_first_issue_not_running(github, capsys):
     kept = tick(github, "85 1 0 0\n86 0 0 0\n87 0 0 0\n")
 
     assert (kept, capsys.readouterr().err) == ("85 1 0 0\n87 0 0 0\n", "")
-    assert (state_of(github, 86), state_of(github, 87)) == ("CLOSED\n", "OPEN\n")
+    assert (github.state_of(86), github.state_of(87)) == ("CLOSED", "OPEN")
 
 
 @pytest.mark.parametrize("failing,warning", [
@@ -233,7 +228,7 @@ def test_a_failed_read_keeps_the_whole_table_with_its_warning(github, capsys, fa
 
     assert (kept, capsys.readouterr().err) == (
         "50 0 0 0\n51 1 0 0\n", "orch: %s - no merged-PR close this tick\n" % warning)
-    assert state_of(github, 50) == "OPEN\n"
+    assert github.state_of(50) == "OPEN"
 
 
 def test_a_malformed_merged_pr_line_keeps_the_whole_table_with_its_warning(github, capsys):
@@ -268,7 +263,7 @@ def test_a_failed_close_keeps_its_issue_while_the_others_close(github, capsys):
 
     assert (kept, capsys.readouterr().err) == (
         "51 0 0 0\n", "orch: could not close issue #51 after PR #151 merged: HTTP 502: Bad Gateway\n")
-    assert [state_of(github, n) for n in (50, 51, 52)] == ["CLOSED\n", "OPEN\n", "CLOSED\n"]
+    assert [github.state_of(n) for n in (50, 51, 52)] == ["CLOSED", "OPEN", "CLOSED"]
 
 
 # --- close_missed_finish (#2477) ------------------------------------------------------
@@ -295,7 +290,7 @@ def test_a_finished_flow_closes_its_issue_through_its_recorded_pr(github, capsys
     assert finish(github, "601", "701", "orch/601-ff") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert comments_of(github.store, 601) == [CLOSE_COMMENT % (701, 601)]
+    assert github.comments_of(601) == [CLOSE_COMMENT % (701, 601)]
 
 
 def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its_branch(
@@ -308,7 +303,7 @@ def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its
     assert finish(github, "602", "", "quick/602-fq") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert comments_of(github.store, 602) == [CLOSE_COMMENT % (802, 602)]
+    assert github.comments_of(602) == [CLOSE_COMMENT % (802, 602)]
 
 
 def test_a_merge_inside_the_grace_period_warns_and_leaves_the_issue_open(github, capsys):
@@ -317,7 +312,7 @@ def test_a_merge_inside_the_grace_period_warns_and_leaves_the_issue_open(github,
     assert finish(github, "603", "", "quick/603-fg") == 0
 
     assert capsys.readouterr() == ("", GRACE_WARNING % (603, 703))
-    assert state_of(github, 603) == "OPEN\n"
+    assert github.state_of(603) == "OPEN"
 
 
 def test_a_closing_list_not_naming_the_issue_closes_nothing_silently(github, capsys):
@@ -326,7 +321,7 @@ def test_a_closing_list_not_naming_the_issue_closes_nothing_silently(github, cap
     assert finish(github, "609", "", "quick/609-fn") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert state_of(github, 609) == "OPEN\n"
+    assert github.state_of(609) == "OPEN"
 
 
 def test_a_failed_close_warns_and_still_exits_0(github, capsys):
@@ -352,7 +347,7 @@ def test_a_failed_read_warns_closes_nothing_and_exits_0(github, capsys, failing,
 
     assert capsys.readouterr() == (
         "", "orch: %s - no merged-PR close for issue #612\n" % warning)
-    assert state_of(github, 612) == "OPEN\n"
+    assert github.state_of(612) == "OPEN"
 
 
 @pytest.mark.parametrize("args", [(), ("612", ""), ("612", "", "quick/612-a", "x"),

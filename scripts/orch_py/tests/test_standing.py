@@ -16,8 +16,7 @@ import socket
 
 import pytest
 
-from conftest import (comments_of, died_of, fake, hold_flow, labels_of, marker_of, snapshot,
-                      unwritable_temp_file)
+from conftest import died_of, fake, hold_flow, marker_of, snapshot, unwritable_temp_file
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die,
@@ -62,22 +61,22 @@ def finish(seed, state, phase="implement", reason="wrote the spec"):
 
 
 def test_a_finish_moves_the_phase_label_records_the_phase_and_releases_the_claim(
-        seed, store, state, running, capsys):
+        seed, state, running, capsys):
     finish(seed, state)
 
     assert capsys.readouterr() == ("", "")
-    assert labels_of(store, 50) == ["orch:implement"]
+    assert seed.labels_of(50) == ["orch:implement"]
     assert phase_of(state) == "implement"
     assert seed.claim_held(50) is False
 
 
-def test_a_finish_removes_every_other_phase_label_whatever_its_case(seed, store, state, capsys):
+def test_a_finish_removes_every_other_phase_label_whatever_its_case(seed, state, capsys):
     seed.issue(50, "open", "bug", "ORCH:Spec", "orch:review", "orch:running")
     seed.claim(50)
 
     finish(seed, state, phase="review")
 
-    assert labels_of(store, 50) == ["bug", "orch:review"]
+    assert seed.labels_of(50) == ["bug", "orch:review"]
 
 
 @pytest.mark.parametrize("fail, reason, landed", [
@@ -88,12 +87,12 @@ def test_a_finish_removes_every_other_phase_label_whatever_its_case(seed, store,
      " landed: none"),
 ], ids=["label read", "label move"])
 def test_a_finish_failing_before_its_label_moves_records_no_phase(
-        seed, store, state, running, capsys, fail, reason, landed):
+        seed, state, running, capsys, fail, reason, landed):
     seed.fail_after(*fail)
 
     assert died_of(capsys, lambda: finish(seed, state, reason=reason)) == (
         1, "", "orch: %s; the claim stays held\n" % landed)
-    assert labels_of(store, 50) == ["orch:spec", "orch:running"]
+    assert seed.labels_of(50) == ["orch:spec", "orch:running"]
     assert phase_of(state) == "spec"
     assert seed.claim_held(50) is True
 
@@ -109,19 +108,19 @@ def test_a_finish_failing_before_its_label_moves_records_no_phase(
      ["orch:implement"]),
 ], ids=["running removal", "claim delete"])
 def test_a_finish_failing_in_its_release_has_recorded_the_phase_and_holds_the_claim(
-        seed, store, state, running, capsys, fail, reason, landed, labels):
+        seed, state, running, capsys, fail, reason, landed, labels):
     seed.fail_after(*fail)
 
     assert died_of(capsys, lambda: finish(seed, state, reason=reason)) == (
         1, "", "orch: %s; the claim stays held\n" % landed)
-    assert labels_of(store, 50) == labels
+    assert seed.labels_of(50) == labels
     assert phase_of(state) == "implement"
     assert seed.claim_held(50) is True
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_a_finish_failing_on_its_phase_write_leaves_the_label_one_step_ahead_then_re_runs(
-        seed, store, state, running, capsys):
+        seed, state, running, capsys):
     directory = os.path.dirname(state)
     os.chmod(directory, 0o555)
     try:
@@ -129,7 +128,7 @@ def test_a_finish_failing_on_its_phase_write_leaves_the_label_one_step_ahead_the
             1, "", "orch: could not record phase implement in %s - writes that landed: wrote"
                    " the spec, moved the phase label to orch:implement; the claim stays held\n"
                    % state)
-        assert labels_of(store, 50) == ["orch:running", "orch:implement"]
+        assert seed.labels_of(50) == ["orch:running", "orch:implement"]
         assert seed.claim_held(50) is True
         assert phase_of(state) == "spec"
     finally:
@@ -137,7 +136,7 @@ def test_a_finish_failing_on_its_phase_write_leaves_the_label_one_step_ahead_the
 
     finish(seed, state)
 
-    assert labels_of(store, 50) == ["orch:implement"]
+    assert seed.labels_of(50) == ["orch:implement"]
     assert seed.claim_held(50) is False
     assert phase_of(state) == "implement"
 
@@ -313,18 +312,18 @@ def test_a_claim_on_a_held_issue_loses_the_race_and_any_other_failure_names_the_
 # --- the single writes ------------------------------------------------------------
 
 
-def test_a_sync_request_adds_orch_sync_and_keeps_orch_done(seed, store):
+def test_a_sync_request_adds_orch_sync_and_keeps_orch_done(seed):
     seed.issue(49, "open", "orch:done")
 
     assert standing_sync_request(fake(seed), "49") == ""
-    assert labels_of(store, 49) == ["orch:done", "orch:sync"]
+    assert seed.labels_of(49) == ["orch:done", "orch:sync"]
     assert standing_read(fake(seed), 49)[0].is_sync() is True
 
 
-def test_resume_removes_needs_human_or_hands_back_the_reason(seed, store, capsys):
+def test_resume_removes_needs_human_or_hands_back_the_reason(seed, capsys):
     seed.issue(80, "open", "needs-human", "orch:spec")
     assert standing_resume(fake(seed), "80") == ""
-    assert labels_of(store, 80) == ["orch:spec"]
+    assert seed.labels_of(80) == ["orch:spec"]
     seed.issue(81, "open", "needs-human", "orch:spec")
     seed.fail("adapter_issue_relabel", "HTTP 500")
 
@@ -335,24 +334,24 @@ def test_resume_removes_needs_human_or_hands_back_the_reason(seed, store, capsys
 @pytest.mark.parametrize("limited, labels", [
     (True, ["orch:spec", "orch:running"]), (False, ["orch:spec", "orch:limited", "orch:running"]),
 ], ids=["limited", "not limited"])
-def test_begin_adds_orch_running_removing_orch_limited_when_asked(seed, store, limited, labels):
+def test_begin_adds_orch_running_removing_orch_limited_when_asked(seed, limited, labels):
     seed.issue(60, "open", "orch:spec", "orch:limited")
 
     assert standing_begin(fake(seed), "60", limited) == ""
-    assert labels_of(store, 60) == labels
+    assert seed.labels_of(60) == labels
 
 
 @pytest.mark.parametrize("after, reason, labels", [
     (0, "step removing orch:limited failed: HTTP 500", ["orch:spec", "orch:limited"]),
     (1, "step adding orch:running failed: HTTP 500", ["orch:spec"]),
 ], ids=["the limited removal", "the running addition"])
-def test_a_failed_begin_hands_back_the_step_s_wording(seed, store, capsys, after, reason, labels):
+def test_a_failed_begin_hands_back_the_step_s_wording(seed, capsys, after, reason, labels):
     seed.issue(62, "open", "orch:spec", "orch:limited")
     seed.fail_after("adapter_issue_relabel", after, "HTTP 500")
 
     assert standing_begin(fake(seed), "62", True) == reason
     assert capsys.readouterr() == ("", "")
-    assert labels_of(store, 62) == labels
+    assert seed.labels_of(62) == labels
 
 
 # --- the chain transitions ----------------------------------------------------------
@@ -370,19 +369,19 @@ def tr_seed(seed, n, *labels):
     seed.claim(n)
 
 
-def flags(store, n):
+def flags(seed, n):
     """Issue #n's live phase and its running, needs-human and limited
     flags, as the standing read gives them."""
-    standing = standing_of("OPEN", labels_of(store, n))
+    standing = standing_of("OPEN", seed.labels_of(n))
     return standing.phase, standing.running, standing.human, standing.limited
 
 
-def test_a_sync_finish_removes_orch_sync_keeps_orch_done_and_releases(seed, store, chain_of):
+def test_a_sync_finish_removes_orch_sync_keeps_orch_done_and_releases(seed, chain_of):
     tr_seed(seed, 140, "orch:done", "orch:sync", "orch:running")
 
     standing_sync_finish(chain_of(140))
 
-    assert (labels_of(store, 140), seed.claim_held(140)) == (["orch:done"], False)
+    assert (seed.labels_of(140), seed.claim_held(140)) == (["orch:done"], False)
 
 
 def test_a_sync_finish_failing_on_the_release_names_the_writes_that_landed(
@@ -402,14 +401,14 @@ def test_a_sync_finish_failing_on_the_release_names_the_writes_that_landed(
            " PR conflicts with its base; or run `orch.sh autopilot sync 141` to sync now."),
 ], ids=["auto-sync off", "auto-sync on"])
 def test_the_dropped_intent_stop_swaps_orch_sync_for_needs_human_and_lists_the_intents(
-        seed, store, chain_of, auto_sync, following):
+        seed, chain_of, auto_sync, following):
     tr_seed(seed, 141, "orch:done", "orch:sync", "orch:running")
 
     standing_sync_dropped(chain_of(141), "- keep the cache flag (see https://x/y#c1)", auto_sync)
 
-    assert (sorted(labels_of(store, 141)), seed.claim_held(141)) == (
+    assert (sorted(seed.labels_of(141)), seed.claim_held(141)) == (
         ["needs-human", "orch:done"], False)
-    assert comments_of(store, 141) == [
+    assert seed.comments_of(141) == [
         marker_of("failure", "sync") + "\nThe sync pushed its merge, but its resolver dropped"
         " these intents:\n\n- keep the cache flag (see https://x/y#c1)\n\nNo reply is needed."
         " Review the dropped intents; if you accept them, remove needs-human. To reject one,"
@@ -434,14 +433,14 @@ def test_the_dropped_intent_stop_failing_names_the_writes_that_landed(
         "orch: %s; the claim stays held\n" % landed)
 
 
-def test_a_failure_stop_of_a_sync_keeps_orch_sync_and_names_the_sync(seed, store, chain_of):
+def test_a_failure_stop_of_a_sync_keeps_orch_sync_and_names_the_sync(seed, chain_of):
     tr_seed(seed, 142, "orch:done", "orch:sync", "orch:running")
 
     standing_stop(chain_of(142), "failure", "sync", "the resolver gave up")
 
-    assert (sorted(labels_of(store, 142)), seed.claim_held(142)) == (
+    assert (sorted(seed.labels_of(142)), seed.claim_held(142)) == (
         ["needs-human", "orch:done", "orch:sync"], False)
-    assert "Autopilot failed in the sync: the resolver gave up" in comments_of(store, 142)[0]
+    assert "Autopilot failed in the sync: the resolver gave up" in seed.comments_of(142)[0]
 
 
 @pytest.mark.parametrize("kind, phase, prose", [
@@ -454,13 +453,13 @@ def test_a_failure_stop_of_a_sync_keeps_orch_sync_and_names_the_sync(seed, store
      " again.\n"),
 ])
 def test_a_stop_adds_needs_human_drops_limited_comments_under_its_marker_and_releases(
-        seed, store, chain_of, kind, phase, prose):
+        seed, chain_of, kind, phase, prose):
     tr_seed(seed, 56, "orch:spec", "orch:running", "orch:limited")
 
     standing_stop(chain_of(56), kind, phase, "no plan")
 
-    assert (flags(store, 56), seed.claim_held(56)) == (("spec", False, True, False), False)
-    assert comments_of(store, 56) == [marker_of(kind, phase) + "\n" + prose]
+    assert (flags(seed, 56), seed.claim_held(56)) == (("spec", False, True, False), False)
+    assert seed.comments_of(56) == [marker_of(kind, phase) + "\n" + prose]
 
 
 @pytest.mark.parametrize("fail, landed", [
@@ -495,7 +494,7 @@ def test_a_stop_of_an_empty_phase_dies_writing_nothing(seed, store, capsys, chai
     assert snapshot(store) == before
 
 
-def test_each_chain_names_only_its_own_landed_writes(seed, store, capsys, chain_of):
+def test_each_chain_names_only_its_own_landed_writes(seed, capsys, chain_of):
     tr_seed(seed, 54, "orch:spec", "orch:running")
     tr_seed(seed, 55, "orch:spec", "orch:running")
     seed.fail_after("adapter_claim_delete", 1, "HTTP 500")
@@ -505,7 +504,7 @@ def test_each_chain_names_only_its_own_landed_writes(seed, store, capsys, chain_
         "orch: could not delete the claim ref on issue #55: HTTP 500 - writes that landed: added"
         " needs-human, removed orch:limited, posted the failure comment, removed orch:running;"
         " the claim stays held\n")
-    assert (labels_of(store, 54), seed.claim_held(54)) == (["orch:spec", "orch:limited"], False)
+    assert (seed.labels_of(54), seed.claim_held(54)) == (["orch:spec", "orch:limited"], False)
 
 
 def test_a_stop_whose_body_file_cannot_be_made_dies_after_its_label(
@@ -520,7 +519,7 @@ def test_a_stop_whose_body_file_cannot_be_made_dies_after_its_label(
 
 
 def test_a_stop_whose_body_cannot_be_written_posts_nothing_and_leaves_no_file(
-        seed, store, capsys, chain_of, tmp_path):
+        seed, capsys, chain_of, tmp_path):
     tr_seed(seed, 72, "orch:spec", "orch:running")
     tmp = tmp_path / "tmp"
     tmp.mkdir()
@@ -530,7 +529,7 @@ def test_a_stop_whose_body_cannot_be_written_posts_nothing_and_leaves_no_file(
                                                  "spec", "boom"))[2] == (
         "orch: could not write the temp file to post the failure comment - writes that landed:"
         " added needs-human, removed orch:limited; the claim stays held\n")
-    assert (seed.claim_held(72), comments_of(store, 72), os.listdir(str(tmp))) == (True, [], [])
+    assert (seed.claim_held(72), seed.comments_of(72), os.listdir(str(tmp))) == (True, [], [])
 
 
 def test_ask_with_a_blank_phase_dies_before_any_write(seed, store, capsys, chain_of):
@@ -618,13 +617,13 @@ def limit_stop(chain, cause="", reset=""):
     standing_limit_stop(chain, "spec", reset, PAUSE, 1, "log", cause)
 
 
-def test_a_usage_limit_stop_adds_limited_comments_and_releases(seed, store, chain_of):
+def test_a_usage_limit_stop_adds_limited_comments_and_releases(seed, chain_of):
     tr_seed(seed, 60, "orch:spec", "orch:running")
 
     limit_stop(chain_of(60))
 
-    assert (flags(store, 60), seed.claim_held(60)) == (("spec", False, False, True), False)
-    assert comments_of(store, 60) == [
+    assert (flags(seed, 60), seed.claim_held(60)) == (("spec", False, False, True), False)
+    assert seed.comments_of(60) == [
         marker_of("limited", "spec") + "\nThe session stopped on a usage limit in the spec phase;"
         " it gave no reset time, so the watcher falls back to a one-hour limit pause, until "
         + PAUSE + ".\n\nThe issue is labelled orch:limited; retry 1 of 2, started once the limit"
@@ -644,26 +643,26 @@ def test_a_limit_stop_failing_on_its_comment_names_the_label_that_landed(
 
 @pytest.mark.parametrize("earlier, retry", [(0, "retry 1 of 2"), (1, "retry 2 of 2")])
 def test_the_first_and_second_limit_stops_in_a_row_stay_limited(
-        seed, store, chain_of, earlier, retry):
+        seed, chain_of, earlier, retry):
     tr_seed(seed, 69, "orch:spec", "orch:running")
     for day in range(earlier):
         seed.comment(69, "o", "2026-01-0%dT00:00:00Z" % (day + 1), marker_of("limited", "spec"))
 
     limit_stop(chain_of(69))
 
-    assert flags(store, 69) == ("spec", False, False, True)
-    assert retry in comments_of(store, 69)[-1]
+    assert flags(seed, 69) == ("spec", False, False, True)
+    assert retry in seed.comments_of(69)[-1]
 
 
-def test_the_third_limit_stop_in_a_row_is_a_needs_human_failure_stop(seed, store, chain_of):
+def test_the_third_limit_stop_in_a_row_is_a_needs_human_failure_stop(seed, chain_of):
     tr_seed(seed, 67, "orch:spec", "orch:running")
     for day in (1, 2):
         seed.comment(67, "o", "2026-01-0%dT00:00:00Z" % day, marker_of("limited", "spec"))
 
     limit_stop(chain_of(67))
 
-    assert (flags(store, 67), seed.claim_held(67)) == (("spec", False, True, False), False)
-    assert comments_of(store, 67)[-1].startswith(
+    assert (flags(seed, 67), seed.claim_held(67)) == (("spec", False, True, False), False)
+    assert seed.comments_of(67)[-1].startswith(
         marker_of("failure", "spec") + "\nAutopilot failed in the spec phase: the session"
         " stopped on a usage limit (the session gave no reset time) and exited with code 1, the"
         " third in a row in the spec phase; log: log\n")
@@ -690,38 +689,38 @@ def test_a_limit_stop_whose_read_succeeds_notes_its_stop_once(seed, chain_of, tm
 
 
 def test_a_github_limit_stop_adds_no_label_and_names_the_rate_limit_and_its_reset(
-        seed, store, chain_of):
+        seed, chain_of):
     tr_seed(seed, 95, "orch:spec", "orch:running")
 
     limit_stop(chain_of(95), "github", PAUSE)
 
-    assert (flags(store, 95), seed.claim_held(95)) == (("spec", False, False, False), False)
-    assert comments_of(store, 95) == [
+    assert (flags(seed, 95), seed.claim_held(95)) == (("spec", False, False, False), False)
+    assert seed.comments_of(95) == [
         marker_of("limited", "spec", "github") + "\nThe session stopped on the GitHub API rate"
         " limit in the spec phase, which resets " + PAUSE + ".\n\nRetry 1 of 2: the issue is"
         " picked up again by the next tick, no label is added.\n\nLog: log\n"]
 
 
-def test_a_github_stop_after_a_github_stop_is_retry_2_of_2(seed, store, chain_of):
+def test_a_github_stop_after_a_github_stop_is_retry_2_of_2(seed, chain_of):
     tr_seed(seed, 96, "orch:spec", "orch:running")
     seed.comment(96, "o", "2026-01-01T00:00:00Z", marker_of("limited", "spec", "github"))
 
     limit_stop(chain_of(96), "github", PAUSE)
 
-    assert "Retry 2 of 2" in comments_of(store, 96)[-1]
+    assert "Retry 2 of 2" in seed.comments_of(96)[-1]
 
 
 def test_the_third_limit_stop_whatever_its_causes_fails_naming_the_github_cause(
-        seed, store, chain_of):
+        seed, chain_of):
     tr_seed(seed, 97, "orch:spec", "orch:running")
     seed.comment(97, "o", "2026-01-01T00:00:00Z", marker_of("limited", "spec"))
     seed.comment(97, "o", "2026-01-01T00:00:01Z", marker_of("limited", "spec", "github"))
 
     limit_stop(chain_of(97), "github", PAUSE)
 
-    assert (flags(store, 97), seed.claim_held(97)) == (("spec", False, True, False), False)
+    assert (flags(seed, 97), seed.claim_held(97)) == (("spec", False, True, False), False)
     assert ("stopped on the GitHub API rate limit (resets %s) and exited with code 1, the third"
-            " in a row" % PAUSE) in comments_of(store, 97)[-1]
+            " in a row" % PAUSE) in seed.comments_of(97)[-1]
 
 
 def test_a_limit_stop_of_an_empty_phase_dies_writing_nothing(seed, store, capsys, chain_of):
@@ -769,27 +768,27 @@ def resumed(seed, tmp_path, capsys):
     return run
 
 
-def limited_comments(store, n):
-    return sum(1 for body in comments_of(store, n) if body.startswith(marker_of("limited", "spec")))
+def limited_comments(seed, n):
+    return sum(1 for body in seed.comments_of(n) if body.startswith(marker_of("limited", "spec")))
 
 
 def test_a_resumed_stop_posts_no_second_comment_keeps_its_count_and_releases(
-        seed, store, resumed):
+        seed, resumed):
     tr_seed(seed, 71, "orch:spec", "orch:running")
 
     record = resumed(71)
 
     assert "landed\tdeleted the claim ref" in record
-    assert (limited_comments(store, 71), seed.claim_held(71)) == (1, False)
-    assert "retry 1 of 2" in comments_of(store, 71)[0]
+    assert (limited_comments(seed, 71), seed.claim_held(71)) == (1, False)
+    assert "retry 1 of 2" in seed.comments_of(71)[0]
 
 
-def test_a_resumed_stop_whose_duplicate_check_fails_posts_nothing(seed, store, capsys, resumed):
+def test_a_resumed_stop_whose_duplicate_check_fails_posts_nothing(seed, capsys, resumed):
     tr_seed(seed, 72, "orch:spec", "orch:running")
 
     resumed(72, lambda: seed.fail("adapter_issue_comments", "HTTP 500 read"))
 
-    assert (limited_comments(store, 72), seed.claim_held(72)) == (1, True)
+    assert (limited_comments(seed, 72), seed.claim_held(72)) == (1, True)
 
 
 def test_a_resumed_chain_starts_from_the_writes_an_earlier_attempt_landed(
@@ -814,13 +813,13 @@ def test_a_resumed_chain_starts_from_the_writes_an_earlier_attempt_landed(
 
 
 def test_a_claim_release_removes_running_then_deletes_the_claim_noting_its_stop(
-        seed, store, chain_of, tmp_path):
+        seed, chain_of, tmp_path):
     tr_seed(seed, 90, "orch:spec", "orch:running")
     record = tmp_path / "record"
 
     standing_claim_release(chain_of(90, state_file=str(record)))
 
-    assert (labels_of(store, 90), seed.claim_held(90)) == (["orch:spec"], False)
+    assert (seed.labels_of(90), seed.claim_held(90)) == (["orch:spec"], False)
     assert record.read_text().splitlines()[0] == "stop\tclaim release\tcould not release the claim"
 
 
@@ -846,7 +845,7 @@ def test_a_stop_whose_stop_line_cannot_be_recorded_dies_before_any_write(
 
 
 def test_a_question_comment_whose_tried_line_cannot_be_recorded_dies_before_its_post(
-        seed, store, capsys, chain_of, unwritable_record, tmp_path, monkeypatch):
+        seed, capsys, chain_of, unwritable_record, tmp_path, monkeypatch):
     tr_seed(seed, 92, "orch:spec", "orch:running")
     temp = tmp_path / "temp"
     temp.mkdir()
@@ -856,19 +855,19 @@ def test_a_question_comment_whose_tried_line_cannot_be_recorded_dies_before_its_
         chain_of(92, state_file=unwritable_record), "spec", "Q", "o"))[2] == (
         "orch: could not write the tried line to the landed record - writes that landed: none;"
         " the claim stays held\n")
-    assert (comments_of(store, 92), os.listdir(str(temp)), seed.claim_held(92)) == (
+    assert (seed.comments_of(92), os.listdir(str(temp)), seed.claim_held(92)) == (
         [], [], True)
 
 
 def test_a_sync_finish_whose_landed_line_cannot_be_recorded_dies_naming_its_relabel(
-        seed, store, capsys, chain_of, unwritable_record):
+        seed, capsys, chain_of, unwritable_record):
     tr_seed(seed, 93, "orch:done", "orch:sync", "orch:running")
 
     assert died_of(capsys, lambda: standing_sync_finish(
         chain_of(93, state_file=unwritable_record)))[2] == (
         "orch: could not write the landed line to the landed record - writes that landed:"
         " removed orch:sync; the claim stays held\n")
-    assert (labels_of(store, 93), seed.claim_held(93)) == (["orch:done", "orch:running"], True)
+    assert (seed.labels_of(93), seed.claim_held(93)) == (["orch:done", "orch:running"], True)
 
 
 def test_a_limit_stop_whose_plan_line_cannot_be_recorded_dies_writing_nothing(

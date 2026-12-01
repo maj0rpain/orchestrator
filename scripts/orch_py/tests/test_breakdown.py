@@ -12,8 +12,7 @@ import os
 
 import pytest
 
-from conftest import (GH_502, blockers_of, died_of, labels_doc, labels_of, read, snapshot,
-                      write_labels_doc)
+from conftest import GH_502, died_of, labels_doc, snapshot, write_labels_doc
 from orch import breakdown, cli
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -142,15 +141,6 @@ def draft_file(tmp_path, text, name="draft.md"):
     return str(path)
 
 
-def subs_of(seed, parent):
-    """The numbers the store lists as <parent>'s sub-issues, in link order."""
-    return (read(seed.store, "subs", parent) or "").split()
-
-
-def body_of(seed, n):
-    return read(seed.store, "issues", n, "body")
-
-
 def test_a_clean_publish_creates_links_and_blocks_every_ticket_in_publishing_order(
         root, spec, tmp_path, capsys):
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
@@ -162,12 +152,11 @@ def test_a_clean_publish_creates_links_and_blocks_every_ticket_in_publishing_ord
     assert (directory / "numbers").read_text() == (
         "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n"
         "3 102 created\n3 102 linked\n")
-    assert [read(spec.store, "issues", n, "title") for n in (100, 101, 102)] == [
-        "First\n", "Second\n", "Third\n"]
-    assert [labels_of(spec.store, n) for n in (100, 101, 102)] == [["ready-for-agent"]] * 3
-    assert subs_of(spec, 50) == ["100", "101", "102"]
-    assert [blockers_of(spec.store, n) for n in (100, 101, 102)] == [[], ["100"], ["100", "101"]]
-    assert [body_of(spec, n) for n in (100, 101, 102)] == [
+    assert [spec.title_of(n) for n in (100, 101, 102)] == ["First", "Second", "Third"]
+    assert [spec.labels_of(n) for n in (100, 101, 102)] == [["ready-for-agent"]] * 3
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
+    assert [spec.body_of(n) for n in (100, 101, 102)] == [
         "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
         "Body two.\n\n## Blocked by\n\n- #100\n",
         "Body three.\n\n## Blocked by\n\n- #100\n- #101\n",
@@ -180,7 +169,7 @@ def test_a_repo_that_renames_ready_for_agent_creates_every_ticket_under_its_labe
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
 
-    assert [labels_of(spec.store, n) for n in (100, 101, 102)] == [["agent: go"]] * 3
+    assert [spec.labels_of(n) for n in (100, 101, 102)] == [["agent: go"]] * 3
 
 
 def test_a_ticket_s_blocked_by_prose_is_rewritten_from_its_blocking_edges(
@@ -191,7 +180,7 @@ def test_a_ticket_s_blocked_by_prose_is_rewritten_from_its_blocking_edges(
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
-    assert [body_of(spec, n) for n in (100, 101)] == [
+    assert [spec.body_of(n) for n in (100, 101)] == [
         "Body one.\n\n## Blocked by\n\nNone (can start immediately)\n",
         "Body two.\n\n## Blocked by\n\n- #100\n",
     ]
@@ -205,9 +194,9 @@ def test_escaped_grammar_lines_publish_as_body_lines_losing_one_backslash(
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
     assert capsys.readouterr().out == "100\n101\n"
-    assert subs_of(spec, 50) == ["100", "101"]
-    assert blockers_of(spec.store, 100) == []
-    assert body_of(spec, 100) == (
+    assert spec.sub_issues_of(50) == [100, 101]
+    assert spec.blockers_of(100) == []
+    assert spec.body_of(100) == (
         "@@ blocked-by 1\n@@ end\n@@ ticket 9 x\n\\@@ x\n\\a @@ y\n@@x\n@@-1\n"
         "\n## Blocked by\n\nNone (can start immediately)\n")
 
@@ -221,9 +210,9 @@ def test_a_crlf_draft_publishes_as_its_lf_form_and_is_saved_byte_for_byte(
     assert orch_breakdown(root, spec, "publish", "50", draft) == 0
 
     assert capsys.readouterr().out == "100\n101\n"
-    assert [read(spec.store, "issues", n, "title") for n in (100, 101)] == ["Alpha\n", "Beta\n"]
-    assert body_of(spec, 100).startswith("Body line.\n@@ end\n\n## Blocked by")
-    assert blockers_of(spec.store, 101) == ["100"]
+    assert [spec.title_of(n) for n in (100, 101)] == ["Alpha", "Beta"]
+    assert spec.body_of(100).startswith("Body line.\n@@ end\n\n## Blocked by")
+    assert spec.blockers_of(101) == [100]
     assert (root / ".orchestrator/breakdown/50/draft.md").read_bytes() == text.encode()
 
 
@@ -232,7 +221,7 @@ def test_an_empty_blocked_by_list_means_no_blockers(root, spec, tmp_path, capsys
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
-    assert blockers_of(spec.store, 100) == []
+    assert spec.blockers_of(100) == []
 
 
 def test_blockers_keep_the_draft_s_text_de_duplicated_by_number(root, spec, tmp_path, capsys):
@@ -241,7 +230,7 @@ def test_blockers_keep_the_draft_s_text_de_duplicated_by_number(root, spec, tmp_
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
-    assert blockers_of(spec.store, 101) == ["100"]
+    assert spec.blockers_of(101) == [100]
 
 
 def test_tickets_publish_blockers_first_and_otherwise_in_draft_order(
@@ -254,9 +243,8 @@ def test_tickets_publish_blockers_first_and_otherwise_in_draft_order(
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
     assert capsys.readouterr().out == "100\n101\n102\n103\n"
-    assert [read(spec.store, "issues", n, "title") for n in (100, 101, 102, 103)] == [
-        "Two\n", "Three\n", "Four\n", "One\n"]
-    assert blockers_of(spec.store, 103) == ["101"]
+    assert [spec.title_of(n) for n in (100, 101, 102, 103)] == ["Two", "Three", "Four", "One"]
+    assert spec.blockers_of(103) == [101]
 
 
 # Repeats test_spec_review_check_tickets.py's HINT on purpose: the spec keeps
@@ -300,7 +288,7 @@ def test_a_malformed_draft_dies_naming_its_line_and_saves_nothing(
 
     assert capsys.readouterr() == ("", "orch: the breakdown draft is malformed: %s\n" % message)
     assert not (root / ".orchestrator").exists()
-    assert read(spec.store, "issues", 100, "title") is None
+    assert spec.title_of(100) is None
 
 
 @pytest.mark.parametrize("text, message", [
@@ -328,7 +316,7 @@ def test_a_draft_whose_blockers_cannot_be_ordered_creates_and_saves_nothing(
 
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
     assert not (root / ".orchestrator").exists()
-    assert read(spec.store, "issues", 100, "title") is None
+    assert spec.title_of(100) is None
 
 
 def save_point_left(root, parent=50):
@@ -367,7 +355,7 @@ def test_a_saved_draft_wins_over_the_draft_given(root, spec, tmp_path, capsys):
     assert orch_breakdown(root, spec, "publish", "50", other) == 0
 
     assert capsys.readouterr().out == "100\n101\n102\n"
-    assert read(spec.store, "issues", 100, "title") == "First\n"
+    assert spec.title_of(100) == "First"
     assert (root / ".orchestrator/breakdown/50/draft.md").read_text() == DRAFT
 
 
@@ -379,11 +367,10 @@ def test_a_resume_links_a_ticket_recorded_created_and_never_creates_it_again(
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert subs_of(spec, 50) == ["100", "101", "102"]
-    assert [read(spec.store, "issues", n, "title") for n in (101, 102, 103)] == [
-        "Second\n", "Third\n", None]
-    assert blockers_of(spec.store, 101) == ["100"]
-    assert blockers_of(spec.store, 102) == ["100", "101"]
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.title_of(n) for n in (101, 102, 103)] == ["Second", "Third", None]
+    assert spec.blockers_of(101) == [100]
+    assert spec.blockers_of(102) == [100, 101]
     assert save_point_left(root) == (
         "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n3 102 created\n"
         "3 102 linked\n", True)
@@ -402,7 +389,7 @@ def test_the_last_numbers_line_for_a_position_wins(root, spec, tmp_path, capsys)
     assert capsys.readouterr().err == (
         "orch: gh could not read ticket #101's body: body read\n"
         "orch: ticket 2 of the draft (#101): the link failed\n")
-    assert subs_of(spec, 50) == ["100", "101"]
+    assert spec.sub_issues_of(50) == [100, 101]
 
 
 def test_the_numbers_print_in_the_order_their_positions_first_appear_in_the_numbers_file(
@@ -433,8 +420,8 @@ def test_a_resume_writes_only_the_links_and_edges_that_never_landed(
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert subs_of(spec, 50) == ["100", "101", "102"]
-    assert blockers_of(spec.store, 102) == ["100", "101"]
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert spec.blockers_of(102) == [100, 101]
     assert save_point_left(root)[1]
 
 
@@ -509,8 +496,8 @@ def test_a_ticket_left_created_by_a_failed_link_is_linked_by_the_rerun(
     assert orch_breakdown(root, spec, "publish", "50", draft) == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert subs_of(spec, 50) == ["100", "101", "102"]
-    assert blockers_of(spec.store, 101) == ["100"]
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert spec.blockers_of(101) == [100]
 
 
 def test_links_that_never_read_back_die_as_unverified(root, spec, tmp_path, capsys):
@@ -536,7 +523,7 @@ def test_a_read_back_that_misses_once_then_verifies_publishes(
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
 
     assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert subs_of(spec, 50) == ["100", "101", "102"]
+    assert spec.sub_issues_of(50) == [100, 101, 102]
 
 
 # --- publish's deaths outside GitHub -------------------------------------------
@@ -559,7 +546,7 @@ def test_a_save_point_that_cannot_be_made_dies_creating_nothing(root, spec, tmp_
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
     assert capsys.readouterr() == ("", "orch: could not create %s\n" % directory)
-    assert read(spec.store, "issues", 100, "title") is None
+    assert spec.title_of(100) is None
 
 
 def test_a_draft_that_cannot_be_saved_dies_creating_nothing(root, spec, tmp_path, capsys):
@@ -572,7 +559,7 @@ def test_a_draft_that_cannot_be_saved_dies_creating_nothing(root, spec, tmp_path
         "", "orch: could not save the breakdown draft to %s/draft.md\n" % directory)
     assert os.listdir(directory) == ["draft.md"]
     assert not (directory / "draft.md").is_file()
-    assert read(spec.store, "issues", 100, "title") is None
+    assert spec.title_of(100) is None
 
 
 def test_an_unwritable_numbers_file_dies_at_the_created_record_before_any_link(
@@ -584,8 +571,8 @@ def test_an_unwritable_numbers_file_dies_at_the_created_record_before_any_link(
 
     assert capsys.readouterr() == (
         "", "orch: could not write ticket #100's created record to %s/numbers\n" % directory)
-    assert read(spec.store, "issues", 100, "title") == "First\n"
-    assert subs_of(spec, 50) == []
+    assert spec.title_of(100) == "First"
+    assert spec.sub_issues_of(50) == []
 
 
 class NumbersLostAtTheRewrite(FakeGh):
@@ -623,8 +610,8 @@ def test_an_unwritable_numbers_file_dies_at_the_linked_record_and_the_rerun_reli
 
     assert capsys.readouterr() == ("100\n", "")
     assert save_point_left(root) == ("1 100 created\n1 100 linked\n", True)
-    assert subs_of(spec, 50) == ["100"]
-    assert body_of(spec, 100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
+    assert spec.sub_issues_of(50) == [100]
+    assert spec.body_of(100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
 
 
 def test_a_published_marker_that_cannot_be_written_dies(root, spec, tmp_path, capsys):
@@ -635,7 +622,7 @@ def test_a_published_marker_that_cannot_be_written_dies(root, spec, tmp_path, ca
 
     assert capsys.readouterr() == (
         "", "orch: could not write the published marker %s/published\n" % directory)
-    assert subs_of(spec, 50) == ["100", "101", "102"]
+    assert spec.sub_issues_of(50) == [100, 101, 102]
 
 
 def test_publish_with_no_repo_dies_with_the_remedy_after_saving_the_draft(
@@ -645,7 +632,7 @@ def test_publish_with_no_repo_dies_with_the_remedy_after_saving_the_draft(
 
     assert capsys.readouterr() == ("", "orch: %s\n" % REPO_REMEDY)
     assert (root / ".orchestrator/breakdown/50/draft.md").read_text() == DRAFT
-    assert read(spec.store, "issues", 100, "title") is None
+    assert spec.title_of(100) is None
     assert save_point_left(root) == (None, False)
 
 

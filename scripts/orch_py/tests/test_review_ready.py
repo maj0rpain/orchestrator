@@ -14,8 +14,8 @@ import os
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, SESSIONS, answered, archive_main,
-                      hold_flow, is_draft, labels_of, mark_side, orch_review, run_git, side_checkout,
-                      snapshot, state_json, worktree_add)
+                      hold_flow, mark_side, orch_review, run_git, side_checkout, snapshot,
+                      state_json, worktree_add)
 from orch.git import Git
 
 HINT = " - the flow stays in review"
@@ -58,7 +58,7 @@ def test_a_refusing_gate_exits_1_leaving_the_pr_a_draft_and_the_phase_review(flo
     before = snapshot(seed.store)
 
     assert answered(capsys, ready(seed, flow, env=env)) == (1, "", err)
-    assert (phase_of(flow), is_draft(seed, 7)) == ("review", True)
+    assert (phase_of(flow), seed.draft_of(7)) == ("review", True)
     assert {k: v for k, v in snapshot(seed.store).items() if "checks" not in k} == {
         k: v for k, v in before.items() if "checks" not in k}
 
@@ -77,7 +77,7 @@ def test_a_passing_gate_marks_the_pr_ready_and_records_done_printing_its_number(
             seed.checks(7, scope, answer)
 
     assert answered(capsys, ready(seed, flow, env=env)) == (0, "7\n", err)
-    assert (phase_of(flow), is_draft(seed, 7)) == ("done", False)
+    assert (phase_of(flow), seed.draft_of(7)) == ("done", False)
 
 
 # --- GitHub before state ----------------------------------------------------------
@@ -95,8 +95,8 @@ def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, 
     assert answered(capsys, ready(seed, flow, env=env)) == (
         1, "", "orch: gh could not mark PR #7 ready: %s%s\n" % (reason, HINT))
     assert state_json(flow).read_text() == before
-    assert is_draft(seed, 7)
-    assert labels_of(seed.store, 3) == ["ready-for-agent", "orch:review", "orch:running"]
+    assert seed.draft_of(7)
+    assert seed.labels_of(3) == ["ready-for-agent", "orch:review", "orch:running"]
     assert seed.claim_held(3) is True
 
 
@@ -113,7 +113,7 @@ def test_a_failed_phase_write_leaves_the_pr_ready_and_the_phase_review_and_a_re_
                    % state_json(flow))
     finally:
         os.chmod(str(directory), 0o755)
-    assert (phase_of(flow), is_draft(seed, 7)) == ("review", False)
+    assert (phase_of(flow), seed.draft_of(7)) == ("review", False)
 
     assert answered(capsys, ready(seed, flow)) == (0, "7\n", "")
     assert phase_of(flow) == "done"
@@ -124,14 +124,14 @@ def test_a_failed_phase_write_leaves_the_pr_ready_and_the_phase_review_and_a_re_
 
 def test_an_autopilot_flow_moves_the_label_to_done_and_releases_the_claim(flow, seed, capsys):
     assert answered(capsys, ready(seed, flow, env=AUTOPILOT)) == (0, "7\n", "")
-    assert labels_of(seed.store, 3) == ["ready-for-agent", "orch:done"]
+    assert seed.labels_of(3) == ["ready-for-agent", "orch:done"]
     assert seed.claim_held(3) is False
     assert phase_of(flow) == "done"
 
 
 def test_a_plain_flow_touches_neither_label_nor_claim(flow, seed, capsys):
     assert answered(capsys, ready(seed, flow)) == (0, "7\n", "")
-    assert labels_of(seed.store, 3) == ["ready-for-agent", "orch:review", "orch:running"]
+    assert seed.labels_of(3) == ["ready-for-agent", "orch:review", "orch:running"]
     assert seed.claim_held(3) is True
 
 

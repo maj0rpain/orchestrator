@@ -2118,7 +2118,7 @@ def test_two_due_handoff_comments_cost_one_comment_read(capsys, seed, tmp_path):
 
     autopilot_doctor(capsys, seed, tmp_path)
 
-    assert (tmp_path / "store" / "comment_reads").read_text() == "x\n"
+    assert seed.comment_reads() == 1
 
 
 def test_offline_the_handoff_comments_are_skipped_never_failed(capsys, seed, tmp_path):

@@ -41,7 +41,7 @@ import os
 import shutil
 from typing import List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.common import read_raw, rm_f, stderr_write
+from orch.common import file_write, read_raw, rm_f, stderr_write
 from orch.docker import Docker, Run
 
 CALLS = "calls"
@@ -53,12 +53,6 @@ VERBS = ("config", "ps", "exec", "up", "build", "images")
 def _key(name: str) -> str:
     """An image name as a canned file's suffix: `/` and `:` as `_`."""
     return name.replace("/", "_").replace(":", "_")
-
-
-def _write(path: str, text: str) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
 
 
 class Call(NamedTuple):
@@ -90,9 +84,7 @@ class FakeDocker(Docker):
              capture: bool, quiet: bool = False) -> Run:
         call = {"argv": list(args), "cwd": os.getcwd() if cwd is None else cwd,
                 "env_file": env.get("ORCH_ENV_FILE", "")}
-        os.makedirs(self.store, exist_ok=True)
-        with open(self._path(CALLS), "a") as f:
-            f.write(json.dumps(call) + "\n")
+        file_write(self._path(CALLS), json.dumps(call) + "\n", append=True)
         status, out, err = self._answer(list(args))
         if not capture:
             err, out = out + err, ""
@@ -161,7 +153,7 @@ class DockerStore:
         os.makedirs(store, exist_ok=True)
 
     def _put(self, name: str, *lines: str) -> None:
-        _write(os.path.join(self.store, name), "".join(line + "\n" for line in lines))
+        file_write(os.path.join(self.store, name), "".join(line + "\n" for line in lines))
 
     def _drop(self, name: str) -> None:
         rm_f(os.path.join(self.store, name))
@@ -193,9 +185,6 @@ class DockerStore:
     def fail(self, what: str, key: str) -> None:
         """Project <key>'s <what> - probe, up or build - fails."""
         self._put("%s-fail.%s" % (what, key))
-
-    def unfail(self, what: str, key: str) -> None:
-        self._drop("%s-fail.%s" % (what, key))
 
     def images(self, key: str, *names: str) -> None:
         """Project <key>'s `config --images` lists <names>."""

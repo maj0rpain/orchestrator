@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, comments_of, flow_state, hold_flow,
-                      labels_of, marker_of, orch_autopilot, read, snapshot, state_json)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, flow_state, hold_flow, marker_of,
+                      orch_autopilot, snapshot, state_json)
 from orch import autopilot
 from orch.gh import Gh
 from orch.repo import REPO_REMEDY, RepoPin
@@ -29,11 +29,6 @@ def text_file(tmp_path, name, text):
     path = tmp_path / name
     path.write_text(text)
     return str(path)
-
-
-def comment_reads(store):
-    """How many times the gh fake read an issue's comments."""
-    return (read(store, "comment_reads") or "").count("\n")
 
 
 def held(seed, n, *labels):
@@ -58,29 +53,29 @@ def asking(root, seed):
 
 
 def test_ask_posts_the_marked_question_to_the_handle_adds_needs_human_and_releases(
-        root, seed, store, capsys, tmp_path, asking):
+        root, seed, capsys, tmp_path, asking):
     q = text_file(tmp_path, "q.md", QUESTION)
 
     assert (run_ap(seed, root, AUTOPILOT, "ask", "spec", q), capsys.readouterr()) == (0, ("", ""))
-    assert comments_of(store, 7) == [
+    assert seed.comments_of(7) == [
         "<!-- orch:question spec -->\n@o\n\n" + QUESTION + "\n" + REPLY_FORMAT]
-    assert sorted(labels_of(store, 7)) == ["needs-human", "orch:spec", "ready-for-agent"]
+    assert sorted(seed.labels_of(7)) == ["needs-human", "orch:spec", "ready-for-agent"]
     assert seed.claim_held(7) is False
 
 
-def test_ask_mentions_the_handle_setting_when_one_is_set(root, seed, store, tmp_path, asking):
+def test_ask_mentions_the_handle_setting_when_one_is_set(root, seed, tmp_path, asking):
     git = checkout(root, local={"orchestrator.autopilot.handle": "maintainer"})
 
     assert orch_autopilot(seed, git, AUTOPILOT, "ask", "spec",
                           text_file(tmp_path, "q.md", "Q\n")) == 0
-    assert comments_of(store, 7)[0].split("\n")[1] == "@maintainer"
+    assert seed.comments_of(7)[0].split("\n")[1] == "@maintainer"
 
 
-def test_ask_adds_needs_human_in_the_repo_s_casing(root, seed, store, tmp_path, asking):
+def test_ask_adds_needs_human_in_the_repo_s_casing(root, seed, tmp_path, asking):
     seed.label_names("Needs-Human", "orch:spec", "orch:running", "ready-for-agent")
 
     assert run_ap(seed, root, AUTOPILOT, "ask", "spec", text_file(tmp_path, "q.md", "Q\n")) == 0
-    assert sorted(labels_of(store, 7)) == ["Needs-Human", "orch:spec", "ready-for-agent"]
+    assert sorted(seed.labels_of(7)) == ["Needs-Human", "orch:spec", "ready-for-agent"]
 
 
 def test_ask_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
@@ -244,14 +239,14 @@ def no_repo(root):
 
 
 def test_answer_with_no_repo_exits_2_with_the_remedy_alone_calling_no_gh(
-        root, seed, store, capsys, tmp_path):
+        root, seed, capsys, tmp_path):
     flow_state(root, "spec", 7)
     ans = text_file(tmp_path, "ans.md", "old answer\n")
 
     assert (orch_autopilot(seed, no_repo(root), CLAUDE, "answer", "spec", ans),
             capsys.readouterr()) == (
         2, ("", "orch: %s\n" % REPO_REMEDY))
-    assert (comment_reads(store), open(ans).read()) == (0, "old answer\n")
+    assert (seed.comment_reads(), open(ans).read()) == (0, "old answer\n")
 
 
 @pytest.mark.parametrize("state, phase, refusal", [
@@ -289,19 +284,19 @@ def test_a_session_op_with_no_issue_recorded_refuses_making_no_gh_call(
     assert (run_ap(seed, root, AUTOPILOT, *argv, text_file(tmp_path, "f.md", "text\n")),
             capsys.readouterr()) == (code, ("", "orch: no issue recorded in state - the spec"
                                                 " phase must publish one first\n"))
-    assert (snapshot(store), comment_reads(store)) == (before, 0)
+    assert (snapshot(store), seed.comment_reads()) == (before, 0)
 
 
 def test_answer_and_reenter_each_read_the_issue_s_comments_once(
-        root, seed, store, tmp_path, reviewed):
+        root, seed, tmp_path, reviewed):
     seed.comment(80, "o", "2026-01-01T00:00:00Z", marker_of("question", "review") + "\nq")
     seed.comment(80, "o", "2026-01-02T00:00:00Z", "1: A")
 
     assert run_ap(seed, root, CLAUDE, "answer", "review", text_file(tmp_path, "a.md", "")) == 0
-    assert comment_reads(store) == 1
+    assert seed.comment_reads() == 1
     assert run_ap(seed, root, AUTOPILOT, "reenter", "review",
                   text_file(tmp_path, "r.md", "again\n")) == 0
-    assert comment_reads(store) == 2
+    assert seed.comment_reads() == 2
 
 
 # --- reenter --------------------------------------------------------------------
@@ -313,38 +308,38 @@ def reenter(seed, root, tmp_path, phase="review"):
     return run_ap(seed, root, AUTOPILOT, "reenter", phase, text_file(tmp_path, "re.md", RE_TEXT))
 
 
-def newest_comment(store, n):
-    return comments_of(store, n)[-1]
+def newest_comment(seed, n):
+    return seed.comments_of(n)[-1]
 
 
 def test_reenter_posts_the_marked_re_entry_comment_and_releases_the_claim(
-        root, seed, store, capsys, tmp_path, reviewed):
+        root, seed, capsys, tmp_path, reviewed):
     assert (reenter(seed, root, tmp_path), capsys.readouterr()) == (0, ("", ""))
-    assert comments_of(store, 80) == [
+    assert seed.comments_of(80) == [
         "<!-- orch:reentry review -->\n" + RE_TEXT + "\n\nThe watcher starts another review"
         " loop.\n"]
-    assert (labels_of(store, 80), seed.claim_held(80)) == (["orch:review"], False)
+    assert (seed.labels_of(80), seed.claim_held(80)) == (["orch:review"], False)
 
 
-def test_with_one_earlier_re_entry_it_re_enters_again(root, seed, store, tmp_path, reviewed):
+def test_with_one_earlier_re_entry_it_re_enters_again(root, seed, tmp_path, reviewed):
     seed.comment(80, "o", "2026-01-01T00:00:00Z", marker_of("reentry", "review") + "\nfirst")
 
     assert reenter(seed, root, tmp_path) == 0
-    assert newest_comment(store, 80).startswith("<!-- orch:reentry review -->\n")
-    assert labels_of(store, 80) == ["orch:review"]
+    assert newest_comment(seed, 80).startswith("<!-- orch:reentry review -->\n")
+    assert seed.labels_of(80) == ["orch:review"]
 
 
-def test_with_two_earlier_re_entries_it_asks_instead(root, seed, store, tmp_path, reviewed):
+def test_with_two_earlier_re_entries_it_asks_instead(root, seed, tmp_path, reviewed):
     seed.comment(80, "o", "2026-01-01T00:00:00Z", marker_of("reentry", "review") + "\nfirst")
     seed.comment(80, "o", "2026-01-02T00:00:00Z", marker_of("limited", "review") + "\nwait")
     seed.comment(80, "o", "2026-01-03T00:00:00Z", marker_of("reentry", "review") + "\nsecond")
 
     assert reenter(seed, root, tmp_path) == 0
-    assert newest_comment(store, 80) == (
+    assert newest_comment(seed, 80) == (
         "<!-- orch:question review -->\n@o\n\n" + RE_TEXT + "\n\nThis follows two automatic"
         " re-entries of the review loop, so it asks instead of starting another.\n\n"
         + REPLY_FORMAT)
-    assert (sorted(labels_of(store, 80)), seed.claim_held(80)) == (
+    assert (sorted(seed.labels_of(80)), seed.claim_held(80)) == (
         ["needs-human", "orch:review"], False)
 
 
@@ -353,13 +348,13 @@ def test_with_two_earlier_re_entries_it_asks_instead(root, seed, store, tmp_path
     ("NONE", "<!-- orch:question review -->"),
 ], ids=["a trusted reply ends the count", "an untrusted reply does not"])
 def test_the_re_entry_count_reads_only_trusted_comments(
-        root, seed, store, tmp_path, reviewed, association, opening):
+        root, seed, tmp_path, reviewed, association, opening):
     seed.comment(80, "o", "2026-01-01T00:00:00Z", marker_of("reentry", "review") + "\na")
     seed.comment(80, "o", "2026-01-02T00:00:00Z", marker_of("reentry", "review") + "\nb")
     seed.comment(80, "someone", "2026-01-03T00:00:00Z", "a reply", association)
 
     assert reenter(seed, root, tmp_path) == 0
-    assert newest_comment(store, 80).split("\n")[0] == opening
+    assert newest_comment(seed, 80).split("\n")[0] == opening
 
 
 def test_reenter_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
@@ -373,12 +368,12 @@ def test_reenter_failing_partway_dies_naming_the_writes_that_landed_the_claim_he
     assert seed.claim_held(80) is True
 
 
-def test_a_failed_comments_read_writes_nothing(root, seed, store, tmp_path, reviewed):
+def test_a_failed_comments_read_writes_nothing(root, seed, tmp_path, reviewed):
     seed.fail("adapter_issue_comments", "HTTP 500")
 
     reenter(seed, root, tmp_path)
 
-    assert (comments_of(store, 80), labels_of(store, 80)) == ([], ["orch:review", "orch:running"])
+    assert (seed.comments_of(80), seed.labels_of(80)) == ([], ["orch:review", "orch:running"])
 
 
 def test_a_phase_other_than_review_is_refused_before_any_write(
@@ -513,11 +508,11 @@ def test_questions_dies_on_a_failed_read_listing_nothing(root, seed, capsys, bre
 
 @SESSIONS
 @pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
-def test_resume_removes_only_needs_human_in_any_casing(root, seed, store, capsys, env, human):
+def test_resume_removes_only_needs_human_in_any_casing(root, seed, capsys, env, human):
     seed.issue(30, "open", human, "orch:spec")
 
     assert (run_ap(seed, root, env, "resume", "30"), capsys.readouterr()) == (0, ("", ""))
-    assert labels_of(store, 30) == ["orch:spec"]
+    assert seed.labels_of(30) == ["orch:spec"]
 
 
 @pytest.mark.parametrize("seeding, issue, message", [
@@ -573,41 +568,41 @@ def questioned(seed, n, *labels):
 @SESSIONS
 @pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
 def test_reply_posts_the_file_and_removes_needs_human(
-        root, seed, store, capsys, reply_file, env, human):
+        root, seed, capsys, reply_file, env, human):
     questioned(seed, 40, human, "orch:spec")
 
     assert (run_ap(seed, root, env, "reply", "40", reply_file), capsys.readouterr()) == (
         0, ("", ""))
-    assert (comments_of(store, 40)[-1], labels_of(store, 40)) == (REPLY, ["orch:spec"])
+    assert (seed.comments_of(40)[-1], seed.labels_of(40)) == (REPLY, ["orch:spec"])
 
 
 def test_reply_posts_when_only_a_re_entry_comment_follows_the_question(
-        root, seed, store, reply_file):
+        root, seed, reply_file):
     questioned(seed, 940, "needs-human", "orch:spec")
     seed.comment(940, "o", "2026-01-02T00:00:00Z", marker_of("reentry", "spec") + "\nagain")
 
     assert run_ap(seed, root, CLAUDE, "reply", "940", reply_file) == 0
-    assert (comments_of(store, 940)[-1], labels_of(store, 940)) == (REPLY, ["orch:spec"])
+    assert (seed.comments_of(940)[-1], seed.labels_of(940)) == (REPLY, ["orch:spec"])
 
 
 def test_a_reply_whose_label_removal_fails_says_the_comment_landed(
-        root, seed, store, capsys, reply_file):
+        root, seed, capsys, reply_file):
     questioned(seed, 41, "needs-human", "orch:spec")
     seed.fail("adapter_issue_relabel", "HTTP 500")
 
     assert (run_ap(seed, root, CLAUDE, "reply", "41", reply_file), capsys.readouterr()) == (
         1, ("", "orch: the reply comment landed on issue #41, but needs-human could not be"
                 " removed: HTTP 500\n"))
-    assert comments_of(store, 41)[-1] == REPLY
+    assert seed.comments_of(41)[-1] == REPLY
 
 
-def test_a_failed_reply_post_leaves_the_label(root, seed, store, capsys, reply_file):
+def test_a_failed_reply_post_leaves_the_label(root, seed, capsys, reply_file):
     questioned(seed, 42, "needs-human", "orch:spec")
     seed.fail("adapter_issue_comment", "HTTP 500")
 
     assert (run_ap(seed, root, CLAUDE, "reply", "42", reply_file), capsys.readouterr()) == (
         1, ("", "orch: gh could not post the reply on issue #42: HTTP 500\n"))
-    assert labels_of(store, 42) == ["needs-human", "orch:spec"]
+    assert seed.labels_of(42) == ["needs-human", "orch:spec"]
 
 
 def refusal_seeds(seed):

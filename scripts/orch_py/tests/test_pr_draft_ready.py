@@ -10,8 +10,7 @@ import pytest
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
-from conftest import (GH_502, GITHUB_ORIGIN, SESSIONS, hold_flow, is_draft, orch_pr, read,
-                      snapshot, write)
+from conftest import GH_502, GITHUB_ORIGIN, SESSIONS, hold_flow, orch_pr, snapshot, write
 
 BRANCH = "quick/12-foo"
 # Both verbs, each case of their shared front run through each; every one of
@@ -51,11 +50,6 @@ def starting(seed, verb, n):
         seed.pr_draft(n)
 
 
-def checks_reads(seed, n):
-    """How many times the PR's checks were read."""
-    return len((read(seed.store, "checks", n, "reads") or "").splitlines())
-
-
 # --- pr draft ----------------------------------------------------------------
 
 
@@ -64,7 +58,7 @@ def test_draft_turns_the_branch_s_open_pr_into_a_draft(seed, git, mine, capsys, 
     assert orch_pr(seed, git, "draft", env=env) == 0
 
     assert capsys.readouterr() == ("PR #57 is now a draft\n", "")
-    assert is_draft(seed, 57)
+    assert seed.draft_of(57)
 
 
 def test_draft_leaves_a_pr_already_a_draft_as_it_is(seed, git, mine, capsys):
@@ -73,7 +67,7 @@ def test_draft_leaves_a_pr_already_a_draft_as_it_is(seed, git, mine, capsys):
     assert orch_pr(seed, git, "draft") == 0
 
     assert capsys.readouterr() == ("PR #57 is already a draft\n", "")
-    assert is_draft(seed, 57)
+    assert seed.draft_of(57)
 
 
 def test_a_failed_conversion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
@@ -84,7 +78,7 @@ def test_a_failed_conversion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
 
     assert capsys.readouterr() == ("", "orch: gh could not turn PR #57 into a draft: HTTP 422:"
                                    " Draft pull requests are not supported in this repository.\n")
-    assert not is_draft(seed, 57)
+    assert not seed.draft_of(57)
 
 
 # --- pr ready ----------------------------------------------------------------
@@ -97,8 +91,8 @@ def test_ready_marks_the_branch_s_open_draft_pr_ready(seed, git, mine, capsys, e
     assert orch_pr(seed, git, "ready", env=env) == 0
 
     assert capsys.readouterr() == ("PR #57 is now ready\n", "")
-    assert not is_draft(seed, 57)
-    assert is_draft(seed, 50)
+    assert not seed.draft_of(57)
+    assert seed.draft_of(50)
 
 
 @SESSIONS
@@ -108,7 +102,7 @@ def test_ready_leaves_a_pr_already_ready_reading_no_checks(seed, git, mine, caps
     assert orch_pr(seed, git, "ready", env=env) == 0
 
     assert capsys.readouterr() == ("PR #57 is already ready\n", "")
-    assert checks_reads(seed, 57) == 0
+    assert seed.checks_reads(57) == 0
 
 
 @SESSIONS
@@ -121,7 +115,7 @@ def test_a_failed_promotion_exits_2_with_gh_s_reason(seed, git, mine, capsys, en
     assert capsys.readouterr() == (
         "", "orch: gh could not mark PR #57 ready: HTTP 403: Resource not accessible by"
         " integration\n")
-    assert is_draft(seed, 57)
+    assert seed.draft_of(57)
 
 
 # --- pr ready's CI gate: one look at the counted checks ----------------------
@@ -165,8 +159,8 @@ def test_the_ci_gate(seed, git, mine, capsys, env, required, every, code, err, r
     assert orch_pr(seed, git, "ready", env=env) == code
 
     assert capsys.readouterr() == ("" if code else "PR #57 is now ready\n", err)
-    assert is_draft(seed, 57) == bool(code)
-    assert checks_reads(seed, 57) == reads
+    assert seed.draft_of(57) == bool(code)
+    assert seed.checks_reads(57) == reads
 
 
 @SESSIONS
@@ -179,7 +173,7 @@ def test_a_done_flow_s_branch_gets_past_the_guard_to_the_gate(seed, git, root, m
     assert orch_pr(seed, git, "ready", env=env) == 2
 
     assert capsys.readouterr() == ("", "orch: PR #57 has failed checks: build\n")
-    assert is_draft(seed, 57)
+    assert seed.draft_of(57)
 
 
 # --- both verbs' shared front ------------------------------------------------
@@ -338,6 +332,6 @@ def test_beside_a_newer_fork_pr_the_same_repo_pr_is_acted_on(seed, git, mine, ve
     assert orch_pr(seed, git, verb, env=env) == 0
 
     assert capsys.readouterr()[1] == FORK_LINE
-    assert is_draft(seed, 57) == (verb == "draft")
-    assert is_draft(seed, 60) == (verb == "ready")
+    assert seed.draft_of(57) == (verb == "draft")
+    assert seed.draft_of(60) == (verb == "ready")
 

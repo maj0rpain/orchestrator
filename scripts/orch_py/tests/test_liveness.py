@@ -14,6 +14,7 @@ import time
 import pytest
 
 from orch import liveness
+from orch.common import file_write
 
 ENV: dict = {}
 
@@ -41,12 +42,6 @@ def logs(main):
     return os.path.join(main, ".orchestrator", "autopilot", "logs")
 
 
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        f.write(text)
-
-
 def read(path):
     with open(path) as f:
         return f.read()
@@ -56,8 +51,8 @@ def read(path):
 
 
 def test_run_begin_writes_the_caller_s_record_and_clears_the_tick_record_and_hit_file(main):
-    write(run_file(main, "10.tick"), "old\n")
-    write(run_file(main, "10.hit"), "x\n")
+    file_write(run_file(main, "10.tick"), "old\n")
+    file_write(run_file(main, "10.hit"), "x\n")
 
     assert liveness.run_begin(main, "10", os.getpid(), ENV) is True
     record = read(run_file(main, "10.pid"))
@@ -77,7 +72,7 @@ def unreadable_proc(tmp_path):
 
 def test_run_begin_with_an_unreadable_start_time_fails_keeping_the_tick_record(
         main, tmp_path, capsys):
-    write(run_file(main, "11.tick"), "old\n")
+    file_write(run_file(main, "11.tick"), "old\n")
 
     assert liveness.run_begin(main, "11", 4242, unreadable_proc(tmp_path)) is False
     assert capsys.readouterr().err == "orch: could not read the start time of pid 4242\n"
@@ -87,7 +82,7 @@ def test_run_begin_with_an_unreadable_start_time_fails_keeping_the_tick_record(
 
 def test_run_begin_whose_run_directory_cannot_be_made_dies_naming_it(tmp_path, capsys):
     main = tmp_path / "main"
-    write(str(main / ".orchestrator" / "autopilot"), "a file\n")
+    file_write(str(main / ".orchestrator" / "autopilot"), "a file\n")
     run_dir = str(main / ".orchestrator" / "autopilot" / "run")
 
     with pytest.raises(SystemExit) as died:
@@ -96,7 +91,7 @@ def test_run_begin_whose_run_directory_cannot_be_made_dies_naming_it(tmp_path, c
 
 
 def test_tick_begin_replaces_an_older_tick_record_with_the_caller_s(main):
-    write(run_file(main, "12.tick"), "old\n")
+    file_write(run_file(main, "12.tick"), "old\n")
 
     liveness.tick_begin(main, "12", os.getpid(), ENV)
 
@@ -108,7 +103,7 @@ def test_a_tick_record_that_cannot_be_written_warns_and_carries_on(
         main, capsys, unreadable_main):
     run_dir = run_file(main, "")
     os.rmdir(run_dir)
-    write(run_dir.rstrip("/"), "a file\n")
+    file_write(run_dir.rstrip("/"), "a file\n")
 
     liveness.tick_begin(None if unreadable_main else main, "13", os.getpid(), ENV)
 
@@ -117,7 +112,7 @@ def test_a_tick_record_that_cannot_be_written_warns_and_carries_on(
 
 def test_the_run_record_outranks_the_tick_record(main):
     liveness.tick_begin(main, "8", os.getpid(), ENV)
-    write(run_file(main, "8.pid"), "%d 1\n" % os.getpid())
+    file_write(run_file(main, "8.pid"), "%d 1\n" % os.getpid())
 
     assert liveness.issue_alive(main, "8", ENV)[0] is False
     os.remove(run_file(main, "8.pid"))
@@ -134,7 +129,7 @@ def test_run_end_removes_the_record_only_while_it_names_the_caller(main):
     assert not os.path.exists(run_file(main, "14.pid"))
 
     liveness.run_begin(main, "15", os.getpid(), ENV)
-    write(run_file(main, "15.pid"), "999\n")
+    file_write(run_file(main, "15.pid"), "999\n")
     liveness.run_end(main, "15", os.getpid(), ENV)
     assert read(run_file(main, "15.pid")) == "999\n"
 
@@ -142,7 +137,7 @@ def test_run_end_removes_the_record_only_while_it_names_the_caller(main):
 def test_issue_forget_leaves_neither_record(main):
     liveness.tick_begin(main, "23", os.getpid(), ENV)
     liveness.run_begin(main, "23", os.getpid(), ENV)
-    write(run_file(main, "23.tick"), "x\n")
+    file_write(run_file(main, "23.tick"), "x\n")
 
     liveness.issue_forget(main, "23")
 
@@ -153,7 +148,7 @@ def test_issue_forget_leaves_neither_record(main):
 
 
 def test_hit_take_gives_the_hit_file_s_text_and_removes_it(main):
-    write(liveness.hit_path(main, "30"), "2030-01-01T00:00:00Z\n")
+    file_write(liveness.hit_path(main, "30"), "2030-01-01T00:00:00Z\n")
 
     assert liveness.hit_path(main, "30") == run_file(main, "30.hit")
     assert liveness.hit_take(main, "30") == "2030-01-01T00:00:00Z\n"
@@ -174,7 +169,7 @@ def test_log_path_names_issue_phase_and_stamp_making_the_logs_directory(main):
 
 
 def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsys):
-    write(logs(main), "a file\n")
+    file_write(logs(main), "a file\n")
 
     with pytest.raises(SystemExit) as died:
         liveness.log_path(main, "30", "spec", lambda: STAMPED)
@@ -185,10 +180,10 @@ def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsy
 def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
     assert liveness.latest_log(main, "30") == ""
     written = liveness.log_path(main, "30", "spec", lambda: STAMPED)
-    write(written, "")
+    file_write(written, "")
     for name in ("30-spec-20260101-000000.log", "30-spec-notes.log",
                  "30-implement-20990202-000000.log", "300-spec-20991212-000000.log"):
-        write(os.path.join(logs(main), name), "")
+        file_write(os.path.join(logs(main), name), "")
 
     assert liveness.latest_log(main, "30", "spec") == written
     assert liveness.latest_log(main, "30") == os.path.join(
@@ -197,14 +192,14 @@ def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
 
 
 def test_latest_log_of_only_a_name_that_is_no_session_log_is_none(main):
-    write(os.path.join(logs(main), "30-spec-notes.log"), "")
+    file_write(os.path.join(logs(main), "30-spec-notes.log"), "")
 
     assert (liveness.latest_log(main, "30", "spec"), liveness.latest_log(main, "30")) == ("", "")
 
 
 def aged(path, days):
     """<path> written, last modified <days> days ago."""
-    write(path, "")
+    file_write(path, "")
     then = time.time() - days * 86400
     os.utime(path, (then, then))
 
@@ -229,7 +224,7 @@ def test_the_prune_of_no_logs_directory_is_no_failure(main, capsys):
 
 
 def test_a_logs_path_that_is_no_directory_warns_and_fails(main, capsys):
-    write(logs(main), "a file\n")
+    file_write(logs(main), "a file\n")
 
     assert liveness.logs_prune(main, time.time()) is False
     assert capsys.readouterr().err == (

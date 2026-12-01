@@ -12,8 +12,7 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, comments_of, flow_state,
-                      labels_of, read, snapshot)
+from conftest import AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -225,7 +224,7 @@ def test_update_replaces_the_flow_issue_s_body_alone(root, seed, store, capsys, 
 
     assert orch_spec(root, seed, "update", str(body)) == 0
     assert capsys.readouterr() == ("", "")
-    assert read(store, "issues", 14, "body") == TRICKY
+    assert seed.body_of(14) == TRICKY
     assert issue_15(store) == untouched
 
 
@@ -255,7 +254,7 @@ def test_comment_posts_the_file_on_the_flow_issue_alone(root, seed, store, capsy
 
     assert orch_spec(root, seed, "comment", str(body)) == 0
     assert capsys.readouterr() == ("", "")
-    assert comments_of(store, 14) == [TRICKY]
+    assert seed.comments_of(14) == [TRICKY]
     assert issue_15(store) == untouched
 
 
@@ -866,26 +865,26 @@ def autopilot_flow(root, claimed_issue):
 
 
 def test_pause_round_in_autopilot_releases_the_claim_then_prints_the_block(
-        root, seed, store, capsys, autopilot_flow):
+        root, seed, capsys, autopilot_flow):
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 0
     assert capsys.readouterr() == (ROUND_BLOCK % (1, 2, 2, CLAUDE_NEXT), "")
     assert round_marker(root).read_text() == "21 2 2\n"
-    assert labels_of(store, 21) == ["ready-for-agent", "orch:spec"]
+    assert seed.labels_of(21) == ["ready-for-agent", "orch:spec"]
     assert seed.claim_held(21) is False
 
 
 def test_pause_round_in_autopilot_counts_a_claim_already_gone_as_freed(
-        root, seed, store, capsys, autopilot_flow):
+        root, seed, capsys, autopilot_flow):
     FakeGh(seed.store, {}).claim_delete(21)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 0
     assert capsys.readouterr() == (ROUND_BLOCK % (1, 2, 2, CLAUDE_NEXT), "")
-    assert labels_of(store, 21) == ["ready-for-agent", "orch:spec"]
+    assert seed.labels_of(21) == ["ready-for-agent", "orch:spec"]
     assert seed.claim_held(21) is False
 
 
 def test_a_failed_relabel_dies_with_the_marker_landed_trying_no_claim_delete(
-        root, seed, store, capsys, autopilot_flow):
+        root, seed, capsys, autopilot_flow):
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
@@ -893,19 +892,19 @@ def test_a_failed_relabel_dies_with_the_marker_landed_trying_no_claim_delete(
         "", "orch: could not remove orch:running on issue #21: HTTP 502: Bad Gateway - writes"
             " that landed: wrote the round marker; the claim stays held\n")
     assert round_marker(root).read_text() == "21 2 2\n"
-    assert labels_of(store, 21) == ["ready-for-agent", "orch:spec", "orch:running"]
+    assert seed.labels_of(21) == ["ready-for-agent", "orch:spec", "orch:running"]
     assert seed.claim_held(21) is True
 
 
 def test_a_failed_claim_delete_dies_with_the_relabel_landed_and_the_claim_held(
-        root, seed, store, capsys, autopilot_flow):
+        root, seed, capsys, autopilot_flow):
     seed.fail("adapter_claim_delete", "HTTP 500")
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
     assert capsys.readouterr() == (
         "", "orch: could not delete the claim ref on issue #21: HTTP 500 - writes that landed:"
             " wrote the round marker, removed orch:running; the claim stays held\n")
-    assert labels_of(store, 21) == ["ready-for-agent", "orch:spec"]
+    assert seed.labels_of(21) == ["ready-for-agent", "orch:spec"]
     assert seed.claim_held(21) is True
 
 

@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from conftest import GH_502, blockers_of, comments_of, died_of, fake, read, snapshot
+from conftest import GH_502, died_of, fake, snapshot
 from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
@@ -179,52 +179,52 @@ def breakdown(seed, *tickets, parent=96):
         seed.sub_issue(parent, n)
 
 
-def test_block_adds_each_missing_edge_once_and_rewrites_the_blocked_by_section(seed, store):
+def test_block_adds_each_missing_edge_once_and_rewrites_the_blocked_by_section(seed):
     breakdown(seed, 801, 802, 803, 804)
     seed.blocked_by(804, 801)
 
     ticket_block(fake(seed), "804", "803,802,803")
 
-    assert blockers_of(store, 804) == ["801", "802", "803"]
-    assert read(store, "issues", 804, "body") == (
+    assert seed.blockers_of(804) == [801, 802, 803]
+    assert seed.body_of(804) == (
         "Build the thing.\n\n## Blocked by\n\n- #801\n- #802\n- #803\n")
 
 
-def test_block_on_an_edge_already_there_writes_no_edge(seed, store):
+def test_block_on_an_edge_already_there_writes_no_edge(seed):
     breakdown(seed, 801, 802)
     seed.blocked_by(802, 801)
     seed.fail("adapter_blocker_add")
 
     ticket_block(fake(seed), "802", "801")
 
-    assert blockers_of(store, 802) == ["801"]
-    assert read(store, "issues", 802, "body") == (
+    assert seed.blockers_of(802) == [801]
+    assert seed.body_of(802) == (
         "Build the thing.\n\n## Blocked by\n\n- #801\n")
 
 
-def test_unblock_removes_each_edge_named_and_writes_none_once_the_last_goes(seed, store):
+def test_unblock_removes_each_edge_named_and_writes_none_once_the_last_goes(seed):
     breakdown(seed, 801, 802, 803)
     seed.blocked_by(803, 801, 802)
 
     ticket_unblock(fake(seed), "803", "802")
-    assert blockers_of(store, 803) == ["801"]
-    assert read(store, "issues", 803, "body") == "Build the thing.\n\n## Blocked by\n\n- #801\n"
+    assert seed.blockers_of(803) == [801]
+    assert seed.body_of(803) == "Build the thing.\n\n## Blocked by\n\n- #801\n"
 
     seed.fail("adapter_blocker_remove")
     ticket_unblock(fake(seed), "803", "802")
     seed.unfail()
     ticket_unblock(fake(seed), "803", "801")
-    assert blockers_of(store, 803) == []
-    assert read(store, "issues", 803, "body") == UNBLOCKED
+    assert seed.blockers_of(803) == []
+    assert seed.body_of(803) == UNBLOCKED
 
 
-def test_an_edge_on_a_closed_blocker_is_still_a_record(seed, store):
+def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     breakdown(seed, 801, 802)
     seed.issue(801, "closed")
 
     ticket_block(fake(seed), "802", "801")
 
-    assert blockers_of(store, 802) == ["801"]
+    assert seed.blockers_of(802) == [801]
 
 
 @pytest.mark.parametrize("n, by, message", [
@@ -282,17 +282,17 @@ def test_an_unblock_whose_edge_removal_fails_dies_naming_it(seed, capsys):
                " HTTP 502: Bad Gateway\n")
 
 
-def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, store, capsys):
+def test_a_read_back_wrong_once_is_retried_and_wrong_twice_dies(seed, capsys):
     breakdown(seed, 801, 802, 803)
     seed.lag_after("adapter_blockers", 1, 1, "999999")
     ticket_block(fake(seed), "802", "801")
-    assert blockers_of(store, 802) == ["801"]
+    assert seed.blockers_of(802) == [801]
 
     seed.lag_after("adapter_blockers", 1, 2, "999999")
     assert died_of(capsys, lambda: ticket_block(fake(seed), "803", "801")) == (
         1, "", "orch: ticket #803's blocking edges did not verify - checked twice, both"
                " failed\n")
-    assert read(store, "issues", 803, "body") == UNBLOCKED
+    assert seed.body_of(803) == UNBLOCKED
 
 
 @pytest.mark.parametrize("body, rewritten", [
@@ -358,16 +358,15 @@ def retiring(seed, tmp_path):
     return root
 
 
-def test_retire_closes_comments_unlinks_and_cuts_the_breakdown(seed, store, retiring):
+def test_retire_closes_comments_unlinks_and_cuts_the_breakdown(seed, retiring):
     ticket_retire(fake(seed), "14", str(retiring))
 
-    assert (read(store, "issues", 20, "state"), read(store, "issues", 20, "reason")) == (
-        "CLOSED\n", "not planned\n")
-    assert comments_of(store, 20) == [RETIRED]
-    assert comments_of(store, 21) == [RETIRED + "\n"]
-    assert comments_of(store, 22) == [RETIRED_BY_REDO]
-    assert read(store, "subs", 14) == ""
-    assert read(store, "issues", 14, "body") == "# Spec\n\nBody.\n"
+    assert (seed.state_of(20), seed.reason_of(20)) == ("CLOSED", "not planned")
+    assert seed.comments_of(20) == [RETIRED]
+    assert seed.comments_of(21) == [RETIRED + "\n"]
+    assert seed.comments_of(22) == [RETIRED_BY_REDO]
+    assert seed.sub_issues_of(14) == []
+    assert seed.body_of(14) == "# Spec\n\nBody.\n"
     assert sorted(os.listdir(str(retiring / ".orchestrator" / "reports"))) == ["99.md"]
     assert not (retiring / ".orchestrator" / "breakdown" / "14").exists()
 
@@ -382,12 +381,12 @@ def test_a_retire_run_again_writes_nothing(seed, store, retiring):
 
 
 def test_a_retired_ticket_already_carrying_the_retire_wording_is_not_commented_again(
-        seed, store, retiring):
+        seed, retiring):
     seed.comment(21, "fake-gh", "2026-01-01T00:00:00Z", RETIRED + "\n")
 
     ticket_retire(fake(seed), "14", str(retiring))
 
-    assert comments_of(store, 21) == [RETIRED + "\n"]
+    assert seed.comments_of(21) == [RETIRED + "\n"]
 
 
 @pytest.mark.parametrize("operation, after, message", [
@@ -408,14 +407,14 @@ def test_a_retire_github_fails_dies_naming_the_step(seed, capsys, retiring, oper
         1, "", "orch: %s\n" % message)
 
 
-def test_a_saved_report_that_cannot_be_removed_dies_before_the_unlink(seed, store, capsys,
+def test_a_saved_report_that_cannot_be_removed_dies_before_the_unlink(seed, capsys,
                                                                       retiring):
     (retiring / ".orchestrator" / "reports" / "20.md").unlink()
     (retiring / ".orchestrator" / "reports" / "20.md").mkdir()
 
     assert died_of(capsys, lambda: ticket_retire(fake(seed), "14", str(retiring))) == (
         1, "", "orch: could not remove ticket #20's saved report\n")
-    assert read(store, "subs", 14) == "20\n21\n22\n"
+    assert seed.sub_issues_of(14) == [20, 21, 22]
 
 
 def test_a_breakdown_save_point_that_cannot_be_removed_dies_naming_it(seed, capsys, retiring,
@@ -454,19 +453,19 @@ def reports(root):
     return sorted(os.listdir(str(root / ".orchestrator" / "reports")))
 
 
-def states(store, *numbers):
-    return [read(store, "issues", n, "state") for n in numbers]
+def states(seed, *numbers):
+    return [seed.state_of(n) for n in numbers]
 
 
 def test_reset_reopens_each_closed_ticket_and_drops_its_report_and_the_parent_s(
-        seed, store, resetting):
+        seed, resetting):
     ticket_reset(fake(seed), "14", str(resetting))
 
-    assert states(store, 20, 21, 22) == ["OPEN\n", "OPEN\n", "OPEN\n"]
+    assert states(seed, 20, 21, 22) == ["OPEN", "OPEN", "OPEN"]
     assert reports(resetting) == ["20.md", "99.md"]
 
 
-def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, store, capsys,
+def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, capsys,
                                                                     resetting):
     seed.fail("adapter_sub_issues", GH_502)
 
@@ -475,21 +474,21 @@ def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, store, 
     assert reports(resetting) == ["14.md", "20.md", "21.md", "22.md", "99.md"]
 
 
-def test_a_report_that_cannot_be_removed_dies_before_its_ticket_reopens(seed, store, capsys,
+def test_a_report_that_cannot_be_removed_dies_before_its_ticket_reopens(seed, capsys,
                                                                         resetting):
     (resetting / ".orchestrator" / "reports" / "22.md").unlink()
     (resetting / ".orchestrator" / "reports" / "22.md").mkdir()
 
     assert died_of(capsys, lambda: ticket_reset(fake(seed), "14", str(resetting))) == (
         1, "", "orch: could not remove ticket #22's saved report\n")
-    assert states(store, 21, 22) == ["OPEN\n", "CLOSED\n"]
+    assert states(seed, 21, 22) == ["OPEN", "CLOSED"]
 
 
-def test_a_reopen_failing_partway_dies_with_the_earlier_tickets_reopened(seed, store, capsys,
+def test_a_reopen_failing_partway_dies_with_the_earlier_tickets_reopened(seed, capsys,
                                                                          resetting):
     seed.fail_after("adapter_issue_reopen", 1, GH_502)
 
     assert died_of(capsys, lambda: ticket_reset(fake(seed), "14", str(resetting))) == (
         1, "", "orch: gh could not reopen ticket #22: HTTP 502: Bad Gateway\n")
-    assert states(store, 21, 22) == ["OPEN\n", "CLOSED\n"]
+    assert states(seed, 21, 22) == ["OPEN", "CLOSED"]
     assert reports(resetting) == ["14.md", "20.md", "99.md"]

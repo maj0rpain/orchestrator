@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import until, writable_after
+from conftest import snapshot, until, writable_after
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
@@ -26,24 +26,11 @@ def fake(store, sleeps=None, **env):
 
 
 def held(store, *parts):
-    """The text of the store file at <parts>, "" where it is absent."""
+    """The text of the store file at <parts>, "" where it is absent - read
+    raw, as only the tests here of the layout or the writer's encoding do;
+    every other test reads a field through FakeStore's readers."""
     path = Path(store).joinpath(*(str(p) for p in parts))
     return path.read_bytes().decode() if path.is_file() else ""
-
-
-def pull(store, n):
-    """Marks the store's issue #n a pull request."""
-    (store / "issues" / str(n) / "pull").write_text("")
-
-
-def comment_bodies(store, kind, n):
-    """The bodies of the comments the store holds on issue or PR #n, in
-    order."""
-    directory = store / kind / str(n) / "comments"
-    if not directory.is_dir():
-        return []
-    return [(directory / k / "body").read_bytes().decode()
-            for k in sorted(os.listdir(str(directory)), key=int)]
 
 
 # --- reads of a seeded store ----------------------------------------------------
@@ -98,7 +85,7 @@ def test_the_titled_listing_is_the_open_issues_carrying_the_label_oldest_first(
     seed.issue(4, "closed", "ready-for-agent")
     seed.issue(8, "open", "bug")
     seed.issue(9, "open", "ready-for-agent")
-    pull(store, 9)
+    seed.pull(9)
 
     assert fake(store).issues_titled_rows("ready-for-agent") == [
         IssueRow(3, "OPEN", "Third", ["ready-for-agent", "wip"]),
@@ -146,6 +133,15 @@ def test_a_parent_and_open_blockers_read_from_the_store_none_without_a_summary(s
     assert (gh.issue_open_blockers(12), gh.issue_open_blockers(11)) == (1, None)
     assert gh.blockers_states(12) == [(13, "CLOSED"), (14, "OPEN")]
     assert gh.blockers_states(11) == []
+
+
+def test_an_issue_listed_under_two_parents_answers_the_numerically_first(seed, store):
+    for n in (9, 10, 11):
+        seed.issue(n, "open")
+    seed.sub_issue(10, 11)
+    seed.sub_issue(9, 11)
+
+    assert fake(store).issue_parent(11) == 9
 
 
 def test_a_lagging_sub_issue_listing_answers_the_stale_listing(seed, store):
@@ -199,7 +195,7 @@ def test_the_bodies_listing_reads_the_open_issues_carrying_every_label(seed, sto
     seed.issue(4, "closed", "review:nit", "needs-triage")
     seed.issue(5, "open", "review:nit")
     seed.issue(9, "open", "review:nit", "needs-triage")
-    pull(store, 9)
+    seed.pull(9)
 
     answer = fake(store).issues_labelled_bodies("review:nit", "needs-triage")
 
@@ -228,7 +224,7 @@ def test_issue_state_answers_pull_for_a_pull_request(seed, store):
     seed.issue(5, "open")
     seed.issue(6, "closed")
     seed.issue(7, "open")
-    pull(store, 7)
+    seed.pull(7)
     seed.pr(8, "open", "topic", "main")
     gh = fake(store)
 
@@ -250,10 +246,10 @@ def test_label_create_adds_a_missing_label_and_fails_on_one_in_any_casing(seed, 
         'label with name "BUG" already exists; use `--force` to update its color'
         " and description\n"
     )
-    assert held(store, "labels") == (
-        "Bug\td73a4a\tSomething is wrong\n"
-        "finding-bundle\tc5def5\tSeveral filed findings worked as one\n"
-    )
+    assert seed.repo_labels() == [
+        "Bug\td73a4a\tSomething is wrong",
+        "finding-bundle\tc5def5\tSeveral filed findings worked as one",
+    ]
 
 
 def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed, store):
@@ -264,11 +260,11 @@ def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed
     gh.label_upsert("BUG", "ffffff", "Rewritten")
     gh.label_upsert("review:major", "d93f0b", "Review finding filed at major severity")
 
-    assert (store / "labels").read_text() == (
-        "nit\tc5def5\tSmall\n"
-        "Bug\tffffff\tRewritten\n"
-        "review:major\td93f0b\tReview finding filed at major severity\n"
-    )
+    assert seed.repo_labels() == [
+        "nit\tc5def5\tSmall",
+        "Bug\tffffff\tRewritten",
+        "review:major\td93f0b\tReview finding filed at major severity",
+    ]
 
 
 def test_a_label_upsert_seeded_to_fail_writes_nothing(store, seed):
@@ -276,7 +272,7 @@ def test_a_label_upsert_seeded_to_fail_writes_nothing(store, seed):
 
     with pytest.raises(GhFailed):
         fake(store).label_upsert("review:nit", "c5def5", "x")
-    assert not (store / "labels").exists()
+    assert seed.repo_labels() == []
 
 
 def test_a_fifo_at_hold_parks_the_operation_until_a_line_is_written_to_it(store):
@@ -457,7 +453,7 @@ def test_the_open_titles_read_newest_first_leaving_out_closed_issues_and_pulls(s
     seed.title(7, "Closed")
     seed.issue(9, "open")
     seed.title(9, "A pull")
-    pull(store, 9)
+    seed.pull(9)
     seed.issue(5, "open")
 
     assert fake(store).issues_open_titles() == [(12, "Newest\t tab"), (5, ""), (3, "Oldest")]
@@ -557,7 +553,7 @@ def test_the_fake_s_issue_writes_land_in_the_store_layout(seed, store, tmp_path)
     assert [(held(store, "issues", n, "state"), held(store, "issues", n, "title"),
              held(store, "issues", n, "labels"), held(store, "issues", n, "reason"),
              held(store, "issues", n, "duplicate_of"), held(store, "issues", n, "body"),
-             comment_bodies(store, "issues", n)) for n in (40, 5, 6, 7)] == [
+             seed.comments_of(n)) for n in (40, 5, 6, 7)] == [
         ("OPEN\n", "New issue\n", "Ready-For-Agent\nbug\n", "", "", "New body\r\n", []),
         ("CLOSED\n", "", "Ready-For-Agent\n", "completed\n", "", "New body\r\n",
          ["A note.", "Done."]),
@@ -565,6 +561,36 @@ def test_the_fake_s_issue_writes_land_in_the_store_layout(seed, store, tmp_path)
         ("CLOSED\n", "", "", "", "", "", []),
     ]
     assert held(store, "next_issue") == "41\n"
+
+
+def test_a_seeded_issue_and_one_the_fake_creates_hold_identical_files(tmp_path):
+    seeded, created = tmp_path / "seeded", tmp_path / "created"
+    body = tmp_path / "body.md"
+    body.write_bytes(b"Body\r\n")
+    seed = FakeStore(str(seeded))
+    seed.issue(40, "open", "bug", "wip")
+    seed.title(40, "New issue")
+    seed.body(40, "Body\r\n")
+    FakeStore(str(created)).next_issue(40)
+
+    fake(created).issue_create("New issue", str(body), ["bug", "wip"])
+
+    assert snapshot(seeded / "issues") == snapshot(created / "issues")
+
+
+def test_a_seeded_pr_and_one_the_fake_creates_hold_identical_state_and_body(tmp_path):
+    seeded, created = tmp_path / "seeded", tmp_path / "created"
+    body = tmp_path / "body.md"
+    body.write_bytes(b"Closes #3\r\n")
+    seed = FakeStore(str(seeded))
+    seed.pr(40, "open", "topic", "main")
+    seed.pr_body(40, "Closes #3\r\n")
+    FakeStore(str(created)).next_pr(40)
+
+    fake(created).pr_create("main", "topic", "A title", str(body))
+
+    assert [held(seeded, "prs", 40, name) for name in ("state", "body")] == [
+        held(created, "prs", 40, name) for name in ("state", "body")] == ["OPEN\n", "Closes #3\r\n"]
 
 
 def test_a_reopen_leaves_the_issue_open_with_no_close_reason(seed, store):
@@ -577,9 +603,8 @@ def test_a_reopen_leaves_the_issue_open_with_no_close_reason(seed, store):
     gh.issue_reopen(5)
     gh.issue_reopen(6)
 
-    assert [(held(store, "issues", n, "state"), held(store, "issues", n, "reason"),
-             held(store, "issues", n, "duplicate_of")) for n in (5, 6)] == [
-        ("OPEN\n", "", ""), ("OPEN\n", "", "")]
+    assert [(seed.state_of(n), seed.reason_of(n), seed.duplicate_of(n))
+            for n in (5, 6)] == [("OPEN", None, None), ("OPEN", None, None)]
 
 
 def test_a_pr_close_comments_an_open_pr_and_leaves_a_closed_one_as_it_is(seed, store):
@@ -592,10 +617,10 @@ def test_a_pr_close_comments_an_open_pr_and_leaves_a_closed_one_as_it_is(seed, s
     gh.pr_close(4, "Closed again.")
     gh.pr_close(5, "Never posted.")
 
-    assert [(held(store, "prs", n, "state"), comment_bodies(store, "prs", n))
+    assert [(seed.pr_state_of(n), seed.pr_comments_of(n))
             for n in (4, 5)] == [
-        ("CLOSED\n", ["Closed by a redo.\n\nSee `orch/7-x-redo-1`.\n"]),
-        ("CLOSED\n", ["Earlier."])]
+        ("CLOSED", ["Closed by a redo.\n\nSee `orch/7-x-redo-1`.\n"]),
+        ("CLOSED", ["Earlier."])]
 
 
 def test_a_pr_close_gives_up_at_a_first_secondary_limit(seed, store):
@@ -605,7 +630,7 @@ def test_a_pr_close_gives_up_at_a_first_secondary_limit(seed, store):
     with pytest.raises(GhFailed):
         fake(store).pr_close(4, "Closed.")
 
-    assert (held(store, "prs", 4, "state"), comment_bodies(store, "prs", 4)) == ("OPEN\n", [])
+    assert (seed.pr_state_of(4), seed.pr_comments_of(4)) == ("OPEN", [])
 
 
 def test_unlinks_and_edge_writes_land_in_the_store(seed, store):
@@ -624,7 +649,7 @@ def test_unlinks_and_edge_writes_land_in_the_store(seed, store):
 
     assert gh.sub_issues(10) == [SubIssue(12, "OPEN", 1)]
     assert (gh.blockers(12), gh.blockers(11)) == ([14], [])
-    assert (held(store, "subs", 10), held(store, "blocked_by", 12)) == ("12\n", "14\n")
+    assert (seed.sub_issues_of(10), seed.blockers_of(12)) == ([12], [14])
 
 
 def test_sub_issue_links_list_once_in_link_order(seed, store):
@@ -637,7 +662,7 @@ def test_sub_issue_links_list_once_in_link_order(seed, store):
     gh.sub_issue_link(10, 12)
 
     assert gh.sub_issues(10) == [SubIssue(12, "OPEN", 0), SubIssue(11, "OPEN", 0)]
-    assert held(store, "subs", 10) == "12\n11\n"
+    assert seed.sub_issues_of(10) == [12, 11]
 
 
 @pytest.mark.parametrize("call", [
@@ -773,12 +798,12 @@ def test_a_close_with_a_comment_gives_up_at_a_first_secondary_limit(seed, store)
 
     with pytest.raises(GhFailed):
         gh.issue_close(5, reason="completed", comment="done")
-    state = held(store, "issues", 5, "state")
+    state = seed.state_of(5)
     seed.fail_times("adapter_issue_close", 1, SECONDARY)
     gh.issue_close(5, reason="completed")
 
-    assert state == "OPEN\n"
-    assert held(store, "issues", 5, "state") == "CLOSED\n"
+    assert state == "OPEN"
+    assert seed.state_of(5) == "CLOSED"
 
 
 def test_a_relabel_naming_nothing_cannot_fail(seed, store):
@@ -797,7 +822,7 @@ def test_each_comment_list_read_is_logged(seed, store):
         with pytest.raises(GhFailed):
             gh.issue_comments(5)
 
-    assert (store / "comment_reads").read_text() == "x\nx\n"
+    assert seed.comment_reads() == 2
 
 
 # --- the seeders write the store layout ----------------------------------------
@@ -971,7 +996,7 @@ def test_a_checks_script_answers_one_per_call_the_last_repeating_an_unscripted_s
     green = [Check("pass", "build", RUNS + "/1/job/1")]
     assert answers == [[Check("pending", "build", "")], green, green]
     assert gh.pr_checks(4, "all") == []
-    assert (store / "checks" / "4" / "reads").read_text() == "read\n" * 4
+    assert seed.checks_reads(4) == 4
 
 
 def test_a_boom_or_unknown_checks_answer_fails(seed, store):
@@ -994,7 +1019,7 @@ def test_the_fake_s_pr_writes_land_in_the_store_layout(seed, store, tmp_path):
     seed.pr_labels(4, "bug")
     seed.pr(5, "open", "other", "main")
     seed.next_pr(40)
-    (store / "pr_label_drops").write_text("Dropped\n")
+    seed.pr_label_drops("Dropped")
     body = tmp_path / "body.md"
     body.write_bytes(b"Closes #3\r\n")
     note = tmp_path / "note.md"
@@ -1016,7 +1041,7 @@ def test_the_fake_s_pr_writes_land_in_the_store_layout(seed, store, tmp_path):
     assert [(held(store, "prs", n, "state"), held(store, "prs", n, "head"),
              held(store, "prs", n, "base"), held(store, "prs", n, "title"),
              (store / "prs" / str(n) / "draft").exists(), held(store, "prs", n, "body"),
-             held(store, "prs", n, "labels"), comment_bodies(store, "prs", n))
+             held(store, "prs", n, "labels"), seed.pr_comments_of(n))
             for n in (40, 41, 4, 5)] == [
         ("OPEN\n", "orch/3-x\n", "main\n", "New PR\n", True, "Closes #3\r\n",
          "Needs-Human\nbug\n", []),
@@ -1178,7 +1203,7 @@ def test_a_pr_create_carrying_a_label_gives_up_at_a_first_secondary_limit(seed, 
         fake(store, sleeps=sleeps).pr_create("main", "topic", "T", str(body), labels=["bug"])
 
     assert sleeps == []
-    assert not (store / "prs").exists()
+    assert seed.pr_numbers() == []
 
 
 # --- the autopilot container's unpinned calls -----------------------------------
@@ -1304,9 +1329,9 @@ def test_issue_comment_url_answers_the_posted_comment_s_url(seed, store, tmp_pat
     gh = fake(store)
 
     assert gh.issue_comment_url(5, str(note)) == "https://github.com/o/r/issues/5#issuecomment-2"
-    (store / "no_comment_url").write_text("")
+    seed.no_comment_url()
     assert gh.issue_comment_url(5, str(note)) == ""
-    assert comment_bodies(store, "issues", 5) == ["first", "A note.", "A note."]
+    assert seed.comments_of(5) == ["first", "A note.", "A note."]
 
 
 def test_issues_open_rows_lists_the_open_issues_oldest_first(seed, store, capsys):
@@ -1364,16 +1389,176 @@ def test_a_claim_the_fake_creates_is_held_as_one_tsv_line(seed, store):
 
 def test_a_claim_create_on_a_held_claim_loses_the_race_leaving_it_as_it_was(seed, store):
     seed.claim(5)
-    held_claim = (store / "claims" / "5").read_text()
+    gh = fake(store)
+    held_claim = gh.claim_list()
 
-    assert fake(store).claim_create(5, "review", 42, "thishost", "2026-03-04T05:06:07Z") is False
-    assert (store / "claims" / "5").read_text() == held_claim
+    assert gh.claim_create(5, "review", 42, "thishost", "2026-03-04T05:06:07Z") is False
+    assert gh.claim_list() == held_claim
 
 
-def test_a_claim_create_fails_as_seeded(store):
-    FakeStore(str(store)).fail("adapter_claim_create", "HTTP 500")
+def test_a_claim_create_fails_as_seeded(seed, store):
+    seed.fail("adapter_claim_create", "HTTP 500")
 
     with pytest.raises(GhFailed) as failed:
         fake(store).claim_create(5, "spec", 1, "thishost", "2026-03-04T05:06:07Z")
 
-    assert (failed.value.stderr, (store / "claims" / "5").exists()) == ("HTTP 500\n", False)
+    assert (failed.value.stderr, seed.claim_held(5)) == ("HTTP 500\n", False)
+
+
+# --- FakeStore reads the store back --------------------------------------------
+
+
+def test_the_issue_readers_answer_what_the_store_holds(seed, store, tmp_path):
+    seed.issue(5, "open", "bug", "ready-for-agent")
+    seed.title(5, "A title")
+    seed.body(5, "Body\r\n\n")
+    seed.comment(5, "ann", "2026-02-01T00:00:00Z", "First.")
+    seed.issue(6, "open")
+    seed.issue(7, "open")
+    note = tmp_path / "note.md"
+    note.write_text("Second\n")
+    gh = fake(store)
+    gh.issue_comment(5, str(note))
+    gh.issue_close(6, comment="Dup.", duplicate_of=5)
+    gh.issue_close(7, reason="not planned")
+
+    assert (seed.state_of(5), seed.labels_of(5), seed.title_of(5), seed.body_of(5),
+            seed.comments_of(5)) == (
+        "OPEN", ["bug", "ready-for-agent"], "A title", "Body\r\n\n", ["First.", "Second\n"])
+    assert (seed.state_of(6), seed.reason_of(6), seed.duplicate_of(6), seed.comments_of(6)) == (
+        "CLOSED", "duplicate", 5, ["Dup."])
+    assert (seed.reason_of(7), seed.duplicate_of(7)) == ("not planned", None)
+
+
+def test_the_issue_readers_answer_none_or_empty_for_what_the_store_lacks(seed):
+    seed.issue(5, "open")
+
+    assert (seed.title_of(5), seed.body_of(5), seed.reason_of(5), seed.duplicate_of(5)) == (
+        None, None, None, None)
+    assert (seed.labels_of(5), seed.comments_of(5)) == ([], [])
+    assert (seed.state_of(9), seed.labels_of(9)) == (None, [])
+
+
+def test_the_pr_readers_answer_what_the_store_holds(seed):
+    seed.pr(10, "merged", "orch/7-x", "main")
+    seed.pr_body(10, "Closes #7\r\n")
+    seed.pr_comment(10, "ann", "2026-03-01T00:00:00Z", "Hi.")
+    seed.pr(4, "open", "topic", "main")
+    seed.pr_draft(4)
+
+    assert (seed.pr_state_of(10), seed.pr_body_of(10), seed.pr_comments_of(10)) == (
+        "MERGED", "Closes #7\r\n", ["Hi."])
+    assert (seed.draft_of(4), seed.draft_of(10)) == (True, False)
+    assert seed.pr_numbers() == [4, 10]
+
+
+def test_the_pr_readers_answer_none_or_empty_for_what_the_store_lacks(seed):
+    assert seed.pr_numbers() == []
+    seed.pr(4, "open", "topic", "main")
+
+    assert (seed.pr_body_of(4), seed.pr_comments_of(4), seed.pr_state_of(9)) == (None, [], None)
+
+
+def test_a_created_pr_s_branches_title_and_labels_read_back(seed, store, tmp_path):
+    seed.label("Needs-Human", "0e8a16", "")
+    seed.next_pr(40)
+    body = tmp_path / "body.md"
+    body.write_text("Closes #3\n")
+
+    fake(store).pr_create("main", "orch/3-x", "New PR", str(body), labels=["needs-human", "bug"])
+
+    assert (seed.pr_head_of(40), seed.pr_base_of(40), seed.pr_title_of(40),
+            seed.pr_labels_of(40)) == ("orch/3-x", "main", "New PR", ["Needs-Human", "bug"])
+
+
+def test_the_pr_branch_title_and_label_readers_answer_none_or_empty_where_absent(seed):
+    assert (seed.pr_head_of(9), seed.pr_base_of(9), seed.pr_title_of(9),
+            seed.pr_labels_of(9)) == (None, None, None, [])
+
+
+def test_checks_reads_count_each_checks_read_zero_before_any(seed, store):
+    seed.pr(5, "open", "topic", "main")
+    seed.checks(5, "required", "green")
+    before = seed.checks_reads(5)
+    gh = fake(store)
+    gh.pr_checks(5, "required")
+    gh.pr_checks(5, "all")
+
+    assert (before, seed.checks_reads(5)) == (0, 2)
+
+
+def test_the_edge_readers_answer_the_lists_in_order_empty_where_absent(seed):
+    seed.sub_issue(10, 12)
+    seed.sub_issue(10, 11)
+    seed.blocked_by(11, 14, 13)
+
+    assert (seed.sub_issues_of(10), seed.blockers_of(11)) == ([12, 11], [14, 13])
+    assert (seed.sub_issues_of(11), seed.blockers_of(12)) == ([], [])
+
+
+def test_the_repo_labels_read_back_as_their_lines_none_where_absent(seed):
+    assert seed.repo_labels() == []
+    seed.label("bug", "d73a4a", "Something is wrong")
+    seed.label_names("bug", "wip")
+
+    assert seed.repo_labels() == ["bug\t\t", "wip\t\t"]
+
+
+def test_comment_reads_count_the_issue_comment_reads_zero_before_any(seed, store):
+    seed.issue(5, "open")
+    before = seed.comment_reads()
+    gh = fake(store)
+    gh.issue_comments(5)
+    gh.issue_comments(5)
+
+    assert (before, seed.comment_reads()) == (0, 2)
+
+
+# --- the seeders a test once wrote by hand ---------------------------------------
+
+
+def test_an_issue_seeded_a_pull_request_reads_as_one(seed, store):
+    seed.issue(7, "open")
+    seed.pull(7)
+
+    assert fake(store).issue_state(7) == "PULL"
+
+
+def test_a_comment_posted_under_no_comment_url_answers_no_url_but_lands(seed, store, tmp_path):
+    seed.issue(5, "open")
+    seed.no_comment_url()
+    note = tmp_path / "note.md"
+    note.write_text("A note.")
+
+    assert fake(store).issue_comment_url(5, str(note)) == ""
+    assert seed.comments_of(5) == ["A note."]
+
+
+def test_a_pr_title_seeded_reads_back_and_is_what_a_retitle_replaces(seed, store):
+    seed.pr(50, "open", "topic", "main")
+    seed.pr_title(50, "old title")
+    seeded = seed.pr_title_of(50)
+    fake(store).pr_title_edit(50, "New title")
+
+    assert (seeded, seed.pr_title_of(50)) == ("old title", "New title")
+
+
+def test_labels_seeded_as_dropped_never_land_on_a_created_pr(seed, store, tmp_path):
+    seed.next_pr(40)
+    seed.pr_label_drops("needs review", "wip")
+    body = tmp_path / "body.md"
+    body.write_text("Closes #3\n")
+
+    fake(store).pr_create("main", "orch/3-x", "New PR", str(body),
+                          labels=["ci", "needs review", "wip"])
+
+    assert seed.pr_labels_of(40) == ["ci"]
+
+
+def test_an_emptied_quota_answers_no_pool_then_only_the_pools_seeded_after(seed, store):
+    seed.quota("core", 0, 5000, 2000000000)
+    seed.quota_empty()
+    emptied = fake(store).limits.pools()
+    seed.quota("graphql", 7, 5000, 2100000000)
+
+    assert (emptied, fake(store).limits.pools()) == ("", "graphql\t7\t5000\t2100000000\n")
