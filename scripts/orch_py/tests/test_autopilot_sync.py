@@ -125,6 +125,19 @@ def test_sync_finish_takes_orch_sync_off_and_releases_the_claim(
     assert seed.claim_held(145) is False
 
 
+def test_sync_finish_on_a_recorded_issue_that_is_no_number_dies_with_gh_s_reason(
+        root, seed, store, capsys):
+    hold_flow(root, slug="x", phase="done", issue="abc")
+    refusal = 'could not resolve to an Issue with the number of "abc"'
+    seed.fail("adapter_issue_relabel", refusal)
+    before = snapshot(store)
+
+    assert (run_ap(seed, root, AUTOPILOT, "sync-finish"), capsys.readouterr()) == (
+        1, ("", "orch: could not remove orch:sync on issue #abc: %s - writes that landed:"
+                " none; the claim stays held\n" % refusal))
+    assert snapshot(store) == before
+
+
 def test_sync_finish_failing_on_the_release_passes_the_transition_s_message_through(
         root, seed, capsys, syncing):
     seed.fail("adapter_claim_delete", "HTTP 500")

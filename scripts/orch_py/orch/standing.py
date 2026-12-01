@@ -49,7 +49,7 @@ from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Seq
 
 from orch.common import (die, plain_number, read_raw, stdout_write, temp_text_file,
                          text_file_append)
-from orch.flow_state import now, phase_write_try
+from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_die, gh_reason, label_listed
 from orch.handoff import PHASES, handoff_check, handoff_comment_post_url
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
@@ -418,7 +418,8 @@ class Chain:
             ("remove", "removed", label) for label in remove]
         self.step(", ".join("%s %s" % (past, label) for _, past, label in pairs),
                   ", ".join("%s %s" % (verb, label) for verb, _, label in pairs),
-                  lambda: self.gh.issue_relabel(int(self.issue), add=add, remove=remove))
+                  lambda: self.gh.issue_relabel(recorded_number(self.issue), add=add,
+                                                remove=remove))
 
     def timeline(self, purpose: str, note: Optional[Tuple[str, str]] = None):
         """The issue's comments, read once; dies naming <purpose> and why
@@ -452,13 +453,13 @@ class Chain:
                             "could not write the temp file to " + what + landed,
                             self.mkstemp) as body:
             self.put("tried", name)
-            self.step(name, what, lambda: self.gh.issue_comment(int(self.issue), body))
+            self.step(name, what, lambda: self.gh.issue_comment(recorded_number(self.issue), body))
 
     def release(self) -> None:
         """Removes orch:running, then deletes the claim ref, last."""
         self.relabel(remove=[STANDING_RUNNING_LABEL])
         self.step("deleted the claim ref", "delete the claim ref",
-                  lambda: self.gh.claim_delete(int(self.issue)))
+                  lambda: self.gh.claim_delete(recorded_number(self.issue)))
 
 
 # --- chain transitions ----------------------------------------------------------
@@ -483,7 +484,7 @@ def standing_move_label(chain: Chain, phase: str) -> None:
     label it carries removed - in one edit, noted as "moved the phase label
     to <label>". A failed read of its labels dies with the writes that
     landed."""
-    n = int(chain.issue)
+    n = recorded_number(chain.issue)
     try:
         _, labels = chain.gh.issue_state_labels(n)
     except GhFailed as failed:
