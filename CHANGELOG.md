@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.0.28
+
+`orch.sh review ci` now exits 2, not 1, when its wait store breaks: a wait it
+cannot key, a wait folder it cannot make, or a total it cannot store. Exit 1
+now means only a `failing` or `unreachable` verdict. `spec-review wait` keeps
+exiting 1 on the same deaths. Inside the wait module, `Guard.open` and
+`StoredTotal.open` take the `code` their wait-store deaths exit with (default
+1), as the shared mkdir-p helper now does; both open waits answer the limit
+check as `limited_check` (`Guard.check` is gone); the stored total's writer
+returns nothing; and the module's docstrings name only what exists.
+
 ## 7.0.27
 
 `spec-review check` no longer crashes after saving `view.md` when `batch.md`

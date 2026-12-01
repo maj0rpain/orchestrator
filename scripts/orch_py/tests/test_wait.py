@@ -1,7 +1,7 @@
 """The wait module's handling of a GitHub rate limit inside a re-callable
 wait, against a clock and a sleep the test hands in, with the orchestrator
 directory under tmp_path: the provisional guard of a read made before the
-wait's key is known and its check, the ORCH_WAIT_BLOCK knob check, the
+wait's key is known and its limited_check, the ORCH_WAIT_BLOCK knob check, the
 limited mark that ends a call as still running, and the decision whether a
 limit wait fits in what is left of the block."""
 from __future__ import annotations
@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, died_of
+from conftest import NOW, WAIT_CODES, died_of, unmakeable_wait_folder
 from conftest import FakeClock as Clock
 
 KEY = "review ci 4 0123abc"
@@ -22,14 +22,16 @@ def orch_dir(tmp_path):
     return str(tmp_path / ".orchestrator")
 
 
-def guarded(tmp_path, block="5", clock=None, name="4"):
+def guarded(tmp_path, block="5", clock=None, name="4", **given):
     clock = Clock() if clock is None else clock
-    return wait.Guard.open(orch_dir(tmp_path), name, block, clock=clock, sleep=clock.sleep)
+    return wait.Guard.open(orch_dir(tmp_path), name, block, clock=clock, sleep=clock.sleep,
+                           **given)
 
 
-def opened(tmp_path, block="5", clock=None, key=KEY):
+def opened(tmp_path, block="5", clock=None, key=KEY, **given):
     clock = Clock() if clock is None else clock
-    return wait.StoredTotal.open(orch_dir(tmp_path), key, block, clock=clock, sleep=clock.sleep)
+    return wait.StoredTotal.open(orch_dir(tmp_path), key, block, clock=clock, sleep=clock.sleep,
+                                 **given)
 
 
 # --- the provisional guard ---------------------------------------------------
@@ -44,7 +46,7 @@ def test_the_guard_marks_under_its_provisional_name_and_clears_an_old_mark(tmp_p
 
     assert guard.mark == str(folder / "pending-4.limited")
     assert not Path(guard.mark).exists()
-    assert guard.check() is True
+    assert guard.limited_check() is True
 
 
 # --- the limited mark ----------------------------------------------------------
@@ -149,25 +151,53 @@ def test_a_bad_block_dies_through_the_dier_given(capsys, value, message, code):
 # --- a failed key, folder or total write -----------------------------------------
 
 
-def test_a_wait_that_cannot_be_keyed_dies_making_no_folder(tmp_path, capsys):
-    code, out, err = died_of(capsys, lambda: opened(tmp_path, key="review ci \ud800"))
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_guard_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
+        tmp_path, capsys, given, code):
+    unmakeable_wait_folder(tmp_path)
 
-    assert (code, out, err) == (1, "", "orch: could not key the wait\n")
+    died = died_of(capsys, lambda: guarded(tmp_path, **given))
+
+    assert died == (code, "", "orch: could not create %s/.orchestrator/wait\n"
+                    % tmp_path)
+
+
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_wait_that_cannot_be_keyed_dies_with_its_code_making_no_folder(
+        tmp_path, capsys, given, code):
+    died = died_of(capsys, lambda: opened(tmp_path, key="review ci \ud800", **given))
+
+    assert died == (code, "", "orch: could not key the wait\n")
     assert not (tmp_path / ".orchestrator").exists()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_total(
-        tmp_path, capsys):
+        tmp_path, capsys, given, code):
     clock = Clock()
-    total = opened(tmp_path, block="1", clock=clock)
+    total = opened(tmp_path, block="1", clock=clock, **given)
     folder = tmp_path / ".orchestrator" / "wait"
     folder.chmod(0o555)
     try:
-        code, out, err = died_of(capsys, lambda: total.tick("5"))
+        died = died_of(capsys, lambda: total.tick("5"))
     finally:
         folder.chmod(0o755)
 
-    assert (code, out, err) == (1, "", "orch: could not store the wait\n")
+    assert died == (code, "", "orch: could not store the wait\n")
     assert sorted(p.name for p in folder.iterdir()) == [Path(total.file).name]
     assert Path(total.file).read_text() == "1800000000\n0\n"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_a_limited_total_that_cannot_be_stored_dies_with_its_code(tmp_path, capsys):
+    total = opened(tmp_path, code=2)
+    assert total.limit_fits(60) is False
+    folder = tmp_path / ".orchestrator" / "wait"
+    folder.chmod(0o555)
+    try:
+        died = died_of(capsys, total.limited_check)
+    finally:
+        folder.chmod(0o755)
+
+    assert died == (2, "", "orch: could not store the wait\n")

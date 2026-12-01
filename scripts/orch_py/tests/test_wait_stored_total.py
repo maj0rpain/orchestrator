@@ -16,17 +16,17 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, died_of
+from conftest import NOW, WAIT_CODES, died_of, unmakeable_wait_folder
 from conftest import FakeClock as Clock
 
 GOLDEN = Path(__file__).resolve().parent / "wait"
 # The fixed key the golden total is stored under.
 KEY = "spec-review wait /golden/round fidelity testability"
 
-def opened(tmp_path, block="5", clock=None, key=KEY):
+def opened(tmp_path, block="5", clock=None, key=KEY, **given):
     clock = Clock() if clock is None else clock
     return wait.StoredTotal.open(str(tmp_path / ".orchestrator"), key, block,
-                                 clock=clock, sleep=clock.sleep)
+                                 clock=clock, sleep=clock.sleep, **given)
 
 
 def stored_at(tmp_path, golden, key=KEY):
@@ -129,24 +129,25 @@ def test_forget_removes_the_total_and_its_limited_mark(tmp_path):
     assert total.mark == total.file + ".limited"
 
 
-def test_a_wait_folder_that_cannot_be_created_dies_naming_it(tmp_path, capsys):
-    (tmp_path / ".orchestrator").mkdir()
-    (tmp_path / ".orchestrator" / "wait").write_text("a file\n")
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_wait_folder_that_cannot_be_created_dies_with_its_code_naming_it(
+        tmp_path, capsys, given, code):
+    unmakeable_wait_folder(tmp_path)
 
-    code, out, err = died_of(capsys, lambda: opened(tmp_path))
+    died = died_of(capsys, lambda: opened(tmp_path, **given))
 
-    assert (code, out, err) == (
-        1, "", "orch: could not create %s/.orchestrator/wait\n" % tmp_path)
+    assert died == (code, "", "orch: could not create %s/.orchestrator/wait\n" % tmp_path)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_total_that_cannot_be_stored_dies(tmp_path, capsys):
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_fresh_total_that_cannot_be_stored_dies_with_its_code(tmp_path, capsys, given, code):
     folder = tmp_path / ".orchestrator" / "wait"
     folder.mkdir(parents=True)
     folder.chmod(0o555)
     try:
-        code, out, err = died_of(capsys, lambda: opened(tmp_path))
+        died = died_of(capsys, lambda: opened(tmp_path, **given))
     finally:
         folder.chmod(0o755)
 
-    assert (code, out, err) == (1, "", "orch: could not store the wait\n")
+    assert died == (code, "", "orch: could not store the wait\n")
