@@ -33,14 +33,6 @@ def test_report_writes_the_golden_page_byte_for_byte(tmp_path, capsys, name):
     assert capsys.readouterr() == (str(out) + "\n", "")
 
 
-@pytest.fixture
-def run_dir(tmp_path):
-    """A copy of the full/ run directory, at tmp_path/run."""
-    path = tmp_path / "run"
-    shutil.copytree(os.path.join(AUDIT_FIXTURES, "full"), str(path))
-    return path
-
-
 def listing(tmp_path):
     """Every path under <tmp_path>, relative to it."""
     return sorted(os.path.relpath(os.path.join(d, name), str(tmp_path))
@@ -137,12 +129,12 @@ MALFORMED = [
 
 @pytest.mark.parametrize("name, old, new, message", MALFORMED,
                          ids=[case[3][:60] for case in MALFORMED])
-def test_report_refuses_a_malformed_run_writing_nothing(tmp_path, capsys, run_dir, name, old,
+def test_report_refuses_a_malformed_run_writing_nothing(tmp_path, capsys, full_run, name, old,
                                                         new, message):
     out = tmp_path / "report.html"
     out.write_text("earlier report\n")
-    edit(run_dir / name, old, new)
-    refused(tmp_path, capsys, run_dir, out, message)
+    edit(full_run / name, old, new)
+    refused(tmp_path, capsys, full_run, out, message)
 
 
 # Each malformed nothing-found run: what follows its ranked file's @@ none
@@ -163,37 +155,37 @@ def test_report_refuses_a_malformed_nothing_found_run(tmp_path, capsys, tail, me
     refused(tmp_path, capsys, run, tmp_path / "report.html", message)
 
 
-def test_report_refuses_a_top_with_no_findings(tmp_path, capsys, run_dir):
-    ranked = run_dir / "ranked.md"
+def test_report_refuses_a_top_with_no_findings(tmp_path, capsys, full_run):
+    ranked = full_run / "ranked.md"
     ranked.write_text(ranked.read_text().split("@@ finding 1\n")[0])
-    refused(tmp_path, capsys, run_dir, tmp_path / "report.html",
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html",
             "ranked.md has @@ top and no findings")
 
 
-def test_report_names_the_area_file_line_of_a_hunters_category(tmp_path, capsys, run_dir):
-    edit(run_dir / "area-2.md", "Evidence: friction\n", "Category: cheese\nEvidence: friction\n")
-    edit(run_dir / "ranked.md", "Category: enhancement\nFix/Workaround", "Fix/Workaround")
-    refused(tmp_path, capsys, run_dir, tmp_path / "report.html",
+def test_report_names_the_area_file_line_of_a_hunters_category(tmp_path, capsys, full_run):
+    edit(full_run / "area-2.md", "Evidence: friction\n", "Category: cheese\nEvidence: friction\n")
+    edit(full_run / "ranked.md", "Category: enhancement\nFix/Workaround", "Fix/Workaround")
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html",
             "area-2.md line 4: finding 2's Category: 'cheese' is not one of bug enhancement"
             " documentation")
 
 
-def test_report_refuses_a_run_with_no_record(tmp_path, capsys, run_dir):
-    (run_dir / "record").unlink()
-    refused(tmp_path, capsys, run_dir, tmp_path / "report.html",
-            "%s holds no audit run record: make a run with orch.sh audit begin" % run_dir)
+def test_report_refuses_a_run_with_no_record(tmp_path, capsys, full_run):
+    (full_run / "record").unlink()
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html",
+            "%s holds no audit run record: make a run with orch.sh audit begin" % full_run)
 
 
-def test_report_refuses_a_record_naming_no_commit(tmp_path, capsys, run_dir):
-    (run_dir / "record").write_text("kind code\ncommit 0123abc")
-    refused(tmp_path, capsys, run_dir, tmp_path / "report.html",
-            "%s/record names no kind or no commit" % run_dir)
+def test_report_refuses_a_record_naming_no_commit(tmp_path, capsys, full_run):
+    (full_run / "record").write_text("kind code\ncommit 0123abc")
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html",
+            "%s/record names no kind or no commit" % full_run)
 
 
-def test_report_refuses_a_run_with_no_ranked_file(tmp_path, capsys, run_dir):
-    (run_dir / "ranked.md").unlink()
-    refused(tmp_path, capsys, run_dir, tmp_path / "report.html",
-            "%s holds no ranked.md" % run_dir)
+def test_report_refuses_a_run_with_no_ranked_file(tmp_path, capsys, full_run):
+    (full_run / "ranked.md").unlink()
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html",
+            "%s holds no ranked.md" % full_run)
 
 
 @pytest.mark.parametrize("old, new", [
@@ -202,24 +194,24 @@ def test_report_refuses_a_run_with_no_ranked_file(tmp_path, capsys, run_dir):
     ("Title: Deepen d.sh\n", "Title: See the report and `finding 2`\n"),
     ("Evidence: not a field\n", "finding 9 and this report\n"),
 ])
-def test_report_takes_a_reference_split_spanned_or_fenced(tmp_path, capsys, run_dir,
+def test_report_takes_a_reference_split_spanned_or_fenced(tmp_path, capsys, full_run,
                                                          old, new):
-    edit(run_dir / "ranked.md", old, new)
+    edit(full_run / "ranked.md", old, new)
     assert orch_audit(FakeGit(toplevel=CHECKOUT), "report",
-                      str(run_dir), str(tmp_path / "report.html")) == 0
+                      str(full_run), str(tmp_path / "report.html")) == 0
 
 
-def test_report_reads_a_top_number_with_leading_zeros_as_decimal(tmp_path, capsys, run_dir):
+def test_report_reads_a_top_number_with_leading_zeros_as_decimal(tmp_path, capsys, full_run):
     # Bash's range check read `@@ top 010` as 10 but its title lookup as octal
     # 8; the ruling on #3985 keeps the decimal reading, as #3979 did for
     # Overlaps:, so 010 names finding 10.
-    edit(run_dir / "ranked.md", "@@ top 1\n", "@@ top 010\n")
-    with open(str(run_dir / "ranked.md"), "a") as f:
+    edit(full_run / "ranked.md", "@@ top 1\n", "@@ top 010\n")
+    with open(str(full_run / "ranked.md"), "a") as f:
         for n in range(4, 11):
             f.write("@@ finding %d\nTitle: Finding number %d\nCategory: bug\nLocation: z.sh:%d\n"
                     % (n, n, n))
     out = tmp_path / "report.html"
-    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(run_dir), str(out)) == 0
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(full_run), str(out)) == 0
     top = out.read_text().split('<section id="top"', 1)[1].split("</section>", 1)[0]
     assert 'href="#finding-010">Finding 010: Finding number 10</a>' in top
 

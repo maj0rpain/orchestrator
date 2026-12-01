@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import CHECKOUT, GH_502, checkout, labels_doc, orch_issue
+from orch import audit
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -678,8 +679,7 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 def audit_body(sha, *locations):
     """An audit-filed body, as the audit module renders one."""
-    return "A finding.\n\n" + "".join("**Location:** `%s`\n\n" % l for l in locations) \
-        + "**Audited at:** %s\n\n" % sha
+    return audit.audit_body_render("A finding.\n", sha, locations)
 
 
 def audited_repo(**changed):

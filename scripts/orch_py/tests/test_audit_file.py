@@ -6,7 +6,6 @@ GitHub call. Every case checks that no body temp file is left behind."""
 from __future__ import annotations
 
 import io
-import os
 import shutil
 import sys
 import tempfile
@@ -17,8 +16,8 @@ from orch import audit
 from orch.filed_finding import FILED_CATEGORY_NAMES
 from orch.git import FakeGit
 from conftest import (
-    AUDIT_USAGE, GH_502, edit, fake, labels_doc, labels_of, orch_audit, read, snapshot,
-    write_labels_doc,
+    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, edit, fake, labels_doc, labels_of, orch_audit, read,
+    snapshot, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -350,8 +349,6 @@ def test_the_report_a_span_and_a_fence_are_no_reference(seed, store, root, findi
 
 # --- a run's picked findings: file --run ---------------------------------------
 
-# The committed run directory whose two area files a batch run reads.
-FULL_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "audit_report", "full")
 # The commit the run's record names: not HEAD, which has moved on since.
 RECORDED = "abcdef0123456789abcdef0123456789abcdef01"
 RANKED = """@@ scope the audit's scope
@@ -395,7 +392,7 @@ def batch(tmp_path, seed, store):
     path = tmp_path / "run"
     path.mkdir()
     for name in ("area-1.md", "area-2.md"):
-        shutil.copy(os.path.join(FULL_RUN, name), str(path / name))
+        shutil.copy(str(AUDIT_FIXTURES / "full" / name), str(path / name))
     for name, text in (("record", "kind code\ncommit %s\n" % RECORDED), ("ranked.md", RANKED)):
         (path / name).write_text(text)
     (store / "labels").write_text("needs-triage\t000000\tThe repo's own\n")
