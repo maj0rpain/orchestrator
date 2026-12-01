@@ -616,6 +616,18 @@ def number_of(text: str) -> int:
 Pools = Callable[[], str]
 
 
+def limit_line(reset: int, clauses: List[str]) -> str:
+    """The one limit line, naming <reset>, each failed write of the GitHub
+    limit record in <clauses> joined on after " - ", as the bash gh adapter
+    joined them."""
+    line = (
+        "GitHub API rate limit reached - it resets at %s. An autopilot session"
+        " ends its turn now and does not retry; the watcher picks the work up"
+        " after the reset." % epoch_iso(reset)
+    )
+    return line + " - " + "; ".join(clauses) if clauses else line
+
+
 class Limits:
     """The one limit handler, for the real adapter's calls and the fake's
     injected failures alike.
@@ -630,13 +642,13 @@ class Limits:
     line each, raising GhFailed when it cannot: the read is never retried nor
     handled.
 
-    A limit given up on is recorded in an autopilot process
-    (orch.autopilot's github_limit_record: the GitHub limit pause under the
-    main checkout <main_checkout> answers, and a session's hit file), each
-    failed write one clause joined onto the limit line after " - ", as the
-    bash gh adapter joined them. The limit line names the reset the record
-    returns: in an autopilot process the one it records, capped at an hour
-    ahead, and in any other the reset as read.
+    run makes the GitHub limit record of a limit given up on itself
+    (orch.autopilot's github_limit_record: in an autopilot process the
+    GitHub limit pause under the main checkout <main_checkout> answers, and
+    a session's hit file), then builds the limit line with limit_line from
+    the reset and the failed-write clauses that record returns: the reset
+    it records in an autopilot process, capped at an hour ahead, and in any
+    other the reset as read.
 
     Two settings serve a re-callable wait, `review ci`'s: <wait>, the open
     wait (an orch.wait OpenWait), asked whether a first secondary limit's
@@ -679,7 +691,9 @@ class Limits:
                     self.sleep(nap)
                     retried = True
                     continue
-                raise GhFailed(message_line(self.message())) from None
+                reset, clauses = github_limit_record(self.env, self.reset(), self.now(),
+                                                     self.main_checkout)
+                raise GhFailed(message_line(limit_line(reset, clauses))) from None
 
     def reset(self) -> int:
         """The epoch second a limit is waited out until: the latest reset
@@ -695,20 +709,6 @@ class Limits:
             if len(fields) >= 4 and plain_number(fields[1]) and int(fields[1]) == 0:
                 latest = max(latest, number_of(fields[3]))
         return latest or int(self.now()) + LIMIT_RESET_FALLBACK
-
-    def message(self) -> str:
-        """The one limit line, naming the reset the GitHub limit record
-        returns - the one this call records, capped in an autopilot process,
-        as read otherwise - any failed write of the record joined on after
-        " - "."""
-        reset, clauses = github_limit_record(self.env, self.reset(), self.now(),
-                                             self.main_checkout)
-        line = (
-            "GitHub API rate limit reached - it resets at %s. An autopilot session"
-            " ends its turn now and does not retry; the watcher picks the work up"
-            " after the reset." % epoch_iso(reset)
-        )
-        return line + " - " + "; ".join(clauses) if clauses else line
 
 
 # --- claims -------------------------------------------------------------------
