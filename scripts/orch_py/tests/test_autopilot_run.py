@@ -560,6 +560,18 @@ def test_the_session_log_says_how_much_core_and_graphql_usage_changed(w):
     assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
 
 
+def test_a_malformed_pool_line_is_passed_over_for_a_later_real_line_of_that_pool(w):
+    w.seed.quota_line("core\tmany\t5000\t9999999999")
+    w.seed.quota("core", 5000, 5000, 9999999999)
+    w.seed.quota("graphql", 4950, 5000, 9999999999)
+    w.starter.release = [7]
+    w.starter.effect = usage_after(w)
+
+    w.run()
+
+    assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
+
+
 def test_a_failed_rate_limit_read_at_the_start_writes_no_usage_line(w):
     w.seed.fail("adapter_rate_limit", "HTTP 502")
     w.starter.release = [7]

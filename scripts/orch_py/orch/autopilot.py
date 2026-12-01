@@ -60,8 +60,10 @@ from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.triage_labels import TriageLabels
 
 if TYPE_CHECKING:
-    # orch.standing imports this module through orch.gh, so only the checker
-    # reads it here; each function imports what it runs.
+    # orch.gh imports this module at its own import, and orch.standing
+    # through it, so only the checker reads them here; each function
+    # imports what it runs.
+    from orch.gh import Pool
     from orch.standing import Standing
 
 # A GitHub pause is never recorded further ahead than this many seconds:
@@ -983,25 +985,21 @@ def github_early_file(main: str, pool: str) -> str:
 
 def github_early(ap: Autopilot, gh, main: str, reserve: int) -> None:
     """The early GitHub pause, bash autopilot_github_early: reads the pools
-    and, for each with less than <reserve> (the github-reserve setting)
-    percent of its limit left, records its reset, capped at an hour from
-    now, in the pool's early file under <main> (kept if later). A reserve of
-    0 reads nothing; a failed or empty read pauses nothing."""
+    and, for the core and graphql Pool records with less than <reserve> (the
+    github-reserve setting) percent of their limit left, records each one's
+    reset, capped at an hour from now, in the pool's early file under <main>
+    (kept if later). A reserve of 0 reads nothing; a failed or empty read
+    pauses nothing."""
     if reserve <= 0:
         return
     pools = pools_read(gh)
-    if pools is None:
-        return
     now = ap.clock()
-    for line in pools.split("\n"):
-        fields = line.split(None, 3)
-        if len(fields) != 4 or fields[0] not in ("core", "graphql") \
-                or not all(plain_number(field) for field in fields[1:]):
+    for pool in pools:
+        if pool.name not in ("core", "graphql"):
             continue
-        remaining, limit, reset = (int(field) for field in fields[1:])
-        if limit <= 0 or remaining * 100 >= reserve * limit or reset <= now:
+        if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
-        if not pause_put(github_early_file(main, fields[0]), github_reset_cap(reset, now)):
+        if not pause_put(github_early_file(main, pool.name), github_reset_cap(pool.reset, now)):
             warn("could not write the early GitHub pause under " + main)
 
 
@@ -1716,33 +1714,28 @@ def review_budget_record(ap: Autopilot, side: str) -> None:
     state_write_many(state_file, [("budget", str(budget))], ap.clock)
 
 
-def pools_read(gh) -> Optional[str]:
-    """GitHub's core and graphql pools, one per line - the one quiet read,
-    never retried nor handled; None when it fails or is empty."""
-    from orch.gh import GhFailed
+def pools_read(gh) -> List[Pool]:
+    """GitHub's core and graphql pools as Pool records - the one quiet
+    read, never retried nor handled; none when it fails or is empty."""
+    from orch.gh import GhFailed, pools_parse
 
     try:
-        pools = gh.limits.pools()
+        answer = gh.limits.pools()
     except GhFailed:
-        return None
-    return pools or None
+        return []
+    return pools_parse(answer)
 
 
-def github_usage(before: Optional[str], after: Optional[str]) -> Optional[str]:
-    """The change in core and graphql usage from the pools <before> to the
-    pools <after> as one line, "core <n>, graphql <m>"; None when either
+def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
+    """The change in core and graphql usage from the Pool records <before>
+    to those <after> as one line, "core <n>, graphql <m>"; None when either
     read failed or names no such pool. A pool that reset meanwhile counts
     as no usage."""
-    if not before or not after:
-        return None
 
-    def used(pools: str, pool: str) -> Optional[int]:
-        for line in pools.split("\n"):
-            fields = line.split()
-            if len(fields) >= 3 and fields[0] == pool:
-                if not (plain_number(fields[1]) and plain_number(fields[2])):
-                    return None
-                return int(fields[2]) - int(fields[1])
+    def used(pools: List[Pool], name: str) -> Optional[int]:
+        for pool in pools:
+            if pool.name == name:
+                return pool.limit - pool.remaining
         return None
 
     parts = []
@@ -1943,7 +1936,7 @@ def run_session(ap: Autopilot, main: str, side: str, issue: str, recorded: str,
         stopped = 1
     if stopped != 0:
         log_append(log, "autopilot run: could not stop every verification run of %s\n" % side)
-    usage = github_usage(before, pools_read(gh) if before else None)
+    usage = github_usage(before, pools_read(gh) if before else [])
     if usage is not None:
         log_append(log, "autopilot run: GitHub API usage this session: %s\n" % usage)
     return session_end(ap, main, issue, phase, log, rc, mine)

@@ -11,8 +11,9 @@ import os
 
 import pytest
 
-from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue,
-                     Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks, parse_user)
+from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Pool, StateRow,
+                     SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
+                     parse_user, pools_parse)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -1499,6 +1500,28 @@ def limit_failure(gh):
     return failed.value.stderr
 
 
+def test_the_pool_lines_parse_into_named_pools_with_numbers():
+    assert pools_parse(pools(0, 12)) == [
+        Pool("core", 0, 5000, 2000000000),
+        Pool("graphql", 12, 5000, 2100000000),
+    ]
+
+
+@pytest.mark.parametrize("line", [
+    "core\t0\t5000",
+    "core\t0\tmany\t2000000000",
+    "core\t0\t5000\t2000000000x",
+    "core\t0\t5000\t2000000000\textra",
+], ids=["too-few-fields", "a-non-number", "a-number-with-trailing-text", "five-fields"])
+def test_a_malformed_pool_line_is_dropped_beside_a_real_one(line):
+    assert pools_parse(line + "\ngraphql\t7\t5000\t2100000000\n") == [
+        Pool("graphql", 7, 5000, 2100000000)]
+
+
+def test_a_blank_pool_answer_parses_to_no_pools():
+    assert pools_parse("") == []
+
+
 def test_a_primary_limit_fails_once_naming_the_latest_exhausted_reset(fixture_gh):
     fixture_gh.reply(BODY, stderr="gh: API rate limit exceeded for user ID 1. (HTTP 403)\n", exit=1)
     fixture_gh.reply(RATE_LIMIT, pools(0, 0))
@@ -1514,6 +1537,13 @@ def test_a_primary_limit_fails_once_naming_the_latest_exhausted_reset(fixture_gh
 def test_only_a_pool_at_zero_remaining_sets_the_reset(fixture_gh):
     fixture_gh.reply(BODY, stderr="API rate limit already exceeded\n", exit=1)
     fixture_gh.reply(RATE_LIMIT, pools(0, 12))
+
+    assert "resets at 2033-05-18T03:33:20Z." in limit_failure(real_gh(fixture_gh))
+
+
+def test_a_malformed_exhausted_pool_line_sets_no_reset_beside_a_real_one(fixture_gh):
+    fixture_gh.reply(BODY, stderr="API rate limit already exceeded\n", exit=1)
+    fixture_gh.reply(RATE_LIMIT, "graphql\t0\t5000\t2100000000s\ncore\t0\t5000\t2000000000\n")
 
     assert "resets at 2033-05-18T03:33:20Z." in limit_failure(real_gh(fixture_gh))
 
