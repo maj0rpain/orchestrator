@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.42
+
+The handoff module picks its Handoff store once: `handoff_store` returns a
+file or comment store whose methods doctor, phase advance, review, the
+spec-review prompt, redo and `handoff path` call, in place of nine
+file-or-comment switches. Its three result sets are enums, and the verbs'
+arity check returns their arguments: a behaviour-preserving refactor.
+
 ## 7.0.41
 
 The autopilot tests' local gh fakes are named for what they count,
