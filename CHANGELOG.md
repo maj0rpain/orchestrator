@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.0.37
+
+The test suite names its shared test values once, in conftest: the pinned
+clock is `PINNED_CLOCK`, which `archive_clock` returns, its ISO 8601 form
+`PINNED_STAMP` and its archive form `ARCHIVE_STAMP`; the autopilot-only env is
+`AUTOPILOT_ONLY` and the CLAUDECODE-only env `CLAUDE_DETECTED`, so `CLAUDE`
+and `AUTOPILOT` each keep one meaning. Every local copy, and test_phase's
+`CLAUDE_AUTOPILOT`, is gone. No test changes the value it passes or the
+environment it runs in.
+
 ## 7.0.36
 
 The test suite's shared helpers follow the coding standards: conftest's
