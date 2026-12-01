@@ -224,12 +224,13 @@ def refused(capsys, main, *signals):
         Git(cwd=str(main)), str(main), ENV, *signals))
 
 
-def test_a_flow_mid_pipeline_is_busy_exit_3(main, capsys):
-    hold_flow(main, slug="foo", phase="implement")
+@pytest.mark.parametrize("phase", ["spec", "implement", "review"])
+def test_a_flow_mid_pipeline_is_busy_exit_3(main, capsys, phase):
+    hold_flow(main, slug="foo", phase=phase)
 
     assert refused(capsys, main, "flow", "branch") == (3, "", (
-        "orch: busy: a flow is mid-pipeline (slug: foo, phase: implement)\n"
-        "     One flow at a time - finish it, or run /orchestrator:abort.\n"))
+        "orch: busy: a flow is mid-pipeline (slug: foo, phase: %s)\n"
+        "     One flow at a time - finish it, or run /orchestrator:abort.\n" % phase))
 
 
 def test_a_flow_whose_state_cannot_be_read_is_busy_exit_3(main, capsys):
