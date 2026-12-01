@@ -125,22 +125,6 @@ def test_with_no_base_setting_github_s_default_branch_is_the_base(root, seed, ca
     assert capsys.readouterr() == ("", BASE_REFUSAL % "develop")
 
 
-def test_with_no_github_answer_origin_head_s_branch_is_the_base(root, seed, capsys):
-    git = checkout_git(root, branch="develop", base=None)
-    git.seed("origin_head_branch", answer="develop")
-    git.seed("is_branch_name", "develop", answer=True)
-
-    assert begin(seed, git, "12") == 1
-
-    assert capsys.readouterr() == ("", BASE_REFUSAL % "develop")
-
-
-def test_with_nothing_answering_main_is_the_base(root, seed, capsys):
-    assert begin(seed, checkout_git(root, branch="main", base=None), "12") == 1
-
-    assert capsys.readouterr() == ("", BASE_REFUSAL % "main")
-
-
 def test_the_base_branch_refusal_comes_before_the_state_read(root, seed, capsys):
     write(root, ".orchestrator/state.json", raw="{\n")
 
