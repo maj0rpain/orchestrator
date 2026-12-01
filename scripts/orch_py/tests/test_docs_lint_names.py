@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, git_repo, lint_section, run_git, write
+from conftest import answered, git_repo, lint_section, write, write_staged
 from orch import docs_lint
 from orch.docs_lint.names import (scan_builtin_command_names, scan_old_glossary_names,
                                   scan_old_names, scan_orch_names, scan_skill_names)
@@ -21,9 +21,7 @@ def tracked(root, files, untracked=()):
     """<root> a git repo holding <files> (path: text) tracked and the
     <untracked> files (path: text) beside them: its path, a str."""
     git_repo(root)
-    for path, text in files.items():
-        write(root, path, raw=text)
-    run_git(root, "add", "-A")
+    write_staged(root, files)
     for path, text in untracked:
         write(root, path, raw=text)
     return str(root)

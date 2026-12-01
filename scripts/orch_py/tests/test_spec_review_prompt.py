@@ -9,10 +9,11 @@ the issue's live plan handoff comment."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
-from conftest import byte_stdout, flow_state, orch_spec_review, state_json
+from conftest import byte_stdout, flow_state, orch_spec_review, state_json, write
 
 AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 UNKNOWN = ("orch: unknown lens 'clarity'"
@@ -38,10 +39,7 @@ def fetched(directory):
 
 
 def plan_file(root):
-    path = root / ".orchestrator" / "handoff" / "01-plan.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("## Decisions\n- one\n")
-    return path
+    return write(root, Path(".orchestrator", "handoff", "01-plan.md"), "## Decisions", "- one")
 
 
 def prompt(root, *args, seed=None, env=None):

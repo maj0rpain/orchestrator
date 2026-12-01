@@ -1324,8 +1324,8 @@ HANDOFFS_AT = {
 
 def complete_handoff(path, name):
     """A complete <name> handoff at <path>, a Path, every section filled."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name]))
+    write(path.parent, path.name,
+          raw="".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name]))
 
 
 def flow(tmp_path, phase="spec", handoffs=None, **state):
