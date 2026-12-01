@@ -47,7 +47,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Callable, Dict, List, Mapping, Optional, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, die, exit_status,
@@ -58,6 +58,11 @@ from orch.git import Git
 from orch.host import host_detect, plugin_cmd
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.triage_labels import TriageLabels
+
+if TYPE_CHECKING:
+    # orch.standing imports this module through orch.gh, so only the checker
+    # reads it here; each function imports what it runs.
+    from orch.standing import Standing
 
 # A GitHub pause is never recorded further ahead than this many seconds:
 # no GitHub limit names a later reset.
@@ -1089,12 +1094,13 @@ def cleanup_stale(ap: Autopilot, main: str, claims) -> int:
     return released
 
 
-def done_read(gh) -> List[List[str]]:
+def done_read(gh) -> List[Tuple[str, Standing]]:
     """The tick's one read of the open orch:done issues, bash
     autopilot_done_read: the done table from the listed rows, with no
-    per-issue read - `[<issue>, <running>, <sync>, <human>]` for each issue
-    whose row reads OPEN and still at orch:done, each flag "0" or "1". A
-    failed listing warns once and gives none; it does not stop the tick."""
+    per-issue read - `(<issue>, <standing>)` for each issue whose row reads
+    OPEN and still at orch:done, oldest first, <standing> the Standing its
+    row gives. A failed listing warns once and gives none; it does not stop
+    the tick."""
     from orch.gh import GhFailed, gh_reason
     from orch.standing import phase_label, standing_of
 
@@ -1110,34 +1116,39 @@ def done_read(gh) -> List[List[str]]:
         standing = standing_of(row.state, row.labels)
         if standing.state != "OPEN" or not standing.is_done():
             continue
-        table.append([str(row.number)] + [
-            "1" if flag else "0" for flag in (standing.running, standing.sync, standing.human)])
+        table.append((str(row.number), standing))
     return table
 
 
-def close_missed(ap: Autopilot, gh, table: List[List[str]]) -> List[List[str]]:
+def close_missed(ap: Autopilot, gh,
+                 table: List[Tuple[str, Standing]]) -> List[Tuple[str, Standing]]:
     """The merged-PR backstop (#2478), run every tick whatever the
-    auto-sync setting, from the done <table>: pr's close_missed_rows called
-    in-process, not at all for an empty table. The table less every issue
-    it closed. A failed close keeps just that issue, and a failed read - or
-    a death in the close - the whole table, after its warning: the tick
-    never stops on it."""
-    from orch.pr import close_missed_rows
+    auto-sync setting, from the done <table>: pr's close_missed_issues
+    called in-process on its issues not carrying orch:running, oldest
+    first - orch:sync and needs-human do not stop it - and not at all when
+    there are none. The table less every issue it closed. A failed close
+    keeps just that issue, and a failed read - or a death in the close -
+    the whole table, after its warning: the tick never stops on it."""
+    from orch.pr import close_missed_issues
 
-    kept = [table]
-    if table:
+    issues = [issue for issue, standing in table if not standing.running]
+    closed: Set[str] = set()
+    if issues:
         def close() -> None:
-            kept[0] = close_missed_rows(table, gh=gh, git=ap.git, env=ap.env, now=ap.clock)
+            closed.update(close_missed_issues(issues, gh=gh, git=ap.git, env=ap.env,
+                                              now=ap.clock))
         subshell(close)
-    return kept[0]
+    return [entry for entry in table if entry[0] not in closed]
 
 
-def sync_detect(gh, table: List[List[str]]) -> None:
+def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
-    done <table> (it reads no issue itself). When the table is not empty,
-    reads the repo's open PRs once, fork PRs dropped, then files a sync
-    request on every issue in it carrying none of orch:sync, needs-human and
-    orch:running whose one open same-repository PR (head branch
+    done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
+    itself). When the table is not empty, reads the repo's open PRs once,
+    fork PRs dropped, then files a sync request on every issue in it whose
+    Standing has running, sync and human all false - it carries none of
+    orch:running, orch:sync and needs-human - and whose one open
+    same-repository PR (head branch
     `orch/<issue>-`) is CONFLICTING. An issue with no such PR is skipped
     silently, one with several warned about; a failed read or write warns
     and skips that issue only."""
@@ -1160,8 +1171,8 @@ def sync_detect(gh, table: List[List[str]]) -> None:
             prs = trust_filter_prs("the open PRs", raw)
         except Unparsed:
             reason = "the open PRs could not be read: a malformed line"
-    for issue, running, sync, human in table:
-        if (running, sync, human) != ("0", "0", "0"):
+    for issue, standing in table:
+        if standing.running or standing.sync or standing.human:
             continue
         if reason:
             warn("could not read the PR of issue #%s: %s - sync detection skips it"

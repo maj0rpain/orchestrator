@@ -16,8 +16,9 @@ dies with bash's "unknown pr op" refusal, naming every op.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind
-two entries: close_missed_rows, which autopilot's tick calls in process at
-most once a tick, never once per issue, and close_missed_finish, which
+two entries: close_missed_issues, which autopilot's tick calls in process at
+most once a tick, never once per issue, with the issues it may close -
+answering the ones it closed - and close_missed_finish, which
 orch/side_checkout.py's sweep calls in process once per finished checkout,
 each call carrying that checkout's one issue. Each ends whatever its reads
 and closes did, after their warnings; only close_missed_finish's usage error
@@ -47,7 +48,7 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set, Tuple
 
 from orch import comments
 from orch.autopilot import iso_epoch
@@ -258,37 +259,32 @@ def pr_lines_by_prefix(lines: Sequence[str], prefix: str) -> List[str]:
     return [text for text in lines if "\t" in text and text.split("\t")[1].startswith(prefix)]
 
 
-def close_missed_rows(rows: List[List[str]], gh=None, git=None,
-                      env: Optional[Mapping[str, str]] = None,
-                      now: Callable[[], float] = time.time) -> List[List[str]]:
-    """The tick's merged-PR backstop (#2478), on the done table's <rows>,
-    `[<issue>, <running>, <sync>, <human>]` each, oldest issue first -
-    called in-process by autopilot's tick, once a tick and only on rows that
-    are not empty. Reads the PRs merged into the default branch since the
-    first issue not carrying orch:running was created - once, and not at
-    all when every issue carries it - and closes each issue not carrying it
-    whose newest merged PR from `orch/<issue>-` should have closed it;
-    orch:sync and needs-human do not stop it. The rows less every issue it
-    closed: all of them when the read fails. A failed read or close warns
-    and skips. The real adapters, the process's environment and clock unless
-    a caller hands in others."""
-    bound = next((row[0] for row in rows if row[1] == "0"), None)
-    if bound is None:
-        return rows
+def close_missed_issues(issues: Sequence[str], gh=None, git=None,
+                        env: Optional[Mapping[str, str]] = None,
+                        now: Callable[[], float] = time.time) -> Set[str]:
+    """The tick's merged-PR backstop (#2478), on <issues>, the open
+    orch:done issues not carrying orch:running, oldest first - called
+    in-process by autopilot's tick, once a tick and only with issues to
+    close. Reads the PRs merged into the default branch since the first
+    issue was created - once, and not at all for no issues - and closes
+    each issue whose newest merged PR from `orch/<issue>-` should have
+    closed it. The issues it closed: none when the read fails. A failed
+    read or close warns and skips. The real adapters, the process's
+    environment and clock unless a caller hands in others."""
+    closed: Set[str] = set()
+    if not issues:
+        return closed
     cmd = _Run(gh, Git() if git is None else git, os.environ if env is None else env)
-    read = pr_merged_closing_read(cmd, "no merged-PR close this tick", bound)
+    read = pr_merged_closing_read(cmd, "no merged-PR close this tick", issues[0])
     if read is None:
-        return rows
+        return closed
     default, prs = read
     at = now()
-    kept = []
-    for row in rows:
-        if row[1] == "0":
-            picked = pr_lines_by_prefix(prs, branch_name_flow(row[0], ""))
-            if pr_close_newest(cmd.gh(), row[0], default, picked, at)[0] == 0:
-                continue
-        kept.append(row)
-    return kept
+    for issue in issues:
+        picked = pr_lines_by_prefix(prs, branch_name_flow(issue, ""))
+        if pr_close_newest(cmd.gh(), issue, default, picked, at)[0] == 0:
+            closed.add(issue)
+    return closed
 
 
 FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
