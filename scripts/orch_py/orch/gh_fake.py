@@ -239,10 +239,19 @@ def _mode(path: str) -> int:
         return 0
 
 
+def _first_line_held(path: str) -> Optional[str]:
+    """The file's first line, "" where it is empty; None where it cannot be
+    read."""
+    text = read_raw(path)
+    if text is None:
+        return None
+    lines = real.lines_of(text)
+    return lines[0] if lines else ""
+
+
 def _first_line(path: str) -> str:
     """The file's first line; "" where it is missing or empty."""
-    lines = file_lines(path)
-    return lines[0] if lines else ""
+    return _first_line_held(path) or ""
 
 
 def _lines(path: str) -> List[str]:
@@ -321,11 +330,16 @@ def _state_write(store: str, n: int, state: str) -> None:
     file_write(_issue_path(store, n, "state"), state + "\n")
 
 
-def _state(store: str, n: int) -> str:
+def _state_held(store: str, n: int) -> Optional[str]:
     """Issue #n's state in the store at <store>, its state file's first
-    line; "" where it is absent, as every operation answers a missing
-    state."""
-    return _first_line(_issue_path(store, n, "state"))
+    line; None where it is absent."""
+    return _first_line_held(_issue_path(store, n, "state"))
+
+
+def _state(store: str, n: int) -> str:
+    """Issue #n's state in the store at <store>; "" where it is absent, as
+    every operation answers a missing state."""
+    return _state_held(store, n) or ""
 
 
 def _title_write(store: str, n: int, title: str) -> None:
@@ -350,16 +364,32 @@ def _body(store: str, n: int) -> Optional[str]:
     return read_raw(_issue_path(store, n, "body"))
 
 
+def _pull_write(store: str, n: int) -> None:
+    """Issue #n in the store at <store> marked a pull request, not an
+    issue."""
+    file_write(_issue_path(store, n, "pull"), "")
+
+
+def _pull(store: str, n: int) -> bool:
+    """Whether issue #n in the store at <store> is marked a pull request."""
+    return os.path.exists(_issue_path(store, n, "pull"))
+
+
 def _pr_state_write(store: str, n: int, state: str) -> None:
     """PR #n's state in the store at <store>: <state>, OPEN, CLOSED or
     MERGED."""
     file_write(_pr_path(store, n, "state"), state + "\n")
 
 
-def _pr_state(store: str, n: int) -> str:
+def _pr_state_held(store: str, n: int) -> Optional[str]:
     """PR #n's state in the store at <store>, its state file's first line;
-    "" where it is absent."""
-    return _first_line(_pr_path(store, n, "state"))
+    None where it is absent."""
+    return _first_line_held(_pr_path(store, n, "state"))
+
+
+def _pr_state(store: str, n: int) -> str:
+    """PR #n's state in the store at <store>; "" where it is absent."""
+    return _pr_state_held(store, n) or ""
 
 
 def _pr_body_write(store: str, n: int, body: str) -> None:
@@ -414,6 +444,18 @@ def _pr_labels(store: str, n: int) -> List[str]:
     """PR #n's labels in the store at <store>, in order; none where it
     holds none."""
     return _lines(_pr_path(store, n, "labels"))
+
+
+def _draft_write(store: str, n: int) -> None:
+    """PR #n in the store at <store> a draft."""
+    file_write(_pr_path(store, n, "draft"), "")
+
+
+def _draft_clear(store: str, n: int) -> None:
+    """PR #n in the store at <store> no longer a draft."""
+    path = _pr_path(store, n, "draft")
+    if os.path.lexists(path):
+        os.remove(path)
 
 
 def _draft(store: str, n: int) -> bool:
@@ -587,7 +629,7 @@ class FakeGh:
         first."""
         numbers = []
         for name in _numbered(_store_path(self.store, "issues")):
-            if not plain_number(name) or os.path.exists(_issue_path(self.store, int(name), "pull")):
+            if not plain_number(name) or _pull(self.store, int(name)):
                 continue
             if _state(self.store, int(name)) == "OPEN":
                 numbers.append(int(name))
@@ -662,7 +704,7 @@ class FakeGh:
         if os.path.isdir(_store_path(self.store, "prs", n)):
             return "PULL"
         self._known(n)
-        if os.path.exists(_issue_path(self.store, n, "pull")):
+        if _pull(self.store, n):
             return "PULL"
         return _state(self.store, n)
 
@@ -1117,7 +1159,7 @@ class FakeGh:
         _pr_title_write(self.store, n, title)
         _pr_body_write(self.store, n, read_raw(body_file) or "")
         if draft:
-            file_write(_pr_path(self.store, n, "draft"), "")
+            _draft_write(self.store, n)
         drops = _lines(_store_path(self.store, "pr_label_drops"))
         kept: List[str] = []
         for label in labels:
@@ -1162,14 +1204,13 @@ class FakeGh:
         """The stored PR no longer a draft."""
         self._failing("adapter_pr_ready")
         self._pr_known(n)
-        if os.path.lexists(_pr_path(self.store, n, "draft")):
-            os.remove(_pr_path(self.store, n, "draft"))
+        _draft_clear(self.store, n)
 
     def pr_draft(self, n: int) -> None:
         """The stored PR a draft."""
         self._failing("adapter_pr_draft")
         self._pr_known(n)
-        file_write(_pr_path(self.store, n, "draft"), "")
+        _draft_write(self.store, n)
 
     def pr_comment(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_comment")
@@ -1375,7 +1416,7 @@ class FakeStore:
 
     def pull(self, n: int) -> None:
         """Issue #n marked a pull request, not an issue."""
-        file_write(_issue_path(self.store, n, "pull"), "")
+        _pull_write(self.store, n)
 
     def comment(self, n: int, author: str, created: str, body: str, association: str = "") -> None:
         """A comment after any issue #n has; its association OWNER unless
@@ -1422,7 +1463,7 @@ class FakeStore:
 
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""
-        file_write(_pr_path(self.store, n, "draft"), "")
+        _draft_write(self.store, n)
 
     def pr_labels(self, n: int, *labels: str) -> None:
         """PR #n's labels: exactly <labels>, one a line, in order."""
@@ -1572,9 +1613,7 @@ class FakeStore:
 
     def state_of(self, n: int) -> Optional[str]:
         """Issue #n's state, OPEN or CLOSED; None where it has none."""
-        if not os.path.isfile(_issue_path(self.store, n, "state")):
-            return None
-        return _state(self.store, n)
+        return _state_held(self.store, n)
 
     def labels_of(self, n: int) -> List[str]:
         """Issue #n's labels, in order; none where it has none."""
@@ -1604,9 +1643,7 @@ class FakeStore:
 
     def pr_state_of(self, n: int) -> Optional[str]:
         """PR #n's state, OPEN, CLOSED or MERGED; None where it has none."""
-        if not os.path.isfile(_pr_path(self.store, n, "state")):
-            return None
-        return _pr_state(self.store, n)
+        return _pr_state_held(self.store, n)
 
     def pr_body_of(self, n: int) -> Optional[str]:
         """PR #n's body, byte for byte; None where it has none."""

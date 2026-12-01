@@ -1019,7 +1019,7 @@ def test_the_fake_s_pr_writes_land_in_the_store_layout(seed, store, tmp_path):
     seed.pr_labels(4, "bug")
     seed.pr(5, "open", "other", "main")
     seed.next_pr(40)
-    (store / "pr_label_drops").write_text("Dropped\n")
+    seed.pr_label_drops("Dropped")
     body = tmp_path / "body.md"
     body.write_bytes(b"Closes #3\r\n")
     note = tmp_path / "note.md"

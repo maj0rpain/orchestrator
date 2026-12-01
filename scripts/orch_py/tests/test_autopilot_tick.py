@@ -423,7 +423,7 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
     assert {"orch:review\t5319e7\tAutopilot flow: review phase next",
             "orch:running\tfbca04\tAutopilot session running",
             "orch:sync\t0075ca\tAutopilot: base sync requested on a done flow"} <= set(
-        sorted(t.seed.repo_labels()))
+        t.seed.repo_labels())
 
 
 @pytest.mark.parametrize("operation,message", [
