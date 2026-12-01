@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.32
+
+The side-checkout verbs take one `SideCheckoutRun` - the gh and git adapters,
+the environment, the command's root, its clock and the directory it runs in -
+in place of those six values: `side_checkout_add`, `side_checkout_prune`,
+`finished_sweep` and `side_checkout_close_missed` take it, and autopilot's
+housekeeping and pickup build one from the watcher's own. `_not_finished` is
+inlined, and the side-checkout tests drop five archive tests and two usage
+tests other tests already cover, share the in-place archive call and the
+bare-origin clone setup, and rename locals that shadowed fixtures. No
+behaviour, output or command line changes.
+
 ## 7.0.31
 
 The test fakes keep each store field's layout in one place: `orch.gh_fake`
