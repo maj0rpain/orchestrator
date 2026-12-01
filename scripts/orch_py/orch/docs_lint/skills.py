@@ -19,7 +19,7 @@ from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
                                      skill_description, skill_entry_files, skill_top_files,
                                      sorted_glob)
-from orch.docs_lint.phrases import scan_names_phrase
+from orch.docs_lint.phrases import Site, scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
 # name. Each must stay present exactly as written, in the listed order. The
@@ -177,7 +177,8 @@ def scan_spec_review_refs(root: str) -> List[str]:
         found.append(SPEC_PHASE + ": spec phase step 4 does not name orch-spec-review's"
                      " spec-phase.md")
     return found + scan_names_phrase(
-        root, ("skills/orch-spec-review/applying.md|## Applying the answer",), "spec-review apply")
+        root, (Site("skills/orch-spec-review/applying.md", "## Applying the answer"),),
+        "spec-review apply")
 
 
 QUICK = "skills/orch-quick-implement/SKILL.md"

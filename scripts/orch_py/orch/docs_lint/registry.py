@@ -6,10 +6,11 @@ from __future__ import annotations
 from orch.docs_lint import (agents, audits, capabilities, changelog, commands, docker, docs,
                             junie, names, orch_sh, phrases, review_pass, shell, skills)
 from orch.docs_lint.checks import Check, Chosen, Header, Title
+from orch.docs_lint.phrases import Site
 
 # The Antigravity README's section on its native subagents and their agent
 # setting, the counterpart of the Junie README's Agent settings on Junie.
-ANTIGRAVITY_SUBAGENTS = "docs/antigravity/README.md|## Subagents and agent settings"
+ANTIGRAVITY_SUBAGENTS = Site("docs/antigravity/README.md", "## Subagents and agent settings")
 
 CHECKS = [
     Title("docs lint"),
@@ -76,14 +77,14 @@ CHECKS = [
     Check("every host capability row has every host's cell filled",
           capabilities.scan_capability_table),
     Check("host-capabilities Agent settings names agent sync, the sync step",
-          phrases.scan_names_phrase, (("docs/host-capabilities.md|## Agent settings",),
-                                      "agent sync")),
+          phrases.scan_names_phrase,
+          ((Site("docs/host-capabilities.md", "## Agent settings"),), "agent sync")),
     Check("the Junie README has an Agent settings on Junie section naming --host junie",
-          phrases.scan_names_phrase, (("docs/junie/README.md|## Agent settings on Junie",),
-                                      "--host junie")),
+          phrases.scan_names_phrase,
+          ((Site("docs/junie/README.md", "## Agent settings on Junie"),), "--host junie")),
     Check("the Junie README's Agent settings on Junie section names orch.sh doctor",
-          phrases.scan_names_phrase, (("docs/junie/README.md|## Agent settings on Junie",),
-                                      "orch.sh doctor")),
+          phrases.scan_names_phrase,
+          ((Site("docs/junie/README.md", "## Agent settings on Junie"),), "orch.sh doctor")),
     Check("the Antigravity README has a Subagents and agent settings section naming"
           " --host antigravity",
           phrases.scan_names_phrase, ((ANTIGRAVITY_SUBAGENTS,), "--host antigravity")),
@@ -95,32 +96,32 @@ CHECKS = [
     Check("the six Bash-running agents name </dev/null in their Stdin section",
           phrases.scan_names_phrase, (phrases.STDIN_AGENTS, "</dev/null")),
     Check("host-capabilities has the stdin row", phrases.scan_names_phrase,
-          ((capabilities.REFERENCE,), capabilities.STDIN_ROW)),
+          ((Site(capabilities.REFERENCE),), capabilities.STDIN_ROW)),
     Check("the stdin row marks Junie Unverified", capabilities.scan_row_unverified,
           (capabilities.STDIN_ROW,)),
     Header("run a long command (#1986)"),
     Check("each long-command site names Run a long command", phrases.scan_names_phrase,
           (phrases.LONG_SITES, "Run a long command")),
     Check("host-capabilities has the Run a long command row", phrases.scan_names_phrase,
-          ((capabilities.REFERENCE,), "| %s |" % capabilities.LONG_ROW)),
+          ((Site(capabilities.REFERENCE),), "| %s |" % capabilities.LONG_ROW)),
     Check("the Run a long command row marks Junie Unverified", capabilities.scan_row_unverified,
           (capabilities.LONG_ROW,)),
     Check("each site that runs a re-callable command names the term", phrases.scan_names_phrase,
           (phrases.RECALL_SITES, "re-callable")),
     Check("the review loop's triage step names the --no-wait look", phrases.scan_names_phrase,
-          (("skills/orch-review/SKILL.md|## The iteration",), "review ci --no-wait")),
+          ((Site("skills/orch-review/SKILL.md", "## The iteration"),), "review ci --no-wait")),
     Check("the quick implementation's Open the PR step names review ci",
           phrases.scan_names_phrase,
-          (("skills/orch-quick-implement/SKILL.md|## 7. Open the PR",), "review ci")),
+          ((Site("skills/orch-quick-implement/SKILL.md", "## 7. Open the PR"),), "review ci")),
     Header("autopilot docs (#1497)"),
     *[Check("README's Running autopilot names " + phrase, phrases.scan_names_phrase,
-            (("README.md|## Running autopilot",), phrase))
+            ((Site("README.md", "## Running autopilot"),), phrase))
       for phrase in phrases.RUNNING_AUTOPILOT],
     *[Check("how-it-works' Autopilot section names " + phrase, phrases.scan_names_phrase,
-            (("docs/how-it-works.md|## Autopilot",), phrase))
+            ((Site("docs/how-it-works.md", "## Autopilot"),), phrase))
       for phrase in phrases.AUTOPILOT_SECTION],
     *[Check("how-it-works' Autopilot Setup names " + phrase, phrases.scan_names_phrase,
-            (("docs/how-it-works.md|### Setup",), phrase))
+            ((Site("docs/how-it-works.md", "### Setup"),), phrase))
       for phrase in phrases.AUTOPILOT_SETUP],
     Check(".dockerignore lists every pattern of .gitignore's Secrets block",
           docker.scan_dockerignore_secrets),
@@ -237,7 +238,7 @@ CHECKS = [
     Check("each turn-final reply site names docs/turn-final-reply.md", phrases.scan_names_phrase,
           (phrases.TURN_FINAL_SITES, "docs/turn-final-reply.md")),
     Check("the glossary defines Turn-final reply", phrases.scan_names_phrase,
-          (("GLOSSARY.md",), "**Turn-final reply**:")),
+          ((Site("GLOSSARY.md"),), "**Turn-final reply**:")),
     Header("version and CHANGELOG (CLAUDE.md Versioning)"),
     Check("both plugin.json manifests carry CHANGELOG.md's top entry version",
           changelog.scan_changelog),
@@ -249,7 +250,7 @@ CHECKS = [
     Check("orch-interview's Closing section has four numbered route options",
           skills.scan_interview_closing),
     Check("orch-interview names issue labels", phrases.scan_names_phrase,
-          (("skills/orch-interview/SKILL.md",), "issue labels")),
+          ((Site("skills/orch-interview/SKILL.md"),), "issue labels")),
     Check("CLAUDE.md's Testing section names a Full verification",
           docs.scan_repo_verification),
     Check("each step f site names the branch verification", phrases.scan_names_phrase,
@@ -258,7 +259,7 @@ CHECKS = [
     Check("each Zen of Python reader names docs/zen-of-python.md", phrases.scan_names_phrase,
           (phrases.ZEN_SITES, phrases.ZEN_DOC)),
     Check("the Standards reviewer names the Zen Source prefix", phrases.scan_names_phrase,
-          (("agents/orch-reviewer-standards.md",), phrases.ZEN_PREFIX)),
+          ((Site("agents/orch-reviewer-standards.md"),), phrases.ZEN_PREFIX)),
     Header("the local flaky rule (#4434)"),
     Check("each flaky rule agent reruns the failing test", phrases.scan_names_phrase,
           (phrases.FLAKY_AGENTS, phrases.FLAKY_RULE)),

@@ -17,12 +17,12 @@ from typing import List
 from orch.common import file_lines, trim
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
                                      md_section_first_block, skill_body, skill_description)
-from orch.docs_lint.phrases import scan_names_phrase
+from orch.docs_lint.phrases import Site, scan_names_phrase
 from orch.docs_lint.skills import QUICK, quick_step_refers
 
 PASS = "skills/orch-review-pass/SKILL.md"
 REVIEW = "skills/orch-review/SKILL.md"
-STANDALONE = PASS + "|## Standalone review pass"
+STANDALONE = Site(PASS, "## Standalone review pass")
 
 
 def names_with_bold(text: str, token: str, bold: str) -> bool:
@@ -35,7 +35,7 @@ def names_with_bold(text: str, token: str, bold: str) -> bool:
 # section rather than keeping its own copy.
 def scan_review_pass(root: str) -> List[str]:
     """One line per break of that rule."""
-    return (scan_names_phrase(root, (PASS + "|## Review pass",), "review-pass begin")
+    return (scan_names_phrase(root, (Site(PASS, "## Review pass"),), "review-pass begin")
             + quick_step_refers(root, "## 6. Review", "orch-review-pass", "Review pass",
                                 "section"))
 
