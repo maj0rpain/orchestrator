@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.24
+
+The audit module's names and records read as what they hold: `audit file`'s
+`--finding-file` path is `finding_file`, the block map of an area file is named
+once as `AreaBlocks`, field resolution keeps each field as one record of label,
+value and where, and `audit file --run` carries each pick's issue, filed-or-open
+state and body as one record. A new audit-report test pins a repeated area
+label and a Location taken from a later source. No behaviour changes.
+
 ## 7.0.23
 
 Finding triage's `bundle` verb branches on `--into` once and hands off to a
