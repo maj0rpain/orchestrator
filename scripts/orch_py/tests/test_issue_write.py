@@ -11,11 +11,8 @@ import pytest
 from conftest import (
     GH_502,
     checkout,
-    comments_of,
     labels_doc,
-    labels_of,
     orch_issue,
-    read,
     snapshot,
     write_labels_doc,
 )
@@ -59,12 +56,12 @@ def body(tmp_path):
 # --- update ---------------------------------------------------------------
 
 
-def test_update_replaces_the_issue_body_with_the_file_exactly(orch, seed, store, body):
+def test_update_replaces_the_issue_body_with_the_file_exactly(orch, seed, body):
     seed.issue(23, "open")
     seed.body(23, "Body of #23.")
 
     assert orch("update", "23", str(body)) == (0, "", "")
-    assert read(store, "issues", 23, "body") == body.read_text()
+    assert seed.body_of(23) == body.read_text()
 
 
 @pytest.mark.parametrize("op", ["update", "comment"])
@@ -133,12 +130,11 @@ def test_a_failed_write_dies_with_ghs_first_line(
 # --- comment ----------------------------------------------------------------
 
 
-def test_comment_posts_the_file_on_the_issue_exactly(orch, seed, store, body):
+def test_comment_posts_the_file_on_the_issue_exactly(orch, seed, body):
     seed.issue(23, "open")
 
     assert orch("comment", "23", str(body)) == (0, "", "")
-    assert read(store, "issues", 23, "comments", 1, "body") == body.read_text()
-    assert read(store, "issues", 23, "comments", 2, "body") is None
+    assert seed.comments_of(23) == [body.read_text()]
 
 
 # --- publish ----------------------------------------------------------------
@@ -146,36 +142,29 @@ def test_comment_posts_the_file_on_the_issue_exactly(orch, seed, store, body):
 TITLE = "Widgets need a handle"
 
 
-def published(store, out):
+def published(seed, out):
     """The issue the printed number names: its state, title, body and labels."""
     n = int(out)
-    return (
-        read(store, "issues", n, "state"),
-        read(store, "issues", n, "title"),
-        read(store, "issues", n, "body"),
-        read(store, "issues", n, "labels"),
-    )
+    return seed.state_of(n), seed.title_of(n), seed.body_of(n), seed.labels_of(n)
 
 
 def test_publish_files_the_issue_under_ready_for_agent_printing_its_number(
-    orch, seed, store, body
+    orch, seed, body
 ):
     seed.next_issue(7)
 
     assert orch("publish", TITLE, str(body)) == (0, "7\n", "")
-    assert published(store, "7") == (
-        "OPEN\n", TITLE + "\n", body.read_text(), "ready-for-agent\n"
-    )
+    assert published(seed, "7") == ("OPEN", TITLE, body.read_text(), ["ready-for-agent"])
 
 
 @pytest.mark.parametrize("label", ["agent go", "-agent"])
-def test_publish_applies_the_repos_name_for_ready_for_agent(orch, store, body, label):
+def test_publish_applies_the_repos_name_for_ready_for_agent(orch, seed, body, label):
     orch.labels_doc(("needs-triage", "needs-triage"), ("ready-for-agent", label))
 
     code, out, err = orch("publish", TITLE, str(body))
 
     assert (code, err) == (0, "")
-    assert published(store, out)[3] == label + "\n"
+    assert published(seed, out)[3] == [label]
 
 
 @pytest.mark.parametrize(
@@ -303,13 +292,13 @@ TRIAGE_COMMENT = "An orchestrator planning session triaged this issue to `%s`.\n
     ids=["needs-triage", "mixed-case", "needs-info", "unlabelled"],
 )
 def test_triage_moves_an_open_issue_to_ready_for_agent_with_one_comment(
-    orch, seed, store, labels, left
+    orch, seed, labels, left
 ):
     seed.issue(40, "open", *labels)
 
     assert orch("triage", "40") == (0, "", "")
-    assert labels_of(store, 40) == left
-    assert comments_of(store, 40) == [TRIAGE_COMMENT % "ready-for-agent"]
+    assert seed.labels_of(40) == left
+    assert seed.comments_of(40) == [TRIAGE_COMMENT % "ready-for-agent"]
 
 
 @pytest.mark.parametrize(
@@ -346,12 +335,12 @@ def test_a_held_label_asks_for_a_decision_exit_2_printing_it(orch, seed, store, 
      (["review:major", "bug", "ready-for-human"], ["review:major", "bug", "ready-for-agent"])],
     ids=["wontfix", "ready-for-human", "finding"],
 )
-def test_override_triages_a_held_issue(orch, seed, store, labels, left):
+def test_override_triages_a_held_issue(orch, seed, labels, left):
     seed.issue(44, "open", *labels)
 
     assert orch("triage", "44", "--override") == (0, "", "")
-    assert labels_of(store, 44) == left
-    assert comments_of(store, 44) == [TRIAGE_COMMENT % "ready-for-agent"]
+    assert seed.labels_of(44) == left
+    assert seed.comments_of(44) == [TRIAGE_COMMENT % "ready-for-agent"]
 
 
 @pytest.mark.parametrize(
@@ -412,17 +401,17 @@ def test_a_failed_read_dies_changing_nothing(orch, seed, store):
     assert snapshot(store) == before
 
 
-def test_a_failed_relabel_dies_posting_no_comment(orch, seed, store):
+def test_a_failed_relabel_dies_posting_no_comment(orch, seed):
     seed.issue(48, "open", "needs-triage")
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("triage", "48") == (
         1, "", "orch: gh could not relabel issue #48: HTTP 502: Bad Gateway\n"
     )
-    assert comments_of(store, 48) == []
+    assert seed.comments_of(48) == []
 
 
-def test_a_triage_readback_stale_once_verifies_without_relabelling_again(orch, seed, store):
+def test_a_triage_readback_stale_once_verifies_without_relabelling_again(orch, seed):
     seed.issue(49, "open", "needs-triage")
     seed.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage")
     # A second relabel would fail, so a re-read that relabelled again cannot
@@ -430,17 +419,17 @@ def test_a_triage_readback_stale_once_verifies_without_relabelling_again(orch, s
     seed.fail_after("adapter_issue_relabel", 1)
 
     assert orch("triage", "49") == (0, "", "")
-    assert labels_of(store, 49) == ["ready-for-agent"]
-    assert comments_of(store, 49) == [TRIAGE_COMMENT % "ready-for-agent"]
+    assert seed.labels_of(49) == ["ready-for-agent"]
+    assert seed.comments_of(49) == [TRIAGE_COMMENT % "ready-for-agent"]
 
 
-def test_a_verify_reread_that_fails_once_then_answers_verifies(orch, seed, store):
+def test_a_verify_reread_that_fails_once_then_answers_verifies(orch, seed):
     seed.issue(57, "open", "needs-triage")
     seed.fail_after("adapter_issue_state_labels", 1)
     seed.fail_times("adapter_issue_state_labels", 1)
 
     assert orch("triage", "57") == (0, "", "")
-    assert comments_of(store, 57) == [TRIAGE_COMMENT % "ready-for-agent"]
+    assert seed.comments_of(57) == [TRIAGE_COMMENT % "ready-for-agent"]
 
 
 TRIAGE_UNVERIFIED = (
@@ -467,14 +456,14 @@ TRIAGE_UNVERIFIED = (
     ids=["stale-twice", "fails-twice", "silent-twice", "fail-then-stale", "stale-then-fail"],
 )
 def test_a_relabel_that_does_not_verify_dies_leaving_it_and_posting_no_comment(
-    orch, seed, store, seeding, message
+    orch, seed, seeding, message
 ):
     seed.issue(50, "open", "needs-triage")
     seeding(seed)
 
     assert orch("triage", "50") == (1, "", message)
-    assert labels_of(store, 50) == ["ready-for-agent"]
-    assert comments_of(store, 50) == []
+    assert seed.labels_of(50) == ["ready-for-agent"]
+    assert seed.comments_of(50) == []
 
 
 @pytest.mark.parametrize(
@@ -482,7 +471,7 @@ def test_a_relabel_that_does_not_verify_dies_leaving_it_and_posting_no_comment(
     ids=["reason", "silent"],
 )
 def test_a_failed_triage_comment_only_warns_the_relabel_standing(
-    orch, seed, store, stderr, reason
+    orch, seed, stderr, reason
 ):
     seed.issue(51, "open", "needs-triage")
     seed.fail("adapter_issue_comment", stderr)
@@ -492,17 +481,17 @@ def test_a_failed_triage_comment_only_warns_the_relabel_standing(
         "orch: warning: issue #51 is labelled ready-for-agent, but gh could not post"
         " the triage comment on it: %s\n" % reason,
     )
-    assert labels_of(store, 51) == ["ready-for-agent"]
-    assert comments_of(store, 51) == []
+    assert seed.labels_of(51) == ["ready-for-agent"]
+    assert seed.comments_of(51) == []
 
 
-def test_triage_under_renamed_labels_moves_to_the_repos_names(orch, seed, store):
+def test_triage_under_renamed_labels_moves_to_the_repos_names(orch, seed):
     orch.labels_doc(*RENAMED)
     seed.issue(53, "open", "triage me", "needs-triage")
 
     assert orch("triage", "53") == (0, "", "")
-    assert labels_of(store, 53) == ["needs-triage", "agent go"]
-    assert comments_of(store, 53) == [TRIAGE_COMMENT % "agent go"]
+    assert seed.labels_of(53) == ["needs-triage", "agent go"]
+    assert seed.comments_of(53) == [TRIAGE_COMMENT % "agent go"]
 
 
 @pytest.mark.parametrize(
@@ -522,7 +511,7 @@ def test_renamed_held_and_ready_labels_are_read_by_the_repos_names(
     assert snapshot(store) == before
 
 
-def test_a_finding_under_the_renamed_needs_triage_is_refused(orch, seed, store):
+def test_a_finding_under_the_renamed_needs_triage_is_refused(orch, seed):
     orch.labels_doc(*RENAMED)
     seed.issue(67, "open", "triage me", "review:major")
 
@@ -576,7 +565,7 @@ def test_check_says_what_the_write_would_do_writing_nothing(orch, seed, store, l
      (["triage me", "ready-for-agent"], "movable")],
     ids=["ready", "held-wontfix", "held-human", "upstream-name"],
 )
-def test_check_reads_the_repos_renamed_labels(orch, seed, store, labels, said):
+def test_check_reads_the_repos_renamed_labels(orch, seed, labels, said):
     orch.labels_doc(*RENAMED)
     seed.issue(89, "open", *labels)
 
@@ -621,7 +610,7 @@ def test_check_and_the_write_agree_on_every_label_set(orch, seed, store, labels)
     if said == "ready\n":
         assert (code, snapshot(store)) == (0, before)
     elif said == "movable\n":
-        assert (code, label_listed(labels_of(store, 82), "ready-for-agent")) == (0, True)
+        assert (code, label_listed(seed.labels_of(82), "ready-for-agent")) == (0, True)
     else:
         assert (code, out, snapshot(store)) == (2, said, before)
 
@@ -640,29 +629,27 @@ def close_comment(tmp_path):
     return path
 
 
-def test_close_completed_closes_with_the_file_as_its_comment(orch, seed, store, close_comment):
+def test_close_completed_closes_with_the_file_as_its_comment(orch, seed, close_comment):
     seed.issue(80, "open", "ready-for-agent", "bug")
 
     assert orch("close", "80", "--completed", "--comment-file", str(close_comment)) == (0, "", "")
-    assert (read(store, "issues", 80, "state"), read(store, "issues", 80, "reason")) == (
-        "CLOSED\n", "completed\n"
-    )
-    assert comments_of(store, 80) == ["Done by #854: all three findings fixed."]
-    assert labels_of(store, 80) == ["ready-for-agent", "bug"]
+    assert (seed.state_of(80), seed.reason_of(80)) == ("CLOSED", "completed")
+    assert seed.comments_of(80) == ["Done by #854: all three findings fixed."]
+    assert seed.labels_of(80) == ["ready-for-agent", "bug"]
 
 
-def test_close_duplicate_of_closes_as_a_duplicate_of_the_other(orch, seed, store, close_comment):
+def test_close_duplicate_of_closes_as_a_duplicate_of_the_other(orch, seed, close_comment):
     seed.issue(81, "open")
     seed.issue(82, "open")
 
     assert orch("close", "81", "--duplicate-of", "82", "--comment-file", str(close_comment)) == (
         0, "", ""
     )
-    assert [read(store, "issues", 81, f) for f in ("state", "reason", "duplicate_of")] == [
-        "CLOSED\n", "duplicate\n", "82\n"
-    ]
-    assert comments_of(store, 81) == ["Done by #854: all three findings fixed."]
-    assert read(store, "issues", 82, "state") == "OPEN\n"
+    assert (seed.state_of(81), seed.reason_of(81), seed.duplicate_of(81)) == (
+        "CLOSED", "duplicate", 82
+    )
+    assert seed.comments_of(81) == ["Done by #854: all three findings fixed."]
+    assert seed.state_of(82) == "OPEN"
 
 
 @pytest.mark.parametrize(
@@ -719,7 +706,7 @@ def test_close_refuses_bad_input_closing_nothing(
     ids=["completed", "duplicate"],
 )
 def test_a_failed_close_dies_with_ghs_first_line_leaving_the_issue_open(
-    orch, seed, store, close_comment, args, message
+    orch, seed, close_comment, args, message
 ):
     seed.issue(83, "open")
     seed.fail("adapter_issue_close", GH_502)
@@ -727,5 +714,5 @@ def test_a_failed_close_dies_with_ghs_first_line_leaving_the_issue_open(
     assert orch("close", "83", *args, "--comment-file", str(close_comment)) == (
         1, "", message + "\n"
     )
-    assert read(store, "issues", 83, "state") == "OPEN\n"
-    assert comments_of(store, 83) == []
+    assert seed.state_of(83) == "OPEN"
+    assert seed.comments_of(83) == []

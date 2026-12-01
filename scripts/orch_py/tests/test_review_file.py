@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, hold_flow, labels_doc, lines,
-                      orch_review, read, snapshot, write_labels_doc)
+                      orch_review, snapshot, write_labels_doc)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -61,14 +61,14 @@ def with_flag(parts, flag, *value):
     return out
 
 
-def repo_labels(store):
+def repo_labels(seed):
     """The repo's labels in the store, one (name, colour, description) each,
     in the store's order."""
-    return [tuple(line.split("\t")) for line in (read(store, "labels") or "").splitlines()]
+    return [tuple(line.split("\t")) for line in seed.repo_labels()]
 
 
-def issue_labels(store, n):
-    return sorted((read(store, "issues", n, "labels") or "").splitlines())
+def issue_labels(seed, n):
+    return sorted(seed.labels_of(n))
 
 
 # --- filing -------------------------------------------------------------------
@@ -76,21 +76,21 @@ def issue_labels(store, n):
 
 @SESSIONS
 def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alone_printed(
-        root, seed, store, filing, parts, capsys, env):
-    (store / "labels").write_text("review:major\tffffff\tAn older description\n"
-                                  "needs-triage\t000000\tThe repo's own\n")
+        root, seed, filing, parts, capsys, env):
+    seed.label("review:major", "ffffff", "An older description")
+    seed.label("needs-triage", "000000", "The repo's own")
     seed.next_issue(17)
 
     assert orch_review(seed, root, "file", "major", "Comment drifted from the code", *parts,
                        env=env) == 0
     assert capsys.readouterr() == ("17\n", "")
-    assert repo_labels(store) == [
+    assert repo_labels(seed) == [
         ("needs-triage", "000000", "The repo's own"),
         ("review:major", "d93f0b", "Review finding filed at major severity"),
         ("enhancement", "a2eeef", "New feature or request")]
-    assert read(store, "issues", 17, "title") == "Comment drifted from the code\n"
-    assert issue_labels(store, 17) == ["enhancement", "needs-triage", "review:major"]
-    assert read(store, "issues", 17, "body") == lines(
+    assert seed.title_of(17) == "Comment drifted from the code"
+    assert issue_labels(seed, 17) == ["enhancement", "needs-triage", "review:major"]
+    assert seed.body_of(17) == lines(
         "The reviewer said this.", "", "It spans two paragraphs.", "", "**Axis:** Standards", "",
         "**Severity:** major - Misleads a reader", "", "**Location:** `scripts/a.sh:12` at abc1234",
         "", "**PR:** " + PR_URL, "", "**Why not fixed in the loop:** found in the final iteration",
@@ -98,7 +98,7 @@ def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alon
 
 
 def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimmed(
-        root, seed, store, filing, finding, capsys):
+        root, seed, filing, finding, capsys):
     seed.next_issue(18)
 
     assert orch_review(seed, root, "file", "major", "Misses a criterion",
@@ -108,58 +108,58 @@ def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimm
                        "--severity-reason", "Misses a criterion - the second one",
                        "--finding-file", finding, "--axis", "SPEC") == 0
     assert capsys.readouterr() == ("18\n", "")
-    assert read(store, "issues", 18, "body") == lines(
+    assert seed.body_of(18) == lines(
         "The reviewer said this.", "", "It spans two paragraphs.", "", "**Axis:** Spec", "",
         "**Severity:** major - Misses a criterion - the second one", "",
         "**Location:** `scripts/a.sh:12-20` at abc1234", "", "**PR:** " + PR_URL, "",
         "**Why not fixed in the loop:** it is a spec question", "",
         "**Spec question:** Should it archive first?", "")
-    assert issue_labels(store, 18) == ["bug", "needs-triage", "review:major"]
+    assert issue_labels(seed, 18) == ["bug", "needs-triage", "review:major"]
 
 
-def test_an_upper_case_hex_head_files_as_given(root, seed, store, filing, parts, capsys):
+def test_an_upper_case_hex_head_files_as_given(root, seed, filing, parts, capsys):
     seed.pr_head(7, "ABC1234")
 
     assert orch_review(seed, root, "file", "major", "Title", *parts) == 0
     n = capsys.readouterr().out.strip()
-    assert "**Location:** `scripts/a.sh:12` at ABC1234\n" in read(store, "issues", n, "body")
+    assert "**Location:** `scripts/a.sh:12` at ABC1234\n" in seed.body_of(n)
 
 
 def test_a_nit_files_making_its_label_and_the_triage_label_a_repo_lacks(
-        root, seed, store, filing, parts, capsys):
+        root, seed, filing, parts, capsys):
     assert orch_review(seed, root, "file", "nit", "Rename it", *parts) == 0
     n = capsys.readouterr().out.strip()
-    assert issue_labels(store, n) == ["enhancement", "needs-triage", "review:nit"]
-    assert repo_labels(store) == [
+    assert issue_labels(seed, n) == ["enhancement", "needs-triage", "review:nit"]
+    assert repo_labels(seed) == [
         ("review:nit", "c5def5", "Review finding filed at nit severity"),
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("enhancement", "a2eeef", "New feature or request")]
-    assert "**Severity:** nit - Misleads a reader\n" in read(store, "issues", n, "body")
+    assert "**Severity:** nit - Misleads a reader\n" in seed.body_of(n)
 
 
 @pytest.mark.parametrize("axis, category", [("spec", "bug"), ("Standards", "enhancement")])
-def test_the_category_is_the_axis_s_whatever_its_case(root, seed, store, filing, parts, capsys,
+def test_the_category_is_the_axis_s_whatever_its_case(root, seed, filing, parts, capsys,
                                                         axis, category):
     assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", axis)) == 0
     n = capsys.readouterr().out.strip()
-    assert issue_labels(store, n) == sorted([category, "needs-triage", "review:major"])
-    assert [label[0] for label in repo_labels(store)] == ["review:major", "needs-triage",
+    assert issue_labels(seed, n) == sorted([category, "needs-triage", "review:major"])
+    assert [label[0] for label in repo_labels(seed)] == ["review:major", "needs-triage",
                                                           category]
 
 
 def test_a_category_label_the_repo_has_is_left_as_it_is_and_still_applied(
-        root, seed, store, filing, parts, capsys):
-    (store / "labels").write_text("bug\t123456\tThe repo's own bug\n")
+        root, seed, filing, parts, capsys):
+    seed.label("bug", "123456", "The repo's own bug")
     seed.next_issue(23)
 
     assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", "spec")) == 0
     assert capsys.readouterr() == ("23\n", "")
-    assert ("bug", "123456", "The repo's own bug") in repo_labels(store)
-    assert "bug" in issue_labels(store, 23)
+    assert ("bug", "123456", "The repo's own bug") in repo_labels(seed)
+    assert "bug" in issue_labels(seed, 23)
 
 
 def test_a_category_label_gh_fails_to_create_for_another_reason_does_not_stop_filing(
-        root, seed, store, filing, parts, capsys):
+        root, seed, filing, parts, capsys):
     seed.fail("adapter_label_create", "HTTP 502: Bad Gateway")
     seed.next_issue(24)
 
@@ -167,15 +167,15 @@ def test_a_category_label_gh_fails_to_create_for_another_reason_does_not_stop_fi
     assert capsys.readouterr() == ("24\n", "")
 
 
-def test_the_triage_label_is_the_repo_s_renamed_one(root, seed, store, filing, parts, capsys):
+def test_the_triage_label_is_the_repo_s_renamed_one(root, seed, filing, parts, capsys):
     write_labels_doc(root, labels_doc(("needs-triage", "triage me"),
                                       ("ready-for-agent", "ready-for-agent")))
 
     assert orch_review(seed, root, "file", "nit", "Rename it", *parts) == 0
     n = capsys.readouterr().out.strip()
-    assert issue_labels(store, n) == ["enhancement", "review:nit", "triage me"]
-    assert ("triage me", "e4e669", "Not yet triaged") in repo_labels(store)
-    assert "needs-triage" not in [label[0] for label in repo_labels(store)]
+    assert issue_labels(seed, n) == ["enhancement", "review:nit", "triage me"]
+    assert ("triage me", "e4e669", "Not yet triaged") in repo_labels(seed)
+    assert "needs-triage" not in [label[0] for label in repo_labels(seed)]
 
 
 # --- the guards, in order, before any write -----------------------------------
@@ -333,7 +333,7 @@ def test_a_value_holding_a_newline_does_not_parse_back_naming_the_field(
     assert snapshot(store) == before
 
 
-def test_a_finding_quoting_a_labelled_line_does_not_parse_back(root, seed, store, filing, parts,
+def test_a_finding_quoting_a_labelled_line_does_not_parse_back(root, seed, filing, parts,
                                                               tmp_path, capsys):
     quoting = tmp_path / "quoting.md"
     quoting.write_text("It reads the line\n**Axis:** Spec\nas the axis.\n")
@@ -343,42 +343,44 @@ def test_a_finding_quoting_a_labelled_line_does_not_parse_back(root, seed, store
     assert capsys.readouterr() == (
         "", "orch: the rendered body does not parse back: axis (given 'standards', parsed"
             " 'spec')\n")
-    assert read(store, "labels") is None
+    assert seed.repo_labels() == []
 
 
-def test_a_location_file_holding_a_backtick_does_not_parse_back(root, seed, store, filing, parts,
+def test_a_location_file_holding_a_backtick_does_not_parse_back(root, seed, filing, parts,
                                                                capsys):
     assert orch_review(seed, root, "file", "major", "T",
                        *with_flag(parts, "--location", "scripts/a`b.sh:12")) == 1
     assert capsys.readouterr() == (
         "", "orch: the rendered body does not parse back: file (given 'scripts/a`b.sh',"
             " parsed 'b.sh')\n")
-    assert read(store, "labels") is None
+    assert seed.repo_labels() == []
 
 
 # --- failed writes --------------------------------------------------------------
 
 
 def test_a_failed_issue_create_dies_printing_no_number_the_labels_ensured_left(
-        root, seed, store, filing, parts, capsys):
+        root, seed, filing, parts, capsys):
+    seed.next_issue(19)
     seed.fail("adapter_issue_create", GH_502)
 
     assert orch_review(seed, root, "file", "major", "T", *parts) == 1
     assert capsys.readouterr() == ("", "orch: gh could not create the issue: HTTP 502: Bad Gateway\n")
-    assert not os.path.isdir(os.path.join(str(store), "issues"))
-    assert [label[0] for label in repo_labels(store)] == ["review:major", "needs-triage",
+    assert seed.state_of(19) is None
+    assert [label[0] for label in repo_labels(seed)] == ["review:major", "needs-triage",
                                                           "enhancement"]
 
 
 def test_a_failed_severity_label_ensure_dies_before_any_other_label_or_the_issue(
-        root, seed, store, filing, parts, capsys):
+        root, seed, filing, parts, capsys):
+    seed.next_issue(19)
     seed.fail("adapter_label_upsert", GH_502)
 
     assert orch_review(seed, root, "file", "major", "T", *parts) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not create label review:major: HTTP 502: Bad Gateway\n")
-    assert read(store, "labels") is None
-    assert not os.path.isdir(os.path.join(str(store), "issues"))
+    assert seed.repo_labels() == []
+    assert seed.state_of(19) is None
 
 
 @pytest.mark.parametrize("case", ["filed", "refused", "failed"])
@@ -397,7 +399,7 @@ def test_the_body_s_temp_file_is_gone_on_every_exit(root, seed, filing, parts, t
     assert os.listdir(str(empty)) == []
 
 
-def test_an_autopilot_session_files_as_a_plain_one(root, seed, store, filing, parts, capsys):
+def test_an_autopilot_session_files_as_a_plain_one(root, seed, filing, parts, capsys):
     runs = []
     for env in (CLAUDE, AUTOPILOT):
         seed.next_issue(40)

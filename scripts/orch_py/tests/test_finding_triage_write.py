@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, checkout, comments_of, labels_doc, labels_of, outcome, read,
-                      snapshot, unwritable_temp_file, write_labels_doc)
+from conftest import (GH_502, checkout, labels_doc, outcome, snapshot, unwritable_temp_file,
+                      write_labels_doc)
 from orch import finding_triage
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
@@ -80,88 +80,87 @@ def triaged(seed, n, *labels, state="open"):
     seed.body(n, "**Axis:** Spec\n")
 
 
-def state_of(store, n):
-    """Issue #n's state and its close reason, as the store holds them."""
-    return ((read(store, "issues", n, "state") or "").rstrip("\n"),
-            (read(store, "issues", n, "reason") or "").rstrip("\n"))
+def state_of(seed, n):
+    """Issue #n's state and its close reason - None where it has none."""
+    return seed.state_of(n), seed.reason_of(n)
 
 
 # --- apply ------------------------------------------------------------------
 
 
 def test_close_fixed_posts_the_comment_under_the_disclaimer_and_closes_as_completed(
-    orch, seed, store, comment
+    orch, seed, comment
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
 
     assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert comments_of(store, 2) == [POSTED]
-    assert state_of(store, 2) == ("CLOSED", "completed")
-    assert sorted(labels_of(store, 2)) == ["bug", "review:major"]
+    assert seed.comments_of(2) == [POSTED]
+    assert state_of(seed, 2) == ("CLOSED", "completed")
+    assert sorted(seed.labels_of(2)) == ["bug", "review:major"]
 
 
-def test_wontfix_closes_as_not_planned_into_wontfix(orch, seed, store, comment):
+def test_wontfix_closes_as_not_planned_into_wontfix(orch, seed, comment):
     triaged(seed, 3, "review:nit", "needs-triage", "enhancement")
 
     assert orch("apply", "3", "wontfix", "--comment-file", str(comment)) == (0, "", "")
-    assert comments_of(store, 3) == [POSTED]
-    assert state_of(store, 3) == ("CLOSED", "not planned")
-    assert sorted(labels_of(store, 3)) == ["enhancement", "review:nit", "wontfix"]
+    assert seed.comments_of(3) == [POSTED]
+    assert state_of(seed, 3) == ("CLOSED", "not planned")
+    assert sorted(seed.labels_of(3)) == ["enhancement", "review:nit", "wontfix"]
 
 
 @pytest.mark.parametrize("outcome", ["ready-for-agent", "ready-for-human"])
 def test_a_ready_outcome_labels_the_finding_and_leaves_it_open(
-    orch, seed, store, comment, outcome
+    orch, seed, comment, outcome
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
 
     assert orch("apply", "2", outcome, "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
-    assert comments_of(store, 2) == [POSTED]
-    assert state_of(store, 2) == ("OPEN", "")
-    assert sorted(labels_of(store, 2)) == ["bug", outcome, "review:major"]
+    assert seed.comments_of(2) == [POSTED]
+    assert state_of(seed, 2) == ("OPEN", None)
+    assert sorted(seed.labels_of(2)) == ["bug", outcome, "review:major"]
 
 
 def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
-    orch, seed, store, comment
+    orch, seed, comment
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
 
     assert orch("apply", "2", "ready-for-human", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
-    assert sorted(labels_of(store, 2)) == ["enhancement", "ready-for-human", "review:major"]
-    assert "enhancement\ta2eeef\tNew feature or request\n" in read(store, "labels")
+    assert sorted(seed.labels_of(2)) == ["enhancement", "ready-for-human", "review:major"]
+    assert "enhancement\ta2eeef\tNew feature or request" in seed.repo_labels()
 
 
-def test_a_finding_filed_with_no_category_gets_the_one_asked_for(orch, seed, store, comment):
+def test_a_finding_filed_with_no_category_gets_the_one_asked_for(orch, seed, comment):
     triaged(seed, 4, "review:nit", "needs-triage")
 
     assert orch("apply", "4", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment))[0] == 0
-    assert sorted(labels_of(store, 4)) == ["bug", "ready-for-agent", "review:nit"]
+    assert sorted(seed.labels_of(4)) == ["bug", "ready-for-agent", "review:nit"]
 
 
-def test_stale_labels_in_another_casing_are_removed(orch, seed, store, comment):
+def test_stale_labels_in_another_casing_are_removed(orch, seed, comment):
     triaged(seed, 31, "Review:Major", "Needs-Triage", "Bug")
 
     assert orch("apply", "31", "ready-for-human", "--category", "enhancement",
                 "--comment-file", str(comment))[0] == 0
-    assert sorted(labels_of(store, 31)) == ["Review:Major", "enhancement", "ready-for-human"]
+    assert sorted(seed.labels_of(31)) == ["Review:Major", "enhancement", "ready-for-human"]
 
 
 @pytest.mark.parametrize("failing", [False, True], ids=["label-exists", "create-fails"])
 def test_a_category_label_create_that_fails_is_forgiven_leaving_the_repos_own(
-    orch, seed, store, comment, failing
+    orch, seed, comment, failing
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
-    labels_file(store, ("bug", "123456", "The repo's own bug"))
+    seed.label("bug", "123456", "The repo's own bug")
     if failing:
         seed.fail("adapter_label_create", GH_502)
 
     assert orch("apply", "2", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
-    assert sorted(labels_of(store, 2)) == ["bug", "ready-for-agent", "review:major"]
-    assert read(store, "labels") == "bug\t123456\tThe repo's own bug\n"
+    assert sorted(seed.labels_of(2)) == ["bug", "ready-for-agent", "review:major"]
+    assert seed.repo_labels() == ["bug\t123456\tThe repo's own bug"]
 
 
 EVERY_ROLE = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -175,14 +174,14 @@ def outcome_args(outcome):
 
 @pytest.mark.parametrize("outcome", ["close-fixed", "wontfix", "ready-for-agent", "ready-for-human"])
 def test_a_finding_carrying_every_triage_role_ends_in_the_one_its_outcome_sets(
-    orch, seed, store, comment, outcome
+    orch, seed, comment, outcome
 ):
     triaged(seed, 6, "review:major", *EVERY_ROLE, "bug")
 
     assert orch("apply", "6", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment))[0] == 0
     left = {"close-fixed": [], "wontfix": ["wontfix"]}.get(outcome, [outcome])
-    assert sorted(labels_of(store, 6)) == sorted(["bug", "review:major"] + left)
+    assert sorted(seed.labels_of(6)) == sorted(["bug", "review:major"] + left)
 
 
 class RelabelLog(FakeGh):
@@ -206,7 +205,7 @@ class RelabelLog(FakeGh):
     ids=["close-fixed", "wontfix", "to-agent", "to-human", "own-state"],
 )
 def test_apply_removes_only_the_triage_labels_the_finding_carries(
-    orch, seed, store, comment, outcome, labels, removed
+    orch, seed, comment, outcome, labels, removed
 ):
     triaged(seed, 7, "review:minor", *labels, "bug")
     orch.gh_class = RelabelLog
@@ -218,14 +217,14 @@ def test_apply_removes_only_the_triage_labels_the_finding_carries(
 
 
 def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
-    orch, seed, store, comment
+    orch, seed, comment
 ):
     triaged(seed, 5, "review:minor", "bug")
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("apply", "5", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert state_of(store, 5) == ("CLOSED", "completed")
-    assert sorted(labels_of(store, 5)) == ["bug", "review:minor"]
+    assert state_of(seed, 5) == ("CLOSED", "completed")
+    assert sorted(seed.labels_of(5)) == ["bug", "review:minor"]
 
 
 @pytest.mark.parametrize(
@@ -235,14 +234,14 @@ def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
     ids=["ready", "wontfix"],
 )
 def test_every_state_label_is_the_repos_name_for_its_role(
-    orch, seed, store, comment, outcome, labels, left
+    orch, seed, comment, outcome, labels, left
 ):
     orch.labels_doc(("needs-triage", "triage me"), ("ready-for-agent", "afk"), ("wontfix", "nope"))
     triaged(seed, 2, *labels)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment))[0] == 0
-    assert sorted(labels_of(store, 2)) == left
+    assert sorted(seed.labels_of(2)) == left
 
 
 APPLY_USAGE = (
@@ -286,7 +285,7 @@ def test_apply_refuses_a_bad_call_before_any_gh_call(orch, seed, store, comment,
     assert snapshot(store) == before
 
 
-def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, store, comment):
+def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, comment):
     triaged(seed, 50, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_close", GH_502)
 
@@ -294,20 +293,20 @@ def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, store, 
         1, "", "orch: gh could not close issue #50: HTTP 502: Bad Gateway\n")
     seed.unfail()
     assert orch("apply", "50", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert state_of(store, 50) == ("CLOSED", "completed")
-    assert comments_of(store, 50) == [POSTED]
+    assert state_of(seed, 50) == ("CLOSED", "completed")
+    assert seed.comments_of(50) == [POSTED]
 
 
 def test_a_matching_comment_that_is_not_the_newest_still_skips_the_post(
-    orch, seed, store, comment
+    orch, seed, comment
 ):
     triaged(seed, 52, "review:major", "needs-triage", "bug")
     seed.comment(52, "maj0rpain", "2026-11-01T00:00:00Z", POSTED + "\n\n")
     seed.comment(52, "maj0rpain", "2026-11-02T00:00:00Z", "thanks")
 
     assert orch("apply", "52", "wontfix", "--comment-file", str(comment)) == (0, "", "")
-    assert comments_of(store, 52) == [POSTED + "\n\n", "thanks"]
-    assert state_of(store, 52) == ("CLOSED", "not planned")
+    assert seed.comments_of(52) == [POSTED + "\n\n", "thanks"]
+    assert state_of(seed, 52) == ("CLOSED", "not planned")
 
 
 @pytest.mark.parametrize(
@@ -317,13 +316,13 @@ def test_a_matching_comment_that_is_not_the_newest_still_skips_the_post(
     ids=["different", "untrusted"],
 )
 def test_a_different_or_untrusted_comment_never_suppresses_the_post(
-    orch, seed, store, comment, author, association, body
+    orch, seed, comment, author, association, body
 ):
     triaged(seed, 51, "review:major", "needs-triage", "bug")
     seed.comment(51, author, "2026-11-01T00:00:00Z", body, association)
 
     assert orch("apply", "51", "close-fixed", "--comment-file", str(comment))[0] == 0
-    assert comments_of(store, 51) == [body, POSTED]
+    assert seed.comments_of(51) == [body, POSTED]
 
 
 @pytest.mark.parametrize(
@@ -351,24 +350,24 @@ def test_any_other_failed_gh_call_dies_with_ghs_first_line(
         1, "", "orch: gh could not %s issue #2: %s\n" % (what, reason))
 
 
-def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, store, comment):
+def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     seed.fail("adapter_issue_comment", GH_502)
 
     assert orch("apply", "2", "wontfix", "--comment-file", str(comment))[0] == 1
-    assert state_of(store, 2) == ("OPEN", "")
-    assert sorted(labels_of(store, 2)) == ["bug", "needs-triage", "review:major"]
+    assert state_of(seed, 2) == ("OPEN", None)
+    assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
 
 
-def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, store, comment):
+def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, comment):
     triaged(seed, 7, "review:minor", "ready-for-agent", "bug")
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("apply", "7", "ready-for-human", "--category", "bug",
                 "--comment-file", str(comment)) == (
         1, "", "orch: gh could not relabel issue #7: HTTP 502: Bad Gateway\n")
-    assert comments_of(store, 7) == [POSTED]
-    assert sorted(labels_of(store, 7)) == ["bug", "ready-for-agent", "review:minor"]
+    assert seed.comments_of(7) == [POSTED]
+    assert sorted(seed.labels_of(7)) == ["bug", "ready-for-agent", "review:minor"]
 
 
 @pytest.mark.parametrize(
@@ -391,18 +390,18 @@ def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, store, com
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
-def test_an_unreadable_comment_file_dies_naming_it_posting_nothing(orch, seed, store, comment):
+def test_an_unreadable_comment_file_dies_naming_it_posting_nothing(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     comment.chmod(0)
 
     assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (
         1, "", "orch: could not write the triage comment from %s - nothing was posted on"
                " issue #2\n" % comment)
-    assert comments_of(store, 2) == []
-    assert state_of(store, 2) == ("OPEN", "")
+    assert seed.comments_of(2) == []
+    assert state_of(seed, 2) == ("OPEN", None)
 
 
-def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, store, comment):
+def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, comment):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
 
     def no_temp_file():
@@ -413,12 +412,12 @@ def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, store,
     assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (
         1, "", "orch: could not create a temp file for the triage comment on issue #2"
                " - nothing was posted\n")
-    assert comments_of(store, 2) == []
-    assert state_of(store, 2) == ("OPEN", "")
+    assert seed.comments_of(2) == []
+    assert state_of(seed, 2) == ("OPEN", None)
 
 
 def test_a_temp_file_that_cannot_be_written_dies_naming_the_comment_file_posting_nothing(
-    orch, seed, store, comment
+    orch, seed, comment
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
     orch.mkstemp = unwritable_temp_file(orch.tmp)
@@ -426,7 +425,7 @@ def test_a_temp_file_that_cannot_be_written_dies_naming_the_comment_file_posting
     assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (
         1, "", "orch: could not write the triage comment from %s - nothing was posted on"
                " issue #2\n" % comment)
-    assert comments_of(store, 2) == []
+    assert seed.comments_of(2) == []
 
 
 # --- bundle -----------------------------------------------------------------
@@ -456,28 +455,35 @@ def new_bundle(orch, bundle_body):
     return run
 
 
-def closed_into(store, n):
+def closed_into(seed, n):
     """Member #n's state, close reason and the issue it is a duplicate of."""
-    return state_of(store, n) + ((read(store, "issues", n, "duplicate_of") or "").rstrip("\n"),)
+    return state_of(seed, n) + (seed.duplicate_of(n),)
 
 
-def test_bundle_files_the_bundle_and_closes_each_member_into_it(seed, store, new_bundle):
+def issue_of(seed, n):
+    """Issue #n as the store holds it: its state, close reason, duplicate,
+    title, body, labels and comments."""
+    return closed_into(seed, n) + (
+        seed.title_of(n), seed.body_of(n), seed.labels_of(n), seed.comments_of(n))
+
+
+def test_bundle_files_the_bundle_and_closes_each_member_into_it(seed, new_bundle):
     triaged(seed, 11, "review:major", "ready-for-agent", "bug")
     triaged(seed, 13, "review:nit", "ready-for-human", "enhancement")
     seed.next_issue(20)
 
     assert new_bundle("ready-for-human", "bug", "11", "13") == (0, "20\n", "")
-    assert state_of(store, 20) == ("OPEN", "")
-    assert read(store, "issues", 20, "title") == "Area (2 findings)\n"
-    assert read(store, "issues", 20, "body") == BUNDLE_BODY
-    assert sorted(labels_of(store, 20)) == ["bug", "finding-bundle", "ready-for-human"]
-    assert "finding-bundle\tc5def5\tSeveral filed findings worked as one\n" in read(store, "labels")
-    assert "bug\td73a4a\tSomething isn't working\n" in read(store, "labels")
+    assert state_of(seed, 20) == ("OPEN", None)
+    assert seed.title_of(20) == "Area (2 findings)"
+    assert seed.body_of(20) == BUNDLE_BODY
+    assert sorted(seed.labels_of(20)) == ["bug", "finding-bundle", "ready-for-human"]
+    assert "finding-bundle\tc5def5\tSeveral filed findings worked as one" in seed.repo_labels()
+    assert "bug\td73a4a\tSomething isn't working" in seed.repo_labels()
     for m in (11, 13):
-        assert comments_of(store, m) == [bundled_into(20)]
-        assert closed_into(store, m) == ("CLOSED", "duplicate", "20")
-    assert sorted(labels_of(store, 11)) == ["bug", "ready-for-agent", "review:major"]
-    assert sorted(labels_of(store, 13)) == ["enhancement", "ready-for-human", "review:nit"]
+        assert seed.comments_of(m) == [bundled_into(20)]
+        assert closed_into(seed, m) == ("CLOSED", "duplicate", 20)
+    assert sorted(seed.labels_of(11)) == ["bug", "ready-for-agent", "review:major"]
+    assert sorted(seed.labels_of(13)) == ["enhancement", "ready-for-human", "review:nit"]
 
 
 BUNDLE_USAGE = (
@@ -511,7 +517,7 @@ def test_bundle_refuses_a_bad_call_with_its_usage_before_any_gh_call(
     assert snapshot(store) == before
 
 
-def test_an_empty_title_is_refused_with_the_usage(orch, seed, store, bundle_body):
+def test_an_empty_title_is_refused_with_the_usage(orch, seed, bundle_body):
     seed.offline()
 
     assert orch("bundle", "--title", "", "--body-file", str(bundle_body), "--state",
@@ -640,7 +646,7 @@ def test_a_member_gh_cannot_read_dies_saying_no_member_was_touched(seed, store, 
     assert snapshot(store) == before
 
 
-def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, store, new_bundle):
+def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, new_bundle):
     orch.labels_doc(("needs-triage", "triage me"), ("ready-for-agent", "afk"),
                     ("ready-for-human", "hitl"))
     triaged(seed, 17, "review:major", "afk", "bug")
@@ -652,39 +658,33 @@ def test_members_in_the_repos_own_labels_are_checked_and_applied(orch, seed, sto
     triaged(seed, 18, "review:nit", "hitl", "enhancement")
     seed.next_issue(22)
     assert new_bundle("ready-for-human", "bug", "17", "18") == (0, "22\n", "")
-    assert sorted(labels_of(store, 22)) == ["bug", "finding-bundle", "hitl"]
-
-
-def labels_file(store, *rows):
-    """The repo's labels, each (name, colour, description) row."""
-    with open(os.path.join(str(store), "labels"), "w") as f:
-        f.write("".join("%s\t%s\t%s\n" % row for row in rows))
+    assert sorted(seed.labels_of(22)) == ["bug", "finding-bundle", "hitl"]
 
 
 @pytest.mark.parametrize("failing", [False, True], ids=["label-exists", "create-fails"])
 def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiven(
-    seed, store, new_bundle, failing
+    seed, new_bundle, failing
 ):
     triaged(seed, 15, "review:major", "ready-for-agent", "bug")
     triaged(seed, 16, "review:nit", "ready-for-agent", "bug")
-    labels_file(store, ("finding-bundle", "123456", "The repo's own"),
-                ("bug", "654321", "The repo's own bug"))
+    seed.label("finding-bundle", "123456", "The repo's own")
+    seed.label("bug", "654321", "The repo's own bug")
     if failing:
         seed.fail("adapter_label_create", GH_502)
     seed.next_issue(21)
 
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
-    assert sorted(labels_of(store, 21)) == ["bug", "finding-bundle", "ready-for-agent"]
-    assert read(store, "labels") == (
-        "finding-bundle\t123456\tThe repo's own\nbug\t654321\tThe repo's own bug\n")
-    assert [closed_into(store, m)[2] for m in (15, 16)] == ["21", "21"]
+    assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
+    assert seed.repo_labels() == [
+        "finding-bundle\t123456\tThe repo's own", "bug\t654321\tThe repo's own bug"]
+    assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
 
 
 @pytest.mark.parametrize(
     "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
     ids=["reason", "silent"],
 )
-def test_a_failed_bundle_create_dies_touching_no_member(seed, store, new_bundle, stderr, reason):
+def test_a_failed_bundle_create_dies_touching_no_member(seed, new_bundle, stderr, reason):
     triaged(seed, 17, "review:major", "ready-for-agent", "bug")
     triaged(seed, 18, "review:nit", "ready-for-agent", "enhancement")
     seed.fail("adapter_issue_create", stderr)
@@ -693,11 +693,11 @@ def test_a_failed_bundle_create_dies_touching_no_member(seed, store, new_bundle,
         1, "", "orch: gh could not create the bundle issue: %s - no member was touched\n"
                % reason)
     for m in (17, 18):
-        assert state_of(store, m) == ("OPEN", "")
-        assert comments_of(store, m) == []
+        assert state_of(seed, m) == ("OPEN", None)
+        assert seed.comments_of(m) == []
 
 
-def test_a_strangers_bundled_into_comment_is_not_read(seed, store, new_bundle):
+def test_a_strangers_bundled_into_comment_is_not_read(seed, new_bundle):
     triaged(seed, 71, "review:major", "ready-for-agent", "bug")
     triaged(seed, 73, "review:major", "ready-for-agent", "bug")
     seed.comment(71, "rando", "2026-10-01T09:00:00Z", "Bundled into #72", "NONE")
@@ -705,11 +705,11 @@ def test_a_strangers_bundled_into_comment_is_not_read(seed, store, new_bundle):
 
     assert new_bundle("ready-for-agent", "bug", "71", "73") == (
         0, "72\n", "orch: ignored 1 comment(s) from untrusted authors on #71\n")
-    assert comments_of(store, 71) == ["Bundled into #72", bundled_into(72)]
+    assert seed.comments_of(71) == ["Bundled into #72", bundled_into(72)]
 
 
 def test_a_temp_file_for_the_bundle_comments_that_cannot_be_made_dies_after_the_create(
-    orch, seed, store, new_bundle
+    orch, seed, new_bundle
 ):
     triaged(seed, 11, *MEMBER_11)
     triaged(seed, 12, *MEMBER_11)
@@ -722,11 +722,11 @@ def test_a_temp_file_for_the_bundle_comments_that_cannot_be_made_dies_after_the_
 
     assert new_bundle("ready-for-agent", "bug", "11", "12") == (
         1, "20\n", "orch: could not create a temp file for the bundle comments\n")
-    assert [comments_of(store, m) for m in (11, 12)] == [[], []]
+    assert [seed.comments_of(m) for m in (11, 12)] == [[], []]
 
 
 def test_a_temp_file_for_the_bundle_comments_that_cannot_be_written_dies_after_the_create(
-    orch, seed, store, new_bundle
+    orch, seed, new_bundle
 ):
     triaged(seed, 11, *MEMBER_11)
     triaged(seed, 12, *MEMBER_11)
@@ -735,7 +735,7 @@ def test_a_temp_file_for_the_bundle_comments_that_cannot_be_written_dies_after_t
 
     assert new_bundle("ready-for-agent", "bug", "11", "12") == (
         1, "20\n", "orch: could not write the temp file for the bundle comments\n")
-    assert [comments_of(store, m) for m in (11, 12)] == [[], []]
+    assert [seed.comments_of(m) for m in (11, 12)] == [[], []]
 
 
 class CloseDoesNothing(FakeGh):
@@ -773,7 +773,7 @@ def unparsed_comments(seed):
          "state-read-back", "reads-back-open"],
 )
 def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the_job(
-    orch, seed, store, new_bundle, fail, b, message, left, held
+    orch, seed, new_bundle, fail, b, message, left, held
 ):
     for m in (31, 32, 33):
         triaged(seed, m, "review:major", "ready-for-agent", "bug")
@@ -788,29 +788,28 @@ def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the
         "orch: bundle #%d: %s - members %s: %s; resume with: orch.sh finding-triage bundle"
         " --into %d %s\n" % (b, message, held, " ".join("#" + m for m in left.split()), b, left))
     if held == "left open":
-        assert [state_of(store, int(m))[0] for m in left.split()] == ["OPEN"] * len(left.split())
-        assert comments_of(store, int(left.split()[0])) == []
+        assert [state_of(seed, int(m))[0] for m in left.split()] == ["OPEN"] * len(left.split())
+        assert seed.comments_of(int(left.split()[0])) == []
 
     seed.unfail()
     orch.gh_class = FakeGh
-    issues = sorted(os.listdir(os.path.join(str(store), "issues")))
-    bundle_before = snapshot(os.path.join(str(store), "issues", str(b)))
+    bundle_before = issue_of(seed, b)
     assert orch("bundle", "--into", str(b), *left.split()) == (0, "", "")
-    assert sorted(os.listdir(os.path.join(str(store), "issues"))) == issues
-    assert snapshot(os.path.join(str(store), "issues", str(b))) == bundle_before
+    assert seed.state_of(b + 1) is None
+    assert issue_of(seed, b) == bundle_before
     for m in (31, 32, 33):
-        assert comments_of(store, m) == [bundled_into(b)]
-        assert closed_into(store, m) == ("CLOSED", "duplicate", str(b))
+        assert seed.comments_of(m) == [bundled_into(b)]
+        assert closed_into(seed, m) == ("CLOSED", "duplicate", b)
 
 
-def test_no_member_is_closed_after_its_failed_comment(orch, seed, store, new_bundle):
+def test_no_member_is_closed_after_its_failed_comment(orch, seed, new_bundle):
     for m in (31, 32):
         triaged(seed, m, "review:major", "ready-for-agent", "bug")
     seed.next_issue(40)
     seed.fail("adapter_issue_comment", GH_502)
 
     assert new_bundle("ready-for-agent", "bug", "31", "32")[0] == 1
-    assert [state_of(store, m) for m in (31, 32)] == [("OPEN", ""), ("OPEN", "")]
+    assert [state_of(seed, m) for m in (31, 32)] == [("OPEN", None), ("OPEN", None)]
 
 
 @pytest.fixture
@@ -824,12 +823,12 @@ def open_bundle(seed):
     return 63
 
 
-def test_into_skips_a_member_already_closed_into_the_bundle(orch, seed, store, open_bundle):
+def test_into_skips_a_member_already_closed_into_the_bundle(orch, seed, open_bundle):
     assert orch("bundle", "--into", "63", "62", "61") == (0, "", "")
-    assert comments_of(store, 62) == ["Bundled into #63"]
-    assert closed_into(store, 62) == ("CLOSED", "", "")
-    assert closed_into(store, 61) == ("CLOSED", "duplicate", "63")
-    assert comments_of(store, 61) == [bundled_into(63)]
+    assert seed.comments_of(62) == ["Bundled into #63"]
+    assert closed_into(seed, 62) == ("CLOSED", None, None)
+    assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
+    assert seed.comments_of(61) == [bundled_into(63)]
 
 
 def test_into_with_every_member_already_closed_into_the_bundle_does_nothing(
@@ -843,13 +842,13 @@ def test_into_with_every_member_already_closed_into_the_bundle_does_nothing(
 
 
 def test_a_member_holding_bundled_into_b_open_is_closed_but_not_commented_again(
-    orch, seed, store, open_bundle
+    orch, seed, open_bundle
 ):
     seed.comment(61, "maj0rpain", "2026-10-01T09:00:00Z", bundled_into(63), "OWNER")
 
     assert orch("bundle", "--into", "63", "61") == (0, "", "")
-    assert comments_of(store, 61) == [bundled_into(63)]
-    assert closed_into(store, 61) == ("CLOSED", "duplicate", "63")
+    assert seed.comments_of(61) == [bundled_into(63)]
+    assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
 
 
 @pytest.mark.parametrize(
@@ -886,14 +885,14 @@ def test_into_refuses_a_closed_member_never_closed_into_the_bundle(
     ids=["failed", "unparsed", "unrenderable"],
 )
 def test_into_dies_on_a_closed_members_comments_it_cannot_read(
-    orch, seed, store, open_bundle, fail, message
+    orch, seed, open_bundle, fail, message
 ):
     triaged(seed, 66, "review:major", "ready-for-agent", "bug", state="closed")
     fail(seed)
 
     assert orch("bundle", "--into", "63", "66") == (1, "", message)
-    assert state_of(store, 66) == ("CLOSED", "")
-    assert comments_of(store, 66) == []
+    assert state_of(seed, 66) == ("CLOSED", None)
+    assert seed.comments_of(66) == []
 
 
 @pytest.mark.parametrize(
@@ -938,10 +937,10 @@ def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, s
         k: v for k, v in before.items() if not k.startswith("fail")}
 
 
-def test_into_reads_each_member_once_and_checks_no_state_or_category(orch, seed, store):
+def test_into_reads_each_member_once_and_checks_no_state_or_category(orch, seed):
     triaged(seed, 36, "review:nit", "ready-for-human", "enhancement")
     seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
     seed.fail_after("adapter_issue_state_labels", 2, GH_502)
 
     assert orch("bundle", "--into", "47", "36") == (0, "", "")
-    assert closed_into(store, 36) == ("CLOSED", "duplicate", "47")
+    assert closed_into(seed, 36) == ("CLOSED", "duplicate", 47)
