@@ -79,7 +79,6 @@ SHADOW_PATTERN = (r"^(%s|orchestrator\.(model|effort)\.|%s$|user\.(name|email)$)
 AGENT_KINDS = ("model", "effort")
 
 
-
 class Stdout(Enum):
     """How an orch call's stdout is taken: let through, captured, or sent to
     stderr (bash's >&2)."""
