@@ -146,17 +146,15 @@ class Doctor:
         for text in lines:
             self.line("      " + text)
 
-    def skip_line(self, n: int, noun: str, cause: str) -> None:
-        # No remedy: the cause is bare, and its remedy, where one exists, is
-        # given once by the check that found it.
-        if n:
-            self.warn("%d %s %s skipped: %s" % (n, noun, "check" if n == 1 else "checks", cause))
-
     def skip_report(self) -> None:
-        if not self.gh_skipped:
+        n = self.gh_skipped
+        if not n:
             return
         self.head("skipped")
-        self.skip_line(self.gh_skipped, "GitHub", self.gh_answer)
+        # No remedy: the cause is bare, and its remedy, where one exists, is
+        # given once by the check that found it.
+        self.warn("%d GitHub %s skipped: %s" % (n, "check" if n == 1 else "checks",
+                                                 self.gh_answer))
 
     def run(self, registry: Sequence["Entry"]) -> None:
         """Runs each entry of <registry> in order: a header opens its group,
@@ -248,9 +246,9 @@ class Doctor:
         if self._pr is None:
             try:
                 state, draft = self.gh.pr_state_draft(recorded_number(self.flow["pr"]))
-                self._pr = PrRead(True, state, draft, "")
+                self._pr = PrRead(state, draft, "")
             except GhFailed as failed:
-                self._pr = PrRead(False, "", False, failed.stderr)
+                self._pr = PrRead("", False, failed.stderr)
         return self._pr
 
     def probe(self, scope: str) -> None:
@@ -280,16 +278,20 @@ class Doctor:
         if view and self.git.is_branch_name(view):
             self.repo_branch = view
 
+    def default_known(self) -> str:
+        """The default branch as doctor already holds it: GitHub's answer from
+        the probe, else the local fallback - never a GitHub read of its own."""
+        return self.repo_branch or default_branch_local(self.git).name
+
 
 # The state keys the flow checks read, in the probe's one read.
 FLOW_KEYS = ("phase", "issue", "branch", "pr", "iteration", "budget")
 
 
 class PrRead(NamedTuple):
-    """The flow-PR memo: whether the read answered, the state (empty where
-    it did not) and draft flag it gave, and gh's stderr where it did not."""
+    """The flow-PR memo: the state the read gave (empty where the read did
+    not answer), the draft flag, and gh's stderr where it did not answer."""
 
-    read: bool
     state: str
     draft: bool
     err: str
@@ -726,13 +728,12 @@ def check_glossary(d: Doctor) -> None:
         d.ok("no GLOSSARY.md - no glossary is read, so the Consistency lens reads none and the"
              " reviewers' glossary parse check does not run")
         return
-    terms, err, code = capture(lambda: glossary.terms(path))
-    if not code:
-        d.ok("%d glossary entries read from GLOSSARY.md" % len(terms))
+    terms = d.answer_or_fail(lambda: glossary.terms(path))
+    if terms is None:
+        d.remedy('write each entry as a **Term**: line, e.g. "**Doctor**: the diagnostic'
+                 ' command." (optionally after a "- " bullet)', SETUP_REMEDY)
         return
-    d.fail(err_line(err))
-    d.remedy('write each entry as a **Term**: line, e.g. "**Doctor**: the diagnostic command."'
-             ' (optionally after a "- " bullet)', SETUP_REMEDY)
+    d.ok("%d glossary entries read from GLOSSARY.md" % len(terms))
 
 
 def check_adr_dir(d: Doctor) -> None:
@@ -791,12 +792,6 @@ def check_git_exclude(d: Doctor) -> None:
              % "".join("'%s' " % line for line in missing))
 
 
-def default_known(d: Doctor) -> str:
-    """The default branch as doctor already holds it: GitHub's answer from
-    the probe, else the local fallback - never a GitHub read of its own."""
-    return d.repo_branch or default_branch_local(d.git).name
-
-
 def check_base_branch(d: Doctor) -> None:
     """The base branch every new flow forks from and targets. A setting whose
     branch has gone from origin would send the next fork at nothing, so it
@@ -805,7 +800,7 @@ def check_base_branch(d: Doctor) -> None:
     fallback, with no second ask."""
     branch = base_setting(d.git)
     if not branch:
-        d.ok("base branch: %s (default)" % default_known(d))
+        d.ok("base branch: %s (default)" % d.default_known())
         return
     on_origin = d.git.origin_has_branch(branch)
     if on_origin:
@@ -987,7 +982,7 @@ def check_side_checkouts_finished(d: Doctor) -> None:
         return
     for path in sides:
         name = os.path.basename(path)
-        verdict = side_checkout_finished(d.gh, d.git, path, lambda: default_known(d))
+        verdict = side_checkout_finished(d.gh, d.git, path, d.default_known)
         if verdict.code == FINISHED:
             d.warn("side checkout %s is finished - its PR is merged, and it is still standing at"
                    " %s." % (name, path))
