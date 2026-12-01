@@ -1,11 +1,13 @@
 """The docker adapter: the one place the plugin runs `docker`.
 
 Each operation is named for what its caller, autopilot-up (orch.autopilot_up),
-needs, as the gh and git adapters' are (ADR-0033), and each takes the
-directory and the environment its `docker` runs in. A compose operation takes
-them in its Compose: the plugin checkout's docker/ directory, and an
-environment holding ORCH_ENV_FILE, the project's env file, which it also
-passes as --env-file, with -p <project> for a named project.
+needs, as the gh and git adapters' are (ADR-0033). A compose operation
+takes the directory and the environment its `docker` runs in, in its Compose:
+the plugin checkout's docker/ directory, and an environment holding
+ORCH_ENV_FILE, the project's env file, which it also passes as --env-file,
+with -p <project> for a named project. The other operations - engine,
+image_ids and image_rm - take only the environment, and run `docker` in the
+current directory.
 
 Docker's own output for a build, an up and an image removal goes to stderr,
 as the deleted autopilot-up.sh's `>&2` sent it; the reads capture stdout, and the image
@@ -64,16 +66,6 @@ class Run(NamedTuple):
     out: str
 
 
-def _lines(text: str) -> List[str]:
-    """<text>'s lines, the empty ones dropped."""
-    return [line for line in text.split("\n") if line]
-
-
-def _trimmed(text: str) -> str:
-    """<text> with its trailing newlines taken off, as `$(...)` reads it."""
-    return text.rstrip("\n")
-
-
 class Docker:
     """The real operations, each a `docker` run."""
 
@@ -95,11 +87,11 @@ class Docker:
         out = run.stdout.decode("utf-8", "surrogateescape") if capture else ""
         return Run(run.returncode, out)
 
-    def engine(self, cwd: Optional[str], env: Mapping[str, str]) -> Optional[str]:
+    def engine(self, env: Mapping[str, str]) -> Optional[str]:
         """The name of the engine `docker info` reports; None when it
         fails."""
-        run = self._run(["info", "--format", "{{.Name}}"], cwd, env, capture=True)
-        return _trimmed(run.out) if run.status == 0 else None
+        run = self._run(["info", "--format", "{{.Name}}"], None, env, capture=True)
+        return run.out.rstrip("\n") if run.status == 0 else None
 
     def project_name(self, compose: Compose) -> str:
         """The project's name from the first `name:` line of its `compose
@@ -114,41 +106,41 @@ class Docker:
         """Whether `compose ps -a -q` lists a container of the project,
         running or not."""
         run = self._run(compose.argv("ps", "-a", "-q"), compose.cwd, compose.env, capture=True)
-        return _trimmed(run.out) != ""
+        return run.out.rstrip("\n") != ""
 
     def has_running(self, compose: Compose) -> bool:
         """Whether `compose ps -q` lists a running container of the
         project."""
         run = self._run(compose.argv("ps", "-q"), compose.cwd, compose.env, capture=True)
-        return _trimmed(run.out) != ""
+        return run.out.rstrip("\n") != ""
 
     def probe(self, compose: Compose, script: str) -> Optional[str]:
         """What `sh -c <script>` prints in the project's autopilot container,
         run through `compose exec -T`; None when the run fails."""
         run = self._run(compose.argv("exec", "-T", SERVICE, "sh", "-c", script),
                         compose.cwd, compose.env, capture=True)
-        return _trimmed(run.out) if run.status == 0 else None
+        return run.out.rstrip("\n") if run.status == 0 else None
 
     def image_names(self, compose: Compose) -> List[str]:
         """The image names `compose config --images` lists; none when it
         fails."""
         run = self._run(compose.argv("config", "--images"), compose.cwd, compose.env,
                         capture=True, quiet=True)
-        return _lines(run.out)
+        return [line for line in run.out.split("\n") if line]
 
     def container_image_ids(self, compose: Compose) -> List[str]:
         """The image IDs of the project's containers, `compose images -q`, as
         docker prints them; none when it fails."""
         run = self._run(compose.argv("images", "-q"), compose.cwd, compose.env,
                         capture=True, quiet=True)
-        return _lines(run.out)
+        return [line for line in run.out.split("\n") if line]
 
-    def image_ids(self, image: str, cwd: Optional[str], env: Mapping[str, str]) -> List[str]:
+    def image_ids(self, image: str, env: Mapping[str, str]) -> List[str]:
         """The IDs `image inspect` prints for the image name <image>, as
         docker prints them; none when it fails."""
-        run = self._run(["image", "inspect", "--format", "{{.Id}}", image], cwd, env,
+        run = self._run(["image", "inspect", "--format", "{{.Id}}", image], None, env,
                         capture=True, quiet=True)
-        return _lines(run.out)
+        return [line for line in run.out.split("\n") if line]
 
     def build_fresh(self, compose: Compose) -> bool:
         """Builds the project with `--pull --no-cache`: whether it
@@ -163,9 +155,9 @@ class Docker:
         return self._run(compose.argv("up", "-d", "--build", *flag), compose.cwd,
                          compose.env, capture=False).status == 0
 
-    def image_rm(self, image: str, cwd: Optional[str], env: Mapping[str, str]) -> bool:
+    def image_rm(self, image: str, env: Mapping[str, str]) -> bool:
         """Removes the image <image>, never forced: whether docker did."""
-        return self._run(["image", "rm", image], cwd, env, capture=False).status == 0
+        return self._run(["image", "rm", image], None, env, capture=False).status == 0
 
 
 def adapter(env: Optional[Mapping[str, str]] = None) -> Docker:
