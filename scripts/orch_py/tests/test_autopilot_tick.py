@@ -38,9 +38,9 @@ API_LIMIT = "API rate limit exceeded for user ID 1."
 LIVE_PID = 4242
 
 
-class CountingGh(FakeGh):
-    """The gh fake, counting its claim listings, its listings of the
-    orch:done issues and its rate-limit pool reads."""
+class ClaimListingCountingGh(FakeGh):
+    """The gh fake, counting its claim listings and its listings of the
+    orch:done issues."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -184,8 +184,9 @@ class Ticker:
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given): its exit code."""
-        self.gh = (gh_class or CountingGh)(self.store, self.env, pin=RepoPin(self.env, self.git),
-                             sleep=lambda _: None, now=self.clock)
+        counting = gh_class or ClaimListingCountingGh
+        self.gh = counting(self.store, self.env, pin=RepoPin(self.env, self.git),
+                           sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
@@ -728,7 +729,7 @@ def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leav
     assert (t.state(63), t.labels(63)) == ("OPEN", ["needs-human", "orch:done", "orch:sync"])
 
 
-class DyingMergedRead(CountingGh):
+class DyingMergedRead(ClaimListingCountingGh):
     """The gh fake, its merged-PR read dying as a gh that cannot run
     does."""
 
