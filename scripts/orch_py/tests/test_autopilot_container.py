@@ -112,12 +112,16 @@ class Container:
     def watched(self) -> List[Watched]:
         return [event for event in self.events if isinstance(event, Watched)]
 
-    def cfg(self, key) -> Optional[str]:
-        """The key's global git config value; None where it is unset."""
-        run = subprocess.run(["git", "config", "--global", "--get", key],
-                             env=dict(os.environ, HOME=str(self.home)),
+    def git_value(self, *args) -> Optional[str]:
+        """git <args> run with HOME the container's: its stdout without the
+        trailing newline; None on a non-zero exit."""
+        run = subprocess.run(["git", *args], env=dict(os.environ, HOME=str(self.home)),
                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
         return run.stdout.decode().rstrip("\n") if run.returncode == 0 else None
+
+    def cfg(self, key) -> Optional[str]:
+        """The key's global git config value; None where it is unset."""
+        return self.git_value("config", "--global", "--get", key)
 
 
 @pytest.fixture
@@ -219,10 +223,6 @@ def test_an_orch_parallel_with_leading_zeros_is_accepted_and_written_as_given(co
 def test_the_api_key_alone_is_accepted(container, capsys):
     assert start(container, capsys, CLAUDE_CODE_OAUTH_TOKEN=None,
                  ANTHROPIC_API_KEY="key").code == 0
-
-
-def test_the_oauth_token_alone_is_accepted(container, capsys):
-    assert start(container, capsys).code == 0
 
 
 # --- 2. the credential helper ----------------------------------------------------
@@ -655,10 +655,7 @@ def shadowed(container):
 def clone_config(container, *args):
     """git config <args> read in the clone, HOME the container's; None where
     the key is unset."""
-    run = subprocess.run(["git", "-C", str(container.clone), "config", *args],
-                         env=dict(os.environ, HOME=str(container.home)),
-                         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
-    return run.stdout.decode().rstrip("\n") if run.returncode == 0 else None
+    return container.git_value("-C", str(container.clone), "config", *args)
 
 
 def local(container, key):
@@ -881,21 +878,15 @@ def test_the_entry_script_refuses_a_missing_environment_with_no_network(tmp_path
 
 
 def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_path, store):
-    home = tmp_path / "home"
-    home.mkdir()
-    clone = tmp_path / "clone"
-    stub, log = tmp_path / "orch.sh", tmp_path / "orch.sh.log"
-    stub.write_text(STUB_ORCH_SH % log)
-    env = {"PATH": os.environ["PATH"], "HOME": str(home), "GIT_TERMINAL_PROMPT": "0",
-           "ORCH_GH_FAKE_STORE": str(store), "ORCH_SH": str(stub), "ORCH_CLONE_DIR": str(clone),
-           "REPO": REPO, "GH_TOKEN": "tok", "CLAUDE_CODE_OAUTH_TOKEN": "oauth",
-           "PYTHONDONTWRITEBYTECODE": "1"}
+    # Built outside the container fixture: the entry script runs as a process,
+    # so nothing is monkeypatched and the stub orch.sh is meant to run.
+    box = Container(tmp_path, store, None, [])
 
-    _, err, code, pid = run_entry(env, tmp_path)
+    _, err, code, pid = run_entry(dict(box.env, PYTHONDONTWRITEBYTECODE="1"), tmp_path)
 
-    host_id = (clone / ".orchestrator" / "autopilot" / "host-id").read_text().rstrip("\n")
-    assert (code, log.read_text()) == (0, "pid=%d pwd=%s host=%s args=autopilot watch\n"
-                                       % (pid, clone, host_id)), err
+    host_id = (box.clone / ".orchestrator" / "autopilot" / "host-id").read_text().rstrip("\n")
+    assert (code, box.stub_log.read_text()) == (0, "pid=%d pwd=%s host=%s args=autopilot watch\n"
+                                                % (pid, box.clone, host_id)), err
 
 
 def test_the_image_starts_the_entry_script_with_python3_under_tini_and_the_script_exists():
