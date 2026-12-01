@@ -13,8 +13,8 @@ import subprocess
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, NOW, SESSIONS, FakeClock, answered,
-                      hold_flow, orch_review, snapshot)
+from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, SESSIONS, FakeClock,
+                      answered, hold_flow, orch_review, pause_of, snapshot)
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -456,22 +456,25 @@ def test_a_head_that_cannot_be_read_keys_the_total_by_the_pr_alone(flow, seed, c
 # --- the provisional guard and rate limits in the wait ----------------------------
 
 SECONDARY = "You have exceeded a secondary rate limit."
-LIMIT_LINE = ("orch: GitHub API rate limit reached - it resets at 2027-01-15T08:15:00Z. An"
-              " autopilot session ends its turn now and does not retry; the watcher picks the"
-              " work up after the reset.")
+LIMIT_LINE = GITHUB_LIMIT_LINE % "2027-01-15T08:15:00Z"
 
 
 @SESSIONS
+@pytest.mark.parametrize("argv", [(), ("7",)], ids=["flow-pr", "pr-by-number"])
 def test_a_limit_met_reading_the_refs_ends_the_call_as_still_running_storing_no_total(
-        flow, seed, capsys, env):
+        flow, seed, capsys, main, env, argv):
     seed.ratelimit(SECONDARY)
     clock = FakeClock()
+    git = checkout(flow)
+    git.seed("main_checkout", answer=str(main))
 
-    code = ci(flow, seed, env=dict(env, ORCH_GH_LIMIT_WAIT="30", ORCH_CI_GRACE="0",
-                                   ORCH_CI_TIMEOUT="100", ORCH_WAIT_BLOCK="5"), clock=clock)
+    code = ci(flow, seed, *argv, env=dict(env, ORCH_GH_LIMIT_WAIT="30", ORCH_CI_GRACE="0",
+                                          ORCH_CI_TIMEOUT="100", ORCH_WAIT_BLOCK="5"),
+              clock=clock, git=git)
 
     assert answered(capsys, code) == (75, "", still("5"))
     assert (clock.slept, waits(flow)) == ([5.0], [])
+    assert not pause_of(main).exists()
 
 
 def test_a_limit_the_block_cannot_hold_leaves_the_total_stored_and_exits_75_quietly(
@@ -727,54 +730,3 @@ def test_no_wait_gives_a_secondary_limit_up_at_once_writing_nothing(flow, seed, 
     assert answered(capsys, code) == (1, "unreachable\n%s%s\n" % (INDENT, LIMIT_LINE), "")
     assert (clock.slept, snapshot(flow / ".orchestrator")) == ([], before)
     assert not (flow / ".orchestrator" / "autopilot").exists()
-
-
-# --- rate limits in an autopilot process --------------------------------------------
-
-
-@pytest.fixture
-def main(tmp_path):
-    """The main checkout's root, tmp_path/main."""
-    path = tmp_path / "main"
-    path.mkdir()
-    return path
-
-
-def pause_of(main):
-    return main / ".orchestrator" / "autopilot" / "github-limit"
-
-
-def autopilot_git(root, main):
-    git = checkout(root)
-    git.seed("main_checkout", answer=str(main))
-    return git
-
-
-@pytest.mark.parametrize("argv, limit", [(("--no-wait",), SECONDARY), ((), None)],
-                         ids=["no-wait-secondary", "waiting-primary"])
-def test_an_autopilot_session_records_the_pause_and_the_hit_file(flow, seed, capsys, main,
-                                                                 tmp_path, argv, limit):
-    seed.checks(7, "all", "pending")
-    seed.ratelimit(*(() if limit is None else (limit,)))
-    hit = tmp_path / "hit"
-    env = dict(AUTOPILOT, ORCH_AUTOPILOT_HIT_FILE=str(hit), ORCH_GH_LIMIT_WAIT="30")
-
-    code = ci(flow, seed, *argv, env=env, git=autopilot_git(flow, main))
-
-    assert answered(capsys, code) == (1, "unreachable\n%s%s\n" % (INDENT, LIMIT_LINE), "")
-    assert (pause_of(main).read_text(), hit.read_text()) == ("2027-01-15T08:15:00Z\n",) * 2
-
-
-@pytest.mark.parametrize("argv, limit", [(("7", "--no-wait"), SECONDARY), (("7",), None)],
-                         ids=["no-wait-secondary", "waiting-primary"])
-def test_a_pause_that_cannot_be_written_is_joined_onto_the_limit_line(by_pr, seed, capsys, main,
-                                                                      argv, limit):
-    seed.ratelimit(*(() if limit is None else (limit,)))
-    pause_of(main).mkdir(parents=True)
-    env = dict(AUTOPILOT, ORCH_GH_LIMIT_WAIT="30")
-
-    code = ci(by_pr, seed, *argv, env=env, git=autopilot_git(by_pr, main))
-
-    assert answered(capsys, code) == (
-        1, "unreachable\n%scould not read PR #7: %s - could not write the GitHub limit pause"
-           " under %s\n" % (INDENT, LIMIT_LINE, main), "")

@@ -1113,6 +1113,28 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None):
         return died.code
 
 
+# The GitHub limit pause file the deleted bash gh adapter's pause put wrote
+# (ADR-0067): the reset NOW + 1800 as the pause file holds it.
+GITHUB_PAUSE_GOLDEN = Path(__file__).resolve().parent / "github_pause" / "github-limit"
+# The one limit line, `orch: `-prefixed, %s for the reset it names.
+GITHUB_LIMIT_LINE = (
+    "orch: GitHub API rate limit reached - it resets at %s. An autopilot session ends its"
+    " turn now and does not retry; the watcher picks the work up after the reset.")
+
+
+@pytest.fixture
+def main(tmp_path):
+    """The main checkout's root, tmp_path/main."""
+    path = tmp_path / "main"
+    path.mkdir()
+    return path
+
+
+def pause_of(main):
+    """The GitHub limit pause file under the main checkout <main>."""
+    return main / ".orchestrator" / "autopilot" / "github-limit"
+
+
 def orch_spec_review(root, *argv, seed=None, env=None, clock=None, sleep=None):
     """`orch.sh spec-review <argv>` in-process, in the checkout at <root>
     (a FakeGit's toplevel), under <env> (empty when None), with the gh fake on
