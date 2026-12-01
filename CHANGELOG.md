@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.0.50
+
+Tidy the docs linter's names and shapes, with no change to any check: the
+one-call wrappers for the audit-tests steps, the report capability and the
+CPU and memory limits are gone, their registry checks passing the generic
+scanners' arguments; the `name:` line reader `name_line` moves into the
+shared-reader module; the run's scratch directory is `Run.scratch`; the
+names-a-phrase rule's sites are `Site(file, heading)` values in place of
+`"<file>|<heading>"` strings; one `skill_entry_files` lister serves the two
+rules that walk each skill's SKILL.md; and the skill listers are named for
+their depth: `skill_top_files`, `skill_and_agent_top_files` and
+`skill_and_agent_tree_files`.
+
 ## 7.0.49
 
 Share costly read-only test setup once per module, with no behaviour change:
