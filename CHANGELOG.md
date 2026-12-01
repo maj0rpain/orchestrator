@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.19
+
+The verification noun's record has its own type, `RunRecord`, in place of a
+bare path threaded through six `record_*` functions, and the methods that did
+work behind question names say what they do: `attach_or_clear`,
+`build_and_start` (now run in the body of `run`'s loop) and `wait_for_pids`.
+`breakdown`'s draft save passes `make_directory=False` by keyword. No
+behaviour of `orch.sh verification run` or `stop` changes.
+
 ## 7.0.18
 
 gh's reads - a PR's checks, the token owner, a branch's required checks and
