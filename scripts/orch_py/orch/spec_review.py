@@ -55,7 +55,7 @@ from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
 from orch.git import Git
-from orch.handoff import handoff_path
+from orch.handoff import handoff_store
 from orch.host import flow_cmd
 from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
@@ -181,7 +181,7 @@ def plan_handoff(gh, env: Mapping[str, str], root: str) -> str:
     """The Fidelity prompt's plan handoff, the path `handoff path spec`
     prints; dies quoting its message or naming the path that does not
     exist."""
-    answer, err, code = capture(lambda: handoff_path("spec", gh, env, root))
+    answer, err, code = capture(lambda: handoff_store(env, root, lambda: gh).path("spec"))
     if code == 0 and answer[1]:
         return answer[0]
     if err:

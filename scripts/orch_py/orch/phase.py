@@ -20,8 +20,8 @@ from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
 from orch.gh import adapter_of
 from orch.git import Git
-from orch.handoff import (handoff_check, handoff_dir, handoff_file_for, handoff_invalid,
-                          handoff_read, phase_next, phase_writer)
+from orch.handoff import (handoff_check, handoff_dir, handoff_file_for, handoff_store,
+                          phase_next, phase_writer)
 from orch.host import print_next_block
 from orch.repo import RepoPin
 
@@ -69,10 +69,10 @@ def advance(args: List[str], root: str, gh_of, env: Mapping[str, str],
     if next_phase is None:
         die("not a flow phase: '%s' - run orch.sh doctor --flow" % current)
     name = handoff_file_for(next_phase)
-    path = handoff_read(name, "before leaving the %s phase" % current, gh_of, env, root)
+    store = handoff_store(env, root, gh_of)
+    path = store.read(name, "before leaving the %s phase" % current)
     if handoff_check(path, state_file, env, "", name) != 0:
-        handoff_invalid(name, "then run phase advance again; the flow stays at " + current,
-                        env, root, issue)
+        store.invalid(name, "then run phase advance again; the flow stays at " + current, issue)
     # Deliberately a per-phase switch, not a phase table column: it keeps
     # each check's place in the refusal order beside the phase that needs it.
     if next_phase == "implement":

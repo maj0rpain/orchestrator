@@ -44,10 +44,8 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_numb
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, gh_reason, label_listed
 from orch.git import Git
-from orch.handoff import (COMMENTS_UNREAD, COPY_UNWRITTEN, NOT_READY, PHASES, READY_IF_GH,
-                          handoff_doctor_missing, handoff_fetch_due, handoff_fetched,
-                          handoff_ready, handoff_report, handoff_scratch_dir, handoffs_due,
-                          phases_from)
+from orch.handoff import (PHASES, Fetch, Readiness, handoff_report, handoff_scratch_dir,
+                          handoff_store, handoffs_due, phases_from)
 from orch.host import flow_cmd, host_detect
 from orch.liveness import issue_alive
 from orch.planning_allowlist import dirty_outside_allowlist
@@ -1289,28 +1287,29 @@ def check_flow_handoffs(d: Doctor) -> None:
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)
+    store = handoff_store(d.env, d.root, lambda: d.gh)
     if due:
-        ready, finding = handoff_ready(d.env, issue)
-        if ready == NOT_READY:
+        ready, finding = store.ready(issue)
+        if ready == Readiness.NOT_READY:
             d.fail(finding)
             d.remedy(flow_cmd(d.env, "abort"))
             return
-        if ready == READY_IF_GH and not d.gh_gate():
+        if ready == Readiness.READY_IF_GH and not d.gh_gate():
             return
-        fetched, reason = handoff_fetch_due(lambda: d.gh, d.env, d.root, phase, issue)
-        if fetched == COPY_UNWRITTEN:
+        fetched, reason = store.fetch_due(phase, issue)
+        if fetched == Fetch.COPY_UNWRITTEN:
             d.fail("could not write the copies of issue #%s's handoff comments to %s"
                    % (issue, handoff_scratch_dir(d.root)))
             return
-        if fetched == COMMENTS_UNREAD:
+        if fetched == Fetch.COMMENTS_UNREAD:
             d.fail("could not read issue #%s's handoff comments: %s"
                    % (issue, reason or "gh's output is not a comment list"))
             return
     state_file = flow_state_file(d.root)
     for name in due:
-        path, present = handoff_fetched(d.env, d.root, name)
+        path, present = store.fetched(name)
         if not present:
-            d.fail(handoff_doctor_missing(d.env, name, issue))
+            d.fail(store.doctor_missing(name, issue))
             d.remedy(flow_cmd(d.env, "redo"))
             continue
         lines, _ = handoff_report(path, state_file, d.env, name)
