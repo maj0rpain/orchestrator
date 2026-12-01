@@ -487,8 +487,8 @@ class FileStore:
         """The dying read, as bash's handoff_read was: the path of the
         handoff file <name>, dying `handoff not found: <path> - write it
         <hint>` on a missing file, <hint> naming the caller's situation."""
-        path = "%s/%s" % (handoff_dir(self.root), name)
-        if not os.path.isfile(path):
+        path, there = self.fetched(name)
+        if not there:
             die("handoff not found: %s/%s.md%s"
                 % (handoff_dir(self.root), _stem(name), " - write it " + hint if hint else ""))
         return path
@@ -505,9 +505,9 @@ class FileStore:
         """The path of the handoff <phase> consumes, handed to <show>, and
         whether it is there - False for a missing file. Dies on a phase that
         consumes none."""
-        path = "%s/%s" % (handoff_dir(self.root), handoff_file_for(phase))
+        path, there = self.fetched(handoff_file_for(phase))
         show(path)
-        return path, os.path.isfile(path)
+        return path, there
 
     def retire(self, label: str, names: Sequence[str],
                mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
@@ -603,9 +603,9 @@ class CommentStore:
             timeline_die(issue, reason)
         if status == Fetch.COPY_UNWRITTEN:
             raise SystemExit(1)
-        path = "%s/%s" % (handoff_scratch_dir(self.root), handoff)
+        path, there = self.fetched(handoff)
         show(path)
-        if not os.path.isfile(path):
+        if not there:
             handoff_comment_missing(issue, _stem(handoff))
         return path, True
 
