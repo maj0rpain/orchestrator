@@ -116,9 +116,8 @@ def publish_refused(tmp_path, root, seed, capsys, text):
     """`pr publish 24 Title <a body holding text>` on quick/24-standard,
     whose push origin rejects - so a refusal before the push is told apart:
     (exit code, stdout, stderr)."""
-    git = checkout_git(root, "quick/24-standard", rejected=True)
-    return outcome(capsys, lambda: orch_pr(seed, git, "publish", "24", "Title",
-                                           body_file(tmp_path, text)))
+    return publish_outcome(tmp_path, seed, checkout_git(root, "quick/24-standard", rejected=True),
+                           capsys, issue="24", text=text)
 
 
 @pytest.mark.parametrize("piece, named", BODY_PIECES)
