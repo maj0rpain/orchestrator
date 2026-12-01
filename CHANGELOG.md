@@ -1,5 +1,20 @@
 # Changelog
 
+## 7.0.35
+
+The gh adapter's limit handler makes the GitHub limit record itself in
+`Limits.run`, then builds the limit line from the reset and failed-write
+clauses that record returns through a pure `limit_line`; `Limits.message()`,
+a query-named method that wrote the GitHub limit pause and the hit file, is
+gone. `review ci`'s unread-PR check, `_CiCall.unread_verdict()`, returns the
+`unreachable` lines instead of printing them, and both `review ci` forms print
+them and exit 1 themselves. The limit-record tests share one `main` fixture,
+`pause_of`, `GITHUB_PAUSE_GOLDEN` and `GITHUB_LIMIT_LINE` from the conftest,
+and `review ci` drops two autopilot-limit cases other tests already cover and
+pins the waiting form's order: a limit met reading a numbered PR's refs ends
+the call as still running, recording nothing. No behaviour, output or command
+line changes.
+
 ## 7.0.34
 
 `checkout_holding` takes the checkout scan's `Checkout` and reads its branch
