@@ -230,9 +230,12 @@ def _stdin_paths(paths: Sequence[str]) -> bytes:
     return "".join('"%s"\n' % p for p in quoted).encode("utf-8", "surrogateescape")
 
 
-def _config_entries(
-    entries: Optional[Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]],
-) -> List[Tuple[str, Optional[str]]]:
+# A scope's config entries as FakeGit takes them: a mapping of key to value,
+# or (key, value) pairs in file order, duplicates kept.
+ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+
+
+def _config_entries(entries: Optional[ConfigEntries]) -> List[Tuple[str, Optional[str]]]:
     if entries is None:
         return []
     if isinstance(entries, dict):
@@ -271,6 +274,15 @@ class Git:
         if run.returncode != 0:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+
+    def _head_branch(self, lead: List[str]) -> Optional[str]:
+        """The branch `git <lead> symbolic-ref --quiet HEAD` names, its
+        refs/heads/ taken off; None when the run fails."""
+        ref = self._output([*lead, "symbolic-ref", "--quiet", "HEAD"])
+        if ref is None:
+            return None
+        prefix = "refs/heads/"
+        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     def _top(self) -> Optional[str]:
         """The checkout's top level, read once: None outside a checkout."""
@@ -645,11 +657,7 @@ class Git:
         """The branch checked out in the checkout at <path>, its refs/heads/
         taken off: None on a detached HEAD, or where <path> is no
         checkout."""
-        ref = self._output(["-C", path, "symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
+        return self._head_branch(["-C", path])
 
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         """The git folder of the checkout holding <path>, as `git -C <path>
@@ -747,11 +755,7 @@ class Git:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
         --quiet HEAD` reads it: an unborn one included. None on a detached
         HEAD, or outside a repository."""
-        ref = self._output(["symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
+        return self._head_branch([])
 
     # The claim delete's operation, run where the adapter runs, as bash's
     # git_push ran in orch.sh's directory.
@@ -1119,12 +1123,8 @@ class FakeGit:
         head: Optional[str] = None,
         diff_fails: bool = False,
         checkouts: Optional[Dict[str, str]] = None,
-        local_config: Optional[
-            Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
-        ] = None,
-        global_config: Optional[
-            Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
-        ] = None,
+        local_config: Optional[ConfigEntries] = None,
+        global_config: Optional[ConfigEntries] = None,
         config_write_fails: Optional[Iterable[Union[str, Tuple[str, str]]]] = None,
         branches: Optional[Dict[str, Optional[str]]] = None,
     ) -> None:
