@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.41
+
+The autopilot tests' local gh fakes are named for what they count,
+`OpenListingCountingGh` and `ClaimListingCountingGh`, leaving the shared
+conftest `CountingGh` the only fake by that name, and the tick fake's docstring
+no longer claims rate-limit pool reads it never counts. Two end-to-end watch
+cases, the second-watch refusal and the dead-pidfile replacement, are cut from
+the suite: the in-process watch cases already check both.
+
 ## 7.0.40
 
 Doctor's code sheds a dead `PrRead` field and a one-caller skip-line helper,
