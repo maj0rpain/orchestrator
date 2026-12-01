@@ -2,19 +2,12 @@
 its contract as the bash cmd_handoff had it, the bash module gone at the
 noun's cutover - and the handoff concept the other nouns read: what the
 review-pass noun reads a record's text with - the lines under a heading, and
-how many times a heading stands outside any code fence - `handoff path`,
-which the spec-review noun's prompt takes the plan handoff from, and handoff
+how many times a heading stands outside any code fence - and handoff
 validation (handoff_required, host_fallbacks_required, handoff_report,
-handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
-and what the phase noun's advance reads a handoff with: the dying read
-(handoff_read) and the invalid-handoff refusal (handoff_invalid), each with
-its file and comment adapter. And what the redo noun sets the stale
-handoffs aside with: the handoffs a step back to a phase makes stale
-(handoffs_written_from), and the retire (handoff_retire), whose file adapter
-moves them into a labelled folder and whose comment adapter reads the
-issue's comments once, then posts a retired marked comment per live
-handoff, dying with the names already posted. And the plan comment's post
-`autopilot start` makes (handoff_comment_post_url), its URL answered.
+handoff_check), pinned by tests/test_handoff_report.py's golden handoffs.
+And the handoffs a step back to a phase makes stale (handoffs_written_from),
+which the redo noun retires, and the plan comment's post `autopilot start`
+makes (handoff_comment_post_url), its URL answered.
 
 A line inside a code fence (orch.common.fenced), its delimiters included, is
 never a heading: it neither opens nor closes a section, and inside an open
@@ -22,20 +15,31 @@ one it is part of the body.
 
 The phase table is the one statement of the flow's phases' order and of what
 each one consumes; PHASES is its first column, phase_writer and phase_next
-read it, and phases_from. Doctor's handoff check reads through each
-adapter: handoff_ready, handoff_fetch_due, handoff_fetched and
-handoff_doctor_missing, each with its file and comment form. `handoff path`
-resolves through the Handoff store's adapter handoff_store chooses per call:
-the file adapter, the handoff directory's files, and in an autopilot session
-the comment adapter, marked comments on the recorded issue, read once and
-copied to the scratch directory to be read as files.
+read it, and phases_from.
+
+The Handoff store is an adapter pair, picked once by handoff_store, the one
+place the choice is made: FileStore, the handoff directory's files, and in
+an autopilot session CommentStore, marked comments on the recorded issue,
+read once and copied to the scratch directory to be read as files. Both
+answer the same eight methods. Doctor's handoff check reads through ready,
+fetch_due, fetched and doctor_missing; the phase noun's advance through read,
+the dying read, and invalid, the invalid-handoff refusal; the review noun
+reads through read; `handoff path` and the spec-review noun's prompt, which
+takes the plan handoff from it, through path; and the redo noun sets the
+stale handoffs aside through retire, which in the file store moves them into
+a labelled folder and in the comment store reads the issue's comments once,
+then posts a retired marked comment per live handoff, dying with the names
+already posted. Readiness, Fetch and Copy are the answers' enums, each its
+own type, so one set's answer never equals another's.
 """
 from __future__ import annotations
 
+import enum
 import os
 import tempfile
 from contextlib import contextmanager
-from typing import Callable, Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple
+from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple,
+                    Union)
 
 from orch.autopilot import autopilot_active, autopilot_block_report
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of,
@@ -266,74 +270,32 @@ def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: s
     return status
 
 
-def handoff_store(env: Mapping[str, str]) -> str:
-    """The adapter this session's handoffs live in: `comment` in an
-    autopilot session and `file` otherwise."""
-    return "comment" if autopilot_active(env) else "file"
+class Readiness(enum.Enum):
+    """A Handoff store's ready answers: ready; not ready, its finding given;
+    ready if gh is, which is for the caller to gate."""
+    READY = enum.auto()
+    NOT_READY = enum.auto()
+    READY_IF_GH = enum.auto()
 
 
-# handoff_ready's three answers: ready; not ready, its finding given; ready if
-# gh is, which is for the caller to gate.
-READY, NOT_READY, READY_IF_GH = 0, 1, 2
+class Fetch(enum.Enum):
+    """handoff_comment_fetch_due's answers, a Handoff store's fetch_due's
+    too: every due copy fetched; the comments unread, gh's reason given; a
+    copy unwritten, its line on stderr."""
+    FETCHED = enum.auto()
+    COMMENTS_UNREAD = enum.auto()
+    COPY_UNWRITTEN = enum.auto()
 
 
-def handoff_ready(env: Mapping[str, str], issue: str) -> Tuple[int, str]:
-    """Doctor's readiness check, the adapter's: (READY, "") for the file
-    adapter, which needs nothing; the comment adapter, for the flow's
-    recorded <issue>, is (NOT_READY, its finding) with none recorded, else
-    (READY_IF_GH, "")."""
-    if handoff_store(env) == "file":
-        return READY, ""
-    if not issue:
-        return NOT_READY, ("autopilot session, but no issue is recorded - the handoff comments"
-                           " cannot be read.")
-    return READY_IF_GH, ""
+class Copy(enum.Enum):
+    """handoff_comment_write's answers: the copy written; no live comment to
+    copy; the copy unwritten, its line on stderr."""
+    WRITTEN = enum.auto()
+    NO_LIVE_COMMENT = enum.auto()
+    UNWRITTEN = enum.auto()
 
 
-# handoff_comment_fetch_due's three answers, handoff_fetch_due's too: every
-# due copy fetched; the comments unread, gh's reason given; a copy unwritten,
-# its line on stderr.
-FETCHED, COMMENTS_UNREAD, COPY_UNWRITTEN = 0, 1, 2
-
-
-def handoff_fetch_due(gh_of, env: Mapping[str, str], root: str, phase: str,
-                      issue: str) -> Tuple[int, str]:
-    """Fetches every handoff due at <phase> where the adapter keeps them
-    elsewhere than the handoff directory of the checkout at <root>: the file
-    adapter has nothing to fetch, (FETCHED, ""); the comment adapter reads the
-    recorded <issue>'s comments once, through the gh adapter <gh_of> makes,
-    as handoff_comment_fetch_due answers. Never dies."""
-    if handoff_store(env) == "file":
-        return FETCHED, ""
-    return handoff_comment_fetch_due(gh_of(), issue, phase, handoff_scratch_dir(root))
-
-
-def handoff_doctor_missing(env: Mapping[str, str], name: str, issue: str) -> str:
-    """Doctor's finding for the handoff file <name> missing, the adapter's:
-    the file adapter names the file; the comment adapter names its comment
-    missing on issue #<issue>, the flow's recorded issue."""
-    if handoff_store(env) == "file":
-        return "handoff %s is missing - the phase that writes it has already run." % name
-    return ("handoff %s comment is missing on issue #%s - the phase that writes it has already"
-            " run." % (_stem(name), issue))
-
-
-def handoff_fetched(env: Mapping[str, str], root: str, name: str) -> Tuple[str, bool]:
-    """The lookup that does not fetch: the readable path of the handoff file
-    <name> in the checkout at <root> as of the last handoff_fetch_due, and
-    whether it is there - the handoff directory's file for the file adapter,
-    the scratch copy for the comment adapter. It never dies."""
-    directory = handoff_dir(root) if handoff_store(env) == "file" else handoff_scratch_dir(root)
-    path = "%s/%s" % (directory, name)
-    return path, os.path.isfile(path)
-
-
-# handoff_comment_write's three answers: the copy written; no live comment to
-# copy; the copy unwritten, its line on stderr.
-WRITTEN, NO_LIVE_COMMENT, UNWRITTEN = 0, 1, 2
-
-
-def handoff_comment_write(entries: List[Entry], name: str, path: str) -> int:
+def handoff_comment_write(entries: List[Entry], name: str, path: str) -> Copy:
     """Writes the body of the newest comment tagged for <name> in the
     timeline <entries>, marker stripped, to <path>: WRITTEN; NO_LIVE_COMMENT,
     <path> untouched, when there is none or the newest is retired; UNWRITTEN,
@@ -341,15 +303,15 @@ def handoff_comment_write(entries: List[Entry], name: str, path: str) -> int:
     when the write fails. Never dies."""
     index = timeline_handoff(entries, name)
     if index is None:
-        return NO_LIVE_COMMENT
+        return Copy.NO_LIVE_COMMENT
     raw = timeline_body(entries, index).rstrip("\n")
     if not file_write_atomic(path, raw + "\n" if raw else ""):
         warn("could not write " + path)
-        return UNWRITTEN
-    return WRITTEN
+        return Copy.UNWRITTEN
+    return Copy.WRITTEN
 
 
-def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple[int, str]:
+def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple[Fetch, str]:
     """Clears the scratch copy of every handoff due at <phase>, reads
     <issue>'s comments once and writes each live one to <scratch>:
     (FETCHED, ""); (COMMENTS_UNREAD, gh's reason, "" for an answer that is
@@ -361,12 +323,12 @@ def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple
         rm_f("%s/%s" % (scratch, handoff))
     entries, reason = timeline_read(gh, issue)
     if entries is None:
-        return COMMENTS_UNREAD, reason
-    status = FETCHED
+        return Fetch.COMMENTS_UNREAD, reason
+    status = Fetch.FETCHED
     for handoff in due:
         path = "%s/%s" % (scratch, handoff)
-        if handoff_comment_write(entries, _stem(handoff), path) == UNWRITTEN:
-            status = COPY_UNWRITTEN
+        if handoff_comment_write(entries, _stem(handoff), path) == Copy.UNWRITTEN:
+            status = Fetch.COPY_UNWRITTEN
     return status, ""
 
 
@@ -434,98 +396,15 @@ def handoff_comment_missing(issue: str, stem: str, hint: str = "") -> NoReturn:
         % (issue, stem, " - post it with handoff post " + hint if hint else ""))
 
 
-def _comment_copy_or_die(status: int, path: str, issue: str, stem: str, hint: str = "") -> None:
+def _comment_copy_or_die(status: Copy, path: str, issue: str, stem: str, hint: str = "") -> None:
     """Reacts to handoff_comment_write's <status> for a copy to <path>: exits 1
     for UNWRITTEN, a copy not written (its line already on stderr), and with no
     file at <path> dies naming issue #<issue>'s missing <stem> handoff comment,
     as bash handoff_comment_status did."""
-    if status == UNWRITTEN:
+    if status == Copy.UNWRITTEN:
         raise SystemExit(1)
     if not os.path.isfile(path):
         handoff_comment_missing(issue, stem, hint)
-
-
-def _handoff_file_read(name: str, hint: str, root: str) -> str:
-    path = "%s/%s" % (handoff_dir(root), name)
-    if not os.path.isfile(path):
-        die("handoff not found: %s/%s.md%s"
-            % (handoff_dir(root), _stem(name), " - write it " + hint if hint else ""))
-    return path
-
-
-def _handoff_comment_read(name: str, hint: str, gh_of, env: Mapping[str, str], root: str) -> str:
-    issue = require_issue(flow_state_file(root), env)["issue"]
-    path = "%s/%s" % (handoff_scratch_dir(root), name)
-    rm_f(path)
-    entries = timeline_read_or_die(gh_of(), issue)
-    _comment_copy_or_die(handoff_comment_write(entries, _stem(name), path),
-                         path, issue, _stem(name), hint)
-    return path
-
-
-def handoff_read(name: str, hint: str, gh_of, env: Mapping[str, str], root: str) -> str:
-    """The dying read, as bash's handoff_read was, its bash copy gone: the
-    readable path of the handoff file <name> in the checkout at <root>, as
-    this session's adapter (handoff_store) finds it, <hint> naming the
-    caller's situation in the missing message. The file adapter dies `handoff not found: <path> -
-    write it <hint>` on a missing file. The comment adapter requires the
-    recorded issue, reads its comments once through the gh adapter <gh_of>
-    makes and copies the live one to the scratch directory: a failed read
-    dies with gh's reason, a copy not written exits 1 after its line, and
-    no live comment dies `issue #<n> has no <stem> handoff comment - post it
-    with handoff post <hint>`."""
-    if handoff_store(env) == "file":
-        return _handoff_file_read(name, hint, root)
-    return _handoff_comment_read(name, hint, gh_of, env, root)
-
-
-def handoff_invalid(name: str, hint: str, env: Mapping[str, str], root: str,
-                    issue: str) -> NoReturn:
-    """Dies saying the handoff <name> is not valid, the adapter's message,
-    as bash handoff_invalid was: the file adapter's names the file in the checkout
-    at <root>, with a fix to make; the comment adapter's names the comment
-    on issue #<issue>, the flow's issue the caller holds, with a fix to
-    post. Either ends `, <hint>`."""
-    tail = ", " + hint if hint else ""
-    if handoff_store(env) == "file":
-        die("%s/%s is not valid - fix it%s" % (handoff_dir(root), name, tail))
-    die("the %s comment on issue #%s is not valid - post a fixed one%s" % (_stem(name), issue, tail))
-
-
-def handoff_path(phase: str, gh, env: Mapping[str, str], root: str) -> Tuple[str, bool]:
-    """The reader of the handoff <phase> consumes, for a caller that reads
-    it rather than prints it (spec-review's): its path, as the adapter
-    resolves it, and whether it is there. Not the `handoff path` verb,
-    path_verb, which calls it only for the file adapter. The file adapter
-    answers False for a missing file; the comment adapter, which requires the
-    recorded issue, dies instead - on a failed comments read with gh's
-    reason, exit 1 alone after a copy not written, and naming the issue's
-    missing handoff comment."""
-    handoff = handoff_file_for(phase)
-    if handoff_store(env) == "file":
-        path = "%s/%s" % (handoff_dir(root), handoff)
-        return path, os.path.isfile(path)
-    path, issue = _comment_path(phase, handoff, gh, env, root)
-    if not os.path.isfile(path):
-        handoff_comment_missing(issue, _stem(handoff))
-    return path, True
-
-
-def _comment_path(phase: str, handoff: str, gh, env: Mapping[str, str],
-                  root: str) -> Tuple[str, str]:
-    """The comment adapter's `handoff path <phase>`, <handoff> the file it
-    reads: requires the recorded issue, fetches every handoff due at <phase>
-    with one read of its comments and gives the scratch path of <handoff>,
-    there or not, and the issue. Dies on a failed read with gh's reason, and
-    exits 1 alone after a copy not written."""
-    issue = require_issue(flow_state_file(root), env)["issue"]
-    scratch = handoff_scratch_dir(root)
-    status, reason = handoff_comment_fetch_due(gh, issue, phase, scratch)
-    if status == COMMENTS_UNREAD:
-        timeline_die(issue, reason)
-    if status == COPY_UNWRITTEN:
-        raise SystemExit(1)
-    return "%s/%s" % (scratch, handoff), issue
 
 
 def handoff_file_retire(label: str, names: Sequence[str], root: str) -> None:
@@ -536,25 +415,6 @@ def handoff_file_retire(label: str, names: Sequence[str], root: str) -> None:
     spec's late move of the spec markers goes through it too."""
     directory = handoff_dir(root)
     move_files_aside(directory, "%s/%s" % (directory, label), "a retired handoff", names)
-
-
-def handoff_retire(label: str, names: Sequence[str], gh_of, env: Mapping[str, str],
-                   root: str,
-                   mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
-    """Sets the handoffs <names> of the checkout at <root> aside, as a redo
-    does, through this session's adapter (handoff_store), as bash's
-    handoff_retire was. The file adapter moves each existing one into the
-    handoff directory's <label> folder. The comment adapter ignores the
-    label: it requires the recorded issue - with no handoff named too - then
-    retires each handoff on it, through the gh adapter <gh_of> makes only
-    when one is named (_handoff_comment_retire), handing it <mkstemp>, the
-    maker of each retired comment's temp body file."""
-    if handoff_store(env) == "file":
-        handoff_file_retire(label, names, root)
-        return
-    issue = require_issue(flow_state_file(root), env)["issue"]
-    if names:
-        _handoff_comment_retire(gh_of(), issue, names, mkstemp)
 
 
 def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
@@ -589,6 +449,189 @@ def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
         posted.append(stem)
 
 
+def _show_nothing(path: str) -> None:
+    """A store's path <show> for a caller that reads the path rather than
+    prints it."""
+
+
+class FileStore:
+    """The file adapter of the Handoff store: the handoff directory's files
+    of the checkout at <root>, read in place."""
+
+    def __init__(self, root: str) -> None:
+        self.root = root
+
+    def ready(self, issue: str) -> Tuple[Readiness, str]:
+        """Doctor's readiness check: (READY, ""), for the file adapter needs
+        nothing, whatever the flow's recorded <issue>."""
+        return Readiness.READY, ""
+
+    def fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
+        """The handoffs due at <phase> are already in the handoff directory:
+        nothing to fetch, (FETCHED, "")."""
+        return Fetch.FETCHED, ""
+
+    def fetched(self, name: str) -> Tuple[str, bool]:
+        """The lookup that does not fetch: the path of the handoff file
+        <name> in the handoff directory, and whether it is there. It never
+        dies."""
+        path = "%s/%s" % (handoff_dir(self.root), name)
+        return path, os.path.isfile(path)
+
+    def doctor_missing(self, name: str, issue: str) -> str:
+        """Doctor's finding for the handoff file <name> missing, naming the
+        file."""
+        return "handoff %s is missing - the phase that writes it has already run." % name
+
+    def read(self, name: str, hint: str) -> str:
+        """The dying read, as bash's handoff_read was: the path of the
+        handoff file <name>, dying `handoff not found: <path> - write it
+        <hint>` on a missing file, <hint> naming the caller's situation."""
+        path = "%s/%s" % (handoff_dir(self.root), name)
+        if not os.path.isfile(path):
+            die("handoff not found: %s/%s.md%s"
+                % (handoff_dir(self.root), _stem(name), " - write it " + hint if hint else ""))
+        return path
+
+    def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
+        """Dies saying the handoff <name> is not valid, as bash
+        handoff_invalid was: naming the file in the handoff directory, with
+        a fix to make, ending `, <hint>`."""
+        die("%s/%s is not valid - fix it%s"
+            % (handoff_dir(self.root), name, ", " + hint if hint else ""))
+
+    def path(self, phase: str,
+             show: Callable[[str], None] = _show_nothing) -> Tuple[str, bool]:
+        """The path of the handoff <phase> consumes, handed to <show>, and
+        whether it is there - False for a missing file. Dies on a phase that
+        consumes none."""
+        path = "%s/%s" % (handoff_dir(self.root), handoff_file_for(phase))
+        show(path)
+        return path, os.path.isfile(path)
+
+    def retire(self, label: str, names: Sequence[str],
+               mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+        """Sets the handoffs <names> aside, as a redo does: each existing one
+        moves into the handoff directory's <label> folder
+        (handoff_file_retire). <mkstemp> is the comment adapter's; a move
+        makes no temp file."""
+        handoff_file_retire(label, names, self.root)
+
+
+class CommentStore:
+    """The comment adapter of the Handoff store, an autopilot session's:
+    marked comments on the flow's recorded issue, read once and copied to
+    the scratch directory of the checkout at <root> to be read as files,
+    through the gh adapter <gh_of> makes, made only when one is read or
+    posted. <env> is the session's environment the recorded issue is
+    required in."""
+
+    def __init__(self, root: str, env: Mapping[str, str], gh_of: Callable[[], object]) -> None:
+        self.root = root
+        self.env = env
+        self.gh_of = gh_of
+
+    def _issue(self) -> str:
+        """The flow's recorded issue; dies with none recorded."""
+        return require_issue(flow_state_file(self.root), self.env)["issue"]
+
+    def ready(self, issue: str) -> Tuple[Readiness, str]:
+        """Doctor's readiness check, for the flow's recorded <issue>:
+        (NOT_READY, its finding) with none recorded, else (READY_IF_GH,
+        "")."""
+        if not issue:
+            return Readiness.NOT_READY, ("autopilot session, but no issue is recorded - the"
+                                         " handoff comments cannot be read.")
+        return Readiness.READY_IF_GH, ""
+
+    def fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
+        """Fetches every handoff due at <phase> to the scratch directory,
+        reading the recorded <issue>'s comments once, as
+        handoff_comment_fetch_due answers. Never dies."""
+        return handoff_comment_fetch_due(self.gh_of(), issue, phase,
+                                         handoff_scratch_dir(self.root))
+
+    def fetched(self, name: str) -> Tuple[str, bool]:
+        """The lookup that does not fetch: the path of the scratch copy of
+        the handoff file <name> as of the last fetch_due, and whether it is
+        there. It never dies."""
+        path = "%s/%s" % (handoff_scratch_dir(self.root), name)
+        return path, os.path.isfile(path)
+
+    def doctor_missing(self, name: str, issue: str) -> str:
+        """Doctor's finding for the handoff file <name> missing, naming its
+        comment missing on issue #<issue>, the flow's recorded issue."""
+        return ("handoff %s comment is missing on issue #%s - the phase that writes it has"
+                " already run." % (_stem(name), issue))
+
+    def read(self, name: str, hint: str) -> str:
+        """The dying read, as bash's handoff_read was: requires the recorded
+        issue, reads its comments once and copies the live <name> one to
+        the scratch directory, answering the copy's path. A failed read dies
+        with gh's reason, a copy not written exits 1 after its line, and no
+        live comment dies `issue #<n> has no <stem> handoff comment - post
+        it with handoff post <hint>`."""
+        issue = self._issue()
+        path = "%s/%s" % (handoff_scratch_dir(self.root), name)
+        rm_f(path)
+        entries = timeline_read_or_die(self.gh_of(), issue)
+        _comment_copy_or_die(handoff_comment_write(entries, _stem(name), path),
+                             path, issue, _stem(name), hint)
+        return path
+
+    def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
+        """Dies saying the handoff <name> is not valid, as bash
+        handoff_invalid was: naming the comment on issue #<issue>, the
+        flow's issue the caller holds, with a fix to post, ending
+        `, <hint>`."""
+        die("the %s comment on issue #%s is not valid - post a fixed one%s"
+            % (_stem(name), issue, ", " + hint if hint else ""))
+
+    def path(self, phase: str,
+             show: Callable[[str], None] = _show_nothing) -> Tuple[str, bool]:
+        """The scratch path of the handoff <phase> consumes, and True: it
+        requires the recorded issue and fetches every handoff due at <phase>
+        with one read of its comments - dying on a failed read with gh's
+        reason, and exiting 1 alone after a copy not written, both before
+        <show> is handed the path - then dies naming the issue's missing
+        handoff comment when the copy is not there. Dies first on a phase
+        that consumes none."""
+        handoff = handoff_file_for(phase)
+        issue = self._issue()
+        status, reason = self.fetch_due(phase, issue)
+        if status == Fetch.COMMENTS_UNREAD:
+            timeline_die(issue, reason)
+        if status == Fetch.COPY_UNWRITTEN:
+            raise SystemExit(1)
+        path = "%s/%s" % (handoff_scratch_dir(self.root), handoff)
+        show(path)
+        if not os.path.isfile(path):
+            handoff_comment_missing(issue, _stem(handoff))
+        return path, True
+
+    def retire(self, label: str, names: Sequence[str],
+               mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
+        """Sets the handoffs <names> aside, as a redo does, ignoring the
+        <label>: requires the recorded issue - with no handoff named too -
+        then retires each handoff on it (_handoff_comment_retire), making
+        the gh adapter only when one is named, handing it <mkstemp>, the
+        maker of each retired comment's temp body file."""
+        issue = self._issue()
+        if names:
+            _handoff_comment_retire(self.gh_of(), issue, names, mkstemp)
+
+
+def handoff_store(env: Mapping[str, str], root: str,
+                  gh_of: Callable[[], object]) -> Union[FileStore, CommentStore]:
+    """The Handoff store this session's handoffs live in, for the checkout
+    at <root>, the one place the choice is made: the CommentStore in an
+    autopilot session, reading through the gh adapter <gh_of> makes, and
+    the FileStore otherwise."""
+    if autopilot_active(env):
+        return CommentStore(root, env, gh_of)
+    return FileStore(root)
+
+
 # The handoff noun's verbs, as its unknown-op refusal lists them.
 OPS = "path|post|fetch|validate|section"
 
@@ -609,37 +652,29 @@ def _autopilot_only(op: str, env: Mapping[str, str]) -> None:
             " its handoffs as files" % op)
 
 
-def _usage(argv: List[str], count: int, usage: str) -> None:
-    """Dies with `usage: orch.sh handoff <usage>` unless <argv> holds
-    <count> arguments."""
+def _args_or_usage(argv: List[str], count: int, usage: str) -> List[str]:
+    """<argv>, once it holds exactly <count> arguments; dies with `usage:
+    orch.sh handoff <usage>` otherwise."""
     if len(argv) != count:
         die("usage: orch.sh handoff " + usage)
+    return argv
 
 
 def path_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
     """`handoff path <phase>`: prints the path of the handoff <phase> reads,
-    as the adapter resolves it, exit 1 when it is not there. The comment
-    adapter prints the scratch path, then dies naming the missing comment."""
-    _usage(argv, 1, "path <phase>")
-    phase = argv[0]
-    handoff = handoff_file_for(phase)
-    if handoff_store(env) == "file":
-        path, there = handoff_path(phase, None, env, root)
-        stdout_write(path + "\n")
-        return 0 if there else 1
-    path, issue = _comment_path(phase, handoff, gh_of(), env, root)
-    stdout_write(path + "\n")
-    if not os.path.isfile(path):
-        handoff_comment_missing(issue, _stem(handoff))
-    return 0
+    as the store resolves it, exit 1 when it is not there. The comment
+    store prints the scratch path, then dies naming the missing comment."""
+    phase = _args_or_usage(argv, 1, "path <phase>")[0]
+    _, there = handoff_store(env, root, gh_of).path(
+        phase, show=lambda path: stdout_write(path + "\n"))
+    return 0 if there else 1
 
 
 def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
     """`handoff post <name> <file>`: posts the valid handoff <file> as the
     recorded issue's newest comment tagged <name>; exit 1 when gh refuses
     it. An invalid one prints its FAIL lines and dies, posting nothing."""
-    _usage(argv, 2, "post <name> <file>")
-    name, path = argv
+    name, path = _args_or_usage(argv, 2, "post <name> <file>")
     _autopilot_only("post", env)
     handoff_name_check(name)
     if not os.path.isfile(path):
@@ -656,25 +691,24 @@ def fetch_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int
     once and writes the live <name> handoff to <file>. No live comment dies
     naming it missing, <file> untouched, whether or not it exists; a write
     that fails exits 1 after its line."""
-    _usage(argv, 2, "fetch <name> <file>")
-    name, path = argv
+    name, path = _args_or_usage(argv, 2, "fetch <name> <file>")
     _autopilot_only("fetch", env)
     handoff_name_check(name)
     issue = require_issue(flow_state_file(root), env)["issue"]
     status = handoff_comment_write(timeline_read_or_die(gh_of(), issue), name, path)
-    if status == NO_LIVE_COMMENT:
+    if status == Copy.NO_LIVE_COMMENT:
         handoff_comment_missing(issue, name)
-    return 0 if status == WRITTEN else 1
+    return 0 if status == Copy.WRITTEN else 1
 
 
 def validate_verb(argv: List[str], env: Mapping[str, str], root: str) -> int:
     """`handoff validate <file>`: the per-section report of <file>, its ok
     lines shown, exit 1 when it is missing or invalid. A missing state file
     passes; an unreadable one dies."""
-    _usage(argv, 1, "validate <file>")
+    path = _args_or_usage(argv, 1, "validate <file>")[0]
     state_file = flow_state_file(root)
     require_state_readable(state_file)
-    return 0 if handoff_check(argv[0], state_file, env, show_ok="ok") == 0 else 1
+    return 0 if handoff_check(path, state_file, env, show_ok="ok") == 0 else 1
 
 
 def section_verb(argv: List[str]) -> int:
@@ -682,8 +716,8 @@ def section_verb(argv: List[str]) -> int:
     `## <heading>` section, its leading and trailing blank lines trimmed and
     its inner ones kept as empty lines, so a section holding only whitespace prints
     nothing. Dies on a missing file, heading, or a repeated one."""
-    _usage(argv, 2, "section <file> <heading>")
-    path, heading = argv[0], "## " + argv[1]
+    path, title = _args_or_usage(argv, 2, "section <file> <heading>")
+    heading = "## " + title
     if not os.path.isfile(path):
         die("handoff not found: " + path)
     text = read_raw(path) or ""
@@ -713,7 +747,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
-    # once: only the comment adapter makes one.
+    # once: only the comment store and the comment verbs make one.
     gh_of = adapter_of(gh, env, RepoPin(env, git))
     if op == "path":
         return path_verb(rest, gh_of, env, root)

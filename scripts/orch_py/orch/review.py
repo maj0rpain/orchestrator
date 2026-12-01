@@ -78,7 +78,7 @@ from orch.flow_state import (Pair, flow_state_file, flow_state_get_many, recorde
                              state_write_many)
 from orch.gh import Check, GhFailed, adapter_of, gh_or_die, gh_reason
 from orch.git import Git
-from orch.handoff import handoff_file_for, handoff_read, section_body
+from orch.handoff import handoff_file_for, handoff_store, section_body
 from orch.host import flow_cmd
 from orch.known_items import (entries_append_from, known_items_write, section_entries,
                               section_entries_append)
@@ -939,10 +939,9 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
     if not plain_number(boundary):
         die("not a loop boundary: %s (want the iteration read before the loop's first)"
             % boundary)
-    implement = read_raw(handoff_read(handoff_file_for("review"), "", call.gh_of, call.env,
-                                      call.root)) or ""
-    plan = read_raw(handoff_read(handoff_file_for("spec"), "", call.gh_of, call.env,
-                                 call.root)) or ""
+    store = handoff_store(call.env, call.root, call.gh_of)
+    implement = read_raw(store.read(handoff_file_for("review"), "")) or ""
+    plan = read_raw(store.read(handoff_file_for("spec"), "")) or ""
 
     deviations = section_entries_append(implement, "## Deviations")
     waiting = filed = ""
