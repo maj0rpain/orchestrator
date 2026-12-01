@@ -101,6 +101,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import dataclass
 from subprocess import DEVNULL, Popen
 from typing import Dict, List, Mapping, Optional, Sequence, Set
 
@@ -228,38 +229,58 @@ def stop_batch(groups: Sequence[int], grace: float) -> Set[int]:
     return set(left)
 
 
-def record_read(d: str, name: str) -> Optional[str]:
-    return read_text(os.path.join(d, name))
+@dataclass(frozen=True)
+class RunRecord:
+    """A verification record: one run's directory in the store, at <path>,
+    or a temporary directory one is built in. Every file name is joined onto
+    <path> here. A record is its directory: two for the same path are
+    equal, and hash alike as dict keys."""
 
+    path: str
 
-def record_has(d: str, name: str) -> bool:
-    return os.path.isfile(os.path.join(d, name))
+    def file(self, name: str) -> str:
+        """The path of the file <name> in the record."""
+        return os.path.join(self.path, name)
 
+    def exists(self) -> bool:
+        return os.path.isdir(self.path)
 
-def record_write(d: str, name: str, text: str) -> bool:
-    """Writes the record file atomically, never making the record: whether
-    it was written."""
-    return file_write_atomic(os.path.join(d, name), text, make_directory=False)
+    def read(self, name: str) -> Optional[str]:
+        return read_text(self.file(name))
 
+    def has(self, name: str) -> bool:
+        return os.path.isfile(self.file(name))
 
-def record_remove(d: str) -> None:
-    shutil.rmtree(d, ignore_errors=True)
+    def write(self, name: str, text: str) -> bool:
+        """Writes the record's file <name> atomically, never making the
+        record: whether it was written."""
+        return file_write_atomic(self.file(name), text, make_directory=False)
 
+    def remove(self) -> None:
+        shutil.rmtree(self.path, ignore_errors=True)
 
-def record_group(d: str) -> Optional[int]:
-    """The process group the record names: its pid's; None when it names
-    none it could signal alone."""
-    pid = record_pid(record_read(d, "pid") or "")
-    return pid if pid is not None and pid > 1 else None
+    def group(self) -> Optional[int]:
+        """The process group the record names: its pid's; None when it names
+        none it could signal alone."""
+        pid = record_pid(self.read("pid") or "")
+        return pid if pid is not None and pid > 1 else None
 
+    def old(self, now: float) -> bool:
+        """Whether the directory was last changed more than LEFTOVER_AGE
+        seconds before <now>."""
+        try:
+            return now - os.stat(self.path).st_mtime > LEFTOVER_AGE
+        except OSError:
+            return False
 
-def record_old(d: str, now: float) -> bool:
-    """Whether the directory was last changed more than LEFTOVER_AGE seconds
-    before <now>."""
-    try:
-        return now - os.stat(d).st_mtime > LEFTOVER_AGE
-    except OSError:
-        return False
+    def starting(self) -> bool:
+        """Whether the record is a run still starting: no pid and no status
+        yet, made under LEFTOVER_AGE seconds ago (an older one is a leftover
+        of a call that died partway, the orphan sweep's)."""
+        return (
+            self.exists() and not self.has("pid") and not self.has("status")
+            and not self.old(time.time())
+        )
 
 
 class Verification:
@@ -289,44 +310,35 @@ class Verification:
         self.interval = float(interval)
         self.store = os.path.join(main_checkout_or_die(self.git), ORCH_DIR_NAME, "verification")
 
-    def alive(self, d: str) -> bool:
+    def alive(self, record: RunRecord) -> bool:
         reap_runners()
-        return record_alive(record_read(d, "pid") or "", self.env)
+        return record_alive(record.read("pid") or "", self.env)
 
-    def died(self, d: str) -> bool:
-        """Whether the run in <d> died leaving no status: its pid record is
-        no longer alive, and, read after that, it has no status."""
-        return record_has(d, "pid") and not self.alive(d) and not record_has(d, "status")
+    def died(self, record: RunRecord) -> bool:
+        """Whether the run in <record> died leaving no status: its pid record
+        is no longer alive, and, read after that, it has no status."""
+        return record.has("pid") and not self.alive(record) and not record.has("status")
 
-    def stoppable(self, d: str) -> bool:
-        """Whether the run in <d> has a group to stop: no status, a pid
+    def stoppable(self, record: RunRecord) -> bool:
+        """Whether the run in <record> has a group to stop: no status, a pid
         record, and either a live runner or a bash runner's termed mark (its
         leader may be dead, its group still there)."""
         return (
-            not record_has(d, "status") and record_group(d) is not None
-            and (record_has(d, "termed") or self.alive(d))
+            not record.has("status") and record.group() is not None
+            and (record.has("termed") or self.alive(record))
         )
 
-    def starting(self, d: str) -> bool:
-        """Whether the record <d> is a run still starting: no pid and no
-        status yet, made under LEFTOVER_AGE seconds ago (an older one is a
-        leftover of a call that died partway, the orphan sweep's)."""
-        return (
-            os.path.isdir(d) and not record_has(d, "pid") and not record_has(d, "status")
-            and not record_old(d, time.time())
-        )
-
-    def still_starting(self, records: Sequence[str]) -> bool:
+    def wait_for_pids(self, records: Sequence[RunRecord]) -> bool:
         """Waits, within the block, for every record of <records> still
         starting to have its pid, so its runner is stopped by its group, never
-        left going once its record is removed: whether one is still starting
-        when the block is spent."""
-        while any(self.starting(d) for d in records):
+        left going once its record is removed: True when none is still
+        starting, False when one still is as the block runs out."""
+        while any(record.starting() for record in records):
             left = self.left()
             if left <= 0:
-                return True
+                return False
             time.sleep(min(self.interval, left))
-        return False
+        return True
 
     def left(self) -> float:
         """The seconds left of the call's block."""
@@ -358,27 +370,27 @@ class Verification:
         warned about by its process group; then the leftovers of calls that
         died partway go."""
         now = time.time()
-        orphans: Dict[str, str] = {}
+        orphans: Dict[RunRecord, str] = {}
         for name in sorted(os.listdir(self.store)):
-            d = os.path.join(self.store, name)
-            if not os.path.isdir(d):
+            record = RunRecord(os.path.join(self.store, name))
+            if not record.exists():
                 continue
-            root, token = record_read(d, "root"), record_read(d, "id")
+            root, token = record.read("root"), record.read("id")
             if name.startswith(".") or root is None or token is None:
-                if record_old(d, now):
-                    record_remove(d)
+                if record.old(now):
+                    record.remove()
                 continue
             if not checkout_holds(root, token):
-                orphans[d] = root
-            elif not (record_has(d, "pid") or record_has(d, "status")) and record_old(d, now):
-                record_remove(d)
-        groups = {d: record_group(d) for d in orphans if self.stoppable(d)}
+                orphans[record] = root
+            elif not (record.has("pid") or record.has("status")) and record.old(now):
+                record.remove()
+        groups = {record: record.group() for record in orphans if self.stoppable(record)}
         survivors = stop_batch(list(groups.values()), self.grace)
-        for d, root in orphans.items():
-            if groups.get(d) in survivors:
+        for record, root in orphans.items():
+            if groups.get(record) in survivors:
                 warn("the run in %s (process group %d) could not be stopped - its record is"
-                     " dropped, stop it by hand" % (root, groups[d]))
-            record_remove(d)
+                     " dropped, stop it by hand" % (root, groups[record]))
+            record.remove()
 
     def run(self, args: List[str]) -> int:
         if len(args) != 1 or not args[0]:
@@ -395,59 +407,61 @@ class Verification:
         key = self.git.text_hash("root %s\nid %s\ncommand %s\n" % (self.root, token, command))
         if key is None:
             die("could not name the record of the run in %s" % self.store)
-        d = os.path.join(self.store, key)
-        while not self.attached(d, state) and not self.built(d, command, ceiling, token, state):
-            pass
-        return self.wait(d)
+        record = RunRecord(os.path.join(self.store, key))
+        while not self.attach_or_clear(record, state):
+            if self.build_and_start(record, command, ceiling, token, state):
+                break
+        return self.wait(record)
 
-    def attached(self, d: str, state: str) -> bool:
-        """Whether the call attaches to the record <d>: a live run, or one
-        still starting, on <state>. A stale record, or one whose runner died
+    def attach_or_clear(self, record: RunRecord, state: str) -> bool:
+        """Attaches the call to <record> when it holds a live run, or one
+        still starting, on <state>: True. Otherwise clears it and answers
+        False, as for no record: a stale record, or one whose runner died
         leaving no status, is removed - a stale live run stopped first, the
         call dying when its group survives the KILL, and a stale run still
         starting waited on for its pid first, the call exiting 75 when its
-        block is spent before it comes - and False answered, as for no
-        record."""
-        if not os.path.isdir(d):
+        block is spent before it comes."""
+        if not record.exists():
             return False
-        if record_read(d, "state") == state:
-            if not self.died(d):
+        if record.read("state") == state:
+            if not self.died(record):
                 return True
-        elif self.still_starting([d]):
+        elif not self.wait_for_pids([record]):
             sys.exit(still_running(self.block_text))
-        elif self.stoppable(d):
-            group = record_group(d)
+        elif self.stoppable(record):
+            group = record.group()
             if stop_batch([group], self.grace):
                 die("the stale run of this command (process group %d) could not be stopped"
                     " - stop it by hand" % group)
-        record_remove(d)
+        record.remove()
         return False
 
-    def built(self, d: str, command: str, ceiling: str, token: str, state: str) -> bool:
-        """Builds the record <d> whole in a temporary directory, renames it
-        into place and starts its runner. False when another call's record
+    def build_and_start(self, record: RunRecord, command: str, ceiling: str, token: str,
+                        state: str) -> bool:
+        """Builds <record> whole in a temporary directory, renames it into
+        place and starts its runner: True. False when another call's record
         took the name first: the temporary directory is removed, for the
         call to attach to the winner."""
         try:
-            tmp = tempfile.mkdtemp(prefix=".", dir=self.store)
+            temporary = RunRecord(tempfile.mkdtemp(prefix=".", dir=self.store))
         except OSError:
             die("could not create a record in %s" % self.store)
         for name, text in (("root", self.root), ("id", token), ("state", state)):
-            if not record_write(tmp, name, text + "\n"):
-                record_remove(tmp)
-                die("could not write the record of the run in %s" % tmp)
+            if not temporary.write(name, text + "\n"):
+                temporary.remove()
+                die("could not write the record of the run in %s" % temporary.path)
         try:
-            os.rename(tmp, d)
+            os.rename(temporary.path, record.path)
         except OSError:
-            record_remove(tmp)
-            if os.path.isdir(d):
+            temporary.remove()
+            if record.exists():
                 return False
-            die("could not create the record of the run in %s" % d)
-        self.start(d, command, ceiling)
+            die("could not create the record of the run in %s" % record.path)
+        self.start(record, command, ceiling)
         return True
 
-    def start(self, d: str, command: str, ceiling: str) -> None:
-        """Starts the record <d>'s runner and records its pid; when it cannot
+    def start(self, record: RunRecord, command: str, ceiling: str) -> None:
+        """Starts <record>'s runner and records its pid; when it cannot
         start, removes the record and dies naming the failure. A runner whose
         pid cannot be recorded is sent KILL by its group first, as no call
         could stop it later; when its record is already gone (its runner
@@ -455,49 +469,49 @@ class Verification:
         saying the run ended."""
         try:
             runner = Popen(
-                [sys.executable, "-c", RUNNER_BOOTSTRAP, package_dir(), d,
+                [sys.executable, "-c", RUNNER_BOOTSTRAP, package_dir(), record.path,
                  command, ceiling, self.grace_text, self.watch_text],
                 stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True,
                 env=dict(self.env), cwd="/",
             )
         except (OSError, subprocess.SubprocessError) as failed:
-            record_remove(d)
+            record.remove()
             die("could not start the run in %s: %s" % (self.root, failed))
         RUNNERS.append(runner)
-        record = record_of(runner.pid, self.env)
-        if record is None or not record_write(d, "pid", record):
+        pid_line = record_of(runner.pid, self.env)
+        if pid_line is None or not record.write("pid", pid_line):
             signal_groups([runner.pid], signal.SIGKILL)
-            if os.path.isdir(d):
-                record_remove(d)
+            if record.exists():
+                record.remove()
                 die("could not start the run in %s: its runner's pid could not be recorded"
                     % self.root)
 
-    def wait(self, d: str) -> int:
-        """Waits for the run in <d> to end, until the block is spent: its
-        delivery, or the still-running exit."""
+    def wait(self, record: RunRecord) -> int:
+        """Waits for the run in <record> to end, until the block is spent:
+        its delivery, or the still-running exit."""
         while True:
             reap_runners()
-            if record_has(d, "status"):
-                return self.deliver(d)
-            if not os.path.isdir(d):
+            if record.has("status"):
+                return self.deliver(record)
+            if not record.exists():
                 die(ENDED)
-            if self.died(d):
-                record_remove(d)
+            if self.died(record):
+                record.remove()
                 die(ENDED)
             left = self.left()
             if left <= 0:
                 return still_running(self.block_text)
             time.sleep(min(self.interval, left))
 
-    def deliver(self, d: str) -> int:
+    def deliver(self, record: RunRecord) -> int:
         """Prints the finished run's stdout and stderr whole and answers its
         status - 1, with an orch: line, for a command that itself exited 75
         and for a run stopped at the ceiling (naming the process group when
         it is still there after a grace) - then forgets the run, only once
         everything was printed."""
-        status = record_read(d, "status") or ""
-        overrun = record_read(d, "overrun")
-        group = record_group(d)
+        status = record.read("status") or ""
+        overrun = record.read("overrun")
+        group = record.group()
         gone = True
         if overrun is not None and group is not None:
             # The runner's KILL ends the group an instant after it wrote the
@@ -506,10 +520,10 @@ class Verification:
         streams = []
         for name in ("out", "err"):
             try:
-                with open(os.path.join(d, name), "rb") as f:
+                with open(record.file(name), "rb") as f:
                     streams.append(f.read())
             except OSError:
-                die("could not read %s" % os.path.join(d, name))
+                die("could not read %s" % record.file(name))
         sys.stdout.flush()
         sys.stdout.buffer.write(streams[0])
         sys.stdout.buffer.flush()
@@ -528,7 +542,7 @@ class Verification:
         elif code == 75:
             warn("the command exited 75 - delivered as exit 1, its real status")
             code = 1
-        record_remove(d)
+        record.remove()
         return code
 
     def stop(self, args: List[str]) -> int:
@@ -536,26 +550,26 @@ class Verification:
             die(STOP_USAGE)
         checkout = args[0][:-1] if args[0].endswith("/") else args[0]
         self.begin()
-        named: Dict[str, str] = {}
+        named: Dict[RunRecord, str] = {}
         names = sorted(os.listdir(self.store)) if os.path.isdir(self.store) else []
         for name in names:
-            d = os.path.join(self.store, name)
-            root = record_read(d, "root")
-            if name.startswith(".") or root is None or record_has(d, "status"):
+            record = RunRecord(os.path.join(self.store, name))
+            root = record.read("root")
+            if name.startswith(".") or root is None or record.has("status"):
                 continue
             if root == checkout or ticket_path(root, checkout):
-                named[d] = root
-        self.still_starting(list(named))
-        groups = {d: record_group(d) for d in named if self.stoppable(d)}
+                named[record] = root
+        self.wait_for_pids(list(named))
+        groups = {record: record.group() for record in named if self.stoppable(record)}
         survivors = stop_batch(list(groups.values()), self.grace)
         code = 0
-        for d, root in named.items():
-            if groups.get(d) in survivors:
+        for record, root in named.items():
+            if groups.get(record) in survivors:
                 warn("the run in %s (process group %d) could not be stopped - stop it by hand"
-                     % (root, groups[d]))
+                     % (root, groups[record]))
                 code = 1
             else:
-                record_remove(d)
+                record.remove()
         return code
 
 
@@ -589,21 +603,21 @@ def checkout_holds(root: str, token: Optional[str]) -> bool:
 
 
 def runner_main(argv: List[str]) -> int:
-    """The runner, on the record <d>, the command, the ceiling, the grace and
-    the watch interval its call hands it. The record's root and id are read
-    once, at its start, so a record removed mid-run never reads as a changed
-    token."""
-    d, command, ceiling, grace, watch = argv
-    root, token = record_read(d, "root"), record_read(d, "id")
+    """The runner, on the record at the directory, the command, the ceiling,
+    the grace and the watch interval its call hands it. The record's root and
+    id are read once, at its start, so a record removed mid-run never reads
+    as a changed token."""
+    path, command, ceiling, grace, watch = argv
+    record = RunRecord(path)
+    root, token = record.read("root"), record.read("id")
     if root is None:
         return 1
     try:
-        with open(os.path.join(d, "out"), "wb") as out, \
-                open(os.path.join(d, "err"), "wb") as err:
+        with open(record.file("out"), "wb") as out, open(record.file("err"), "wb") as err:
             child = Popen(["bash", "-c", command], cwd=root, stdin=DEVNULL, stdout=out,
                           stderr=err)
     except OSError:
-        record_remove(d)
+        record.remove()
         return 1
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     group = os.getpgrp()
@@ -621,18 +635,18 @@ def runner_main(argv: List[str]) -> int:
                 signal_groups([group], signal.SIGTERM)
                 wait_grace(child, grace)
                 try:
-                    record_remove(d)
+                    record.remove()
                 finally:
                     signal_groups([group], signal.SIGKILL)
                 return 1
             continue
-        record_write(d, "status", "%d\n" % exit_status(code))
+        record.write("status", "%d\n" % exit_status(code))
         return 0
     signal_groups([group], signal.SIGTERM)
     wait_grace(child, grace)
     try:
-        if record_write(d, "overrun", ceiling + "\n"):
-            record_write(d, "status", "1\n")
+        if record.write("overrun", ceiling + "\n"):
+            record.write("status", "1\n")
     finally:
         signal_groups([group], signal.SIGKILL)
     return 1
