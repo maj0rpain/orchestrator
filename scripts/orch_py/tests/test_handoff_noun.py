@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, comments_of, died_of, fake, flow_state, hold_flow,
-                      lines, marker_of, snapshot, state_json, write)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, hold_flow, lines,
+                      marker_of, snapshot, state_json, write)
 from orch import handoff
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
@@ -307,7 +307,7 @@ def test_post_posts_a_valid_handoff_as_the_issue_s_tagged_comment(root, seed, ca
 
     assert orch_handoff(root, seed, "post", "01-plan", str(path), env=AUTOPILOT) == 0
     assert capsys.readouterr() == ("", "")
-    assert comments_of(seed.store, 7) == [tagged("01-plan", PLAN)]
+    assert seed.comments_of(7) == [tagged("01-plan", PLAN)]
 
 
 def test_post_refuses_outside_an_autopilot_session_before_any_other_check(root, seed, capsys):
@@ -380,7 +380,7 @@ def test_a_post_gh_refuses_exits_1_with_gh_s_reason_leaving_no_temp_file(
     assert orch_handoff(root, seed, "post", "01-plan", str(path), env=AUTOPILOT) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not post the 01-plan handoff on issue #7: HTTP 502: Bad Gateway\n")
-    assert comments_of(seed.store, 7) == []
+    assert seed.comments_of(7) == []
     assert list(temp.iterdir()) == []
 
 

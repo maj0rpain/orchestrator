@@ -8,13 +8,13 @@ more under ORCH_AUTOPILOT=1 (release's cases in full)."""
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, SESSIONS, CountingGh, UnparsedPrComments,
-                      comments_of, orch_pr, prs_of, read, snapshot)
+                      orch_pr, snapshot)
+from orch.common import read_raw
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.pr import listed_body
@@ -93,7 +93,7 @@ def summaryless(tmp_path):
 
 
 @pytest.fixture
-def released(root, seed, store, tmp_path, monkeypatch):
+def released(root, seed, tmp_path, monkeypatch):
     """A checkout whose base setting is uat, main its default branch; issues
     #5, #6, #7 and #9 open, #3 and #8 closed, #62 an open pull request; and
     the temporary directory a temp file lands in, tmp_path/tmp, empty: the
@@ -104,8 +104,7 @@ def released(root, seed, store, tmp_path, monkeypatch):
     for n in (3, 8):
         seed.issue(n, "closed")
     seed.issue(62, "open")
-    with open(os.path.join(str(store), "issues", "62", "pull"), "w"):
-        pass
+    seed.pull(62)
     (tmp_path / "tmp").mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "tmp"))
     return checkout_git(root, base="uat")
@@ -120,7 +119,7 @@ def merged(seed, n, body, base="uat"):
 @SESSIONS
 @pytest.mark.parametrize("body", ["release_body", "summaryless"])
 def test_release_refuses_an_open_release_pr_before_the_body_s_standard(
-        seed, store, capsys, env, released, request, body):
+        seed, capsys, env, released, request, body):
     seed.pr(55, "open", "uat", "staging")
     seed.pr(56, "open", "topic", "main")
     seed.pr(57, "open", "uat", "main")
@@ -129,7 +128,7 @@ def test_release_refuses_an_open_release_pr_before_the_body_s_standard(
                    env=env) == 1
     assert capsys.readouterr() == (
         "", "orch: a release PR from uat into main is already open: #57\n")
-    assert prs_of(store) == [55, 56, 57]
+    assert seed.pr_numbers() == [55, 56, 57]
 
 
 @SESSIONS
@@ -163,7 +162,7 @@ NOTHING_TO_CLOSE = ("orch: nothing to close: no PR merged into uat refers to a s
 @SESSIONS
 @pytest.mark.parametrize("body", ["release_body", "summaryless"])
 def test_release_with_no_still_open_issue_referred_to_has_nothing_to_close(
-        seed, store, capsys, env, released, request, body):
+        seed, capsys, env, released, request, body):
     # #3 is closed, #61 refers to nothing, and #66 merged into main, not uat.
     merged(seed, 60, "Refs #3")
     merged(seed, 61, "No references here.")
@@ -172,18 +171,18 @@ def test_release_with_no_still_open_issue_referred_to_has_nothing_to_close(
     assert orch_pr(seed, released, "release", "Release", request.getfixturevalue(body),
                    env=env) == 1
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
-    assert prs_of(store) == [60, 61, 66]
+    assert seed.pr_numbers() == [60, 61, 66]
 
 
 @SESSIONS
 def test_release_force_opens_with_nothing_to_close_and_the_caller_s_body_alone(
-        seed, store, capsys, env, released, release_body):
+        seed, capsys, env, released, release_body):
     merged(seed, 60, "Refs #3")
     seed.next_pr(70)
 
     assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 0
     assert capsys.readouterr() == ("70\n", "")
-    assert read(store, "prs", 70, "body") == read(os.path.dirname(release_body), "release.md")
+    assert seed.pr_body_of(70) == read_raw(release_body)
 
 
 @pytest.fixture
@@ -199,7 +198,7 @@ def referring(seed):
 
 @SESSIONS
 def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_body(
-        seed, store, tmp_path, capsys, env, released, release_body, referring):
+        seed, tmp_path, capsys, env, released, release_body, referring):
     seed.next_pr(71)
     # No per-reference state read happens: every state read failing changes
     # nothing.
@@ -207,44 +206,44 @@ def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_bo
 
     assert orch_pr(seed, released, "release", "Release uat", release_body, env=env) == 0
     assert capsys.readouterr() == ("71\n", "")
-    assert read(store, "prs", 71, "body") == (
+    assert seed.pr_body_of(71) == (
         "Closes #5\nCloses #6\nCloses #7\nCloses #9\n\n"
         "## Summary\n\nShips the uat project.\n\nSome detail.\n")
-    assert [read(store, "prs", 71, name) for name in ("head", "base", "title", "draft")] == [
-        "uat\n", "main\n", "Release uat\n", None]
+    assert (seed.pr_head_of(71), seed.pr_base_of(71), seed.pr_title_of(71),
+            seed.draft_of(71)) == ("uat", "main", "Release uat", False)
     assert os.listdir(str(tmp_path / "tmp")) == []
 
 
 @SESSIONS
 def test_a_failed_release_pr_open_dies_naming_both_branches_its_temp_body_removed(
-        seed, store, tmp_path, capsys, env, released, release_body, referring):
+        seed, tmp_path, capsys, env, released, release_body, referring):
     seed.fail("adapter_pr_create", GH_502)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not open the release PR from uat into main: HTTP 502: Bad Gateway\n")
-    assert prs_of(store) == [62, 63, 64, 65]
+    assert seed.pr_numbers() == [62, 63, 64, 65]
     assert os.listdir(str(tmp_path / "tmp")) == []
 
 
 @SESSIONS
 def test_release_force_still_lists_the_open_issues_before_any_pr_opens(
-        seed, store, capsys, env, released, release_body, referring):
+        seed, capsys, env, released, release_body, referring):
     seed.fail("adapter_issues_open_titles", GH_502)
 
     assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not list the open issues: HTTP 502: Bad Gateway\n")
-    assert prs_of(store) == [62, 63, 64, 65]
+    assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
 @SESSIONS
 @pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
-def test_release_refuses_a_body_without_a_summary(seed, store, capsys, env, released,
+def test_release_refuses_a_body_without_a_summary(seed, capsys, env, released,
                                                   summaryless, referring, force):
     assert orch_pr(seed, released, "release", *force, "Release", summaryless, env=env) == 1
     assert capsys.readouterr() == ("", BODY_REFUSED + "no ## Summary heading\n")
-    assert prs_of(store) == [62, 63, 64, 65]
+    assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
 @SESSIONS
@@ -259,12 +258,12 @@ def test_release_needs_a_summary_alone(seed, tmp_path, capsys, env, released, re
 
 @SESSIONS
 def test_release_drops_a_reference_to_a_number_the_repo_has_no_issue_for(
-        seed, store, capsys, env, released, release_body):
+        seed, capsys, env, released, release_body):
     merged(seed, 80, "Refs #99\nCloses #5")
     seed.next_pr(74)
 
     assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
-    assert read(store, "prs", 74, "body").startswith("Closes #5\n\n## Summary")
+    assert seed.pr_body_of(74).startswith("Closes #5\n\n## Summary")
     seed.pr(74, "closed", "uat", "main")
     seed.pr_body(80, "Refs #99")
     capsys.readouterr()
@@ -310,7 +309,7 @@ def test_release_refuses_an_empty_title(seed, capsys, env, released, release_bod
 
 
 @SESSIONS
-def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, store, capsys, env,
+def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, capsys, env,
                                                                 released, release_body):
     seed.pr(57, "open", "uat", "main")
     seed.pr_cross(57, "maybe")
@@ -329,7 +328,7 @@ def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, store, cap
     assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 1
     assert capsys.readouterr() == (
         "", "orch: a release PR from uat into main is already open: #70\n")
-    assert prs_of(store) == [57, 70]
+    assert seed.pr_numbers() == [57, 70]
 
 
 # --- pr comment and pr comments ------------------------------------------------------
@@ -354,21 +353,21 @@ def others(seed):
 
 
 @SESSIONS
-def test_comment_with_no_open_pr_exits_1_posting_nothing(root, seed, store, capsys, env, note,
+def test_comment_with_no_open_pr_exits_1_posting_nothing(root, seed, capsys, env, note,
                                                         others):
     assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=env) == 1
     assert capsys.readouterr() == ("", "")
-    assert comments_of(store, 50, "prs") + comments_of(store, 51, "prs") == []
+    assert seed.pr_comments_of(50) + seed.pr_comments_of(51) == []
 
 
 @SESSIONS
 def test_comment_posts_the_file_on_the_branch_s_open_pr_printing_its_number(
-        root, seed, store, capsys, env, note, others):
+        root, seed, capsys, env, note, others):
     seed.pr(57, "open", QUICK, "main")
 
     assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=env) == 0
     assert capsys.readouterr() == ("57\n", "")
-    assert comments_of(store, 57, "prs") == [read(os.path.dirname(note), "note.md")]
+    assert seed.pr_comments_of(57) == [read_raw(note)]
 
 
 @pytest.mark.parametrize("operation, stderr, line", [
@@ -381,13 +380,13 @@ def test_comment_posts_the_file_on_the_branch_s_open_pr_printing_its_number(
     ("adapter_pr_comment", "", "gh could not comment on PR #57: gh gave no reason"),
 ])
 def test_comment_exits_2_when_github_cannot_be_read_or_the_post_fails(
-        root, seed, store, capsys, note, operation, stderr, line):
+        root, seed, capsys, note, operation, stderr, line):
     seed.pr(57, "open", QUICK, "main")
     seed.fail(operation, stderr)
 
     assert orch_pr(seed, checkout_git(root, QUICK), "comment", note) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
-    assert comments_of(store, 57, "prs") == []
+    assert seed.pr_comments_of(57) == []
 
 
 @pytest.mark.parametrize("verb", ["comment", "comments"])
@@ -594,40 +593,39 @@ def test_fetch_reads_before_it_writes(root, seed, tmp_path, capsys, mine):
 
 
 @SESSIONS
-def test_update_replaces_the_branch_s_open_pr_s_body_and_no_other(root, seed, store, capsys, env,
+def test_update_replaces_the_branch_s_open_pr_s_body_and_no_other(root, seed, capsys, env,
                                                                  mine, new_body, fetched):
     assert orch_pr(seed, checkout_git(root), "update", str(new_body), env=env) == 0
     assert capsys.readouterr() == ("", "")
-    assert read(store, "prs", 57, "body") == new_body.read_text()
-    assert read(store, "prs", 56, "body") == "Closes #99"
+    assert seed.pr_body_of(57) == new_body.read_text()
+    assert seed.pr_body_of(56) == "Closes #99"
     assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 0
     assert fetched.read_text() == new_body.read_text() + "\n"
 
 
-def test_update_keeps_a_refs_line_too(root, seed, store, mine, new_body):
+def test_update_keeps_a_refs_line_too(root, seed, mine, new_body):
     seed.pr_body(57, "Refs #12\n\nInto uat.\n")
     new_body.write_text("Refs #12\r\n\nInto uat, corrected.\n")
 
     assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 0
-    with open(os.path.join(str(store), "prs", "57", "body"), "rb") as body:
-        assert body.read() == b"Refs #12\r\n\nInto uat, corrected.\n"
+    assert seed.pr_body_of(57) == "Refs #12\r\n\nInto uat, corrected.\n"
 
 
 @pytest.mark.parametrize("first", ["Adds nothing new.", "Closes #13", "Refs #12", ""])
-def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, store, capsys,
+def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, capsys,
                                                                     mine, new_body, first):
     new_body.write_text(first + "\n\nCorrected body.\n")
-    before = read(store, "prs", 57, "body")
+    before = seed.pr_body_of(57)
 
     assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
     assert capsys.readouterr() == (
         "", "orch: %s must open with PR #57's issue line, 'Closes #12' - refusing to replace the"
             " body\n" % new_body)
-    assert read(store, "prs", 57, "body") == before
+    assert seed.pr_body_of(57) == before
 
 
 @pytest.mark.parametrize("body", ["Hand-edited, no issue line.\n", "", "Closes #12 and more\n"])
-def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, store, capsys, mine,
+def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys, mine,
                                                              new_body, body):
     seed.pr_body(57, body)
 
@@ -635,7 +633,7 @@ def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, store, 
     assert capsys.readouterr() == (
         "", "orch: PR #57's body does not open with a Closes/Refs #<issue> line, so there is no"
             " issue line to keep - refusing to replace it\n")
-    assert read(store, "prs", 57, "body") == body
+    assert seed.pr_body_of(57) == body
 
 
 @pytest.mark.parametrize("operation, stderr, line", [
@@ -645,13 +643,13 @@ def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, store, 
     ("adapter_pr_body", GH_502, "gh could not read the body of PR #57: HTTP 502: Bad Gateway"),
     ("adapter_pr_body", "", "gh could not read the body of PR #57: gh gave no reason"),
 ])
-def test_a_failed_update_read_or_write_exits_1_leaving_the_body(root, seed, store, capsys, mine,
+def test_a_failed_update_read_or_write_exits_1_leaving_the_body(root, seed, capsys, mine,
                                                                new_body, operation, stderr, line):
     seed.fail(operation, stderr)
 
     assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
-    assert read(store, "prs", 57, "body") == "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n"
+    assert seed.pr_body_of(57) == "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n"
 
 
 @pytest.mark.parametrize("origin", [True, False], ids=["repo", "no-repo"])
@@ -731,7 +729,7 @@ def beside_fork(seed, fork):
 
 
 def test_each_verb_acts_on_the_same_repo_pr_beside_a_newer_fork_pr(
-        root, seed, store, capsys, beside_fork, fetched, new_body, note, pr_comments):
+        root, seed, capsys, beside_fork, fetched, new_body, note, pr_comments):
     git = checkout_git(root)
 
     assert orch_pr(seed, git, "fetch", str(fetched)) == 0
@@ -740,9 +738,9 @@ def test_each_verb_acts_on_the_same_repo_pr_beside_a_newer_fork_pr(
     assert orch_pr(seed, git, "comments", str(pr_comments)) == 0
     assert orch_pr(seed, git, "comment", note) == 0
     assert capsys.readouterr() == ("57\n", FORK_LINE * 4)
-    assert read(store, "prs", 57, "body") == new_body.read_text()
-    assert read(store, "prs", 60, "body") == "Closes #12\n\nStranger."
-    assert comments_of(store, 60, "prs") == ["Stranger comment."]
+    assert seed.pr_body_of(57) == new_body.read_text()
+    assert seed.pr_body_of(60) == "Closes #12\n\nStranger."
+    assert seed.pr_comments_of(60) == ["Stranger comment."]
     assert pr_comments.read_text() == "<!-- comment @pat 2026-10-01T09:00:00Z -->\nMine too.\n"
 
 
@@ -931,15 +929,20 @@ def test_read_into_a_place_no_file_can_be_written_says_so(root, seed, tmp_path, 
 
 
 @pytest.fixture
-def read_beside_fork(seed):
-    """#70, orch/12-foo's open PR closing #12, and #71, a fork's newer one
-    closing #12 too."""
-    seed.pr(70, "open", BRANCH, "main")
-    seed.pr_body(70, "Closes #12\n\nMine.")
-    seed.pr_diff(70, "mine diff\n")
+def fork_closing(seed):
+    """#71, a fork's open PR closing #12."""
     seed.pr(71, "open", "stranger/main", "main")
     seed.pr_cross(71)
     seed.pr_body(71, "Closes #12\n\nStranger.")
+
+
+@pytest.fixture
+def read_beside_fork(seed, fork_closing):
+    """#70, orch/12-foo's open PR closing #12, older than #71, the fork's
+    (fork_closing)."""
+    seed.pr(70, "open", BRANCH, "main")
+    seed.pr_body(70, "Closes #12\n\nMine.")
+    seed.pr_diff(70, "mine diff\n")
 
 
 def test_read_ignores_a_fork_pr_naming_the_issue_saying_so(root, seed, store, capsys, pr_md,
@@ -949,10 +952,7 @@ def test_read_ignores_a_fork_pr_naming_the_issue_saying_so(root, seed, store, ca
     assert pr_md.read_text() == "Closes #12\n\nMine.\n\n---\nmine diff\n"
 
 
-def test_read_with_only_a_fork_pr_naming_the_issue_fails(root, seed, store, capsys, pr_md,
-                                                         read_beside_fork):
-    shutil.rmtree(os.path.join(str(store), "prs", "70"))
-
+def test_read_with_only_a_fork_pr_naming_the_issue_fails(root, seed, capsys, pr_md, fork_closing):
     assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md)) == 1
     assert capsys.readouterr() == ("", "orch: ignored 1 PR(s) from forks for #12\n"
                                        "orch: no open PR closes or refers to issue #12\n")

@@ -6,8 +6,7 @@ import tempfile
 
 import pytest
 
-from conftest import (GH_502, comments_of, died_of, fake, flow_state, orch_files, read,
-                      unwritable_temp_file)
+from conftest import GH_502, died_of, fake, flow_state, orch_files, unwritable_temp_file
 from orch.handoff import handoff_retire, handoffs_due, handoffs_written_from
 
 
@@ -78,8 +77,8 @@ def test_the_comment_retire_posts_a_retired_comment_for_each_live_handoff_alone(
 
     handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root))
 
-    assert comments_of(seed.store, 7)[3:] == [retired_comment("02-spec")]
-    assert read(seed.store, "comment_reads") == "x\n"
+    assert seed.comments_of(7)[3:] == [retired_comment("02-spec")]
+    assert seed.comment_reads() == 1
     assert not (root / ".orchestrator" / "handoff").exists()
 
 
@@ -99,7 +98,7 @@ def test_the_comment_retire_dies_naming_the_comments_already_posted_and_a_rerun_
     seed.unfail()
     handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root))
 
-    assert comments_of(seed.store, 7)[3:] == [
+    assert seed.comments_of(7)[3:] == [
         retired_comment("01-plan"), retired_comment("02-spec"), retired_comment("03-implement")]
 
 
@@ -147,7 +146,7 @@ def test_the_comment_retire_s_temp_file_death_names_the_comments_already_posted(
         mkstemp=second_fails(failing)))[2] == (
         "orch: %s on issue #7 - comments posted: 01-plan; the recorded phase is unchanged, so a"
         " re-run retires the rest\n" % death)
-    assert comments_of(seed.store, 7)[2:] == [retired_comment("01-plan")]
+    assert seed.comments_of(7)[2:] == [retired_comment("01-plan")]
 
 
 def test_the_comment_retire_dies_with_gh_s_reason_when_the_comments_cannot_be_read(

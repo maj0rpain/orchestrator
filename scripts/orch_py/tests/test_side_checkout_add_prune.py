@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, comments_of, fake, hold_flow,
-                      linked_worktree, outcome, read, sha_of)
+from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, fake, hold_flow, linked_worktree,
+                      outcome, sha_of)
 from orch import side_checkout
 from orch.base import branch_base_key
 from orch.git import FakeGit, GitFailure, Worktree
@@ -409,7 +409,7 @@ def test_a_pr_merged_before_its_issue_was_created_closes_nothing_and_the_checkou
 
     code, out, _ = prune(capsys, clone)
     assert (code, out.endswith("deleted branch quick/611-bd\n")) == (0, True)
-    assert read(clone.seed.store, "issues", 611, "state") == "OPEN\n"
+    assert clone.seed.state_of(611) == "OPEN"
 
 
 # --- the finished sweep and add: the default branch asked only when needed -------
@@ -552,12 +552,12 @@ def test_a_finished_checkout_s_open_issue_its_pr_left_behind_is_closed_before_it
     assert (code, err) == (0, (
         "orch: issue #603 is still open: PR #703 merged less than 5 minutes ago - GitHub may"
         " yet close it, and no later sweep will check\n"))
-    assert [read(clone.seed.store, "issues", n, "state") for n in (601, 602, 603, 604, 609)] \
-        == ["CLOSED\n", "CLOSED\n", "OPEN\n", "CLOSED\n", "OPEN\n"]
-    assert comments_of(clone.seed.store, 601) == [
+    assert [clone.seed.state_of(n) for n in (601, 602, 603, 604, 609)] \
+        == ["CLOSED", "CLOSED", "OPEN", "CLOSED", "OPEN"]
+    assert clone.seed.comments_of(601) == [
         "Closed by the orchestrator: PR #701 merged into `main` with `Closes #601`, but GitHub"
         " did not close this issue."]
-    assert comments_of(clone.seed.store, 604) == []
+    assert clone.seed.comments_of(604) == []
     assert out.count("removed side checkout") == 5
 
 
@@ -569,7 +569,7 @@ def test_a_flow_less_checkout_on_a_branch_naming_no_issue_closes_nothing(capsys,
 
     assert prune(capsys, clone)[:2] == (0, "removed side checkout %s\ndeleted branch feature/ot\n"
                                         % ot)
-    assert read(clone.seed.store, "issues", 605, "state") == "OPEN\n"
+    assert clone.seed.state_of(605) == "OPEN"
 
 
 def test_the_main_checkout_s_finished_flow_closes_its_issue(capsys, clone):
@@ -580,7 +580,7 @@ def test_the_main_checkout_s_finished_flow_closes_its_issue(capsys, clone):
     clone.seed.issue(606, "open", "orch:done")
 
     assert prune(capsys, clone)[0] == 0
-    assert read(clone.seed.store, "issues", 606, "state") == "CLOSED\n"
+    assert clone.seed.state_of(606) == "CLOSED"
 
 
 @pytest.mark.parametrize("operation,warning", [
@@ -602,7 +602,7 @@ def test_a_failed_read_or_close_warns_and_never_blocks_the_removal(
 
     code, out, err = prune(capsys, clone)
     assert (code, err) == (0, "orch: " + warning + "\n")
-    assert read(clone.seed.store, "issues", 607, "state") == "OPEN\n"
+    assert clone.seed.state_of(607) == "OPEN"
     assert out.endswith("deleted branch quick/607-fc\n")
 
 
@@ -614,7 +614,7 @@ def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, 
 
     assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
         fake(clone.seed), clone.git, {}, path, "orch/ft-flow", lambda: NOW)) == (0, "", "")
-    assert read(clone.seed.store, "issues", 610, "state") == "OPEN\n"
+    assert clone.seed.state_of(610) == "OPEN"
 
 
 # --- add ---------------------------------------------------------------------------

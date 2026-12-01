@@ -16,8 +16,8 @@ import subprocess
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, SESSIONS, CountingGh, died_of, fake, hold_flow, lines, prs_of,
-                      read, state_json, write)
+from conftest import (CLAUDE, GH_502, SESSIONS, CountingGh, died_of, fake, hold_flow, lines,
+                      state_json, write)
 from orch import pr
 from orch.git import FakeGit
 
@@ -68,10 +68,6 @@ def body_file(tmp_path, text=COMPLETE_BODY, name="body.md"):
     return str(path)
 
 
-def pr_file(store, n, name):
-    return read(store, "prs", n, name)
-
-
 @pytest.fixture
 def github(seed):
     """The repo's default branch main, issues #16 to #25 open, and the next
@@ -88,7 +84,7 @@ def github(seed):
 
 @SESSIONS
 def test_publish_opens_a_ready_pr_from_the_current_branch_into_the_default_branch(
-        tmp_path, root, github, store, capsys, env):
+        tmp_path, root, github, seed, capsys, env):
     git = checkout_git(root, QUICK_BRANCH)
     gh = CountingGh(github.store, {}, sleep=lambda _: None)
 
@@ -98,10 +94,10 @@ def test_publish_opens_a_ready_pr_from_the_current_branch_into_the_default_branc
     assert capsys.readouterr() == ("23\n", "")
     assert len(gh.default_asks) == 1
     assert not state_json(root).exists()
-    assert (pr_file(store, 23, "base"), pr_file(store, 23, "head"), pr_file(store, 23, "title")) \
-        == ("main\n", QUICK_BRANCH + "\n", "Title\n")
-    assert pr_file(store, 23, "draft") is None
-    assert pr_file(store, 23, "body") == "Closes #16\n\n" + COMPLETE_BODY
+    assert (seed.pr_base_of(23), seed.pr_head_of(23), seed.pr_title_of(23)) \
+        == ("main", QUICK_BRANCH, "Title")
+    assert not seed.draft_of(23)
+    assert seed.pr_body_of(23) == "Closes #16\n\n" + COMPLETE_BODY
     assert git.config_value("branch.%s.orchestrator-pr" % QUICK_BRANCH) == "23"
 
 
@@ -136,10 +132,10 @@ def publish_refused(tmp_path, root, seed, capsys, text):
 
 @pytest.mark.parametrize("piece, named", BODY_PIECES)
 def test_a_body_without_a_piece_is_refused_naming_it_before_any_push(
-        tmp_path, root, github, store, capsys, piece, named):
+        tmp_path, root, github, seed, capsys, piece, named):
     assert publish_refused(tmp_path, root, github, capsys, body_without(piece)) == (
         1, "", REFUSED + named + "\n")
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 def test_a_body_with_no_piece_at_all_names_every_missing_piece_in_one_message(
@@ -189,7 +185,7 @@ def test_a_body_with_every_piece_in_any_order_and_a_fence_holding_a_longer_run_o
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_body_file_is_refused_naming_it(tmp_path, root, github, store, capsys):
+def test_an_unreadable_body_file_is_refused_naming_it(tmp_path, root, github, seed, capsys):
     path = body_file(tmp_path)
     os.chmod(path, 0)
     try:
@@ -198,7 +194,7 @@ def test_an_unreadable_body_file_is_refused_naming_it(tmp_path, root, github, st
             1, "", "orch: could not read the PR body from %s - no PR was opened\n" % path)
     finally:
         os.chmod(path, 0o644)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 # --- pr publish: guards, options and failures --------------------------------------
@@ -256,34 +252,34 @@ def test_publish_checks_the_current_branch_before_the_body_standard(tmp_path, ro
 
 
 def test_publish_opens_into_the_base_recorded_for_its_branch_with_a_refs_line(
-        tmp_path, root, github, store, capsys):
+        tmp_path, root, github, seed, capsys):
     git = checkout_git(root, QUICK_BRANCH,
                        local_config={"branch.%s.orchestrator-base" % QUICK_BRANCH: "uat"})
 
     assert publish(tmp_path, root, github, git) == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert pr_file(store, 23, "base") == "uat\n"
-    assert pr_file(store, 23, "body") == "Refs #16\n\n" + COMPLETE_BODY
+    assert seed.pr_base_of(23) == "uat"
+    assert seed.pr_body_of(23) == "Refs #16\n\n" + COMPLETE_BODY
 
 
 @SESSIONS
-def test_publish_draft_opens_a_draft_recorded_on_the_branch(tmp_path, root, github, store,
+def test_publish_draft_opens_a_draft_recorded_on_the_branch(tmp_path, root, github, seed,
                                                             capsys, env):
     git = checkout_git(root, QUICK_BRANCH)
 
     assert publish(tmp_path, root, github, git, "--draft", env=env) == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert pr_file(store, 23, "draft") == ""
-    assert pr_file(store, 23, "body").startswith("Closes #16\n\n")
+    assert seed.draft_of(23)
+    assert seed.pr_body_of(23).startswith("Closes #16\n\n")
     assert marker_of(git, QUICK_BRANCH) == "23"
 
 
 @SESSIONS
 @pytest.mark.parametrize("extra", [(), ("--draft",)])
 def test_a_gh_that_will_not_open_the_pr_fails_it_relaying_its_first_line(
-        tmp_path, root, github, store, capsys, extra, env):
+        tmp_path, root, github, seed, capsys, extra, env):
     git = checkout_git(root, QUICK_BRANCH)
     github.fail("adapter_pr_create",
                 "HTTP 422: Draft pull requests are not supported in this repository.\nsecond line")
@@ -291,16 +287,16 @@ def test_a_gh_that_will_not_open_the_pr_fails_it_relaying_its_first_line(
     assert publish_died(tmp_path, root, github, git, capsys, *extra, env=env) == (
         1, "", "orch: gh could not open the PR for branch %s (issue #16): HTTP 422: Draft pull"
         " requests are not supported in this repository.\n" % QUICK_BRANCH)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
     assert marker_of(git, QUICK_BRANCH) is None
 
 
-def test_publish_refuses_an_unknown_option_naming_it(tmp_path, root, github, store, capsys):
+def test_publish_refuses_an_unknown_option_naming_it(tmp_path, root, github, seed, capsys):
     git = checkout_git(root, QUICK_BRANCH)
 
     assert publish_died(tmp_path, root, github, git, capsys, "--ready") == (
         1, "", "orch: unknown option: --ready - %s\n" % PUBLISH_USAGE)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 def test_publish_with_no_label_reads_no_labels_back(tmp_path, root, github, capsys):
@@ -312,33 +308,33 @@ def test_publish_with_no_label_reads_no_labels_back(tmp_path, root, github, caps
 
 
 @pytest.mark.parametrize("extra, labels, draft", [
-    (("--label", "no-version-bump"), "no-version-bump\n", None),
+    (("--label", "no-version-bump"), ["no-version-bump"], False),
     (("--label", "no-version-bump", "--draft", "--label", "needs review"),
-     "no-version-bump\nneeds review\n", ""),
-    (("--draft", "--label", "no-version-bump"), "no-version-bump\n", ""),
+     ["no-version-bump", "needs review"], True),
+    (("--draft", "--label", "no-version-bump"), ["no-version-bump"], True),
 ], ids=["once", "twice-around-draft", "draft-first"])
-def test_publish_label_opens_the_pr_carrying_each_label(tmp_path, root, github, store, capsys,
+def test_publish_label_opens_the_pr_carrying_each_label(tmp_path, root, github, seed, capsys,
                                                         extra, labels, draft):
     assert publish(tmp_path, root, github, checkout_git(root, QUICK_BRANCH), *extra) == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert (pr_file(store, 23, "labels"), pr_file(store, 23, "draft")) == (labels, draft)
+    assert (seed.pr_labels_of(23), seed.draft_of(23)) == (labels, draft)
 
 
 @pytest.mark.parametrize("extra", [("--label",), ("--label", "--draft"), ("--label", "")])
-def test_publish_label_needs_a_label_name(tmp_path, root, github, store, capsys, extra):
+def test_publish_label_needs_a_label_name(tmp_path, root, github, seed, capsys, extra):
     git = checkout_git(root, QUICK_BRANCH)
 
     assert publish_died(tmp_path, root, github, git, capsys, *extra) == (
         1, "", "orch: --label needs a label name - %s\n" % PUBLISH_USAGE)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 @SESSIONS
 def test_a_label_that_did_not_land_fails_publish_the_pr_still_recorded(
-        tmp_path, root, github, store, capsys, env):
+        tmp_path, root, github, seed, capsys, env):
     git = checkout_git(root, QUICK_BRANCH)
-    (store / "pr_label_drops").write_text("needs review\n")
+    seed.pr_label_drops("needs review")
 
     assert publish_died(tmp_path, root, github, git, capsys, "--label", "no-version-bump",
                         "--label", "needs review", env=env) == (
@@ -357,14 +353,14 @@ def test_a_failed_label_read_fails_publish_relaying_gh(tmp_path, root, github, c
 
 
 @SESSIONS
-def test_a_rejected_push_fails_publish_before_any_create(tmp_path, root, github, store, capsys,
+def test_a_rejected_push_fails_publish_before_any_create(tmp_path, root, github, seed, capsys,
                                                          env):
     git = checkout_git(root, QUICK_BRANCH, rejected=True)
 
     assert publish_died(tmp_path, root, github, git, capsys, env=env) == (
         1, "", "orch: could not push branch %s to origin - no PR was opened: %s\n"
         % (QUICK_BRANCH, REJECTED % (QUICK_BRANCH, QUICK_BRANCH)))
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
     assert marker_of(git, QUICK_BRANCH) is None
 
 
@@ -401,24 +397,24 @@ def processes_refused(monkeypatch):
 
 @SESSIONS
 def test_publish_refuses_while_the_issue_has_open_tickets_starting_no_process(
-        tmp_path, root, spec_with_ticket, store, capsys, monkeypatch, env):
+        tmp_path, root, spec_with_ticket, seed, capsys, monkeypatch, env):
     git = checkout_git(root, "quick/61-widgets")
     processes_refused(monkeypatch)
 
     assert publish_died(tmp_path, root, spec_with_ticket, git, capsys, env=env, issue="61") == (
         1, "", "orch: #61 still has open tickets: #810 - run the driver loop (orch.sh ticket"
         " next 61) or close them, then run pr publish again\n")
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 def test_publish_refuses_when_github_cannot_list_the_tickets(tmp_path, root, spec_with_ticket,
-                                                             store, capsys):
+                                                             seed, capsys):
     spec_with_ticket.fail("adapter_sub_issues", GH_502)
 
     assert publish_died(tmp_path, root, spec_with_ticket, checkout_git(root, "quick/61-widgets"),
                         capsys, issue="61") == (
         1, "", "orch: gh could not list sub-issues of #61: HTTP 502: Bad Gateway\n")
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 def test_publish_passes_once_the_tickets_are_closed(tmp_path, root, spec_with_ticket, capsys):
@@ -463,7 +459,7 @@ def recorded_pr(root):
 
 @SESSIONS
 def test_open_pushes_opens_a_draft_and_records_it_in_state_and_on_the_branch(
-        tmp_path, root, github, store, capsys, env):
+        tmp_path, root, github, seed, capsys, env):
     flow(root, base=None)
     git = checkout_git(root, FLOW_BRANCH)
     gh = CountingGh(github.store, {}, sleep=lambda _: None)
@@ -474,21 +470,21 @@ def test_open_pushes_opens_a_draft_and_records_it_in_state_and_on_the_branch(
     assert len(gh.default_asks) == 1
     assert recorded_pr(root) == 23
     assert marker_of(git, FLOW_BRANCH) == "23"
-    assert pr_file(store, 23, "draft") == ""
-    assert (pr_file(store, 23, "base"), pr_file(store, 23, "head"), pr_file(store, 23, "title")) \
-        == ("main\n", FLOW_BRANCH + "\n", "Title\n")
-    assert pr_file(store, 23, "body") == "Closes #16\n\n" + COMPLETE_BODY
+    assert seed.draft_of(23)
+    assert (seed.pr_base_of(23), seed.pr_head_of(23), seed.pr_title_of(23)) \
+        == ("main", FLOW_BRANCH, "Title")
+    assert seed.pr_body_of(23) == "Closes #16\n\n" + COMPLETE_BODY
 
 
 def test_open_into_a_base_other_than_the_default_refers_to_its_issue(tmp_path, root, github,
-                                                                      store, capsys):
+                                                                      seed, capsys):
     flow(root, base="uat")
 
     assert pr_open(tmp_path, root, github, checkout_git(root, FLOW_BRANCH)) == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert pr_file(store, 23, "base") == "uat\n"
-    assert pr_file(store, 23, "body") == "Refs #16\n\n" + COMPLETE_BODY
+    assert seed.pr_base_of(23) == "uat"
+    assert seed.pr_body_of(23) == "Refs #16\n\n" + COMPLETE_BODY
 
 
 def test_open_with_no_flow_dies_before_its_usage(root, github, capsys):
@@ -536,7 +532,7 @@ def test_open_refuses_a_body_file_that_does_not_exist(root, github, capsys):
         1, "", "orch: body file not found: /nonexistent/body.md\n")
 
 
-def test_a_refused_body_pushes_creates_and_records_nothing(tmp_path, root, github, store,
+def test_a_refused_body_pushes_creates_and_records_nothing(tmp_path, root, github, seed,
                                                            capsys):
     state = flow(root)
     before = state.read_text()
@@ -544,7 +540,7 @@ def test_a_refused_body_pushes_creates_and_records_nothing(tmp_path, root, githu
 
     assert open_died(tmp_path, root, github, git, capsys, text="Implements the thing.\n")[2] \
         .startswith(REFUSED)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
     assert marker_of(git, FLOW_BRANCH) is None
     assert state.read_text() == before
 
@@ -554,16 +550,16 @@ def test_a_refused_body_pushes_creates_and_records_nothing(tmp_path, root, githu
     (("--label", "--label"), "--label needs a label name - " + OPEN_USAGE),
     (("--draft",), "unknown option: --draft - " + OPEN_USAGE),
 ])
-def test_open_refuses_a_bad_option(tmp_path, root, github, store, capsys, extra, message):
+def test_open_refuses_a_bad_option(tmp_path, root, github, seed, capsys, extra, message):
     flow(root)
 
     assert open_died(tmp_path, root, github, checkout_git(root, FLOW_BRANCH), capsys,
                      *extra) == (1, "", "orch: %s\n" % message)
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 @SESSIONS
-def test_open_label_opens_the_draft_carrying_each_label(tmp_path, root, github, store, capsys,
+def test_open_label_opens_the_draft_carrying_each_label(tmp_path, root, github, seed, capsys,
                                                         env):
     flow(root)
 
@@ -571,16 +567,16 @@ def test_open_label_opens_the_draft_carrying_each_label(tmp_path, root, github, 
                    "no-version-bump", "--label", "needs review", env=env) == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert pr_file(store, 23, "labels") == "no-version-bump\nneeds review\n"
-    assert pr_file(store, 23, "draft") == ""
+    assert seed.pr_labels_of(23) == ["no-version-bump", "needs review"]
+    assert seed.draft_of(23)
 
 
 @SESSIONS
-def test_labels_that_did_not_land_fail_open_the_pr_still_recorded(tmp_path, root, github, store,
+def test_labels_that_did_not_land_fail_open_the_pr_still_recorded(tmp_path, root, github, seed,
                                                                   capsys, env):
     flow(root)
     git = checkout_git(root, FLOW_BRANCH)
-    (store / "pr_label_drops").write_text("no-version-bump\nneeds review\n")
+    seed.pr_label_drops("no-version-bump", "needs review")
 
     assert open_died(tmp_path, root, github, git, capsys, "--label", "no-version-bump",
                      "--label", "needs review", env=env) == (
@@ -590,16 +586,16 @@ def test_labels_that_did_not_land_fail_open_the_pr_still_recorded(tmp_path, root
     assert marker_of(git, FLOW_BRANCH) == "23"
 
 
-def test_a_label_landed_in_the_repo_s_casing_is_not_missing(tmp_path, root, github, store,
+def test_a_label_landed_in_the_repo_s_casing_is_not_missing(tmp_path, root, github, seed,
                                                             capsys):
     flow(root)
-    (store / "labels").write_text("No-Version-Bump\tffffff\tours\n")
+    seed.label("No-Version-Bump", "ffffff", "ours")
 
     assert pr_open(tmp_path, root, github, checkout_git(root, FLOW_BRANCH), "--label",
                    "no-version-bump") == 0
 
     assert capsys.readouterr() == ("23\n", "")
-    assert pr_file(store, 23, "labels") == "No-Version-Bump\n"
+    assert seed.pr_labels_of(23) == ["No-Version-Bump"]
 
 
 def test_a_failed_label_read_fails_open_the_pr_still_recorded(tmp_path, root, github, capsys):
@@ -619,7 +615,7 @@ def test_a_failed_label_read_fails_open_the_pr_still_recorded(tmp_path, root, gi
     (GH_502, "HTTP 502: Bad Gateway"),
     ("could not add label: 'nope' not found", "could not add label: 'nope' not found"),
 ])
-def test_a_failed_create_records_no_pr(tmp_path, root, github, store, capsys, stderr, reason,
+def test_a_failed_create_records_no_pr(tmp_path, root, github, seed, capsys, stderr, reason,
                                        env):
     flow(root)
     git = checkout_git(root, FLOW_BRANCH)
@@ -628,14 +624,14 @@ def test_a_failed_create_records_no_pr(tmp_path, root, github, store, capsys, st
     assert open_died(tmp_path, root, github, git, capsys, "--label", "nope", env=env) == (
         1, "", "orch: gh could not open the PR for branch %s (issue #16): %s\n"
         % (FLOW_BRANCH, reason))
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
     assert recorded_pr(root) is None
     assert marker_of(git, FLOW_BRANCH) is None
 
 
 @SESSIONS
 def test_a_rejected_push_fails_open_before_any_create_leaving_the_state(
-        tmp_path, root, github, store, capsys, env):
+        tmp_path, root, github, seed, capsys, env):
     state = flow(root)
     before = state.read_text()
     git = checkout_git(root, FLOW_BRANCH, rejected=True)
@@ -643,7 +639,7 @@ def test_a_rejected_push_fails_open_before_any_create_leaving_the_state(
     assert open_died(tmp_path, root, github, git, capsys, env=env) == (
         1, "", "orch: could not push branch %s to origin - no PR was opened: %s\n"
         % (FLOW_BRANCH, REJECTED % (FLOW_BRANCH, FLOW_BRANCH)))
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
     assert marker_of(git, FLOW_BRANCH) is None
     assert state.read_text() == before
 
@@ -665,7 +661,7 @@ def test_a_failed_branch_record_warns_and_open_still_records_the_pr(tmp_path, ro
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_a_failed_state_record_after_the_create_dies_with_state_write_s_message(
-        tmp_path, root, github, store, capsys):
+        tmp_path, root, github, seed, capsys):
     state = flow(root)
     git = checkout_git(root, FLOW_BRANCH)
     os.chmod(str(state.parent), 0o555)
@@ -674,7 +670,7 @@ def test_a_failed_state_record_after_the_create_dies_with_state_write_s_message(
             1, "", "orch: could not record pr in %s - the flow is unchanged\n" % state)
     finally:
         os.chmod(str(state.parent), 0o755)
-    assert prs_of(store) == [23]
+    assert seed.pr_numbers() == [23]
     assert marker_of(git, FLOW_BRANCH) == "23"
     assert recorded_pr(root) is None
 
@@ -693,7 +689,7 @@ def open_ticket(github):
 @SESSIONS
 @pytest.mark.parametrize("state_pr", [None, 50], ids=["create", "update"])
 def test_open_refuses_while_the_spec_has_open_tickets_starting_no_process(
-        tmp_path, root, open_ticket, store, capsys, monkeypatch, state_pr, env):
+        tmp_path, root, open_ticket, seed, capsys, monkeypatch, state_pr, env):
     flow(root, pr=state_pr)
     open_ticket.pr(50, "open", FLOW_BRANCH, "main")
     open_ticket.pr_body(50, "old body")
@@ -703,59 +699,59 @@ def test_open_refuses_while_the_spec_has_open_tickets_starting_no_process(
                      env=env) == (
         1, "", "orch: #16 still has open tickets: #800 - run the driver loop (orch.sh ticket"
         " next 16) or close them, then run pr open again\n")
-    assert prs_of(store) == [50]
-    assert pr_file(store, 50, "body") == "old body"
+    assert seed.pr_numbers() == [50]
+    assert seed.pr_body_of(50) == "old body"
 
 
-def test_open_refuses_when_github_cannot_list_the_tickets(tmp_path, root, open_ticket, store,
+def test_open_refuses_when_github_cannot_list_the_tickets(tmp_path, root, open_ticket, seed,
                                                           capsys):
     flow(root)
     open_ticket.fail("adapter_sub_issues", GH_502)
 
     assert open_died(tmp_path, root, open_ticket, checkout_git(root, FLOW_BRANCH), capsys) == (
         1, "", "orch: gh could not list sub-issues of #16: HTTP 502: Bad Gateway\n")
-    assert prs_of(store) == []
+    assert seed.pr_numbers() == []
 
 
 # --- pr open: the update path (#1609) -----------------------------------------------
 
 
 @pytest.fixture
-def recorded(root, github, store):
+def recorded(root, github):
     """PR #50, open from FLOW_BRANCH into main, titled `old title` with body
     `old body` and the label keep-me, recorded in the flow's state."""
     flow(root, pr=50)
     github.pr(50, "open", FLOW_BRANCH, "main")
     github.pr_body(50, "old body")
     github.pr_labels(50, "keep-me")
-    (store / "prs" / "50" / "title").write_text("old title\n")
+    github.pr_title(50, "old title")
     return github
 
 
 @SESSIONS
-def test_a_restart_updates_the_recorded_pr_creating_none(tmp_path, root, recorded, store, capsys,
+def test_a_restart_updates_the_recorded_pr_creating_none(tmp_path, root, recorded, seed, capsys,
                                                          env):
     assert pr_open(tmp_path, root, recorded, checkout_git(root, FLOW_BRANCH), "--label", "ci",
                    env=env, title="New title") == 0
 
     assert capsys.readouterr() == ("50\n", "")
-    assert prs_of(store) == [50]
-    assert pr_file(store, 50, "title") == "New title\n"
-    assert pr_file(store, 50, "body") == "Closes #16\n\n" + COMPLETE_BODY
-    assert pr_file(store, 50, "labels") == "keep-me\nci\n"
+    assert seed.pr_numbers() == [50]
+    assert seed.pr_title_of(50) == "New title"
+    assert seed.pr_body_of(50) == "Closes #16\n\n" + COMPLETE_BODY
+    assert seed.pr_labels_of(50) == ["keep-me", "ci"]
 
 
 @pytest.mark.parametrize("extra", [("--label", "ci", "--label", "keep-me"),
                                    ("--label", "CI", "--label", "Keep-Me")],
                          ids=["same-casing", "other-casing"])
-def test_a_rerun_repeats_every_write_adding_no_label_twice(tmp_path, root, recorded, store,
+def test_a_rerun_repeats_every_write_adding_no_label_twice(tmp_path, root, recorded, seed,
                                                            capsys, extra):
     recorded.pr_labels(50, "keep-me", "ci")
 
     assert pr_open(tmp_path, root, recorded, checkout_git(root, FLOW_BRANCH), *extra) == 0
 
     assert capsys.readouterr() == ("50\n", "")
-    assert pr_file(store, 50, "labels") == "keep-me\nci\n"
+    assert seed.pr_labels_of(50) == ["keep-me", "ci"]
 
 
 @pytest.mark.parametrize("pr_base, flow_base, line, warned", [
@@ -764,7 +760,7 @@ def test_a_rerun_repeats_every_write_adding_no_label_twice(tmp_path, root, recor
     ("main", "uat", "Closes #16", "main, not the flow's base uat"),
 ], ids=["retargeted", "empty-base", "converse"])
 def test_the_restart_s_issue_line_follows_the_recorded_pr_s_base(
-        tmp_path, root, recorded, store, capsys, pr_base, flow_base, line, warned):
+        tmp_path, root, recorded, seed, capsys, pr_base, flow_base, line, warned):
     flow(root, pr=50, base=flow_base)
     recorded.pr(50, "open", FLOW_BRANCH, pr_base)
 
@@ -773,12 +769,12 @@ def test_the_restart_s_issue_line_follows_the_recorded_pr_s_base(
     warning = "" if warned is None else (
         "orch: PR #50 targets %s - its issue line follows the PR's base\n" % warned)
     assert capsys.readouterr() == ("50\n", warning)
-    assert pr_file(store, 50, "body") == line + "\n\n" + COMPLETE_BODY
+    assert seed.pr_body_of(50) == line + "\n\n" + COMPLETE_BODY
 
 
 @SESSIONS
 @pytest.mark.parametrize("state", ["closed", "merged"])
-def test_a_recorded_pr_that_is_not_open_is_refused_untouched(tmp_path, root, recorded, store,
+def test_a_recorded_pr_that_is_not_open_is_refused_untouched(tmp_path, root, recorded, seed,
                                                              capsys, state, env):
     recorded.pr(50, state, FLOW_BRANCH, "uat")
     recorded.pr_body(50, "untouched")
@@ -787,17 +783,17 @@ def test_a_recorded_pr_that_is_not_open_is_refused_untouched(tmp_path, root, rec
                      env=env) == (
         1, "", "orch: PR #50, recorded in state, is %s, not open - no PR was opened or"
         " updated\n" % state.upper())
-    assert prs_of(store) == [50]
-    assert pr_file(store, 50, "body") == "untouched"
+    assert seed.pr_numbers() == [50]
+    assert seed.pr_body_of(50) == "untouched"
 
 
-def test_a_recorded_pr_on_another_branch_is_refused(tmp_path, root, recorded, store, capsys):
+def test_a_recorded_pr_on_another_branch_is_refused(tmp_path, root, recorded, seed, capsys):
     recorded.pr(50, "open", "some-other-branch", "main")
 
     assert open_died(tmp_path, root, recorded, checkout_git(root, FLOW_BRANCH), capsys) == (
         1, "", "orch: PR #50, recorded in state, is on branch some-other-branch, not the flow's"
         " branch %s - no PR was opened or updated\n" % FLOW_BRANCH)
-    assert prs_of(store) == [50]
+    assert seed.pr_numbers() == [50]
 
 
 @pytest.mark.parametrize("operation, what", [
@@ -812,14 +808,14 @@ def test_a_recorded_pr_github_cannot_read_dies_relaying_gh(tmp_path, root, recor
         1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % what)
 
 
-def test_a_rejected_push_on_restart_leaves_the_pr_unwritten(tmp_path, root, recorded, store,
+def test_a_rejected_push_on_restart_leaves_the_pr_unwritten(tmp_path, root, recorded, seed,
                                                             capsys):
     assert open_died(tmp_path, root, recorded, checkout_git(root, FLOW_BRANCH, rejected=True),
                      capsys, "--label", "other", title="Rejected title") == (
         1, "", "orch: could not push branch %s to origin - PR #50 was not updated: %s\n"
         % (FLOW_BRANCH, REJECTED % (FLOW_BRANCH, FLOW_BRANCH)))
-    assert (pr_file(store, 50, "title"), pr_file(store, 50, "body"),
-            pr_file(store, 50, "labels")) == ("old title\n", "old body", "keep-me\n")
+    assert (seed.pr_title_of(50), seed.pr_body_of(50), seed.pr_labels_of(50)) == (
+        "old title", "old body", ["keep-me"])
 
 
 @SESSIONS

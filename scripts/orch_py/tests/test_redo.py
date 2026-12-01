@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, comments_of, died_of, fake, files_under,
-                      hold_flow, read, record, snapshot, state_json, write)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, died_of, fake, files_under, hold_flow,
+                      record, snapshot, state_json, write)
 from orch import redo
 from orch.git import FakeGit, Worktree
 
@@ -102,7 +102,7 @@ def pr_closed_note(n):
 # --- redo review --------------------------------------------------------------
 
 
-def test_a_stopped_loop_redoes_back_to_implement_retiring_the_attempt(root, seed, store, capsys):
+def test_a_stopped_loop_redoes_back_to_implement_retiring_the_attempt(root, seed, capsys):
     reviewing(root, seed, flake_rerun_used=True)
     record(root, 5, *STOPPED)
     write(root, dot("handoff", "01-plan.md"), "# plan")
@@ -120,8 +120,8 @@ def test_a_stopped_loop_redoes_back_to_implement_retiring_the_attempt(root, seed
     assert (git.branch_exists(BRANCH), git.branch_exists(redone(1))) == (False, True)
     assert git.config_regexp("local", "orchestrator-retired$") == {
         "branch.%s.orchestrator-retired" % redone(1): "true"}
-    assert read(store, "prs", PR, "state") == "CLOSED\n"
-    assert comments_of(store, PR, "prs") == [pr_closed_note(1)]
+    assert seed.pr_state_of(PR) == "CLOSED"
+    assert seed.pr_comments_of(PR) == [pr_closed_note(1)]
     assert sorted(p.relative_to(orch(root)).as_posix() for p in orch(root).rglob("*.md")) == [
         "handoff/01-plan.md", "handoff/pre-redo-1/03-implement.md",
         "review/pre-redo-1/iteration-05.md"]
@@ -260,7 +260,7 @@ def test_an_unknown_op_is_refused_naming_the_ops_it_wants(root, seed, capsys, ar
         1, "", "orch: unknown redo op: %s (want review|spec)\n" % named)
 
 
-def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, store, capsys):
+def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, capsys):
     reviewing(root, seed, redo_count=1, pr=31)
     seed.pr(31, "open", BRANCH, "main")
     record(root, 5, "the first loop's", under="pre-redo-1")
@@ -271,13 +271,13 @@ def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, store, 
 
     assert capsys.readouterr().out == "2\n"
     assert git.branch_exists(redone(2))
-    assert comments_of(store, 31, "prs") == [pr_closed_note(2)]
+    assert seed.pr_comments_of(31) == [pr_closed_note(2)]
     assert orch(root, "review", "pre-redo-1", "iteration-05.md").read_text() == "the first loop's\n"
     assert orch(root, "review", "pre-redo-2", "iteration-05.md").exists()
 
 
 def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
-        root, seed, store, capsys):
+        root, seed, capsys):
     # The retry that finishes it is the pr-close case of
     # test_redo_review_resumed_after_a_death_at_any_step_finishes_once.
     reviewing(root, seed, iteration=1, budget=1)
@@ -288,20 +288,20 @@ def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (
         1, "", "orch: gh could not close PR #30: HTTP 502: Bad Gateway\n")
-    assert read(store, "prs", PR, "state") == "OPEN\n"
+    assert seed.pr_state_of(PR) == "OPEN"
     assert state_json(root).read_text() == state_before
     assert (git.branch_exists(BRANCH), git.branch_exists(redone(1)), flat.exists()) == (
         True, False, True)
 
 
 @pytest.mark.parametrize("terminal", ["stop - base sync failed.", "stop"])
-def test_a_loop_stopped_short_of_its_budget_redoes(root, seed, store, capsys, terminal):
+def test_a_loop_stopped_short_of_its_budget_redoes(root, seed, capsys, terminal):
     reviewing(root, seed, iteration=2, budget=5)
     record(root, 2, "## Terminal state", terminal)
 
     assert orch_redo(root, seed, checkout(root, BRANCH), "review") == 0
     assert capsys.readouterr().out == "1\n"
-    assert read(store, "prs", PR, "state") == "CLOSED\n"
+    assert seed.pr_state_of(PR) == "CLOSED"
 
 
 def test_redo_review_refuses_a_taken_handoff_destination_never_suffixing_it(
@@ -324,7 +324,7 @@ def test_redo_review_refuses_a_taken_handoff_destination_never_suffixing_it(
 
 
 def test_a_rerun_after_review_retire_finds_the_stopped_record_and_completes(
-        root, seed, store, capsys):
+        root, seed, capsys):
     """#2569: a redo that died after moving the loop's records is
     half-finished: redo_count 1 and the branch its -redo-1 name."""
     reviewing(root, seed, iteration=1, budget=1, branch=redone(1), redo_count=1)
@@ -340,7 +340,7 @@ def test_a_rerun_after_review_retire_finds_the_stopped_record_and_completes(
         "implement", 0, None, None, 1]
     assert sorted(p.relative_to(orch(root)).as_posix() for p in orch(root).rglob("*.md")) == [
         "review/pre-redo-1/iteration-01.md"]
-    assert comments_of(store, PR, "prs") == []
+    assert seed.pr_comments_of(PR) == []
 
 
 def test_a_refused_rerun_on_a_flow_redone_once_reads_its_flat_record(root, seed, capsys):
@@ -353,7 +353,7 @@ def test_a_refused_rerun_on_a_flow_redone_once_reads_its_flat_record(root, seed,
 
 
 def test_redo_review_reopens_exactly_the_tickets_the_implement_phase_closed(
-        root, seed, store, capsys):
+        root, seed, capsys):
     """#88: else the redone implement phase's frontier finds nothing."""
     reviewing(root, seed, iteration=1, budget=1)
     record(root, 1, *STOPPED)
@@ -365,7 +365,7 @@ def test_redo_review_reopens_exactly_the_tickets_the_implement_phase_closed(
 
     assert orch_redo(root, seed, checkout(root, BRANCH), "review") == 0
 
-    assert [read(store, "issues", n, "state") for n in (40, 41, 42)] == ["OPEN\n"] * 3
+    assert [seed.state_of(n) for n in (40, 41, 42)] == ["OPEN"] * 3
     assert not orch(root, "reports", "40.md").exists()
     assert not orch(root, "reports", "21.md").exists()
 
@@ -427,7 +427,7 @@ def test_redo_spec_with_no_marker_still_retires_the_spec_handoff(root, seed, cap
     assert files_under(orch(root, "handoff")) == [SPEC_FOLDER + "/02-spec.md"]
 
 
-def test_new_issue_closes_the_old_issue_with_its_note_and_clears_it(root, seed, store, capsys):
+def test_new_issue_closes_the_old_issue_with_its_note_and_clears_it(root, seed, capsys):
     implementing(root, seed, issue=41)
     handoffs(root, **{"02_spec__md": "# spec again\n", "spec_paused": "41\n"})
 
@@ -435,8 +435,8 @@ def test_new_issue_closes_the_old_issue_with_its_note_and_clears_it(root, seed, 
 
     assert capsys.readouterr() == ("", "")
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["spec", None]
-    assert read(store, "issues", 41, "state") == "CLOSED\n"
-    assert comments_of(store, 41) == [ISSUE_CLOSED]
+    assert seed.state_of(41) == "CLOSED"
+    assert seed.comments_of(41) == [ISSUE_CLOSED]
     assert files_under(orch(root, "handoff")) == [SPEC_FOLDER + "/02-spec.md",
                                             SPEC_FOLDER + "/spec-paused"]
 
@@ -509,7 +509,7 @@ RETIRED = ("This ticket was retired: its spec, #50, changed and will be broken d
            " tickets again.")
 
 
-def test_redo_spec_retires_a_sub_issue_breakdown_closing_each_ticket(root, seed, store, capsys):
+def test_redo_spec_retires_a_sub_issue_breakdown_closing_each_ticket(root, seed, capsys):
     implementing(root, seed, issue=50)
     seed.body(50, "The spec of #50.")
     for n, state in ((900, "open"), (901, "closed"), (902, "open")):
@@ -519,12 +519,12 @@ def test_redo_spec_retires_a_sub_issue_breakdown_closing_each_ticket(root, seed,
 
     assert orch_redo(root, seed, checkout(root), "spec") == 0
 
-    assert read(store, "subs", 50) in (None, "")
-    assert [read(store, "issues", n, "state") for n in (900, 901, 902)] == ["CLOSED\n"] * 3
+    assert seed.sub_issues_of(50) == []
+    assert [seed.state_of(n) for n in (900, 901, 902)] == ["CLOSED"] * 3
     # A closed ticket's comment is posted from a file, so it ends in a newline.
-    assert [comments_of(store, n) for n in (900, 901, 902)] == [
+    assert [seed.comments_of(n) for n in (900, 901, 902)] == [
         [RETIRED], [RETIRED + "\n"], [RETIRED]]
-    assert read(store, "issues", 900, "reason") == "not planned\n"
+    assert seed.reason_of(900) == "not planned"
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["spec", 50]
 
 
@@ -538,7 +538,7 @@ def test_redo_spec_cuts_a_collapsed_breakdown_s_ticket_section(root, seed, store
 
 
 def test_a_failed_breakdown_retire_leaves_implement_and_a_rerun_finishes_it(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=53)
     seed.issue(904, "open")
     seed.sub_issue(53, 904)
@@ -554,8 +554,8 @@ def test_a_failed_breakdown_retire_leaves_implement_and_a_rerun_finishes_it(
 
     seed.unfail()
     assert orch_redo(root, seed, checkout(root), "spec") == 0
-    assert read(store, "subs", 53) in (None, "")
-    assert comments_of(store, 904) == [RETIRED.replace("#50", "#53")]
+    assert seed.sub_issues_of(53) == []
+    assert seed.comments_of(904) == [RETIRED.replace("#50", "#53")]
     assert state_of(root)["phase"] == "spec"
 
 
@@ -570,20 +570,20 @@ def test_a_breakdown_retire_gh_cannot_do_leaves_the_phase_at_implement(
     assert state_of(root)["phase"] == "implement"
 
 
-def test_new_issue_leaves_the_closed_issue_s_tickets_as_they_are(root, seed, store, capsys):
+def test_new_issue_leaves_the_closed_issue_s_tickets_as_they_are(root, seed, capsys):
     implementing(root, seed, issue=55)
     seed.issue(905, "open")
     seed.sub_issue(55, 905)
 
     assert orch_redo(root, seed, checkout(root), "spec", "--new-issue") == 0
-    assert (read(store, "subs", 55), read(store, "issues", 905, "state")) == ("905\n", "OPEN\n")
+    assert (seed.sub_issues_of(55), seed.state_of(905)) == ([905], "OPEN")
 
 
 # --- redo spec retires the implement attempt (#1910) --------------------------
 
 
 def test_redo_spec_retires_the_branch_and_closes_the_pr_as_redo_review_does(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=ISSUE, branch=BRANCH, pr=PR, base_sha="deadbeefcafe")
     seed.pr(PR, "open", BRANCH, "main")
     git = checkout(root, BRANCH)
@@ -591,21 +591,21 @@ def test_redo_spec_retires_the_branch_and_closes_the_pr_as_redo_review_does(
     assert orch_redo(root, seed, git, "spec") == 0
 
     assert (git.branch_exists(BRANCH), git.branch_exists(redone(1))) == (False, True)
-    assert comments_of(store, PR, "prs") == [pr_closed_note(1)]
+    assert seed.pr_comments_of(PR) == [pr_closed_note(1)]
     state = state_of(root)
     assert [state[k] for k in ("branch", "pr", "base_sha", "redo_count")] == [
         None, None, None, 1]
 
 
 def test_new_issue_retires_a_branch_with_no_pr_under_the_old_issue_s_name(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=ISSUE, branch=BRANCH)
     git = checkout(root, BRANCH)
 
     assert orch_redo(root, seed, git, "spec", "--new-issue") == 0
 
     assert git.branch_exists(redone(1))
-    assert read(store, "issues", ISSUE, "state") == "CLOSED\n"
+    assert seed.state_of(ISSUE) == "CLOSED"
     assert [state_of(root)[k] for k in ("issue", "redo_count")] == [None, 1]
 
 
@@ -619,7 +619,7 @@ def test_redo_spec_with_no_branch_retires_nothing(root, seed, store, capsys):
 
 
 def test_a_rejected_push_after_the_pr_close_is_finished_by_a_rerun_with_one_note(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=ISSUE, branch=BRANCH, pr=PR)
     seed.pr(PR, "open", BRANCH, "main")
     git = checkout(root, BRANCH, pushes=False)
@@ -631,7 +631,7 @@ def test_a_rejected_push_after_the_pr_close_is_finished_by_a_rerun_with_one_note
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (
         1, "", "orch: could not push %s to origin: ! [remote rejected] (pre-receive hook"
                " declined)\n" % redone(1))
-    assert read(store, "prs", PR, "state") == "CLOSED\n"
+    assert seed.pr_state_of(PR) == "CLOSED"
     assert [state_of(root)[k] for k in ("branch", "redo_count")] == [BRANCH, 0]
     assert (git.branch_exists(BRANCH), git.branch_exists(redone(1))) == (True, False)
 
@@ -640,12 +640,12 @@ def test_a_rejected_push_after_the_pr_close_is_finished_by_a_rerun_with_one_note
     assert orch_redo(root, seed, git, "spec") == 0
     assert git.branch_exists(redone(1)) and not git.branch_exists(redone(2))
     assert state_of(root)["redo_count"] == 1
-    assert comments_of(store, PR, "prs") == [pr_closed_note(1)]
+    assert seed.pr_comments_of(PR) == [pr_closed_note(1)]
 
 
 @pytest.mark.parametrize("argv", [("spec",), ("spec", "--new-issue")])
 def test_a_rerun_after_a_death_past_the_attempt_retire_retires_nothing_twice(
-        root, seed, store, capsys, argv):
+        root, seed, capsys, argv):
     implementing(root, seed, issue=ISSUE, branch=BRANCH, pr=PR)
     seed.pr(PR, "open", BRANCH, "main")
     seed.issue(906, "open")
@@ -654,7 +654,7 @@ def test_a_rerun_after_a_death_past_the_attempt_retire_retires_nothing_twice(
     seed.fail("adapter_issue_close", GH_502)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, *argv))[0] == 1
-    assert read(store, "prs", PR, "state") == "CLOSED\n"
+    assert seed.pr_state_of(PR) == "CLOSED"
     seed.unfail()
     # A resumed rerun closes no PR: a failing close would kill it.
     seed.fail("adapter_pr_close", GH_502)
@@ -662,9 +662,9 @@ def test_a_rerun_after_a_death_past_the_attempt_retire_retires_nothing_twice(
     assert orch_redo(root, seed, git, *argv) == 0
     assert state_of(root)["redo_count"] == 1
     assert not git.branch_exists(redone(2))
-    assert comments_of(store, PR, "prs") == [pr_closed_note(1)]
+    assert seed.pr_comments_of(PR) == [pr_closed_note(1)]
     closed = 906 if argv == ("spec",) else ISSUE
-    assert read(store, "issues", closed, "state") == "CLOSED\n"
+    assert seed.state_of(closed) == "CLOSED"
 
 
 # --- both redos per handoff mode (#1820) --------------------------------------
@@ -680,14 +680,14 @@ def handoff_comment(seed, issue, stem, text):
                  "<!-- orch:handoff %s -->\n%s" % (stem, text))
 
 
-def retired_count(store, issue, stem):
+def retired_count(seed, issue, stem):
     """How many retired comments issue <issue> carries for handoff <stem>."""
     marker = "<!-- orch:handoff %s retired -->" % stem
-    return sum(body.startswith(marker) for body in comments_of(store, issue))
+    return sum(body.startswith(marker) for body in seed.comments_of(issue))
 
 
 def test_redo_spec_in_an_autopilot_session_retires_each_handoff_comment_once(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=60)
     handoff_comment(seed, 60, "02-spec", "spec text")
     handoff_comment(seed, 60, "03-implement", "implement text")
@@ -709,7 +709,7 @@ def test_redo_spec_in_an_autopilot_session_retires_each_handoff_comment_once(
 
     assert orch_redo(root, seed, checkout(root), "spec", "--new-issue", env=AUTOPILOT) == 0
     assert state_of(root)["phase"] == "spec"
-    assert [retired_count(store, 60, stem) for stem in ("02-spec", "03-implement")] == [1, 1]
+    assert [retired_count(seed, 60, stem) for stem in ("02-spec", "03-implement")] == [1, 1]
     assert not orch(root, "handoff").exists()
 
 
@@ -739,7 +739,7 @@ def test_redo_spec_in_a_plain_session_refuses_a_taken_folder_then_a_rerun_finish
 
 
 def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
-        root, seed, store, capsys):
+        root, seed, capsys):
     reviewing(root, seed, iteration=1, budget=1)
     handoff_comment(seed, ISSUE, "03-implement", "implement text")
     record(root, 1, *STOPPED)
@@ -757,7 +757,7 @@ def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
 
     assert orch_redo(root, seed, git, "review", env=AUTOPILOT) == 0
     assert state_of(root)["phase"] == "implement"
-    assert retired_count(store, ISSUE, "03-implement") == 1
+    assert retired_count(seed, ISSUE, "03-implement") == 1
     assert orch(root, "review", "pre-redo-1", "iteration-01.md").exists()
 
 
@@ -787,7 +787,7 @@ def unrecorded(root, *keys):
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
 def test_new_issue_whose_closing_write_fails_keeps_the_issue_and_a_rerun_finishes(
-        root, seed, store, capsys):
+        root, seed, capsys):
     implementing(root, seed, issue=70)
     handoffs(root, **{"02_spec__md": "# spec\n"})
     state_before = state_json(root).read_text()
@@ -796,12 +796,12 @@ def test_new_issue_whose_closing_write_fails_keeps_the_issue_and_a_rerun_finishe
         assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec",
                                                  "--new-issue")) == (
             1, "", unrecorded(root, "issue"))
-    assert read(store, "issues", 70, "state") == "CLOSED\n"
+    assert seed.state_of(70) == "CLOSED"
     assert state_json(root).read_text() == state_before
 
     assert orch_redo(root, seed, checkout(root), "spec", "--new-issue") == 0
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["spec", None]
-    assert comments_of(store, 70) == [ISSUE_CLOSED]
+    assert seed.comments_of(70) == [ISSUE_CLOSED]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
@@ -881,7 +881,7 @@ def _rejected_push(root, seed, git):
     _taken_review_folder,
 ], ids=["pr-close", "branch-push", "ticket-reopen", "review-retire"])
 def test_redo_review_resumed_after_a_death_at_any_step_finishes_once(
-        root, seed, store, capsys, death):
+        root, seed, capsys, death):
     reviewing(root, seed)
     record(root, 5, *STOPPED)
     handoffs(root, **{"03_implement__md": "# implement\n"})
@@ -900,7 +900,7 @@ def test_redo_review_resumed_after_a_death_at_any_step_finishes_once(
     assert [state[k] for k in ("phase", "iteration", "redo_count", "branch", "pr")] == [
         "implement", 0, 1, None, None]
     assert (git.branch_exists(redone(1)), git.branch_exists(redone(2))) == (True, False)
-    assert comments_of(store, PR, "prs") == [pr_closed_note(1)]
-    assert read(store, "issues", 40, "state") == "OPEN\n"
+    assert seed.pr_comments_of(PR) == [pr_closed_note(1)]
+    assert seed.state_of(40) == "OPEN"
     assert files_under(orch(root, "handoff")) == ["pre-redo-1/03-implement.md"]
     assert files_under(orch(root, "review")) == ["pre-redo-1/iteration-05.md"]

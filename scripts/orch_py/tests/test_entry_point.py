@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (CLAUDE, PACKAGE_BOOTSTRAP, TICKET_PARENT, added, comments_of, committed,
-                      died_of, fake, git_repo, hold_flow, record_base, run_git, wt_path)
+from conftest import (CLAUDE, PACKAGE_BOOTSTRAP, TICKET_PARENT, added, committed, died_of, fake,
+                      git_repo, hold_flow, record_base, run_git, wt_path)
 from orch import cli, ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeStore
@@ -302,7 +302,7 @@ def test_pr_comment_writing_into_a_closed_pipe_dies_of_sigpipe_silently(
     run = into_a_closed_pipe(ticket_repo, "pr", "comment", str(note))
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-    assert comments_of(seed.store, 57, "prs") == ["A note.\n"]
+    assert seed.pr_comments_of(57) == ["A note.\n"]
 
 
 def test_review_path_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
