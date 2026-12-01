@@ -477,7 +477,8 @@ def test_a_refused_removal_shows_the_first_line_of_git_s_stderr(capsys, clone, s
     lk = clone.flow("lk", 47)
     clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(128, stderr))
 
-    assert prune(capsys, clone)[::2] == (1, (
+    code, _, err = prune(capsys, clone)
+    assert (code, err) == (1, (
         "orch: could not remove side checkout %s: %s - left as it stands. Commit or discard its"
         " changes, then run orch.sh side-checkout remove lk.\n" % (lk, shown)))
 

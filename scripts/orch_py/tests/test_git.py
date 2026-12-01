@@ -601,15 +601,9 @@ def test_an_unhashable_or_newline_named_untracked_file_s_tree_state_reads_as_the
 def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
         tmp_path, names, starts):
     root = untracked_tree(tmp_path, names)
-    wrapper = tmp_path / "wrap" / "git"
-    wrapper.parent.mkdir()
-    log = tmp_path / "git.log"
-    wrapper.write_text('#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\nexec \'%s\' "$@"\n'
-                       % (log, shutil.which("git")))
-    wrapper.chmod(0o755)
-    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
+    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=root)
 
-    Git(cwd=str(root), env=env).tree_state()
+    git.tree_state()
 
     assert log.read_text().splitlines().count("hash-object --stdin-paths") == starts
 
@@ -731,30 +725,32 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
     assert answer == [(blob(root, name), name) for name in kept]
 
 
-def wrapped_git(tmp_path, hash_run):
-    """An adapter whose environment puts a `git` wrapper first on PATH: it
-    logs each run's subcommand to <tmp_path>/git.log, passes `status`
-    through to the real git, and runs the sh line <hash_run> for any other,
-    "$REAL" naming the real git: the adapter and the log's path."""
+def wrapped_git(tmp_path, hash_run, cwd=None):
+    """An adapter in <cwd> whose environment puts a `git` wrapper first on
+    PATH: it logs each run's subcommand and first argument after any
+    leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
+    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    the real git: the adapter and the log's path."""
     wrapper = tmp_path / "wrap" / "git"
     wrapper.parent.mkdir()
     log = tmp_path / "git.log"
     wrapper.write_text(
         "#!/bin/sh\n"
         "REAL='%s'\n"
-        'printf "%%s\\n" "$3" >>"%s"\n'
-        'if [ "$3" = status ]; then exec "$REAL" "$@"; fi\n'
+        'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
+        'printf "%%s\\n" "$run" >>"%s"\n'
+        'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
         "%s\n" % (shutil.which("git"), log, hash_run))
     wrapper.chmod(0o755)
     env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
-    return Git(env=env), log
+    return Git(cwd=None if cwd is None else str(cwd), env=env), log
 
 
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
     assert len(git.dirty_file_hashes(str(edited))) == 3
-    assert log.read_text() == "status\nhash-object\n"
+    assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
 
 
 def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
@@ -764,7 +760,7 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
     assert git.dirty_file_hashes(str(root)) == []
-    assert log.read_text() == "status\n"
+    assert log.read_text() == "status --porcelain\n"
 
 
 def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
