@@ -29,7 +29,7 @@ Tickets lines (tickets_lines).
 from __future__ import annotations
 
 import os
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 
 from orch.common import (die, is_at_line, lines_of, plain_number, plain_positive_number,
                          read_raw, read_words, trim, without_cr)
@@ -85,16 +85,16 @@ class Tickets:
         return None
 
 
-def item_check(item: TicketItem, violations: Violations) -> None:
+def item_check(item: TicketItem, content: Callable[[int, str], None]) -> None:
     """Reports, naming the item's header line, a text item lacking its
-    summary or its anchor/replace block - each a content violation."""
+    summary or its anchor/replace block - each a content violation, through
+    the parser's <content>."""
     if not item.is_text_edit():
         return
     if item.summary is None:
-        violations.content("tickets.md line %d: item %s has no @@ summary" % (item.line, item.n))
+        content(item.line, "item %s has no @@ summary" % item.n)
     if item.edit is None:
-        violations.content("tickets.md line %d: item %s has no @@ anchor/@@ replace/@@ end block"
-                           % (item.line, item.n))
+        content(item.line, "item %s has no @@ anchor/@@ replace/@@ end block" % item.n)
 
 
 class _TicketsParser(_BlockParser):
@@ -108,7 +108,7 @@ class _TicketsParser(_BlockParser):
 
     def item_done(self) -> None:
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
 
     def line(self, line: str, lineno: int) -> None:
         outcome = self.feed(line, lineno)

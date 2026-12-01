@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Dict, List, NoReturn, Optional, Tuple
+from typing import Callable, Dict, List, NoReturn, Optional, Tuple
 
 from orch.autopilot import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
@@ -231,6 +231,11 @@ class _BlockParser:
     def stop(self, line: int, message: str) -> NoReturn:
         self.violations.stop("%s line %d: %s" % (self.name, line, message))
 
+    def content(self, line: int, message: str) -> None:
+        """A content violation at <line>, prefixed as stop() prefixes a
+        structure violation."""
+        self.violations.content("%s line %d: %s" % (self.name, line, message))
+
     def feed(self, line: str, lineno: int):
         try:
             return self.reader.feed(line, lineno)
@@ -328,13 +333,10 @@ class Batch:
         return ""
 
 
-def item_check(item: Item, violations: Violations) -> None:
+def item_check(item: Item, content: Callable[[int, str], None]) -> None:
     """Reports, naming the item's header line, each part the item lacks
-    that its recommendation needs - each a content violation, so every
-    missing part is named."""
-    def content(line: int, message: str) -> None:
-        violations.content("batch.md line %d: %s" % (line, message))
-
+    that its recommendation needs - each a content violation, through the
+    parser's <content>, so every missing part is named."""
     n = item.n
     for option in item.options:
         if option.summary is None:
@@ -380,9 +382,6 @@ class _BatchParser(_BlockParser):
         self.option: Optional[Option] = None
         self.comment: Optional[Comment] = None
         self.quote_wanted = False
-
-    def content(self, line: int, message: str) -> None:
-        self.violations.content("%s line %d: %s" % (self.name, line, message))
 
     def mark_check(self, line: int, n: str, rec: str, mark: str) -> None:
         if mark in ("material", "minor"):
@@ -461,7 +460,7 @@ class _BatchParser(_BlockParser):
 
     def kw_item(self, args: str, lineno: int) -> None:
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
         n, group, rec, rec_tail = read_words(args, 4)
         if not plain_positive_number(n):
             self.stop(lineno, "item number must be a positive number, got '%s'" % n)
@@ -614,7 +613,7 @@ class _BatchParser(_BlockParser):
         if self.quote_wanted:
             self.stop(lineno, "@@ comment must be followed by @@ quote")
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
         for name in SPEC_REVIEW_LENSES:
             if self.batch.lens(name) is None:
                 self.violations.stop("batch.md: no @@ lens line for %s - every lens in the table"
