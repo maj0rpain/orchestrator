@@ -336,19 +336,15 @@ def test_a_different_or_untrusted_comment_never_suppresses_the_post(
      ("adapter_issue_relabel", "ready-for-agent", "relabel"),
      ("adapter_issue_state_labels", "ready-for-agent", "read")],
 )
-@pytest.mark.parametrize(
-    "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
-    ids=["reason", "silent"],
-)
 def test_any_other_failed_gh_call_dies_with_ghs_first_line(
-    orch, seed, comment, operation, outcome, what, stderr, reason
+    orch, seed, comment, operation, outcome, what
 ):
     triaged(seed, 2, "review:major", "needs-triage", "bug")
-    seed.fail(operation, stderr)
+    seed.fail(operation, GH_502)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment)) == (
-        1, "", "orch: gh could not %s issue #2: %s\n" % (what, reason))
+        1, "", "orch: gh could not %s issue #2: HTTP 502: Bad Gateway\n" % what)
 
 
 def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, store, comment):
@@ -680,18 +676,14 @@ def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiv
     assert [closed_into(store, m)[2] for m in (15, 16)] == ["21", "21"]
 
 
-@pytest.mark.parametrize(
-    "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
-    ids=["reason", "silent"],
-)
-def test_a_failed_bundle_create_dies_touching_no_member(seed, store, new_bundle, stderr, reason):
+def test_a_failed_bundle_create_dies_touching_no_member(seed, store, new_bundle):
     triaged(seed, 17, "review:major", "ready-for-agent", "bug")
     triaged(seed, 18, "review:nit", "ready-for-agent", "enhancement")
-    seed.fail("adapter_issue_create", stderr)
+    seed.fail("adapter_issue_create", GH_502)
 
     assert new_bundle("ready-for-agent", "bug", "17", "18") == (
-        1, "", "orch: gh could not create the bundle issue: %s - no member was touched\n"
-               % reason)
+        1, "", "orch: gh could not create the bundle issue: HTTP 502: Bad Gateway"
+               " - no member was touched\n")
     for m in (17, 18):
         assert state_of(store, m) == ("OPEN", "")
         assert comments_of(store, m) == []

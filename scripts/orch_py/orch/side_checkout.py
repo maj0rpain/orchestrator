@@ -30,7 +30,7 @@ from orch.checkout import (checkout_branch, checkout_gitdir_into, checkout_has_f
                            main_checkout_or_die, refuse_ticket_worktrees)
 from orch.common import (ORCH_DIR_NAME, capture, die, dir_stamp, err_line, exclude_orch_dirs,
                          file_write_atomic, first_line, mkdir_p_or_die, normalize_slug, plain_number,
-                         require_clean_tree, state_word, stdout_write, subshell,
+                         read_text, require_clean_tree, state_word, stdout_write, subshell,
                          tree_status, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_pr
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
@@ -91,10 +91,8 @@ def side_checkout_marker_issue(git, path: str) -> Optional[str]:
     marker = side_checkout_marker(git, path)
     if marker is None:
         return None
-    try:
-        with open(marker, "rb") as f:
-            value = f.read().decode("utf-8", "surrogateescape").rstrip("\n")
-    except OSError:
+    value = read_text(marker)
+    if value is None:
         return None
     return value if plain_number(value) else None
 
