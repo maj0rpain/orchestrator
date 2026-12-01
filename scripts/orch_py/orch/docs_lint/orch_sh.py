@@ -17,13 +17,13 @@ from typing import List
 
 from orch.common import file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_text, relative,
-                                     skill_description, skill_md_files, sorted_glob)
+                                     skill_description, skill_top_files, sorted_glob)
 
 
 def skill_and_command_files(root: str) -> List[str]:
     """Every skill file, then every commands/*.md file, each a file under
     <root>, each kind in byte order (sorted_glob)."""
-    return skill_md_files(root) + command_files(root)
+    return skill_top_files(root) + command_files(root)
 
 
 def claude_code_only_skill(path: str) -> bool:
@@ -151,7 +151,7 @@ def scan_orch_resolution(root: str) -> List[str]:
     fallback rules. Checked on the flat text, so a sentence wrapped at 80
     columns still counts."""
     found: List[str] = []
-    skills = skill_md_files(root)
+    skills = skill_top_files(root)
     for path in skill_and_command_files(root):
         name = relative(root, path)
         flat = flat_text(file_text(path))

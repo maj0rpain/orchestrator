@@ -1,13 +1,15 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file-text and text-file line readers, the grep -n walk
 that keeps a file list's lines a pattern matches, the Markdown section
-reader and its first-block form, the sorted glob, the skill-file,
-skill-and-agent and command listings, the file-tree walk, the grep -r walk, the
-root-relative path, a skill file's frontmatter description and its body, the
-numbered-step reader, the files-present reader and the whitespace-flattening
-helpers. Each reads a file as awk, find, grep, sed and tr read one: lines
-split on newlines alone, and whitespace POSIX [[:space:]] (orch.common's
-SPACE) unless a reader names its own."""
+reader and its first-block form, the sorted glob, the listers - each skill
+directory's top-level files and its SKILL.md alone, the agent files, the
+skill-and-agent top-level and whole-tree files and the command files - the
+file-tree walk, the grep -r walk, the root-relative path, a skill file's
+frontmatter description, its name: line and its body, the numbered-step
+reader, the files-present reader and the whitespace-flattening helpers. Each
+reads a file as awk, find, grep, sed and tr read one: lines split on newlines
+alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
+names its own."""
 from __future__ import annotations
 
 import glob
@@ -117,13 +119,20 @@ def step_section(path: str, step: str) -> str:
     return ""
 
 
-def skill_md_files(root: str) -> List[str]:
+def skill_top_files(root: str) -> List[str]:
     """Every .md file directly in a <root>/skills/<name>/ directory, SKILL.md
     and reference files alike, each path under <root> as given, in byte order
     (the C locale's glob order). It never descends into
     subdirectories or lists other files, so a file added beside a SKILL.md
     needs no registration."""
     return [path for path in sorted_glob(root, "skills/*/*.md") if os.path.isfile(path)]
+
+
+def skill_entry_files(root: str) -> List[str]:
+    """Every <root>/skills/<name>/SKILL.md that is a file, each skill's
+    entrypoint and never a reference file beside it, in byte order
+    (sorted_glob)."""
+    return [path for path in sorted_glob(root, "skills/*/SKILL.md") if os.path.isfile(path)]
 
 
 def sorted_glob(root: str, pattern: str) -> List[str]:
@@ -138,10 +147,10 @@ def agent_files(root: str) -> List[str]:
     return [path for path in sorted_glob(root, "agents/*.md") if os.path.isfile(path)]
 
 
-def skill_and_agent_files(root: str) -> List[str]:
-    """Every skill file, then every agents/*.md file, each a file under
-    <root>, each kind in byte order (sorted_glob)."""
-    return skill_md_files(root) + agent_files(root)
+def skill_and_agent_top_files(root: str) -> List[str]:
+    """Every skill_top_files file, then every agents/*.md file, each a file
+    under <root>, each kind in byte order (sorted_glob)."""
+    return skill_top_files(root) + agent_files(root)
 
 
 def command_files(root: str) -> List[str]:
@@ -166,7 +175,7 @@ def tree_files(root: str, places: Sequence[str], suffix: str = "",
     return sorted(found, key=lambda path: path.encode("utf-8", "surrogateescape"))
 
 
-def skill_and_agent_md_files(root: str) -> List[str]:
+def skill_and_agent_tree_files(root: str) -> List[str]:
     """Every .md file under <root>'s skills/ and agents/, at any depth, each
     a path under <root>, all in byte order."""
     return tree_files(root, ("skills", "agents"), ".md")
@@ -212,6 +221,16 @@ def skill_description(path: str) -> str:
         elif inside and line.startswith("description:"):
             found.append(line)
     return "\n".join(found)
+
+
+def name_line(path: str) -> str:
+    """What follows "name: " on the first line of the file at <path> that
+    starts with it, anywhere in the file; "" when no line does or the file
+    cannot be read."""
+    for line in file_lines(path):
+        if line.startswith("name: "):
+            return line[len("name: "):]
+    return ""
 
 
 def skill_body(path: str) -> List[str]:

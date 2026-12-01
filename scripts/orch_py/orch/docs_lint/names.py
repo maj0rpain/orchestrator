@@ -9,9 +9,8 @@ import os
 import re
 from typing import List, Pattern, Sequence
 
-from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, matching_lines, sorted_glob, text_lines,
-                                     walked_files)
+from orch.docs_lint.markdown import (command_files, matching_lines, name_line, sorted_glob,
+                                     text_lines, walked_files)
 from orch.git import Git
 
 # Every orchestrator skill carries the orch- prefix. An old unprefixed name
@@ -120,16 +119,6 @@ def scan_old_glossary_names(root: str) -> List[str]:
     agents/."""
     return tracked_pattern_lines(root, "old glossary name", OLD_GLOSSARY_NAMES,
                                  ("skills", "agents"))
-
-
-def name_line(path: str) -> str:
-    """What follows "name: " on the first line of the file at <path> that
-    starts with it, anywhere in the file; "" when no line does or the file
-    cannot be read."""
-    for line in file_lines(path):
-        if line.startswith("name: "):
-            return line[len("name: "):]
-    return ""
 
 
 def scan_skill_names(root: str) -> List[str]:

@@ -17,7 +17,8 @@ from typing import List, Sequence, Tuple
 from orch import glossary
 from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
-                                     skill_description, skill_md_files, sorted_glob)
+                                     skill_description, skill_entry_files, skill_top_files,
+                                     sorted_glob)
 from orch.docs_lint.phrases import scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
@@ -151,7 +152,7 @@ def scan_audit_tests(root: str) -> List[str]:
 def scan_skill_refs(root: str) -> List[str]:
     """One line per reference file its skill's SKILL.md does not name."""
     found: List[str] = []
-    for path in skill_md_files(root):
+    for path in skill_top_files(root):
         directory, base = os.path.split(path)
         if base == "SKILL.md":
             continue
@@ -221,9 +222,7 @@ def scan_skill_description_length(root: str) -> List[str]:
     """One line per skill whose frontmatter description is over 1024
     characters."""
     found: List[str] = []
-    for path in sorted_glob(root, "skills/*/SKILL.md"):
-        if not os.path.isfile(path):
-            continue
+    for path in skill_entry_files(root):
         line = skill_description(path)
         text = line[len("description: "):] if line.startswith("description: ") else line
         if len(text) > 1024:

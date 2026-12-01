@@ -16,8 +16,8 @@ from typing import Iterator, List, Optional, Pattern, Tuple
 
 from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
-                                     md_section, relative, skill_and_agent_files, sorted_glob,
-                                     step_section)
+                                     md_section, relative, skill_and_agent_top_files,
+                                     skill_entry_files, step_section)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -32,8 +32,7 @@ def scan_capability_pointer(root: str) -> List[str]:
     """Each skill, and each agent that invokes a mattpocock-skills skill,
     that never points at the reference."""
     found: List[str] = []
-    skills = [path for path in sorted_glob(root, "skills/*/SKILL.md") if os.path.isfile(path)]
-    for path in skills + agent_files(root):
+    for path in skill_entry_files(root) + agent_files(root):
         text = file_text(path)
         is_agent = relative(root, path).startswith("agents/")
         if (not is_agent or MATTPOCOCK_SKILL.search(text)) and REFERENCE not in text:
@@ -44,7 +43,7 @@ def scan_capability_pointer(root: str) -> List[str]:
 def skill_and_agent_lines(root: str, pattern: Pattern[str]) -> Iterator[Tuple[str, int, str]]:
     """(file under <root>, line number, line) for each line of a skill or
     agent file that <pattern> matches, as grep -n reads them."""
-    return matching_lines(root, [relative(root, path) for path in skill_and_agent_files(root)],
+    return matching_lines(root, [relative(root, path) for path in skill_and_agent_top_files(root)],
                           pattern)
 
 
@@ -161,12 +160,12 @@ def scan_row_unverified(root: str, row: str) -> List[str]:
     lines = reference_lines(root)
     if lines is None:
         return []
-    found = bad = False
+    seen = bad = False
     for line in lines:
         if line.startswith("|") and cell(line, 2).strip(" ") == row:
-            found = True
+            seen = True
             bad = bad or "**Unverified**" not in cell(line, 4)
-    if not found:
+    if not seen:
         return ["%s: no %s row" % (REFERENCE, row)]
     if bad:
         return ["%s: %s row's Junie cell not **Unverified**" % (REFERENCE, row)]
