@@ -111,6 +111,13 @@ def test_a_done_flow_gets_the_ordinary_message(hook_repo, hook_env):
         == golden("claude-grilling")
 
 
+def test_a_flow_whose_phase_is_done_and_a_nul_is_done_too(hook_repo, hook_env):
+    write(hook_repo, ".orchestrator/state.json", raw='{"slug":"x","phase":"done\\u0000"}\n')
+
+    assert output(skill_event("mattpocock-skills:grilling", "d3", hook_repo), hook_env) \
+        == golden("claude-grilling")
+
+
 def test_a_done_flow_gets_the_ordinary_message_on_junie_and_still_asks_at_confirmation(
         hook_repo, hook_env):
     hold_flow(hook_repo, slug="x", phase="done")

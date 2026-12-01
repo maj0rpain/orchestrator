@@ -13,8 +13,10 @@ saying which. The golden state.json files of tests/flow_state/ pin the format
 (ADR-0067): those under read/ and refused/ the readers, and those under seed/
 the seed Python writes to the bytes the deleted bash init wrote.
 
-Beside the reader sit the refusals and guards built on it: flow_state_active,
-the edit guard's flow check (orch.hooks.guard), flow_holding_phase,
+Beside the reader sit the refusals and guards built on it: flow_state_running,
+the running-flow rule over its values, which the planning message
+(orch.hooks.grilling) applies too, flow_state_active, the edit guard's flow
+check (orch.hooks.guard), flow_holding_phase,
 the guard a branch or issue an active flow holds answers to (ADR-0029),
 STATE_UNREADABLE_MSG, the refusal an unreadable state.json earns,
 require_state_exists, the refusal when there is no flow, require_state, the
@@ -284,15 +286,25 @@ def flow_state_get(path: str, key: str) -> Optional[str]:
     return _DEFAULTS[key] if value is None else jq_tostring(value)
 
 
+def flow_state_running(values: Optional[Mapping[str, str]]) -> bool:
+    """Whether a flow whose state file exists is running, judged on
+    flow_state_get_many's <values>, which hold "phase": the running-flow
+    rule's one copy. A failed read (None) is a running flow, so a guard
+    fails closed; otherwise the flow runs unless its phase is exactly
+    "done", as the reader gives it, a NUL dropped: finished work waiting for
+    the next init to archive it (ADR-0009). Whether the file exists is the
+    caller's check, made first: no file is no flow."""
+    return values is None or values["phase"] != "done"
+
+
 def flow_state_active(path: str) -> bool:
     """Whether the state file at <path> names a running flow, the edit
-    guard's flow check. No file is no flow, and nor is phase exactly "done":
-    finished work waiting for the next init to archive it (ADR-0009).
-    Anything else - an unreadable file, or one with no phase - is a running
-    flow."""
+    guard's flow check. No file is no flow; otherwise flow_state_running
+    judges the phase as flow_state_get_many reads it, so an unreadable file,
+    or one with no phase, is a running flow."""
     if not os.path.isfile(path):
         return False
-    return flow_state_get(path, "phase") != "done"
+    return flow_state_running(flow_state_get_many(path, ("phase",)))
 
 
 class Hold(NamedTuple):
