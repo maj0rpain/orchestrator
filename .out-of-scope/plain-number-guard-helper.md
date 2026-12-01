@@ -21,7 +21,7 @@ if not plain_number(n):
     die("issue must be a plain issue number, got: " + n)
 ```
 
-The issue noun's own `issue_number` in `orch.issue` does not contradict this:
+The issue noun's own `require_issue_number` in `orch.issue` does not contradict this:
 it serves only that noun's verbs, which share one usage-message form and each
 die naming their usage. Its exit is a value the helper takes - `issue ready`
 passes 2, the rest keep 1 - not a mode that changes how a caller reacts, so it
