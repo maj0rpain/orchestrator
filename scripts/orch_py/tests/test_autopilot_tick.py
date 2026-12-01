@@ -25,6 +25,7 @@ import pytest
 
 from conftest import PROC_START as START, hold_flow, iso, orch_autopilot, proc_add
 from orch import autopilot
+from orch.common import file_write
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, label_entries
@@ -151,9 +152,7 @@ class Ticker:
         return os.path.join(self.main, ".orchestrator", "autopilot", *parts)
 
     def put(self, name, text):
-        os.makedirs(os.path.dirname(self.path(name)), exist_ok=True)
-        with open(self.path(name), "w") as f:
-            f.write(text)
+        file_write(self.path(name), text)
 
     def text(self, name):
         path = self.path(name)

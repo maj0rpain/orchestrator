@@ -110,8 +110,10 @@ def store(tmp_path):
 
 @pytest.fixture
 def seed(store):
-    """The store's FakeStore, which seeds the store and reads it back - the
-    one place a test reads or writes a store field. Its readers answer the
+    """The store's FakeStore, which seeds the store and reads it back - where
+    a test reads or writes a store field, but for the exceptions
+    CONTRIBUTING's Develop section names: the gh fake's own layout tests, a
+    held operation's fifo, and a whole-store snapshot. Its readers answer the
     parsed values the fake itself reads: state_of, labels_of, title_of,
     body_of, comments_of, reason_of and duplicate_of for an issue;
     pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,

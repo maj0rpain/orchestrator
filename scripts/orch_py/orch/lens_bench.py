@@ -92,8 +92,8 @@ from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_lines,
-                         jq_alternative, jq_field, lines_of, plain_positive_number, read_bytes,
-                         read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
+                         file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
+                         read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
 
 NAME = "lens-bench.py"
@@ -1135,13 +1135,6 @@ def lens_transcript(session: str) -> Optional[str]:
     return found if count == 1 else None
 
 
-
-def _write(path: str, text: str) -> None:
-    """<text> written to the file at <path>."""
-    with open(path, "wb") as f:
-        f.write(text.encode("utf-8", "surrogateescape"))
-
-
 def _remove(path: str) -> None:
     """rm -rf <path>, its failure ignored."""
     if os.path.isdir(path) and not os.path.islink(path):
@@ -1189,7 +1182,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
 
     os.makedirs(plan.out, exist_ok=True)
     for name, value in (("lens", plan.lens), ("revision", plan.sha), ("model", plan.model)):
-        _write("%s/%s" % (plan.out, name), value + "\n")
+        file_write("%s/%s" % (plan.out, name), value + "\n")
     shutil.copyfile(plan.fixture + "/spec.md", plan.out + "/spec.md")
     if os.path.isfile(plan.fixture + "/map.md"):
         shutil.copyfile(plan.fixture + "/map.md", plan.out + "/map.md")
@@ -1198,7 +1191,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
         run_dir = "%s/run-%d" % (scratch.tmp, i)
         os.mkdir(run_dir)
         shutil.copyfile(plan.fixture + "/spec.md", run_dir + "/spec.md")
-        _write(run_dir + "/comments.md", "")
+        file_write(run_dir + "/comments.md", "")
         lens_map = "%s/map-%s.md" % (run_dir, plan.lens)
         prompt = "\n".join([PROMPT_HEAD, run_dir + "/spec.md", run_dir + "/comments.md", worktree,
                             lens_map, run_dir + "/settled.md",

@@ -371,6 +371,50 @@ def _pr_body(store: str, n: int) -> Optional[str]:
     return read_raw(_pr_path(store, n, "body"))
 
 
+def _pr_title_write(store: str, n: int, title: str) -> None:
+    """PR #n's title in the store at <store>."""
+    file_write(_pr_path(store, n, "title"), title + "\n")
+
+
+def _pr_title(store: str, n: int) -> Optional[str]:
+    """PR #n's title in the store at <store>; None where it is absent."""
+    return read_text(_pr_path(store, n, "title"))
+
+
+def _pr_head_write(store: str, n: int, head: str) -> None:
+    """PR #n's head branch in the store at <store>."""
+    file_write(_pr_path(store, n, "head"), head + "\n")
+
+
+def _pr_head(store: str, n: int) -> Optional[str]:
+    """PR #n's head branch in the store at <store>; None where it is
+    absent."""
+    return read_text(_pr_path(store, n, "head"))
+
+
+def _pr_base_write(store: str, n: int, base: str) -> None:
+    """PR #n's base branch in the store at <store>."""
+    file_write(_pr_path(store, n, "base"), base + "\n")
+
+
+def _pr_base(store: str, n: int) -> Optional[str]:
+    """PR #n's base branch in the store at <store>; None where it is
+    absent."""
+    return read_text(_pr_path(store, n, "base"))
+
+
+def _pr_labels_write(store: str, n: int, labels: Sequence[str]) -> None:
+    """PR #n's labels in the store at <store>: exactly <labels>, one a
+    line, in order."""
+    file_write(_pr_path(store, n, "labels"), "".join(label + "\n" for label in labels))
+
+
+def _pr_labels(store: str, n: int) -> List[str]:
+    """PR #n's labels in the store at <store>, in order; none where it
+    holds none."""
+    return _lines(_pr_path(store, n, "labels"))
+
+
 def _draft(store: str, n: int) -> bool:
     """Whether PR #n in the store at <store> is a draft."""
     return os.path.isfile(_pr_path(store, n, "draft"))
@@ -987,8 +1031,8 @@ class FakeGh:
         cross_repository file as stored, false where unset."""
         self._failing("adapter_prs_open")
         return ["%s\t%s" % (name, self._cross(d)) for name, d in self._prs("OPEN")
-                if read_text(os.path.join(d, "head")) == head
-                and (not base or read_text(os.path.join(d, "base")) == base)]
+                if _pr_head(self.store, name) == head
+                and (not base or _pr_base(self.store, name) == base)]
 
     def _prs(self, state: str):
         """The stored PRs in <state>, newest first: each number and
@@ -1017,7 +1061,7 @@ class FakeGh:
         <mergeable><TAB><flag>`, the mergeable the stored mergeable file
         (UNKNOWN where unset), the flag as prs_open answers it."""
         self._failing("adapter_prs_open_mergeability")
-        return ["\t".join([name, read_text(os.path.join(d, "head")) or "",
+        return ["\t".join([name, _pr_head(self.store, name) or "",
                            read_text(os.path.join(d, "mergeable")) or "UNKNOWN", self._cross(d)])
                 for name, d in self._prs("OPEN")]
 
@@ -1028,8 +1072,8 @@ class FakeGh:
         self._failing("adapter_prs_merged")
         return ["%s\t%s\t%s" % (name, self._head_oid(int(name)), self._cross(d))
                 for name, d in self._prs("MERGED")
-                if read_text(os.path.join(d, "head")) == head
-                and read_text(os.path.join(d, "base")) == base]
+                if _pr_head(self.store, name) == head
+                and _pr_base(self.store, name) == base]
 
     def prs_merged_closing(self, base: str, since: str) -> List[str]:
         """The merged PRs into <base> merged at or after <since>, newest
@@ -1039,13 +1083,13 @@ class FakeGh:
         self._failing("adapter_prs_merged_closing")
         rows = []
         for name, d in self._prs("MERGED"):
-            if read_text(os.path.join(d, "base")) != base:
+            if _pr_base(self.store, name) != base:
                 continue
             merged_at = read_text(os.path.join(d, "merged_at"))
             merged_at = EPOCH if merged_at is None else merged_at
             if merged_at < since:
                 continue
-            rows.append("\t".join([name, read_text(os.path.join(d, "head")) or "", merged_at,
+            rows.append("\t".join([name, _pr_head(self.store, name) or "", merged_at,
                                    ",".join(file_lines(os.path.join(d, "closing"))),
                                    self._cross(d)]))
         return rows
@@ -1055,8 +1099,8 @@ class FakeGh:
         each followed by a newline."""
         self._failing("adapter_prs_merged_bodies")
         return "".join((_pr_body(self.store, name) or "") + "\n"
-                       for name, d in self._prs("MERGED")
-                       if read_text(os.path.join(d, "base")) == base)
+                       for name, _ in self._prs("MERGED")
+                       if _pr_base(self.store, name) == base)
 
     def pr_create(self, base: str, head: str, title: str, body_file: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
@@ -1067,8 +1111,9 @@ class FakeGh:
         self._failing("adapter_pr_create", compound=bool(labels))
         n = self._next_number("next_pr")
         _pr_state_write(self.store, n, "OPEN")
-        for name, value in (("base", base), ("head", head), ("title", title)):
-            file_write(_pr_path(self.store, n, name), value + "\n")
+        _pr_base_write(self.store, n, base)
+        _pr_head_write(self.store, n, head)
+        _pr_title_write(self.store, n, title)
         _pr_body_write(self.store, n, read_raw(body_file) or "")
         if draft:
             file_write(_pr_path(self.store, n, "draft"), "")
@@ -1077,13 +1122,13 @@ class FakeGh:
         for label in labels:
             if not real.label_listed(drops, label) and not real.label_listed(kept, label):
                 kept.append(self._label_canon(label))
-        file_write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in kept))
+        _pr_labels_write(self.store, n, kept)
         return n
 
     def pr_labels(self, n: int) -> List[str]:
         self._failing("adapter_pr_labels")
         self._pr_known(n)
-        return _lines(_pr_path(self.store, n, "labels"))
+        return _pr_labels(self.store, n)
 
     def _head_oid(self, n: int) -> str:
         """PR #n's head SHA, the store's one head rule: its head_oid as
@@ -1096,9 +1141,7 @@ class FakeGh:
         """The stored head SHA (_head_oid), head and base."""
         self._failing("adapter_pr_refs")
         self._pr_known(n)
-        return (self._head_oid(n),
-                read_text(_pr_path(self.store, n, "head")) or "",
-                read_text(_pr_path(self.store, n, "base")) or "")
+        return (self._head_oid(n), _pr_head(self.store, n) or "", _pr_base(self.store, n) or "")
 
     def pr_url_head(self, n: int) -> Tuple[str, str]:
         """The stored url - https://github.com/o/r/pull/<n> where none is
@@ -1140,17 +1183,16 @@ class FakeGh:
     def pr_title_edit(self, n: int, title: str) -> None:
         self._failing("adapter_pr_title_edit")
         self._pr_known(n)
-        file_write(_pr_path(self.store, n, "title"), title + "\n")
+        _pr_title_write(self.store, n, title)
 
     def pr_label_add(self, n: int, label: str) -> None:
         """The label appended to the stored ones in the repo's casing,
         unless the PR carries it in any casing."""
         self._failing("adapter_pr_label_add")
         self._pr_known(n)
-        labels = _lines(_pr_path(self.store, n, "labels"))
+        labels = _pr_labels(self.store, n)
         if not real.label_listed(labels, label):
-            file_write(_pr_path(self.store, n, "labels"), self._label_canon(label) + "\n",
-                       append=True)
+            _pr_labels_write(self.store, n, labels + [self._label_canon(label)])
 
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
@@ -1244,7 +1286,7 @@ class FakeGh:
         if os.path.isfile(_pr_path(self.store, n, "no_base_ref")):
             base = ""
         else:
-            base = checked(read_text(_pr_path(self.store, n, "base")) or "")
+            base = checked(_pr_base(self.store, n) or "")
         if os.path.isfile(_pr_path(self.store, n, "commits")):
             commits = self._stored_lines("prs", n, "commits")
         else:
@@ -1368,14 +1410,14 @@ class FakeStore:
         body or comments, same-repo."""
         shutil.rmtree(_pr_path(self.store, n), ignore_errors=True)
         _pr_state_write(self.store, n, state.upper())
-        file_write(_pr_path(self.store, n, "head"), head + "\n")
-        file_write(_pr_path(self.store, n, "base"), base + "\n")
+        _pr_head_write(self.store, n, head)
+        _pr_base_write(self.store, n, base)
 
     def pr_body(self, n: int, body: str) -> None:
         _pr_body_write(self.store, n, body)
 
     def pr_title(self, n: int, title: str) -> None:
-        file_write(_pr_path(self.store, n, "title"), title + "\n")
+        _pr_title_write(self.store, n, title)
 
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""
@@ -1383,7 +1425,7 @@ class FakeStore:
 
     def pr_labels(self, n: int, *labels: str) -> None:
         """PR #n's labels: exactly <labels>, one a line, in order."""
-        file_write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in labels))
+        _pr_labels_write(self.store, n, labels)
 
     def pr_label_drops(self, *names: str) -> None:
         """The labels a PR create never stores, as a gh whose label mutation
@@ -1579,19 +1621,19 @@ class FakeStore:
 
     def pr_head_of(self, n: int) -> Optional[str]:
         """PR #n's head branch; None where it has none."""
-        return read_text(_pr_path(self.store, n, "head"))
+        return _pr_head(self.store, n)
 
     def pr_base_of(self, n: int) -> Optional[str]:
         """PR #n's base branch; None where it has none."""
-        return read_text(_pr_path(self.store, n, "base"))
+        return _pr_base(self.store, n)
 
     def pr_title_of(self, n: int) -> Optional[str]:
         """PR #n's title; None where it has none."""
-        return read_text(_pr_path(self.store, n, "title"))
+        return _pr_title(self.store, n)
 
     def pr_labels_of(self, n: int) -> List[str]:
         """PR #n's labels, in order; none where it has none."""
-        return _lines(_pr_path(self.store, n, "labels"))
+        return _pr_labels(self.store, n)
 
     def checks_reads(self, n: int) -> int:
         """How many times PR #n's checks were read, any scope."""

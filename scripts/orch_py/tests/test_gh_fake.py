@@ -26,19 +26,11 @@ def fake(store, sleeps=None, **env):
 
 
 def held(store, *parts):
-    """The text of the store file at <parts>, "" where it is absent."""
+    """The text of the store file at <parts>, "" where it is absent - read
+    raw, as only these tests of the layout itself do; a comment's body is
+    read through FakeStore's readers."""
     path = Path(store).joinpath(*(str(p) for p in parts))
     return path.read_bytes().decode() if path.is_file() else ""
-
-
-def comment_bodies(store, kind, n):
-    """The bodies of the comments the store holds on issue or PR #n, in
-    order."""
-    directory = store / kind / str(n) / "comments"
-    if not directory.is_dir():
-        return []
-    return [(directory / k / "body").read_bytes().decode()
-            for k in sorted(os.listdir(str(directory)), key=int)]
 
 
 # --- reads of a seeded store ----------------------------------------------------
@@ -571,7 +563,7 @@ def test_the_fake_s_issue_writes_land_in_the_store_layout(seed, store, tmp_path)
     assert [(held(store, "issues", n, "state"), held(store, "issues", n, "title"),
              held(store, "issues", n, "labels"), held(store, "issues", n, "reason"),
              held(store, "issues", n, "duplicate_of"), held(store, "issues", n, "body"),
-             comment_bodies(store, "issues", n)) for n in (40, 5, 6, 7)] == [
+             seed.comments_of(n)) for n in (40, 5, 6, 7)] == [
         ("OPEN\n", "New issue\n", "Ready-For-Agent\nbug\n", "", "", "New body\r\n", []),
         ("CLOSED\n", "", "Ready-For-Agent\n", "completed\n", "", "New body\r\n",
          ["A note.", "Done."]),
@@ -636,7 +628,7 @@ def test_a_pr_close_comments_an_open_pr_and_leaves_a_closed_one_as_it_is(seed, s
     gh.pr_close(4, "Closed again.")
     gh.pr_close(5, "Never posted.")
 
-    assert [(held(store, "prs", n, "state"), comment_bodies(store, "prs", n))
+    assert [(held(store, "prs", n, "state"), seed.pr_comments_of(n))
             for n in (4, 5)] == [
         ("CLOSED\n", ["Closed by a redo.\n\nSee `orch/7-x-redo-1`.\n"]),
         ("CLOSED\n", ["Earlier."])]
@@ -649,7 +641,7 @@ def test_a_pr_close_gives_up_at_a_first_secondary_limit(seed, store):
     with pytest.raises(GhFailed):
         fake(store).pr_close(4, "Closed.")
 
-    assert (held(store, "prs", 4, "state"), comment_bodies(store, "prs", 4)) == ("OPEN\n", [])
+    assert (held(store, "prs", 4, "state"), seed.pr_comments_of(4)) == ("OPEN\n", [])
 
 
 def test_unlinks_and_edge_writes_land_in_the_store(seed, store):
@@ -1060,7 +1052,7 @@ def test_the_fake_s_pr_writes_land_in_the_store_layout(seed, store, tmp_path):
     assert [(held(store, "prs", n, "state"), held(store, "prs", n, "head"),
              held(store, "prs", n, "base"), held(store, "prs", n, "title"),
              (store / "prs" / str(n) / "draft").exists(), held(store, "prs", n, "body"),
-             held(store, "prs", n, "labels"), comment_bodies(store, "prs", n))
+             held(store, "prs", n, "labels"), seed.pr_comments_of(n))
             for n in (40, 41, 4, 5)] == [
         ("OPEN\n", "orch/3-x\n", "main\n", "New PR\n", True, "Closes #3\r\n",
          "Needs-Human\nbug\n", []),
@@ -1350,7 +1342,7 @@ def test_issue_comment_url_answers_the_posted_comment_s_url(seed, store, tmp_pat
     assert gh.issue_comment_url(5, str(note)) == "https://github.com/o/r/issues/5#issuecomment-2"
     seed.no_comment_url()
     assert gh.issue_comment_url(5, str(note)) == ""
-    assert comment_bodies(store, "issues", 5) == ["first", "A note.", "A note."]
+    assert seed.comments_of(5) == ["first", "A note.", "A note."]
 
 
 def test_issues_open_rows_lists_the_open_issues_oldest_first(seed, store, capsys):

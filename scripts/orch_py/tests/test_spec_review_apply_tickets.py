@@ -98,17 +98,15 @@ def unlink_breakdown(seed):
         gh.sub_issue_unlink(14, n)
 
 
-def outcome(d, seed):
-    """Everything a ticket run leaves: the round's files and the bodies
-    published."""
-    files = [read_raw(str(d / name)) for name in ("spec.md", "ticket-20.md", "ticket-21.md",
-                                         "changelog.md")]
-    return files + [seed.body_of(n) for n in (14, 20, 21)]
-
-
 def ticket_files(d):
     return [read_raw(str(d / name)) for name in ("spec.md", "ticket-20.md", "ticket-21.md",
                                        "changelog.md")]
+
+
+def outcome(d, seed):
+    """Everything a ticket run leaves: the round's files and the bodies
+    published."""
+    return ticket_files(d) + [seed.body_of(n) for n in (14, 20, 21)]
 
 
 def ticket_refused(capsys, root, seed, store, d, *args, env=None):
