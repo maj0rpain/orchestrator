@@ -32,7 +32,7 @@ from orch.common import (ORCH_DIR_NAME, capture, die, dir_stamp, err_line, exclu
                          file_write_atomic, first_line, mkdir_p_or_die, normalize_slug, plain_number,
                          read_text, require_clean_tree, state_word, stdout_write, subshell,
                          tree_status, warn)
-from orch.flow_state import flow_state_file, flow_state_get_many, recorded_pr
+from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
 from orch.git import Git, git_failed
 from orch.repo import RepoPin
@@ -194,11 +194,11 @@ def finished_flow(gh, state_file: str, default: Callable[[], str]
         return Verdict(NOT_FINISHED, "no PR recorded"), branch, []
     base = state["base"] or default()
     try:
-        pr_state, _ = gh.pr_state_draft(recorded_pr(pr))
+        pr_state, _ = gh.pr_state_draft(recorded_number(pr))
         if pr_state != "MERGED":
             reason = "PR #%s is %s" % (pr, state_word(pr_state))
             return Verdict(NOT_FINISHED, reason), branch, []
-        head, _, merged_base = gh.pr_refs(recorded_pr(pr))
+        head, _, merged_base = gh.pr_refs(recorded_number(pr))
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch, []
     if merged_base != base:

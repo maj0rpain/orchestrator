@@ -73,7 +73,7 @@ from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, categ
                                 finding_body_parse, finding_body_render, finding_flags_parse,
                                 finding_input_check, finding_location_check,
                                 needs_triage_label_ready, severity_label_ensure)
-from orch.flow_state import (Pair, flow_state_file, flow_state_get_many, recorded_pr,
+from orch.flow_state import (Pair, flow_state_file, flow_state_get_many, recorded_number,
                              require_state, require_state_read, require_value,
                              state_write_many)
 from orch.gh import Check, GhFailed, adapter_of, gh_or_die, gh_reason
@@ -407,7 +407,7 @@ def no_ci_evidence(gh, git, head: str, base: str, pr: int) -> bool:
 class _CiCall:
     """One review ci call's PR and what it learnt of it: <pr>, the PR's
     number as given or recorded, <n>, that PR as gh calls take it
-    (recorded_pr: a recorded PR that is no number goes to gh as it is),
+    (recorded_number: a recorded PR that is no number goes to gh as it is),
     <given> whether it was given on the command line, and, once read, the
     PR's head SHA ("" when the read failed), head branch and base branch,
     how long before the wait's first call the head was pushed (push_age, 0
@@ -418,7 +418,7 @@ class _CiCall:
         self.gh = gh
         self.git = git
         self.pr = pr
-        self.n = recorded_pr(pr)
+        self.n = recorded_number(pr)
         self.given = given
         self.grace = grace
         self.head = self.head_ref = self.base = ""
@@ -888,7 +888,7 @@ def _file(args: List[str], call: ReviewCall) -> None:
     require_value("pr", pr)
     gh = call.gh_of()
     url, sha = gh_or_die("read the URL and head of PR #%s, recorded in state" % pr,
-                         gh.pr_url_head, recorded_pr(pr))
+                         gh.pr_url_head, recorded_number(pr))
     if not HEX.fullmatch(sha):
         die("not a sha: %s (want a hex commit SHA)" % sha)
 
@@ -1316,7 +1316,7 @@ def _ready(args: List[str], call: ReviewCall) -> None:
     state = require_state_read(state_file, call.env, ["pr", "issue"], 1)
     pr = state["pr"]
     require_value("pr", pr)
-    n = recorded_pr(pr)
+    n = recorded_number(pr)
     gh = call.gh_of()
     ci_ready_gate(gh, n, hint=READY_HINT)
     gh_or_die("mark PR #%s ready" % pr, gh.pr_ready, n, hint=READY_HINT)

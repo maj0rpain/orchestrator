@@ -40,7 +40,7 @@ from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
                          fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
-from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_pr,
+from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, gh_reason, label_listed
 from orch.git import Git
@@ -235,18 +235,17 @@ class Doctor:
         """The flow issue's Standing and "", or None and gh's reason where
         the read fails (standing_read), read from GitHub at most once per
         run: every check that needs the issue's state or labels takes that
-        one answer. Call only after gh_gate has opened. The recorded number
-        goes to gh as recorded_pr hands a recorded PR on: a plain number as
-        an int."""
+        one answer. Call only after gh_gate has opened. The recorded issue
+        goes to gh through recorded_number."""
         if self._issue is None:
-            self._issue = standing_read(self.gh, recorded_pr(self.flow["issue"]))
+            self._issue = standing_read(self.gh, recorded_number(self.flow["issue"]))
         return self._issue
 
     def pr_read(self) -> "PrRead":
         """The flow PR's state and draft flag, read once, as issue_read."""
         if self._pr is None:
             try:
-                state, draft = self.gh.pr_state_draft(recorded_pr(self.flow["pr"]))
+                state, draft = self.gh.pr_state_draft(recorded_number(self.flow["pr"]))
                 self._pr = PrRead(True, state, draft, "")
             except GhFailed as failed:
                 self._pr = PrRead(False, "", False, failed.stderr)
@@ -1047,7 +1046,7 @@ def check_autopilot_side_flows(d: Doctor) -> None:
             continue
         if not d.gh_gate():
             return
-        standing, _ = standing_read(d.gh, int(issue))
+        standing, _ = standing_read(d.gh, recorded_number(issue))
         if standing is None:
             continue
         phase_label_verdict(d, issue, state["phase"], standing.labels,
@@ -1237,7 +1236,7 @@ def check_flow_review_ci(d: Doctor) -> None:
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
         return
-    lines = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_pr(pr), "required"))
+    lines = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_number(pr), "required"))
     if lines is None:
         return
     verdict, detail = lines[0], "\n".join(lines[1:])
