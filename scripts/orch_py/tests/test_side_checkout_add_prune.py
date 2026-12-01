@@ -454,8 +454,8 @@ def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, co
 
 def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(capsys, clone):
     lk = clone.flow("lk", 47)
-    clone.git.seed("worktree_remove", clone.main, lk,
-                   answer="fatal: cannot remove a locked working tree")
+    clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(
+        128, "fatal: cannot remove a locked working tree\n"))
     q2 = clone.quick("q2", 10, 48)
 
     code, out, err = prune(capsys, clone)
@@ -466,6 +466,21 @@ def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(c
     assert out.endswith("removed side checkout %s\ndeleted branch quick/10-q2\n" % q2)
     assert (clone.archived("lk-flow") / "state.json").is_file()
     assert list(clone.git.branches) == ["orch/lk-flow"]
+
+
+@pytest.mark.parametrize("stderr, shown", [
+    ("fatal: cannot remove a locked working tree, lock reason: busy\nhint: unlock it\n",
+     "fatal: cannot remove a locked working tree, lock reason: busy"),
+    ("", ""),
+], ids=["multi-line", "empty"])
+def test_a_refused_removal_shows_the_first_line_of_git_s_stderr(capsys, clone, stderr, shown):
+    lk = clone.flow("lk", 47)
+    clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(128, stderr))
+
+    code, _, err = prune(capsys, clone)
+    assert (code, err) == (1, (
+        "orch: could not remove side checkout %s: %s - left as it stands. Commit or discard its"
+        " changes, then run orch.sh side-checkout remove lk.\n" % (lk, shown)))
 
 
 def test_a_branch_that_cannot_be_deleted_is_warned_of_and_the_sweep_moves_on(capsys, clone):

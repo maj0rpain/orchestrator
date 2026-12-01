@@ -94,7 +94,7 @@ from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional
 from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_lines,
                          file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
                          read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
-from orch.git import Git, GitFailure, git_failed
+from orch.git import Git, GitFailure
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -1048,7 +1048,7 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
             raise _Failed("%s/%s: missing" % (fixture, name))
     repo = Git().toplevel_read_at(bench_dir)
     if isinstance(repo, GitFailure):
-        git_failed(repo)
+        stderr_write(repo.stderr)
         raise _Failed("%s: not in a git repo" % bench_dir)
     git = Git(cwd=repo)
     definition = "agents/orch-lens-%s.md" % lens
@@ -1176,7 +1176,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
         raise _Failed("%s: cannot check out the snapshot in a worktree" % plan.snapshot)
     shown = git.show_at(plan.repo, "%s:%s" % (plan.sha, plan.definition))
     if isinstance(shown, GitFailure):
-        git_failed(shown)
+        stderr_write(shown.stderr)
         raise _Exited(shown.code)
     agents = agents_json(shown.decode("utf-8", "replace"), plan.model)
 

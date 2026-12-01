@@ -149,7 +149,7 @@ COULD_NOT: Dict[str, Any] = {
     "origin_has_branch": None,
     "push_set_upstream": "git gave no reason",
     "remote_delete": "git gave no reason",
-    "worktree_remove": "git gave no reason",
+    "worktree_remove": GitFailure(1, ""),
     "fetch_branch_at": False,
     "worktree_add_detached_at": GitFailure(1, ""),
     "toplevel_read_at": GitFailure(1, ""),
@@ -158,7 +158,6 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_prune_at": False,
     "dirty_paths": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
-    "worktree_delete": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
     "rebase_abort_at": GitFailure(1, ""),
@@ -221,9 +220,22 @@ def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
         i += 2 if moved else 1
 
 
-def _config_entries(
-    entries: Optional[Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]],
-) -> List[Tuple[str, Optional[str]]]:
+def _stdin_paths(paths: Sequence[str]) -> bytes:
+    """<paths> as a `git hash-object --stdin-paths` run reads them: each on
+    its own line, C-quoted (backslash, double quote and newline escaped),
+    since git unquotes a C-quoted line and reads an unquoted line's trailing
+    CR as its line ending."""
+    quoted = (p.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+              for p in paths)
+    return "".join('"%s"\n' % p for p in quoted).encode("utf-8", "surrogateescape")
+
+
+# A scope's config entries as FakeGit takes them: a mapping of key to value,
+# or (key, value) pairs in file order, duplicates kept.
+ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+
+
+def _config_entries(entries: Optional[ConfigEntries]) -> List[Tuple[str, Optional[str]]]:
     if entries is None:
         return []
     if isinstance(entries, dict):
@@ -262,6 +274,15 @@ class Git:
         if run.returncode != 0:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
+
+    def _head_branch(self, lead: List[str]) -> Optional[str]:
+        """The branch `git <lead> symbolic-ref --quiet HEAD` names, its
+        refs/heads/ taken off; None when the run fails."""
+        ref = self._output([*lead, "symbolic-ref", "--quiet", "HEAD"])
+        if ref is None:
+            return None
+        prefix = "refs/heads/"
+        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     def _top(self) -> Optional[str]:
         """The checkout's top level, read once: None outside a checkout."""
@@ -469,10 +490,11 @@ class Git:
         """The commits file_commits lists, oldest first."""
         return self._file_log(["--reverse"], ref, since, path)
 
-    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        """The newest of the commits file_commits lists, alone in its list:
-        empty when there is none."""
-        return self._file_log(["-1"], ref, since, path)
+    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
+        """The newest of the commits file_commits lists; None when there is
+        none, or when the log cannot run."""
+        newest = self._file_log(["-1"], ref, since, path)
+        return newest[0] if newest else None
 
     def newest_lines_commit(
         self, ref: str, since: str, path: str, ranges: Sequence[Tuple[int, int]]
@@ -568,14 +590,27 @@ class Git:
             ["ls-files", "--others", "--exclude-standard", "-z", "--", ":!" + ORCH_DIR_NAME]
         )
         if listed.returncode == 0:
-            for name in listed.stdout.split(b"\0"):
-                if name:
-                    named = self._run_at_top(
-                        ["hash-object", "--", name.decode("utf-8", "surrogateescape")]
-                    )
-                    sha = named.stdout.strip() if named.returncode == 0 else b""
-                    text += b"untracked " + name + b" " + sha + b"\n"
+            names = [name for name in listed.stdout.split(b"\0") if name]
+            for name, sha in zip(names, self._untracked_hashes(top, names)):
+                text += b"untracked " + name + b" " + sha + b"\n"
         return self._hash(text)
+
+    def _untracked_hashes(self, top: str, names: List[bytes]) -> List[bytes]:
+        """The object name of each file <names> lists, relative to <top>, in
+        its order, empty for one git cannot hash (a dangling symlink), as the
+        bash noun's one `hash-object` run per file left it. One `hash-object
+        --stdin-paths` run hashes them all: when it fails partway it has
+        printed the hashes of the names before the failing one, which gets
+        an empty one, and a new run starts from the next - one run, plus one per file git
+        cannot hash."""
+        hashes: List[bytes] = []
+        while len(hashes) < len(names):
+            rest = [name.decode("utf-8", "surrogateescape") for name in names[len(hashes):]]
+            run = self._run(["hash-object", "--stdin-paths"], cwd=top, data=_stdin_paths(rest))
+            hashes += run.stdout.splitlines()[:len(rest)]
+            if len(hashes) < len(names):
+                hashes.append(b"")
+        return hashes
 
     def _hash(self, data: bytes) -> Optional[str]:
         run = self._run(["hash-object", "--stdin"], cwd=self._top(), data=data)
@@ -622,11 +657,7 @@ class Git:
         """The branch checked out in the checkout at <path>, its refs/heads/
         taken off: None on a detached HEAD, or where <path> is no
         checkout."""
-        ref = self._output(["-C", path, "symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
+        return self._head_branch(["-C", path])
 
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         """The git folder of the checkout holding <path>, as `git -C <path>
@@ -656,17 +687,14 @@ class Git:
         return self._output(
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
 
-    # The side checkout's teardown (orch.side_checkout), run in the checkout
-    # it names, as bash's `git -C "$main_root" worktree remove`.
+    # A worktree's removal - the side checkout's teardown and the ticket
+    # worktree's - run in the checkout it names.
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[str]:
-        """`git -C <checkout> worktree remove <path>`, never with force, as
-        bash side_checkout_remove_worktree ran it: None when the worktree is
-        gone, else the first line of what git printed refusing it."""
-        run = self._run(["-C", checkout, "worktree", "remove", path])
-        if run.returncode == 0:
-            return None
-        return run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
+    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
+        """`git -C <checkout> worktree remove <path>`, never with force: None
+        when the worktree is gone, else git's status and stderr, for the
+        caller to keep as much of as it shows."""
+        return self._failure(["-C", checkout, "worktree", "remove", path])
 
     # Side-checkout add's operations, run in the main checkout they name: the
     # sweep before them may have removed the checkout the command ran in.
@@ -727,11 +755,7 @@ class Git:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
         --quiet HEAD` reads it: an unborn one included. None on a detached
         HEAD, or outside a repository."""
-        ref = self._output(["symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
+        return self._head_branch([])
 
     # The claim delete's operation, run where the adapter runs, as bash's
     # git_push ran in orch.sh's directory.
@@ -890,14 +914,6 @@ class Git:
         return (self._failure(["init", "-q", path])
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
 
-    def worktree_delete(self, path: str) -> Optional[GitFailure]:
-        """`git worktree remove <path>` where the adapter runs, never with
-        force - the ticket worktree teardown's and add's back-out, which hand
-        git's whole stderr on as bash's did, where worktree_remove keeps only
-        its first line. None when the worktree is gone, else git's status and
-        stderr."""
-        return self._failure(["worktree", "remove", path])
-
     # The ticket merge's operations, each run in the checkout it names, as
     # bash's `git -C <path>`, a branch named in full (refs/heads/<b>) so a tag
     # of its name is never taken for it (#2337).
@@ -991,9 +1007,8 @@ class Git:
             paths.append(path)
         if not paths:
             return []
-        quoted = "".join('"%s"\n' % p.replace("\\", "\\\\").replace('"', '\\"') for p in paths)
         hashed = self._run(["-C", root, "hash-object", "--stdin-paths"],
-                           data=quoted.encode("utf-8", "surrogateescape"))
+                           data=_stdin_paths(paths))
         if hashed.returncode != 0:
             return None
         hashes = hashed.stdout.decode("utf-8", "surrogateescape").splitlines()
@@ -1108,12 +1123,8 @@ class FakeGit:
         head: Optional[str] = None,
         diff_fails: bool = False,
         checkouts: Optional[Dict[str, str]] = None,
-        local_config: Optional[
-            Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
-        ] = None,
-        global_config: Optional[
-            Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
-        ] = None,
+        local_config: Optional[ConfigEntries] = None,
+        global_config: Optional[ConfigEntries] = None,
         config_write_fails: Optional[Iterable[Union[str, Tuple[str, str]]]] = None,
         branches: Optional[Dict[str, Optional[str]]] = None,
     ) -> None:
@@ -1216,7 +1227,7 @@ class FakeGit:
     def file_commits_oldest_first(self, ref: str, since: str, path: str) -> Optional[List[str]]:
         return self._answer("file_commits_oldest_first", ref, since, path)
 
-    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[List[str]]:
+    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
         return self._answer("newest_file_commit", ref, since, path)
 
     def newest_lines_commit(
@@ -1279,7 +1290,7 @@ class FakeGit:
     def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_common_dir_at", path)
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[str]:
+    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_remove", checkout, path)
 
     def fetch_branch_at(self, checkout: str, branch: str) -> bool:
@@ -1303,9 +1314,6 @@ class FakeGit:
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         return self._answer("worktree_add", path, branch)
-
-    def worktree_delete(self, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_delete", path)
 
     def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
         return self._answer("init_with_origin", path, url)
