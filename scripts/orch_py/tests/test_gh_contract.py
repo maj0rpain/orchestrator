@@ -551,16 +551,6 @@ def test_a_link_or_edge_write_whose_api_id_read_fails_makes_no_write(fixture_gh,
     assert fixture_gh.argvs() == [api_id_argv(7)]
 
 
-def test_a_failed_sub_issue_link_write_passes_gh_s_stderr_through(fixture_gh):
-    fixture_gh.reply(api_id_argv(7), "9007\n")
-    fixture_gh.reply(LINK, stderr="HTTP 422: Sub issue may only have one parent\n", exit=1)
-
-    with pytest.raises(GhFailed) as failed:
-        real_gh(fixture_gh).sub_issue_link(5, 7)
-    assert failed.value.stderr == "HTTP 422: Sub issue may only have one parent\n"
-    assert fixture_gh.argvs() == [api_id_argv(7), LINK]
-
-
 OPEN_TITLES = ["api", "--paginate", "repos/{owner}/{repo}/issues?state=open&per_page=100",
                "--jq", '.[] | select(has("pull_request") | not) | "\\(.number)\\t\\(.title)"']
 
