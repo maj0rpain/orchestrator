@@ -24,7 +24,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, imported_roots, path_without, run_git, writable_after
+from conftest import (foreign_imports, git_repo, needs_stdlib_module_names, path_without,
+                      run_git, writable_after)
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -931,9 +932,8 @@ def test_the_image_build_reads_the_plugin_version_from_plugin_json_with_no_jq(tm
     assert (len(reads), done.stdout, done.returncode) == (1, "9.8.7", 0), done.stderr
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_script_and_its_module_import_only_the_standard_library_and_orch():
     files = [ENTRY, PLUGIN_ROOT / "scripts" / "orch_py" / "orch" / "autopilot_container.py"]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}

@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, git_repo, imported_roots, path_without, write
+from conftest import (died_of, foreign_imports, git_repo, needs_stdlib_module_names,
+                      path_without, write)
 from orch import width_hook
 from orch.git import FakeGit
 
@@ -638,9 +639,8 @@ def test_the_entry_is_executable():
     assert os.access(str(ENTRY), os.X_OK)
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
     files = [ENTRY, Path(width_hook.__file__)]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}

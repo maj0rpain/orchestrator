@@ -9,12 +9,12 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, has_locale, imported_roots, run_git, stop
+from conftest import (foreign_imports, git_repo, has_locale, needs_stdlib_module_names,
+                      run_git, stop)
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -693,10 +693,9 @@ def test_discovered_projects_run_in_the_locale_s_collation_order_as_the_shell_gl
         ".env.B        (B)  created  orchestrator %s @ %s" % (VERSION, commit)]
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_script_and_its_modules_import_only_the_standard_library_and_orch():
     files = [SCRIPTS / "autopilot-up.py"] + [SCRIPTS / "orch_py" / "orch" / name for name in (
         "autopilot_up.py", "docker.py", "docker_fake.py")]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}
