@@ -1197,7 +1197,7 @@ def housekeeping(ap: Autopilot, main: str) -> None:
     failing the step; then the finished sweep /orchestrator:finish runs, its
     report on stderr, a failed sweep warned and never failing the step."""
     from orch import liveness
-    from orch.side_checkout import finished_sweep
+    from orch.side_checkout import SideCheckoutRun, finished_sweep
 
     stamp = autopilot_dir(main) + "/housekeeping"
     now = int(ap.clock())
@@ -1208,7 +1208,7 @@ def housekeeping(ap: Autopilot, main: str) -> None:
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
     liveness.logs_prune(main, ap.clock())
-    finished_sweep(ap.gh_of(), ap.git, ap.env, ap.root, clock=ap.clock)
+    finished_sweep(SideCheckoutRun(ap.gh_of(), ap.git, ap.env, ap.root, ap.clock))
 
 
 # --- pickup ---------------------------------------------------------------------
@@ -1371,7 +1371,7 @@ def pickup_side_add(ap: Autopilot, gh, main: str, issue: str) -> str:
     short slug (side_checkout_free_slug), add's report passed on to stderr.
     Its path."""
     from orch.gh import GhFailed, gh_reason
-    from orch.side_checkout import side_checkout_add, side_checkout_free_slug
+    from orch.side_checkout import SideCheckoutRun, side_checkout_add, side_checkout_free_slug
 
     detail = "step side-checkout add failed"
     try:
@@ -1380,8 +1380,9 @@ def pickup_side_add(ap: Autopilot, gh, main: str, issue: str) -> str:
         raise PickupStop("failure", "%s: could not read the issue's title: %s"
                          % (detail, gh_reason(failed.stderr)))
     slug = side_checkout_free_slug(main, title, issue)
+    side_run = SideCheckoutRun(gh, ap.git, ap.env, ap.root, ap.clock)
     return str(contained("failure", detail, lambda: side_checkout_add(
-        [slug, "--issue", issue], gh, ap.git, ap.env, ap.root, clock=ap.clock)))
+        [slug, "--issue", issue], side_run)))
 
 
 def pickup_steps(ap: Autopilot, gh, main: str, issue: str, phase: str, limited: bool) -> None:
