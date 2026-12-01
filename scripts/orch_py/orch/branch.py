@@ -19,7 +19,7 @@ import os
 import sys
 from typing import List, Mapping, Optional
 
-from orch.base import (base_branch_into, branch_base_get, branch_base_sha_get,
+from orch.base import (LookupAdapters, base_branch_into, branch_base_get, branch_base_sha_get,
                        branch_base_sha_set, record_branch_base, recorded_base_into)
 from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_rebasing,
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
@@ -287,22 +287,22 @@ def run(argv: List[str], root: str, gh=None, git=None,
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     pin = RepoPin(env, git) if pin is None else pin
-    gh_of = adapter_of(gh, env, pin)
+    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
     if op == "busy":
         return busy_verb(rest, git, root, env)
     if op == "base-sha":
-        return base_sha_verb(rest, gh_of, git, pin)
+        return base_sha_verb(rest, adapters)
     if op == "retire":
         if len(rest) != 2:
             die("usage: orch.sh branch retire <old> <new>")
         branch_retire(git, rest[0], rest[1])
         return 0
     if op == "off":
-        return off_verb(rest, gh_of, git, root, env, pin)
+        return off_verb(rest, adapters, root, env)
     if op == "sync":
-        return sync_verb(rest, gh_of, git, pin, root, env)
+        return sync_verb(rest, adapters, root, env)
     if op == "create":
-        return create_verb(rest, gh_of, git, root, env, pin)
+        return create_verb(rest, adapters, root, env)
     die("unknown branch op: %s (want %s)" % (op or "<none>", OPS))
 
 
@@ -330,7 +330,8 @@ def discard_create_work(git, root: str, env: Mapping[str, str], name: str) -> No
             " discarded" % (branch, name))
 
 
-def create_verb(argv: List[str], gh_of, git, root: str, env: Mapping[str, str], pin) -> int:
+def create_verb(argv: List[str], adapters: LookupAdapters, root: str,
+                env: Mapping[str, str]) -> int:
     """`branch create`: the flow's branch orch/<issue>-<slug>, named from
     the flow state of the checkout at <root>. A restarted implement phase
     finds it already made - state.branch records it and it exists locally -
@@ -339,12 +340,13 @@ def create_verb(argv: List[str], gh_of, git, root: str, env: Mapping[str, str], 
     branch's recorded base stay as they are (ADR-0054). Otherwise, in this
     order: the busy refusal, exit 3, on the branch signal only - the flow
     mid-pipeline is its own; the start point off the flow's base (through
-    the flow base fallback, the gh adapter gh_of() makes and the repo pin
-    <pin>); the discard rule's decision; the fork; state's branch and
+    the flow base fallback, read through the lookup's adapters <adapters>);
+    the discard rule's decision; the fork; state's branch and
     base_sha in one write; the base and base SHA in the branch's git config,
     where branch sync and branch base-sha find them once the flow is gone;
     the name printed. A refusal before the fork writes and discards nothing.
     The state refusals come before the usage check, as bash's did."""
+    git = adapters.git
     state_file = flow_state_file(root)
     state = require_state_read(state_file, env, ("slug", "issue", "branch", "base"), 1)
     if argv:
@@ -359,7 +361,7 @@ def create_verb(argv: List[str], gh_of, git, root: str, env: Mapping[str, str], 
         stdout_write(name + "\n")
         return 0
     refuse_busy_checkout(git, root, env, "branch")
-    base = flow_base_fallback_into(state["base"], gh_of, git, pin)
+    base = flow_base_fallback_into(state["base"], adapters)
     start = new_branch_start(git, name, base, FLOW_GONE_BASE_REMEDY)
     discard_create_work(git, root, env, name)
     fork_new_branch(git, name, start)
@@ -370,21 +372,23 @@ def create_verb(argv: List[str], gh_of, git, root: str, env: Mapping[str, str], 
     return 0
 
 
-def off_verb(argv: List[str], gh_of, git, root: str, env: Mapping[str, str], pin) -> int:
+def off_verb(argv: List[str], adapters: LookupAdapters, root: str,
+             env: Mapping[str, str]) -> int:
     """`branch off <name>`: a quick implementation keeps no state.json, so
     the caller names the branch. It refuses a busy checkout with exit 3,
     every signal applying, before anything else, so it never moves another
     implementation's branch or carries its edits; then forks <name> from the
-    base branch in effect (base_branch_into, through the gh adapter gh_of()
-    makes and the repo pin <pin>), records that base and the base tip at
+    base branch in effect (base_branch_into, through the lookup's adapters
+    <adapters>), records that base and the base tip at
     branching as the branch's base SHA in its git config - where pr publish
     and its reviewers find them, even if the setting moves - and prints the
     name. A record git refuses ends the run as bash's `set -e` did."""
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
+    git = adapters.git
     refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
-    base = base_branch_into(gh_of(), git, pin)
+    base = base_branch_into(adapters)
     fork_new_branch(git, name, new_branch_start(git, name, base))
     _exit_on(record_branch_base(git, name, base, git.resolve_commit("HEAD") or ""))
     stdout_write(name + "\n")
@@ -406,22 +410,23 @@ def busy_verb(argv: List[str], git, root: str, env: Mapping[str, str]) -> int:
     return 3
 
 
-def base_sha_verb(argv: List[str], gh_of, git, pin) -> int:
+def base_sha_verb(argv: List[str], adapters: LookupAdapters) -> int:
     """`branch base-sha`: the current branch's base SHA, as branch off,
     branch create or branch sync recorded it. A branch made before that was
     recorded falls back to the merge-base with the base it belongs to
-    (recorded_base_into, through the gh adapter gh_of() makes and the repo
-    pin <pin>), preferring origin's copy of it to the local one. Only a
+    (recorded_base_into, through the lookup's adapters <adapters>),
+    preferring origin's copy of it to the local one. Only a
     fallback: a base merged in mid-branch moves the merge-base and silently
     shrinks the diff it bounds."""
     if argv:
         die("usage: orch.sh branch base-sha")
+    git = adapters.git
     branch = current_branch_or_die(git)
     sha = branch_base_sha_get(git, branch)
     if sha:
         stdout_write(sha + "\n")
         return 0
-    base = recorded_base_into(gh_of(), git, pin, branch)
+    base = recorded_base_into(adapters, branch)
     ref = next((ref for ref in ("refs/remotes/origin/" + base, "refs/heads/" + base)
                 if git.ref_exists(ref)), None)
     if ref is None:
@@ -441,15 +446,16 @@ def on_origin_base(git, sha: Optional[str], base: str) -> bool:
     return sha is not None and git.ref_exists(ref) and git.is_ancestor(sha, ref)
 
 
-def sync_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]) -> int:
+def sync_verb(argv: List[str], adapters: LookupAdapters, root: str,
+              env: Mapping[str, str]) -> int:
     """`branch sync [--finish]`: a base sync of the current plugin-made
     branch - origin's tip of its base merged in, never a rebase, never the
     local base - its base SHA moved to that tip, and a push when it tracks
     its own name. The branch is the one this checkout's flow holds, its base
-    the flow's (through the flow base fallback, made by gh_of() and the repo
-    pin <pin>), else one whose git config records a base. Exit 3 is a
-    conflict, or a pending base merge a failed sync left, the merge left in
-    progress for a resolver with nothing else moved; every refusal is exit 1
+    the flow's (through the flow base fallback, read through the lookup's
+    adapters <adapters>), else one whose git config records a base. Exit 3
+    is a conflict, or a pending base merge a failed sync left, the merge left
+    in progress for a resolver with nothing else moved; every refusal is exit 1
     with nothing moved. A failed push is the one exit 1 after something
     moved: the merge and base SHA stand, and a rerun retries the push.
     --finish never fetches: the newest merge on HEAD's first-parent chain,
@@ -460,6 +466,7 @@ def sync_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str
     if joined not in ("", "--finish"):
         die("usage: orch.sh branch sync [--finish]")
     finish = joined == "--finish"
+    git = adapters.git
     branch = current_branch_or_die(git, suffix=" - nothing was synced")
     state_file = flow_state_file(root)
     state = {"branch": "", "base": ""}
@@ -467,7 +474,7 @@ def sync_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str
         state = require_state_read(state_file, env, ("branch", "base"), 1)
     held = state["branch"] == branch
     if held:
-        base = flow_base_fallback_into(state["base"], gh_of, git, pin)
+        base = flow_base_fallback_into(state["base"], adapters)
     elif branch_records_base(git, branch):
         base = branch_base_get(git, branch) or ""
     else:

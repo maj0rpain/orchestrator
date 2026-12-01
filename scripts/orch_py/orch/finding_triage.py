@@ -25,7 +25,7 @@ import re
 import tempfile
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.base import default_branch
+from orch.base import LookupAdapters, default_branch
 from orch.common import die, plain_number, read_raw, temp_text_file
 from orch import comments
 from orch.filed_finding import (
@@ -38,7 +38,7 @@ from orch.filed_finding import (
 )
 from orch.gh import (
     GhFailed,
-    adapter,
+    adapter_of,
     gh_or_die,
     gh_reason,
     label_listed,
@@ -92,19 +92,29 @@ UNTOUCHED = "no member was touched"
 
 
 class FindingTriage:
-    """The verbs, on the gh adapter <gh>, in the checkout <git> reads, its
-    repo pinned by <pin>, with <env> naming the host and the knobs and
-    <fate> the Lines fate function the scan reads."""
+    """The verbs, on the default-branch lookup's adapters <adapters> - the gh
+    adapter, made at its first use, the git adapter of the checkout it reads
+    and the repo pin - with <env> naming the host and the knobs and <fate>
+    the Lines fate function the scan reads."""
 
-    def __init__(self, gh, git, env: Mapping[str, str], pin, fate: Callable,
+    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str], fate: Callable,
                  mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
-        self.gh = gh
-        self.git = git
+        self.adapters = adapters
         self.env = env
-        self.pin = pin
         self.fate = fate
         self.mkstemp = mkstemp
-        self.triage_labels = TriageLabels(git.toplevel)
+        self.triage_labels = TriageLabels(adapters.git.toplevel)
+
+    @property
+    def gh(self):
+        """The gh adapter the lookup's adapters hold, made at the first
+        use."""
+        return self.adapters.gh()
+
+    @property
+    def git(self):
+        """The git adapter the lookup's adapters hold."""
+        return self.adapters.git
 
     def triage_state(self, labels: List[str]) -> str:
         """The triage-role labels among <labels>, each by the repo's label
@@ -143,7 +153,7 @@ class FindingTriage:
                                    self.gh.issues_labelled_bodies, "review:" + sev, *others)
                 for row in listed:
                     found[str(row.number)] = (row.labels, row.body)
-        branch = default_branch(self.gh, self.git, self.pin).name
+        branch = default_branch(self.adapters).name
         if not self.git.fetch_default_branch(branch):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
@@ -595,7 +605,7 @@ def run(
     env = os.environ if env is None else env
     git = Git() if git is None else git
     pin = RepoPin(env, git) if pin is None else pin
-    noun = FindingTriage(adapter(env, pin=pin) if gh is None else gh, git, env, pin, fate,
+    noun = FindingTriage(LookupAdapters(adapter_of(gh, env, pin), git, pin), env, fate,
                          mkstemp)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):

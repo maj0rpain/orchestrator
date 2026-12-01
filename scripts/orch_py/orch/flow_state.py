@@ -36,7 +36,7 @@ import time
 from typing import (Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
                     Union)
 
-from orch.base import default_branch
+from orch.base import LookupAdapters, default_branch
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, jq_tostring,
                          plain_number)
 from orch.host import flow_cmd
@@ -419,12 +419,12 @@ def require_issue(state_file: str, env: Mapping[str, str],
     return state
 
 
-def flow_base_fallback_into(raw: str, gh_of: Callable[[], Any], git, pin) -> str:
+def flow_base_fallback_into(raw: str, adapters: LookupAdapters) -> str:
     """The base read from state, <raw>, or the default branch where it is
-    empty - a flow started before base was recorded. The gh adapter is made
-    by <gh_of> only when the default branch is looked up, through the git
-    adapter <git> and the repo pin <pin>. Never fails."""
+    empty - a flow started before base was recorded - read through the
+    lookup's adapters <adapters>, the gh adapter made only when the default
+    branch is looked up. Never fails."""
     if raw:
         return raw
-    return default_branch(gh_of(), git, pin).name
+    return default_branch(adapters).name
 

@@ -53,7 +53,7 @@ from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optiona
 
 from orch import comments
 from orch.autopilot import iso_epoch
-from orch.base import base_branch_into, default_branch, recorded_base_into
+from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, jq_tostring,
@@ -139,25 +139,31 @@ class DefaultOnce:
 
 
 class _Run:
-    """One pr command's adapters: the git adapter, the environment, the
-    repo pin resolved once, and the gh adapter, made at its first call and
-    kept (DefaultOnce)."""
+    """One pr command's adapters and environment: adapters, the
+    default-branch lookup's (LookupAdapters) - the git adapter, the repo pin
+    resolved once, and the gh adapter, made at its first call and kept, its
+    default-branch answer asked once (DefaultOnce) - and env, the
+    environment."""
 
     def __init__(self, gh, git, env: Mapping[str, str]) -> None:
-        self.git = git
         self.env = env
-        self.pin = RepoPin(env, git)
-        self._gh_of = adapter_of(gh, env, pin=self.pin)
-        self._gh = None
+        pin = RepoPin(env, git)
+        gh_of = adapter_of(gh, env, pin=pin)
+        self.adapters = LookupAdapters(lambda: DefaultOnce(gh_of()), git, pin)
+
+    @property
+    def git(self):
+        """The git adapter the lookup's adapters hold."""
+        return self.adapters.git
 
     def gh(self):
-        if self._gh is None:
-            self._gh = DefaultOnce(self._gh_of())
-        return self._gh
+        """The gh adapter the lookup's adapters hold, made at the first
+        call."""
+        return self.adapters.gh()
 
     def default(self) -> str:
         """The default branch, the name the default-branch lookup answers."""
-        return default_branch(self.gh(), self.git, self.pin).name
+        return default_branch(self.adapters).name
 
 
 # --- the merged-PR close (#2477, #2478) ---------------------------------------
@@ -603,7 +609,7 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     issue, branch, recorded = state["issue"], state["branch"], state["pr"]
     require_value("issue", issue)
     require_value("branch", branch)
-    base = flow_base_fallback_into(state["base"], cmd.gh, cmd.git, cmd.pin)
+    base = flow_base_fallback_into(state["base"], cmd.adapters)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr open")
     if recorded:
@@ -632,7 +638,7 @@ def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     branch = current_branch_or_die(cmd.git)
-    base = recorded_base_into(cmd.gh(), cmd.git, cmd.pin, branch)
+    base = recorded_base_into(cmd.adapters, branch)
     pr_body_check(body_file, PR_BODY_HEADINGS)
     require_no_open_tickets(cmd.gh(), issue, "pr publish")
     number = open_pr(cmd, branch, base, issue, title, body_file, draft, labels)
@@ -665,7 +671,7 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         die("the title is empty")
     if not os.path.isfile(body_file):
         die("body file not found: " + body_file)
-    base = base_branch_into(cmd.gh(), cmd.git, cmd.pin)
+    base = base_branch_into(cmd.adapters)
     default = cmd.default()
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"

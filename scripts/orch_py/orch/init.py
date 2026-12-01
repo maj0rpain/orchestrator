@@ -12,7 +12,7 @@ import os
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.base import base_branch_into
+from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import refuse_busy_checkout
 from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, normalize_slug, plain_number,
                          stderr_write, stdout_write)
@@ -167,17 +167,16 @@ def run(
     refuse_busy_checkout(git, root, env, "flow", "branch")
     require_clean_outside_allowlist(git)
     pin = RepoPin(env, git) if pin is None else pin
-    gh_of = adapter_of(gh, env, pin)
+    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
-        gh = gh_of()
-        validate_adopted_issue(gh, root, issue)
-        warn_issue(gh, issue, env)
+        validate_adopted_issue(adapters.gh(), root, issue)
+        warn_issue(adapters.gh(), issue, env)
     # The whole seed is built before anything is written, so a build that
     # fails leaves the previous state untouched. Its base is the base branch
     # in effect now: the base setting, else the default branch.
-    base = base_branch_into(gh_of(), git, pin)
+    base = base_branch_into(adapters)
     try:
         seed = flow_state_seed(slug, issue, base, clock)
     except (KeyError, ValueError):

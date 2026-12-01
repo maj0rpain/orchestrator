@@ -34,7 +34,7 @@ import os
 import re
 from typing import List, Mapping, Optional
 
-from orch.base import recorded_base_into
+from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
 from orch import comments
 from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, mkdir_p_or_die, plain_number,
@@ -45,7 +45,7 @@ from orch.flow_state import (
     flow_holding_phase,
     flow_state_file,
 )
-from orch.gh import adapter, gh_or_die
+from orch.gh import adapter_of, gh_or_die
 from orch.git import Git
 from orch.handoff import section_count
 from orch.host import flow_cmd
@@ -98,18 +98,20 @@ def next_iteration(directory: str) -> int:
     return largest + 1
 
 
-def begin(argv: List[str], gh, git, pin, env: Mapping[str, str], root: str) -> int:
+def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], root: str) -> int:
     """`review-pass begin <issue>`: prints the next numbered report prefix,
     <root>/.orchestrator/review-pass/<branch>/iteration-NN, making the
-    directory, unless the current branch is its own base or an active flow
-    holds the branch or <issue>."""
+    directory, unless the current branch is its own base - read through the
+    lookup's adapters <adapters> - or an active flow holds the branch or
+    <issue>."""
     if len(argv) != 1:
         die("usage: orch.sh review-pass begin <issue>")
     issue = argv[0]
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
+    git = adapters.git
     branch = current_branch_or_die(git)
-    if branch == recorded_base_into(gh, git, pin, branch):
+    if branch == recorded_base_into(adapters, branch):
         die("%s is the base branch - a review pass reviews a branch's change against it;"
             " check out the change's branch" % branch)
     try:
@@ -196,7 +198,7 @@ def run(
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
     pin = RepoPin(env, git) if pin is None else pin
-    gh = adapter(env, pin=pin) if gh is None else gh
+    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
     if op == "known-items":
-        return known_items(argv[1:], gh, git)
-    return begin(argv[1:], gh, git, pin, env, root)
+        return known_items(argv[1:], adapters.gh(), git)
+    return begin(argv[1:], adapters, env, root)

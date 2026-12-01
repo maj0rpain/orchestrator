@@ -16,13 +16,16 @@ local pointer frozen at clone time, which in a clone taken while a feature
 branch was checked out names that branch. It is the fallback for a repo gh
 cannot answer for, and the literal guess main the last. Each candidate counts
 only when it is a valid branch name, so noise in gh's answer - or a failed
-gh call - falls through to the next (#465).
+gh call - falls through to the next (#465). The lookup and every reader on it
+take its adapters whole, as one LookupAdapters - the gh adapter, made only
+when GitHub is asked, the git adapter and the repo pin - never the three
+loose.
 """
 from __future__ import annotations
 
 import os
 import sys
-from typing import Callable, List, Mapping, NamedTuple, Optional
+from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
@@ -44,15 +47,36 @@ class DefaultBranch(NamedTuple):
     source: str
 
 
-def default_branch(gh, git, pin) -> DefaultBranch:
-    """The default branch: GitHub's answer through the gh adapter <gh>, asked
-    only when the repo pin <pin> resolves, when it is a valid branch name;
-    else the branch origin/HEAD names in the checkout <git> reads; else main.
-    Never fails: a failed gh call falls through, silently."""
-    repo = pin.resolve()
+class LookupAdapters:
+    """The default-branch lookup's adapters, carried whole through it and
+    every reader on it: the gh adapter, which the maker <gh_of> makes at the
+    first gh() call and which is kept from then on, the git adapter <git>
+    and the repo pin <pin>."""
+
+    def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
+        self._gh_of = gh_of
+        self._gh: Any = None
+        self.git = git
+        self.pin = pin
+
+    def gh(self) -> Any:
+        """The gh adapter, made at the first call and kept."""
+        if self._gh is None:
+            self._gh = self._gh_of()
+        return self._gh
+
+
+def default_branch(adapters: LookupAdapters) -> DefaultBranch:
+    """The default branch: GitHub's answer, asked only when the repo pin
+    resolves - the gh adapter made only then - when it is a valid branch
+    name; else the branch origin/HEAD names in the checkout the git adapter
+    reads; else main, all read through <adapters>. Never fails: a failed gh
+    call falls through, silently."""
+    git = adapters.git
+    repo = adapters.pin.resolve()
     if repo is not None:
         try:
-            answer = gh.repo_default_branch(repo.name)
+            answer = adapters.gh().repo_default_branch(repo.name)
         except GhFailed:
             answer = ""
         if answer and git.is_branch_name(answer):
@@ -126,18 +150,19 @@ def base_in_effect(git, default: Callable[[], str]) -> str:
     return base_setting(git) or default()
 
 
-def base_branch_into(gh, git, pin) -> str:
+def base_branch_into(adapters: LookupAdapters) -> str:
     """The base branch in effect now: base_in_effect, the default branch
-    read by default_branch, through the gh adapter <gh> and the repo pin
-    <pin>. Never fails."""
-    return base_in_effect(git, lambda: default_branch(gh, git, pin).name)
+    read by default_branch, through the lookup's adapters <adapters> - the
+    gh adapter made only when the base setting is unset. Never fails."""
+    return base_in_effect(adapters.git, lambda: default_branch(adapters).name)
 
 
-def recorded_base_into(gh, git, pin, branch: str) -> str:
+def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
     """The base branch <branch> belongs to: recorded_base_of, the default
-    branch read by default_branch, through the gh adapter <gh> and the repo
-    pin <pin>. Never fails."""
-    return recorded_base_of(git, branch, lambda: default_branch(gh, git, pin).name)
+    branch read by default_branch, through the lookup's adapters <adapters>
+    - the gh adapter made only when neither a recorded base nor the base
+    setting answers. Never fails."""
+    return recorded_base_of(adapters.git, branch, lambda: default_branch(adapters).name)
 
 
 def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
@@ -165,7 +190,7 @@ def run_default_branch(argv: List[str], root: str, gh=None, git=None,
     if argv and argv != ["--sha"]:
         die("usage: orch.sh default-branch [--sha]")
     pin = RepoPin(env, git) if pin is None else pin
-    default = default_branch(adapter_of(gh, env, pin)(), git, pin).name
+    default = default_branch(LookupAdapters(adapter_of(gh, env, pin), git, pin)).name
     if not argv:
         stdout_write(default + "\n")
         return 0
@@ -190,9 +215,9 @@ def run(argv: List[str], root: str, gh=None, git=None,
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     pin = RepoPin(env, git) if pin is None else pin
-    gh_of = adapter_of(gh, env, pin)
+    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
     if op == "set":
-        return set_verb(rest, gh_of, git, pin, root, env)
+        return set_verb(rest, adapters, root, env)
     if op == "show":
         if rest:
             die("usage: orch.sh base show")
@@ -202,7 +227,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
         git.config_unset("local", "orchestrator.base")
     else:
         die("unknown base op: %s (want %s)" % (op or "<none>", OPS))
-    base_note(git, lambda: default_branch(gh_of(), git, pin).name)
+    base_note(git, lambda: default_branch(adapters).name)
     return 0
 
 
@@ -217,7 +242,8 @@ def base_note(git, default: Callable[[], str]) -> None:
 SET_USAGE = "usage: orch.sh base set <branch> [--flow]"
 
 
-def set_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]) -> int:
+def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
+             env: Mapping[str, str]) -> int:
     """`base set <branch> [--flow]`, --flow before or after the one branch
     name, anything else a usage error. Plain, it sets the checkout's base
     setting once origin has the branch, unsetting it instead when the branch
@@ -228,7 +254,7 @@ def set_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]
     now in effect, says the flow keeps it: the setting reaches only flows
     started after it. An existing state file is read once, before origin is
     asked, which doubles as its readability check. The default branch is
-    read at most once."""
+    read at most once, through the lookup's adapters <adapters>."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
     branch, flow = "", False
     for arg in argv:
@@ -240,6 +266,7 @@ def set_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]
             die(SET_USAGE)
     if not branch:
         die(SET_USAGE)
+    git = adapters.git
     state_file = flow_state_file(root)
     if flow:
         return set_flow(branch, git, state_file, env)
@@ -249,7 +276,7 @@ def set_verb(argv: List[str], gh_of, git, pin, root: str, env: Mapping[str, str]
         if state is None:
             die(STATE_UNREADABLE_MSG)
     require_on_origin(git, branch)
-    found = default_branch(gh_of(), git, pin)
+    found = default_branch(adapters)
     if branch == found.name and found.source != FALLBACK:
         git.config_unset("local", "orchestrator.base")
     else:
