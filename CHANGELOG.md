@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.44
+
+The `ticket exists` verb's docstring states its whole exit contract: exit 0
+printing `sub-issues` or `collapsed`, exit 1 for no breakdown, and exit 2,
+never 1, for a usage error, a GitHub it cannot read, a repo it cannot pin or a
+parent that is not a plain number. The out-of-scope record for the duplicated
+"phase runs next" explanation now says the exit codes are stated in full
+there. No behaviour changes.
+
 ## 7.0.43
 
 The `pr open` and `pr publish` tests run the noun through conftest's shared
