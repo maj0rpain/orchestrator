@@ -416,7 +416,6 @@ FILE_LOGS = [
     ("file_commits", ["t1", "c3", "c2"]),
     ("first_parent_file_commits", ["m", "c3", "c2"]),
     ("file_commits_oldest_first", ["c2", "c3", "t1"]),
-    ("newest_file_commit", ["t1"]),
 ]
 
 
@@ -429,6 +428,15 @@ def test_a_file_s_commit_list_reads_the_same_from_a_real_repo_and_the_fake(
     assert alike(git, name, MAIN, sha["c1"], "f.txt") == [sha[c] for c in commits]
     assert alike(git, name, MAIN, sha["c4"], "old.txt") == []
     assert fails_alike(git, name, MAIN, MISSING, "f.txt") is None
+
+
+def test_a_file_s_newest_commit_reads_the_same_from_a_real_repo_and_the_fake(history, where):
+    _, root, sha = history
+    git = adapter(root, where)
+
+    assert alike(git, "newest_file_commit", MAIN, sha["c1"], "f.txt") == sha["t1"]
+    assert alike(git, "newest_file_commit", MAIN, sha["c4"], "old.txt") is None
+    assert fails_alike(git, "newest_file_commit", MAIN, MISSING, "f.txt") is None
 
 
 def test_the_newest_commit_touching_lines_reads_the_same_from_a_real_repo_and_the_fake(

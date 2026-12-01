@@ -478,10 +478,11 @@ class Git:
         """The commits file_commits lists, oldest first."""
         return self._file_log(["--reverse"], ref, since, path)
 
-    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[List[str]]:
-        """The newest of the commits file_commits lists, alone in its list:
-        empty when there is none."""
-        return self._file_log(["-1"], ref, since, path)
+    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
+        """The newest of the commits file_commits lists; None when there is
+        none, or when the log cannot run."""
+        newest = self._file_log(["-1"], ref, since, path)
+        return newest[0] if newest else None
 
     def newest_lines_commit(
         self, ref: str, since: str, path: str, ranges: Sequence[Tuple[int, int]]
@@ -1226,7 +1227,7 @@ class FakeGit:
     def file_commits_oldest_first(self, ref: str, since: str, path: str) -> Optional[List[str]]:
         return self._answer("file_commits_oldest_first", ref, since, path)
 
-    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[List[str]]:
+    def newest_file_commit(self, ref: str, since: str, path: str) -> Optional[str]:
         return self._answer("newest_file_commit", ref, since, path)
 
     def newest_lines_commit(
