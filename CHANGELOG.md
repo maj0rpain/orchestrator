@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.33
+
+The ticket landing and ticket-worktree tests build far fewer real
+repositories. Only one `ticket close` case and one `ticket merge` case still
+run again under `ORCH_AUTOPILOT=1`. The argument, usage, unknown-op and
+no-worktree refusals of `ticket close`, `merge` and `reclaim` and of
+`ticket-worktree add`, `list` and `remove` now run on `FakeGit`. The
+duplicate teardown-failure and listing-order cases are gone. The tests call
+the shared `wt_path` and `mid_rebase` helpers instead of writing their bodies
+out, `mid_rebase` now lives in `conftest.py`, and `added` no longer takes a
+checkout root it never read.
+
 ## 7.0.32
 
 The side-checkout verbs take one `SideCheckoutRun` - the gh and git adapters,

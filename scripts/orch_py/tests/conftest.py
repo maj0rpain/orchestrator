@@ -596,6 +596,15 @@ def conflicting(repo, n):
     conflict_edits(Path(wt_path(repo, n)), repo, "feature.txt")
 
 
+def mid_rebase(repo, wt):
+    """The ticket worktree at <wt>, ticket #7's, left stopped on a conflict,
+    rebasing onto TICKET_PARENT, which gains a conflicting commit of its
+    own."""
+    conflicting(repo, 7)
+    run_git_failing(wt, "rebase", "-q", TICKET_PARENT)
+    assert rebasing(wt)
+
+
 def orch_tw(*argv):
     """`orch.sh ticket-worktree <argv>` in-process in the working directory's
     checkout: its exit code."""
@@ -608,9 +617,18 @@ def wt_path(root, n):
     return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
 
 
-def added(root, capsys, n=7):
-    """`ticket-worktree add <n>` run and its output drained: the path it
-    printed, a str."""
+def no_worktrees(root):
+    """A FakeGit checkout at <root> on TICKET_PARENT, its worktree list
+    holding no worktrees."""
+    git = FakeGit(toplevel=str(root))
+    git.seed("worktree_list", answer=[])
+    git.seed("current_branch", answer=TICKET_PARENT)
+    return git
+
+
+def added(capsys, n=7):
+    """`ticket-worktree add <n>` run in the working directory's checkout and
+    its output drained: the path it printed, a str."""
     assert orch_tw("add", str(n)) == 0
     return capsys.readouterr().out.rstrip("\n")
 

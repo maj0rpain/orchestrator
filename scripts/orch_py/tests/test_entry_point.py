@@ -271,7 +271,7 @@ def a_merged_leftover(root, seed, capsys):
     seed.issue(90, "open")
     seed.issue(7, "open")
     seed.sub_issue(90, 7)
-    committed(Path(added(root, capsys, 7)), {"t7.txt": "work 7\n"}, "t7.txt: work 7")
+    committed(Path(added(capsys, 7)), {"t7.txt": "work 7\n"}, "t7.txt: work 7")
     exclude_orch_dirs(Git())
     hold_flow(root, phase="implement", branch=TICKET_PARENT, issue=90)
     a_saved_report(root, seed, capsys)
@@ -281,7 +281,7 @@ def a_merged_leftover(root, seed, capsys):
 
 
 def a_listed_worktree(root, seed, capsys):
-    added(root, capsys, 7)
+    added(capsys, 7)
     return ["ticket-worktree", "list"]
 
 
