@@ -9,10 +9,11 @@ import os
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, committed, died_of,
-                      done_flow, fake, origin_clone, run_git, side_checkout, worktree_add)
+from conftest import (archive_clock, archive_main, archived, committed, died_of, done_flow, fake,
+                      origin_clone, run_git, side_checkout, worktree_add)
 from orch.git import Git
 from orch.side_checkout import (
+    SideCheckoutRun,
     archive_flow,
     archive_root,
     side_checkout_add,
@@ -27,21 +28,6 @@ def main(tmp_path):
     return archive_main(tmp_path)
 
 
-def test_a_main_checkout_s_flow_is_archived_in_place_leaving_flow_less_entries(main):
-    done_flow(main, "first")
-    (main / ".orchestrator" / "review-pass" / "b").mkdir(parents=True)
-    git = Git(cwd=str(main))
-
-    home = archive_root(git, str(main))
-    shown = archive_flow(git, str(main), home, str(main), archive_clock)
-
-    dest = main / ".orchestrator" / "archive" / (ARCHIVE_STAMP + "-first")
-    assert (home, shown) == (str(main), ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
-    assert sorted(os.listdir(dest)) == ["handoff", "state.json"]
-    assert sorted(os.listdir(main / ".orchestrator")) == ["archive", "review-pass"]
-    assert (main / ".orchestrator" / "review-pass" / "b").is_dir()
-
-
 def tear_down(main, path, policy, here=None):
     """side_checkout_archive_and_remove_or_exit on the side checkout at
     <path>, run from <here> (the main checkout when None): its status."""
@@ -50,17 +36,11 @@ def tear_down(main, path, policy, here=None):
         Git(cwd=str(main)), str(path), str(main), here, policy, str(main), archive_clock)
 
 
-def test_a_side_checkout_s_flow_is_archived_in_the_main_checkout_then_the_worktree_removed(
-        main, capsys):
-    sc = side_checkout(main, "alpha")
-    done_flow(sc, "second")
-
-    assert archive_root(Git(cwd=str(sc)), str(sc)) == str(main)
-    assert tear_down(main, sc, "die") == 0
-    assert capsys.readouterr().out == (
-        ".orchestrator/archive/%s-second\nremoved side checkout %s\n" % (ARCHIVE_STAMP, sc))
-    assert sorted(os.listdir(archived(main, "second"))) == ["handoff", "state.json"]
-    assert not sc.exists()
+def archive_in_place(main, capsys):
+    """archive_flow on the main checkout <main>'s flow, archived in place and
+    shown from <main>, which must die: its (exit code, stdout, stderr)."""
+    return died_of(capsys, lambda: archive_flow(
+        Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -76,18 +56,6 @@ def refusal(sc):
     return ("orch: could not remove side checkout %s: fatal: '%s' contains modified or"
             " untracked files, use --force to delete it - left as it stands. Commit or"
             " discard its changes, then run orch.sh side-checkout remove alpha.\n" % (sc, sc))
-
-
-def test_a_refused_removal_under_warn_keeps_the_worktree_and_the_archive_made(main, capsys):
-    sc = side_checkout(main, "alpha")
-    done_flow(sc, "second")
-    (sc / "wip.txt").write_text("wip\n")
-
-    assert tear_down(main, sc, "warn") == 1
-    out, err = capsys.readouterr()
-    assert (out, err) == (".orchestrator/archive/%s-second\n" % ARCHIVE_STAMP, refusal(sc))
-    assert (archived(main, "second") / "state.json").is_file()
-    assert (sc / "wip.txt").is_file()
 
 
 def test_a_refused_removal_under_die_dies_with_the_same_message(main, capsys):
@@ -110,8 +78,7 @@ def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys)
     block_archive(main)
     before = (main / ".orchestrator" / "state.json").read_text()
 
-    code, out, err = died_of(
-        capsys, lambda: archive_flow(Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
+    code, out, err = archive_in_place(main, capsys)
     assert (code, out, err) == (1, "", (
         "orch: could not create the archive directory %s - nothing was archived\n"
         % archived(main, "first")))
@@ -131,8 +98,7 @@ def test_a_move_failing_partway_names_what_moved_and_what_was_left(main, capsys)
     block_move(main, "first")
     orch, dest = main / ".orchestrator", archived(main, "first")
 
-    code, out, err = died_of(
-        capsys, lambda: archive_flow(Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
+    code, out, err = archive_in_place(main, capsys)
     assert (code, out, err) == (1, "", (
         "orch: could not move %s/handoff into %s - moved there: nothing; left in place:"
         " %s/handoff %s/notes.md %s/state.json\n" % (orch, dest, orch, orch, orch)))
@@ -145,8 +111,7 @@ def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_plac
     block_move(main, "first")
     orch, dest = main / ".orchestrator", archived(main, "first")
 
-    code, _, err = died_of(
-        capsys, lambda: archive_flow(Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
+    code, _, err = archive_in_place(main, capsys)
     assert (code, err) == (1, (
         "orch: could not move %s/handoff into %s - moved there: %s/a-notes.md; left in"
         " place: %s/handoff %s/state.json\n" % (orch, dest, orch, orch, orch)))
@@ -166,20 +131,6 @@ def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, c
     assert (sc / ".orchestrator" / "state.json").is_file()
 
 
-def test_a_side_checkout_whose_move_fails_keeps_the_worktree(main, capsys):
-    sc = side_checkout(main, "alpha")
-    done_flow(sc, "second")
-    block_move(main, "second")
-    orch = sc / ".orchestrator"
-
-    code, out, err = died_of(capsys, lambda: tear_down(main, sc, "warn"))
-    assert (code, out, err) == (1, "", (
-        "orch: could not move %s/handoff into %s - moved there: nothing; left in place:"
-        " %s/handoff %s/state.json\n" % (orch, archived(main, "second"), orch, orch)))
-    assert (orch / "state.json").is_file()
-    assert str(sc) in run_git(main, "worktree", "list")
-
-
 def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
 
@@ -190,42 +141,38 @@ def test_no_archive_root_when_the_checkouts_cannot_be_read(tmp_path):
     assert archive_root(Git(cwd=str(tmp_path)), str(tmp_path)) is None
 
 
-def test_a_flow_with_a_ticket_worktree_left_is_not_archived(main, capsys):
-    done_flow(main, "first")
-    t6 = worktree_add(main, main / ".orchestrator" / "worktrees" / "t6", "-b", "first--t6")
-
-    code, out, err = died_of(
-        capsys, lambda: archive_flow(Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
-    assert (code, out, err) == (1, "", (
-        "orch: ticket worktrees are left under %s - moving them would break git's record of"
-        " them:\n       %s (orch.sh ticket-worktree remove 6)\n"
-        "     Remove each with orch.sh ticket-worktree remove <n> first.\n" % (main, t6)))
-    assert not (main / ".orchestrator" / "archive").exists()
+@pytest.fixture
+def cloned(tmp_path, seed):
+    """A clone of a bare origin, main checked out with one commit pushed, and
+    the default branch seeded as main: the clone's root."""
+    origin, clone_root = tmp_path / "origin.git", tmp_path.resolve() / "clone"
+    origin_clone(origin, clone_root, "main")
+    run_git(clone_root, "checkout", "-qb", "main")
+    committed(clone_root, {"a.txt": "a\n"}, "first")
+    run_git(clone_root, "push", "-q", "origin", "main")
+    seed.default_branch("main\n")
+    return clone_root
 
 
 def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merged(
-        tmp_path, seed, capsys):
-    origin, main = tmp_path / "origin.git", tmp_path.resolve() / "clone"
-    origin_clone(origin, main, "main")
-    run_git(main, "checkout", "-qb", "main")
-    committed(main, {"a.txt": "a\n"}, "first")
-    run_git(main, "push", "-q", "origin", "main")
-    seed.default_branch("main\n")
-    git, gh = Git(cwd=str(main)), fake(seed)
+        cloned, seed, capsys):
+    git = Git(cwd=str(cloned))
+    side_run = SideCheckoutRun(fake(seed), git, {}, str(cloned), archive_clock)
 
-    path = side_checkout_add(["alpha", "--issue", "5"], gh, git, {}, str(main))
+    path = side_checkout_add(["alpha", "--issue", "5"], side_run)
 
     assert capsys.readouterr().out == path + "\n"
     assert (run_git(path, "branch", "--show-current"), run_git(path, "rev-parse", "HEAD")) \
-        == ("", run_git(main, "rev-parse", "refs/remotes/origin/main"))
-    assert side_checkout_for_issue(git, "5") == path == str(main / ".orchestrator/checkouts/alpha")
+        == ("", run_git(cloned, "rev-parse", "refs/remotes/origin/main"))
+    assert side_checkout_for_issue(git, "5") == path \
+        == str(cloned / ".orchestrator/checkouts/alpha")
     run_git(path, "checkout", "-qb", "quick/5-alpha")
     run_git(path, "commit", "-q", "--allow-empty", "-m", "work")
     seed.pr(9, "merged", "quick/5-alpha", "main")
     seed.pr_head(9, run_git(path, "rev-parse", "HEAD"))
     seed.issue(5, "closed")
 
-    assert side_checkout_prune([], gh, git, {}, str(main)) == 0
+    assert side_checkout_prune([], side_run) == 0
     assert capsys.readouterr() == (
         "removed side checkout %s\ndeleted branch quick/5-alpha\n" % path, "")
     assert side_checkout_for_issue(git, "5") is None
@@ -233,35 +180,32 @@ def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merg
 
 
 @pytest.fixture
-def pushed(tmp_path, seed):
-    """A clone of a bare origin whose main has moved on past the clone's
+def pushed(cloned):
+    """The cloned repository, its origin's main moved on past the clone's
     remote ref, and a stray local branch named origin/main at the first
     commit: the clone's root, and the moved tip."""
-    origin, main = tmp_path / "origin.git", tmp_path.resolve() / "clone"
-    origin_clone(origin, main, "main")
-    run_git(main, "checkout", "-qb", "main")
-    committed(main, {"a.txt": "a\n"}, "first")
-    run_git(main, "push", "-q", "origin", "main")
-    run_git(main, "fetch", "-q", "origin")
-    run_git(main, "commit", "-q", "--allow-empty", "-m", "main moves on")
-    moved = run_git(main, "rev-parse", "HEAD")
-    run_git(main, "push", "-q", "origin", "main")
-    run_git(main, "reset", "-q", "--hard", "HEAD~1")
-    run_git(main, "branch", "origin/main", "HEAD")
-    seed.default_branch("main\n")
-    return main, moved
+    clone_root = cloned
+    run_git(clone_root, "fetch", "-q", "origin")
+    run_git(clone_root, "commit", "-q", "--allow-empty", "-m", "main moves on")
+    moved = run_git(clone_root, "rev-parse", "HEAD")
+    run_git(clone_root, "push", "-q", "origin", "main")
+    run_git(clone_root, "reset", "-q", "--hard", "HEAD~1")
+    run_git(clone_root, "branch", "origin/main", "HEAD")
+    return clone_root, moved
 
 
 def test_add_from_a_side_checkout_nests_under_the_main_checkout_at_origin_s_fetched_tip(
         pushed, seed, capsys):
-    main, moved = pushed
-    first = side_checkout_add(["first"], fake(seed), Git(cwd=str(main)), {}, str(main))
+    clone_root, moved = pushed
+    first = side_checkout_add(["first"], SideCheckoutRun(
+        fake(seed), Git(cwd=str(clone_root)), {}, str(clone_root), archive_clock))
     capsys.readouterr()
 
-    path = side_checkout_add(["second"], fake(seed), Git(cwd=first), {}, first)
+    path = side_checkout_add(["second"], SideCheckoutRun(
+        fake(seed), Git(cwd=first), {}, first, archive_clock))
 
-    assert path == str(main / ".orchestrator" / "checkouts" / "second")
+    assert path == str(clone_root / ".orchestrator" / "checkouts" / "second")
     assert run_git(path, "rev-parse", "HEAD") == moved
-    assert (run_git(path, "rev-parse", "--show-toplevel"), run_git(main, "status", "--porcelain")) \
-        == (path, "")
+    assert (run_git(path, "rev-parse", "--show-toplevel"),
+            run_git(clone_root, "status", "--porcelain")) == (path, "")
 

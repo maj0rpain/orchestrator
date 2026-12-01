@@ -173,10 +173,6 @@ class Verdict(NamedTuple):
     reason: str
 
 
-def _not_finished(reason: str) -> Verdict:
-    return Verdict(NOT_FINISHED, reason)
-
-
 def finished_flow(gh, state_file: str, default: Callable[[], str]
                   ) -> Tuple[Verdict, str, List[str]]:
     """Whether the flow at <state_file> is finished, as bash finished_flow
@@ -191,21 +187,23 @@ def finished_flow(gh, state_file: str, default: Callable[[], str]
     branch, pr = state["branch"], state["pr"]
     if state["phase"] != "done":
         reason = "flow %s is at %s, not done" % (state["slug"], state["phase"])
-        return _not_finished(reason), branch, []
+        return Verdict(NOT_FINISHED, reason), branch, []
     if not branch:
-        return _not_finished("no branch"), branch, []
+        return Verdict(NOT_FINISHED, "no branch"), branch, []
     if not pr:
-        return _not_finished("no PR recorded"), branch, []
+        return Verdict(NOT_FINISHED, "no PR recorded"), branch, []
     base = state["base"] or default()
     try:
         pr_state, _ = gh.pr_state_draft(recorded_pr(pr))
         if pr_state != "MERGED":
-            return _not_finished("PR #%s is %s" % (pr, state_word(pr_state))), branch, []
+            reason = "PR #%s is %s" % (pr, state_word(pr_state))
+            return Verdict(NOT_FINISHED, reason), branch, []
         head, _, merged_base = gh.pr_refs(recorded_pr(pr))
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch, []
     if merged_base != base:
-        return _not_finished("PR #%s merged into %s, not %s" % (pr, merged_base, base)), branch, []
+        reason = "PR #%s merged into %s, not %s" % (pr, merged_base, base)
+        return Verdict(NOT_FINISHED, reason), branch, []
     return Verdict(FINISHED, ""), branch, ["%s\t%s" % (pr, head)]
 
 
@@ -238,11 +236,11 @@ def tip_covered(git, branch: str, prs: List[str]) -> Verdict:
             return Verdict(UNREAD, "could not compare %s with PR #%s's head %s"
                            % (branch, n, head[:7]))
     if missing is not None:
-        return _not_finished("%s: PR #%s's head %s is not in this repo - fetch it to let the sweep"
-                             " judge" % (branch, missing[0], missing[1][:7]))
+        return Verdict(NOT_FINISHED, "%s: PR #%s's head %s is not in this repo - fetch it to"
+                       " let the sweep judge" % (branch, missing[0], missing[1][:7]))
     first_n, first_head = first or ("", "")
-    return _not_finished("%s has commits past PR #%s's merged head %s"
-                         % (branch, first_n, first_head[:7]))
+    return Verdict(NOT_FINISHED, "%s has commits past PR #%s's merged head %s"
+                   % (branch, first_n, first_head[:7]))
 
 
 def side_checkout_finished(gh, git, path: str, default: Callable[[], str]) -> Verdict:
@@ -269,7 +267,7 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
     if status is None:
         return Verdict(UNREAD, why), ""
     if status:
-        return _not_finished("uncommitted changes or untracked files"), ""
+        return Verdict(NOT_FINISHED, "uncommitted changes or untracked files"), ""
     if checkout_has_flow(path):
         verdict, branch, merged = finished_flow(gh, flow_state_file(path), default)
         if verdict.code != FINISHED:
@@ -277,7 +275,7 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
         return tip_covered(git, branch, merged), branch
     branch = checkout_branch(git, path)
     if branch is None:
-        return _not_finished("no branch"), ""
+        return Verdict(NOT_FINISHED, "no branch"), ""
     base = recorded_base_of(git, branch, default)
     try:
         raw = gh.prs_merged(branch, base)
@@ -289,7 +287,7 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
         return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
                        % (branch, base)), branch
     if not prs:
-        return _not_finished("no merged PR from %s into %s" % (branch, base)), branch
+        return Verdict(NOT_FINISHED, "no merged PR from %s into %s" % (branch, base)), branch
     return tip_covered(git, branch, prs), branch
 
 
@@ -447,9 +445,23 @@ def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, her
 # --- the finished sweep and add -------------------------------------------------
 #
 # The side-checkout verbs the autopilot noun reaches too: each takes the verb's
-# arguments, the gh and git adapters, the environment, the root of the
-# checkout the command runs in (an archive's directory is shown from it) and,
-# for a test, the directory it runs in and the clock. Neither starts orch.sh.
+# own arguments and one SideCheckoutRun. Neither starts orch.sh.
+
+
+class SideCheckoutRun(NamedTuple):
+    """What the side-checkout verbs share on every call: the gh and git
+    adapters, the environment, the root of the checkout the command runs in
+    (an archive's directory is shown from it), the clock an archive is
+    stamped by, and the directory the command runs in - None reads the
+    working directory."""
+
+    gh: object
+    git: Git
+    env: Mapping[str, str]
+    root: str
+    clock: Callable[[], float]
+    here: Optional[str] = None
+
 
 PRUNE_USAGE = "usage: orch.sh side-checkout prune"
 ADD_USAGE = "usage: orch.sh side-checkout add <slug> [--issue N]"
@@ -489,19 +501,19 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-def _default_once(gh, git, env: Mapping[str, str]) -> Tuple[object, Callable[[], str]]:
-    """<gh> with its default-branch answer asked of GitHub once (pr's
-    DefaultOnce), and the default branch read through it: the one memo of
-    the default branch, which a sweep, its merged-PR closes and add share."""
+def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, Callable[[], str]]:
+    """<side_run> with its gh asking GitHub for the default branch once
+    (pr's DefaultOnce), and the default branch read through it: the one memo
+    of the default branch, which a sweep, its merged-PR closes and add
+    share."""
     from orch.pr import DefaultOnce
 
-    once = DefaultOnce(gh)
-    pin = RepoPin(env, git)
-    return once, lambda: default_branch(once, git, pin).name
+    once = DefaultOnce(side_run.gh)
+    pin = RepoPin(side_run.env, side_run.git)
+    return side_run._replace(gh=once), lambda: default_branch(once, side_run.git, pin).name
 
 
-def side_checkout_close_missed(gh, git, env: Mapping[str, str], path: str, branch: str,
-                               clock: Callable[[], float] = time.time) -> None:
+def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
     """The merged-PR backstop (#2477) for a checkout the sweep judged
     finished, run before it is archived or removed, as bash
     side_checkout_close_missed ran it. A flow's issue and PR are the ones its state
@@ -509,7 +521,7 @@ def side_checkout_close_missed(gh, git, env: Mapping[str, str], path: str, branc
     and its issue the one a `quick/<issue>-` branch names - any other branch
     is skipped. Reads the issue's state through gh's state-and-labels read,
     and closes it, when open, through pr's close_missed_finish, in-process,
-    at <clock>'s time. A failed read or close warns and never fails the
+    at the run's clock's time. A failed read or close warns and never fails the
     sweep: a death in the close is the close's alone."""
     from orch.pr import close_missed_finish
 
@@ -528,20 +540,18 @@ def side_checkout_close_missed(gh, git, env: Mapping[str, str], path: str, branc
     if not plain_number(issue):
         return
     try:
-        state_read, _ = gh.issue_state_labels(int(issue))
+        state_read, _ = side_run.gh.issue_state_labels(int(issue))
     except GhFailed as failed:
         warn("could not read issue #%s: %s - the merged-PR close skips it"
              % (issue, gh_reason(failed.stderr)))
         return
     if state_read != "OPEN":
         return
-    subshell(lambda: close_missed_finish([issue, pr, branch], gh=gh, git=git, env=env,
-                                         now=clock))
+    subshell(lambda: close_missed_finish([issue, pr, branch], gh=side_run.gh, git=side_run.git,
+                                         env=side_run.env, now=side_run.clock))
 
 
-def side_checkout_prune(argv: Sequence[str], gh, git, env: Mapping[str, str], root: str,
-                        here: Optional[str] = None,
-                        clock: Callable[[], float] = time.time) -> int:
+def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
     bash noun ran it. Every verdict is read first, so a GitHub that
     cannot be read removes nothing at all. Then each finished side checkout,
@@ -555,12 +565,13 @@ def side_checkout_prune(argv: Sequence[str], gh, git, env: Mapping[str, str], ro
     it dies when a verdict could not be read."""
     if argv:
         die(PRUNE_USAGE)
-    here = _here() if here is None else here
+    git, root, clock = side_run.git, side_run.root, side_run.clock
+    here = _here() if side_run.here is None else side_run.here
     walk = checkouts(git)
     if not walk:
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
-    gh, default = _default_once(gh, git, env)
+    shared, default = _default_once(side_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -568,9 +579,9 @@ def side_checkout_prune(argv: Sequence[str], gh, git, env: Mapping[str, str], ro
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(gh, flow_state_file(checkout.path), default)
+                verdict, branch, _ = finished_flow(shared.gh, flow_state_file(checkout.path), default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(gh, git, checkout.path, default)
+                verdict, branch = side_checkout_verdict(shared.gh, git, checkout.path, default)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)
@@ -589,7 +600,7 @@ def side_checkout_prune(argv: Sequence[str], gh, git, env: Mapping[str, str], ro
             return 0
         failed = False
         for path, branch in finished:
-            side_checkout_close_missed(gh, git, env, path, branch, clock)
+            side_checkout_close_missed(shared, path, branch)
             if path == main_root:
                 failed = not _archive_main_in_place(git, main_root, root, clock) or failed
                 continue
@@ -624,21 +635,18 @@ def _archive_main_in_place(git, main_root: str, root: str, clock: Callable[[], f
     return True
 
 
-def finished_sweep(gh, git, env: Mapping[str, str], root: str, here: Optional[str] = None,
-                   clock: Callable[[], float] = time.time, carrying_on: str = "") -> None:
+def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "") -> None:
     """The finished sweep as one step of another command: side_checkout_prune
     in a subshell, its report on stderr, a failed one warned of as "the
     finished sweep failed - carrying on<carrying_on>" and never stopping the
     command it runs in."""
     with redirect_stdout(sys.stderr):
-        swept = subshell(lambda: side_checkout_prune([], gh, git, env, root, here, clock))
+        swept = subshell(lambda: side_checkout_prune([], side_run))
     if swept != 0:
         warn("the finished sweep failed - carrying on" + carrying_on)
 
 
-def side_checkout_add(argv: Sequence[str], gh, git, env: Mapping[str, str], root: str,
-                      here: Optional[str] = None,
-                      clock: Callable[[], float] = time.time) -> str:
+def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     """`side-checkout add <slug> [--issue N]`, as the bash noun ran it: the
     finished sweep first, its report on stderr, a failed one warned of and
     never stopping add; then a worktree under the main checkout's side
@@ -663,12 +671,13 @@ def side_checkout_add(argv: Sequence[str], gh, git, env: Mapping[str, str], root
             die("--issue wants a plain issue number, got: " + issue)
         rest = rest[2:]
     slug = normalize_slug(slug)
+    git = side_run.git
     main_root = main_checkout_or_die(git)
     # The base is read before the sweep, so the sweep shares its one ask of
     # GitHub for the default branch.
-    gh, default = _default_once(gh, git, env)
+    shared, default = _default_once(side_run)
     base = base_in_effect(git, default)
-    finished_sweep(gh, git, env, root, here, clock, " with add")
+    finished_sweep(shared, " with add")
     with _in_main_checkout(main_root):
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
         if os.path.exists(path):
@@ -787,14 +796,14 @@ def run(argv: List[str], root: str, gh=None, git=None,
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     gh_of = adapter_of(gh, env, RepoPin(env, git))
     if op == "add":
-        side_checkout_add(rest, gh_of(), git, env, root, clock=clock)
+        side_checkout_add(rest, SideCheckoutRun(gh_of(), git, env, root, clock))
         return 0
     if op == "list":
         return list_verb(rest, git)
     if op == "remove":
         return remove_verb(rest, git, root, clock)
     if op == "prune":
-        return side_checkout_prune(rest, gh_of(), git, env, root, clock=clock)
+        return side_checkout_prune(rest, SideCheckoutRun(gh_of(), git, env, root, clock))
     if op == "issue":
         return issue_verb(rest, git)
     die("unknown side-checkout op: %s (want %s)" % (op or "<none>", OPS))

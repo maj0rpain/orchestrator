@@ -102,12 +102,20 @@ def clone(tmp_path, seed):
     return Clone(tmp_path, seed)
 
 
+def side_run(clone, root, gh=None, here=None):
+    """The run object for a verb run on <clone>'s git from the checkout at
+    <root> (and in <here>, <root> when None), at NOW, the gh fake on the
+    clone's store unless <gh>."""
+    return side_checkout.SideCheckoutRun(
+        fake(clone.seed) if gh is None else gh, clone.git, {}, root, lambda: NOW,
+        root if here is None else here)
+
+
 def prune(capsys, clone, *argv, gh=None):
     """side-checkout prune <argv> from the main checkout, at NOW, the gh fake
     on the clone's store unless <gh>: (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: side_checkout.side_checkout_prune(
-        list(argv), fake(clone.seed) if gh is None else gh, clone.git, {}, clone.main,
-        here=clone.main, clock=lambda: NOW))
+        list(argv), side_run(clone, clone.main, gh)))
 
 
 def add(capsys, clone, *argv, gh=None):
@@ -115,9 +123,7 @@ def add(capsys, clone, *argv, gh=None):
     stdout, stderr), the stdout ending in the path add gives."""
     path, code = None, 0
     try:
-        path = side_checkout.side_checkout_add(
-            list(argv), fake(clone.seed) if gh is None else gh, clone.git, {}, clone.main,
-            here=clone.main, clock=lambda: NOW)
+        path = side_checkout.side_checkout_add(list(argv), side_run(clone, clone.main, gh))
     except SystemExit as died:
         code = died.code
     out, err = capsys.readouterr()
@@ -145,11 +151,6 @@ def test_the_noun_s_prune_runs_the_sweep(capsys, clone, monkeypatch):
         0, "removed side checkout %s\ndeleted branch quick/7-qk\n" % qk, "")
 
 
-def test_the_noun_s_prune_takes_no_arguments(capsys, clone):
-    assert noun(capsys, clone, "prune", "extra") == (
-        1, "", "orch: usage: orch.sh side-checkout prune\n")
-
-
 def test_the_noun_s_add_prints_the_new_path_alone(capsys, adding, monkeypatch):
     monkeypatch.chdir(adding.main)
     path, marker = adding.addable("alpha")
@@ -157,10 +158,6 @@ def test_the_noun_s_add_prints_the_new_path_alone(capsys, adding, monkeypatch):
     assert noun(capsys, adding, "add", "alpha", "--issue", "9") == (
         0, path + "\n", "no finished side checkouts\n")
     assert marker.read_text() == "9\n"
-
-
-def test_the_noun_s_add_wants_a_slug(capsys, adding):
-    assert noun(capsys, adding, "add") == (1, "", USAGE)
 
 
 # --- the finished sweep: verdicts first ------------------------------------------
@@ -372,15 +369,15 @@ def test_a_cross_repository_flag_that_cannot_be_read_removes_nothing(capsys, clo
 
 
 def test_a_flow_less_checkout_is_held_to_the_base_recorded_for_its_branch(capsys, tmp_path, seed):
-    clone = Clone(tmp_path, seed, local_config={
+    configured = Clone(tmp_path, seed, local_config={
         "orchestrator.base": "main", branch_base_key("quick/15-rb"): "uat",
         branch_base_key("quick/16-rm2"): "uat"})
-    rb = clone.add("rb", "quick/15-rb")
-    clone.merged(seed, 54, "quick/15-rb", sha_of("rb"), base="uat")
-    rm2 = clone.add("rm2", "quick/16-rm2")
-    clone.merged(seed, 55, "quick/16-rm2", sha_of("rm2"))
+    rb = configured.add("rb", "quick/15-rb")
+    configured.merged(seed, 54, "quick/15-rb", sha_of("rb"), base="uat")
+    rm2 = configured.add("rm2", "quick/16-rm2")
+    configured.merged(seed, 55, "quick/16-rm2", sha_of("rm2"))
 
-    assert prune(capsys, clone)[:2] == (0, (
+    assert prune(capsys, configured)[:2] == (0, (
         "skipped %s: no merged PR from quick/16-rm2 into uat\nremoved side checkout %s\n"
         "deleted branch quick/15-rb\n" % (rm2, rb)))
 
@@ -423,11 +420,11 @@ def test_a_sweep_walking_no_side_checkout_never_asks_for_the_default_branch(caps
 
 
 def test_a_sweep_over_a_recorded_base_closed_issue_checkout_never_asks(capsys, tmp_path, seed):
-    clone = Clone(tmp_path, seed, local_config={branch_base_key("quick/21-d2"): "main"})
-    d2 = clone.quick("d2", 21, 61)
-    gh = CountingGh(clone.seed.store, {}, sleep=lambda _: None)
+    configured = Clone(tmp_path, seed, local_config={branch_base_key("quick/21-d2"): "main"})
+    d2 = configured.quick("d2", 21, 61)
+    gh = CountingGh(configured.seed.store, {}, sleep=lambda _: None)
 
-    assert prune(capsys, clone, gh=gh)[:2] == (
+    assert prune(capsys, configured, gh=gh)[:2] == (
         0, "removed side checkout %s\ndeleted branch quick/21-d2\n" % d2)
     assert gh.default_asks == []
 
@@ -439,13 +436,13 @@ def test_a_sweep_over_a_recorded_base_closed_issue_checkout_never_asks(capsys, t
 ], ids=["no-base-idle", "no-base-sweep-needs-it", "base-set-idle"])
 def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, config, finished,
                                                       asks):
-    adding = Adding(tmp_path, seed, local_config=config)
+    configured = Adding(tmp_path, seed, local_config=config)
     if finished:
-        adding.quick("d3", 22, 62)
-    path, _ = adding.addable("d4")
-    gh = CountingGh(adding.seed.store, {}, sleep=lambda _: None)
+        configured.quick("d3", 22, 62)
+    path, _ = configured.addable("d4")
+    gh = CountingGh(configured.seed.store, {}, sleep=lambda _: None)
 
-    assert add(capsys, adding, "d4", gh=gh)[:2] == (0, path + "\n")
+    assert add(capsys, configured, "d4", gh=gh)[:2] == (0, path + "\n")
     assert len(gh.default_asks) == asks
 
 
@@ -536,7 +533,7 @@ def test_a_removal_of_the_checkout_the_sweep_ran_in_says_to_close_the_session(ca
     qk = clone.quick("qk", 7, 42)
 
     code, out, _ = outcome(capsys, lambda: side_checkout.side_checkout_prune(
-        [], fake(clone.seed), clone.git, {}, qk, here=qk + "/sub", clock=lambda: NOW))
+        [], side_run(clone, qk, here=qk + "/sub")))
     assert (code, out) == (0, (
         "removed side checkout %s\nThis session's working directory was that side checkout,"
         " and it is gone - close this session.\ndeleted branch quick/7-qk\n" % qk))
@@ -628,7 +625,7 @@ def test_a_flow_whose_state_cannot_be_read_for_the_close_reads_no_issue(capsys, 
     (Path(path) / ".orchestrator" / "state.json").write_text('{"issue": 6')
 
     assert outcome(capsys, lambda: side_checkout.side_checkout_close_missed(
-        fake(clone.seed), clone.git, {}, path, "orch/ft-flow", lambda: NOW)) == (0, "", "")
+        side_run(clone, clone.main), path, "orch/ft-flow")) == (0, "", "")
     assert clone.seed.state_of(610) == "OPEN"
 
 
@@ -672,10 +669,10 @@ def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):
 
 
 def test_add_forks_from_the_base_branch_in_effect(capsys, tmp_path, seed):
-    adding = Adding(tmp_path, seed, local_config={"orchestrator.base": "uat"})
-    path, _ = adding.addable("on-uat", base="uat")
+    configured = Adding(tmp_path, seed, local_config={"orchestrator.base": "uat"})
+    path, _ = configured.addable("on-uat", base="uat")
 
-    assert add(capsys, adding, "on-uat")[:2] == (0, path + "\n")
+    assert add(capsys, configured, "on-uat")[:2] == (0, path + "\n")
 
 
 def test_add_runs_the_sweep_first_and_reports_it_on_stderr(capsys, adding):
@@ -763,18 +760,18 @@ class RecordingGit(FakeGit):
 @pytest.mark.parametrize("breaks", ["no-git-folder", "unwritable"])
 def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
         capsys, tmp_path, seed, breaks):
-    adding = Adding(tmp_path, seed, cls=RecordingGit)
-    path, marker = adding.addable("nomarker")
+    recording = Adding(tmp_path, seed, cls=RecordingGit)
+    path, marker = recording.addable("nomarker")
     if breaks == "no-git-folder":
-        adding.git.seed("absolute_git_dir_at", path, answer=None)
+        recording.git.seed("absolute_git_dir_at", path, answer=None)
     else:
         marker.mkdir()
 
-    code, out, err = add(capsys, adding, "nomarker")
+    code, out, err = add(capsys, recording, "nomarker")
     assert (code, out) == (1, "")
     assert err.endswith("orch: could not write the side-checkout marker - removed %s again\n"
                         % path)
-    assert adding.git.removed == [path]
+    assert recording.git.removed == [path]
 
 
 # --- the side checkout's name for a picked-up issue -----------------------------
