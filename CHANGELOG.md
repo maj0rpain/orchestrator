@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.36
+
+The test suite's shared helpers follow the coding standards: conftest's
+`labels_doc`, `refused_lines` and the fixture gh's `calls()` no longer name a
+local or parameter `lines` after the file-level helper, the test helpers that
+spelled out conftest's `write` - make a file's parent directories, then write
+its text - now call it, and the docs-lint names tests' `tracked` calls
+`write_staged`. No behaviour, output or command line changes.
+
 ## 7.0.35
 
 The gh adapter's limit handler makes the GitHub limit record itself in
