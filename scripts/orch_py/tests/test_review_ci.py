@@ -523,7 +523,7 @@ def test_a_wait_that_cannot_be_keyed_dies_printing_no_verdict(flow, seed, capsys
     seed.checks(7, "all", "green")
     gh = SurrogateHead(seed.store, env, sleep=lambda _: None)
 
-    assert answered(capsys, ci(flow, seed, gh=gh)) == (1, "", "orch: could not key the wait\n")
+    assert answered(capsys, ci(flow, seed, gh=gh)) == (2, "", "orch: could not key the wait\n")
     assert waits(flow) == []
 
 
@@ -532,7 +532,7 @@ def test_a_wait_folder_that_cannot_be_made_dies_printing_no_verdict(flow, seed, 
     seed.checks(7, "all", "green")
 
     assert answered(capsys, ci(flow, seed)) == (
-        1, "", "orch: could not create %s/.orchestrator/wait\n" % flow)
+        2, "", "orch: could not create %s/.orchestrator/wait\n" % flow)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
@@ -546,7 +546,7 @@ def test_a_total_that_cannot_be_stored_dies_printing_no_verdict_and_leaving_no_t
     finally:
         wait_dir(flow).chmod(0o755)
 
-    assert answered(capsys, code) == (1, "", "orch: could not store the wait\n")
+    assert answered(capsys, code) == (2, "", "orch: could not store the wait\n")
     assert waits(flow) == []
 
 

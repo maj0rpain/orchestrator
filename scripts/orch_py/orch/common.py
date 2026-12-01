@@ -364,13 +364,14 @@ def copy_or_die(source: str, target: str, uncopied: str) -> None:
         die(uncopied)
 
 
-def mkdir_p_or_die(path: str, unmade: str) -> None:
+def mkdir_p_or_die(path: str, unmade: str, code: int = 1) -> None:
     """mkdir -p <path>: the directory and any missing parents made, one
-    already there no failure. Dies with <unmade> when it cannot be made."""
+    already there no failure. Dies with <unmade>, exit <code>, when it
+    cannot be made."""
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:
-        die(unmade)
+        die(unmade, code)
 
 
 def rm_f(path: str) -> None:

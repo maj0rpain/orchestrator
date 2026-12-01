@@ -269,3 +269,29 @@ def test_the_key_names_the_directory_resolved(root, lenses, tmp_path):
     assert call(root, link, "fidelity", env=BLOCKED) == 75
 
     assert total_of(root, lenses, "fidelity").is_file()
+
+
+# --- a failed wait folder or total write --------------------------------------------
+
+
+def test_a_wait_folder_that_cannot_be_made_dies_exit_1_naming_it(root, lenses, capsys):
+    (root / ".orchestrator").mkdir()
+    (root / ".orchestrator" / "wait").write_text("a file\n")
+
+    assert call(root, lenses, "fidelity") == 1
+
+    assert capsys.readouterr() == ("", "orch: could not create %s/.orchestrator/wait\n" % root)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
+def test_a_total_that_cannot_be_stored_dies_exit_1(root, lenses, capsys):
+    folder = root / ".orchestrator" / "wait"
+    folder.mkdir(parents=True)
+    folder.chmod(0o555)
+    try:
+        code = call(root, lenses, "fidelity")
+    finally:
+        folder.chmod(0o755)
+
+    assert code == 1
+    assert capsys.readouterr() == ("", "orch: could not store the wait\n")
