@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.43
+
+The `pr open` and `pr publish` tests run the noun through conftest's shared
+`orch_pr` and read a refusal through its `outcome`, their own copy of the
+helper gone, and the base-branch release refusal is tested once, by the case
+that also proves it comes before the body check.
+
 ## 7.0.42
 
 The handoff module picks its Handoff store once: `handoff_store` returns a
