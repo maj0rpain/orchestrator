@@ -87,30 +87,29 @@ def test_the_category_table_holds_each_category_s_colour_and_description():
     )
 
 
-def test_the_category_label_is_created_where_missing_with_its_colour_and_description(
-        store, seed):
+def test_the_category_label_is_created_where_missing_with_its_colour_and_description(seed):
     gh = fake(seed)
 
     assert filed_finding.category_label_ensure(gh, "enhancement") is True
-    assert (store / "labels").read_text() == "enhancement\ta2eeef\tNew feature or request\n"
+    assert seed.repo_labels() == ["enhancement\ta2eeef\tNew feature or request"]
 
 
 def test_a_category_label_that_exists_is_left_as_it_is_and_the_failed_create_forgiven(
-        store, seed, capsys):
-    (store / "labels").write_text("Bug\tffffff\tours\n")
+        seed, capsys):
+    seed.label("Bug", "ffffff", "ours")
     gh = fake(seed)
 
     assert filed_finding.category_label_ensure(gh, "bug") is True
     seed.fail("adapter_label_create", "HTTP 502: Bad Gateway")
     assert filed_finding.category_label_ensure(gh, "documentation") is True
 
-    assert (store / "labels").read_text() == "Bug\tffffff\tours\n"
+    assert seed.repo_labels() == ["Bug\tffffff\tours"]
     assert capsys.readouterr() == ("", "")
 
 
-def test_an_unknown_category_creates_no_label(store, seed):
+def test_an_unknown_category_creates_no_label(seed):
     assert filed_finding.category_label_ensure(fake(seed), "question") is False
-    assert not (store / "labels").exists()
+    assert seed.repo_labels() == []
 
 
 @pytest.mark.parametrize("severity, label", [

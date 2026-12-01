@@ -351,7 +351,7 @@ def test_each_refusal_comes_in_bash_s_order_leaving_the_path_as_it_was(
     assert known_items(seed, git, *argv) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % message.replace("MISSING", missing))
     assert_left_as_it_was(kept)
-    assert not os.path.exists(os.path.join(seed.store, "comment_reads"))
+    assert seed.comment_reads() == 0
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads an unreadable file")

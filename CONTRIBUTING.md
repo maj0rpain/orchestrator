@@ -250,7 +250,12 @@ so the global config it writes is the test's own.
 
 - `orch.gh_fake.FakeGh`, the gh adapter's fake, and `FakeStore`, which seeds
   and reads the shared fake store, the file store whose layout `orch.gh_fake`'s
-  module docstring documents. `orch.gh.adapter` picks the
+  module docstring documents. A test reads a store field back only through
+  `FakeStore`'s readers - `state_of`, `labels_of`, `title_of`, `body_of`,
+  `comments_of`, `pr_state_of`, `pr_body_of`, `blockers_of`, `repo_labels`,
+  `comment_reads` and the rest that docstring names - and writes one only
+  through its seeders, so the layout is spelled only in `orch.gh_fake`.
+  `orch.gh.adapter` picks the
   fake whenever `ORCH_GH_FAKE_STORE` is set, so a test that runs orch.sh as a
   process reaches it too, and the fake honours the store's failure files
   (`fail/<operation>` with `.after` and `.times`, `offline`, `ratelimit`) under

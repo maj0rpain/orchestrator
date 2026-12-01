@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import flow_state, orch_spec_review, read, state_json
+from conftest import flow_state, orch_spec_review, state_json
 
 AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 UNKNOWN = ("orch: unknown lens 'clarity'"
@@ -230,7 +230,7 @@ def test_under_autopilot_the_plan_handoff_is_read_from_its_comment_once(root, se
     out, err = capsys.readouterr()
     assert (out.splitlines()[2], err) == ("Plan handoff: %s" % scratch_plan(root), "")
     assert scratch_plan(root).read_text() == "## Decisions\n- from the comment\n"
-    assert read(seed.store, "comment_reads") == "x\n"
+    assert seed.comment_reads() == 1
 
 
 def test_an_untrusted_comment_dropped_on_the_way_says_nothing_when_the_plan_is_found(
@@ -321,4 +321,4 @@ def test_under_autopilot_the_fidelity_refusal_outside_a_flow_comes_first(root, s
     assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
 
     assert capsys.readouterr().err == OUTSIDE.format(d=d, r=root)
-    assert read(seed.store, "comment_reads") is None
+    assert seed.comment_reads() == 0

@@ -31,11 +31,6 @@ def held(store, *parts):
     return path.read_bytes().decode() if path.is_file() else ""
 
 
-def pull(store, n):
-    """Marks the store's issue #n a pull request."""
-    (store / "issues" / str(n) / "pull").write_text("")
-
-
 def comment_bodies(store, kind, n):
     """The bodies of the comments the store holds on issue or PR #n, in
     order."""
@@ -98,7 +93,7 @@ def test_the_titled_listing_is_the_open_issues_carrying_the_label_oldest_first(
     seed.issue(4, "closed", "ready-for-agent")
     seed.issue(8, "open", "bug")
     seed.issue(9, "open", "ready-for-agent")
-    pull(store, 9)
+    seed.pull(9)
 
     assert fake(store).issues_titled_rows("ready-for-agent") == [
         IssueRow(3, "OPEN", "Third", ["ready-for-agent", "wip"]),
@@ -208,7 +203,7 @@ def test_the_bodies_listing_reads_the_open_issues_carrying_every_label(seed, sto
     seed.issue(4, "closed", "review:nit", "needs-triage")
     seed.issue(5, "open", "review:nit")
     seed.issue(9, "open", "review:nit", "needs-triage")
-    pull(store, 9)
+    seed.pull(9)
 
     answer = fake(store).issues_labelled_bodies("review:nit", "needs-triage")
 
@@ -237,7 +232,7 @@ def test_issue_state_answers_pull_for_a_pull_request(seed, store):
     seed.issue(5, "open")
     seed.issue(6, "closed")
     seed.issue(7, "open")
-    pull(store, 7)
+    seed.pull(7)
     seed.pr(8, "open", "topic", "main")
     gh = fake(store)
 
@@ -476,7 +471,7 @@ def test_the_open_titles_read_newest_first_leaving_out_closed_issues_and_pulls(s
     seed.title(7, "Closed")
     seed.issue(9, "open")
     seed.title(9, "A pull")
-    pull(store, 9)
+    seed.pull(9)
     seed.issue(5, "open")
 
     assert fake(store).issues_open_titles() == [(12, "Newest\t tab"), (5, ""), (3, "Oldest")]
@@ -1353,7 +1348,7 @@ def test_issue_comment_url_answers_the_posted_comment_s_url(seed, store, tmp_pat
     gh = fake(store)
 
     assert gh.issue_comment_url(5, str(note)) == "https://github.com/o/r/issues/5#issuecomment-2"
-    (store / "no_comment_url").write_text("")
+    seed.no_comment_url()
     assert gh.issue_comment_url(5, str(note)) == ""
     assert comment_bodies(store, "issues", 5) == ["first", "A note.", "A note."]
 
