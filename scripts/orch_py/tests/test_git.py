@@ -322,16 +322,30 @@ def test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_th
     assert fails_alike(git, "fetch_pr_head", "8") is False
 
 
-def test_the_default_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
+def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
         history, where, tmp_path):
     origin, _, sha = history
     root = clone(origin, tmp_path / "clone")
     run_git(root, "update-ref", "-d", "refs/remotes/origin/side")
     git = adapter(root, where)
 
-    assert alike(git, "fetch_default_branch", "side") is True
+    assert alike(git, "fetch_branch", "side") is True
     assert git.resolve_commit("refs/remotes/origin/side") == sha["s1"]
-    assert fails_alike(git, "fetch_default_branch", "nowhere") is False
+    assert fails_alike(git, "fetch_branch", "nowhere") is False
+
+
+@pytest.mark.parametrize("fetch", [
+    lambda git, root, branch: git.fetch_branch(branch),
+    lambda git, root, branch: git.fetch_branch_at(str(root), branch),
+], ids=["fetch_branch", "fetch_branch_at"])
+def test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip(
+        history, tmp_path, fetch):
+    origin, _, sha = history
+    root = clone(origin, tmp_path / "clone")
+    run_git(root, "update-ref", "refs/remotes/origin/side", sha["c3"])
+
+    assert fetch(Git(cwd=str(root)), root, "side") is True
+    assert run_git(root, "rev-parse", "refs/remotes/origin/side") == sha["s1"]
 
 
 def test_path_exists_at_reads_the_same_from_a_real_repo_and_the_fake(history, where):

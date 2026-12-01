@@ -40,7 +40,7 @@ def repo(toplevel=CHECKOUT, git=None):
     git = FakeGit(GITHUB_ORIGIN, toplevel=toplevel) if git is None else git
     git.seed("is_branch_name", "main", answer=True)
     git.seed("origin_head_branch", answer="main")
-    git.seed("fetch_default_branch", "main", answer=True)
+    git.seed("fetch_branch", "main", answer=True)
     git.seed("resolve_commit", HEAD, answer=HEAD)
     return git
 
@@ -101,7 +101,7 @@ def test_the_default_branch_is_github_s_answer_when_it_names_one(seed, capsys):
     finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
     git = repo()
     git.seed("is_branch_name", "trunk", answer=True)
-    git.seed("fetch_default_branch", "trunk", answer=True)
+    git.seed("fetch_branch", "trunk", answer=True)
     fate = Fates()
 
     assert scan(seed, git=git, fate=fate) == 0
@@ -322,7 +322,7 @@ def test_a_bad_call_is_a_usage_error_before_any_read(seed, capsys, argv):
 def test_a_failed_fetch_of_the_default_branch_dies_before_any_line(seed, capsys):
     finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
     git = repo()
-    git.seed("fetch_default_branch", "main", answer=False)
+    git.seed("fetch_branch", "main", answer=False)
 
     assert scan(seed, git=git) == 1
     assert capsys.readouterr() == ("", "orch: could not fetch origin/main\n")

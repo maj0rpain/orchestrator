@@ -112,7 +112,7 @@ COULD_NOT: Dict[str, Any] = {
     "reflog_dates": None,
     "tree_names": None,
     "fetch_pr_head": False,
-    "fetch_default_branch": False,
+    "fetch_branch": False,
     "path_exists_at": False,
     "file_diff": None,
     "merge_base": None,
@@ -205,6 +205,13 @@ _CONFIG_SCOPES = ("local", "global")
 def _check_config_scope(scope: str) -> None:
     if scope not in _CONFIG_SCOPES:
         raise ValueError("git config scope must be 'local' or 'global', got %r" % scope)
+
+
+def _branch_refspec(branch: str) -> str:
+    """The forced refspec fetching origin's <branch> into its remote ref,
+    `+refs/heads/<branch>:refs/remotes/origin/<branch>`: the one copy
+    fetch_branch and fetch_branch_at share."""
+    return "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
 
 
 def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
@@ -426,11 +433,11 @@ class Git:
         so a squash-merged PR's head commit is in the clone: whether it did."""
         return self._run_at_top(["fetch", "-q", "origin", "refs/pull/%s/head" % pr]).returncode == 0
 
-    def fetch_default_branch(self, branch: str) -> bool:
+    def fetch_branch(self, branch: str) -> bool:
         """Fetches origin's <branch> into its remote ref,
-        `refs/remotes/origin/<branch>`, forced: whether it did."""
-        refspec = "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
-        return self._run_at_top(["fetch", "-q", "origin", refspec]).returncode == 0
+        `refs/remotes/origin/<branch>`, forced, from the top level: whether
+        it did."""
+        return self._run_at_top(["fetch", "-q", "origin", _branch_refspec(branch)]).returncode == 0
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         """Whether <ref>'s tree holds <path>, from the top level; False too
@@ -703,8 +710,8 @@ class Git:
         """`git -C <checkout> fetch --quiet origin
         +refs/heads/<branch>:refs/remotes/origin/<branch>`: origin's <branch>
         fetched into its remote ref, forced. Whether it did."""
-        refspec = "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
-        return self._run(["-C", checkout, "fetch", "--quiet", "origin", refspec]).returncode == 0
+        return self._run(["-C", checkout, "fetch", "--quiet", "origin",
+                          _branch_refspec(branch)]).returncode == 0
 
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
                                  ) -> Optional[GitFailure]:
@@ -1191,8 +1198,8 @@ class FakeGit:
     def fetch_pr_head(self, pr: str) -> bool:
         return self._answer("fetch_pr_head", pr)
 
-    def fetch_default_branch(self, branch: str) -> bool:
-        return self._answer("fetch_default_branch", branch)
+    def fetch_branch(self, branch: str) -> bool:
+        return self._answer("fetch_branch", branch)
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         return self._answer("path_exists_at", ref, path)
