@@ -618,15 +618,19 @@ def test_outside_a_repository_there_is_no_tree_state(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "tree_state") is None
 
 
-def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(worked):
-    # The blob name of "root /r\n", as `git hash-object --stdin` gives it.
-    assert alike(Git(cwd=str(worked)), "text_hash", "root /r\n") == \
+def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(tmp_path):
+    # The blob name of "root /r\n", as `git hash-object --stdin` gives it:
+    # no repository needed.
+    assert alike(Git(cwd=str(tmp_path)), "text_hash", "root /r\n") == \
         "2768d62fb131c996f9397aaddaab1f0600ac4382"
 
 
-def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(worked):
-    run_git(worked, "config", "orchestrator.verification.timeout", "1.5")
-    git = Git(cwd=str(worked))
+def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
+    bare = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
+                   stdin=subprocess.DEVNULL)
+    run_git(bare, "config", "orchestrator.verification.timeout", "1.5")
+    git = Git(cwd=str(bare))
 
     assert alike(git, "config_value", "orchestrator.verification.timeout") == "1.5"
     assert fails_alike(git, "config_value", "orchestrator.unset") is None
