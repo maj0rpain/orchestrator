@@ -131,7 +131,6 @@ class HostSpec:
     setting kinds are the keys of its rules, in the order show and doctor
     print them. A host with copies is a syncing host."""
 
-    name: str
     display_name: str
     key_prefix: str
     line_prefix: str
@@ -157,7 +156,6 @@ class HostSpec:
 # time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
     "claude": HostSpec(
-        name="claude",
         display_name="Claude Code",
         key_prefix="orchestrator",
         line_prefix="",
@@ -169,7 +167,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         }),
     ),
     "junie": HostSpec(
-        name="junie",
         display_name="Junie",
         key_prefix="orchestrator.junie",
         line_prefix="junie ",
@@ -200,7 +197,6 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
         ),
     ),
     "antigravity": HostSpec(
-        name="antigravity",
         display_name="Antigravity",
         key_prefix="orchestrator.antigravity",
         line_prefix="antigravity ",
@@ -523,8 +519,6 @@ class PlannedWrite:
     """One agent copy agent_sync_plan wants written or updated."""
 
     name: str
-    model: str
-    effort: str
     state: str
     content: str
 
@@ -554,6 +548,25 @@ class SyncPlan:
     deletes: Tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class SyncContext:
+    """What every agent sync path reads together: the config cache, the
+    checkout root, and the plugin root whose agents/ the copies come from,
+    already resolved. Built by sync_context alone."""
+
+    cache: ConfigCache
+    root: str
+    plugin_root: str
+
+
+def sync_context(cache: ConfigCache, root: str, plugin_root: Optional[str] = None) -> SyncContext:
+    """The sync context of <cache> and the checkout root <root>, its plugin
+    root <plugin_root>, or the installed plugin's root when none is handed
+    in."""
+    resolved = default_plugin_root() if plugin_root is None else plugin_root
+    return SyncContext(cache, root, resolved)
+
+
 def _list_orch_md(directory: str) -> List[str]:
     """Sorted orch-*.md file names in <directory> that exist (following
     symlinks, as bash's `[ -e ]` check does); empty when <directory> cannot be
@@ -570,24 +583,19 @@ def _list_orch_md(directory: str) -> List[str]:
     )
 
 
-def agent_sync_plan(
-    root: str,
-    cache: ConfigCache,
-    host: str,
-    plugin_root: Optional[str] = None,
-) -> SyncPlan:
+def agent_sync_plan(context: SyncContext, host: str) -> SyncPlan:
     """Plans copy writes, stale deletes and unmarked-file refusals under the
-    syncing host <host>'s copy directory in <root>, from <cache>'s settings,
+    syncing host <host>'s copy directory in the sync context <context>'s
+    checkout root, from its cache's settings and its plugin root's agents,
     without mutating disk or git exclude. A wanted plugin agent file that
     cannot be read is listed, by full path, in unreadable, and one the host's
     writer cannot translate in untranslatable, with the writer's reason:
     either stays wanted, so a marked copy of it is not deleted, and no
     write is planned for it."""
-    resolved_plugin = default_plugin_root() if plugin_root is None else plugin_root
     spec = HOST_SPECS[host]
     copies = _copies(host)
-    plan_dir = os.path.join(root, copies.directory)
-    agents_dir = os.path.join(resolved_plugin, "agents")
+    plan_dir = os.path.join(context.root, copies.directory)
+    agents_dir = os.path.join(context.plugin_root, "agents")
 
     want: List[str] = []
     refused: List[str] = []
@@ -603,7 +611,7 @@ def agent_sync_plan(
             continue
         values: Dict[str, str] = {}
         for kind in spec.kinds:
-            value, _ = cache.lookup(kind, role, host)
+            value, _ = context.cache.lookup(kind, role, host)
             values[kind] = value if agent_allowed(kind, value, host) else "inherit"
         if not copies.at_inherit and all(v == "inherit" for v in values.values()):
             continue
@@ -627,9 +635,7 @@ def agent_sync_plan(
             if read_raw(target) == content:
                 continue
             state = "stale"
-        writes.append(PlannedWrite(
-            name, values.get("model", "inherit"), values.get("effort", "inherit"), state, content
-        ))
+        writes.append(PlannedWrite(name, state, content))
 
     want_set = set(want)
     for filename in _list_orch_md(plan_dir):
@@ -686,14 +692,13 @@ def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
             text_file_write(target, entry.content, "agent sync: cannot write %s" % target)
 
 
-def _apply_sync(
-    cache: ConfigCache, root: str, plugin_root: Optional[str], hosts: Sequence[str]
-) -> None:
-    """Syncs the copies of each syncing host in <hosts>, in that order, once
-    every host's plan is built: a refusal in any of them dies before any
-    host's write. With more than one host, a refusal that does not name its
-    host by its --host remedy says which host refused."""
-    plans = [(host, agent_sync_plan(root, cache, host, plugin_root)) for host in hosts]
+def _apply_sync(context: SyncContext, hosts: Sequence[str]) -> None:
+    """Syncs, in the sync context <context>, the copies of each syncing host
+    in <hosts>, in that order, once every host's plan is built: a refusal in
+    any of them dies before any host's write. With more than one host, a
+    refusal that does not name its host by its --host remedy says which host
+    refused."""
+    plans = [(host, agent_sync_plan(context, host)) for host in hosts]
     for host, plan in plans:
         refusal = _refusal(plan, host)
         if refusal is None:
@@ -705,7 +710,7 @@ def _apply_sync(
             )
         die(message)
     for host, plan in plans:
-        _apply_plan(plan, cache, host)
+        _apply_plan(plan, context.cache, host)
 
 
 def _has_local_setting(cache: ConfigCache, host: str) -> bool:
@@ -719,43 +724,41 @@ def _has_local_setting(cache: ConfigCache, host: str) -> bool:
     )
 
 
-def agent_opted_in(cache: ConfigCache, root: str, host: str) -> bool:
-    """Whether the checkout at <root> has opted into the syncing host
-    <host>'s copies: a local setting of one of its kinds for a role, or a
-    marked copy in its copy directory. A --global key never opts in."""
-    if _has_local_setting(cache, host):
+def agent_opted_in(context: SyncContext, host: str) -> bool:
+    """Whether the checkout of the sync context <context> has opted into the
+    syncing host <host>'s copies: a local setting of one of its kinds for a
+    role, or a marked copy in its copy directory. A --global key never opts
+    in."""
+    if _has_local_setting(context.cache, host):
         return True
-    directory = os.path.join(root, _copies(host).directory)
+    directory = os.path.join(context.root, _copies(host).directory)
     return any(
         agent_copy_marked(os.path.join(directory, filename))
         for filename in _list_orch_md(directory)
     )
 
 
-def agent_bare_sync_hosts(cache: ConfigCache, root: str, env: Mapping[str, str]) -> Tuple[str, ...]:
-    """The syncing hosts bare agent sync syncs, in table order: the detected
-    host alone when it syncs copies, else every host planned in every
-    checkout, then each other syncing host the checkout opted into."""
+def agent_bare_sync_hosts(context: SyncContext, env: Mapping[str, str]) -> Tuple[str, ...]:
+    """The syncing hosts bare agent sync syncs in the sync context
+    <context>, in table order: the host detected from <env> alone when it
+    syncs copies, else every host planned in every checkout, then each other
+    syncing host the checkout opted into."""
     detected = host_detect(env)
     if detected in SYNC_HOSTS:
         return (detected,)
     return tuple(
         host for host in SYNC_HOSTS
-        if host in ALWAYS_PLANNED_HOSTS or agent_opted_in(cache, root, host)
+        if host in ALWAYS_PLANNED_HOSTS or agent_opted_in(context, host)
     )
 
 
-def _sync(
-    args: List[str],
-    cache: ConfigCache,
-    root: str,
-    plugin_root: Optional[str],
-    env: Mapping[str, str],
-) -> int:
+def _sync(args: List[str], context: SyncContext, env: Mapping[str, str]) -> int:
+    """`orch.sh agent sync [--host <host>]` in the sync context <context>,
+    bare sync's hosts read with <env>."""
     want = "|".join(SYNC_HOSTS)
     usage = "usage: orch.sh agent sync [--host %s]" % want
     if not args:
-        _apply_sync(cache, root, plugin_root, agent_bare_sync_hosts(cache, root, env))
+        _apply_sync(context, agent_bare_sync_hosts(context, env))
         return 0
     if args[0] != "--host":
         die(usage)
@@ -768,19 +771,34 @@ def _sync(
         if value in HOST_SPECS:
             die("host %s syncs no agent copies (want %s)" % (value, want))
         die("host %s is not allowed (want %s)" % (value, want))
-    _apply_sync(cache, root, plugin_root, (value,))
+    _apply_sync(context, (value,))
     return 0
 
 
-def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
+def _verb_target(args: List[str]) -> Tuple[str, List[str], str]:
+    """The prologue set and clear share: the role their <args> name first,
+    checked against AGENT_ROLES, the arguments after it, and the host the
+    first --host flag among those names."""
+    role = args[0] if args else ""
+    rest = args[1:]
+    agent_require_role(role)
+    return role, rest, agent_host(rest)
+
+
+def _sync_host_copies(context: SyncContext, host: str) -> None:
+    """The ending set and clear share: syncs <host>'s copies in the sync
+    context <context> when <host> is a syncing host."""
+    if HOST_SPECS[host].syncs_copies:
+        _apply_sync(context, (host,))
+
+
+def _set(args: List[str], context: SyncContext) -> int:
+    """`orch.sh agent set ...` in the sync context <context>."""
     usage = (
         "usage: orch.sh agent set <role> [--model <m>] [--effort <e>]"
         " [--global] [--host %s]" % "|".join(FLAG_HOSTS)
     )
-    role = args[0] if args else ""
-    rest = args[1:]
-    agent_require_role(role)
-    host = agent_host(rest)
+    role, rest, host = _verb_target(args)
     scope = "local"
     seen_host = False
     vals: Dict[str, str] = {}
@@ -826,23 +844,20 @@ def _set(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[s
             continue
         key = agent_key(host, kind, role)
         if value == "inherit":
-            cache.unset(scope, key)
+            context.cache.unset(scope, key)
         else:
-            cache.write(scope, key, value)
-    if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, (host,))
+            context.cache.write(scope, key, value)
+    _sync_host_copies(context, host)
     return 0
 
 
-def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional[str]) -> int:
+def _clear(args: List[str], context: SyncContext) -> int:
+    """`orch.sh agent clear ...` in the sync context <context>."""
     usage = (
         "usage: orch.sh agent clear <role> [--model] [--effort]"
         " [--global] [--host %s]" % "|".join(FLAG_HOSTS)
     )
-    role = args[0] if args else ""
-    rest = args[1:]
-    agent_require_role(role)
-    host = agent_host(rest)
+    role, rest, host = _verb_target(args)
     kinds: List[str] = []
     scope = "local"
     seen_host = False
@@ -854,6 +869,8 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
             kinds.append(arg[2:])
             i += 1
         elif arg == "--global":
+            if scope != "local":
+                die(usage)
             scope = "global"
             i += 1
         elif arg == "--host":
@@ -864,9 +881,8 @@ def _clear(args: List[str], cache: ConfigCache, root: str, plugin_root: Optional
         else:
             die(usage)
     for kind in kinds or list(HOST_SPECS[host].kinds):
-        cache.unset(scope, agent_key(host, kind, role))
-    if HOST_SPECS[host].syncs_copies:
-        _apply_sync(cache, root, plugin_root, (host,))
+        context.cache.unset(scope, agent_key(host, kind, role))
+    _sync_host_copies(context, host)
     return 0
 
 
@@ -879,7 +895,8 @@ def run(
 ) -> int:
     """`orch.sh agent <op> ...` in the checkout root <root> cli.main
     resolved: the real git adapter, the process's environment, and the
-    resolved plugin root unless a test hands in others."""
+    installed plugin's root unless a test hands in others. set, clear and
+    sync run in the one sync context built here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op = argv[0] if argv else ""
@@ -892,11 +909,12 @@ def run(
         return _show(argv[1:], cache)
     if op == "get":
         return _get(argv[1:], cache)
+    context = sync_context(cache, root, plugin_root)
     if op == "set":
-        return _set(argv[1:], cache, root, plugin_root)
+        return _set(argv[1:], context)
     if op == "clear":
-        return _clear(argv[1:], cache, root, plugin_root)
-    return _sync(argv[1:], cache, root, plugin_root, env)
+        return _clear(argv[1:], context)
+    return _sync(argv[1:], context, env)
 
 
 def autopilot_setting_check(kind: str, value: str, key: str) -> None:
@@ -1203,17 +1221,16 @@ def _check_junie_doctor(
 
 
 def _check_sync_drift(
-    cache: ConfigCache,
-    root: str,
-    plugin_root: Optional[str],
+    context: SyncContext,
     host: str,
     records: List[Tuple[str, str]],
 ) -> None:
     """Fails on each plugin agent <host>'s writer cannot turn into a copy,
-    then warns when this checkout's copy directory for <host> differs from
-    what agent_sync_plan would leave (missing, stale, extra, unmarked in the
-    way, or a plugin agent file it cannot read)."""
-    plan = agent_sync_plan(root, cache, host, plugin_root)
+    then warns when the copy directory for <host> in the checkout of the
+    sync context <context> differs from what agent_sync_plan would leave
+    (missing, stale, extra, unmarked in the way, or a plugin agent file it
+    cannot read)."""
+    plan = agent_sync_plan(context, host)
     display_name = HOST_SPECS[host].display_name
     for agent_untranslated in plan.untranslatable:
         records.append((
@@ -1257,18 +1274,18 @@ def _check_sync_drift(
         records.append(("remedy", "orch.sh agent sync --host %s" % host))
 
 
-def _drift_checked(cache: ConfigCache, root: str, env: Mapping[str, str], host: str) -> bool:
+def _drift_checked(context: SyncContext, env: Mapping[str, str], host: str) -> bool:
     """Whether doctor checks the syncing host <host>'s copy drift in the
-    checkout at <root>: always for a host planned in every checkout, else
-    only once the checkout uses it - <host> is the detected host, a local
-    setting of <host>'s is stored, or any orch-*.md file, marked or not, is
-    in its copy directory."""
+    checkout of the sync context <context>: always for a host planned in
+    every checkout, else only once the checkout uses it - <host> is the host
+    detected from <env>, a local setting of <host>'s is stored, or any
+    orch-*.md file, marked or not, is in its copy directory."""
     copies = _copies(host)
     return (
         copies.always_planned
         or host_detect(env) == host
-        or _has_local_setting(cache, host)
-        or bool(_list_orch_md(os.path.join(root, copies.directory)))
+        or _has_local_setting(context.cache, host)
+        or bool(_list_orch_md(os.path.join(context.root, copies.directory)))
     )
 
 
@@ -1284,15 +1301,17 @@ def settings_report(
     models Junie did not recognise), its settings and, for a syncing host
     the checkout uses, its copies' drift - for the checkout at <root>, read
     through the git adapter <git>, a host's own files under <env>'s HOME,
-    the detected host from <env>."""
+    the detected host from <env>, the copies' drift against <plugin_root>'s
+    agents, or the installed plugin's when none is handed in - all read in
+    the one sync context built here."""
     home = env.get("HOME", "")
-    cache = ConfigCache(git)
+    context = sync_context(ConfigCache(git), root, plugin_root)
     records: List[Tuple[str, str]] = []
     for host_name, spec in HOST_SPECS.items():
         if spec.doctor_check is not None:
-            spec.doctor_check(cache, root, home, records)
-        _check_host_settings(cache, host_name, records)
-        if spec.syncs_copies and _drift_checked(cache, root, env, host_name):
-            _check_sync_drift(cache, root, plugin_root, host_name, records)
+            spec.doctor_check(context.cache, context.root, home, records)
+        _check_host_settings(context.cache, host_name, records)
+        if spec.syncs_copies and _drift_checked(context, env, host_name):
+            _check_sync_drift(context, host_name, records)
     return records
 

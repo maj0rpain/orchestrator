@@ -109,22 +109,14 @@ def started_roles(text: str, context: str,
         for name in agent_names(text, shapes):
             if name.startswith("/") or name.endswith(".md"):
                 continue
-            role = shape_role(name, shapes)
-            if role is not None:
+            role = agent.agent_role_of(name)
+            if role:
                 roles.append(role)
     if "**Dispatching a subagent**" in text:
         roles.append("implementer")
     if DRIVER_RESOLVER.search(text):
         roles.append("resolver")
     return sorted(set(roles))
-
-
-def shape_role(name: str, shapes: Sequence[Tuple[str, Pattern[str]]]) -> Optional[str]:
-    """The role of the first shape <name> is wholly, or None."""
-    for role, shape in shapes:
-        if shape.fullmatch(name):
-            return role
-    return None
 
 
 def with_newline(text: str) -> str:
