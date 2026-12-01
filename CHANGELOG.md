@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.49
+
+Share costly read-only test setup once per module, with no behaviour change:
+the flow-less entries classification tests scan the real scripts tree once,
+their report helper taking the found entries in place of a scripts root, and
+the docs linter's names tests build and scan the old-names git repository
+once, holding the result as a tuple. The 14 docs-linter test module
+docstrings drop their stale sentence about the removed bash rules.
+
 ## 7.0.48
 
 Internal renames and test cuts in the width checker's area: the width hook's
