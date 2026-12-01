@@ -184,9 +184,9 @@ class Ticker:
     def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
         <gh_class> when given): its exit code."""
-        counting = gh_class or ClaimListingCountingGh
-        self.gh = counting(self.store, self.env, pin=RepoPin(self.env, self.git),
-                           sleep=lambda _: None, now=self.clock)
+        fake_class = gh_class or ClaimListingCountingGh
+        self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
+                             sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
