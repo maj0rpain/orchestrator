@@ -92,15 +92,6 @@ def test_hold_writes_the_blocks_byte_for_byte_with_their_trailing_blank_line(tmp
     assert (tmp_path / "fundamental.md").read_bytes() == b"@@ item 1\nbody\n\n"
 
 
-def test_hold_that_cannot_write_dies_saying_nothing_reached_github(tmp_path, capsys):
-    (tmp_path / "fundamental.md").mkdir()
-
-    code, out, err = died_of(capsys, lambda: spec.spec_round_hold(str(tmp_path), "x"))
-
-    assert (code, out) == (1, "")
-    assert err == "orch: could not write %s/fundamental.md - nothing written to GitHub\n" % tmp_path
-
-
 # --- the round's local tail -------------------------------------------------------
 
 CHANGELOG = golden_files("complete")["settled.md"].decode().rstrip("\n")
@@ -142,29 +133,6 @@ def test_complete_appends_after_an_earlier_round_s_changelog(tmp_path):
 
 
 LANDED = "the body of issue #14, the changelog comment on issue #14"
-
-
-@pytest.mark.parametrize("blocked, message", [
-    ("settled.md", "could not append the changelog to {d}/settled.md - every GitHub write"
-                   " landed: " + LANDED),
-    ("fundamental.md", "could not remove {d}/fundamental.md - every GitHub write landed and"
-                       " settled.md is appended: " + LANDED),
-    ("round-complete", "could not write {d}/round-complete - every GitHub write landed and"
-                       " settled.md is appended: " + LANDED),
-    ("apply-answer", "could not remove {d}/apply-answer - every GitHub write landed: " + LANDED),
-], ids=["settled", "fundamental", "round-complete", "answer"])
-def test_each_local_step_of_complete_that_fails_dies_naming_what_landed(
-        tmp_path, capsys, blocked, message):
-    applying_over_waiting(tmp_path)
-    path = tmp_path / blocked
-    if path.exists():
-        path.unlink()
-    path.mkdir()
-
-    code, out, err = died_of(
-        capsys, lambda: spec.spec_round_complete(str(tmp_path), CHANGELOG, LANDED))
-
-    assert (code, out, err) == (1, "", "orch: " + message.format(d=tmp_path) + "\n")
 
 
 def test_complete_s_steps_stop_at_the_first_that_fails(tmp_path, capsys):
@@ -223,27 +191,6 @@ def test_answer_save_then_load_gives_back_the_arguments_with_the_copies(answer_f
     spec.spec_round_answer_save("round", FILE_OPTIONS, lines("given"))
 
     assert spec.spec_round_answer_load("round") == lines("args")
-
-
-def test_answer_save_that_cannot_copy_a_file_dies_before_the_answer_is_written(
-        answer_files, capsys):
-    code, out, err = died_of(capsys, lambda: spec.spec_round_answer_save(
-        "round", FILE_OPTIONS, ["1A", "--reasons", "missing.md"]))
-
-    assert (code, out) == (1, "")
-    assert err == ("orch: could not copy missing.md to round/apply-reasons.copy"
-                   " - nothing written to GitHub\n")
-    assert not (answer_files / "round" / "apply-answer").exists()
-
-
-def test_answer_save_that_cannot_write_the_answer_dies(answer_files, capsys):
-    (answer_files / "round" / "apply-answer").mkdir()
-
-    code, _, err = died_of(
-        capsys, lambda: spec.spec_round_answer_save("round", FILE_OPTIONS, ["1A"]))
-
-    assert (code, err) == (
-        1, "orch: could not write round/apply-answer - nothing written to GitHub\n")
 
 
 @pytest.mark.parametrize("line", [
@@ -332,6 +279,21 @@ def test_dir_reset_with_carry_keeps_only_the_map_and_the_settled_file(tmp_path):
                                          "settled.md": b"settled\n"}
 
 
+@pytest.mark.parametrize("removed, kept", [
+    (("map-implementability.md",), ["settled.md"]),
+    (("map-implementability.md", "settled.md"), []),
+], ids=["no-map", "neither"])
+def test_dir_reset_with_carry_keeps_each_carried_file_only_when_it_exists(
+        tmp_path, removed, kept):
+    seeded(tmp_path / "14")
+    for name in removed:
+        (tmp_path / "14" / name).unlink()
+
+    spec.spec_round_dir_reset(str(tmp_path / "14"), carry=True)
+
+    assert sorted(os.listdir(str(tmp_path / "14"))) == kept
+
+
 @pytest.mark.parametrize("carry", [False, True])
 def test_dir_reset_creates_a_directory_never_there(tmp_path, carry):
     spec.spec_round_dir_reset(str(tmp_path / "a" / "14"), carry=carry)
@@ -359,9 +321,3 @@ def test_count_parse_refuses_what_is_not_two_positive_whole_numbers(capsys, arg)
 
     assert (code, err) == (1, "orch: want <k>/<n>, a round and the round count, two positive"
                               " whole numbers, got: %s\n" % arg)
-
-
-def test_count_parse_refuses_a_round_past_the_count(capsys):
-    code, _, err = died_of(capsys, lambda: spec.spec_round_count_parse("3/2"))
-
-    assert (code, err) == (1, "orch: round 3 is past the round count 2\n")

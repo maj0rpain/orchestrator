@@ -198,23 +198,3 @@ def test_carry_keeps_only_the_map_and_the_settled_file_with_their_content(root, 
     assert entries(root) == ["map-implementability.md", "settled.md"]
     assert (review_dir(root) / "map-implementability.md").read_text() == "map\n"
     assert (review_dir(root) / "settled.md").read_text() == "## Spec review\nRound 1 of 2\n"
-
-
-@pytest.mark.parametrize("removed, kept", [
-    (("map-implementability.md",), ["settled.md"]),
-    (("map-implementability.md", "settled.md"), []),
-], ids=["no-map", "neither"])
-def test_carry_keeps_each_carried_file_only_when_it_exists(root, removed, kept):
-    seed_review(root)
-    for name in removed:
-        (review_dir(root) / name).unlink()
-
-    assert begin(root, "14", "--carry") == 0
-
-    assert entries(root) == kept
-
-
-def test_carry_on_a_directory_never_there_creates_it_empty(root):
-    assert begin(root, "16", "--carry") == 0
-
-    assert entries(root, "16") == []

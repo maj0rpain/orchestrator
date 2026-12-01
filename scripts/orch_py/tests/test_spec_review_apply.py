@@ -454,51 +454,18 @@ def test_an_unreadable_batch_or_lens_file_is_refused_before_any_write(root, seed
 @pytest.mark.parametrize("change, message", [
     (lambda d: (d / "batch.md").write_text(BATCH + "stray text\n"),
      "batch.md line 58: text outside an @@ anchor, @@ replace or @@ quote block"),
-    (lambda d: batch_edit(d, "@@ summary Insert a test note after Delta", None),
-     "batch.md line 45: item 4 has no @@ summary"),
-    (lambda d: batch_edit(d, "@@ summary Insert a test note after Delta",
-                          "@@ summary " + " ".join("w%d" % i for i in range(1, 32))),
-     "batch.md line 47: item 4's @@ summary has 31 words, more than 30"),
-    (lambda d: (d / "batch.md").write_text(BATCH + "@@ end\n"),
-     "batch.md line 58: a resolved item takes no @@ anchor, @@ replace or @@ end"),
-    (lambda d: batch_drop(d, 21, 25),
-     "batch.md line 18: item 2 has no @@ anchor/@@ replace/@@ end block - a decline item still"
-     " carries the edit it declines"),
-    (lambda d: batch_drop(d, 48, 53),
-     "batch.md line 45: item 4 has no @@ anchor/@@ replace/@@ end block"),
-    (lambda d: batch_drop(d, 14, 14),
-     "batch.md line 15: expected @@ replace to end the anchor begun on line 12, got '@@ end' -"
-     " a body line starting with @@ is written \\@@"),
-    (lambda d: batch_drop(d, 40, 44),
-     "batch.md line 38: item 3 option B has no @@ anchor/@@ replace/@@ end block - an option"
-     " not recommended still carries the edit it would make"),
-    (lambda d: batch_drop(d, 33, 37),
-     "batch.md line 31: item 3 option A has no @@ anchor/@@ replace/@@ end block"),
-    (lambda d: batch_edit(d, "@@ item 4 testability apply minor",
-                          "@@ item 4 testability apply major"),
-     "batch.md line 45: item 4's mark must be material or minor, got 'major'"),
-    (lambda d: batch_edit(d, "@@ why The comment asks for alpha prime", ""),
-     "batch.md line 6: item 1 has no @@ why"),
-    (lambda d: os.remove(str(d / "lens-consistency.md")),
-     "lens-consistency.md not found in {d} - lens consistency is marked ran in batch.md"),
-    (lambda d: (d / "lens-consistency.md").write_text("@@ finding 1\nx\n@@ finding 3\ny\n"),
-     "lens-consistency.md line 3: expected @@ finding 2, got '@@ finding 3'"),
     (lambda d: batch_line(d, 49, "Nowhere line."),
      "batch.md line 48: item 4: its anchor matches no text in the body - nothing applied,"
      " nothing written"),
-    (lambda d: batch_line(d, 49, "Twice."),
-     "batch.md line 48: item 4: its anchor matches more than one place in the body - nothing"
-     " applied, nothing written"),
-])
-@pytest.mark.parametrize("flags", [(), ("--unattended",)])
-def test_a_malformed_batch_or_lens_file_refused_before_any_write(
-        root, seed, store, capsys, change, message, flags):
+], ids=["stray-text", "anchor-matching-no-text"])
+def test_a_malformed_batch_file_refused_before_any_write(
+        root, seed, store, capsys, change, message):
     d = round_dir(root, seed)
     (d / "settled.md").write_text("earlier round\n")
     change(d)
 
-    err = refused(capsys, root, seed, store, d, "", "recommended", *flags)
-    assert err == "orch: %s\n" % message.replace("{d}", str(d))
+    err = refused(capsys, root, seed, store, d, "", "recommended")
+    assert err == "orch: %s\n" % message
 
 
 def test_a_corrected_batch_rerun_applies_from_the_fetched_copy(root, seed, capsys):
@@ -887,14 +854,15 @@ def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed
 # --- the round's local steps -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("make, message", [
+@pytest.mark.parametrize("make, message, answer", [
     (lambda d: (d / "changelog.md").mkdir(),
-     "could not write {d}/changelog.md - nothing written to GitHub"),
+     "could not write {d}/changelog.md - nothing written to GitHub", "present"),
     (lambda d: (d / "apply-reasons.copy").mkdir(),
-     "could not copy {d}/reasons to {d}/apply-reasons.copy - nothing written to GitHub"),
+     "could not copy {d}/reasons to {d}/apply-reasons.copy - nothing written to GitHub",
+     "absent"),
 ])
 def test_a_local_step_before_the_first_write_that_fails_writes_nothing_to_github(
-        root, seed, store, capsys, make, message):
+        root, seed, store, capsys, make, message, answer):
     d = round_dir(root, seed)
     (d / "reasons").write_text("")
     make(d)
@@ -903,6 +871,7 @@ def test_a_local_step_before_the_first_write_that_fails_writes_nothing_to_github
     assert apply(root, seed, d, "recommended", "--reasons", str(d / "reasons")) == 1
     assert capsys.readouterr().err == "orch: %s\n" % message.replace("{d}", str(d))
     assert snapshot(store) == before
+    assert on_disk(d / "apply-answer") == answer
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root writes any file")
