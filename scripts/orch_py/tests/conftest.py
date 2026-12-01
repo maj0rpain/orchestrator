@@ -18,6 +18,7 @@ import calendar
 import json
 import locale
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -28,11 +29,12 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, issue, pr, review, review_pass, spec_review, ticket_worktree,
-                  verification)
+from orch import (audit, autopilot, finding_triage, issue, pr, review, review_pass, spec_review,
+                  ticket_worktree, verification)
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, Worktree
+from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
 from orch.triage_labels import LABELS_DOC
@@ -48,18 +50,6 @@ CHECKOUT = "/nonexistent/checkout"
 # The variables naming a git config file other than $HOME's, unset so a test's
 # HOME holds the only global config git reads or writes.
 GLOBAL_CONFIG = ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME")
-# orch.sh's -c bootstrap, as `python3 -c PACKAGE_BOOTSTRAP <package dir>
-# <noun> ...`: the package directory, argv[1], goes first on sys.path - never
-# on PYTHONPATH, which splits a path holding a colon - and orch's __main__ runs
-# as `python3 -m orch` would.
-PACKAGE_BOOTSTRAP = (
-    "import sys\n"
-    "if sys.path and sys.path[0] == '':\n"
-    "    del sys.path[0]\n"
-    "sys.path.insert(0, sys.argv.pop(1))\n"
-    "import runpy\n"
-    "runpy.run_module('orch', run_name='__main__', alter_sys=True)\n"
-)
 
 # os.kill and os.killpg as they are when this setup is imported, before any
 # test fakes them, for a teardown to stop what a test started whatever the
@@ -773,10 +763,10 @@ def verification_records(root):
     """The names of the records in the verification store of the main
     checkout <root>, its temporary directories (and the main checkout's own
     identity token) left out."""
-    store = verification_store(root)
-    if not store.is_dir():
+    directory = verification_store(root)
+    if not directory.is_dir():
         return []
-    return sorted(path.name for path in store.iterdir()
+    return sorted(path.name for path in directory.iterdir()
                   if path.is_dir() and not path.name.startswith("."))
 
 
@@ -794,6 +784,7 @@ def gone(group):
     """Whether the process group <group> is gone, the verification module's
     in-process runners reaped first, so an ended one is never counted as a
     zombie."""
+    # Not verification.group_there: it is under test (groups_left's KILL escalation).
     verification.reap_runners()
     try:
         os.killpg(group, 0)
@@ -940,6 +931,23 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
         return died.code
 
 
+def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
+                        mkstemp=tempfile.mkstemp):
+    """`orch.sh finding-triage <argv>` in-process, in the checkout of the git
+    adapter <git>, under <env> (empty when None), with the Lines fate <fate>
+    and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
+    subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
+    its exit code, a SystemExit's included."""
+    env = {} if env is None else env
+    pin = RepoPin(env, git)
+    gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
+    try:
+        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
+                                  fate=fate, mkstemp=mkstemp)
+    except SystemExit as died:
+        return died.code
+
+
 def orch_pr(seed, git, *argv, env=None, gh=None):
     """`orch.sh pr <argv>` in-process, in the checkout of the git adapter
     <git>, under <env> (Claude Code's plain session when None), with the gh
@@ -978,6 +986,16 @@ AUDIT_USAGE = (
 )
 # The audit report golden files and the run directories they render.
 AUDIT_FIXTURES = Path(__file__).resolve().parent / "audit_report"
+
+
+@pytest.fixture
+def full_run(tmp_path):
+    """A copy of the committed full/ run directory, at tmp_path/run."""
+    path = tmp_path / "run"
+    shutil.copytree(str(AUDIT_FIXTURES / "full"), str(path))
+    return path
+
+
 # The clock an in-process audit reads, pinned so a run directory's name is
 # known.
 AUDIT_CLOCK = float(calendar.timegm((2030, 1, 2, 3, 4, 5)))

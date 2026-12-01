@@ -4,6 +4,7 @@ stdout, its exit code, its `orch:` message and the GitHub state the store
 holds afterwards."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -112,18 +113,12 @@ def test_a_body_file_that_does_not_exist_is_refused_naming_it(orch, seed, store,
     [("update", "adapter_issue_body_edit", "replace the body of issue #23"),
      ("comment", "adapter_issue_comment", "comment on issue #23")],
 )
-@pytest.mark.parametrize(
-    "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
-    ids=["reason", "silent"],
-)
-def test_a_failed_write_dies_with_ghs_first_line(
-    orch, seed, body, op, operation, what, stderr, reason
-):
+def test_a_failed_write_dies_with_ghs_first_line(orch, seed, body, op, operation, what):
     seed.issue(23, "open")
-    seed.fail(operation, stderr)
+    seed.fail(operation, GH_502)
 
     assert orch(op, "23", str(body)) == (
-        1, "", "orch: gh could not %s: %s\n" % (what, reason)
+        1, "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % what
     )
 
 
@@ -184,15 +179,11 @@ def test_publish_refuses_bad_input_filing_nothing(orch, store, body, args, messa
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize(
-    "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
-    ids=["reason", "silent"],
-)
-def test_a_failed_create_dies_printing_no_number(orch, seed, body, stderr, reason):
-    seed.fail("adapter_issue_create", stderr)
+def test_a_failed_create_dies_printing_no_number(orch, seed, body):
+    seed.fail("adapter_issue_create", GH_502)
 
     assert orch("publish", TITLE, str(body)) == (
-        1, "", "orch: gh could not create the issue: %s\n" % reason
+        1, "", "orch: gh could not create the issue: HTTP 502: Bad Gateway\n"
     )
 
 
@@ -234,18 +225,12 @@ def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body, stale)
     assert orch("publish", TITLE, str(body)) == (1, "", UNVERIFIED)
 
 
-@pytest.mark.parametrize(
-    "stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason")],
-    ids=["reason", "silent"],
-)
-def test_a_publish_readback_that_fails_twice_dies_with_ghs_reason(
-    orch, seed, body, stderr, reason
-):
+def test_a_publish_readback_that_fails_twice_dies_with_ghs_reason(orch, seed, body):
     seed.next_issue(9)
-    seed.fail("adapter_issue_title_labels", stderr)
+    seed.fail("adapter_issue_title_labels", GH_502)
 
     assert orch("publish", TITLE, str(body)) == (
-        1, "", "orch: gh could not read issue #9: %s\n" % reason
+        1, "", "orch: gh could not read issue #9: HTTP 502: Bad Gateway\n"
     )
 
 
@@ -444,8 +429,6 @@ TRIAGE_UNVERIFIED = (
       TRIAGE_UNVERIFIED),
      (lambda s: s.fail_after("adapter_issue_state_labels", 1, GH_502),
       "orch: gh could not read issue #50: HTTP 502: Bad Gateway\n"),
-     (lambda s: s.fail_after("adapter_issue_state_labels", 1, ""),
-      "orch: gh could not read issue #50: gh gave no reason\n"),
      (lambda s: (s.fail_after("adapter_issue_state_labels", 1, GH_502),
                  s.fail_times("adapter_issue_state_labels", 1, GH_502),
                  s.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage")),
@@ -453,7 +436,7 @@ TRIAGE_UNVERIFIED = (
      (lambda s: (s.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage"),
                  s.fail_after("adapter_issue_state_labels", 2, GH_502)),
       "orch: gh could not read issue #50: HTTP 502: Bad Gateway\n")],
-    ids=["stale-twice", "fails-twice", "silent-twice", "fail-then-stale", "stale-then-fail"],
+    ids=["stale-twice", "fails-twice", "fail-then-stale", "stale-then-fail"],
 )
 def test_a_relabel_that_does_not_verify_dies_leaving_it_and_posting_no_comment(
     orch, seed, seeding, message
@@ -693,6 +676,20 @@ def test_close_refuses_bad_input_closing_nothing(
 
     assert orch("close", *(a.format(**paths) for a in args)) == (
         1, "", "orch: " + message.format(**paths) + "\n"
+    )
+    assert snapshot(store) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_close_refuses_an_unreadable_comment_file_closing_nothing(
+    orch, seed, store, close_comment
+):
+    seed.issue(83, "open")
+    before = snapshot(store)
+    close_comment.chmod(0)
+
+    assert orch("close", "83", "--completed", "--comment-file", str(close_comment)) == (
+        1, "", "orch: could not read comment file: %s\n" % close_comment
     )
     assert snapshot(store) == before
 

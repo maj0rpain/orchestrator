@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import CHECKOUT, GH_502, checkout, labels_doc, orch_issue
+from orch import audit
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -434,18 +435,15 @@ def test_fetch_writes_the_body_with_lf_lines_and_one_newline_added(seed, capsys,
     assert content(out) == written
 
 
-@pytest.mark.parametrize("stderr, reason", [
-    (GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason"),
-], ids=["reason", "silent"])
-def test_a_failed_body_read_dies_leaving_the_target_and_no_temp_file(seed, capsys, tmp_path, stderr, reason):
+def test_a_failed_body_read_dies_leaving_the_target_and_no_temp_file(seed, capsys, tmp_path):
     seed.issue(23, "open")
-    seed.fail("adapter_issue_body", stderr)
+    seed.fail("adapter_issue_body", GH_502)
     out = tmp_path / "body.md"
     out.write_text("Body of #23.\n")
 
     assert orch_issue(seed, "fetch", "23", str(out)) == 1
     assert capsys.readouterr() == (
-        "", "orch: gh could not read the body of issue #23: %s\n" % reason
+        "", "orch: gh could not read the body of issue #23: HTTP 502: Bad Gateway\n"
     )
     assert content(out) == "Body of #23.\n"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["body.md", "store"]
@@ -678,8 +676,7 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 
 def audit_body(sha, *locations):
     """An audit-filed body, as the audit module renders one."""
-    return "A finding.\n\n" + "".join("**Location:** `%s`\n\n" % l for l in locations) \
-        + "**Audited at:** %s\n\n" % sha
+    return audit.audit_body_render("A finding.\n", sha, locations)
 
 
 def audited_repo(**changed):

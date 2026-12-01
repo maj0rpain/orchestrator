@@ -1,5 +1,75 @@
 # Changelog
 
+## 7.0.25
+
+The `audit` noun's tests keep each piece of shared setup once: conftest's new
+`full_run` fixture is the one copy of the committed `full/` run directory, which
+the report tests and the dispatch test take; `test_audit_file` reaches the
+committed run through `AUDIT_FIXTURES` in place of its own `FULL_RUN` path; and
+the `issue fetch` and `spec fetch` drift-line tests build their audit-filed body
+with `audit.audit_body_render`. Test-only: no behaviour changes.
+
+## 7.0.24
+
+The audit module's names and records read as what they hold: `audit file`'s
+`--finding-file` path is `finding_file`, the block map of an area file is named
+once as `AreaBlocks`, field resolution keeps each field as one record of label,
+value and where, and `audit file --run` carries each pick's issue, filed-or-open
+state and body as one record. A new audit-report test pins a repeated area
+label and a Location taken from a later source. No behaviour changes.
+
+## 7.0.23
+
+Finding triage's `bundle` verb branches on `--into` once and hands off to a
+new-bundle and a resume path that share one member-reading helper; a new
+bundle's stricter state and category checks now run after every member is
+read, so when an earlier member fails one and a later member fails its member
+check, the error names the later member. The triage comment's posted text is
+built by one helper, the bundle label is a NamedTuple read by `.name`, and
+`lines_fate`'s history helpers are methods of one frozen filed-lines value.
+The finding-triage tests share one in-process runner in `conftest.py`, and
+helper tests a noun test already checks are dropped. Closes bundle members
+#3941, #3942, #3943, #3946, #3947, #3948, #3949 and #3950.
+
+## 7.0.22
+
+`orch.sh issue close` given a comment file it cannot read now dies with
+`orch: could not read comment file: <path>` (exit 1), closing nothing, in place
+of a Python traceback. It and the side checkout's ownership-marker read now
+call `orch.common.read_text` rather than copies of its logic. The issue noun's
+helpers are renamed to say what they do: `require_issue_number` and
+`file_args_issue`. Seven gh failure tests drop their `silent` case, which
+re-asserted the "gh gave no reason" rule the gh contract test already covers.
+
+## 7.0.21
+
+The verification tests call `verification_store` by its own name, so `store`
+there means only the gh fake's store fixture; `verification_records` names its
+local `directory`, and `gone` says why it stays independent of
+`verification.group_there`. The duplicated ceiling test is gone: its neighbour,
+the run nobody waits on, now asserts its second call's whole stderr. Test-only:
+no behaviour changes.
+
+## 7.0.20
+
+`orch.sh` now starts the `orch` package by `exec`ing the entry script
+`scripts/orch_py/orch_entry.py` in place of its `-c` bootstrap string. Python
+puts the script's own directory first on `sys.path`, never the caller's, so a
+`json.py` or `orch.py` in the working directory still shadows nothing, and
+every noun's arguments, streams, exit code and pid are as before. The tests now
+run that file rather than a hand-written copy of the bootstrap; the
+closed-pipe checks for `help`, a long `handoff section` and a long `state get`
+move to the cheaper entry-point check, and the unknown-noun test is renamed.
+
+## 7.0.19
+
+The verification noun's record has its own type, `RunRecord`, in place of a
+bare path threaded through six `record_*` functions, and the methods that did
+work behind question names say what they do: `attach_or_clear`,
+`build_and_start` (now run in the body of `run`'s loop) and `wait_for_pids`.
+`breakdown`'s draft save passes `make_directory=False` by keyword. No
+behaviour of `orch.sh verification run` or `stop` changes.
+
 ## 7.0.18
 
 gh's reads - a PR's checks, the token owner, a branch's required checks and

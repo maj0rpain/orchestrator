@@ -13,7 +13,7 @@ import os
 import pytest
 
 from conftest import AUTOPILOT, CLAUDE, GH_502, Opens, flow_state, snapshot
-from orch import spec
+from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 
@@ -208,7 +208,7 @@ def test_a_failed_fetch_dies_with_gh_s_reason_writing_no_file(root, seed, capsys
 
 def test_fetch_of_an_audit_filed_body_prints_its_drift_line(root, seed, capsys, tmp_path, flow):
     sha = "0123456789abcdef0123456789abcdef01234567"
-    seed.body(14, "A finding.\n\n**Location:** `README.md:1`\n\n**Audited at:** %s\n\n" % sha)
+    seed.body(14, audit.audit_body_render("A finding.\n", sha, ["README.md:1"]))
     tree = {"README.md": "readme"}
     git = FakeGit(toplevel=str(root), commits={sha: tree, "head": dict(tree)}, head="head")
 

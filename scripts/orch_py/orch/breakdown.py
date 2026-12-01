@@ -188,7 +188,7 @@ def _save_draft(text: str, directory: str, saved: str) -> None:
     """The given draft's <text> saved as the save point's draft.md, written
     atomically (file_write_atomic)."""
     mkdir_p_or_die(directory, "could not create " + directory)
-    if not file_write_atomic(saved, text, False):
+    if not file_write_atomic(saved, text, make_directory=False):
         die("could not save the breakdown draft to " + saved)
 
 

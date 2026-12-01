@@ -11,7 +11,9 @@ take a stand-in for.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from typing import Any, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+
 
 # A range of lines, (first, last), both included.
 Range = Tuple[int, int]
@@ -123,88 +125,102 @@ def deleted_ranges(git, old: str, new: str, path: str, start: int, end: int) -> 
     return deleted_in(hunk_rows(diff.text) if diff is not None else [], start, end)
 
 
-def _held_lines(git, old: str, commit: str, path: str, ranges: Sequence[Range]) -> bool:
-    """Whether <commit> holds some line of the <ranges>, lines of <path> at
-    <old>: the diff from <old> to <commit> does not delete it outright."""
-    deleted = deleted_ranges(git, old, commit, path, ranges[0][0], ranges[-1][1])
-    return any(range_segments(lo, hi, deleted) for lo, hi in ranges)
+@dataclass(frozen=True)
+class _FiledLines:
+    """The history of a file's filed lines: the git adapter <git> reads
+    <path> at <old>, the commit that filed them, against <ref>. Each method
+    takes only what varies between its calls: the <ranges>, lines of <path>
+    at <old>, and for held, the commit it asks about."""
 
+    git: Any
+    old: str
+    ref: str
+    path: str
 
-def _ever_held(git, old: str, ref: str, path: str, ranges: Sequence[Range]) -> bool:
-    """Whether some line of the <ranges>, lines of <path> at <old>, a commit
-    off <ref>, was held by the merge base of the two or by a commit on <ref>
-    since it - False for lines that never reached <ref>. A lookup that fails
-    proves nothing about the lines, so they count as held: the caller takes
-    them as deleted."""
-    base = git.merge_base(old, ref)
-    if base is None:
-        return True
-    if _held_lines(git, old, base, path, ranges):
-        return True
-    commits = git.file_commits(ref, old, path)
-    if commits is None:
-        return True
-    return any(_held_lines(git, old, commit, path, ranges) for commit in commits)
+    def held(self, commit: str, ranges: Sequence[Range]) -> bool:
+        """Whether <commit> holds some line of the <ranges>: the diff from
+        <old> to <commit> does not delete it outright."""
+        deleted = deleted_ranges(
+            self.git, self.old, commit, self.path, ranges[0][0], ranges[-1][1]
+        )
+        return any(range_segments(lo, hi, deleted) for lo, hi in ranges)
 
+    def ever_held(self, ranges: Sequence[Range]) -> bool:
+        """Whether some line of the <ranges>, <old> a commit off <ref>, was
+        held by the merge base of the two or by a commit on <ref> since it -
+        False for lines that never reached <ref>. A lookup that fails proves
+        nothing about the lines, so they count as held: the caller takes them
+        as deleted."""
+        base = self.git.merge_base(self.old, self.ref)
+        if base is None:
+            return True
+        if self.held(base, ranges):
+            return True
+        commits = self.git.file_commits(self.ref, self.old, self.path)
+        if commits is None:
+            return True
+        return any(self.held(commit, ranges) for commit in commits)
 
-def _squash_deleting_commit(
-    git, old: str, ref: str, path: str, ranges: Sequence[Range]
-) -> Optional[str]:
-    """The commit on <ref>'s first-parent line that deleted the newest of the
-    <ranges> - lines of <path> at <old>, a commit off <ref>, deleted by <ref>
-    - or None. Off <ref>, the lines reached it through a squash commit, so the
-    deleting commit is the newest one since which every line stays deleted:
-    walking back, the one after the first commit that still holds one."""
-    commits = git.first_parent_file_commits(ref, old, path)
-    if commits is None:
-        return None
-    after = None
-    for commit in commits:
-        if _held_lines(git, old, commit, path, ranges):
+    def squash_deleting_commit(self, ranges: Sequence[Range]) -> Optional[str]:
+        """The commit on <ref>'s first-parent line that deleted the newest of
+        the <ranges> - <old> a commit off <ref>, the lines deleted by <ref> -
+        or None. Off <ref>, the lines reached it through a squash commit, so
+        the deleting commit is the newest one since which every line stays
+        deleted: walking back, the one after the first commit that still
+        holds one."""
+        commits = self.git.first_parent_file_commits(self.ref, self.old, self.path)
+        if commits is None:
+            return None
+        after = None
+        for commit in commits:
+            if self.held(commit, ranges):
+                return after
+            after = commit
+        # No commit since the merge base holds any of them: the merge base
+        # held them when the oldest commit touching the file deleted them.
+        base = self.git.merge_base(self.old, self.ref)
+        if base is not None and self.held(base, ranges):
             return after
-        after = commit
-    # No commit since the merge base holds any of them: the merge base held
-    # them when the oldest commit touching the file deleted them.
-    base = git.merge_base(old, ref)
-    if base is not None and _held_lines(git, old, base, path, ranges):
-        return after
-    return None
-
-
-def _deleting_commit(git, old: str, ref: str, path: str, ranges: Sequence[Range]) -> Optional[str]:
-    """The commit that deleted the <ranges>, lines of <path> at <old> that
-    <ref> no longer has - the newest such commit when several deleted them -
-    or None when the exact lookup fails. A reverse blame names, for each
-    line, the commit it last existed in, and its deleting commit is the
-    oldest since that one to touch the file."""
-    ref_sha = git.resolve_commit(ref)
-    if ref_sha is None:
         return None
-    deleters = set()
-    off_branch = False
-    for lo, hi in ranges:
-        last_seen = git.blame_last_seen(old, ref, path, lo, hi)
-        if not last_seen:
+
+    def deleting_commit(self, ranges: Sequence[Range]) -> Optional[str]:
+        """The commit that deleted the <ranges>, lines <ref> no longer has -
+        the newest such commit when several deleted them - or None when the
+        exact lookup fails. A reverse blame names, for each line, the commit
+        it last existed in, and its deleting commit is the oldest since that
+        one to touch the file."""
+        ref_sha = self.git.resolve_commit(self.ref)
+        if ref_sha is None:
             return None
-        for last in last_seen:
-            if last == ref_sha:
+        deleters = set()
+        off_branch = False
+        for lo, hi in ranges:
+            last_seen = self.git.blame_last_seen(
+                self.old, self.ref, self.path, lo, hi
+            )
+            if not last_seen:
                 return None
-            if not git.is_ancestor(last, ref):
-                off_branch = True
-                continue
-            since_last = git.file_commits_oldest_first(ref, last, path)
-            if not since_last:
+            for last in last_seen:
+                if last == ref_sha:
+                    return None
+                if not self.git.is_ancestor(last, self.ref):
+                    off_branch = True
+                    continue
+                since_last = self.git.file_commits_oldest_first(
+                    self.ref, last, self.path
+                )
+                if not since_last:
+                    return None
+                deleters.add(since_last[0])
+        if off_branch:
+            deleter = self.squash_deleting_commit(ranges)
+            if deleter is None:
                 return None
-            deleters.add(since_last[0])
-    if off_branch:
-        deleter = _squash_deleting_commit(git, old, ref, path, ranges)
-        if deleter is None:
-            return None
-        deleters.add(deleter)
-    for commit in git.file_commits(ref, old, path) or []:
-        if commit in deleters:
-            return commit
-    return None
+            deleters.add(deleter)
+        for commit in self.git.file_commits(self.ref, self.old, self.path) or []:
+            if commit in deleters:
+                return commit
+        return None
 
 
 def _settled(detail: Optional[str]) -> Fate:
@@ -244,8 +260,9 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     # say - unless an off-ref SHA's deleted lines no commit on the ref ever
     # held: then the rest of the lines are followed.
     deleted = deleted_in(rows, start, end)
-    if deleted and (not off_ref or _ever_held(git, filed_sha, ref, path, deleted)):
-        return _settled(_deleting_commit(git, filed_sha, ref, path, deleted) or file_commit)
+    filed = _FiledLines(git, filed_sha, ref, path)
+    if deleted and (not off_ref or filed.ever_held(deleted)):
+        return _settled(filed.deleting_commit(deleted) or file_commit)
     follow = []
     for lo, hi in range_segments(start, end, deleted):
         new_start, new_end = map_line(rows, lo), map_line(rows, hi)
