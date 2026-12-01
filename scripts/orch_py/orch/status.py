@@ -14,14 +14,13 @@ import glob
 import os
 from typing import List, Mapping, Optional
 
+from orch.base import LookupAdapters
 from orch.checkout import checkout_holding, checkouts_or_die
 from orch.common import stdout_write
 from orch.flow_state import flow_base_fallback_into, flow_state_file, require_state_read
-from orch.gh import adapter_of
 from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.host import flow_cmd
-from orch.repo import RepoPin
 from orch.review import review_budget_fallback
 
 # The keys the flow lines read, in one read.
@@ -29,13 +28,15 @@ FLOW_KEYS = ("slug", "phase", "issue", "branch", "pr", "iteration", "redo_count"
              "budget")
 
 
-def flow_lines(root: str, state_file: str, gh_of, git, pin, env: Mapping[str, str]) -> str:
+def flow_lines(root: str, state_file: str, adapters: LookupAdapters,
+               env: Mapping[str, str]) -> str:
     """The flow lines of the flow recorded in <state_file>, in the checkout
-    at <root>: the base the default branch where none is recorded, the review
-    budget DEFAULT_BUDGET where none can be counted, and every handoff written
-    so far, by its path under <root>. Dies when the state cannot be read."""
+    at <root>: the base the default branch where none is recorded, read
+    through the lookup's adapters <adapters>, the review budget
+    DEFAULT_BUDGET where none can be counted, and every handoff written so
+    far, by its path under <root>. Dies when the state cannot be read."""
     state = require_state_read(state_file, env, FLOW_KEYS, 1)
-    base = flow_base_fallback_into(state["base"], gh_of, git, pin)
+    base = flow_base_fallback_into(state["base"], adapters)
     lines = [
         "flow:      " + state["slug"],
         "phase:     " + state["phase"],
@@ -89,10 +90,10 @@ def run(
     default branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    pin = RepoPin(env, git) if pin is None else pin
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
-        stdout_write(flow_lines(root, state_file, adapter_of(gh, env, pin), git, pin, env))
+        adapters = LookupAdapters.of(gh, git, env, pin)
+        stdout_write(flow_lines(root, state_file, adapters, env))
     else:
         stdout_write("No active flow. Run %s from an approved plan.\n" % flow_cmd(env, "start"))
     stdout_write(others(git, root))

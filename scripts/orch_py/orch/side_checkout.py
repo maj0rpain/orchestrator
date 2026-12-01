@@ -23,7 +23,7 @@ from contextlib import contextmanager, redirect_stdout
 from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
                     Tuple)
 
-from orch.base import base_in_effect, default_branch, recorded_base_of
+from orch.base import LookupAdapters, base_in_effect, default_branch, recorded_base_of
 from orch.branch import branch_issue_of
 from orch.checkout import (checkout_branch, checkout_gitdir_into, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
@@ -503,14 +503,14 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
 
 def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, Callable[[], str]]:
     """<side_run> with its gh asking GitHub for the default branch once
-    (pr's DefaultOnce), and the default branch read through it: the one memo
-    of the default branch, which a sweep, its merged-PR closes and add
-    share."""
+    (pr's DefaultOnce), and the default branch read through it, the lookup's
+    adapters carrying it: the one memo of the default branch, which a sweep,
+    its merged-PR closes and add share."""
     from orch.pr import DefaultOnce
 
     once = DefaultOnce(side_run.gh)
-    pin = RepoPin(side_run.env, side_run.git)
-    return side_run._replace(gh=once), lambda: default_branch(once, side_run.git, pin).name
+    adapters = LookupAdapters(lambda: once, side_run.git, RepoPin(side_run.env, side_run.git))
+    return side_run._replace(gh=once), lambda: default_branch(adapters).name
 
 
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:

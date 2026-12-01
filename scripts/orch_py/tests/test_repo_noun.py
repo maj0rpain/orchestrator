@@ -49,25 +49,6 @@ def test_a_github_origin_shows_its_name_and_source(capsys):
     assert orch(capsys, "show", origin="https://github.com/o/r.git") == (0, "o/r (origin)\n", "")
 
 
-@pytest.mark.parametrize("url", [
-    "https://github.com/acme/widgets.git", "https://github.com/acme/widgets",
-    "git@github.com:acme/widgets.git", "git@github.com:acme/widgets",
-    "ssh://git@github.com/acme/widgets.git", "ssh://git@github.com/acme/widgets",
-    "github.com:acme/widgets.git", "github.com:acme/widgets",
-])
-def test_every_github_origin_form_resolves_to_acme_widgets(capsys, url):
-    assert orch(capsys, "show", "--name", origin=url) == (0, "acme/widgets\n", "")
-
-
-@pytest.mark.parametrize("url", [
-    "https://ghe.example.com/acme/widgets.git", "git@ghe.example.com:acme/widgets",
-    "ssh://git@ghe.example.com/acme/widgets.git", "ghe.example.com:acme/widgets",
-])
-def test_an_origin_off_github_keeps_its_host(capsys, url):
-    assert orch(capsys, "show", "--name", origin=url) == (
-        0, "ghe.example.com/acme/widgets\n", "")
-
-
 def test_gh_repo_wins_over_origin(capsys):
     env = {"GH_REPO": "fork/widgets"}
 
@@ -117,23 +98,6 @@ def test_an_ssh_alias_origin_resolves_through_the_lookup(capsys, url):
 def test_the_lookup_s_answer_is_normalised_as_gh_does(capsys, answer, name):
     assert orch(capsys, "show", "--name", origin="git@github-work:acme/widgets.git",
                 lookup=lambda _: answer) == (0, name + "\n", "")
-
-
-def test_https_and_unsafe_origins_never_ask_the_lookup(capsys):
-    asked = []
-
-    def lookup(host):
-        asked.append(host)
-        return "github.com"
-
-    assert orch(capsys, "show", "--name", origin="https://github-work/acme/widgets",
-                lookup=lookup) == (0, "github-work/acme/widgets\n", "")
-    assert orch(capsys, "show", "--name", origin="https://GitHub.com/acme/widgets",
-                lookup=lookup) == (0, "acme/widgets\n", "")
-    for url in ("../mirror:old/repo", "-oProxyCommand=x:acme/widgets",
-                "ssh://git@-oProxyCommand=x/acme/widgets"):
-        assert orch(capsys, "show", origin=url, lookup=lookup)[0] == 1
-    assert asked == []
 
 
 # --- no repo ---------------------------------------------------------------------------

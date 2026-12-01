@@ -1,21 +1,39 @@
 """The base module's default-branch lookup, as the bash lookup found it:
 GitHub's answer through the repo pin when it names a branch, else
-origin/HEAD's branch, else main - the name and its source, never a failure."""
+origin/HEAD's branch, else main - the name and its source, never a failure -
+and the readers on it, each taking the lookup's adapters whole and making the
+gh adapter only when GitHub is asked."""
 from __future__ import annotations
 
-from orch.base import default_branch
+import pytest
+
+from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
+from orch.flow_state import flow_base_fallback_into
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
 from conftest import GH_502, GITHUB_ORIGIN
 
+BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
-def lookup(seed, git, pin=None):
-    """The lookup on the gh fake over <seed>'s store, its repo pinned by
-    <pin>, a pin on <git>'s origin when None."""
-    pin = RepoPin({}, git) if pin is None else pin
-    return default_branch(FakeGh(seed.store, {}, pin=pin, sleep=lambda _: None), git, pin)
+
+def lookup(seed, git):
+    """The lookup on the gh fake over <seed>'s store, its repo pinned to
+    <git>'s origin."""
+    pin = RepoPin({}, git)
+    gh = FakeGh(seed.store, {}, pin=pin, sleep=lambda _: None)
+    return default_branch(LookupAdapters(lambda: gh, git, pin))
+
+
+def unmade(git):
+    """The lookup's adapters on <git>, a pin on its origin, with a gh maker
+    that fails the test if it is ever called."""
+
+    def never():
+        raise AssertionError("the gh adapter was made")
+
+    return LookupAdapters(never, git, RepoPin({}, git))
 
 
 def branches(*names):
@@ -35,9 +53,11 @@ def test_github_s_answer_wins_when_it_names_a_branch(seed):
     assert lookup(seed, git) == ("trunk", "github")
 
 
-def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed):
-    seed.default_branch("not a branch")
-    git = branches("develop")
+@pytest.mark.parametrize("answer", ["not a branch", BANNER + "\n", "\n"],
+                         ids=["not-a-branch", "banner", "empty"])
+def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed, answer):
+    seed.default_branch(answer)
+    git = branches("trunk", "develop")
     git.seed("origin_head_branch", answer="develop")
 
     assert lookup(seed, git) == ("develop", "origin-head")
@@ -53,16 +73,6 @@ def test_a_failed_github_read_falls_through_with_no_death_or_warning(seed, capsy
     assert capsys.readouterr() == ("", "")
 
 
-def test_github_is_not_asked_when_no_repo_resolves(seed):
-    seed.default_branch("trunk")
-    git = FakeGit()
-    for name in ("trunk", "develop"):
-        git.seed("is_branch_name", name, answer=True)
-    git.seed("origin_head_branch", answer="develop")
-
-    assert lookup(seed, git, pin=RepoPin({}, git)) == ("develop", "origin-head")
-
-
 def test_origin_head_must_name_a_branch_or_main_is_the_guess(seed):
     git = branches()
     git.seed("origin_head_branch", answer="not a branch")
@@ -72,3 +82,27 @@ def test_origin_head_must_name_a_branch_or_main_is_the_guess(seed):
 
 def test_main_is_the_guess_when_nothing_answers(seed):
     assert lookup(seed, branches("main")) == ("main", "fallback")
+
+
+def test_no_gh_adapter_is_made_when_no_repo_resolves():
+    git = FakeGit()
+    git.seed("is_branch_name", "develop", answer=True)
+    git.seed("origin_head_branch", answer="develop")
+
+    assert default_branch(unmade(git)) == ("develop", "origin-head")
+
+
+def test_a_base_setting_answers_with_no_gh_adapter_made():
+    git = FakeGit(GITHUB_ORIGIN, local_config={"orchestrator.base": "release"})
+
+    assert base_branch_into(unmade(git)) == "release"
+
+
+def test_a_branch_recording_its_base_answers_with_no_gh_adapter_made():
+    git = FakeGit(GITHUB_ORIGIN, local_config={"branch.feature.orchestrator-base": "develop"})
+
+    assert recorded_base_into(unmade(git), "feature") == "develop"
+
+
+def test_a_flow_recording_its_base_answers_with_no_gh_adapter_made():
+    assert flow_base_fallback_into("release", unmade(FakeGit(GITHUB_ORIGIN))) == "release"

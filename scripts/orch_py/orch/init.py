@@ -12,17 +12,16 @@ import os
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.base import base_branch_into
+from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import refuse_busy_checkout
 from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, normalize_slug, plain_number,
                          stderr_write, stdout_write)
 from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed, phase_write
-from orch.gh import adapter_of, label_listed, open_issue_read
+from orch.gh import label_listed, open_issue_read
 from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_allowlist,
                                      planning_allowlist_text, planning_record)
-from orch.repo import RepoPin
 from orch.side_checkout import archive_flow, archive_root
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
@@ -166,18 +165,16 @@ def run(
     # checkout: init archives it below and proceeds.
     refuse_busy_checkout(git, root, env, "flow", "branch")
     require_clean_outside_allowlist(git)
-    pin = RepoPin(env, git) if pin is None else pin
-    gh_of = adapter_of(gh, env, pin)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
-        gh = gh_of()
-        validate_adopted_issue(gh, root, issue)
-        warn_issue(gh, issue, env)
+        validate_adopted_issue(adapters.gh(), root, issue)
+        warn_issue(adapters.gh(), issue, env)
     # The whole seed is built before anything is written, so a build that
     # fails leaves the previous state untouched. Its base is the base branch
     # in effect now: the base setting, else the default branch.
-    base = base_branch_into(gh_of(), git, pin)
+    base = base_branch_into(adapters)
     try:
         seed = flow_state_seed(slug, issue, base, clock)
     except (KeyError, ValueError):
