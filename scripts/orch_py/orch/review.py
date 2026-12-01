@@ -23,8 +23,9 @@ what doctor's CI check reads.
 
 Doctor's three review checks (orch/doctor.py) read their answers here in
 process: review_terminal_report, the terminal-state check's classification as
-a TerminalReport of its word, detail and record path; ci_probe, the CI check's verdict over the required checks;
-and standards_resolve_source, the Standards declaration check's resolution.
+a TerminalReport of its word, detail and record path; ci_probe, the CI
+check's verdict over the required checks; and standards_resolve_source, the
+Standards declaration check's resolution.
 
 run(argv, root) takes the arguments after `review`, as orch.sh would hand them
 on, and returns the exit code; every error dies through orch.common.die, with
@@ -773,8 +774,9 @@ class TerminalReport(NamedTuple):
     """review_terminal_report's answer: <word>, the classification (ready,
     stop, none, pending, interrupted, malformed or unreadable); <detail>,
     the lines after it joined with newlines, its trailing newlines stripped,
-    so the unreadable answer's blank tail goes here; and <record>, the path
-    of the record the malformed remedy names, "" for every other word."""
+    so the unreadable answer's blank tail is dropped here, once; and
+    <record>, the path of the record the malformed remedy names, "" for
+    every other word."""
 
     word: str
     detail: str
@@ -1327,7 +1329,7 @@ def _ready(args: List[str], call: ReviewCall) -> None:
              " remove it" % (pr, flow_cmd(call.env, "finish")))
 
 
-_VERBS: Dict[str, Callable[..., Optional[int]]] = {
+_VERBS: Dict[str, Callable[[List[str], ReviewCall], Optional[int]]] = {
     "begin": _begin,
     "path": _path,
     "file": _file,
