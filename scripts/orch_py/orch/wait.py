@@ -2,8 +2,8 @@
 went with the bash review noun: the block a re-callable command's call
 (ADR-0065) waits at most, ORCH_WAIT_BLOCK seconds (default 570, under a host
 tool call's 600), and the line a call ends on when its block is spent with
-no outcome; and the stored total of a re-callable wait (GLOSSARY.md) that
-polls against a total counted from its first call.
+no outcome; and the stored total of a re-callable wait that polls
+against a total counted from its first call.
 
 The stored total is the file $ORCH/wait/<key>, <key> the git blob hash of the
 text naming the wait, holding two lines: the epoch second of the first call,
@@ -16,7 +16,7 @@ reading and advancing of the file (ADR-0067).
 A GitHub rate limit met inside a re-callable wait is this module's too: the
 open wait (OpenWait) decides whether a limit wait fits in what is left of
 the block, and when it does not, sleeps the rest and leaves its mark, which
-the wait's check then ends the call on as still running. The stored total
+the wait's limited_check then ends the call on as still running. The stored total
 is one open wait; the provisional guard (Guard), "pending-<name>.limited"
 under the wait folder, is the other, for a read made before the wait's key
 is known, and ends the call storing no total. gh.py's Limits asks the open
@@ -42,7 +42,8 @@ STILL_RUNNING = 75
 def wait_block(env: Mapping[str, str], code: int = 1) -> str:
     """ORCH_WAIT_BLOCK as <env> sets it, else its default, checked as a poll
     knob: its text, as the still-running line names it. A
-    bad value dies exit <code>, 2 for a command that dies through die2."""
+    bad value dies exit <code>, 2 for a command that dies through
+    die(message, 2)."""
     block = env.get("ORCH_WAIT_BLOCK", "") or WAIT_BLOCK_DEFAULT
     require_poll_knobs([("ORCH_WAIT_BLOCK", block)], code)
     return block
@@ -71,18 +72,20 @@ def _awk_number(value: float) -> str:
 
 class OpenWait:
     """What a call's open re-callable wait holds for a GitHub rate limit met
-    inside it: its ".limited" mark, the block, and the call's start the
-    block is measured from. <clock> and
+    inside it: its ".limited" mark, the block, the call's start the
+    block is measured from, and <code>, the exit its wait store's deaths
+    use, chosen when the wait is opened. <clock> and
     <sleep> are the time and the sleep a test hands in. The gh adapter's
     Limits asks limit_fits before it waits a limit out."""
 
     def __init__(self, mark: str, block: str, clock: Callable[[], float],
-                 sleep: Callable[[float], None], call_start: int) -> None:
+                 sleep: Callable[[float], None], call_start: int, code: int) -> None:
         self.mark = mark
         self.block = block
         self.clock = clock
         self.sleep = sleep
         self.call_start = call_start
+        self.code = code
 
     def _elapsed(self, start: int, slept: str) -> float:
         """The larger of the wall clock since <start> and <slept>."""
@@ -113,6 +116,12 @@ class OpenWait:
         rm_f(self.mark)
         return True
 
+    def limited_check(self) -> bool:
+        """False, the mark consumed, when a limit the block
+        could not hold left it - for the caller to end on still_running,
+        storing nothing; True otherwise."""
+        return not self._marked()
+
 
 class Guard(OpenWait):
     """The provisional guard of a read that runs before the wait's key is
@@ -122,21 +131,17 @@ class Guard(OpenWait):
     @classmethod
     def open(cls, orch_dir: str, name: str, block: str,
              clock: Callable[[], float] = time.time,
-             sleep: Callable[[float], None] = time.sleep) -> "Guard":
+             sleep: Callable[[float], None] = time.sleep, code: int = 1) -> "Guard":
         """The guard of <name> opened, the wait folder under
-        <orch_dir> made and any old mark cleared."""
+        <orch_dir> made and any old mark cleared. Dies exit <code> when the
+        folder cannot be made."""
         call_start = int(clock())
         folder = orch_dir + "/wait"
-        mkdir_p_or_die(folder, "could not create " + folder)
-        guard = cls("%s/pending-%s.limited" % (folder, name), block, clock, sleep, call_start)
+        mkdir_p_or_die(folder, "could not create " + folder, code)
+        guard = cls("%s/pending-%s.limited" % (folder, name), block, clock, sleep, call_start,
+                    code)
         rm_f(guard.mark)
         return guard
-
-    def check(self) -> bool:
-        """False, the mark consumed, when a limit the block
-        could not hold left it - for the caller to end on still_running,
-        storing nothing; True otherwise."""
-        return not self._marked()
 
 
 class StoredTotal(OpenWait):
@@ -148,8 +153,8 @@ class StoredTotal(OpenWait):
 
     def __init__(self, path: str, start: str, slept: str, block: str,
                  clock: Callable[[], float], sleep: Callable[[float], None],
-                 call_start: int) -> None:
-        super().__init__(path + ".limited", block, clock, sleep, call_start)
+                 call_start: int, code: int) -> None:
+        super().__init__(path + ".limited", block, clock, sleep, call_start, code)
         self.file = path
         self.start = start
         self.slept = slept
@@ -159,21 +164,21 @@ class StoredTotal(OpenWait):
     def open(cls, orch_dir: str, key: str, block: str,
              clock: Callable[[], float] = time.time,
              sleep: Callable[[float], None] = time.sleep,
-             call_start: Optional[int] = None) -> "StoredTotal":
+             call_start: Optional[int] = None, code: int = 1) -> "StoredTotal":
         """Finds or creates the stored total for the wait <key>
         names under <orch_dir>/wait, a total whose lines are not numbers
         started afresh - 0 slept from now - and stored at once. The call's
         block is measured from <call_start>, a guard's opened before it,
-        else from now. Dies when the key, the folder or the total cannot be
-        made."""
+        else from now. Dies exit <code> when the key, the folder or the
+        total cannot be made, as every later store of the total does."""
         if call_start is None:
             call_start = int(clock())
         try:
             hashed = blob_hash(key)
         except UnicodeEncodeError:
-            die("could not key the wait")
+            die("could not key the wait", code)
         folder = orch_dir + "/wait"
-        mkdir_p_or_die(folder, "could not create " + folder)
+        mkdir_p_or_die(folder, "could not create " + folder, code)
         path = "%s/%s" % (folder, hashed)
         lines = file_lines(path) if os.path.isfile(path) else []
         start = lines[0] if lines else ""
@@ -181,7 +186,7 @@ class StoredTotal(OpenWait):
         fresh = not plain_number(start) or not is_number(slept)
         if fresh:
             start, slept = "%d" % int(clock()), "0"
-        total = cls(path, start, slept, block, clock, sleep, call_start)
+        total = cls(path, start, slept, block, clock, sleep, call_start, code)
         if fresh:
             total._store()
         return total
@@ -200,21 +205,22 @@ class StoredTotal(OpenWait):
         """What this call has blocked."""
         return self._elapsed(self.call_start, self.blocked)
 
-    def _store(self) -> bool:
+    def _store(self) -> None:
         """The store a still-running call ends on, and open's of a fresh
-        total: the start and the seconds slept written to the file, then
-        False, for tick's caller to end the call as still running; dies when
-        the total cannot be stored."""
+        total: the start and the seconds slept written to the file; dies
+        exit the open wait's code when the total cannot be stored."""
         if not file_write_atomic(self.file, "%s\n%s\n" % (self.start, self.slept)):
-            die("could not store the wait")
-        return False
+            die("could not store the wait", self.code)
 
     def limited_check(self) -> bool:
         """False, the mark consumed and the total
         stored, when a limit the block could not hold left the mark - for
         the caller to end on still_running; True otherwise. Called after
         each probe of a poll loop."""
-        return self._store() if self._marked() else True
+        if not self._marked():
+            return True
+        self._store()
+        return False
 
     def tick(self, interval: str) -> bool:
         """One turn of a poll loop's wait. True once
@@ -225,11 +231,13 @@ class StoredTotal(OpenWait):
         block = float(self.block)
         spent = self._spent()
         if not spent < block:
-            return self._store()
+            self._store()
+            return False
         nap = _awk_number(min(float(interval), block - spent))
         self.sleep(float(nap))
         self.slept = "%.3f" % (float(self.slept) + float(nap))
         self.blocked = "%.3f" % (float(self.blocked) + float(nap))
         if not self._spent() < block:
-            return self._store()
+            self._store()
+            return False
         return True

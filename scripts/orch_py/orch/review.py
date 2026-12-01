@@ -538,15 +538,15 @@ def review_ci_wait(call: _CiCall, root: str, env: Mapping[str, str],
                         (CI_INTERVAL[0], interval)], 2)
     block = wait_block(env, 2)
     orch_dir = "%s/%s" % (root, ORCH_DIR_NAME)
-    guard = Guard.open(orch_dir, call.pr, block, clock, sleep)
+    guard = Guard.open(orch_dir, call.pr, block, clock, sleep, code=2)
     call.gh.limits.wait = guard
     call.refs_read()
-    if not guard.check():
+    if not guard.limited_check():
         return still_running(block)
     if call.refs_unread():
         return 1
     total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
-                             sleep, call_start=guard.call_start)
+                             sleep, call_start=guard.call_start, code=2)
     call.gh.limits.wait = total
     elapsed = total.taken()
     call.context(int(total.start))
