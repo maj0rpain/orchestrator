@@ -180,8 +180,8 @@ def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, 
         "", "orch: usage: orch.sh issue labels <n>...\n", 1)
 
 
-# --- the entry script --------------------------------------------------------
-# orch.sh itself: its python3 refusal and its handoff of every argument to the
+# --- orch.sh itself ----------------------------------------------------------
+# Its python3 refusal and its handoff of every argument to the
 # package, which owns the unknown-command and outside-a-checkout deaths.
 
 OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
