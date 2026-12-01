@@ -22,6 +22,7 @@ from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot, s
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
+from orch.session_log import SessionLog, session_log_read
 from test_autopilot import ORIGIN, plan_comment
 
 LAUNCHER = "fake-claude"
@@ -749,6 +750,21 @@ def test_a_rejecting_event_with_no_resets_at_falls_back_to_the_hour(w):
            + "Claude AI usage limit reached|%d\n" % R2)
 
     assert (kind(w), w.limit()) == ("limited", iso(NOW + 3600) + "\n")
+
+
+@pytest.mark.parametrize("log,said", [
+    (rl_event("allowed", 0.1, R1, "allowed", 0.1, R3) + "\n" + result_log("done"),
+     SessionLog(False, None, None, "done")),
+    (rl_event("rejected", 1, R1, "rejected", 0.8, R3) + "\n", SessionLog(True, R3, R1, "")),
+    (rl_event("rejected", 1, None, "allowed", 0.2, None) + "\n"
+     + "Claude AI usage limit reached|%d\n" % R2, SessionLog(True, None, None, "")),
+], ids=["no-rejecting-window", "rejecting-with-reset", "rejecting-without-reset"])
+def test_the_session_log_read_answers_the_last_rate_limit_event_s_rejecting_window(
+        tmp_path, log, said):
+    path = tmp_path / "session.log"
+    path.write_text(log)
+
+    assert session_log_read(str(path), NOW) == said
 
 
 def test_no_reset_with_a_later_early_pause_keeps_the_hour_fallback_in_the_comment(w):

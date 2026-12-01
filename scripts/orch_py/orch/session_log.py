@@ -10,7 +10,7 @@ import json
 import math
 import re
 import time
-from typing import Any, List, NamedTuple, Optional
+from typing import Any, List, NamedTuple, Optional, Tuple
 
 from orch.common import jq_alternative, lines_of, read_raw
 
@@ -90,27 +90,27 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _rejecting_reset(event: Any) -> Any:
-    """The last rate_limit_event's verdict: "none" when no window (top
-    level or under unifiedWindows) has a status other than allowed or
-    allowed_warning; else the latest resetsAt among those windows, floored,
-    or None when none of them names one. An event of an unexpected shape
-    reads as "none"."""
+def _rejecting_reset(event: Any) -> Tuple[bool, Optional[int]]:
+    """The last rate_limit_event's verdict, as (rejecting, reset): (False,
+    None) when no window (top level or under unifiedWindows) has a status
+    other than allowed or allowed_warning; else True with the latest
+    resetsAt among those windows, floored, or with None when none of them
+    names one. An event of an unexpected shape rejects nothing."""
     info = jq_alternative(event.get("rate_limit_info") if isinstance(event, dict) else None, {})
     if not isinstance(info, dict):
-        return "none"
+        return False, None
     windows = jq_alternative(info.get("unifiedWindows"), {})
     if isinstance(windows, dict):
         windows = list(windows.values())
     elif not isinstance(windows, list):
-        return "none"
+        return False, None
     allowed = ("allowed", "allowed_warning")
     rejecting = [w for w in [info] + windows if isinstance(w, dict)
                  and jq_alternative(w.get("status"), "allowed") not in allowed]
     if not rejecting:
-        return "none"
+        return False, None
     resets = [math.floor(w["resetsAt"]) for w in rejecting if _number(w.get("resetsAt"))]
-    return max(resets) if resets else None
+    return True, (max(resets) if resets else None)
 
 
 def _early(event: Any) -> Optional[int]:
@@ -172,9 +172,9 @@ def session_log_read(path: str, now: float) -> SessionLog:
     result = result if isinstance(result, str) else ""
     early = _early(last_rate_limit)
     reply = _reply(result)
-    rejecting = _rejecting_reset(last_rate_limit)
-    if rejecting != "none":
-        return SessionLog(True, rejecting, early, reply)
+    rejecting, reset = _rejecting_reset(last_rate_limit)
+    if rejecting:
+        return SessionLog(True, reset, early, reply)
     hits = [found.group(0) for line in plain + result.split("\n")
             for found in LIMIT_PATTERN.finditer(line)]
     if not hits:
