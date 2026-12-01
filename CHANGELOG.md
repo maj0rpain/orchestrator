@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.51
+
+Trim the review pass's tests, with no change to any behaviour: the `begin`
+tests drop their origin/HEAD and `main`-guess base rows, which the base
+module's `default_branch` tests already cover, keeping the row where
+GitHub's default-branch answer becomes the base; and the `known-items` tests'
+fixture holding the known-items and deviations files is renamed from `kp` to
+`files_dir`.
+
 ## 7.0.50
 
 Tidy the docs linter's names and shapes, with no change to any check: the
