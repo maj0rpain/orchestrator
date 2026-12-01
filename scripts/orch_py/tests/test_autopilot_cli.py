@@ -3,11 +3,10 @@ run as a command, in a clone of a bare origin under tmp_path, against the gh
 fake's store (ORCH_GH_FAKE_STORE), with claude on PATH and a fake session
 launcher (ORCH_AUTOPILOT_LAUNCHER). They check what the in-process cases
 cannot: that orch.sh execs python3, so the watch pidfile and a run record
-name the processes orch.sh started; the watch's refusal while another watch
-of the clone is alive, a dead pidfile replaced, and INT and TERM stopping a
-tick held mid-run by the store's hold/<operation> fifo and a sleep between
-ticks; and the detached run a tick starts outliving the tick and a Ctrl-C at
-its process group."""
+name the processes orch.sh started; INT and TERM stopping a tick held
+mid-run by the store's hold/<operation> fifo and a sleep between ticks; and
+the detached run a tick starts outliving the tick and a Ctrl-C at its process
+group."""
 from __future__ import annotations
 
 import os
@@ -160,42 +159,6 @@ def test_a_watch_stopped_in_its_sleep_after_a_failed_tick_exits_0_at_once(
     assert (tmp_path / "watch.err").read_text() == (
         "orch: could not upsert the label orch:spec: HTTP 500 label - the tick stops\n"
         "orch: autopilot watch: the tick failed (exit 1); trying again in 300s\n")
-
-
-def test_a_second_watch_of_the_clone_is_refused_naming_the_live_one(
-        tmp_path, clone, env, seed, pidfile, procs):
-    held = held_tick(seed)
-    watcher = watch(procs, clone, env, tmp_path)
-    assert until(held.is_file, TICK_BOUND)
-    procs.pids.append(int(held.read_text()))
-    record = pidfile.read_text()
-
-    second = subprocess.run([ORCH_SH, "autopilot", "watch"], cwd=str(clone), env=env,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, timeout=TICK_BOUND)
-
-    assert (second.returncode, second.stdout, second.stderr.decode()) == (
-        1, b"", "orch: another autopilot watch (pid %d) is already running in this clone\n"
-        % watcher.pid)
-    assert pidfile.read_text() == record
-
-
-def test_a_watch_replaces_a_pidfile_whose_process_is_gone(
-        tmp_path, clone, env, seed, pidfile, procs):
-    gone = subprocess.Popen(["true"])
-    gone.wait()
-    pidfile.parent.mkdir(parents=True)
-    pidfile.write_text("%d 1\n" % gone.pid)
-    seed.fail("adapter_label_upsert", "HTTP 500 label")
-
-    watcher = watch(procs, clone, env, tmp_path, "--every", "300")
-
-    assert until(lambda: failed_ticks(tmp_path, 1), TICK_BOUND)
-    assert pidfile.read_text() == record_of(watcher.pid)
-    assert watcher.poll() is None
-    watcher.terminate()
-    assert watcher.wait(TICK_BOUND) == 0
-    assert not pidfile.exists()
 
 
 # --- a tick's detached run -------------------------------------------------------

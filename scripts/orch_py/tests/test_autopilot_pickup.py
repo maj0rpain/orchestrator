@@ -25,7 +25,7 @@ import pytest
 
 from conftest import hold_flow
 from orch.side_checkout import short_slug
-from test_autopilot_tick import API_LIMIT, NOW, CountingGh, Ticker
+from test_autopilot_tick import API_LIMIT, NOW, ClaimListingCountingGh, Ticker
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
 HUMAN_SPEC = ["needs-human", "orch:spec", "ready-for-agent"]
@@ -251,7 +251,7 @@ def test_a_re_entered_review_issue_is_picked_up(p):
 # --- the flow listing and the direct read before each claim -----------------------
 
 
-class ReadCounting(CountingGh):
+class ReadCounting(ClaimListingCountingGh):
     """The counting gh fake, keeping each issue it reads directly and
     counting its listings of the flow issues."""
 
