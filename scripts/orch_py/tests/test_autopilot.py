@@ -491,7 +491,7 @@ def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_i
 # --- candidates ------------------------------------------------------------------
 
 
-class CountingGh(FakeGh):
+class OpenListingCountingGh(FakeGh):
     """The gh fake, counting its open-issue listings and its per-issue
     state-and-labels reads."""
 
@@ -558,7 +558,7 @@ def test_named_issues_get_their_verdicts_in_the_order_named_writing_nothing(
 @SESSIONS
 def test_all_walks_the_open_issues_oldest_first_in_one_listing(
         root, seed, store, capsys, env, pool):
-    gh = CountingGh(seed.store, dict(env, ORCH_ISSUE_LIST_LIMIT="14"), sleep=lambda _: None)
+    gh = OpenListingCountingGh(seed.store, dict(env, ORCH_ISSUE_LIST_LIMIT="14"), sleep=lambda _: None)
     before = snapshot(store)
 
     assert candidates(seed, root, env, "--all", gh=gh) == 0
@@ -573,7 +573,7 @@ def test_all_walks_the_open_issues_oldest_first_in_one_listing(
 @SESSIONS
 def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
         root, seed, capsys, env, pool):
-    gh = CountingGh(seed.store, env, sleep=lambda _: None)
+    gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
 
     assert (candidates(seed, root, env, "--limit", "4", gh=gh), capsys.readouterr()) == (0, (
         "1 eligible none\n"
@@ -591,7 +591,7 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
 
 @SESSIONS
 def test_named_issues_each_keep_one_direct_read(root, seed, capsys, env, pool):
-    gh = CountingGh(seed.store, env, sleep=lambda _: None)
+    gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
 
     assert candidates(seed, root, env, "1", "99", gh=gh) == 0
     assert (gh.listings, gh.issue_reads) == (0, 2)
@@ -625,7 +625,7 @@ def test_past_the_issue_list_limit_the_newest_are_dropped_with_a_warning(
 ], ids=lambda value: " ".join(value) if isinstance(value, list) else None)
 def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, env, pool,
                                                   args, message):
-    gh = CountingGh(seed.store, env, sleep=lambda _: None)
+    gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
 
     assert (candidates(seed, root, env, *args, gh=gh), capsys.readouterr()) == (
         1, ("", "orch: %s\n" % message))

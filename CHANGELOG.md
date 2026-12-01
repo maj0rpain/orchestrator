@@ -1,5 +1,47 @@
 # Changelog
 
+## 7.0.44
+
+The `ticket exists` verb's docstring states its whole exit contract: exit 0
+printing `sub-issues` or `collapsed`, exit 1 for no breakdown, and exit 2,
+never 1, for a usage error, a GitHub it cannot read, a repo it cannot pin or a
+parent that is not a plain number. The out-of-scope record for the duplicated
+"phase runs next" explanation now says the exit codes are stated in full
+there. No behaviour changes.
+
+## 7.0.43
+
+The `pr open` and `pr publish` tests run the noun through conftest's shared
+`orch_pr` and read a refusal through its `outcome`, their own copy of the
+helper gone, and the base-branch release refusal is tested once, by the case
+that also proves it comes before the body check.
+
+## 7.0.42
+
+The handoff module picks its Handoff store once: `handoff_store` returns a
+file or comment store whose methods doctor, phase advance, review, the
+spec-review prompt, redo and `handoff path` call, in place of nine
+file-or-comment switches. Its three result sets are enums, and the verbs'
+arity check returns their arguments: a behaviour-preserving refactor.
+
+## 7.0.41
+
+The autopilot tests' local gh fakes are named for what they count,
+`OpenListingCountingGh` and `ClaimListingCountingGh`, leaving the shared
+conftest `CountingGh` the only fake by that name, and the tick fake's docstring
+no longer claims rate-limit pool reads it never counts. Two end-to-end watch
+cases, the second-watch refusal and the dead-pidfile replacement, are cut from
+the suite: the in-process watch cases already check both.
+
+## 7.0.40
+
+Doctor's code sheds a dead `PrRead` field and a one-caller skip-line helper,
+moves `default_known` onto `Doctor`, and has the glossary check share
+`answer_or_fail`: a behaviour-preserving refactor. Its tests drop the direct
+`ci_probe` and Standards-resolution duplicates in `test_review_doctor.py` and a
+real-repository tag case, keeping the two behaviours only they pinned at
+doctor's report.
+
 ## 7.0.39
 
 A recorded issue or PR that is no number now reaches gh as it is, so `redo

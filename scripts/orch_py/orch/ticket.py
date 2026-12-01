@@ -600,8 +600,11 @@ def ticket_report(args: List[str], _gh_of, root: str) -> None:
 
 
 def _exists(args: List[str], gh_of, _root: str) -> int:
-    """`ticket exists <parent>`: ticket_exists's verdict printed, exit 0, or
-    nothing and exit 1 for no breakdown. A usage error exits 2, never 1."""
+    """`ticket exists <parent>`: exit 0 printing ticket_exists's verdict,
+    `sub-issues` or `collapsed`, or exit 1 printing nothing for no
+    breakdown. A usage error, a GitHub it cannot read, a repo it cannot pin
+    or a parent that is not a plain number exits 2, never 1, so a caller
+    never reads a failure as no breakdown."""
     parent = _one_arg(args, "usage: orch.sh ticket exists <parent>", 2)
     kind = ticket_exists(gh_of(), parent)
     if kind is None:

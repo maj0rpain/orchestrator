@@ -29,7 +29,7 @@ from orch.flow_state import (flow_state_file, phase_write, recorded_number, requ
                              require_value, state_write_many)
 from orch.gh import adapter_of, gh_or_die
 from orch.git import Git
-from orch.handoff import handoff_file_retire, handoff_retire, handoffs_written_from
+from orch.handoff import handoff_file_retire, handoff_store, handoffs_written_from
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
@@ -199,7 +199,7 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # partway leaves the phase as it was; the label pairs it with the review
     # records beside it. A resumed redo finds it already retired. The plan
     # handoff is never touched.
-    handoff_retire("pre-redo-" + n, handoffs_written_from("implement"), gh_of, env, root)
+    handoff_store(env, root, gh_of).retire("pre-redo-" + n, handoffs_written_from("implement"))
     redo_retire_attempt(state_file, git, gh_of, issue, state["slug"], n, resumed, branch, pr,
                         clock)
     # The prior implement phase closed every ticket it finished, so the
@@ -244,7 +244,7 @@ def spec(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # them (#279). They are retired first, before any state moves, as in redo
     # review; the folder is told apart by a UTC timestamp.
     label = "pre-redo-spec-" + dir_stamp(clock)
-    handoff_retire(label, handoffs_written_from("spec"), gh_of, env, root)
+    handoff_store(env, root, gh_of).retire(label, handoffs_written_from("spec"))
     n, resumed = redo_retire_plan(issue, state["slug"], state["branch"], state["redo_count"])
     redo_retire_attempt(state_file, git, gh_of, issue, state["slug"], n, resumed,
                         state["branch"], state["pr"], clock)
