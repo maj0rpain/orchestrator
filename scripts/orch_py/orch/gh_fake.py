@@ -17,14 +17,15 @@ the calling process's pid is written to `held`, and the call waits until
 something is written to the fifo.
 
 FakeStore seeds and reads back the store, for a test that runs orch.sh on
-it. Its readers answer the parsed values the fake itself reads, through the
-same per-field functions FakeGh reads and writes through: state_of,
-labels_of, title_of, body_of, comments_of, reason_of and duplicate_of for an
-issue; pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
-pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers, blockers_of,
-sub_issues_of, repo_labels and comment_reads; and evidence_reads,
-checks_reads, reruns, gh_calls and claim_held. A single value it lacks reads
-as None, a list as empty.
+it. Its readers answer the parsed values the fake itself reads. These go
+through the same per-field functions FakeGh reads and writes through:
+state_of, labels_of, title_of, body_of and comments_of for an issue;
+pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of, pr_base_of,
+pr_title_of and pr_labels_of for a PR; blockers_of and sub_issues_of. The
+rest read their files themselves: reason_of and duplicate_of for an issue;
+pr_numbers, repo_labels and comment_reads; and evidence_reads,
+checks_reads, reruns, gh_calls and claim_held. A single value it lacks
+reads as None, a list as empty.
 
 The store's layout (#280), the one statement of it:
 

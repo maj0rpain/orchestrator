@@ -27,8 +27,8 @@ def fake(store, sleeps=None, **env):
 
 def held(store, *parts):
     """The text of the store file at <parts>, "" where it is absent - read
-    raw, as only these tests of the layout itself do; a comment's body is
-    read through FakeStore's readers."""
+    raw, as only the tests here of the layout or the writer's encoding do;
+    every other test reads a field through FakeStore's readers."""
     path = Path(store).joinpath(*(str(p) for p in parts))
     return path.read_bytes().decode() if path.is_file() else ""
 
@@ -246,10 +246,10 @@ def test_label_create_adds_a_missing_label_and_fails_on_one_in_any_casing(seed, 
         'label with name "BUG" already exists; use `--force` to update its color'
         " and description\n"
     )
-    assert held(store, "labels") == (
-        "Bug\td73a4a\tSomething is wrong\n"
-        "finding-bundle\tc5def5\tSeveral filed findings worked as one\n"
-    )
+    assert seed.repo_labels() == [
+        "Bug\td73a4a\tSomething is wrong",
+        "finding-bundle\tc5def5\tSeveral filed findings worked as one",
+    ]
 
 
 def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed, store):
@@ -260,11 +260,11 @@ def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed
     gh.label_upsert("BUG", "ffffff", "Rewritten")
     gh.label_upsert("review:major", "d93f0b", "Review finding filed at major severity")
 
-    assert (store / "labels").read_text() == (
-        "nit\tc5def5\tSmall\n"
-        "Bug\tffffff\tRewritten\n"
-        "review:major\td93f0b\tReview finding filed at major severity\n"
-    )
+    assert seed.repo_labels() == [
+        "nit\tc5def5\tSmall",
+        "Bug\tffffff\tRewritten",
+        "review:major\td93f0b\tReview finding filed at major severity",
+    ]
 
 
 def test_a_label_upsert_seeded_to_fail_writes_nothing(store, seed):
@@ -272,7 +272,7 @@ def test_a_label_upsert_seeded_to_fail_writes_nothing(store, seed):
 
     with pytest.raises(GhFailed):
         fake(store).label_upsert("review:nit", "c5def5", "x")
-    assert not (store / "labels").exists()
+    assert seed.repo_labels() == []
 
 
 def test_a_fifo_at_hold_parks_the_operation_until_a_line_is_written_to_it(store):
@@ -603,9 +603,8 @@ def test_a_reopen_leaves_the_issue_open_with_no_close_reason(seed, store):
     gh.issue_reopen(5)
     gh.issue_reopen(6)
 
-    assert [(held(store, "issues", n, "state"), held(store, "issues", n, "reason"),
-             held(store, "issues", n, "duplicate_of")) for n in (5, 6)] == [
-        ("OPEN\n", "", ""), ("OPEN\n", "", "")]
+    assert [(seed.state_of(n), seed.reason_of(n), seed.duplicate_of(n))
+            for n in (5, 6)] == [("OPEN", None, None), ("OPEN", None, None)]
 
 
 def test_a_pr_close_comments_an_open_pr_and_leaves_a_closed_one_as_it_is(seed, store):
@@ -618,10 +617,10 @@ def test_a_pr_close_comments_an_open_pr_and_leaves_a_closed_one_as_it_is(seed, s
     gh.pr_close(4, "Closed again.")
     gh.pr_close(5, "Never posted.")
 
-    assert [(held(store, "prs", n, "state"), seed.pr_comments_of(n))
+    assert [(seed.pr_state_of(n), seed.pr_comments_of(n))
             for n in (4, 5)] == [
-        ("CLOSED\n", ["Closed by a redo.\n\nSee `orch/7-x-redo-1`.\n"]),
-        ("CLOSED\n", ["Earlier."])]
+        ("CLOSED", ["Closed by a redo.\n\nSee `orch/7-x-redo-1`.\n"]),
+        ("CLOSED", ["Earlier."])]
 
 
 def test_a_pr_close_gives_up_at_a_first_secondary_limit(seed, store):
@@ -631,7 +630,7 @@ def test_a_pr_close_gives_up_at_a_first_secondary_limit(seed, store):
     with pytest.raises(GhFailed):
         fake(store).pr_close(4, "Closed.")
 
-    assert (held(store, "prs", 4, "state"), seed.pr_comments_of(4)) == ("OPEN\n", [])
+    assert (seed.pr_state_of(4), seed.pr_comments_of(4)) == ("OPEN", [])
 
 
 def test_unlinks_and_edge_writes_land_in_the_store(seed, store):
@@ -650,7 +649,7 @@ def test_unlinks_and_edge_writes_land_in_the_store(seed, store):
 
     assert gh.sub_issues(10) == [SubIssue(12, "OPEN", 1)]
     assert (gh.blockers(12), gh.blockers(11)) == ([14], [])
-    assert (held(store, "subs", 10), held(store, "blocked_by", 12)) == ("12\n", "14\n")
+    assert (seed.sub_issues_of(10), seed.blockers_of(12)) == ([12], [14])
 
 
 def test_sub_issue_links_list_once_in_link_order(seed, store):
@@ -663,7 +662,7 @@ def test_sub_issue_links_list_once_in_link_order(seed, store):
     gh.sub_issue_link(10, 12)
 
     assert gh.sub_issues(10) == [SubIssue(12, "OPEN", 0), SubIssue(11, "OPEN", 0)]
-    assert held(store, "subs", 10) == "12\n11\n"
+    assert seed.sub_issues_of(10) == [12, 11]
 
 
 @pytest.mark.parametrize("call", [
@@ -799,12 +798,12 @@ def test_a_close_with_a_comment_gives_up_at_a_first_secondary_limit(seed, store)
 
     with pytest.raises(GhFailed):
         gh.issue_close(5, reason="completed", comment="done")
-    state = held(store, "issues", 5, "state")
+    state = seed.state_of(5)
     seed.fail_times("adapter_issue_close", 1, SECONDARY)
     gh.issue_close(5, reason="completed")
 
-    assert state == "OPEN\n"
-    assert held(store, "issues", 5, "state") == "CLOSED\n"
+    assert state == "OPEN"
+    assert seed.state_of(5) == "CLOSED"
 
 
 def test_a_relabel_naming_nothing_cannot_fail(seed, store):
@@ -823,7 +822,7 @@ def test_each_comment_list_read_is_logged(seed, store):
         with pytest.raises(GhFailed):
             gh.issue_comments(5)
 
-    assert (store / "comment_reads").read_text() == "x\nx\n"
+    assert seed.comment_reads() == 2
 
 
 # --- the seeders write the store layout ----------------------------------------
@@ -997,7 +996,7 @@ def test_a_checks_script_answers_one_per_call_the_last_repeating_an_unscripted_s
     green = [Check("pass", "build", RUNS + "/1/job/1")]
     assert answers == [[Check("pending", "build", "")], green, green]
     assert gh.pr_checks(4, "all") == []
-    assert (store / "checks" / "4" / "reads").read_text() == "read\n" * 4
+    assert seed.checks_reads(4) == 4
 
 
 def test_a_boom_or_unknown_checks_answer_fails(seed, store):
@@ -1204,7 +1203,7 @@ def test_a_pr_create_carrying_a_label_gives_up_at_a_first_secondary_limit(seed, 
         fake(store, sleeps=sleeps).pr_create("main", "topic", "T", str(body), labels=["bug"])
 
     assert sleeps == []
-    assert not (store / "prs").exists()
+    assert seed.pr_numbers() == []
 
 
 # --- the autopilot container's unpinned calls -----------------------------------
@@ -1390,19 +1389,20 @@ def test_a_claim_the_fake_creates_is_held_as_one_tsv_line(seed, store):
 
 def test_a_claim_create_on_a_held_claim_loses_the_race_leaving_it_as_it_was(seed, store):
     seed.claim(5)
-    held_claim = (store / "claims" / "5").read_text()
+    gh = fake(store)
+    held_claim = gh.claim_list()
 
-    assert fake(store).claim_create(5, "review", 42, "thishost", "2026-03-04T05:06:07Z") is False
-    assert (store / "claims" / "5").read_text() == held_claim
+    assert gh.claim_create(5, "review", 42, "thishost", "2026-03-04T05:06:07Z") is False
+    assert gh.claim_list() == held_claim
 
 
-def test_a_claim_create_fails_as_seeded(store):
-    FakeStore(str(store)).fail("adapter_claim_create", "HTTP 500")
+def test_a_claim_create_fails_as_seeded(seed, store):
+    seed.fail("adapter_claim_create", "HTTP 500")
 
     with pytest.raises(GhFailed) as failed:
         fake(store).claim_create(5, "spec", 1, "thishost", "2026-03-04T05:06:07Z")
 
-    assert (failed.value.stderr, (store / "claims" / "5").exists()) == ("HTTP 500\n", False)
+    assert (failed.value.stderr, seed.claim_held(5)) == ("HTTP 500\n", False)
 
 
 # --- FakeStore reads the store back --------------------------------------------

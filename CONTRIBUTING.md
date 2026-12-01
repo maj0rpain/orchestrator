@@ -259,10 +259,11 @@ so the global config it writes is the test's own.
   `comment_reads` and the rest that docstring names - and sets one through
   its seeders, or through a `FakeGh` operation, such as `claim_delete` or
   `sub_issue_unlink`, where the test acts as the code under test would. Three
-  places spell the layout outside `orch.gh_fake`: `test_gh_fake.py`, the
-  fake's own tests, which read and write it raw because the layout is what
-  they test; a test that holds an operation on the store's `hold/<operation>`
-  fifo and waits for its `held` file; and `conftest.py`'s `snapshot`, which
+  places spell the layout outside `orch.gh_fake`: the layout tests in
+  `test_gh_fake.py`, the fake's own tests, which read and write it raw
+  because the layout or the writer's encoding is what they test; a test
+  that holds an operation on the store's `hold/<operation>` fifo and waits
+  for its `held` file; and `conftest.py`'s `snapshot`, which
   compares the whole store before and after a run.
   `orch.gh.adapter` picks the
   fake whenever `ORCH_GH_FAKE_STORE` is set, so a test that runs orch.sh as a
