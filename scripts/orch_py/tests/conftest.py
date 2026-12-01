@@ -589,6 +589,15 @@ def wt_path(root, n):
     return str(root / ".orchestrator" / "worktrees" / ("t%s" % n))
 
 
+def no_worktrees(root):
+    """A FakeGit checkout at <root> on TICKET_PARENT, its worktree list
+    holding no worktrees."""
+    git = FakeGit(toplevel=str(root))
+    git.seed("worktree_list", answer=[])
+    git.seed("current_branch", answer=TICKET_PARENT)
+    return git
+
+
 def added(capsys, n=7):
     """`ticket-worktree add <n>` run in the working directory's checkout and
     its output drained: the path it printed, a str."""

@@ -18,19 +18,16 @@ from pathlib import Path
 import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of, has_branch,
-                      lock_ref, mid_rebase, orch_tw, rebasing, run_git, wt_path)
+                      lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git, wt_path)
 from orch import ticket_worktree
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import Git, GitFailure
 
 
 def fake_tw(root, *argv):
     """`orch.sh ticket-worktree <argv>` in-process in a FakeGit checkout at
     <root> on TICKET_PARENT, its worktree list holding no worktrees: its
     exit code."""
-    git = FakeGit(toplevel=str(root))
-    git.seed("worktree_list", answer=[])
-    git.seed("current_branch", answer=TICKET_PARENT)
-    return ticket_worktree.run(list(argv), str(root), git=git)
+    return ticket_worktree.run(list(argv), str(root), git=no_worktrees(root))
 
 
 def exclude_count(root, line):

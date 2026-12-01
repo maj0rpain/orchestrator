@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import CLAUDE, GH_502, SESSIONS, TICKET_PARENT, died_of, fake, snapshot, wt_path
+from conftest import CLAUDE, GH_502, SESSIONS, died_of, fake, no_worktrees, snapshot, wt_path
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -622,15 +622,6 @@ def test_each_verb_refuses_a_wrong_argument_count_with_its_usage_line(root, seed
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, *argv)) == (
         1, "", "orch: %s\n" % usage)
-
-
-def no_worktrees(root):
-    """A FakeGit checkout at <root> on TICKET_PARENT, its worktree list
-    holding no worktrees."""
-    git = FakeGit(toplevel=str(root))
-    git.seed("worktree_list", answer=[])
-    git.seed("current_branch", answer=TICKET_PARENT)
-    return git
 
 
 @pytest.mark.parametrize("argv, err", [
