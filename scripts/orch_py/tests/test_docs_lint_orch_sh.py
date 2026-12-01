@@ -1,9 +1,8 @@
 """The docs linter's orch.sh rules, orch.docs_lint.orch_sh, in process on
 tmp_path roots: orch.sh resolved the documented way for a file's form, run
 through bash, no <plugin root>/ placeholder, and orch-flow's skills-only stop
-text copied word for word. Every fixture self-test the bash rules held carries
-over; each test asserts only what a rule returns, or what a run of their
-registry checks prints and exits with."""
+text copied word for word. Each test asserts only what a rule returns, or what
+a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import textwrap

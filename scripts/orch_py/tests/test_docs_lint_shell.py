@@ -1,8 +1,7 @@
 """The docs linter's shell code and width rules, orch.docs_lint.shell, in
 process on tmp_path roots: no script pipes into a quiet grep or into head, and
-no covered line is past 80 columns. Every fixture self-test the bash rules held
-carries over; each test asserts only what a rule returns, or what a run of
-their registry checks prints and exits with."""
+no covered line is past 80 columns. Each test asserts only what a rule returns,
+or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import re

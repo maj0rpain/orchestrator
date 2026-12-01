@@ -64,11 +64,10 @@ def built_entries(scripts: Path) -> set:
     return found
 
 
-def classification_report(scripts: Path, flow_less) -> str:
-    """One line per entry the code builds that is on neither <flow_less> nor
-    the flow's own entries, and per listed entry never built, then the rule;
-    empty when every entry is classified."""
-    found = built_entries(scripts)
+def classification_report(found, flow_less) -> str:
+    """One line per entry in <found>, the entries a scan found built, that is
+    on neither <flow_less> nor the flow's own entries, and per listed entry
+    never built, then the rule; empty when every entry is classified."""
     listed = set(flow_less) | set(FLOW_OWN)
     lines = [".orchestrator/%s is built by orch.sh but is on neither FLOW_LESS_ENTRIES nor "
              "the flow's own entries" % name for name in sorted(found - listed)]
@@ -86,8 +85,20 @@ def scripts_copy(tmp_path: Path) -> Path:
     return root
 
 
-def test_every_top_level_orchestrator_entry_the_code_builds_is_classified():
-    assert classification_report(SCRIPTS, FLOW_LESS_ENTRIES) == ""
+@pytest.fixture(scope="module")
+def scripts_entries() -> frozenset:
+    """The entry scan of the real scripts directory, run once per module."""
+    return frozenset(built_entries(SCRIPTS))
+
+
+@pytest.fixture(scope="module")
+def neverbuilt_report(scripts_entries) -> str:
+    """The report for the real scan with a listed entry it never finds."""
+    return classification_report(scripts_entries, FLOW_LESS_ENTRIES + ("neverbuilt",))
+
+
+def test_every_top_level_orchestrator_entry_the_code_builds_is_classified(scripts_entries):
+    assert classification_report(scripts_entries, FLOW_LESS_ENTRIES) == ""
 
 
 @pytest.mark.parametrize("where, line, name", [
@@ -103,21 +114,20 @@ def test_an_unclassified_entry_fails_the_classification(tmp_path, where, line, n
     with open(root / where, "a", encoding="utf-8") as f:
         f.write(line + "\n")
 
-    assert classification_report(root, FLOW_LESS_ENTRIES).splitlines()[0] == (
+    found = built_entries(root)
+
+    assert classification_report(found, FLOW_LESS_ENTRIES).splitlines()[0] == (
         ".orchestrator/%s is built by orch.sh but is on neither FLOW_LESS_ENTRIES nor "
         "the flow's own entries" % name)
 
 
-def test_a_listed_entry_the_code_never_builds_fails_the_classification():
-    report = classification_report(SCRIPTS, FLOW_LESS_ENTRIES + ("neverbuilt",))
+def test_a_listed_entry_the_code_never_builds_fails_the_classification(neverbuilt_report):
+    assert neverbuilt_report.splitlines()[0] == (
+        "listed entry neverbuilt was never found in the scan")
 
-    assert report.splitlines()[0] == "listed entry neverbuilt was never found in the scan"
 
-
-def test_the_classification_failure_names_the_python_list():
-    report = classification_report(SCRIPTS, FLOW_LESS_ENTRIES + ("neverbuilt",))
-
-    assert report.splitlines()[-1] == (
+def test_the_classification_failure_names_the_python_list(neverbuilt_report):
+    assert neverbuilt_report.splitlines()[-1] == (
         "The rule: an entry a command creates for work that belongs to no flow goes on "
         "FLOW_LESS_ENTRIES (scripts/orch_py/orch/side_checkout.py); every other entry is "
         "the flow's and goes on the test's list of the flow's own entries.")

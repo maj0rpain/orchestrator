@@ -2,10 +2,8 @@
 process on tmp_path roots: every docs/<path>.md a skill or agent names exists
 (#901), the driver loop lives once in docs/driver-loop.md (#901), every doc
 under docs/ is in CONTRIBUTING.md's Layout map (#1008), and CLAUDE.md's Testing
-section names a Full verification (#1980). Every
-fixture self-test the bash rules held carries over; each test asserts only
-what a rule returns, or what a run of their registry checks prints and exits
-with."""
+section names a Full verification (#1980). Each test asserts only what a rule
+returns, or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest

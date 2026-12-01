@@ -4,9 +4,8 @@ flattened so a phrase wrapped across lines still counts - the rule behind the
 Agent settings, stdin, long-command, autopilot docs, PR-writing, turn-final
 reply, issue labels, branch verification, Zen of Python readers and local
 flaky rule checks.
-Every fixture self-test the bash rule held carries over; each test asserts
-only what the rule returns, or what a run of its registry checks prints and
-exits with."""
+Each test asserts only what the rule returns, or what a run of its registry
+checks prints and exits with."""
 from __future__ import annotations
 
 import pytest

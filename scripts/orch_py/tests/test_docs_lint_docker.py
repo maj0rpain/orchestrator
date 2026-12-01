@@ -3,9 +3,8 @@ process on tmp_path roots: .dockerignore keeps .gitignore's Secrets out of the
 image, every compose build arg is named in docker/.env.example, the autopilot
 service's CPU and memory limits read ORCH_CPUS and ORCH_MEMORY, every autopilot
 setting's variable is in the env example, and the clone directory is one path
-everywhere (#1497, #1569, #1587, #3103, #3046). Every fixture self-test the
-bash rules held carries over; each test asserts only what a rule returns, or
-what a run of their registry checks prints and exits with."""
+everywhere (#1497, #1569, #1587, #3103, #3046). Each test asserts only what a
+rule returns, or what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 from pathlib import Path

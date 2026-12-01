@@ -4,10 +4,8 @@ once and quick implementation runs it (#342), a standalone pass reads earlier
 declines and both reviewer prompts are the seven variables (#418, #1532), a
 standalone pass takes --no-smells (#419, #4524), the test-cost paragraph and
 smells sit where they belong (#1307), and the pass lives in its own skill
-(#1138). Every
-fixture self-test the bash rules held carries over; each test asserts only
-what a rule returns, or what a run of their registry checks prints and exits
-with."""
+(#1138). Each test asserts only what a rule returns, or what a run of their
+registry checks prints and exits with."""
 from __future__ import annotations
 
 from conftest import answered, lint_section, write
