@@ -501,15 +501,16 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-def _default_once(gh, git, env: Mapping[str, str]) -> Tuple[object, Callable[[], str]]:
-    """<gh> with its default-branch answer asked of GitHub once (pr's
-    DefaultOnce), and the default branch read through it: the one memo of
-    the default branch, which a sweep, its merged-PR closes and add share."""
+def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, Callable[[], str]]:
+    """<side_run> with its gh asking GitHub for the default branch once
+    (pr's DefaultOnce), and the default branch read through it: the one memo
+    of the default branch, which a sweep, its merged-PR closes and add
+    share."""
     from orch.pr import DefaultOnce
 
-    once = DefaultOnce(gh)
-    pin = RepoPin(env, git)
-    return once, lambda: default_branch(once, git, pin).name
+    once = DefaultOnce(side_run.gh)
+    pin = RepoPin(side_run.env, side_run.git)
+    return side_run._replace(gh=once), lambda: default_branch(once, side_run.git, pin).name
 
 
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
@@ -570,7 +571,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
     if not walk:
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
-    once, default = _default_once(side_run.gh, git, side_run.env)
+    shared, default = _default_once(side_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -578,9 +579,9 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(once, flow_state_file(checkout.path), default)
+                verdict, branch, _ = finished_flow(shared.gh, flow_state_file(checkout.path), default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(once, git, checkout.path, default)
+                verdict, branch = side_checkout_verdict(shared.gh, git, checkout.path, default)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)
@@ -599,7 +600,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
             return 0
         failed = False
         for path, branch in finished:
-            side_checkout_close_missed(side_run._replace(gh=once), path, branch)
+            side_checkout_close_missed(shared, path, branch)
             if path == main_root:
                 failed = not _archive_main_in_place(git, main_root, root, clock) or failed
                 continue
@@ -674,9 +675,9 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     main_root = main_checkout_or_die(git)
     # The base is read before the sweep, so the sweep shares its one ask of
     # GitHub for the default branch.
-    once, default = _default_once(side_run.gh, git, side_run.env)
+    shared, default = _default_once(side_run)
     base = base_in_effect(git, default)
-    finished_sweep(side_run._replace(gh=once), " with add")
+    finished_sweep(shared, " with add")
     with _in_main_checkout(main_root):
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
         if os.path.exists(path):
