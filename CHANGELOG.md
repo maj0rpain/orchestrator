@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.0.23
+
+Finding triage's `bundle` verb branches on `--into` once and hands off to a
+new-bundle and a resume path that share one member-reading helper; a new
+bundle's stricter state and category checks now run after every member is
+read, so when an earlier member fails one and a later member fails its member
+check, the error names the later member. The triage comment's posted text is
+built by one helper, the bundle label is a NamedTuple read by `.name`, and
+`lines_fate`'s history helpers are methods of one frozen filed-lines value.
+The finding-triage tests share one in-process runner in `conftest.py`, and
+helper tests a noun test already checks are dropped. Closes bundle members
+#3941, #3942, #3943, #3946, #3947, #3948, #3949 and #3950.
+
 ## 7.0.22
 
 `orch.sh issue close` given a comment file it cannot read now dies with
