@@ -35,7 +35,7 @@ import os
 import re
 import shutil
 import time
-from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (
     ORCH_DIR_NAME,
@@ -124,7 +124,7 @@ def audit_file(args: List[str], gh, git) -> int:
     if not args:
         die(usage)
     title = args[0]
-    category, finding, locations = "", "", []
+    category, finding_file, locations = "", "", []
     for flag, value in finding_flags_parse(
             usage, ("--category", "--finding-file", "--location"), args[1:]):
         if flag == "--location":
@@ -134,23 +134,23 @@ def audit_file(args: List[str], gh, git) -> int:
                 die(usage)
             category = value
         else:
-            if finding:
+            if finding_file:
                 die(usage)
-            finding = value
-    if not (finding and category and locations):
+            finding_file = value
+    if not (finding_file and category and locations):
         die(usage)
     if category not in FILED_CATEGORY_NAMES:
         die(usage)
 
-    finding_input_check(title, finding)
+    finding_input_check(title, finding_file)
     title_reference = ref_find(title)
     if title_reference:
         die("the title says '%s': %s" % (title_reference[0], ALONE))
-    text = read_text(finding) or ""
+    text = read_text(finding_file) or ""
     text_reference = ref_find(text)
     if text_reference:
         die("%s line %d says '%s': %s"
-            % (finding, text_reference[1], text_reference[0], ALONE))
+            % (finding_file, text_reference[1], text_reference[0], ALONE))
     for location in locations:
         finding_location_check(location)
     sha = head_commit(git)
@@ -393,7 +393,12 @@ def fields_split(text: str, first: int) -> List[Tuple[str, str, int]]:
     return [(label, trim(value), at) for label, value, at in fields]
 
 
-def area_load(directory: str, name: str) -> Optional[Dict[str, Tuple[str, int]]]:
+# An area file's `@@ finding <k>` blocks: block key to the block's text and
+# its first line.
+AreaBlocks = Dict[str, Tuple[str, int]]
+
+
+def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
     """<directory>/<name>.md's `@@ finding <k>` blocks, each its text and its
     first line under the key <name>:<k>; None when there is no such file."""
     path = directory + "/" + name + ".md"
@@ -514,8 +519,17 @@ def _ranked_sections(path: str) -> List[Tuple[str, str, str, int]]:
     return [tuple(section) for section in sections]
 
 
+class _Field(NamedTuple):
+    """One field of a finding being resolved: its label, its value, and where
+    it was written (`<file> line <k>`)."""
+
+    label: str
+    value: str
+    where: str
+
+
 def _finding_resolve(n: int, body: str, first: int, directory: str,
-                     areas: Dict[str, Optional[Dict[str, Tuple[str, int]]]]) -> Finding:
+                     areas: Dict[str, Optional[AreaBlocks]]) -> Finding:
     """Ranked finding <n>, resolved against its From: sources: the first
     source's fields in its order, each field the block restates replacing the
     source's in place, a label the source lacks added after; the locations of
@@ -524,7 +538,7 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
     finding = Finding()
     source = None
     source_line = 0
-    restated: List[Tuple[str, str, str]] = []
+    restated: List[_Field] = []
     restates_location = False
     for label, value, at in fields_split(body, first):
         if label == "From":
@@ -534,11 +548,9 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
             if not source:
                 die("ranked.md line %d: From: names no source" % source_line)
         else:
-            restated.append((label, value, "ranked.md line %d" % at))
+            restated.append(_Field(label, value, "ranked.md line %d" % at))
             restates_location = restates_location or label == "Location"
-    labels: List[str] = []
-    values: List[str] = []
-    wheres: List[str] = []
+    resolved: List[_Field] = []
     locations = ""
     first_source = True
     for src in list_lines(source or ""):
@@ -559,9 +571,8 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
         fields = fields_split(*blocks[src])
         if first_source:
             first_source = False
-            labels = [label for label, _, _ in fields]
-            values = [value for _, value, _ in fields]
-            wheres = ["%s.md line %d" % (area, at) for _, _, at in fields]
+            resolved = [_Field(label, value, "%s.md line %d" % (area, at))
+                        for label, value, at in fields]
         for label, value, at in fields:
             if label != "Location":
                 continue
@@ -570,28 +581,26 @@ def _finding_resolve(n: int, body: str, first: int, directory: str,
                 continue
             for location in list_lines(value):
                 finding.location_where.setdefault(location, "%s.md line %d" % (area, at))
-    for label, value, where in restated:
-        if label in labels:
-            k = labels.index(label)
-            values[k], wheres[k] = value, where
+    for field in restated:
+        k = next((i for i, kept in enumerate(resolved) if kept.label == field.label), None)
+        if k is None:
+            resolved.append(field)
         else:
-            labels.append(label)
-            values.append(value)
-            wheres.append(where)
+            resolved[k] = field
     if not restates_location and locations:
         merged: List[str] = []
         for location in list_lines(locations):
             if location not in merged:
                 merged.append(location)
-        if "Location" in labels:
-            values[labels.index("Location")] = ", ".join(merged)
+        k = next((i for i, kept in enumerate(resolved) if kept.label == "Location"), None)
+        if k is None:
+            resolved.append(_Field("Location", ", ".join(merged),
+                                   "ranked.md line %d" % source_line))
         else:
-            labels.append("Location")
-            values.append(", ".join(merged))
-            wheres.append("ranked.md line %d" % source_line)
-    finding.fields = list(zip(labels, values))
-    for label, where in zip(labels, wheres):
-        finding.where[label] = where
+            resolved[k] = resolved[k]._replace(value=", ".join(merged))
+    finding.fields = [(field.label, field.value) for field in resolved]
+    for field in resolved:
+        finding.where[field.label] = field.where
     return finding
 
 
@@ -635,7 +644,7 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
                 " field in the ranked block" % (finding.at(label, line), n, label, found[0],
                                                 found[1], ALONE))
     finding.title, finding.category = title, category
-    finding.locations = [line for entry in entries for line in entry.split("\n")]
+    finding.locations = [location for entry in entries for location in entry.split("\n")]
     overlaps = finding.field("Overlaps")
     if overlaps is None:
         return
@@ -707,7 +716,7 @@ def ranked_read(directory: str) -> Run:
     if not 1 <= audit_run.top <= count:
         die("ranked.md line %d: @@ top names finding %s, which the file lacks"
             % (top_line, audit_run.top_written))
-    areas: Dict[str, Optional[Dict[str, Tuple[str, int]]]] = {}
+    areas: Dict[str, Optional[AreaBlocks]] = {}
     links: Dict[int, List[int]] = {}
     for n, (block, first) in enumerate(blocks, 1):
         finding = _finding_resolve(n, block, first, directory, areas)
@@ -892,6 +901,16 @@ def audit_body_norm(text: str) -> str:
     return text.replace("\r", "").rstrip("\n")
 
 
+class _Pick(NamedTuple):
+    """A picked finding once its issue number is known: the issue, whether
+    this run filed it (False for an issue already open with its title), and
+    the finding's rendered, normalised body."""
+
+    issue: int
+    filed: bool
+    body: str
+
+
 def audit_file_batch(argv: List[str], gh, git) -> int:
     """`audit file --run <dir> <numbers>`: files the ranked findings
     <numbers> (comma separated) of the audit run <dir> as issues, in number
@@ -918,11 +937,11 @@ def audit_file_batch(argv: List[str], gh, git) -> int:
         seen.append(n)
     picked = sorted(seen)
 
-    base: Dict[int, str] = {}
+    bodies: Dict[int, str] = {}
     for n in picked:
         finding = audit_run.findings[n - 1]
-        base[n] = audit_body_norm(audit_batch_body(finding, audit_run.commit))
-        got_locations, got_shas = body_parse(base[n])
+        bodies[n] = audit_body_norm(audit_batch_body(finding, audit_run.commit))
+        got_locations, got_shas = body_parse(bodies[n])
         if got_locations != finding.locations:
             die("the rendered body does not parse back: locations of finding %d" % n)
         if got_shas != [audit_run.commit]:
@@ -930,15 +949,14 @@ def audit_file_batch(argv: List[str], gh, git) -> int:
 
     with finding_body_file_new("") as body_file:
         existing = list(gh_or_die("list the open issues", gh.issues_open_titles))
-        issue: Dict[int, int] = {}
-        state: Dict[int, str] = {}
+        picks: Dict[int, _Pick] = {}
         triage: Optional[str] = None
         ensured: List[str] = []
         for n in picked:
             finding = audit_run.findings[n - 1]
             found = audit_open_find(existing, finding.title)
             if found is not None:
-                issue[n], state[n] = found, "open"
+                picks[n] = _Pick(found, False, bodies[n])
                 print("%d\t%d\topen" % (n, found), flush=True)
                 continue
             if triage is None:
@@ -946,13 +964,13 @@ def audit_file_batch(argv: List[str], gh, git) -> int:
             if finding.category not in ensured:
                 category_label_ensure(gh, finding.category)
                 ensured.append(finding.category)
-            finding_body_file_rewrite(body_file, base[n] + "\n\n")
+            finding_body_file_rewrite(body_file, bodies[n] + "\n\n")
             made = gh_or_die("create the issue", gh.issue_create, finding.title, body_file,
                              [triage, finding.category])
-            issue[n], state[n] = made, "filed"
+            picks[n] = _Pick(made, True, bodies[n])
             existing.append((made, finding.title))
             print("%d\t%d\tfiled" % (n, made), flush=True)
-        _related_write_all(audit_run, picked, base, issue, state, body_file, gh)
+        _related_write_all(audit_run, picks, body_file, gh)
     return 0
 
 
@@ -961,46 +979,45 @@ def _nums_union(a: Sequence[int], b: Sequence[int]) -> List[int]:
     return sorted(set(a) | set(b))
 
 
-def _related_write_all(audit_run: Run, picked: List[int], base: Dict[int, str],
-                       issue: Dict[int, int], state: Dict[int, str], body_file: str,
+def _related_write_all(audit_run: Run, picks: Dict[int, _Pick], body_file: str,
                        gh) -> None:
-    """Writes each picked finding's issue's **Related:** paragraph: the
-    issues of the picks it overlaps, but its own. The picks sharing an issue
-    pool their links, and the issue is written once, from the rendering of
-    the pick it still matches - with or without a Related line, whose numbers
-    are kept. An open issue matching none was edited since it was filed: it
-    is left alone, with a warning. An issue already naming every number is
-    not written."""
+    """Writes each picked finding's issue's **Related:** paragraph, <picks>
+    keyed by finding number in pick order: the issues of the picks it
+    overlaps, but its own. The picks sharing an issue pool their links, and
+    the issue is written once, from the rendering of the pick it still
+    matches - with or without a Related line, whose numbers are kept. An open
+    issue matching none was edited since it was filed: it is left alone, with
+    a warning. An issue already naming every number is not written."""
     first_pick: Dict[int, int] = {}
     pooled: Dict[int, List[int]] = {}
-    for n in picked:
-        first_pick.setdefault(issue[n], n)
-        links = [issue[j] for j in picked
-                 if j in audit_run.findings[n - 1].links and issue[j] != issue[n]]
+    for n, pick in picks.items():
+        first_pick.setdefault(pick.issue, n)
+        links = [other.issue for j, other in picks.items()
+                 if j in audit_run.findings[n - 1].links and other.issue != pick.issue]
         if links:
-            pooled[issue[n]] = _nums_union(pooled.get(issue[n], []), links)
-    for n in picked:
-        number = issue[n]
+            pooled[pick.issue] = _nums_union(pooled.get(pick.issue, []), links)
+    for n, pick in picks.items():
+        number = pick.issue
         if first_pick[number] != n or number not in pooled:
             continue
         had: List[int] = []
-        match: Optional[int] = n
-        if state[n] == "open":
+        matched_pick: Optional[int] = n
+        if not pick.filed:
             now = audit_body_norm(gh_or_die("read issue #%d" % number, gh.issue_body, number))
-            match = None
-            for j in picked:
-                if issue[j] != number:
+            matched_pick = None
+            for j, other in picks.items():
+                if other.issue != number:
                     continue
-                if now == base[j]:
-                    match = j
+                if now == other.body:
+                    matched_pick = j
                     break
-                prefix = base[j] + "\n\n" + RELATED + " "
+                prefix = other.body + "\n\n" + RELATED + " "
                 tail = now[len(prefix):] if now.startswith(prefix) else ""
                 if _RELATED_TAIL.fullmatch(tail):
                     had = _nums_union([int(w) for w in tail.replace("#", "").split()], [])
-                    match = j
+                    matched_pick = j
                     break
-            if match is None:
+            if matched_pick is None:
                 warn("#%d was edited since it was filed; its Related line is not written"
                      % number)
                 continue
@@ -1008,7 +1025,7 @@ def _related_write_all(audit_run: Run, picked: List[int], base: Dict[int, str],
         if unioned == had:
             continue
         finding_body_file_rewrite(body_file, "%s\n\n%s %s\n\n" % (
-            base[match], RELATED, " ".join("#%d" % k for k in unioned)))
+            picks[matched_pick].body, RELATED, " ".join("#%d" % k for k in unioned)))
         gh_or_die("write issue #%d's Related line" % number, gh.issue_body_edit, number,
                   body_file)
 

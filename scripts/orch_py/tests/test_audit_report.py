@@ -224,6 +224,33 @@ def test_report_reads_a_top_number_with_leading_zeros_as_decimal(tmp_path, capsy
     assert 'href="#finding-010">Finding 010: Finding number 10</a>' in top
 
 
+def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_path, capsys):
+    # The first source repeats Note: and has no Location:; the ranked block
+    # restates Note:, and only the second source has locations.
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "record").write_text("kind code\ncommit " + "0123456789" * 4 + "\n")
+    (run / "ranked.md").write_text(
+        "@@ scope s\n@@ areas 1\n@@ top 1\nWhy.\n@@ finding 1\nFrom: area-1:1, area-1:2\n"
+        "Title: Two notes\nCategory: bug\nNote: restated\n")
+    (run / "area-1.md").write_text(
+        "@@ finding 1\nKind: drift\nNote: first\nNote: second\n"
+        "@@ finding 2\nKind: other\nLocation: e.sh:7, f.sh:1-2\n")
+    out = tmp_path / "report.html"
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(run), str(out)) == 0
+    article = out.read_text().split('<article id="finding-1"', 1)[1].split("</article>", 1)[0]
+    heading = '<h3 class="mt-3 font-semibold">%s</h3>\n'
+    assert article == (
+        ' class="mb-8">\n<h2 class="text-xl font-semibold">1. Two notes</h2>\n'
+        '<p class="my-1"><span class="inline-block px-2 py-0.5 rounded bg-gray-200'
+        ' text-sm">bug</span></p>\n'
+        + heading % "Kind" + '<p class="my-2">drift</p>\n'
+        + heading % "Note" + '<p class="my-2">restated</p>\n'
+        + heading % "Note" + '<p class="my-2">second</p>\n'
+        + heading % "Location" + '<ul class="list-disc ml-6">\n'
+        '<li><code>e.sh:7</code></li>\n<li><code>f.sh:1-2</code></li>\n</ul>\n')
+
+
 def test_report_refuses_an_out_html_whose_directory_is_missing(tmp_path, capsys):
     out = tmp_path / "nodir" / "r.html"
     refused(tmp_path, capsys, os.path.join(AUDIT_FIXTURES, "full"), out,
