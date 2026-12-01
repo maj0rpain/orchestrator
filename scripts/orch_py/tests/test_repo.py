@@ -16,13 +16,20 @@ def identity(host):
 
 @pytest.mark.parametrize("url, name", [
     ("https://github.com/fork/widgets.git", "fork/widgets"),
+    ("https://github.com/fork/widgets", "fork/widgets"),
     ("https://github.com/fork/widgets/", "fork/widgets"),
     ("http://GitHub.com/fork/widgets", "fork/widgets"),
     ("git://github.com/fork/widgets.git", "fork/widgets"),
     ("https://user@ghe.example.com/fork/widgets.git", "ghe.example.com/fork/widgets"),
     ("git@github.com:fork/widgets.git", "fork/widgets"),
+    ("git@github.com:fork/widgets", "fork/widgets"),
+    ("ssh://git@github.com/fork/widgets.git", "fork/widgets"),
+    ("ssh://git@github.com/fork/widgets", "fork/widgets"),
+    ("github.com:fork/widgets.git", "fork/widgets"),
     ("github.com:fork/widgets", "fork/widgets"),
     ("ssh://git@ssh.github.com:443/fork/widgets.git", "fork/widgets"),
+    ("ssh://git@ghe.example.com/fork/widgets.git", "ghe.example.com/fork/widgets"),
+    ("ghe.example.com:fork/widgets", "ghe.example.com/fork/widgets"),
     ("git@GHE.Example.com:fork/widgets.git", "ghe.example.com/fork/widgets"),
     ("/srv/git/widgets.git", None),
     ("file:///srv/git/fork/widgets.git", None),
@@ -46,6 +53,10 @@ def test_an_ssh_form_s_host_is_translated_and_a_plain_one_is_not():
 
     assert repo_from_url("git@work:fork/widgets.git", alias) == "ghe.example.com/fork/widgets"
     assert repo_from_url("https://work/fork/widgets.git", alias) == "work/fork/widgets"
+    assert repo_from_url("https://GitHub.com/fork/widgets", alias) == "fork/widgets"
+    for unsafe in ("../mirror:old/repo", "-oProxyCommand=x:fork/widgets",
+                   "ssh://git@-oProxyCommand=x/fork/widgets"):
+        assert repo_from_url(unsafe, alias) is None
     assert asked == ["work"]
 
 

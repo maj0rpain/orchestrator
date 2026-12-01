@@ -3,12 +3,16 @@ GitHub's answer through the repo pin when it names a branch, else
 origin/HEAD's branch, else main - the name and its source, never a failure."""
 from __future__ import annotations
 
+import pytest
+
 from orch.base import default_branch
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
 from conftest import GH_502, GITHUB_ORIGIN
+
+BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
 
 def lookup(seed, git, pin=None):
@@ -35,9 +39,11 @@ def test_github_s_answer_wins_when_it_names_a_branch(seed):
     assert lookup(seed, git) == ("trunk", "github")
 
 
-def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed):
-    seed.default_branch("not a branch")
-    git = branches("develop")
+@pytest.mark.parametrize("answer", ["not a branch", BANNER + "\n", "\n"],
+                         ids=["not-a-branch", "banner", "empty"])
+def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed, answer):
+    seed.default_branch(answer)
+    git = branches("trunk", "develop")
     git.seed("origin_head_branch", answer="develop")
 
     assert lookup(seed, git) == ("develop", "origin-head")

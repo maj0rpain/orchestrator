@@ -8,14 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (GH_502, GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,
+from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,
                       origin_main_clone, run_git)
 from orch import base as module
 from orch.git import FakeGit, Git
 
 ROOT = "/nonexistent/checkout"
 USAGE = "orch: usage: orch.sh default-branch [--sha]\n"
-BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
 
 def checkout(head=None, *names, **config):
@@ -46,27 +45,13 @@ def test_github_s_answer_wins_over_a_stale_origin_head(capsys, seed):
         0, "trunk\n", "")
 
 
-@pytest.mark.parametrize("answer", [None, BANNER + "\n", "\n"],
-                         ids=["no-answer", "banner", "empty"])
-def test_an_answer_naming_no_branch_falls_back_to_origin_head(capsys, seed, answer):
-    if answer is not None:
-        seed.default_branch(answer)
-
+def test_an_answer_naming_no_branch_falls_back_to_origin_head(capsys, seed):
     assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
         0, "some-feature\n", "")
 
 
-def test_the_output_of_a_gh_that_failed_is_ignored(capsys, seed):
-    seed.default_branch("trunk\n")
-    seed.fail("adapter_repo_default_branch", GH_502)
-
-    assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
-        0, "some-feature\n", "")
-
-
-@pytest.mark.parametrize("head", [None, "-dash"], ids=["unset", "invalid"])
-def test_main_is_the_guess_when_nothing_else_answers(capsys, seed, head):
-    assert orch(capsys, checkout(head, "some-feature"), fake(seed)) == (0, "main\n", "")
+def test_main_is_the_guess_when_nothing_else_answers(capsys, seed):
+    assert orch(capsys, checkout(None, "some-feature"), fake(seed)) == (0, "main\n", "")
 
 
 def test_a_local_branch_named_origin_main_still_leaves_main_the_default(capsys, seed, tmp_path):
