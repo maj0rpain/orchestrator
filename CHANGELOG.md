@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.0.46
+
+The autopilot tick, the merged-PR backstop and the session log reader name
+the shapes they pass around: the done table carries `(issue, Standing)` pairs
+and the backstop's tick entry is `close_missed_issues`, taking the issues it
+may close and answering the ones it closed; the merged and open PR lines are
+parsed once into `MergedPr` and `OpenPr` records; the rate-limit pool lines
+are parsed once, by `pools_parse`, into `Pool` records that the limit
+handler's reset, the early GitHub pause and the usage line all read; the tick
+and run helpers take one `TickRun` in place of the run, the main checkout and
+the gh adapter; and `_rejecting_reset` answers a `(rejecting, reset)` pair. A
+behaviour-preserving refactor, except that a malformed pool line, which gh
+never prints, is now read or dropped by one strict four-field rule.
+
 ## 7.0.45
 
 The edit guard and the planning message now judge whether a flow is running by
