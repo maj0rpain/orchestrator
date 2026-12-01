@@ -183,6 +183,6 @@ jobs:
     steps:
       - name: The container job and the minimum-python job passed
         env:
-          RESULT: ${{ needs.container.result }}
+          CONTAINER: ${{ needs.container.result }}
           MINIMUM_PYTHON: ${{ needs.minimum-python.result }}
-        run: test "$RESULT" = success && test "$MINIMUM_PYTHON" = success
+        run: test "$CONTAINER" = success && test "$MINIMUM_PYTHON" = success

@@ -67,8 +67,8 @@ class Run:
                              stdin=subprocess.DEVNULL, capture_output=True)
         self.code, self.out, self.err = run.returncode, run.stdout.decode(), run.stderr.decode()
         text = record.read_text() if record.exists() else ""
-        self.calls = [Call(*fields[:4], args=fields[4:])
-                      for fields in (line.split("\t") for line in text.splitlines())]
+        records = [line.split("\t") for line in text.splitlines()]
+        self.calls = [Call(*fields[:4], args=fields[4:]) for fields in records]
 
     def call(self, first):
         """The one recorded call whose first argument is <first>."""
