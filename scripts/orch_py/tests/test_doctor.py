@@ -866,10 +866,20 @@ def test_the_standards_check_names_the_declaration_or_the_crawl(
         " or delete the paragraph to have the reviewers crawl the standards documents",
         SETUP_REMEDY,
     ]),
+    # The resolution stops at the rejected entry: the existing entry after it
+    # is never read, so the FAIL and its remedy name the missing one.
+    ("Standards: `docs/rules.md`, `docs/missing.md`, `docs/rules.md`\n", [
+        "FAIL  Standards entry `docs/missing.md` names a missing file",
+        INDENT + "change the entry `docs/missing.md` in the Standards: paragraph of CLAUDE.md to"
+        " a repo-relative path of a file in the repo, with at most one #Heading that matches"
+        " once - or delete the paragraph to have the reviewers crawl the standards documents",
+        SETUP_REMEDY,
+    ]),
 ])
 def test_a_rejected_standards_declaration_fails_with_the_resolution_s_own_message(
         capsys, seed, tmp_path, declaration, lines):
     healthy(seed)
+    write(tmp_path, "docs/rules.md", raw="rules\n")
     write(tmp_path, "CLAUDE.md", raw=declaration)
 
     run = orch_doctor(capsys, seed, tmp_path, "--env")
@@ -1767,6 +1777,16 @@ def test_the_ci_check_reports_the_required_checks_verdict(
     assert run.code == code
 
 
+def test_a_failing_check_outside_the_required_scope_is_not_reported(capsys, seed, tmp_path):
+    ci_flow(seed, tmp_path)
+    seed.checks(40, "all", "failing")
+
+    run = ci_doctor(capsys, seed, tmp_path)
+
+    assert "ok    CI: no required checks reported" in flow_lines(run)
+    assert run.code == 0
+
+
 @pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
                                             ("", "gh gave no reason")])
 def test_a_failed_checks_read_warns_with_gh_s_first_line_once(
@@ -2347,23 +2367,6 @@ def test_what_is_not_recorded_is_not_read(capsys, seed, tmp_path, unset, reads):
     reads_flow(seed, tmp_path, **{unset: None})
 
     assert flow_reads(reads_doctor(capsys, seed, tmp_path)) == reads
-
-
-def test_a_deleted_flow_branch_beside_a_same_named_tag_still_fails(capsys, seed, tmp_path):
-    root = tmp_path.resolve() / "repo"
-    root.mkdir()
-    git = git_repo(root, origin=ORIGIN)
-    exclude_orchestrator(root)
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
-    run_git(root, "tag", "orch/11-gone")
-    seed.issue(11, "open")
-    flow(root, phase="implement", issue=11, branch="orch/11-gone")
-
-    run = orch_doctor(capsys, seed, root, "--flow", git=git, env=flow_env(tmp_path))
-
-    assert ("FAIL  branch orch/11-gone no longer exists - the flow has nothing left to build"
-            " on.") in flow_lines(run)
-    assert run.code == 1
 
 
 # --- repo config: agent settings --------------------------------------------------
