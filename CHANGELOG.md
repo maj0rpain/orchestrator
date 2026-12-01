@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.0.53
+
+Carry the default-branch lookup's gh adapter, git adapter and repo pin as one
+`LookupAdapters`, passed whole through `default_branch`, every base reader
+(`base_branch_into`, `recorded_base_into`, the flow base fallback,
+`status.flow_lines`) and their callers in init, branch, pr, review-pass,
+side-checkout and finding triage, so the gh adapter is made only when GitHub
+is actually asked; no noun's arguments, output or exit codes change. Move the
+repo noun's URL-form and lookup cases and the default-branch noun's
+fall-through cases to the `repo_from_url` and `default_branch` tests that
+already pinned them, keeping each input they checked.
+
 ## 7.0.52
 
 Tidy the flow-state seed and the state noun's tests, with no change to what
