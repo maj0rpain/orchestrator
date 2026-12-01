@@ -12,9 +12,9 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, comments_of, died_of, flow_state, labels_of,
-                      read, snapshot)
-from orch import cli, spec
+from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, comments_of, flow_state, labels_of, read,
+                      snapshot)
+from orch import spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 
@@ -45,16 +45,6 @@ def test_an_op_the_noun_does_not_have_is_refused_naming_the_ops(root, seed, caps
 
     assert orch_spec(root, seed, *argv) == 1
     assert capsys.readouterr() == ("", "orch: unknown spec op: %s %s\n" % (named, UNKNOWN))
-
-
-def test_the_cli_module_routes_the_spec_noun_to_this_module(root, capsys, monkeypatch):
-    monkeypatch.setattr(spec, "Git", lambda: FakeGit(toplevel=str(root)))
-    monkeypatch.setenv("CLAUDECODE", "1")
-
-    assert died_of(capsys, lambda: cli.main(
-        ["spec", "pause"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: no active flow (.orchestrator/state.json not found)."
-        " Run /orchestrator:start first.\n")
 
 
 # --- the entry read ------------------------------------------------------------

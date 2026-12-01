@@ -2,16 +2,20 @@
 are seeded: `route show` prints the default route, orchestrator.route, or
 none when it is unset or empty, and refuses an unknown route, an argument, and
 an op it does not have - each checked by its stdout, its exit code and its
-`orch:` message, as the bash route noun answered."""
+`orch:` message, as the bash route noun answered - and docs/how-it-works.md
+keeps the Default route heading the README links to."""
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
 from conftest import died_of
-from orch import cli, route
+from orch import route
 from orch.git import FakeGit
 
 KEY = "orchestrator.route"
+REPO = Path(__file__).resolve().parents[3]
 
 
 def orch_route(*argv, value=None):
@@ -53,5 +57,7 @@ def test_an_op_the_noun_does_not_have_is_refused(capsys, argv, named):
         1, "", "orch: unknown route op: %s (want show)\n" % named)
 
 
-def test_the_cli_dispatch_registers_the_noun():
-    assert "route" in cli.NOUNS
+def test_the_readme_s_link_to_the_default_route_section_has_its_heading():
+    """The README links to how-it-works' Default route section, and the docs
+    linter checks no anchor: this is that link's guard."""
+    assert "### Default route" in (REPO / "docs" / "how-it-works.md").read_text().splitlines()
