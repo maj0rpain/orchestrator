@@ -139,11 +139,6 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
     return found + scan_required_headings(root, pairs)
 
 
-def scan_audit_tests(root: str) -> List[str]:
-    """scan_skill_steps for orch-audit-tests."""
-    return scan_skill_steps(root, "audit-tests", AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS)
-
-
 # A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only
 # or shared detail sections sit in reference files beside it, read on demand.
 # A reference file is a .md file directly in skills/<name>/ other than

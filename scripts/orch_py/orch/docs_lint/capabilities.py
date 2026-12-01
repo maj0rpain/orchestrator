@@ -196,13 +196,6 @@ def scan_capability_fallback(root: str, capability: str, phrase: str,
 OPEN_REPORT = "Open a report in the browser"
 
 
-def scan_report_capability(root: str) -> List[str]:
-    """scan_capability_fallback for opening the report, its fallback naming
-    a Markdown summary."""
-    return scan_capability_fallback(root, OPEN_REPORT, "markdown summary",
-                                    "gives no Markdown summary")
-
-
 POOL = "Run a subagent pool"
 # Each pool site: its skill and the numbered step that starts the pool, read
 # as that one section.

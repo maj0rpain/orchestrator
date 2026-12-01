@@ -126,10 +126,13 @@ CHECKS = [
           docker.scan_dockerignore_secrets),
     Check("every build arg docker/compose.yaml interpolates is named in docker/.env.example",
           docker.scan_build_args),
+    # The autopilot service's CPU limit reads ORCH_CPUS (#1587).
     Check("docker/compose.yaml limits CPU from ORCH_CPUS and .env.example documents it",
-          docker.scan_cpu_limit),
+          docker.compose_limit_breaks, ("ORCH_CPUS", "cpus")),
+    # Its memory limit reads ORCH_MEMORY through both mem_limit and
+    # memswap_limit, equal so swap is off.
     Check("docker/compose.yaml limits memory from ORCH_MEMORY and .env.example documents it",
-          docker.scan_memory_limit),
+          docker.compose_limit_breaks, ("ORCH_MEMORY", "mem_limit", "memswap_limit")),
     Check("docker/.env.example names the variable of every autopilot setting and"
           " ORCH_PARALLEL",
           docker.scan_autopilot_env),
@@ -162,9 +165,13 @@ CHECKS = [
           review_pass.scan_test_cost_smells),
     Header("audit tests (#1309, #2499)"),
     Check("orch-audit-tests has its command and its seven step headings in order",
-          skills.scan_audit_tests),
+          skills.scan_skill_steps,
+          ("audit-tests", skills.AUDIT_TESTS_SKILL, skills.AUDIT_TESTS_STEPS)),
+    # Opening the test audit's report is a host capability whose fallback
+    # names a Markdown summary in its place.
     Check("docs/host-capabilities.md has a row for opening the report, with the Markdown fallback",
-          capabilities.scan_report_capability),
+          capabilities.scan_capability_fallback,
+          (capabilities.OPEN_REPORT, "markdown summary", "gives no Markdown summary")),
     Header("audit docs (#2485)"),
     Check("orch-audit-docs has its command and its six step headings in order",
           skills.scan_skill_steps,

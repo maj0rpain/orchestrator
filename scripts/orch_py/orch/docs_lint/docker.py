@@ -131,19 +131,6 @@ def compose_limit_breaks(root: str, variable: str, *keys: str) -> List[str]:
     return found
 
 
-def scan_cpu_limit(root: str) -> List[str]:
-    """One line per break of the rule that the autopilot service's CPU limit
-    reads ORCH_CPUS and docker/.env.example documents it (#1587)."""
-    return compose_limit_breaks(root, "ORCH_CPUS", "cpus")
-
-
-def scan_memory_limit(root: str) -> List[str]:
-    """One line per break of the rule that the autopilot service's memory
-    limit reads ORCH_MEMORY through both mem_limit and memswap_limit (equal,
-    so swap is off) and docker/.env.example documents it."""
-    return compose_limit_breaks(root, "ORCH_MEMORY", "mem_limit", "memswap_limit")
-
-
 def setting_names() -> List[str]:
     """orch.autopilot's AUTOPILOT_SETTING_NAMES, read when the rule runs, one
     name per line as the list prints them; none when the list is missing,
