@@ -553,6 +553,59 @@ def test_the_tree_state_follows_tracked_and_untracked_content_but_no_ignored_fil
     assert (unmoved, git.tree_state() != before) == (before, True)
 
 
+def untracked_tree(tmp_path, names):
+    """A repository with one commit and the untracked files <names>, in
+    `ls-files` order, each a dangling symlink when its name holds "dangling",
+    else a file holding its name: its root."""
+    root = tmp_path / "untracked"
+    git_repo(root)
+    committed(root, {"kept.txt": "k\n"}, "first")
+    for name in names:
+        if "dangling" in name:
+            (root / name).symlink_to(root / "missing")
+        else:
+            (root / name).write_text(name + "\n")
+    return root
+
+
+# Untracked names in `ls-files` order: a dangling symlink, which git cannot
+# hash, among hashable files, and a name holding a newline.
+UNHASHABLE_LAYOUTS = {
+    "dangling-and-newline": ["a\nline.txt", "b-dangling", "c.txt"],
+    "dangling-between": ["a.txt", "b-dangling", "c.txt"],
+    "two-dangling-in-a-row": ["a.txt", "b-dangling", "c-dangling", "d.txt"],
+    "dangling-last": ["a.txt", "b.txt", "z-dangling"],
+}
+
+
+@pytest.mark.parametrize("names", UNHASHABLE_LAYOUTS.values(), ids=UNHASHABLE_LAYOUTS.keys())
+def test_an_unhashable_or_newline_named_untracked_file_s_tree_state_reads_as_the_bash_noun_s(
+        tmp_path, names):
+    root = untracked_tree(tmp_path, names)
+
+    assert Git(cwd=str(root)).tree_state() == bash_tree_state(root)
+
+
+@pytest.mark.parametrize("names, starts", [
+    (["a.txt", "b.txt", "c.txt"], 1),
+    (["a.txt", "b-dangling", "c.txt"], 2),
+], ids=["all-hashable", "one-unhashable"])
+def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
+        tmp_path, names, starts):
+    root = untracked_tree(tmp_path, names)
+    wrapper = tmp_path / "wrap" / "git"
+    wrapper.parent.mkdir()
+    log = tmp_path / "git.log"
+    wrapper.write_text('#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\nexec \'%s\' "$@"\n'
+                       % (log, shutil.which("git")))
+    wrapper.chmod(0o755)
+    env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
+
+    Git(cwd=str(root), env=env).tree_state()
+
+    assert log.read_text().splitlines().count("hash-object --stdin-paths") == starts
+
+
 def test_outside_a_repository_there_is_no_tree_state(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "tree_state") is None
 

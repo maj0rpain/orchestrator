@@ -221,6 +221,16 @@ def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
         i += 2 if moved else 1
 
 
+def _stdin_paths(paths: Sequence[str]) -> bytes:
+    """<paths> as a `git hash-object --stdin-paths` run reads them: each on
+    its own line, C-quoted (backslash, double quote and newline escaped),
+    since git unquotes a C-quoted line and reads an unquoted line's trailing
+    CR as its line ending."""
+    quoted = (p.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+              for p in paths)
+    return "".join('"%s"\n' % p for p in quoted).encode("utf-8", "surrogateescape")
+
+
 def _config_entries(
     entries: Optional[Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]],
 ) -> List[Tuple[str, Optional[str]]]:
@@ -568,14 +578,27 @@ class Git:
             ["ls-files", "--others", "--exclude-standard", "-z", "--", ":!" + ORCH_DIR_NAME]
         )
         if listed.returncode == 0:
-            for name in listed.stdout.split(b"\0"):
-                if name:
-                    named = self._run_at_top(
-                        ["hash-object", "--", name.decode("utf-8", "surrogateescape")]
-                    )
-                    sha = named.stdout.strip() if named.returncode == 0 else b""
-                    text += b"untracked " + name + b" " + sha + b"\n"
+            names = [name for name in listed.stdout.split(b"\0") if name]
+            for name, sha in zip(names, self._untracked_hashes(top, names)):
+                text += b"untracked " + name + b" " + sha + b"\n"
         return self._hash(text)
+
+    def _untracked_hashes(self, top: str, names: List[bytes]) -> List[bytes]:
+        """The object name of each file <names> lists, relative to <top>, in
+        its order, empty for one git cannot hash (a dangling symlink), as the
+        bash noun's one `hash-object` run per file left it. One `hash-object
+        --stdin-paths` run hashes them all: when it fails partway it has
+        printed the hashes of the names before the failing one, which gets
+        an empty one, and a new run starts from the next - one run, plus one per file git
+        cannot hash."""
+        hashes: List[bytes] = []
+        while len(hashes) < len(names):
+            rest = [name.decode("utf-8", "surrogateescape") for name in names[len(hashes):]]
+            run = self._run(["hash-object", "--stdin-paths"], cwd=top, data=_stdin_paths(rest))
+            hashes += run.stdout.splitlines()[:len(rest)]
+            if len(hashes) < len(names):
+                hashes.append(b"")
+        return hashes
 
     def _hash(self, data: bytes) -> Optional[str]:
         run = self._run(["hash-object", "--stdin"], cwd=self._top(), data=data)
@@ -991,9 +1014,8 @@ class Git:
             paths.append(path)
         if not paths:
             return []
-        quoted = "".join('"%s"\n' % p.replace("\\", "\\\\").replace('"', '\\"') for p in paths)
         hashed = self._run(["-C", root, "hash-object", "--stdin-paths"],
-                           data=quoted.encode("utf-8", "surrogateescape"))
+                           data=_stdin_paths(paths))
         if hashed.returncode != 0:
             return None
         hashes = hashed.stdout.decode("utf-8", "surrogateescape").splitlines()
