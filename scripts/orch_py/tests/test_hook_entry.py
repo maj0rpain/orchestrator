@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ask_payload, bash_event, edit_event, hook_marker, imported_roots,
-                      path_without, prompt_event, skill_event, start_event, stop_payload)
+from conftest import (ask_payload, bash_event, edit_event, foreign_imports, hook_marker,
+                      needs_stdlib_module_names, path_without, prompt_event, skill_event,
+                      start_event, stop_payload)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -229,9 +230,8 @@ def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
     assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_and_the_hook_package_import_only_the_standard_library_and_orch():
     files = [HOOK_PY, *sorted((HOOK_PY.parent / "orch" / "hooks").glob("*.py"))]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}

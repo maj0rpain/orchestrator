@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import answered, committed, died_of, git_repo, imported_roots, run_git, until
+from conftest import (answered, committed, died_of, foreign_imports, git_repo,
+                      needs_stdlib_module_names, run_git, until)
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
@@ -340,9 +341,8 @@ def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(monkeypatch,
         1, "", "docs_lint.py: needs python3 3.9 or newer\n")
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_and_its_package_import_only_the_standard_library_and_orch():
     files = [ENTRY, *sorted(Path(docs_lint.__file__).parent.glob("*.py"))]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}

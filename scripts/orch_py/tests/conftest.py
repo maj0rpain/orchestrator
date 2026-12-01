@@ -327,8 +327,15 @@ def checkout(tmp_path, doc=None):
     return FakeGit(toplevel=str(root))
 
 
-def imported_roots(path):
-    """The top-level name of every module <path> imports."""
+# Skips a test that reads the standard library's module names, which Python
+# has only from 3.10; the plugin's floor is 3.9.
+needs_stdlib_module_names = pytest.mark.skipif(
+    not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+
+
+def _imported_roots(path):
+    """The top-level name of every module <path> imports, relative imports
+    left out."""
     tree = ast.parse(path.read_text())
     names = set()
     for node in ast.walk(tree):
@@ -337,6 +344,15 @@ def imported_roots(path):
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             names.add(node.module.split(".")[0])
     return names
+
+
+def foreign_imports(files):
+    """Each of <files>, Paths, that imports a top-level module outside the
+    standard library and orch, by its name: the sorted list of those
+    modules. A test using it carries needs_stdlib_module_names."""
+    native = set(sys.stdlib_module_names) | {"orch"}
+    foreign = {path.name: sorted(_imported_roots(path) - native) for path in files}
+    return {name: roots for name, roots in foreign.items() if roots}
 
 
 def has_locale(name):

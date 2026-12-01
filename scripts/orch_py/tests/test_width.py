@@ -14,7 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, git_repo, has_locale, imported_roots, write
+from conftest import (died_of, foreign_imports, git_repo, has_locale, needs_stdlib_module_names,
+                      write)
 from orch import width
 
 ENTRY = Path(__file__).resolve().parents[2] / "dev" / "width.py"
@@ -395,9 +396,8 @@ def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(
         1, "", "width.py: needs python3 3.9 or newer\n")
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
     files = [ENTRY, Path(width.__file__)]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}

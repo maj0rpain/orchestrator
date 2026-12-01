@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, has_locale, imported_roots
+from conftest import died_of, foreign_imports, has_locale, needs_stdlib_module_names
 from orch import version_bump
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -555,9 +555,8 @@ def test_the_entry_below_python_3_9_refuses_before_touching_a_file(
     assert tree(root) == before
 
 
-@pytest.mark.skipif(not hasattr(sys, "stdlib_module_names"), reason="needs Python 3.10")
+@needs_stdlib_module_names
 def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
     files = [ENTRY, Path(version_bump.__file__)]
 
-    assert {path.name: sorted(imported_roots(path) - set(sys.stdlib_module_names) - {"orch"})
-            for path in files} == {path.name: [] for path in files}
+    assert foreign_imports(files) == {}
