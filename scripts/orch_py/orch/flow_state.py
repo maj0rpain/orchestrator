@@ -44,12 +44,13 @@ from orch.host import flow_cmd
 # Every flow state key, in the order init seeds them into state.json, with its
 # default, seed and owner: the one key table, which pytest's golden tests pin.
 # Adding a key is one row here; an arg row also needs its value in
-# _SEED_ARGS, and without it init dies "could not build the state seed".
+# flow_state_seed's arg_values, and without it init dies "could not build the
+# state seed".
 # default: what a key reads as when it is null or missing - a flow started by
 # an older release lacks keys a fresh one seeds, and each reads back as its
 # default; a stored false is never replaced by it. seed: the JSON literal
 # Python init writes, or arg where init supplies the value at run time
-# (flow_state_seed's _SEED_ARGS). owner: - for a key `state set` may write;
+# (flow_state_seed's arg_values). owner: - for a key `state set` may write;
 # otherwise the reason it refuses, printed as "state set refuses <key>:
 # <owner>". Only the keys skill prose sets are settable: every other key has a
 # command that owns it, and that command's guard is the point - a phase set
@@ -111,26 +112,18 @@ def _state_text(state: Mapping[str, Any]) -> str:
     return json.dumps(state, indent=2, ensure_ascii=False) + "\n"
 
 
-# The run-time value of each arg row of the seed column, given the seed's
-# slug, issue, base and stamp: an empty issue seeds null, any other a number.
-_SEED_ARGS = {
-    "slug": lambda slug, issue, base, stamp: slug,
-    "issue": lambda slug, issue, base, stamp: int(issue) if issue else None,
-    "base": lambda slug, issue, base, stamp: base,
-    "created": lambda slug, issue, base, stamp: stamp,
-    "updated": lambda slug, issue, base, stamp: stamp,
-}
-
-
 def flow_state_seed(slug: str, issue: str, base: str,
                     clock: Callable[[], float] = time.time) -> Dict[str, Any]:
     """The state a new flow is seeded with, ported from the deleted bash
     flow_state_seed: every key of the table in table order, a constant row
-    its seed literal and an arg row its _SEED_ARGS value, created and updated
-    stamped with the time <clock> reads. An arg row with no _SEED_ARGS value
-    raises KeyError: a programming error, never a seed of null."""
+    its seed literal and an arg row its arg_values value, created and updated
+    stamped with the time <clock> reads. An empty <issue> seeds null, any
+    other a number. An arg row with no arg_values value raises KeyError: a
+    programming error, never a seed of null."""
     stamp = now(clock)
-    return {key: _SEED_ARGS[key](slug, issue, base, stamp) if seed == "arg" else json.loads(seed)
+    arg_values = {"slug": slug, "issue": int(issue) if issue else None, "base": base,
+                  "created": stamp, "updated": stamp}
+    return {key: arg_values[key] if seed == "arg" else json.loads(seed)
             for key, _, seed, _ in STATE_KEYS}
 
 
