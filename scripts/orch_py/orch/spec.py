@@ -50,7 +50,7 @@ from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tupl
 from orch.autopilot import autopilot_active
 from orch.common import (ORCH_DIR_NAME, copy_or_die, die, mkdir_p_or_die, plain_number,
                          plain_positive_number, read_raw, read_words, rm_f_or_die,
-                         rm_rf_or_die, text_file_append, text_file_write)
+                         rm_rf_or_die, stdout_write, text_file_append, text_file_write)
 from orch.flow_state import flow_state_file, require_state_read, require_value
 from orch.gh import adapter_of
 from orch.git import Git
@@ -479,7 +479,7 @@ def round_dir(args: List[str], call: SpecCall) -> int:
     else:
         spec_round_carry(rounds, k)
     spec_marker_write(call.root, SPEC_ROUND_MARKER, "%s %d %d" % (call.issue, k, n))
-    print(directory + "/")
+    stdout_write(directory + "/\n")
     return 0
 
 
@@ -524,13 +524,13 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
     rounds = spec_rounds_dir(root)
     round_state = spec_round_state("%s/%d" % (rounds, k))
     if round_state in ("applying", "waiting"):
-        print("%d %d %s" % (k, n, round_state))
+        stdout_write("%d %d %s\n" % (k, n, round_state))
     elif round_state == "open":
-        print("%d %d" % (k, n))
+        stdout_write("%d %d\n" % (k, n))
     elif k < n:
-        print("%d %d" % (k + 1, n))
+        stdout_write("%d %d\n" % (k + 1, n))
     else:
-        print("done %d" % n)
+        stdout_write("done %d\n" % n)
     return 0
 
 
