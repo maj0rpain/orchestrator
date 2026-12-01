@@ -458,7 +458,7 @@ def test_an_unreadable_batch_or_lens_file_is_refused_before_any_write(root, seed
      "batch.md line 48: item 4: its anchor matches no text in the body - nothing applied,"
      " nothing written"),
 ], ids=["stray-text", "anchor-matching-no-text"])
-def test_a_malformed_batch_or_lens_file_refused_before_any_write(
+def test_a_malformed_batch_file_refused_before_any_write(
         root, seed, store, capsys, change, message):
     d = round_dir(root, seed)
     (d / "settled.md").write_text("earlier round\n")
