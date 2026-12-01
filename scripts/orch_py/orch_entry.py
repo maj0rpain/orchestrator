@@ -1,0 +1,21 @@
+"""`python3 orch_entry.py <noun> <verb> ...`: the file orch.sh execs, which
+runs the `orch` package as __main__, as `python3 -m orch` would, so
+orch/__main__.py's version check stays the single Python 3.9+ gate.
+
+Python puts this script's own directory first on sys.path, never the caller's
+working directory, so `orch` is the package beside it and nothing in the
+caller's directory - a json.py, an orch.py - shadows it or its imports, with
+no sys.path handling here. That is why orch.sh runs this file and not a `-c`
+bootstrap, whose text the tests could not run, or `-m`, which puts the
+caller's directory first: the tests run this very file. The directory is never
+put on PYTHONPATH, which splits a plugin path holding a colon and would reach
+every command a noun starts; the caller's PYTHONPATH is left as given.
+
+This file is in syntax every python3 compiles - no annotations, f-strings or
+`from __future__` imports - as hook.py and orch's __main__.py are, so an older
+Python reaches the version check's message, never a syntax error.
+"""
+import runpy
+
+if __name__ == "__main__":
+    runpy.run_module("orch", run_name="__main__", alter_sys=True)
