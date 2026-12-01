@@ -416,7 +416,6 @@ FILE_LOGS = [
     ("file_commits", ["t1", "c3", "c2"]),
     ("first_parent_file_commits", ["m", "c3", "c2"]),
     ("file_commits_oldest_first", ["c2", "c3", "t1"]),
-    ("newest_file_commit", ["t1"]),
 ]
 
 
@@ -429,6 +428,15 @@ def test_a_file_s_commit_list_reads_the_same_from_a_real_repo_and_the_fake(
     assert alike(git, name, MAIN, sha["c1"], "f.txt") == [sha[c] for c in commits]
     assert alike(git, name, MAIN, sha["c4"], "old.txt") == []
     assert fails_alike(git, name, MAIN, MISSING, "f.txt") is None
+
+
+def test_a_file_s_newest_commit_reads_the_same_from_a_real_repo_and_the_fake(history, where):
+    _, root, sha = history
+    git = adapter(root, where)
+
+    assert alike(git, "newest_file_commit", MAIN, sha["c1"], "f.txt") == sha["t1"]
+    assert alike(git, "newest_file_commit", MAIN, sha["c4"], "old.txt") is None
+    assert fails_alike(git, "newest_file_commit", MAIN, MISSING, "f.txt") is None
 
 
 def test_the_newest_commit_touching_lines_reads_the_same_from_a_real_repo_and_the_fake(
@@ -553,19 +561,70 @@ def test_the_tree_state_follows_tracked_and_untracked_content_but_no_ignored_fil
     assert (unmoved, git.tree_state() != before) == (before, True)
 
 
+def untracked_tree(tmp_path, names):
+    """A repository with one commit and the untracked files <names>, in
+    `ls-files` order, each a dangling symlink when its name holds "dangling",
+    else a file holding its name: its root."""
+    root = tmp_path / "untracked"
+    git_repo(root)
+    committed(root, {"kept.txt": "k\n"}, "first")
+    for name in names:
+        if "dangling" in name:
+            (root / name).symlink_to(root / "missing")
+        else:
+            (root / name).write_text(name + "\n")
+    return root
+
+
+# Untracked names in `ls-files` order: a dangling symlink, which git cannot
+# hash, among hashable files, and a name holding a newline.
+UNHASHABLE_LAYOUTS = {
+    "dangling-and-newline": ["a\nline.txt", "b-dangling", "c.txt"],
+    "dangling-between": ["a.txt", "b-dangling", "c.txt"],
+    "two-dangling-in-a-row": ["a.txt", "b-dangling", "c-dangling", "d.txt"],
+    "dangling-last": ["a.txt", "b.txt", "z-dangling"],
+}
+
+
+@pytest.mark.parametrize("names", UNHASHABLE_LAYOUTS.values(), ids=UNHASHABLE_LAYOUTS.keys())
+def test_an_unhashable_or_newline_named_untracked_file_s_tree_state_reads_as_the_bash_noun_s(
+        tmp_path, names):
+    root = untracked_tree(tmp_path, names)
+
+    assert Git(cwd=str(root)).tree_state() == bash_tree_state(root)
+
+
+@pytest.mark.parametrize("names, starts", [
+    (["a.txt", "b.txt", "c.txt"], 1),
+    (["a.txt", "b-dangling", "c.txt"], 2),
+], ids=["all-hashable", "one-unhashable"])
+def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
+        tmp_path, names, starts):
+    root = untracked_tree(tmp_path, names)
+    git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=root)
+
+    git.tree_state()
+
+    assert log.read_text().splitlines().count("hash-object --stdin-paths") == starts
+
+
 def test_outside_a_repository_there_is_no_tree_state(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "tree_state") is None
 
 
-def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(worked):
-    # The blob name of "root /r\n", as `git hash-object --stdin` gives it.
-    assert alike(Git(cwd=str(worked)), "text_hash", "root /r\n") == \
+def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(tmp_path):
+    # The blob name of "root /r\n", as `git hash-object --stdin` gives it:
+    # no repository needed.
+    assert alike(Git(cwd=str(tmp_path)), "text_hash", "root /r\n") == \
         "2768d62fb131c996f9397aaddaab1f0600ac4382"
 
 
-def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(worked):
-    run_git(worked, "config", "orchestrator.verification.timeout", "1.5")
-    git = Git(cwd=str(worked))
+def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
+    bare = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
+                   stdin=subprocess.DEVNULL)
+    run_git(bare, "config", "orchestrator.verification.timeout", "1.5")
+    git = Git(cwd=str(bare))
 
     assert alike(git, "config_value", "orchestrator.verification.timeout") == "1.5"
     assert fails_alike(git, "config_value", "orchestrator.unset") is None
@@ -666,30 +725,32 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
     assert answer == [(blob(root, name), name) for name in kept]
 
 
-def wrapped_git(tmp_path, hash_run):
-    """An adapter whose environment puts a `git` wrapper first on PATH: it
-    logs each run's subcommand to <tmp_path>/git.log, passes `status`
-    through to the real git, and runs the sh line <hash_run> for any other,
-    "$REAL" naming the real git: the adapter and the log's path."""
+def wrapped_git(tmp_path, hash_run, cwd=None):
+    """An adapter in <cwd> whose environment puts a `git` wrapper first on
+    PATH: it logs each run's subcommand and first argument after any
+    leading `-C <dir>` to <tmp_path>/git.log, passes `status` through to the
+    real git, and runs the sh line <hash_run> for any other, "$REAL" naming
+    the real git: the adapter and the log's path."""
     wrapper = tmp_path / "wrap" / "git"
     wrapper.parent.mkdir()
     log = tmp_path / "git.log"
     wrapper.write_text(
         "#!/bin/sh\n"
         "REAL='%s'\n"
-        'printf "%%s\\n" "$3" >>"%s"\n'
-        'if [ "$3" = status ]; then exec "$REAL" "$@"; fi\n'
+        'run="$1 $2"; if [ "$1" = -C ]; then run="$3 $4"; fi\n'
+        'printf "%%s\\n" "$run" >>"%s"\n'
+        'if [ "${run%% *}" = status ]; then exec "$REAL" "$@"; fi\n'
         "%s\n" % (shutil.which("git"), log, hash_run))
     wrapper.chmod(0o755)
     env = dict(os.environ, PATH=str(wrapper.parent) + os.pathsep + os.environ["PATH"])
-    return Git(env=env), log
+    return Git(cwd=None if cwd is None else str(cwd), env=env), log
 
 
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
     assert len(git.dirty_file_hashes(str(edited))) == 3
-    assert log.read_text() == "status\nhash-object\n"
+    assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
 
 
 def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
@@ -699,7 +760,7 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
     assert git.dirty_file_hashes(str(root)) == []
-    assert log.read_text() == "status\n"
+    assert log.read_text() == "status --porcelain\n"
 
 
 def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
@@ -842,7 +903,7 @@ def test_outside_a_repository_there_is_no_current_branch(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "current_branch") is None
 
 
-# --- the side checkout's worktree removal ------------------------------------------
+# --- worktree removal, run in the checkout it names ---------------------------------
 
 
 def test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake(worked, tmp_path):
@@ -850,19 +911,30 @@ def test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake(work
 
     assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) is None
     assert not wt.exists()
+    assert run_git(worked, "rev-parse", "--verify", "refs/heads/side")
 
 
-def test_a_dirty_worktree_is_kept_with_git_s_first_error_line(worked, tmp_path):
+def test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr(worked, tmp_path):
     wt = worktree_add(worked, tmp_path / "wt", "-b", "side")
     (wt / "wip.txt").write_text("wip\n")
 
-    assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) == (
-        "fatal: '%s' contains modified or untracked files, use --force to delete it" % wt)
+    assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) == GitFailure(
+        128, "fatal: '%s' contains modified or untracked files, use --force to delete it\n" % wt)
     assert (wt / "wip.txt").exists()
 
 
-def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_reason():
-    assert FakeGit().worktree_remove("/main", "/main/wt") == "git gave no reason"
+def test_a_locked_worktree_git_refuses_to_remove_gives_its_status_and_whole_stderr(forking):
+    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
+    run_git(forking, "worktree", "lock", str(path))
+
+    failed = Git(cwd=str(forking)).worktree_remove(str(forking), str(path))
+
+    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
+    assert failed.stderr.endswith("\n") and path.exists()
+
+
+def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_stderr():
+    assert FakeGit().worktree_remove("/main", "/main/wt") == GitFailure(1, "")
 
 
 # --- the claim delete's push ------------------------------------------------------
@@ -1447,28 +1519,6 @@ def test_a_worktree_git_refuses_to_add_gives_its_status_and_stderr(forking):
 
 def test_an_unseeded_worktree_add_on_the_fake_fails_with_no_stderr():
     assert FakeGit().worktree_add("/main/.orchestrator/worktrees/t5", TICKET) == GitFailure(1, "")
-
-
-def test_a_ticket_worktree_is_deleted_the_same_from_a_real_repo_and_the_fake(forking):
-    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-
-    assert alike(Git(cwd=str(forking)), "worktree_delete", str(path)) is None
-    assert not path.exists()
-    assert run_git(forking, "rev-parse", "--verify", "refs/heads/" + TICKET)
-
-
-def test_a_locked_worktree_git_refuses_to_delete_gives_its_status_and_whole_stderr(forking):
-    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-    run_git(forking, "worktree", "lock", str(path))
-
-    failed = Git(cwd=str(forking)).worktree_delete(str(path))
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert failed.stderr.endswith("\n") and path.exists()
-
-
-def test_an_unseeded_worktree_delete_on_the_fake_fails_with_no_stderr():
-    assert FakeGit().worktree_delete("/main/.orchestrator/worktrees/t5") == GitFailure(1, "")
 
 
 # --- side-checkout add's operations, run in the main checkout they name ----------

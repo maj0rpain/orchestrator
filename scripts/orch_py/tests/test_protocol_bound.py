@@ -45,12 +45,12 @@ WELL_UNDER = 20
 
 
 class Run:
-    """One run of the suite in <directory> with <args>: its exit, stdout,
-    stderr and how long it took."""
+    """One run of the suite in <directory> with <args>, in <base> - the
+    environment, read before any run's thread starts - updated with <env>:
+    its exit, stdout, stderr and how long it took."""
 
-    def __init__(self, directory, *args, env=None, stdin=b""):
-        environ = {name: value for name, value in os.environ.items()
-                   if not name.startswith("PYTEST_")}
+    def __init__(self, directory, *args, base, env=None, stdin=b""):
+        environ = dict(base)
         environ.update(env or {})
         start = time.monotonic()
         run = subprocess.run([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args],
@@ -93,11 +93,16 @@ CASES = {
 @pytest.fixture(scope="module")
 def runs(tmp_path_factory):
     """Every case's run, all started at once: each case's name to its Run's
-    future."""
+    future. The environment is read here, once, before any thread starts:
+    under xdist, other modules' tests run on this worker while the threads
+    do, and their fixtures change os.environ, which a thread reading it
+    would see change under it."""
+    base = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+
     def run(name):
         written, how = CASES[name]
         return Run(suite(tmp_path_factory.mktemp(name), **written), *how.get("args", ()),
-                   env=how.get("env"), stdin=how.get("stdin", b""))
+                   base=base, env=how.get("env"), stdin=how.get("stdin", b""))
 
     with ThreadPoolExecutor(len(CASES)) as pool:
         yield {name: pool.submit(run, name) for name in CASES}

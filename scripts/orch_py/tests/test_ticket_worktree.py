@@ -234,8 +234,8 @@ def mid_rebase(repo, wt):
 
 def test_the_facts_of_nothing_are_none_with_the_own_branch_built_from_the_parent(ticket_repo):
     assert facts_of(ticket_repo) == ticket_worktree.TicketFacts(
-        n="7", path=wt_path(ticket_repo, 7), worktree="none", wt_branch="", parent=TICKET_PARENT,
-        own_branch=TICKET7, own_exists=False)
+        n="7", root=str(ticket_repo), path=wt_path(ticket_repo, 7), worktree="none",
+        wt_branch="", parent=TICKET_PARENT, own_branch=TICKET7, own_exists=False)
 
 
 def test_a_leftover_directory_with_no_record_is_none(ticket_repo):

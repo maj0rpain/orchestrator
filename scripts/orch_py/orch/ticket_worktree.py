@@ -49,6 +49,8 @@ class TicketFacts(NamedTuple):
     """Everything about one ticket, read once by ticket_facts:
       n           the ticket number, so a helper handed only the facts can
                   name it
+      root        the checkout the facts were read under, where its
+                  ticket worktree is removed
       path        where its ticket worktree lives
       worktree    the worktree state: WORKTREE, GONE, OCCUPIED or NONE
       wt_branch   the branch checked out in the ticket worktree; "" during
@@ -59,6 +61,7 @@ class TicketFacts(NamedTuple):
       own_exists  whether own_branch exists"""
 
     n: str
+    root: str
     path: str
     worktree: str
     wt_branch: str
@@ -98,7 +101,7 @@ def ticket_facts(git, root: str, n: str) -> TicketFacts:
     parent = git.current_branch() or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
-    return TicketFacts(n, path, state, wt_branch, parent, own_branch, own_exists)
+    return TicketFacts(n, root, path, state, wt_branch, parent, own_branch, own_exists)
 
 
 def ticket_facts_require_worktree(facts: TicketFacts, *states: str) -> None:
@@ -167,7 +170,7 @@ def add(args: List[str], git, root: str) -> None:
         # needed to take it back out; -D deletes the branch's config section
         # too. Both run silenced, as bash's 2>/dev/null.
         if os.path.exists(path):
-            git.worktree_delete(path)
+            git.worktree_remove(root, path)
         git.branch_delete(own_branch)
         die("could not add ticket worktree %s - removed branch %s again" % (path, own_branch))
     stdout_write(path + "\n")
@@ -216,7 +219,7 @@ def ticket_worktree_teardown(git, facts: TicketFacts, unmerged: bool = False,
         die("no ticket worktree or branch for ticket %s at %s" % (facts.n, path))
     if not unmerged:
         ticket_branch_merged_or_die(git, facts.own_branch, "discard it")
-    if facts.worktree != NONE and git_failed(git.worktree_delete(path)):
+    if facts.worktree != NONE and git_failed(git.worktree_remove(facts.root, path)):
         warn("could not remove ticket worktree %s" % path)
         return TICKET_TEARDOWN_WORKTREE_FAILED
     if facts.own_exists and git_failed(git.branch_delete(facts.own_branch)):

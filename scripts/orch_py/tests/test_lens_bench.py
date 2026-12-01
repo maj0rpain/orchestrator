@@ -674,6 +674,16 @@ def test_run_refuses_a_bench_directory_in_no_git_checkout(tmp_path, monkeypatch,
     assert sorted(path.name for path in (tmp_path / "plain").iterdir()) == ["dev"]
 
 
+def test_a_definition_git_cannot_show_stops_run_with_git_s_stderr_and_status(
+        bench, capfd, monkeypatch):
+    monkeypatch.setattr(Git, "show_at",
+                        lambda *_: GitFailure(128, "fatal: bad object\n  hint: kept\n"))
+
+    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
+                     "--out", str(bench.outs / "runs")) == (
+        128, "", "fatal: bad object\n  hint: kept\n")
+
+
 def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_directory(
         bench, capfd, monkeypatch):
     monkeypatch.setattr(Git, "worktree_add_detached_at",

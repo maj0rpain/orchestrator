@@ -251,8 +251,7 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     rows = hunk_rows(diff.text) if diff is not None else []
     # The newest commit since the filing that touched the file: the stand-in
     # when the exact lookup fails.
-    newest = git.newest_file_commit(ref, filed_sha, path)
-    file_commit = newest[0] if newest else None
+    file_commit = git.newest_file_commit(ref, filed_sha, path)
     # Off the ref's history, a difference no commit on it made is the filed
     # SHA's own commits, never on it: the finding's lines decide, not its file.
     off_ref = not git.is_ancestor(filed_sha, ref)
