@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, commit_of, committed, exclude_orchestrator, fake, git_of,
-                      hold_flow, origin_main_clone, outcome, record_base, run_git, state_json,
-                      tip)
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, exclude_orchestrator,
+                      fake, git_of, hold_flow, origin_main_clone, outcome, record_base, run_git,
+                      state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, Worktree
 from orch.repo import RepoPin
@@ -344,7 +344,6 @@ NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orch
            " (or orch-flow's Starting a flow section) first.\n")
 UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 
 
 def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, phase="implement",
@@ -461,11 +460,11 @@ def test_create_checks_the_branch_signal_only_never_its_own_flow_or_the_tree(
     # detached HEAD, which an autopilot flow discards.
     git = flowing(tmp_path, on=None, dirty=["README.md"])
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (0, FLOW + "\n", "")
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (0, FLOW + "\n", "")
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
 
 
-@pytest.mark.parametrize("env", [{}, AUTOPILOT], ids=["interactive", "autopilot"])
+@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 def test_create_refuses_a_name_already_taken_discarding_and_writing_nothing(
         tmp_path, seed, capsys, env):
     # A branch the flow never recorded; the dirty detached HEAD shows the
@@ -523,7 +522,7 @@ def test_the_fresh_path_on_a_detached_head_in_a_hand_made_worktree_discards_and_
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
 
 
-@pytest.mark.parametrize("env", [{}, AUTOPILOT], ids=["interactive", "autopilot"])
+@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 @pytest.mark.parametrize("on, recorded_branch, config", [
     ("human-scratch", None, {}),
     ("orch/11-feat-redo-1", "orch/11-feat-redo-1", {
@@ -545,7 +544,7 @@ def test_the_fresh_path_on_a_branch_not_the_flow_s_with_a_merge_in_progress_dies
     git.seed("merge_in_progress_at", str(tmp_path), answer=True)
     before = untouched(tmp_path, git)
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (1, "", foreign_refusal("scratch-m"))
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-m"))
     assert untouched(tmp_path, git) == before
 
 
@@ -556,7 +555,7 @@ def test_the_fresh_path_on_a_foreign_branch_s_rebase_in_progress_dies_naming_it(
     rebasing_onto(tmp_path, "scratch-r")
     before = untouched(tmp_path, git)
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (1, "", foreign_refusal("scratch-r"))
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-r"))
     assert untouched(tmp_path, git) == before
 
 
@@ -656,7 +655,7 @@ def test_a_restart_s_own_rebase_in_progress_in_an_interactive_main_checkout_name
         tmp_path, "", 'git -C "%s" rebase --abort; ' % tmp_path))
 
 
-@pytest.mark.parametrize("env, main", [(AUTOPILOT, True), ({}, False)],
+@pytest.mark.parametrize("env, main", [(AUTOPILOT_ONLY, True), ({}, False)],
                          ids=["autopilot", "hand-made-worktree"])
 @pytest.mark.parametrize("on", [FLOW, None], ids=["own-branch", "detached-head"])
 def test_a_restart_s_dirty_tree_is_discarded_where_the_discard_rule_allows(
@@ -671,11 +670,11 @@ def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW, dirty=["README.md"])
     git.seed("reset_hard_at", str(tmp_path), answer=False)
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (1, "", (
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
 
 
-@pytest.mark.parametrize("env", [{}, AUTOPILOT], ids=["interactive", "autopilot"])
+@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
         tmp_path, seed, capsys, env):
     git = restarting(tmp_path, on="human-scratch", dirty=["README.md", "untracked.txt"])
@@ -691,7 +690,7 @@ def test_a_restart_on_a_branch_not_the_flow_s_with_a_merge_in_progress_dies(
     git.seed("merge_in_progress_at", str(tmp_path), answer=True)
     before = untouched(tmp_path, git)
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (1, "", foreign_refusal("scratch-m"))
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-m"))
     assert untouched(tmp_path, git) == before
 
 
@@ -700,7 +699,7 @@ def test_a_restart_on_a_foreign_branch_s_rebase_in_progress_dies_naming_it(
     git = restarting(tmp_path, on=None, branches=(FLOW, "scratch-r"))
     rebasing_onto(tmp_path, "scratch-r")
 
-    assert create(capsys, seed, git, env=AUTOPILOT) == (1, "", foreign_refusal("scratch-r"))
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-r"))
     assert git.current_branch() is None
 
 

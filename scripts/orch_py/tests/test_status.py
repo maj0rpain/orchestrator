@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (
+    CLAUDE_DETECTED,
     GITHUB_ORIGIN,
     committed,
     died_of,
@@ -24,8 +25,6 @@ from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git, Worktree
 from orch.repo import RepoPin
 
-CLAUDE = {"CLAUDECODE": "1"}
-
 
 def alone(root):
     """A FakeGit at <root>, the clone's only checkout, on orch/42-my-feature,
@@ -35,7 +34,7 @@ def alone(root):
     return git
 
 
-def orch_status(seed, git, env=CLAUDE):
+def orch_status(seed, git, env=CLAUDE_DETECTED):
     """`orch.sh status` in-process on the gh fake over <seed>'s store: its
     exit code."""
     pin = RepoPin(env, git)
@@ -93,7 +92,7 @@ def test_a_flow_with_no_base_or_budget_reads_the_default_branch_and_budget(
 
 
 @pytest.mark.parametrize("env, start", [
-    (CLAUDE, "/orchestrator:start"),
+    (CLAUDE_DETECTED, "/orchestrator:start"),
     ({"JUNIE_EXTENSION_ROOT": "/junie"},
      "/orchestrator:start (or orch-flow's Starting a flow section)"),
 ], ids=["claude", "junie"])
@@ -146,7 +145,8 @@ def status_at(path, capsys):
     and the sorted lines under it - git lists linked worktrees in no fixed
     order)."""
     git = Git(cwd=str(path))
-    assert status.run([], git.toplevel(), git=git, env=CLAUDE, pin=RepoPin(CLAUDE, git)) == 0
+    assert status.run([], git.toplevel(), git=git, env=CLAUDE_DETECTED,
+                      pin=RepoPin(CLAUDE_DETECTED, git)) == 0
     out, err = capsys.readouterr()
     assert err == ""
     own, _, listed = out.partition("\nother checkouts:\n")
@@ -157,7 +157,8 @@ def test_with_no_other_checkout_to_list_status_prints_nothing_extra(clone, capsy
     main, lines = clone
     git = Git(cwd=str(main))
 
-    assert status.run([], str(main), git=git, env=CLAUDE, pin=RepoPin(CLAUDE, git)) == 0
+    assert status.run([], str(main), git=git, env=CLAUDE_DETECTED,
+                      pin=RepoPin(CLAUDE_DETECTED, git)) == 0
     assert capsys.readouterr() == (lines, "")
 
 

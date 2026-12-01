@@ -16,7 +16,8 @@ import socket
 
 import pytest
 
-from conftest import died_of, fake, hold_flow, marker_of, snapshot, unwritable_temp_file
+from conftest import (PINNED_CLOCK, died_of, fake, hold_flow, marker_of, snapshot,
+                      unwritable_temp_file)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die,
@@ -26,9 +27,6 @@ from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_o
                            standing_human_guard, standing_limit_stop, standing_of,
                            standing_read, standing_reenter, standing_resume, standing_stop,
                            standing_sync_dropped, standing_sync_finish, standing_sync_request)
-
-# A clock reading 2026-01-02T03:04:05Z.
-CLOCK = 1767323045.0
 
 
 def test_the_phase_labels_among_labels_are_named_in_table_order_in_any_case():
@@ -57,7 +55,7 @@ def running(seed):
 
 
 def finish(seed, state, phase="implement", reason="wrote the spec"):
-    standing_finish(fake(seed), "50", phase, reason, state, lambda: CLOCK)
+    standing_finish(fake(seed), "50", phase, reason, state, lambda: PINNED_CLOCK)
 
 
 def test_a_finish_moves_the_phase_label_records_the_phase_and_releases_the_claim(
@@ -296,7 +294,7 @@ def test_a_failed_claims_read_dies_or_hands_back_the_reason_quietly(seed, capsys
     ({"ORCH_HOST_ID": ""}, socket.gethostname()),
 ], ids=["ORCH_HOST_ID", "the hostname when it is empty"])
 def test_a_claim_taken_records_the_host_id_the_phase_and_the_start(seed, env, host):
-    assert standing_claim(fake(seed), "30", "spec", 1, env, lambda: CLOCK) == (0, "")
+    assert standing_claim(fake(seed), "30", "spec", 1, env, lambda: PINNED_CLOCK) == (0, "")
     assert claim_of(claims_read_or_die(fake(seed)), 30) == ClaimRow(
         "30", host, "1", "spec", "2026-01-02T03:04:05Z")
 

@@ -14,7 +14,7 @@ import subprocess
 
 import pytest
 
-from conftest import flow_state, orch_spec_review, rewrite_lines, snapshot
+from conftest import AUTOPILOT_ONLY, flow_state, orch_spec_review, rewrite_lines, snapshot
 from orch import spec_review_apply
 from orch.common import read_raw
 
@@ -132,7 +132,6 @@ not run - timed out twice
 None - no ticket breakdown
 """
 
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 FORMS = "is not recommended, all, none or a list of departures such as 3B, -4, +2"
 USAGE_HEAD = "(usage: orch.sh spec-review apply <dir>"
 ROOT_USER = os.geteuid() == 0
@@ -876,7 +875,7 @@ def test_a_local_step_before_the_first_write_that_fails_writes_nothing_to_github
 @pytest.mark.parametrize("env, locked, message", [
     ({}, "dir", "could not write {d}/apply-answer - nothing written to GitHub"),
     ({}, "spec.md", "could not write {d}/spec.md - nothing written to GitHub"),
-    (AUTOPILOT, "dir", "could not write {d}/fundamental.md - nothing written to GitHub"),
+    (AUTOPILOT_ONLY, "dir", "could not write {d}/fundamental.md - nothing written to GitHub"),
 ])
 def test_a_local_write_refused_by_the_file_system_writes_nothing_to_github(
         root, seed, store, capsys, env, locked, message):
@@ -957,7 +956,7 @@ def test_the_hold_run_writes_fundamental_md_and_nothing_to_github(root, seed, st
     d = fundamental_dir(root, seed)
     before = snapshot(store)
 
-    assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY) == 0
     assert snapshot(store) == before
     assert (read_raw(str(d / "spec.md")), read_raw(str(d / "spec.fetched.md"))) == (BODY, BODY)
     held = BATCH.split("@@ item 3 ")[1].split("@@ item 4 ")[0]
@@ -973,7 +972,7 @@ def test_a_held_item_followed_by_another_keeps_its_trailing_blank_line(root, see
     batch_edit(d, "@@ item 4 testability apply minor", "@@ item 4 testability apply fundamental")
     batch_edit(d, "@@ finding testability 2", "@@ finding testability 2\n@@ why held back")
 
-    assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY) == 0
     assert read_raw(str(d / "fundamental.md")).endswith("Test note.\n@@ end\n\n")
 
 
@@ -985,25 +984,25 @@ def test_a_held_item_followed_by_another_keeps_its_trailing_blank_line(root, see
 def test_the_reply_run_refuses_an_answer_the_held_items_cannot_take(
         root, seed, store, capsys, answer, message):
     d = fundamental_dir(root, seed)
-    apply(root, seed, d, "recommended", env=AUTOPILOT)
+    apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY)
 
-    assert refused(capsys, root, seed, store, d, "", answer, env=AUTOPILOT) == (
+    assert refused(capsys, root, seed, store, d, "", answer, env=AUTOPILOT_ONLY) == (
         "orch: %s\n" % message)
 
 
 def test_the_hold_run_refuses_an_answer_naming_a_held_item(root, seed, store, capsys):
     d = fundamental_dir(root, seed)
 
-    assert refused(capsys, root, seed, store, d, "", "3B", env=AUTOPILOT) == (
+    assert refused(capsys, root, seed, store, d, "", "3B", env=AUTOPILOT_ONLY) == (
         "orch: the answer names item 3, a fundamental item held back for the human's reply -"
         " it takes no answer in this run\n")
 
 
 def test_the_reply_run_applies_the_whole_batch_and_posts_one_changelog(root, seed):
     d = fundamental_dir(root, seed)
-    apply(root, seed, d, "recommended", env=AUTOPILOT)
+    apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY)
 
-    assert apply(root, seed, d, "3B", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "3B", env=AUTOPILOT_ONLY) == 0
     assert read_raw(str(d / "spec.md")).split("\n")[4] == "Gamma dropped."
     assert seed.body_of(14) == read_raw(str(d / "spec.md"))
     [log] = seed.comments_of(14)
@@ -1017,16 +1016,16 @@ def test_the_reply_run_applies_the_whole_batch_and_posts_one_changelog(root, see
 def test_a_reply_run_whose_changelog_failed_resumes_keeping_fundamental_md(root, seed,
                                                                           capsys):
     d = fundamental_dir(root, seed)
-    apply(root, seed, d, "recommended", env=AUTOPILOT)
+    apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY)
     seed.fail("adapter_issue_comment")
-    assert apply(root, seed, d, "3B", env=AUTOPILOT) == 1
+    assert apply(root, seed, d, "3B", env=AUTOPILOT_ONLY) == 1
     seed.unfail()
     assert "already landed: the body of issue #14;" in capsys.readouterr().err
-    assert apply(root, seed, d, "3B", env=AUTOPILOT) == 1
+    assert apply(root, seed, d, "3B", env=AUTOPILOT_ONLY) == 1
     assert "--resume" in capsys.readouterr().err
     assert on_disk(d / "fundamental.md") == "present"
 
-    assert resume(root, seed, d, env=AUTOPILOT) == 0
+    assert resume(root, seed, d, env=AUTOPILOT_ONLY) == 0
     assert len(seed.comments_of(14)) == 1
     assert on_disk(d / "fundamental.md") == "absent"
     assert on_disk(d / "round-complete") == "present"
@@ -1073,10 +1072,10 @@ write one file
 def test_the_reply_run_applies_the_batch_in_batch_order(root, seed, answer, published):
     batch = "".join(line + "\n" for line in BATCH.split("\n")[:5]) + NIGHTLY_ITEMS
     d = round_dir(root, seed, batch=batch, body=NIGHTLY)
-    assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY) == 0
     assert (read_raw(str(d / "spec.md")), seed.body_of(14)) == (NIGHTLY, NIGHTLY)
 
-    assert apply(root, seed, d, answer, env=AUTOPILOT) == 0
+    assert apply(root, seed, d, answer, env=AUTOPILOT_ONLY) == 0
     assert seed.body_of(14) == published
     [log] = seed.comments_of(14)
     if answer != "recommended":
@@ -1085,7 +1084,7 @@ def test_the_reply_run_applies_the_batch_in_batch_order(root, seed, answer, publ
 
 def test_an_attended_apply_of_a_held_round_completes_it(root, seed):
     d = fundamental_dir(root, seed)
-    apply(root, seed, d, "recommended", env=AUTOPILOT)
+    apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY)
     batch_edit(d, "@@ item 3 consistency decision A fundamental",
                "@@ item 3 consistency decision A material")
 

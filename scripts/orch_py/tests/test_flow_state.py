@@ -13,7 +13,7 @@ import pytest
 from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
                              flow_state_get_many, flow_state_seed, phase_write, phase_write_try, require_value,
                              state_write_many)
-from conftest import died_of
+from conftest import PINNED_CLOCK, died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
 KEYS = [key for key, _, _, _ in STATE_KEYS]
@@ -89,15 +89,11 @@ def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
     assert flow_state_active(str(tmp_path / "state.json")) is False
 
 
-# The clock the seed golden files were made with: 2026-01-02T03:04:05Z.
-SEED_CLOCK = 1767323045.0
-
-
 @pytest.mark.parametrize("name, issue", [("no-issue", ""), ("issue", "42")])
 def test_the_seed_and_its_spec_phase_write_reproduce_bash_init_s_state_file_byte_for_byte(
         tmp_path, name, issue):
     r"""The golden files in seed/ are the state.json bash init left for slug
-    seed-golden, base rélease/2.0 and the clock above, an empty and a
+    seed-golden, base rélease/2.0 and PINNED_CLOCK, an empty and a
     numeric issue, made once from the bash path by this script, run in a
     fresh git repository with ORCH the bash orch.sh and G the seed/ directory:
 
@@ -113,8 +109,8 @@ def test_the_seed_and_its_spec_phase_write_reproduce_bash_init_s_state_file_byte
     state = tmp_path / "state.json"
 
     assert flow_state_create(
-        str(state), flow_state_seed("seed-golden", issue, "rélease/2.0", lambda: SEED_CLOCK))
-    phase_write(str(state), "spec", lambda: SEED_CLOCK)
+        str(state), flow_state_seed("seed-golden", issue, "rélease/2.0", lambda: PINNED_CLOCK))
+    phase_write(str(state), "spec", lambda: PINNED_CLOCK)
 
     assert state.read_bytes() == (GOLDEN / "seed" / (name + ".json")).read_bytes()
 
@@ -158,7 +154,7 @@ def test_the_phase_write_try_records_the_phase_and_succeeds(tmp_path):
     state = tmp_path / "state.json"
     state.write_text('{"phase":"spec","updated":"x"}')
 
-    assert phase_write_try(str(state), "implement", lambda: SEED_CLOCK) is True
+    assert phase_write_try(str(state), "implement", lambda: PINNED_CLOCK) is True
     assert state.read_text() == (
         '{\n  "phase": "implement",\n  "updated": "2026-01-02T03:04:05Z"\n}\n')
 
@@ -203,7 +199,7 @@ def test_a_multi_key_write_records_every_key_in_one_write(tmp_path):
 
     state_write_many(str(python), [("pr", "null"), ("redo_count", "2"), ("budget", "7"),
                                    ("branch", "123", True), ("slug", "word")],
-                     lambda: SEED_CLOCK)
+                     lambda: PINNED_CLOCK)
 
     assert python.read_text() == (
         '{\n  "phase": "implement",\n  "branch": "123",\n  "pr": null,\n  "redo_count": 2,\n'
@@ -227,7 +223,7 @@ def test_a_phase_write_records_its_keys_with_the_phase_in_one_write(tmp_path):
     state = tmp_path / "state.json"
     state.write_text(MANY_STATE)
 
-    phase_write(str(state), "spec", lambda: SEED_CLOCK,
+    phase_write(str(state), "spec", lambda: PINNED_CLOCK,
                 [("issue", "null"), ("branch", "null"), ("iteration", "0")])
 
     assert state.read_text() == (

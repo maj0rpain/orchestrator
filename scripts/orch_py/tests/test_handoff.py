@@ -6,7 +6,8 @@ import tempfile
 
 import pytest
 
-from conftest import GH_502, died_of, fake, flow_state, orch_files, unwritable_temp_file
+from conftest import (AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files,
+                      unwritable_temp_file)
 from orch.handoff import handoff_retire, handoffs_due, handoffs_written_from
 
 
@@ -50,7 +51,6 @@ def test_the_file_retire_refuses_a_folder_already_holding_a_named_handoff(root, 
     assert (directory / "pre-redo-1" / "03-implement.md").read_text() == "an earlier attempt's"
 
 
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
 ALL_HANDOFFS = ["01-plan.md", "02-spec.md", "03-implement.md"]
 
@@ -75,7 +75,7 @@ def test_the_comment_retire_posts_a_retired_comment_for_each_live_handoff_alone(
                      "<!-- orch:handoff 03-implement -->\nthe attempt",
                      retired_comment("03-implement"))
 
-    handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root))
+    handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT_ONLY, str(root))
 
     assert seed.comments_of(7)[3:] == [retired_comment("02-spec")]
     assert seed.comment_reads() == 1
@@ -91,12 +91,12 @@ def test_the_comment_retire_dies_naming_the_comments_already_posted_and_a_rerun_
     seed.fail_after("adapter_issue_comment", 1, GH_502)
 
     assert died_of(capsys, lambda: handoff_retire(
-        "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root))) == (
+        "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT_ONLY, str(root))) == (
         1, "", "orch: could not retire the 02-spec handoff on issue #7: HTTP 502: Bad Gateway"
         " - comments posted: 01-plan; the recorded phase is unchanged, so a re-run retires"
         " the rest\n")
     seed.unfail()
-    handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root))
+    handoff_retire("pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT_ONLY, str(root))
 
     assert seed.comments_of(7)[3:] == [
         retired_comment("01-plan"), retired_comment("02-spec"), retired_comment("03-implement")]
@@ -108,7 +108,7 @@ def test_the_comment_retire_s_first_failed_post_names_no_comment_posted(root, se
     seed.fail("adapter_issue_comment", GH_502)
 
     assert died_of(capsys, lambda: handoff_retire(
-        "pre-redo-1", ["03-implement.md"], lambda: fake(seed), AUTOPILOT, str(root)))[2] == (
+        "pre-redo-1", ["03-implement.md"], lambda: fake(seed), AUTOPILOT_ONLY, str(root)))[2] == (
         "orch: could not retire the 03-implement handoff on issue #7: HTTP 502: Bad Gateway"
         " - comments posted: none; the recorded phase is unchanged, so a re-run retires"
         " the rest\n")
@@ -142,7 +142,7 @@ def test_the_comment_retire_s_temp_file_death_names_the_comments_already_posted(
         return unwritable()
 
     assert died_of(capsys, lambda: handoff_retire(
-        "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT, str(root),
+        "pre-redo-1", ALL_HANDOFFS, lambda: fake(seed), AUTOPILOT_ONLY, str(root),
         mkstemp=second_fails(failing)))[2] == (
         "orch: %s on issue #7 - comments posted: 01-plan; the recorded phase is unchanged, so a"
         " re-run retires the rest\n" % death)
@@ -156,7 +156,7 @@ def test_the_comment_retire_dies_with_gh_s_reason_when_the_comments_cannot_be_re
     seed.fail("adapter_issue_comments", GH_502)
 
     assert died_of(capsys, lambda: handoff_retire(
-        "pre-redo-1", ["03-implement.md"], lambda: fake(seed), AUTOPILOT, str(root))) == (
+        "pre-redo-1", ["03-implement.md"], lambda: fake(seed), AUTOPILOT_ONLY, str(root))) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 502: Bad Gateway\n")
 
 
@@ -165,11 +165,11 @@ def test_the_comment_retire_requires_the_recorded_issue_even_with_no_handoff_nam
     flow_state(root, "review", None)
 
     assert died_of(capsys, lambda: handoff_retire(
-        "pre-redo-1", [], no_gh, AUTOPILOT, str(root))) == (
+        "pre-redo-1", [], no_gh, AUTOPILOT_ONLY, str(root))) == (
         1, "", "orch: no issue recorded in state - the spec phase must publish one first\n")
 
 
 def test_the_comment_retire_with_no_handoff_named_reads_no_comment(root):
     flow_state(root, "review", 7)
 
-    handoff_retire("pre-redo-1", [], no_gh, AUTOPILOT, str(root))
+    handoff_retire("pre-redo-1", [], no_gh, AUTOPILOT_ONLY, str(root))

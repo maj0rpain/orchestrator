@@ -18,14 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, died_of, fake, files_under, hold_flow,
-                      record, snapshot, state_json, write)
+from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, Opens, died_of, fake,
+                      files_under, hold_flow, record, snapshot, state_json, write)
 from orch import redo
 from orch.git import FakeGit, Worktree
-
-# A clock reading 2026-01-02T03:04:05Z, so redo spec's folder is known.
-CLOCK = 1767323045.0
-STAMP = "20260102-030405"
 
 ISSUE, SLUG, PR = 21, "redotest", 30
 BRANCH = "orch/21-redotest"
@@ -57,7 +53,7 @@ def orch_redo(root, seed, git, *argv, env=None):
     <seed>'s store, under <env> (Claude Code's plain session when None): its
     exit code."""
     return redo.run(list(argv), git.toplevel(), gh=fake(seed), git=git,
-                    env=CLAUDE if env is None else env, clock=lambda: CLOCK)
+                    env=CLAUDE if env is None else env, clock=lambda: PINNED_CLOCK)
 
 
 def state_of(root):
@@ -372,7 +368,7 @@ def test_redo_review_reopens_exactly_the_tickets_the_implement_phase_closed(
 
 # --- redo spec ----------------------------------------------------------------
 
-SPEC_FOLDER = "pre-redo-spec-" + STAMP
+SPEC_FOLDER = "pre-redo-spec-" + ARCHIVE_STAMP
 
 
 def implementing(root, seed, issue=40, **state):

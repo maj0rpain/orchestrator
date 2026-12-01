@@ -12,18 +12,14 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, GH_502, GITHUB_ORIGIN, archived, committed, done_flow,
-                      git_repo, hold_flow, labels_doc, orch_review_pass, run_git, side_checkout,
-                      snapshot, state_json, write_labels_doc)
+from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
+                      committed, done_flow, git_repo, hold_flow, labels_doc, orch_review_pass,
+                      run_git, side_checkout, snapshot, state_json, write_labels_doc)
 from orch import flow_state, init
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
 
-CLAUDE = {"CLAUDECODE": "1"}
-# The clock the seed golden files were made with: 2026-01-02T03:04:05Z,
-# archive_clock's time, so a done flow init archives is stamped ARCHIVE_STAMP.
-CLOCK = 1767323045.0
 USAGE = "orch: usage: orch.sh init <slug> [--issue N]\n"
 
 
@@ -41,13 +37,13 @@ def checkout_git(root, dirty=(), base="main"):
 
 def orch_init(seed, git, *argv, env=None):
     """`orch.sh init <argv>` in-process, on the gh fake over <seed>'s store,
-    at CLOCK: its exit code, a SystemExit's included."""
-    env = dict(CLAUDE) if env is None else env
+    at PINNED_CLOCK: its exit code, a SystemExit's included."""
+    env = dict(CLAUDE_DETECTED) if env is None else env
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
         return init.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                        clock=lambda: CLOCK)
+                        clock=lambda: PINNED_CLOCK)
     except SystemExit as died:
         return died.code
 
@@ -84,7 +80,7 @@ SEED_GOLDEN = Path(__file__).resolve().parent / "flow_state" / "seed"
 def test_init_writes_bash_init_s_state_file_byte_for_byte_and_prints_the_slug(
         root, seed, capsys, name, argv):
     """The seed golden files are the state.json the deleted bash init wrote
-    for slug seed-golden, base rélease/2.0 and CLOCK (see
+    for slug seed-golden, base rélease/2.0 and PINNED_CLOCK (see
     test_flow_state)."""
     seed.issue(42, "open", "ready-for-agent")
 
@@ -326,7 +322,7 @@ def main(fresh):
 
 def real_init(seed, path, *argv):
     """`orch.sh init <argv>` in-process in the checkout at <path>, on real
-    git and the gh fake over <seed>'s store, at CLOCK: its exit code."""
+    git and the gh fake over <seed>'s store, at PINNED_CLOCK: its exit code."""
     return orch_init(seed, Git(cwd=str(path)), *argv)
 
 

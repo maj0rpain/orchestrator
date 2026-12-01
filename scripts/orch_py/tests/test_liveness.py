@@ -13,6 +13,7 @@ import time
 
 import pytest
 
+from conftest import PINNED_CLOCK
 from orch import liveness
 from orch.common import file_write
 
@@ -158,11 +159,9 @@ def test_hit_take_gives_the_hit_file_s_text_and_removes_it(main):
 
 # --- session logs -----------------------------------------------------------------
 
-STAMPED = 1767323045.0  # 2026-01-02 03:04:05 UTC
-
 
 def test_log_path_names_issue_phase_and_stamp_making_the_logs_directory(main):
-    path = liveness.log_path(main, "30", "spec", lambda: STAMPED)
+    path = liveness.log_path(main, "30", "spec", lambda: PINNED_CLOCK)
 
     assert path == os.path.join(logs(main), "30-spec-20260102-030405.log")
     assert os.path.isdir(logs(main))
@@ -172,14 +171,14 @@ def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsy
     file_write(logs(main), "a file\n")
 
     with pytest.raises(SystemExit) as died:
-        liveness.log_path(main, "30", "spec", lambda: STAMPED)
+        liveness.log_path(main, "30", "spec", lambda: PINNED_CLOCK)
     assert (died.value.code, capsys.readouterr().err) == (1, "orch: could not create %s\n"
                                                           % logs(main))
 
 
 def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
     assert liveness.latest_log(main, "30") == ""
-    written = liveness.log_path(main, "30", "spec", lambda: STAMPED)
+    written = liveness.log_path(main, "30", "spec", lambda: PINNED_CLOCK)
     file_write(written, "")
     for name in ("30-spec-20260101-000000.log", "30-spec-notes.log",
                  "30-implement-20990202-000000.log", "300-spec-20991212-000000.log"):
@@ -205,7 +204,7 @@ def aged(path, days):
 
 
 def test_the_prune_deletes_only_session_logs_older_than_14_days(main):
-    old = liveness.log_path(main, "30", "spec", lambda: STAMPED)
+    old = liveness.log_path(main, "30", "spec", lambda: PINNED_CLOCK)
     aged(old, 15)
     fresh = os.path.join(logs(main), "31-spec-20260102-030405.log")
     aged(fresh, 13)
