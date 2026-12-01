@@ -1,13 +1,16 @@
 # Further sharing between the spec review's batch and ticket parsers
 
-This project shares three pieces of the spec-review noun's batch side
+This project shares four pieces of the spec-review noun's batch side
 (`scripts/orch_py/orch/spec_review_batch.py`) and ticket side
 (`scripts/orch_py/orch/spec_review_tickets.py`): the `@@` line split
 (`at_line`), the `@@` block reader (`BlockReader`, #2568), which raises
-`Malformed` for each side's parser to stop on, and the Other-list token walk
-(`answer_tokens`). Both sides use each of them the same way; only the batch
-side has a `@@ quote` block for the reader. Two further extractions were
-weighed and declined.
+`Malformed` for the parser to stop on, the parser base both parsers extend
+(`_BlockParser`, #4027), and the Other-list token walk (`answer_tokens`). The
+parser base holds the file name (`batch.md` or `tickets.md`), `stop`, which
+prefixes it to a structure violation, and the Malformed-to-stop wrapping of
+the reader's `feed` and `finish`, in its own `feed` and `finish_blocks`. Both
+sides use each piece the same way; only the batch side has a `@@ quote` block
+for the reader. Two further extractions were weighed and declined.
 
 ## Why these are out of scope
 
@@ -44,3 +47,8 @@ Reconsider if a third kind of batch appears and needs these parsers or answers.
   die function rather than taking it as a callback, and owns the block
   buffer, so the append is no longer repeated. #2547 had just found the
   same CRLF defect in both copies.
+- #4027: "Four places drive the shared `BlockReader` the same way and react
+  the same way", each parser's `stop` differing only in its file name
+  prefix. Taken in #4457: the parser base, `_BlockParser`, holds the file name,
+  `stop` and the Malformed-to-stop wrapping once. The reader still takes no
+  stop callback, as #2568 decided.
