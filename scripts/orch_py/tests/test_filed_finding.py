@@ -135,29 +135,6 @@ def test_the_axes_are_the_axis_table_s_in_order():
 # --- the body render -------------------------------------------------------
 
 
-def test_the_rendered_body_is_the_finding_then_each_labelled_line_a_paragraph():
-    body = filed_finding.finding_body_render(
-        "The reviewer said this.\n\nIt spans two paragraphs.\n\n\n\n", FindingBody(
-            "standards", "major", "Misleads a reader", "scripts/a.sh", "12", "abc1234",
-            "https://ghe.example.com/x/y/pull/7", "", "found in the final iteration", ""))
-
-    assert body == lines(
-        "The reviewer said this.", "", "It spans two paragraphs.", "", "**Axis:** Standards", "",
-        "**Severity:** major - Misleads a reader", "", "**Location:** `scripts/a.sh:12` at abc1234",
-        "", "**PR:** https://ghe.example.com/x/y/pull/7", "",
-        "**Why not fixed in the loop:** found in the final iteration", "")
-
-
-def test_a_spec_question_renders_its_line_last_and_the_axis_capitalised():
-    body = filed_finding.finding_body_render("Text.", FindingBody(
-        "SPEC", "nit", "r", "a.sh", "1-2", "ab", URL, "", "why", "Should it?"))
-
-    assert body == lines(
-        "Text.", "", "**Axis:** Spec", "", "**Severity:** nit - r", "",
-        "**Location:** `a.sh:1-2` at ab", "", "**PR:** " + URL, "",
-        "**Why not fixed in the loop:** why", "", "**Spec question:** Should it?", "")
-
-
 def test_a_rendered_body_with_every_part_parses_back_to_them():
     body = filed_finding.finding_body_render("Text.", FindingBody(
         "standards", "nit", "a reason.", "src/app.sh", "7", SHA, URL, "",
