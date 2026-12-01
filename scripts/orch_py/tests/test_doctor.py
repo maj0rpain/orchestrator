@@ -852,14 +852,19 @@ def test_the_standards_check_names_the_declaration_or_the_crawl(
     assert line + "\n" in repo_config(run)
 
 
+# A declaration rejected at its missing entry `docs/missing.md`: the FAIL and
+# its remedy, both naming that entry.
+MISSING_ENTRY_LINES = [
+    "FAIL  Standards entry `docs/missing.md` names a missing file",
+    INDENT + "change the entry `docs/missing.md` in the Standards: paragraph of CLAUDE.md to"
+    " a repo-relative path of a file in the repo, with at most one #Heading that matches"
+    " once - or delete the paragraph to have the reviewers crawl the standards documents",
+    SETUP_REMEDY,
+]
+
+
 @pytest.mark.parametrize("declaration, lines", [
-    ("Standards: `docs/missing.md`\n", [
-        "FAIL  Standards entry `docs/missing.md` names a missing file",
-        INDENT + "change the entry `docs/missing.md` in the Standards: paragraph of CLAUDE.md to"
-        " a repo-relative path of a file in the repo, with at most one #Heading that matches"
-        " once - or delete the paragraph to have the reviewers crawl the standards documents",
-        SETUP_REMEDY,
-    ]),
+    ("Standards: `docs/missing.md`\n", MISSING_ENTRY_LINES),
     ("Standards: none here\n", [
         "FAIL  CLAUDE.md declares Standards: with no entries (want backticked paths)",
         INDENT + "list backticked repo-relative paths in the Standards: paragraph of CLAUDE.md -"
@@ -868,13 +873,7 @@ def test_the_standards_check_names_the_declaration_or_the_crawl(
     ]),
     # The resolution stops at the rejected entry: the existing entry after it
     # is never read, so the FAIL and its remedy name the missing one.
-    ("Standards: `docs/rules.md`, `docs/missing.md`, `docs/rules.md`\n", [
-        "FAIL  Standards entry `docs/missing.md` names a missing file",
-        INDENT + "change the entry `docs/missing.md` in the Standards: paragraph of CLAUDE.md to"
-        " a repo-relative path of a file in the repo, with at most one #Heading that matches"
-        " once - or delete the paragraph to have the reviewers crawl the standards documents",
-        SETUP_REMEDY,
-    ]),
+    ("Standards: `docs/rules.md`, `docs/missing.md`, `docs/rules.md`\n", MISSING_ENTRY_LINES),
 ])
 def test_a_rejected_standards_declaration_fails_with_the_resolution_s_own_message(
         capsys, seed, tmp_path, declaration, lines):
