@@ -19,7 +19,7 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET7, TICKET_PARENT, added, committed,
                       conflicting, died_of, fake, has_branch, hold_flow, lock_ref, orch_tw,
-                      rebasing, run_git, state_json, tip, wt_path)
+                      rebasing, run_git, run_git_failing, state_json, tip, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.git import Git, GitFailure
@@ -257,8 +257,7 @@ def test_a_rebase_already_in_progress_is_refused_and_left_for_its_owner(ticket_r
     wt = added(ticket_repo, capsys)
     conflicting(ticket_repo, 7)
     before = tips(ticket_repo)
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(wt, "rebase", "-q", TICKET_PARENT)
+    run_git_failing(wt, "rebase", "-q", TICKET_PARENT)
 
     assert died_of(capsys, lambda: orch_ticket(seed, "merge", "7", env=env)) == (
         1, "", "orch: ticket worktree %s is not on a branch (detached HEAD)\n" % wt)
@@ -579,8 +578,7 @@ def test_a_reported_worktree_left_mid_rebase_is_reset_then_its_conflict_reported
     reclaim_setup(ticket_repo, seed, capsys, 1)
     report(ticket_repo, 7)
     conflicting(ticket_repo, 7)
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(wt_path(ticket_repo, 7), "rebase", "-q", TICKET_PARENT)
+    run_git_failing(wt_path(ticket_repo, 7), "rebase", "-q", TICKET_PARENT)
 
     assert died_of(capsys, lambda: reclaim(seed)) == (3, "conflict 7\n", CONFLICT)
     assert not rebasing(wt_path(ticket_repo, 7))

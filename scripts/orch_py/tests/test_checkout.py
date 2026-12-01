@@ -8,19 +8,19 @@ ticket-worktree module's, verbatim."""
 from __future__ import annotations
 
 import shutil
-import subprocess
 
 import pytest
 
 from conftest import (
     committed,
+    conflict_edits,
     died_of,
-    exclude_orchestrator,
-    git_identity,
     git_repo,
     hold_flow,
     mark_side,
     run_git,
+    run_git_failing,
+    ticket_t5,
     worktree_add,
 )
 from orch.checkout import (
@@ -350,39 +350,30 @@ TICKET = "orch/1-feature--t5"
 
 @pytest.fixture
 def stuck(main):
-    """<main> with ticket worktree t5 on TICKET, a.txt edited one way there
-    and another way in <main>, and an identity git commits with: (main, t5).
-    .orchestrator/ is kept out of git status, as the plugin keeps it."""
-    git_identity(main)
-    exclude_orchestrator(main)
-    wt = worktree_add(main, main / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-    committed(wt, {"a.txt": "ticket\n"}, "ticket edit")
-    committed(main, {"a.txt": "parent\n"}, "parent edit")
+    """<main> with ticket worktree t5 on TICKET, as ticket_t5 adds it, and
+    a.txt edited one way there and another way in <main>, as conflict_edits
+    makes them: (main, t5)."""
+    wt = ticket_t5(main, TICKET)
+    conflict_edits(wt, main, "a.txt")
     return main, wt
 
 
-def failing(*args):
-    """git <args> run where it is expected to fail, its output dropped."""
-    subprocess.run(["git", *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL)
-
-
-def rebasing(wt):
+def start_rebase(wt):
     """Starts a rebase of the worktree <wt>'s branch onto orch/1-feature,
     stopping on its conflict."""
-    failing("-C", str(wt), "rebase", "-q", "refs/heads/orch/1-feature")
+    run_git_failing(wt, "rebase", "-q", "refs/heads/orch/1-feature")
 
 
-def merging(main):
+def start_merge(main):
     """Starts a merge of TICKET into <main>'s branch, stopping on its
     conflict."""
-    failing("-C", str(main), "merge", "-q", TICKET)
+    run_git_failing(main, "merge", "-q", TICKET)
 
 
 def test_a_rebase_in_progress_is_seen_in_its_own_checkout_only(stuck, tmp_path):
     main, wt = stuck
     git = Git(cwd=str(main))
-    rebasing(wt)
+    start_rebase(wt)
 
     assert [rebase_in_progress(git, str(path)) for path in (wt, main, tmp_path)] == [
         True, False, False]
@@ -391,7 +382,7 @@ def test_a_rebase_in_progress_is_seen_in_its_own_checkout_only(stuck, tmp_path):
 def test_a_merge_in_progress_is_seen_in_its_own_checkout_only(stuck):
     main, wt = stuck
     git = Git(cwd=str(main))
-    merging(main)
+    start_merge(main)
 
     assert (merge_in_progress(git, str(main)), merge_in_progress(git, str(wt))) == (True, False)
 
@@ -400,7 +391,7 @@ def test_the_discard_sequence_aborts_a_rebase_then_resets_and_cleans(stuck):
     main, wt = stuck
     git = Git(cwd=str(main))
     before = run_git(main, "rev-parse", TICKET)
-    rebasing(wt)
+    start_rebase(wt)
     (wt / "stray.txt").write_text("stray\n")
 
     discard_work_in(git, str(wt), "ticket #5")
@@ -412,7 +403,7 @@ def test_the_discard_sequence_aborts_a_rebase_then_resets_and_cleans(stuck):
 def test_the_discard_sequence_aborts_a_merge(stuck):
     main, _ = stuck
     git = Git(cwd=str(main))
-    merging(main)
+    start_merge(main)
 
     discard_work_in(git, str(main), "ticket #5")
 
@@ -478,7 +469,7 @@ AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 
 def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
     main, _ = stuck
-    merging(main)
+    start_merge(main)
     (main / "stray.py").write_text("x\n")
     git = Git(cwd=str(main))
 
@@ -490,7 +481,7 @@ def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
 def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_commands(
         stuck, capsys):
     main, _ = stuck
-    merging(main)
+    start_merge(main)
     (main / "stray.py").write_text("x\n")
 
     assert died_of(capsys, lambda: discard_flow_branch_work(Git(cwd=str(main)), str(main), {})) == (
@@ -502,7 +493,7 @@ def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_comma
 
 def test_the_flow_branch_discard_in_an_interactive_ticket_worktree_discards(stuck):
     main, wt = stuck
-    rebasing(wt)
+    start_rebase(wt)
     git = Git(cwd=str(wt))
 
     discard_flow_branch_work(git, str(wt), {})
@@ -515,7 +506,7 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
     main, _ = stuck
     run_git(main, "checkout", "-qb", "work", "HEAD~1")
     committed(main, {"a.txt": "work\n"}, "work edit")
-    failing("-C", str(main), "rebase", "-q", "refs/heads/orch/1-feature")
+    run_git_failing(main, "rebase", "-q", "refs/heads/orch/1-feature")
 
     assert died_of(capsys, lambda: discard_flow_branch_work(Git(cwd=str(main)), str(main), {})) == (
         1, "", "orch: uncommitted or in-progress work on the flow's branch in the main checkout"

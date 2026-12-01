@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, committed, conflicting, died_of,
-                      git_of, has_branch, lock_ref, orch_tw, rebasing, run_git, wt_path)
+                      git_of, has_branch, lock_ref, orch_tw, rebasing, run_git,
+                      run_git_failing, wt_path)
 from orch import ticket_worktree
 from orch.git import Git, GitFailure
 
@@ -227,8 +228,7 @@ def mid_rebase(repo, wt):
     rebasing onto TICKET_PARENT, which gains a conflicting commit of its
     own."""
     conflicting(repo, 7)
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(wt, "rebase", "-q", TICKET_PARENT)
+    run_git_failing(wt, "rebase", "-q", TICKET_PARENT)
     assert rebasing(wt)
 
 
@@ -542,8 +542,7 @@ def test_a_leftover_t_n_directory_is_no_worktree_so_the_enclosing_rebase_stays(t
     committed(ticket_repo, {"feature.txt": "side\n"}, "side edit")
     run_git(ticket_repo, "checkout", "-q", TICKET_PARENT)
     committed(ticket_repo, {"feature.txt": "main\n"}, "main edit")
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(ticket_repo, "rebase", "-q", "orch/5-side")
+    run_git_failing(ticket_repo, "rebase", "-q", "orch/5-side")
     os.makedirs(wt_path(ticket_repo, 9))
 
     assert died_of(capsys, lambda: orch_tw("remove", "9", "--unmerged")) == (
