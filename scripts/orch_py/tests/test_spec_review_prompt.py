@@ -8,10 +8,11 @@ gives: the file adapter's, and under autopilot the comment adapter's copy of
 the issue's live plan handoff comment."""
 from __future__ import annotations
 
+import os
 
 import pytest
 
-from conftest import flow_state, orch_spec_review, read, state_json
+from conftest import byte_stdout, flow_state, orch_spec_review, read, state_json
 
 AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 UNKNOWN = ("orch: unknown lens 'clarity'"
@@ -59,6 +60,18 @@ def test_round_1_implementability_prints_every_line_in_order(root, capsys):
         "Spec body: {d}/spec.md\nComments: {d}/comments.md\nRepo root: {r}\n"
         "Previous map: none\nMap file: {d}/map-implementability.md\nSettled: none\n"
         "Findings file: {d}/lens-implementability.md\n".format(d=d, r=root), "")
+
+
+def test_a_checkout_path_that_is_not_utf8_is_printed_as_its_bytes(odd_root, monkeypatch):
+    d = fetched(standalone(odd_root))
+    written = byte_stdout(monkeypatch)
+
+    assert prompt(odd_root, d, "testability") == 0
+
+    assert written() == (
+        b"Spec body: %(d)s/spec.md\nComments: %(d)s/comments.md\nRepo root: %(r)s\n"
+        b"Settled: none\nFindings file: %(d)s/lens-testability.md\n"
+        % {b"d": os.fsencode(d), b"r": os.fsencode(odd_root)})
 
 
 def test_a_later_round_names_the_carried_map_and_settled_file_under_a_trailing_slash(

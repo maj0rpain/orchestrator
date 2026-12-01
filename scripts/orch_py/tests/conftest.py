@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import builtins
 import calendar
+import io
 import json
 import locale
 import os
@@ -121,6 +122,31 @@ def root(tmp_path):
     path = tmp_path.resolve() / "repo"
     path.mkdir()
     return path
+
+
+@pytest.fixture
+def odd_root(tmp_path):
+    """A checkout's root as root has it, but named tmp_path/re<0xff>po - a
+    byte that is not UTF-8, decoded with surrogateescape as a path from the
+    file system is."""
+    path = tmp_path.resolve() / os.fsdecode(b"re\xffpo")
+    path.mkdir()
+    return path
+
+
+def byte_stdout(monkeypatch):
+    """sys.stdout made what a real one is, a strict UTF-8 text layer over a
+    byte buffer: a callable answering the bytes written to it so far. Called
+    in the test's body, after pytest's capture has set sys.stdout for the
+    call."""
+    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+    monkeypatch.setattr(sys, "stdout", out)
+
+    def written() -> bytes:
+        out.flush()
+        return out.buffer.getvalue()
+
+    return written
 
 
 def read(store, *parts):

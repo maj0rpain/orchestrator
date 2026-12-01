@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, comments_of, flow_state, labels_of, read,
-                      snapshot)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, comments_of, flow_state,
+                      labels_of, read, snapshot)
 from orch import spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -374,6 +374,15 @@ def test_round_dir_prints_round_k_s_directory_created_empty_after_writing_the_ma
     assert capsys.readouterr() == ("%s/1/\n" % rounds_of(root), "")
     assert os.listdir(str(rounds_of(root) / "1")) == []
     assert round_marker(root).read_text() == "21 1 2\n"
+
+
+def test_round_dir_prints_a_checkout_path_that_is_not_utf8_as_its_bytes(
+        odd_root, seed, monkeypatch):
+    flow_state(odd_root, "spec", 21)
+    written = byte_stdout(monkeypatch)
+
+    assert orch_spec(odd_root, seed, "round-dir", "1/2") == 0
+    assert written() == os.fsencode(rounds_of(odd_root) / "1") + b"/\n"
 
 
 def write_files(directory, files):

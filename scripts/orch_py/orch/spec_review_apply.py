@@ -41,7 +41,8 @@ from typing import Callable, Dict, List, Mapping, Tuple
 from orch import spec, ticket
 from orch.autopilot import autopilot_active
 from orch.common import (capture, copy_or_die, die, err_line, lines_of,
-                         nonempty_file, read_raw, text_file_append, text_file_write)
+                         nonempty_file, read_raw, stdout_write, text_file_append,
+                         text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
@@ -352,7 +353,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             # again.
             local_write(directory + "/spec.md", text)
             spec.spec_round_answer_clear(directory, landed(directory))
-            print(kind)
+            stdout_write(kind + "\n")
             return 3
         if not os.path.isfile(directory + "/tickets.md"):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"

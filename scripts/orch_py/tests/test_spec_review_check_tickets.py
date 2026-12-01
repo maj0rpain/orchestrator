@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from conftest import (UNATTENDED_TAIL, assert_check_passes, assert_check_refused,
+from conftest import (UNATTENDED_TAIL, assert_check_passes, assert_check_refused, byte_stdout,
                       lines_rewritten, nudge, orch_spec_review, refused_lines as refused)
 
 T20 = """## What to build
@@ -140,6 +140,18 @@ def test_a_ticket_batch_passes_with_its_view_and_the_pass_line(root, capsys):
 
     assert_passes(root, capsys, d, VIEW, passes(4, 2) + nudge(d))
     assert not (d / "ticket-20.fetched.md").exists()
+
+
+def test_a_tickets_md_holding_a_byte_that_is_not_utf8_prints_it_back_as_written(
+        root, monkeypatch):
+    d = tickets_dir(root)
+    (d / "tickets.md").write_bytes(
+        TICKETS.replace("the gamma API", "the gamma \xff API").encode("latin-1"))
+    written = byte_stdout(monkeypatch)
+
+    assert check(root, d) == 0
+
+    assert written() == VIEW.replace("the gamma API", "the gamma \xff API").encode("latin-1")
 
 
 def assert_refused(root, capsys, d, err, *args):

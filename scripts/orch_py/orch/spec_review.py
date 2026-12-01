@@ -49,7 +49,8 @@ from typing import Callable, List, Mapping, Optional, Sequence
 
 from orch import spec, spec_review_apply
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
-                         read_raw, require_poll_knobs, rm_f_or_die, text_file_write, warn)
+                         read_raw, require_poll_knobs, rm_f_or_die, stdout_write, text_file_write,
+                         warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
 from orch.git import Git
@@ -115,7 +116,7 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     # spec-review/.
     directory = "%s/%s/spec-review/%s" % (root, ORCH_DIR_NAME, issue)
     spec.spec_round_dir_reset(directory, carry=carry)
-    print(directory + "/")
+    stdout_write(directory + "/\n")
     return 0
 
 
@@ -164,7 +165,7 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
             return still_running(block)
     total.forget()
     counts = [finding_count("%s/lens-%s.md" % (directory, lens)) for lens in lenses]
-    print("lenses back: " + ", ".join(
+    stdout_write("lenses back: %s\n" % ", ".join(
         "%s %d" % (lens, count) for lens, count in zip(lenses, counts)))
     return 0
 
@@ -230,7 +231,7 @@ def prompt(argv: List[str], gh, env: Mapping[str, str], root: str) -> int:
         lines.append("Plan handoff: " + plan)
     lines += [prompt_line("Settled", directory + "/settled.md"),
               "Findings file: %s/lens-%s.md" % (directory, lens)]
-    print("\n".join(lines))
+    stdout_write("".join(line + "\n" for line in lines))
     return 0
 
 
@@ -419,8 +420,7 @@ def _passed(directory: str, view: str, head: str, unattended: bool,
     printed, then the pass line, <head> and its tail - the unattended one, or
     the nudge to end the turn on the view; exit 0."""
     text_file_write(directory + "/view.md", view, "could not write " + view_path(directory, env))
-    sys.stdout.write(view)
-    sys.stdout.flush()
+    stdout_write(view)
     tail = UNATTENDED_TAIL if unattended else nudge(directory, env)
     sys.stderr.write(head + tail + "\n")
     return 0
@@ -455,8 +455,7 @@ def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> i
     view = tickets_view(tickets)
     if tickets.none_affected:
         rm_f_or_die(directory + "/view.md", "could not remove " + view_path(directory, env))
-        sys.stdout.write(view)
-        sys.stdout.flush()
+        stdout_write(view)
         sys.stderr.write("tickets.md passes: no open ticket affected\n")
         return 0
     return _passed(directory, view,

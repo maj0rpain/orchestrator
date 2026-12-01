@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from conftest import flow_state, orch_spec_review, state_json
+from conftest import byte_stdout, flow_state, orch_spec_review, state_json
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
 ON_CLAUDE = {"CLAUDECODE": "1"}
@@ -147,6 +147,14 @@ def test_a_done_flow_holds_nothing(root, capsys):
     assert capsys.readouterr() == ("%s/\n" % review_dir(root), "")
     assert entries(root) == []
     assert state_json(root).read_bytes() == before
+
+
+def test_a_checkout_path_that_is_not_utf8_is_printed_as_its_bytes(odd_root, monkeypatch):
+    written = byte_stdout(monkeypatch)
+
+    assert begin(odd_root, "14") == 0
+
+    assert written() == os.fsencode(review_dir(odd_root)) + b"/\n"
 
 
 def test_a_truncated_state_json_is_refused_as_unreadable(root, capsys):
