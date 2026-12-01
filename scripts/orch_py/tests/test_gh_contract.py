@@ -12,7 +12,7 @@ import os
 import pytest
 
 from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue,
-                     Unparsed, gh_die, gh_issue_not_found, gh_or_die)
+                     Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks, parse_user)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -859,6 +859,14 @@ def test_the_token_owner_is_read_unpinned_as_its_login_and_id(fixture_gh, answer
     assert fixture_gh.calls() == [(None, None, API_USER)]
 
 
+@pytest.mark.parametrize("answer, user", [
+    ('{"login":"octo","id":4242}', ("octo", "4242")),
+    ('{"login":["ö"],"id":{"n":"ö"}}', ('["ö"]', '{"n":"ö"}')),
+], ids=["number-id", "array-and-object"])
+def test_a_token_owner_s_non_string_login_or_id_reads_as_jq_s_compact_text(answer, user):
+    assert parse_user(answer) == user
+
+
 def test_a_token_owner_answer_that_is_not_json_is_unparsed(fixture_gh):
     fixture_gh.reply(API_USER, "<html>\n")
 
@@ -1273,6 +1281,12 @@ def test_pr_checks_answering_none_keeps_gh_s_own_line_saying_so(fixture_gh, stde
     assert real_gh(fixture_gh).pr_checks(4, "all").reported == reported
 
 
+def test_a_check_whose_name_or_link_is_an_array_or_object_reads_as_jq_s_compact_text():
+    answer = '[{"bucket":"pass","name":["lint","ü"],"link":{"run":"é"}}]'
+
+    assert parse_checks(answer) == [Check("pass", '["lint","ü"]', '{"run":"é"}')]
+
+
 def test_pr_checks_whose_answer_does_not_parse_fail(fixture_gh):
     fixture_gh.reply(checks_argv(4), "<html>\n")
 
@@ -1343,6 +1357,12 @@ def test_branch_rules_lists_the_type_of_each_rule_on_the_branch(fixture_gh):
     assert gh.branch_rules("bare") == []
 
 
+def test_a_rule_whose_type_is_an_array_reads_as_jq_s_compact_text(fixture_gh):
+    fixture_gh.reply(rules_argv("main"), '[{"type":["deletion","ü"]}]\n')
+
+    assert real_gh(fixture_gh).branch_rules("main") == ['["deletion","ü"]']
+
+
 def test_a_failed_branch_rules_read_passes_gh_s_stderr_through(fixture_gh):
     fixture_gh.reply(rules_argv("down"), stderr="HTTP 502: Bad Gateway\n", exit=1)
 
@@ -1394,6 +1414,14 @@ def test_a_base_tip_with_a_check_is_yes_and_a_pr_with_no_base_ref_answers_empty(
 
     assert gh.pr_commits_checked(31) == ("yes", [])
     assert gh.pr_commits_checked(32) == ("", [("aaaa", "no")])
+
+
+def test_a_commit_whose_oid_is_an_object_reads_as_jq_s_compact_text_before_its_tab(fixture_gh):
+    fixture_gh.reply(commits_checked_argv(31),
+                     '{"data":{"repository":{"pullRequest":{"baseRef":null,"commits":{"nodes":'
+                     '[{"commit":{"oid":{"sha":"é"},"statusCheckRollup":null}}]}}}}}\n')
+
+    assert real_gh(fixture_gh).pr_commits_checked(31) == ("", [('{"sha":"é"}', "no")])
 
 
 def test_a_failed_pr_commits_checked_read_passes_gh_s_stderr_through(fixture_gh):

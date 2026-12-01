@@ -45,7 +45,8 @@ from typing import (
 )
 
 from orch.autopilot import epoch_iso, github_limit_record
-from orch.common import die, jq_alternative, lines_of, message_line, plain_number, warn
+from orch.common import (die, jq_alternative, jq_tostring, lines_of, message_line, plain_number,
+                         warn)
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -470,23 +471,17 @@ def parse_comments(text: str) -> List[dict]:
     return answer["comments"]
 
 
-def jq_text(value) -> str:
-    """<value> as jq's string interpolation writes it: a string as it is,
-    null as "null", anything else as its JSON."""
-    if isinstance(value, str):
-        return value
-    return "null" if value is None else json.dumps(value)
-
-
 def parse_user(text: str) -> Tuple[str, str]:
     """`gh api user`'s answer as `jq -r '.login // empty'` and
     `'.id // empty'` take it: the login and the id, each "" where
     it is absent, null or false, and both "" for an answer that is no object.
+    An array or object is written as jq's tostring writes it, compact on one
+    line, where `jq -r` would pretty-print it: GitHub answers neither here.
     Unparsed where it is not JSON."""
     answer = _json(text)
     if not isinstance(answer, dict):
         return "", ""
-    login, user_id = (jq_text(jq_alternative(answer.get(key), "")) for key in ("login", "id"))
+    login, user_id = (jq_tostring(jq_alternative(answer.get(key), "")) for key in ("login", "id"))
     return login, user_id
 
 
@@ -499,8 +494,8 @@ def parse_checks(text: str) -> List[Check]:
     answer = _json(text)
     if not isinstance(answer, list) or not all(isinstance(c, dict) for c in answer):
         raise Unparsed("no check list")
-    return [Check(jq_text(c.get("bucket")), jq_text(c.get("name")),
-                  jq_text(c.get("link") or "")) for c in answer]
+    return [Check(jq_tostring(c.get("bucket")), jq_tostring(c.get("name")),
+                  jq_tostring(c.get("link") or "")) for c in answer]
 
 
 # --- jq's reading of a JSON answer, for the reads that take gh's whole answer
@@ -550,8 +545,10 @@ def _jq_unique(values: list) -> list:
 
 def _jq_raw_lines(values: Sequence[object]) -> List[str]:
     """The lines `jq -r` prints for <values>, every trailing empty line
-    dropped."""
-    return _captured_lines("".join(jq_text(value) + "\n" for value in values))
+    dropped - an array or object as jq's tostring writes it, compact on one
+    line, where `jq -r` would pretty-print it over several: GitHub answers
+    neither here, and one line per value keeps the lines one per value."""
+    return _captured_lines("".join(jq_tostring(value) + "\n" for value in values))
 
 
 def _jq_checked(commit) -> str:
@@ -585,7 +582,7 @@ def _commits_checked_lines(answer) -> List[str]:
     lines = ["" if base is None else _jq_checked(_jq_field(base, "target"))]
     for node in _jq_each(_jq_field(_jq_field(pr, "commits"), "nodes")):
         commit = _jq_field(node, "commit")
-        lines.append("%s\t%s" % (jq_text(_jq_field(commit, "oid")), _jq_checked(commit)))
+        lines.append("%s\t%s" % (jq_tostring(_jq_field(commit, "oid")), _jq_checked(commit)))
     return lines
 
 
