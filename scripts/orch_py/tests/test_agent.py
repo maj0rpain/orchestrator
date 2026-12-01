@@ -656,7 +656,7 @@ def test_clear_unsets_in_flag_order_or_canonical_order_and_aborts_on_error_witho
     }
 
 
-def test_clear_accepts_repeated_kind_and_scope_flags_and_refuses_an_unknown_flag_or_no_role(
+def test_clear_accepts_a_repeated_kind_flag_and_refuses_a_repeated_global_an_unknown_flag_or_no_role(
     root, capsys
 ):
     git = FakeGit(
@@ -677,15 +677,15 @@ def test_clear_accepts_repeated_kind_and_scope_flags_and_refuses_an_unknown_flag
         "orchestrator.effort.lens": "high",
     }
 
-    assert orch_agent(git, "clear", "fixer", "--global", "--global") == 0
-    assert capsys.readouterr() == ("", "")
-    assert git.config_regexp("global", r"^orchestrator\.") == {}
-
     before = (git.config_regexp("local", r"."), git.config_regexp("global", r"."))
-    assert orch_agent(git, "clear", "lens", "--bogus") == 1
-    assert capsys.readouterr() == (
-        "", "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global] [--host junie|antigravity]\n"
+    usage = (
+        "orch: usage: orch.sh agent clear <role> [--model] [--effort] [--global]"
+        " [--host junie|antigravity]\n"
     )
+    assert orch_agent(git, "clear", "fixer", "--global", "--global") == 1
+    assert capsys.readouterr() == ("", usage)
+    assert orch_agent(git, "clear", "lens", "--bogus") == 1
+    assert capsys.readouterr() == ("", usage)
     assert orch_agent(git, "clear") == 1
     assert capsys.readouterr() == (
         "",
@@ -871,10 +871,11 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
 
     with open(copies_dir / "orch-implementer.md", "a", encoding="utf-8") as f:
         f.write("\n\n")
-    plan = agent.agent_sync_plan(str(root), agent.ConfigCache(git), "junie", str(plugin))
-    assert [(w.name, w.model, w.effort, w.state) for w in plan.writes] == [
-        ("orch-implementer", "gpt-5", "high", "stale")
-    ]
+    context = agent.sync_context(agent.ConfigCache(git), str(root), str(plugin))
+    plan = agent.agent_sync_plan(context, "junie")
+    assert [(w.name, w.state) for w in plan.writes] == [("orch-implementer", "stale")]
+    frontmatter = plan.writes[0].content.split("---\n")[1].splitlines()
+    assert ("model: gpt-5" in frontmatter, "reasoningLevel: high" in frontmatter) == (True, True)
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 0
 
     # Custom profile IDs with colons write whole and stay current on re-sync.
@@ -924,6 +925,25 @@ def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_pat
     )
     assert orch_agent(git, "clear", "implementer", "--host", "junie", plugin_root=str(plugin)) == 0
     assert copy_names(copies_dir) == ["notes.md", "orch-gone.md"]
+
+
+def test_sync_with_no_plugin_root_handed_in_copies_the_installed_plugins_own_agents(
+    root, capsys
+):
+    # This test file sits at <plugin>/scripts/orch_py/tests/.
+    installed = os.path.join(
+        os.path.dirname(os.path.realpath(__file__)), "..", "..", "..", "agents", "orch-closer.md"
+    )
+    with open(installed, encoding="utf-8") as f:
+        agent_body = f.read()
+    git, _ = git_with_exclude(root)
+
+    assert orch_agent(git, "set", "closer", "--host", "junie", "--model", "gpt-5") == 0
+    assert capsys.readouterr() == ("", "")
+    copy = (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8")
+    assert copy == (
+        "---\n# written by orch.sh agent sync\nmodel: gpt-5\n" + agent_body[len("---\n"):]
+    )
 
 
 def test_set_junie_model_and_effort_inherit_removes_that_roles_marked_copy(
