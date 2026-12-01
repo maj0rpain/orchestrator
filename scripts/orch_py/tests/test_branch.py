@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import committed, died_of, git_repo, run_git
+from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, run_git
 from orch.branch import (branch_is_retired, branch_issue_of, branch_kind, branch_name_ticket,
                          branch_pr_get, branch_pr_set, branch_records_base, branch_retire,
                          discard_own_branch_work, forked_from_branch, forked_from_set)
@@ -112,7 +112,6 @@ def test_a_forked_from_branch_that_cannot_be_recorded_says_so():
 
 # --- the own-branch discard -----------------------------------------------------------
 
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 QUICK = "quick/12-foo"
 
 
@@ -134,21 +133,22 @@ def dirty(tmp_path):
 def test_the_caller_s_own_branch_is_discarded_on(dirty, recorded, active):
     git = Git(cwd=str(dirty))
 
-    discard_own_branch_work(git, str(dirty), AUTOPILOT, "ticket reclaim", QUICK, recorded, active)
+    discard_own_branch_work(git, str(dirty), AUTOPILOT_ONLY, "ticket reclaim", QUICK, recorded,
+                            active)
 
     assert git.status_at(str(dirty)) == ""
 
 
 def test_with_an_active_flow_another_branch_is_refused_by_the_flow_branch_proof(capsys):
     assert died_of(capsys, lambda: discard_own_branch_work(
-        FakeGit(), "/repo", AUTOPILOT, "ticket reclaim", QUICK, B, True)) == (
+        FakeGit(), "/repo", AUTOPILOT_ONLY, "ticket reclaim", QUICK, B, True)) == (
         1, "", "orch: ticket reclaim: the current branch %s is not the flow's branch %s"
         " - nothing was discarded\n" % (QUICK, B))
 
 
 def test_with_no_active_flow_a_branch_not_a_quick_one_is_refused(capsys):
     assert died_of(capsys, lambda: discard_own_branch_work(
-        configured(base="main"), "/repo", AUTOPILOT, "ticket reclaim", B, "", False)) == (
+        configured(base="main"), "/repo", AUTOPILOT_ONLY, "ticket reclaim", B, "", False)) == (
         1, "", "orch: ticket reclaim: no active flow, and %s is not a quick implementation's"
         " branch - nothing was discarded\n" % B)
 

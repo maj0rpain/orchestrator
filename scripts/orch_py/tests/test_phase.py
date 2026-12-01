@@ -15,14 +15,11 @@ import os
 
 import pytest
 
-from conftest import CLAUDE, died_of, fake, flow_state, hold_flow, snapshot, state_json, write
+from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, PINNED_CLOCK, died_of, fake, flow_state,
+                      hold_flow, snapshot, state_json, write)
 from orch import phase
 from orch.git import FakeGit
 from orch.handoff import PHASE_TABLE
-
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
-# A clock reading 2026-01-02T03:04:05Z.
-CLOCK = 1767323045.0
 
 
 def finish(root, seed, next_phase, reason, issue, env=None):
@@ -30,7 +27,7 @@ def finish(root, seed, next_phase, reason, issue, env=None):
     checkout at <root> under <env> (a plain session's when None), on <seed>'s
     store."""
     return phase.finish(next_phase, reason, issue, str(state_json(root)), lambda: fake(seed),
-                        {} if env is None else env, lambda: CLOCK)
+                        {} if env is None else env, lambda: PINNED_CLOCK)
 
 
 def state_of(root, key="phase"):
@@ -68,7 +65,7 @@ def test_a_plain_session_s_failed_phase_write_dies_leaving_the_flow_unchanged(
 
 def test_an_autopilot_session_moves_the_label_records_the_phase_and_releases_the_claim(
         root, seed, capsys, reviewing):
-    assert finish(root, seed, "done", "marked PR #9 ready", "7", env=AUTOPILOT) is None
+    assert finish(root, seed, "done", "marked PR #9 ready", "7", env=AUTOPILOT_ONLY) is None
     assert capsys.readouterr() == ("", "")
     assert seed.labels_of(7) == ["ready-for-agent", "orch:done"]
     assert state_of(root) == "done"
@@ -80,7 +77,7 @@ def test_an_autopilot_session_s_failure_dies_with_the_reason_seeding_the_writes_
     seed.fail("adapter_claim_delete", "HTTP 500")
 
     assert died_of(capsys, lambda: finish(
-        root, seed, "done", "marked PR #9 ready", "7", env=AUTOPILOT)) == (
+        root, seed, "done", "marked PR #9 ready", "7", env=AUTOPILOT_ONLY)) == (
         1, "", "orch: could not delete the claim ref on issue #7: HTTP 500 - writes that landed:"
                " marked PR #9 ready, moved the phase label to orch:done, recorded phase done,"
                " removed orch:running; the claim stays held\n")
@@ -91,7 +88,7 @@ def test_an_autopilot_session_with_no_issue_dies_before_any_write(
         root, seed, store, capsys, reviewing):
     before = snapshot(store)
 
-    assert died_of(capsys, lambda: finish(root, seed, "done", "r", "", env=AUTOPILOT)) == (
+    assert died_of(capsys, lambda: finish(root, seed, "done", "r", "", env=AUTOPILOT_ONLY)) == (
         1, "", "orch: no issue recorded in state - the spec phase must publish one first\n")
     assert state_of(root) == "review"
     assert snapshot(store) == before
@@ -99,15 +96,13 @@ def test_an_autopilot_session_with_no_issue_dies_before_any_write(
 
 # --- the noun: phase advance and phase boundary --------------------------
 
-CLAUDE_AUTOPILOT = {"ORCHESTRATOR_HOST": "claude", "ORCH_AUTOPILOT": "1"}
-
 
 def orch_phase(root, seed, *argv, env=None):
     """`orch.sh phase <argv>` in-process in the checkout at <root>, on
     <seed>'s store, under <env> (Claude Code's plain session when None): its
     exit code."""
     return phase.run(list(argv), str(root), gh=fake(seed), git=FakeGit(toplevel=str(root)),
-                     env=CLAUDE if env is None else env, clock=lambda: CLOCK)
+                     env=CLAUDE if env is None else env, clock=lambda: PINNED_CLOCK)
 
 
 def flow(root, phase_name, issue=7, **state):
@@ -410,7 +405,7 @@ def posted_spec(root, seed, autopilot_spec):
 
 
 def autopilot_advance(root, seed):
-    return orch_phase(root, seed, "advance", env=CLAUDE_AUTOPILOT)
+    return orch_phase(root, seed, "advance", env=AUTOPILOT)
 
 
 def test_autopilot_advance_moves_the_label_records_the_phase_releases_the_claim_and_notes(

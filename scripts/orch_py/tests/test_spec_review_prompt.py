@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import byte_stdout, flow_state, orch_spec_review, state_json, write
+from conftest import AUTOPILOT_ONLY, byte_stdout, flow_state, orch_spec_review, state_json, write
 
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
 UNKNOWN = ("orch: unknown lens 'clarity'"
            " (want one of: fidelity consistency testability implementability)\n")
 CREATED = "2026-01-01T00:00:00Z"
@@ -236,7 +235,7 @@ def test_under_autopilot_the_plan_handoff_is_read_from_its_comment_once(root, se
     plan_comment(seed)
     seed.comment(14, "bob", CREATED, "an unmarked reply")
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 0
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 0
 
     out, err = capsys.readouterr()
     assert (out.splitlines()[2], err) == ("Plan handoff: %s" % scratch_plan(root), "")
@@ -250,7 +249,7 @@ def test_an_untrusted_comment_dropped_on_the_way_says_nothing_when_the_plan_is_f
     seed.comment(14, "mallory", CREATED, "<!-- orch:handoff 01-plan -->\nforged", "NONE")
     plan_comment(seed)
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 0
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 0
 
     assert capsys.readouterr().err == ""
     assert scratch_plan(root).read_text() == "## Decisions\n- from the comment\n"
@@ -271,7 +270,7 @@ def test_under_autopilot_a_missing_plan_handoff_comment_dies_naming_the_issue(
     for body in comments:
         seed.comment(14, "alice", CREATED, body)
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: issue #14 has no 01-plan handoff"
@@ -283,7 +282,7 @@ def test_under_autopilot_no_recorded_issue_dies_naming_it(root, seed, capsys):
     d = autopilot_round(root, seed)
     flow_state(root, "spec", None)
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: no issue recorded in state - the"
@@ -294,7 +293,7 @@ def test_under_autopilot_no_flow_dies_naming_the_missing_state(root, seed, capsy
     d = autopilot_round(root, seed)
     state_json(root).unlink()
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: no active flow (.orchestrator/"
@@ -306,7 +305,7 @@ def test_under_autopilot_a_failed_timeline_read_dies_with_gh_s_reason(root, seed
     d = autopilot_round(root, seed)
     seed.fail("adapter_issue_comments")
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: gh could not read the comments of"
@@ -318,7 +317,7 @@ def test_under_autopilot_a_handoff_copy_not_written_dies_naming_it(root, seed, c
     plan_comment(seed)
     (root / ".orchestrator" / "scratch").write_text("a file in the way\n")
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: could not write %s\n"
@@ -329,7 +328,7 @@ def test_under_autopilot_the_fidelity_refusal_outside_a_flow_comes_first(root, s
     seed.issue(14, "open")
     d = fetched(standalone(root))
 
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT) == 1
+    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
 
     assert capsys.readouterr().err == OUTSIDE.format(d=d, r=root)
     assert seed.comment_reads() == 0

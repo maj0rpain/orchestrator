@@ -12,6 +12,8 @@ import shutil
 import pytest
 
 from conftest import (
+    AUTOPILOT_ONLY,
+    CLAUDE_DETECTED,
     committed,
     conflict_edits,
     died_of,
@@ -42,7 +44,6 @@ from orch.checkout import (
 from orch.git import FakeGit, Git
 
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
-ENV = {"CLAUDECODE": "1"}
 
 
 @pytest.fixture
@@ -221,7 +222,7 @@ def test_the_ticket_worktree_refusal_dies_when_the_checkouts_cannot_be_read(tmp_
 
 def refused(capsys, main, *signals):
     return died_of(capsys, lambda: refuse_busy_checkout(
-        Git(cwd=str(main)), str(main), ENV, *signals))
+        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, *signals))
 
 
 @pytest.mark.parametrize("phase", ["spec", "implement", "review"])
@@ -245,7 +246,8 @@ def test_a_flow_whose_state_cannot_be_read_is_busy_exit_3(main, capsys):
 def test_a_done_flow_is_no_refusal(main):
     hold_flow(main, slug="foo", phase="done")
 
-    assert refuse_busy_checkout(Git(cwd=str(main)), str(main), ENV, "flow", "branch") is None
+    assert refuse_busy_checkout(
+        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_plugin_made_branch_with_no_pr_is_busy_exit_3(main, capsys):
@@ -265,15 +267,16 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main
     run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
     run_git(main, "config", "branch.orch/1-feature." + key, value)
 
-    assert refuse_busy_checkout(Git(cwd=str(main)), str(main), ENV, "flow", "branch") is None
+    assert refuse_busy_checkout(
+        Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "flow", "branch") is None
 
 
 def test_a_foreign_branch_or_detached_head_is_no_refusal(main):
     git = Git(cwd=str(main))
-    foreign = refuse_busy_checkout(git, str(main), ENV, "flow", "branch")
+    foreign = refuse_busy_checkout(git, str(main), CLAUDE_DETECTED, "flow", "branch")
     run_git(main, "checkout", "-q", "--detach")
 
-    assert (foreign, refuse_busy_checkout(git, str(main), ENV, "flow", "branch")) == \
+    assert (foreign, refuse_busy_checkout(git, str(main), CLAUDE_DETECTED, "flow", "branch")) == \
         (None, None)
 
 
@@ -281,7 +284,7 @@ def test_only_the_signals_named_are_checked(main):
     hold_flow(main, slug="foo", phase="implement")
     run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
 
-    assert refuse_busy_checkout(Git(cwd=str(main)), str(main), ENV) is None
+    assert refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED) is None
 
 
 def test_the_flow_signal_is_reported_before_the_branch_signal(main, capsys):
@@ -315,7 +318,7 @@ def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(ma
 
 def test_an_unknown_signal_is_a_programming_error(main):
     with pytest.raises(ValueError, match="bogus"):
-        refuse_busy_checkout(Git(cwd=str(main)), str(main), ENV, "bogus")
+        refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "bogus")
 
 
 # --- the branch reads -----------------------------------------------------------------
@@ -465,8 +468,6 @@ def test_the_flow_s_recorded_branch_passes_the_proof(capsys):
 
 # --- the flow-branch discard -----------------------------------------------------------
 
-AUTOPILOT = {"ORCH_AUTOPILOT": "1"}
-
 
 def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
     main, _ = stuck
@@ -474,7 +475,7 @@ def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
     (main / "stray.py").write_text("x\n")
     git = Git(cwd=str(main))
 
-    discard_flow_branch_work(git, str(main), AUTOPILOT)
+    discard_flow_branch_work(git, str(main), AUTOPILOT_ONLY)
 
     assert (merge_in_progress(git, str(main)), git.status_at(str(main))) == (False, "")
 

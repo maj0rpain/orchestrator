@@ -12,9 +12,9 @@ import os
 
 import pytest
 
-from conftest import edit, fake, flow_state, snapshot
+from conftest import AUTOPILOT_ONLY, edit, fake, flow_state, snapshot
 from orch.common import read_raw
-from test_spec_review_apply import (AUTOPILOT, BODY, CLEAN, ROOT_USER, apply, batch_edit,
+from test_spec_review_apply import (BODY, CLEAN, ROOT_USER, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
 
 T20 = "## What to build\n\nBuild alpha.\n\n## Blocked by\n\nNone (can start immediately)\n"
@@ -183,15 +183,15 @@ def test_the_autopilot_hold_run_takes_no_pause_and_the_reply_run_does(root, seed
     d = tickets_dir(root, seed)
     batch_edit(d, "@@ item 3 consistency decision A material",
                "@@ item 3 consistency decision A fundamental")
-    assert apply(root, seed, d, "recommended", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "recommended", env=AUTOPILOT_ONLY) == 0
     assert on_disk(d / "fundamental.md") == "present"
     before = snapshot(store)
 
-    assert apply(root, seed, d, "3B", env=AUTOPILOT) == 3
+    assert apply(root, seed, d, "3B", env=AUTOPILOT_ONLY) == 3
     assert snapshot(store) == before
     assert on_disk(d / "fundamental.md") == "present"
     fetch(d)
-    assert apply(root, seed, d, "3B", "--tickets", "recommended", env=AUTOPILOT) == 0
+    assert apply(root, seed, d, "3B", "--tickets", "recommended", env=AUTOPILOT_ONLY) == 0
     assert len(seed.comments_of(14)) == 1
 
 

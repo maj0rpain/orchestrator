@@ -563,8 +563,13 @@ def conflict_edits(wt, main, name):
 # Claude Code's plain session, as orch.sh reads the host from its
 # environment.
 CLAUDE = {"ORCHESTRATOR_HOST": "claude"}
+# Claude Code's session found from Claude Code's own signal, not named by
+# ORCHESTRATOR_HOST.
+CLAUDE_DETECTED = {"CLAUDECODE": "1"}
 # Claude Code's session under autopilot, for a case run once more as one.
 AUTOPILOT = {"ORCHESTRATOR_HOST": "claude", "ORCH_AUTOPILOT": "1"}
+# Autopilot alone, with no host named.
+AUTOPILOT_ONLY = {"ORCH_AUTOPILOT": "1"}
 # A case run in each session, plain and autopilot, its env the parameter.
 SESSIONS = pytest.mark.parametrize("env", [CLAUDE, AUTOPILOT], ids=["plain", "autopilot"])
 # The branch ticket_repo checks out, every ticket branch's forked-from branch.
@@ -727,15 +732,21 @@ def archive_main(tmp_path):
     return root
 
 
+# The pinned clock, 2026-01-02T03:04:05Z: the time the seed golden files
+# were made with, and the time a state write, a session log or an archive
+# stamps under it.
+PINNED_CLOCK = 1767323045.0
+# PINNED_CLOCK in ISO 8601, the form a state write puts in updated.
+PINNED_STAMP = "2026-01-02T03:04:05Z"
 # The stamp of an archive directory made at archive_clock's time,
-# 2026-01-02 03:04:05 UTC.
+# PINNED_CLOCK.
 ARCHIVE_STAMP = "20260102-030405"
 
 
 def archive_clock():
     """The clock an archive reads, pinned so an archive directory's name is
     known: <ARCHIVE_STAMP>-<slug>."""
-    return 1767323045.0
+    return PINNED_CLOCK
 
 
 def archived(main, slug):

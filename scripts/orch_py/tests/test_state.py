@@ -16,12 +16,8 @@ import os
 
 import pytest
 
-from conftest import CLAUDE, hold_flow, outcome, state_json, write
+from conftest import CLAUDE, PINNED_CLOCK, PINNED_STAMP, hold_flow, outcome, state_json, write
 from orch import state
-
-# A clock reading 2026-01-02T03:04:05Z, the updated stamp a set writes.
-CLOCK = 1767323045.0
-STAMP = "2026-01-02T03:04:05Z"
 
 NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
            " first.\n")
@@ -32,7 +28,7 @@ def orch_state(capsys, root, *argv):
     """`orch.sh state <argv>` in-process in the checkout at <root>, in Claude
     Code's plain session: (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: state.run(
-        list(argv), str(root), env=CLAUDE, clock=lambda: CLOCK))
+        list(argv), str(root), env=CLAUDE, clock=lambda: PINNED_CLOCK))
 
 
 def a_flow(root, **state):
@@ -161,7 +157,7 @@ def test_set_stamps_updated_and_leaves_the_rest_of_state_json_intact(root, capsy
     orch_state(capsys, root, "set", "budget", "3")
 
     assert state_of(root) == {"slug": "state", "phase": "review", "issue": None,
-                              "updated": STAMP, "iteration": 2, "budget": 3}
+                              "updated": PINNED_STAMP, "iteration": 2, "budget": 3}
 
 
 def test_set_refuses_phase_naming_phase_advance_as_its_owner_in_full(root, capsys):

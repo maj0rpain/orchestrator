@@ -13,18 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, SESSIONS, TICKET_PARENT, FakeClock, Opens, answered, committed,
-                      hold_flow, orch_review, rebasing, record, run_git, run_git_failing,
-                      state_json, worktree_add, write)
+from conftest import (AUTOPILOT, PINNED_CLOCK, SESSIONS, TICKET_PARENT, FakeClock, Opens,
+                      answered, committed, hold_flow, orch_review, rebasing, record, run_git,
+                      run_git_failing, state_json, worktree_add, write)
 from orch import review
 from orch.common import exclude_orch_dirs
 from orch.git import Git
 
 OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
-
-
-# A clock reading 2026-01-02T03:04:05Z, the time a state write stamps.
-CLOCK = 1767323045.0
 
 
 # --- the dispatch -------------------------------------------------------------
@@ -128,7 +124,7 @@ def test_begin_reads_a_budget_nobody_counted_as_the_default_of_5(root, capsys, b
 def test_begin_prints_the_next_iteration_and_records_it(root, capsys, env, seed):
     flow(root, iteration=2, budget=5, flake_rerun_used=True)
 
-    assert orch_review(seed, root, "begin", env=env, clock=FakeClock(CLOCK)) == 0
+    assert orch_review(seed, root, "begin", env=env, clock=FakeClock(PINNED_CLOCK)) == 0
     assert capsys.readouterr() == ("3\n", "")
     assert {k: state_of(root)[k] for k in ("iteration", "flake_rerun_used", "updated")} == {
         "iteration": 3, "flake_rerun_used": True, "updated": "2026-01-02T03:04:05Z"}
