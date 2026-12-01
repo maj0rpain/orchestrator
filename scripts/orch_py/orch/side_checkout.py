@@ -716,9 +716,9 @@ OPS = "add|list|remove|prune|issue"
 def list_verb(argv: Sequence[str], git) -> int:
     """`side-checkout list`, as the bash noun ran it: one line per side
     checkout - a worktree carrying the marker, and no other - in git's
-    worktree order: <slug> <path>, what it holds (checkout_holding), and
-    " quick #<issue>" when its marker records a plain issue number. Dies
-    when the checkouts cannot be read."""
+    worktree order: <slug> <path>, what it holds, read from the scan's
+    Checkout (checkout_holding), and " quick #<issue>" when its marker
+    records a plain issue number. Dies when the checkouts cannot be read."""
     if argv:
         die(LIST_USAGE)
     for checkout in checkouts_or_die(git):
@@ -726,7 +726,7 @@ def list_verb(argv: Sequence[str], git) -> int:
             continue
         issue = side_checkout_marker_issue(git, checkout.path)
         stdout_write("%s %s %s%s\n" % (
-            os.path.basename(checkout.path), checkout.path, checkout_holding(git, checkout.path),
+            os.path.basename(checkout.path), checkout.path, checkout_holding(checkout),
             " quick #" + issue if issue is not None else ""))
     return 0
 
