@@ -96,7 +96,7 @@ def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path
     seen = []
 
     def choose(run):
-        seen.append((run.root, run.env.get("STUB_SWITCH"), os.path.isdir(run.tmp)))
+        seen.append((run.root, run.env.get("STUB_SWITCH"), os.path.isdir(run.scratch)))
         return Check("switched " + run.env["STUB_SWITCH"], finding())
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), [Chosen(choose)])) == (
@@ -121,7 +121,7 @@ def test_the_temp_root_holds_the_run_s_scratch_directory_while_the_checks_run(
 
     def look(run):
         during.append(([[str(entry) for entry in root.iterdir() if entry.is_dir()]
-                        for root in lint_env.iterdir()], run.tmp))
+                        for root in lint_env.iterdir()], run.scratch))
         return Check("the stub looks", finding())
 
     assert docs_lint.main([], str(tmp_path), [Chosen(look)]) == 0
