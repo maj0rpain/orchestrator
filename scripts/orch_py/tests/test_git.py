@@ -8,8 +8,9 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, committed, exclude_orchestrator, git_identity, git_repo,
-                      origin_clone, run_git, tip, worktree_add, write_staged)
+from conftest import (GLOBAL_CONFIG, committed, conflict_edits, git_identity, git_repo,
+                      origin_clone, run_git, run_git_failing, ticket_t5, tip, worktree_add,
+                      write_staged)
 from orch.git import FakeGit, Git, GitFailure, Worktree, git_push_reason
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -1599,12 +1600,9 @@ def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forkin
 @pytest.fixture
 def landing(forking):
     """<forking> with TICKET forked from PARENT and checked out in its ticket
-    worktree, one commit on each since, an identity a rebase commits with,
-    and .orchestrator/ kept out of git status as the plugin keeps it: (the
-    main checkout, the ticket worktree)."""
-    git_identity(forking)
-    exclude_orchestrator(forking)
-    wt = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
+    worktree, as ticket_t5 adds it, and one commit on each since: (the main
+    checkout, the ticket worktree)."""
+    wt = ticket_t5(forking, TICKET)
     committed(wt, {"b.txt": "b\n"}, "ticket")
     committed(forking, {"c.txt": "c\n"}, "parent")
     return forking, wt
@@ -1612,10 +1610,9 @@ def landing(forking):
 
 def conflicted(landing):
     """<landing>'s two branches, each with its own edit of a.txt since the
-    fork: the ticket branch's tip."""
+    fork, as conflict_edits makes them: the ticket branch's tip."""
     main, wt = landing
-    committed(wt, {"a.txt": "ticket\n"}, "ticket edit")
-    committed(main, {"a.txt": "parent\n"}, "parent edit")
+    conflict_edits(wt, main, "a.txt")
     return tip(main, TICKET)
 
 
@@ -1719,8 +1716,7 @@ def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_t
         landing):
     main, _ = landing
     conflicted(landing)
-    subprocess.run(["git", "-C", str(main), "merge", "-q", TICKET], stdin=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    run_git_failing(main, "merge", "-q", TICKET)
     git = Git()
 
     assert alike(git, "merge_in_progress_at", str(main)) is True

@@ -61,12 +61,13 @@ def flow_lines(root: str, state_file: str, gh_of, git, pin, env: Mapping[str, st
 def others(git, root: str) -> str:
     """The listing of every checkout but the one at <root> that holds a flow
     or is a side checkout - the main checkout's flow included from a side
-    checkout - each by its path and what it holds, under a blank line and the
-    `other checkouts:` heading; empty when there is none. Ticket worktrees, a
+    checkout - each by its path and what it holds, read from the scan's
+    Checkout (checkout_holding), under a blank line and the `other
+    checkouts:` heading; empty when there is none. Ticket worktrees, a
     hand-made worktree with no flow and a quick implementation in the main
     checkout hold no flow and carry no marker, so they never appear. Dies
     when the checkouts cannot be read."""
-    listed = ["  %s %s\n" % (checkout.path, checkout_holding(git, checkout.path))
+    listed = ["  %s %s\n" % (checkout.path, checkout_holding(checkout))
               for checkout in checkouts_or_die(git)
               if checkout.path != root and (checkout.flow or checkout.kind == "side")]
     if not listed:

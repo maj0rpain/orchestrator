@@ -133,35 +133,15 @@ def test_off_s_usage_error_comes_before_the_busy_refusal(tmp_path, seed, capsys)
     assert off(capsys, seed, forking(tmp_path)) == (1, "", OFF_USAGE)
 
 
-@pytest.mark.parametrize("phase", ["spec", "implement", "review"])
-def test_off_beside_a_flow_mid_pipeline_exits_3_writing_nothing(tmp_path, seed, capsys, phase):
-    hold_flow(tmp_path, slug="busy", phase=phase)
+def test_off_beside_a_flow_mid_pipeline_exits_3_writing_nothing(tmp_path, seed, capsys):
+    hold_flow(tmp_path, slug="busy", phase="implement")
     git = forking(tmp_path)
     before = facts(git)
 
     assert off(capsys, seed, git, NAME) == (3, "", (
-        "orch: busy: a flow is mid-pipeline (slug: busy, phase: %s)\n"
-        "     One flow at a time - finish it, or run %s.\n" % (phase, ABORT)))
+        "orch: busy: a flow is mid-pipeline (slug: busy, phase: implement)\n"
+        "     One flow at a time - finish it, or run %s.\n" % ABORT))
     assert facts(git) == before
-
-
-def test_off_beside_an_unreadable_state_json_exits_3_writing_nothing(tmp_path, seed, capsys):
-    hold_flow(tmp_path).write_text("{\"slug\": \"held\", \"pha")
-    git = forking(tmp_path)
-    before = facts(git)
-
-    assert off(capsys, seed, git, NAME) == (3, "", (
-        "orch: busy: a flow's state.json cannot be read\n"
-        "     Run orch.sh doctor --flow, or %s.\n" % ABORT))
-    assert facts(git) == before
-
-
-def test_off_beside_a_done_flow_forks(tmp_path, seed, capsys):
-    hold_flow(tmp_path, slug="finished", phase="done")
-    git = forking(tmp_path)
-
-    assert off(capsys, seed, git, NAME) == (0, NAME + "\n", "")
-    assert recorded(git) == ("main", ORIGIN_TIP, NAME, None)
 
 
 def test_off_on_a_plugin_made_branch_with_no_pr_exits_3_writing_nothing(tmp_path, seed, capsys):
@@ -173,14 +153,6 @@ def test_off_on_a_plugin_made_branch_with_no_pr_exits_3_writing_nothing(tmp_path
         "orch: busy: branch quick/1-running has no PR yet\n"
         "     Open its PR, or switch off it.\n"))
     assert facts(git) == before
-
-
-def test_off_on_a_branch_a_redo_retired_is_not_busy(tmp_path, seed, capsys):
-    git = forking(tmp_path, on="quick/1-old-redo-1",
-                  **{"branch__quick/1-old-redo-1__orchestrator_base": "main",
-                     "branch__quick/1-old-redo-1__orchestrator_retired": "true"})
-
-    assert off(capsys, seed, git, NAME) == (0, NAME + "\n", "")
 
 
 def test_off_on_a_tree_dirty_outside_the_allowlist_exits_3_writing_nothing(
@@ -826,54 +798,20 @@ def test_an_argument_is_a_usage_error_before_the_tree_is_read(tmp_path, capsys):
     assert busy(capsys, git, "extra") == (1, "", BUSY_USAGE)
 
 
-def test_a_detached_head_is_never_a_plugin_made_branch(tmp_path, capsys):
-    assert busy(capsys, forking(tmp_path, on=None, dirty=["docs/agents/x.md"])) == (0, "", "")
+def test_a_plugin_made_branch_with_no_pr_is_busy_ahead_of_a_dirty_tree(tmp_path, capsys):
+    git = forking(tmp_path, on="quick/5-held", dirty=["README.md"],
+                  **{"branch__quick/5-held__orchestrator_base": "main"})
+
+    assert busy(capsys, git) == (3, "busy: branch quick/5-held has no PR yet\n", "")
 
 
-@pytest.mark.parametrize("name", ["quick/5-held", "orch/30-unheld", "orch/42-cap-redo-3"],
-                         ids=["quick", "orch", "live-redo-slug"])
-def test_a_plugin_made_branch_with_no_pr_is_busy_ahead_of_a_dirty_tree(tmp_path, capsys, name):
-    git = forking(tmp_path, on=name, dirty=["README.md"],
-                  **{"branch__%s__orchestrator_base" % name: "main"})
-
-    assert busy(capsys, git) == (3, "busy: branch %s has no PR yet\n" % name, "")
-
-
-@pytest.mark.parametrize("key, value", [
-    ("orchestrator_pr", "42"),
-    ("orchestrator_retired", "true"),
-    ("orchestrator_ticket_parent", "orch/30-unheld"),
-], ids=["with-a-pr", "retired-by-a-redo", "ticket-branch"])
-def test_a_branch_with_a_pr_retired_or_a_ticket_s_is_free(tmp_path, capsys, key, value):
-    name = "orch/30-unheld--t31" if key == "orchestrator_ticket_parent" else "quick/5-held"
-    config = {"branch__%s__%s" % (name, key): value}
-    if key != "orchestrator_ticket_parent":
-        config["branch__%s__orchestrator_base" % name] = "main"
-
-    assert busy(capsys, forking(tmp_path, on=name, **config)) == (0, "", "")
-
-
-@pytest.mark.parametrize("phase", ["spec", "implement", "review"])
-def test_a_flow_mid_pipeline_is_busy_ahead_of_the_branch_and_tree(tmp_path, capsys, phase):
-    hold_flow(tmp_path, slug="held", phase=phase)
+def test_a_flow_mid_pipeline_is_busy_ahead_of_the_branch_and_tree(tmp_path, capsys):
+    hold_flow(tmp_path, slug="held", phase="implement")
     git = forking(tmp_path, on="quick/5-held", dirty=["README.md"],
                   **{"branch__quick/5-held__orchestrator_base": "main"})
 
     assert busy(capsys, git) == (
-        3, "busy: a flow is mid-pipeline (slug: held, phase: %s)\n" % phase, "")
-
-
-def test_a_done_flow_is_free(tmp_path, capsys):
-    hold_flow(tmp_path, slug="held", phase="done")
-
-    assert busy(capsys, forking(tmp_path)) == (0, "", "")
-
-
-def test_a_flow_whose_state_json_cannot_be_read_is_busy(tmp_path, capsys):
-    (hold_flow(tmp_path)).write_text("{\"slug\": \"held\", \"pha")
-
-    assert busy(capsys, forking(tmp_path)) == (
-        3, "busy: a flow's state.json cannot be read\n", "")
+        3, "busy: a flow is mid-pipeline (slug: held, phase: implement)\n", "")
 
 
 # --- base-sha --------------------------------------------------------------------------

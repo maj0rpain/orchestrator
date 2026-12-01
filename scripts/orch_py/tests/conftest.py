@@ -494,15 +494,30 @@ def writable_after(request, path):
     return path
 
 
+def git_argv(root, *args):
+    """The argv of git <args> in the repository at <root>, as a test author
+    t with signing off."""
+    return ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
+            "-c", "commit.gpgsign=false", *args]
+
+
 def run_git(root, *args, env=None):
     """git <args> in the repository at <root>, as a test author t with
     signing off, in <env> when given, else this process's environment: its
     stdout, stripped. A failure raises."""
     return subprocess.run(
-        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t",
-         "-c", "commit.gpgsign=false", *args],
+        git_argv(root, *args),
         check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=env,
     ).stdout.decode().strip()
+
+
+def run_git_failing(root, *args):
+    """git <args> in the repository at <root>, as run_git runs it, where it
+    must fail - a conflicting rebase or merge, stopping on its conflict: its
+    output dropped. An exit of 0 fails the test."""
+    ran = subprocess.run(git_argv(root, *args), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert ran.returncode != 0, "git %s succeeded in %s" % (" ".join(args), root)
 
 
 def git_identity(root):
@@ -526,6 +541,23 @@ def worktree_add(main, path, *how):
     path.parent.mkdir(parents=True, exist_ok=True)
     run_git(main, "worktree", "add", "-q", *how, str(path))
     return path
+
+
+def ticket_t5(main, ticket):
+    """The repository at <main> with git's identity set, .orchestrator/
+    kept out of git status, as the plugin keeps it, and ticket worktree t5
+    added under it on new branch <ticket>: the worktree's path."""
+    git_identity(main)
+    exclude_orchestrator(main)
+    return worktree_add(main, main / ".orchestrator" / "worktrees" / "t5", "-b", ticket)
+
+
+def conflict_edits(wt, main, name):
+    """<name> committed reading "ticket" with message "ticket edit" in the
+    checkout at <wt>, then reading "parent" with message "parent edit" in
+    the checkout at <main>, so their two branches conflict on it."""
+    committed(wt, {name: "ticket\n"}, "ticket edit")
+    committed(main, {name: "parent\n"}, "parent edit")
 
 
 # Claude Code's plain session, as orch.sh reads the host from its
@@ -565,11 +597,8 @@ def ticket_repo(tmp_path, monkeypatch):
 
 def conflicting(repo, n):
     """Ticket <n>'s worktree and TICKET_PARENT each with a commit changing
-    feature.txt's one line, the worktree's to "from-ticket", the parent's to
-    "from-flow"."""
-    committed(Path(wt_path(repo, n)), {"feature.txt": "from-ticket\n"},
-              "feature.txt: from-ticket")
-    committed(repo, {"feature.txt": "from-flow\n"}, "feature.txt: from-flow")
+    feature.txt's one line, as conflict_edits makes them."""
+    conflict_edits(Path(wt_path(repo, n)), repo, "feature.txt")
 
 
 def mid_rebase(repo, wt):
@@ -577,8 +606,7 @@ def mid_rebase(repo, wt):
     rebasing onto TICKET_PARENT, which gains a conflicting commit of its
     own."""
     conflicting(repo, 7)
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(wt, "rebase", "-q", TICKET_PARENT)
+    run_git_failing(wt, "rebase", "-q", TICKET_PARENT)
     assert rebasing(wt)
 
 

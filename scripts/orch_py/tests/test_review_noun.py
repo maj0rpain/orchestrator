@@ -15,7 +15,7 @@ import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, SESSIONS, TICKET_PARENT, FakeClock, Opens,
                       answered, committed, hold_flow, orch_review, rebasing, record, run_git,
-                      state_json, worktree_add, write)
+                      run_git_failing, state_json, worktree_add, write)
 from orch import review
 from orch.common import exclude_orch_dirs
 from orch.git import Git
@@ -536,8 +536,7 @@ def test_a_rebase_in_progress_on_the_flow_s_branch_is_its_branch_and_discarded(r
     run_git(resuming, "checkout", "-qb", "side", TICKET_PARENT + "~1")
     committed(resuming, {"feature.txt": "from-side\n"}, "side")
     run_git(resuming, "checkout", "-q", TICKET_PARENT)
-    with pytest.raises(Exception):  # noqa: B017 - the conflict is the point
-        run_git(resuming, "rebase", "-q", "side")
+    run_git_failing(resuming, "rebase", "-q", "side")
 
     assert orch_resume(seed, resuming, AUTOPILOT) == 0
     assert capsys.readouterr() == ("rerun 2\n", "")

@@ -1,7 +1,8 @@
 """The checkout concept's module: the main checkout, the current branch and
 a checkout's branch, the branch a rebase in progress is rebasing, the
 checkout a branch is checked out in, whether a path is a ticket worktree's,
-the checkout scan, one checkout's kind, what a checkout holds, whether a
+the checkout scan, one checkout's kind, what a checkout the scan found holds
+(read from its Checkout, never through the git adapter), whether a
 merge or a rebase is in progress, the ticket-worktree refusal, the
 busy-checkout refusal, and the discard rule's pieces (ADR-0054): the
 flow-branch proof, the work to discard, the discard sequence in a checkout
@@ -183,21 +184,21 @@ def checkout_has_flow(path: str) -> bool:
     return os.path.isfile(flow_state_file(path))
 
 
-def checkout_holding(git, path: str) -> str:
-    """What the checkout at <path> holds: its flow (flow <slug> <phase>
-    #<issue>, (no issue) for none recorded, or flow (state.json cannot be
-    read)), else its checked-out branch (branch <name>), read through the
-    git adapter <git>, else (no branch)."""
-    state_file = flow_state_file(path)
+def checkout_holding(checkout: Checkout) -> str:
+    """What <checkout>, one the checkout scan found, holds: its flow (flow
+    <slug> <phase> #<issue>, (no issue) for none recorded, or flow
+    (state.json cannot be read)), read from its path, else the branch the
+    scan read for it (branch <name>), else (no branch). Runs no git
+    process."""
+    state_file = flow_state_file(checkout.path)
     if os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("issue", "slug", "phase"))
         if state is None:
             return "flow (state.json cannot be read)"
         issue = "#" + state["issue"] if state["issue"] else "(no issue)"
         return "flow %s %s %s" % (state["slug"], state["phase"], issue)
-    branch = git.branch_at(path)
-    if branch is not None:
-        return "branch " + branch
+    if checkout.branch is not None:
+        return "branch " + checkout.branch
     return "(no branch)"
 
 
