@@ -1143,7 +1143,7 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
     done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
     itself). When the table is not empty, reads the repo's open PRs once,
-    fork PRs dropped, then files a sync request on every issue in it whose
+    fork PRs dropped, as OpenPr records, then files a sync request on every issue in it whose
     Standing has running, sync and human all false - it carries none of
     orch:running, orch:sync and needs-human - and whose one open
     same-repository PR (head branch
@@ -1152,13 +1152,13 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     and skips that issue only."""
     from orch.branch import branch_name_flow
     from orch.gh import GhFailed, Unparsed, gh_reason
-    from orch.pr import pr_lines_by_prefix
+    from orch.pr import OpenPr, open_prs_parse, prs_by_prefix
     from orch.standing import STANDING_SYNC_LABEL, standing_sync_request
     from orch.trust import trust_filter_prs
 
     if not table:
         return
-    prs: List[str] = []
+    prs: List[OpenPr] = []
     reason = ""
     try:
         raw = gh.prs_open_mergeability()
@@ -1166,7 +1166,7 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
         reason = gh_reason(failed.stderr)
     else:
         try:
-            prs = trust_filter_prs("the open PRs", raw)
+            prs = open_prs_parse(trust_filter_prs("the open PRs", raw))
         except Unparsed:
             reason = "the open PRs could not be read: a malformed line"
     for issue, standing in table:
@@ -1177,14 +1177,14 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
                  % (issue, reason))
             continue
         prefix = branch_name_flow(issue, "")
-        lines = pr_lines_by_prefix(prs, prefix)
-        if not lines:
+        matching = prs_by_prefix(prs, prefix)
+        if not matching:
             continue
-        if len(lines) > 1:
+        if len(matching) > 1:
             warn("issue #%s has %d open PRs from a branch starting %s - sync detection skips it"
-                 % (issue, len(lines), prefix))
+                 % (issue, len(matching), prefix))
             continue
-        if (lines[0].split("\t") + ["", ""])[2] != "CONFLICTING":
+        if matching[0].mergeable != "CONFLICTING":
             continue
         failed_why = standing_sync_request(gh, issue)
         if failed_why:
