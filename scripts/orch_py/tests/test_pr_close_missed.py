@@ -193,8 +193,8 @@ def test_a_fork_pr_is_not_the_issues_pr(github, capsys):
     assert github.state_of(50) == "OPEN"
 
 
-def test_a_tick_whose_every_issue_is_running_reads_nothing(github, capsys):
-    # #50 and #51 carry orch:running, so the tick hands over no issue.
+def test_a_tick_handed_no_issue_reads_nothing(github, capsys):
+    # Every done issue carries orch:running, so the tick hands over none.
     merged(github, 50, HOUR_AGO)
     github.fail("adapter_issue_created_at", GH_502)
     github.fail("adapter_prs_merged_closing", GH_502)
@@ -205,7 +205,7 @@ def test_a_tick_whose_every_issue_is_running_reads_nothing(github, capsys):
     assert github.state_of(50) == "OPEN"
 
 
-def test_the_one_read_is_bounded_by_the_first_issue_not_running(github, capsys):
+def test_the_one_read_is_bounded_by_the_first_issue_handed_over(github, capsys):
     # #85 is running and the oldest, so the tick does not hand it over;
     # #86's creation bounds the read, so #87's
     # PR, merged after #85 was created but before #86 was, is never read,

@@ -613,7 +613,7 @@ def number_of(text: str) -> int:
     return int(match.group(1)) if match else 0
 
 
-Pools = Callable[[], str]
+PoolsReader = Callable[[], str]
 
 
 class Pool(NamedTuple):
@@ -685,7 +685,7 @@ class Limits:
     def __init__(
         self,
         env: Mapping[str, str],
-        pools: Pools,
+        pools: PoolsReader,
         sleep: Callable[[float], None],
         now: Callable[[], float],
         main_checkout: Callable[[], Optional[str]] = lambda: None,

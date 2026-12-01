@@ -963,7 +963,7 @@ class TickRun(NamedTuple):
     gh: Any
 
 
-def pause_until(run: TickRun, kind: str = "") -> bool:
+def pause_until(tick_run: TickRun, kind: str = "") -> bool:
     """bash autopilot_pause_until: whether a limit pauses pickup under the
     run's main checkout - the usage limit, with <kind> "github" the GitHub
     API rate limit, or with a pool (core or graphql) its early GitHub pause.
@@ -971,14 +971,14 @@ def pause_until(run: TickRun, kind: str = "") -> bool:
     which the watcher keeps so its log says why it is idle, the usage limit
     on stdout. A passed pause's file is removed (pause_held)."""
     if kind == "github":
-        path = github_pause_file(run.main)
+        path = github_pause_file(tick_run.main)
         what = "GitHub API rate limit: the tick does nothing until"
     elif kind:
-        path = github_early_file(run.main, kind)
+        path = github_early_file(tick_run.main, kind)
         what = "GitHub %s pool is below the github-reserve: no issue is picked up until" % kind
     else:
-        path, what = usage_pause_file(run.main), "usage limit: no issue is picked up until"
-    shown = pause_held(path, run.ap.clock(), bool(kind))
+        path, what = usage_pause_file(tick_run.main), "usage limit: no issue is picked up until"
+    shown = pause_held(path, tick_run.ap.clock(), bool(kind))
     if shown is None:
         return False
     if kind:
@@ -995,7 +995,7 @@ def github_early_file(main: str, pool: str) -> str:
     return "%s/github-early-%s" % (autopilot_dir(main), pool)
 
 
-def github_early(run: TickRun, reserve: int) -> None:
+def github_early(tick_run: TickRun, reserve: int) -> None:
     """The early GitHub pause, bash autopilot_github_early: reads the pools
     and, for the core and graphql Pool records with less than <reserve> (the
     github-reserve setting) percent of their limit left, records each one's
@@ -1004,16 +1004,16 @@ def github_early(run: TickRun, reserve: int) -> None:
     pauses nothing."""
     if reserve <= 0:
         return
-    pools = pools_read(run.gh)
-    now = run.ap.clock()
+    pools = pools_read(tick_run.gh)
+    now = tick_run.ap.clock()
     for pool in pools:
         if pool.name not in ("core", "graphql"):
             continue
         if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
-        path = github_early_file(run.main, pool.name)
+        path = github_early_file(tick_run.main, pool.name)
         if not pause_put(path, github_reset_cap(pool.reset, now)):
-            warn("could not write the early GitHub pause under " + run.main)
+            warn("could not write the early GitHub pause under " + tick_run.main)
 
 
 def labels_ensure(gh) -> None:
@@ -1065,7 +1065,7 @@ def backstop_line(log: str) -> str:
     return lines[-1] if lines else ""
 
 
-def cleanup_stale(run: TickRun, claims) -> int:
+def cleanup_stale(tick_run: TickRun, claims) -> int:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
     <claims> - the tick's one read - held by this host whose process is
     gone (liveness's to name) is a failure stop, quoting its session log's
@@ -1078,7 +1078,7 @@ def cleanup_stale(run: TickRun, claims) -> int:
     from orch.gh import claim_ref
     from orch.standing import host_id
 
-    ap, main = run.ap, run.main
+    ap, main = tick_run.ap, tick_run.main
     me = host_id(ap.env)
     released = 0
     for claim in claims:
@@ -1132,7 +1132,7 @@ def done_read(gh) -> List[Tuple[str, Standing]]:
     return table
 
 
-def close_missed(run: TickRun,
+def close_missed(tick_run: TickRun,
                  table: List[Tuple[str, Standing]]) -> List[Tuple[str, Standing]]:
     """The merged-PR backstop (#2478), run every tick whatever the
     auto-sync setting, from the done <table>: pr's close_missed_issues
@@ -1147,10 +1147,10 @@ def close_missed(run: TickRun,
     closed: Set[str] = set()
     if issues:
         def close() -> None:
-            closed.update(close_missed_issues(issues, gh=run.gh, git=run.ap.git,
-                                              env=run.ap.env, now=run.ap.clock))
+            closed.update(close_missed_issues(issues, gh=tick_run.gh, git=tick_run.ap.git,
+                                              env=tick_run.ap.env, now=tick_run.ap.clock))
         subshell(close)
-    return [entry for entry in table if entry[0] not in closed]
+    return [(issue, standing) for issue, standing in table if issue not in closed]
 
 
 def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
@@ -1210,7 +1210,7 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
 HOUSEKEEPING_EVERY = 3600
 
 
-def housekeeping(run: TickRun) -> None:
+def housekeeping(tick_run: TickRun) -> None:
     """The tick's hourly housekeeping, bash autopilot_housekeeping. The
     housekeeping stamp (<autopilot dir>/housekeeping, the epoch of the last
     run) gates it: a missing stamp, one that does not parse as an epoch,
@@ -1222,7 +1222,7 @@ def housekeeping(run: TickRun) -> None:
     from orch import liveness
     from orch.side_checkout import SideCheckoutRun, finished_sweep
 
-    ap, main = run.ap, run.main
+    ap, main = tick_run.ap, tick_run.main
     stamp = autopilot_dir(main) + "/housekeeping"
     now = int(ap.clock())
     text = read_text(stamp) or ""
@@ -1232,7 +1232,7 @@ def housekeeping(run: TickRun) -> None:
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
     liveness.logs_prune(main, ap.clock())
-    finished_sweep(SideCheckoutRun(run.gh, ap.git, ap.env, ap.root, ap.clock))
+    finished_sweep(SideCheckoutRun(tick_run.gh, ap.git, ap.env, ap.root, ap.clock))
 
 
 # --- pickup ---------------------------------------------------------------------
@@ -1348,7 +1348,7 @@ def minimal_plan(ap: Autopilot) -> str:
     return text + "## Autopilot\n\nRounds: %s\nBudget: %s\n" % (rounds, budget)
 
 
-def post_minimal_plan(run: TickRun, issue: str) -> None:
+def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
     """Posts the minimal plan comment when issue #<issue> has no plan
     comment, bash autopilot_post_minimal_plan. Dies, the reason on stderr,
     where the comments cannot be read, the plan does not validate or its
@@ -1357,7 +1357,7 @@ def post_minimal_plan(run: TickRun, issue: str) -> None:
     from orch.handoff import handoff_check, handoff_comment_post
     from orch.issue_timeline import timeline_handoff, timeline_read_or_die
 
-    ap, gh = run.ap, run.gh
+    ap, gh = tick_run.ap, tick_run.gh
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
         return
@@ -1390,7 +1390,7 @@ def pickup_trust(gh, issue: str) -> None:
                          " or collaborator must edit it before autopilot runs on it")
 
 
-def pickup_side_add(run: TickRun, issue: str) -> str:
+def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     """The side checkout added for issue #<issue>, which has none: its
     title read, then side-checkout add under the first free name of its
     short slug (side_checkout_free_slug), add's report passed on to stderr.
@@ -1400,18 +1400,18 @@ def pickup_side_add(run: TickRun, issue: str) -> str:
 
     detail = "step side-checkout add failed"
     try:
-        title, _ = run.gh.issue_title_labels(int(issue))
+        title, _ = tick_run.gh.issue_title_labels(int(issue))
     except GhFailed as failed:
         raise PickupStop("failure", "%s: could not read the issue's title: %s"
                          % (detail, gh_reason(failed.stderr)))
-    slug = side_checkout_free_slug(run.main, title, issue)
-    ap = run.ap
-    side_run = SideCheckoutRun(run.gh, ap.git, ap.env, ap.root, ap.clock)
+    slug = side_checkout_free_slug(tick_run.main, title, issue)
+    ap = tick_run.ap
+    side_run = SideCheckoutRun(tick_run.gh, ap.git, ap.env, ap.root, ap.clock)
     return str(contained("failure", detail, lambda: side_checkout_add(
         [slug, "--issue", issue], side_run)))
 
 
-def pickup_steps(run: TickRun, issue: str, phase: str, limited: bool) -> None:
+def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     """Pickup's steps in order, up to the session's start, bash
     autopilot_pickup_steps: the trust check, the side checkout - added when
     the issue has none - init where it holds no flow, the plan comment, the
@@ -1425,7 +1425,7 @@ def pickup_steps(run: TickRun, issue: str, phase: str, limited: bool) -> None:
     from orch.standing import (STANDING_SYNC_PHASE, phase_label, redo_phase, redo_rule,
                                standing_begin)
 
-    ap, gh = run.ap, run.gh
+    ap, gh = tick_run.ap, tick_run.gh
     sync = phase == STANDING_SYNC_PHASE
     pickup_trust(gh, issue)
     side = side_checkout_for_issue(ap.git, issue)
@@ -1436,12 +1436,12 @@ def pickup_steps(run: TickRun, issue: str, phase: str, limited: bool) -> None:
                                                                      "the orch-sync skill")))
     else:
         if side is None:
-            side = pickup_side_add(run, issue)
+            side = pickup_side_add(tick_run, issue)
         if not checkout_has_flow(side):
             orch_in(ap, side, "failure", "step init failed",
                     "init", os.path.basename(side), "--issue", issue)
         contained("failure", "step minimal plan comment failed",
-                  lambda: post_minimal_plan(run, issue))
+                  lambda: post_minimal_plan(tick_run, issue))
     values = flow_state_get_many(flow_state_file(side), ["phase"])
     if values is None:
         raise PickupStop("failure", "step reading the recorded phase failed: state.json in %s"
@@ -1463,7 +1463,7 @@ def pickup_steps(run: TickRun, issue: str, phase: str, limited: bool) -> None:
         raise PickupStop("failure", reason)
 
 
-def spawn_run(run: TickRun, issue: str) -> None:
+def spawn_run(tick_run: TickRun, issue: str) -> None:
     """Starts `orch.sh autopilot run <issue>` detached from the run's main
     checkout, bash autopilot_spawn_run: in a new session, so neither
     the terminal's hangup nor a Ctrl-C at the watch reaches it, stdin from
@@ -1471,9 +1471,9 @@ def spawn_run(run: TickRun, issue: str) -> None:
     by tests, starts it the same way and waits for it. A run the starter
     cannot start is ignored in either mode: the claim is left for a later
     tick's stale cleanup."""
-    ap = run.ap
+    ap = tick_run.ap
     try:
-        child = ap.starter([orch_sh(), "autopilot", "run", issue], cwd=run.main, env=dict(ap.env),
+        child = ap.starter([orch_sh(), "autopilot", "run", issue], cwd=tick_run.main, env=dict(ap.env),
                            start_new_session=True, stdin=subprocess.DEVNULL,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
@@ -1482,7 +1482,7 @@ def spawn_run(run: TickRun, issue: str) -> None:
         child.wait()
 
 
-def pickup(run: TickRun, issue: str, phase: str, limited: bool) -> None:
+def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     """Steps 2 to 5 of a tick for the claimed issue #<issue>, bash
     autopilot_pickup. A refusal or a failed step ends in one stop and the
     tick goes on; a stop that cannot land is contained (stop_contained) and
@@ -1494,19 +1494,19 @@ def pickup(run: TickRun, issue: str, phase: str, limited: bool) -> None:
     from orch.gh import GhFailed
 
     try:
-        pickup_steps(run, issue, phase, limited)
+        pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
-        if github_paused(run.ap):
+        if github_paused(tick_run.ap):
             try:
-                run.gh.claim_delete(int(issue))
+                tick_run.gh.claim_delete(int(issue))
             except GhFailed:
                 warn("could not delete the claim ref on issue #%s; it stays held for stale"
                      " cleanup" % issue)
             return
-        stop_contained(run.ap, issue, "%s: %s; a later tick's stale cleanup stops it"
+        stop_contained(tick_run.ap, issue, "%s: %s; a later tick's stale cleanup stops it"
                        % (stop.kind, stop.text), stop.kind, phase, stop.text)
         return
-    spawn_run(run, issue)
+    spawn_run(tick_run, issue)
 
 
 def tick_verb(ap: Autopilot) -> int:
@@ -1550,26 +1550,26 @@ def tick_verb(ap: Autopilot) -> int:
         die("could not enter the main checkout " + main)
     # Making the adapter makes no GitHub call: while the pause below holds,
     # the tick still makes none.
-    run = TickRun(ap, main, ap.gh_of())
-    gh = run.gh
-    if pause_until(run, "github"):
+    tick_run = TickRun(ap, main, ap.gh_of())
+    gh = tick_run.gh
+    if pause_until(tick_run, "github"):
         return 0
     reserve = int(ap.setting("github-reserve")[0])
-    github_early(run, reserve)
+    github_early(tick_run, reserve)
     labels_ensure(gh)
     claims = claims_read_or_die(gh)
     # The claim count is the read's claims less those cleanup released.
-    count = len(claims) - cleanup_stale(run, claims)
-    if pause_until(run, "github"):
+    count = len(claims) - cleanup_stale(tick_run, claims)
+    if pause_until(tick_run, "github"):
         return 0
-    table = close_missed(run, done_read(gh))
-    if pause_until(run):
+    table = close_missed(tick_run, done_read(gh))
+    if pause_until(tick_run):
         return 0
     # A reserve of 0 turns the early pause off, a recorded one included.
-    if reserve > 0 and (pause_until(run, "core") or pause_until(run, "graphql")):
+    if reserve > 0 and (pause_until(tick_run, "core") or pause_until(tick_run, "graphql")):
         return 0
-    housekeeping(run)
-    if pause_until(run, "github"):
+    housekeeping(tick_run)
+    if pause_until(tick_run, "github"):
         return 0
     if auto_sync == "true":
         sync_detect(gh, table)
@@ -1596,8 +1596,8 @@ def tick_verb(ap: Autopilot) -> int:
             die("could not claim issue #%s: %s - the tick stops" % (issue, reason))
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
-        pickup(run, issue, phase, standing.limited)
-        if pause_until(run, "github"):
+        pickup(tick_run, issue, phase, standing.limited)
+        if pause_until(tick_run, "github"):
             return 0
     return 0
 
@@ -1705,7 +1705,7 @@ def stop_attempts(ap: Autopilot, issue: str, log: str, closing: str,
     return 1
 
 
-def claim_release_only(run: TickRun, issue: str, fallback: str, closing: str) -> None:
+def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: str) -> None:
     """The claim release after a read that met a GitHub limit, no session
     having run. The log is named by the claim's own phase, else <fallback>.
     It waits out the GitHub pause, then releases the claim through
@@ -1714,11 +1714,11 @@ def claim_release_only(run: TickRun, issue: str, fallback: str, closing: str) ->
     from orch import liveness
     from orch.standing import claim_of, claims_read, standing_claim_release
 
-    ap = run.ap
-    claims, _ = claims_read(run.gh)
+    ap = tick_run.ap
+    claims, _ = claims_read(tick_run.gh)
     claim = claim_of(claims or [], issue)
     phase = claim.phase if claim is not None and claim.phase else fallback
-    log = liveness.log_path(run.main, issue, phase, ap.clock)
+    log = liveness.log_path(tick_run.main, issue, phase, ap.clock)
     github_pause_wait(ap)
     stop_attempts(ap, issue, log, closing, standing_claim_release)
 
@@ -1761,11 +1761,11 @@ def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
         return None
 
     parts = []
-    for pool in ("core", "graphql"):
-        was, now = used(before, pool), used(after, pool)
+    for name in ("core", "graphql"):
+        was, now = used(before, name), used(after, name)
         if was is None or now is None:
             return None
-        parts.append("%s %d" % (pool, max(0, now - was)))
+        parts.append("%s %d" % (name, max(0, now - was)))
     return ", ".join(parts)
 
 
@@ -1787,7 +1787,7 @@ def started(ap: Autopilot, argv: List[str], hold: Optional[Callable[[object], No
     return exit_status(child.wait())
 
 
-def session_end(run: TickRun, issue: str, phase: str, log: str, rc: int, mine) -> int:
+def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mine) -> int:
     """What a run does once its session has exited <rc>, bash
     autopilot_session_end: the claim <mine> held before the session, still
     held (or, with none before, any claim now), decides a stop; a released
@@ -1804,8 +1804,8 @@ def session_end(run: TickRun, issue: str, phase: str, log: str, rc: int, mine) -
     from orch.standing import (claim_of, claims_read_or_die, standing_limit_stop,
                                standing_stop)
 
-    ap, main = run.ap, run.main
-    claim = claim_of(claims_read_or_die(run.gh), issue)
+    ap, main = tick_run.ap, tick_run.main
+    claim = claim_of(claims_read_or_die(tick_run.gh), issue)
     held = claim is not None and (mine is None or claim == mine)
     now = ap.clock()
     said = session_log_read(log, now)
@@ -1876,26 +1876,26 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     # cleanup sees a live session throughout.
     if not liveness.run_begin(main, issue, pid, ap.env):
         return 1
-    run = TickRun(ap, main, ap.gh_of())
+    tick_run = TickRun(ap, main, ap.gh_of())
     try:
-        return run_session(run, side, issue, recorded, mode)
+        return run_session(tick_run, side, issue, recorded, mode)
     finally:
         liveness.run_end(main, issue, pid, ap.env)
 
 
-def run_session(run: TickRun, side: str, issue: str, recorded: str, mode: str) -> int:
+def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: str) -> int:
     """run_verb's part under the run record."""
     from orch import liveness
     from orch.gh import gh_die
     from orch.standing import claim_of, claims_read_or_die, standing_read, standing_stop
 
-    ap, main, gh = run.ap, run.main, run.gh
+    ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     standing, reason = standing_read(gh, int(issue))
     if standing is None:
         # A read that met a GitHub limit (a pause holds once it has failed)
         # runs no session and makes no stop: only the claim is released.
         if github_paused(ap):
-            claim_release_only(run, issue, recorded,
+            claim_release_only(tick_run, issue, recorded,
                                "no session ran: the start-up read met a GitHub limit")
             return 0
         gh_die("read issue #" + issue, reason)
@@ -1916,7 +1916,7 @@ def run_session(run: TickRun, side: str, issue: str, recorded: str, mode: str) -
         _, err, code = capture(lambda: review_budget_record(ap, side))
         if code:
             if github_paused(ap):
-                claim_release_only(run, issue, phase, "no session ran: the first-loop"
+                claim_release_only(tick_run, issue, phase, "no session ran: the first-loop"
                                    " review's budget record met a GitHub limit")
                 return 0
             detail = ("could not record the plan's Budget as the review budget: "
@@ -1961,7 +1961,7 @@ def run_session(run: TickRun, side: str, issue: str, recorded: str, mode: str) -
     usage = github_usage(before, pools_read(gh) if before else [])
     if usage is not None:
         log_append(log, "autopilot run: GitHub API usage this session: %s\n" % usage)
-    return session_end(run, issue, phase, log, rc, mine)
+    return session_end(tick_run, issue, phase, log, rc, mine)
 
 
 # Each verb that takes a fixed number of arguments: that number, what its
