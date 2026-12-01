@@ -17,7 +17,13 @@ the calling process's pid is written to `held`, and the call waits until
 something is written to the fifo.
 
 FakeStore seeds and reads back the store, for a test that runs orch.sh on
-it.
+it. Its readers answer the parsed values the fake itself reads, through the
+same per-field functions FakeGh reads and writes through: state_of,
+labels_of, title_of, body_of, comments_of, reason_of and duplicate_of for an
+issue; pr_state_of, pr_body_of, pr_comments_of and draft_of for a PR;
+pr_numbers, blockers_of, sub_issues_of, repo_labels and comment_reads; and
+evidence_reads, reruns, gh_calls and claim_held. A single value it lacks
+reads as None, a list as empty.
 
 The store's layout (#280), the one statement of it:
 
@@ -302,6 +308,87 @@ def _labels_write(store: str, n: int, labels: Sequence[str]) -> None:
     file_write(_issue_path(store, n, "labels"), "".join(label + "\n" for label in labels))
 
 
+def _labels(store: str, n: int) -> List[str]:
+    """Issue #n's labels in the store at <store>, in order; none where it
+    holds none."""
+    return _lines(_issue_path(store, n, "labels"))
+
+
+def _state_write(store: str, n: int, state: str) -> None:
+    """Issue #n's state in the store at <store>: <state>, OPEN or CLOSED."""
+    file_write(_issue_path(store, n, "state"), state + "\n")
+
+
+def _state(store: str, n: int) -> str:
+    """Issue #n's state in the store at <store>, its state file's first
+    line; "" where it is absent, as every operation answers a missing
+    state."""
+    return _first_line(_issue_path(store, n, "state"))
+
+
+def _title_write(store: str, n: int, title: str) -> None:
+    """Issue #n's title in the store at <store>."""
+    file_write(_issue_path(store, n, "title"), title + "\n")
+
+
+def _title(store: str, n: int) -> Optional[str]:
+    """Issue #n's title in the store at <store>, its trailing newlines
+    dropped; None where it is absent."""
+    return read_text(_issue_path(store, n, "title"))
+
+
+def _body_write(store: str, n: int, body: str) -> None:
+    """Issue #n's body in the store at <store>, byte for byte."""
+    file_write(_issue_path(store, n, "body"), body)
+
+
+def _body(store: str, n: int) -> Optional[str]:
+    """Issue #n's body in the store at <store>, raw; None where it is
+    absent."""
+    return read_raw(_issue_path(store, n, "body"))
+
+
+def _pr_state_write(store: str, n: int, state: str) -> None:
+    """PR #n's state in the store at <store>: <state>, OPEN, CLOSED or
+    MERGED."""
+    file_write(_pr_path(store, n, "state"), state + "\n")
+
+
+def _pr_state(store: str, n: int) -> str:
+    """PR #n's state in the store at <store>, its state file's first line;
+    "" where it is absent."""
+    return _first_line(_pr_path(store, n, "state"))
+
+
+def _pr_body_write(store: str, n: int, body: str) -> None:
+    """PR #n's body in the store at <store>, byte for byte."""
+    file_write(_pr_path(store, n, "body"), body)
+
+
+def _pr_body(store: str, n: int) -> Optional[str]:
+    """PR #n's body in the store at <store>, raw; None where it is absent."""
+    return read_raw(_pr_path(store, n, "body"))
+
+
+def _draft(store: str, n: int) -> bool:
+    """Whether PR #n in the store at <store> is a draft."""
+    return os.path.isfile(_pr_path(store, n, "draft"))
+
+
+def _blockers(store: str, n: int) -> List[int]:
+    """The issues #n is blocked by in the store at <store>, in edge order;
+    none where it lists none."""
+    return [int(line) for line in _lines(_store_path(store, "blocked_by", n))
+            if plain_number(line)]
+
+
+def _sub_issues(store: str, parent: int) -> List[int]:
+    """The sub-issues of #parent in the store at <store>, in link order;
+    none where it lists none."""
+    return [int(line) for line in _lines(_store_path(store, "subs", parent))
+            if plain_number(line)]
+
+
 def _comment_write(directory: str, author: str, created: str, association: str,
                    body: str) -> None:
     """A comment after any <directory> holds: the next number's directory,
@@ -311,6 +398,22 @@ def _comment_write(directory: str, author: str, created: str, association: str,
     file_write(os.path.join(comment, "created"), created + "\n")
     file_write(os.path.join(comment, "association"), association + "\n")
     file_write(os.path.join(comment, "body"), body)
+
+
+def _comments(n: int, directory: str) -> List[dict]:
+    """The comments under <directory>, numerically ordered, as gh's raw
+    objects; each url names issue #n, for an issue and a PR alike."""
+    comments = []
+    for k in _numbered(directory):
+        comment = os.path.join(directory, k)
+        comments.append({
+            "author": {"login": read_text(os.path.join(comment, "author")) or ""},
+            "authorAssociation": read_text(os.path.join(comment, "association")) or "OWNER",
+            "createdAt": read_text(os.path.join(comment, "created")) or "",
+            "body": read_raw(os.path.join(comment, "body")) or "",
+            "url": "https://github.com/o/r/issues/%d#issuecomment-%s" % (n, k),
+        })
+    return comments
 
 
 class FakeGh:
@@ -413,9 +516,6 @@ class FakeGh:
         reset = int(self.now()) + 3600
         return "core\t5000\t5000\t%d\ngraphql\t5000\t5000\t%d\n" % (reset, reset)
 
-    def _labels(self, n: int) -> List[str]:
-        return _lines(_issue_path(self.store, n, "labels"))
-
     def _label_canon(self, name: str) -> str:
         """GitHub's casing rule: the name as the repo's labels hold it in any
         casing, else as given."""
@@ -436,21 +536,6 @@ class FakeGh:
                 " (repository.pullRequest)\n" % n
             )
 
-    def _comments(self, n: int, directory: str) -> List[dict]:
-        """The comments under <directory>, numerically ordered, as gh's raw
-        objects; each url names issue #n, for an issue and a PR alike."""
-        comments = []
-        for k in _numbered(directory):
-            comment = os.path.join(directory, k)
-            comments.append({
-                "author": {"login": read_text(os.path.join(comment, "author")) or ""},
-                "authorAssociation": read_text(os.path.join(comment, "association")) or "OWNER",
-                "createdAt": read_text(os.path.join(comment, "created")) or "",
-                "body": read_raw(os.path.join(comment, "body")) or "",
-                "url": "https://github.com/o/r/issues/%d#issuecomment-%s" % (n, k),
-            })
-        return comments
-
     def _open_numbers(self) -> List[int]:
         """The open issues the store holds, pull requests left out, oldest
         first."""
@@ -458,7 +543,7 @@ class FakeGh:
         for name in _numbered(_store_path(self.store, "issues")):
             if not plain_number(name) or os.path.exists(_issue_path(self.store, int(name), "pull")):
                 continue
-            if _first_line(_issue_path(self.store, int(name), "state")) == "OPEN":
+            if _state(self.store, int(name)) == "OPEN":
                 numbers.append(int(name))
         return numbers
 
@@ -467,7 +552,8 @@ class FakeGh:
         them - cut at the search limit as a labelled listing is."""
         limit = min(real.issue_list_limit(self.env), real.ISSUE_SEARCH_CAP)
         return [n for n in self._open_numbers()
-                if match(real.label_listed(self._labels(n), label) for label in labels)][:limit]
+                if match(real.label_listed(_labels(self.store, n), label)
+                         for label in labels)][:limit]
 
     def _next_number(self, counter_name: str = "next_issue") -> int:
         """The number a new issue takes - or a new PR, under next_pr - the
@@ -489,16 +575,16 @@ class FakeGh:
     def issue_body(self, n: int) -> str:
         self._failing("adapter_issue_body")
         self._known(n)
-        return read_raw(_issue_path(self.store, n, "body")) or ""
+        return _body(self.store, n) or ""
 
     def issue_json(self, n: int) -> dict:
         self._failing("adapter_issue_json")
         self._known(n)
         return {
             "number": n,
-            "title": read_text(_issue_path(self.store, n, "title")) or "",
-            "body": read_raw(_issue_path(self.store, n, "body")) or "",
-            "labels": self._labels(n),
+            "title": _title(self.store, n) or "",
+            "body": _body(self.store, n) or "",
+            "labels": _labels(self.store, n),
         }
 
     def issue_comments(self, n: int) -> List[dict]:
@@ -508,7 +594,7 @@ class FakeGh:
         if stale is not None:
             return real.parse_comments(stale)
         self._known(n)
-        return self._comments(n, _issue_path(self.store, n, "comments"))
+        return _comments(n, _issue_path(self.store, n, "comments"))
 
     def issue_authorship(self, n: int) -> Tuple[str, str, str, str]:
         """The stored authorship; absent, fake-gh as OWNER, the body never
@@ -532,7 +618,7 @@ class FakeGh:
         self._known(n)
         if os.path.exists(_issue_path(self.store, n, "pull")):
             return "PULL"
-        return read_text(_issue_path(self.store, n, "state")) or ""
+        return _state(self.store, n)
 
     def issue_created_at(self, n: int) -> str:
         """The stored created_at; the epoch where unset."""
@@ -547,13 +633,13 @@ class FakeGh:
         if stale is not None:
             return real.first_and_rest(stale)
         self._known(n)
-        return read_text(_issue_path(self.store, n, "state")) or "", self._labels(n)
+        return _state(self.store, n), _labels(self.store, n)
 
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         self._failing("adapter_issue_state_labels_body")
         self._known(n)
-        body = read_text(_issue_path(self.store, n, "body")) or ""
-        return _first_line(_issue_path(self.store, n, "state")), self._labels(n), body
+        body = (_body(self.store, n) or "").rstrip("\n")
+        return _state(self.store, n), _labels(self.store, n), body
 
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         self._failing("adapter_issue_title_labels")
@@ -561,7 +647,7 @@ class FakeGh:
         if stale is not None:
             return real.first_and_rest(stale)
         self._known(n)
-        return read_text(_issue_path(self.store, n, "title")) or "", self._labels(n)
+        return _title(self.store, n) or "", _labels(self.store, n)
 
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         self._failing("adapter_issues_titled_rows")
@@ -570,8 +656,8 @@ class FakeGh:
             rows = real.parse_titled_rows(stale)
         else:
             rows = [
-                IssueRow(n, _first_line(_issue_path(self.store, n, "state")),
-                         read_text(_issue_path(self.store, n, "title")) or "", self._labels(n))
+                IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
+                         _labels(self.store, n))
                 for n in self._labelled_open(label)
             ]
         real.labelled_limit_warn(self.env, len(rows), label)
@@ -586,7 +672,7 @@ class FakeGh:
         stale = self._lagging(operation)
         if stale is not None:
             return real.parse_state_rows(stale)
-        return [StateRow(n, _first_line(_issue_path(self.store, n, "state")), self._labels(n))
+        return [StateRow(n, _state(self.store, n), _labels(self.store, n))
                 for n in self._labelled_open(*labels, match=match)]
 
     def issues_open_rows(self) -> List[StateRow]:
@@ -606,14 +692,14 @@ class FakeGh:
 
     def issues_open_titles(self) -> List[Tuple[int, str]]:
         self._failing("adapter_issues_open_titles")
-        return [(n, read_text(_issue_path(self.store, n, "title")) or "")
+        return [(n, _title(self.store, n) or "")
                 for n in reversed(self._open_numbers())]
 
     def issues_labelled_bodies(self, *labels: str) -> List[LabelledBody]:
         self._failing("adapter_issues_labelled_bodies")
         rows = [
-            LabelledBody(n, self._labels(n),
-                         read_text(_issue_path(self.store, n, "body")) or "")
+            LabelledBody(n, _labels(self.store, n),
+                         (_body(self.store, n) or "").rstrip("\n"))
             for n in self._labelled_open(*labels)
         ]
         real.labelled_limit_warn(self.env, len(rows), *labels)
@@ -622,9 +708,9 @@ class FakeGh:
     def issue_create(self, title: str, body_file: str, labels: Sequence[str]) -> int:
         self._failing("adapter_issue_create")
         n = self._next_number()
-        file_write(_issue_path(self.store, n, "state"), "OPEN\n")
-        file_write(_issue_path(self.store, n, "title"), title + "\n")
-        file_write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
+        _state_write(self.store, n, "OPEN")
+        _title_write(self.store, n, title)
+        _body_write(self.store, n, read_raw(body_file) or "")
         kept: List[str] = []
         for label in labels:
             if not real.label_listed(kept, label):
@@ -635,7 +721,7 @@ class FakeGh:
     def issue_body_edit(self, n: int, body_file: str) -> None:
         self._failing("adapter_issue_body_edit")
         self._known(n)
-        file_write(_issue_path(self.store, n, "body"), read_raw(body_file) or "")
+        _body_write(self.store, n, read_raw(body_file) or "")
 
     def issue_comment(self, n: int, body_file: str) -> None:
         self._failing("adapter_issue_comment")
@@ -661,7 +747,7 @@ class FakeGh:
             return
         self._failing("adapter_issue_relabel")
         self._known(n)
-        labels = [have for have in self._labels(n) if not real.label_listed(remove, have)]
+        labels = [have for have in _labels(self.store, n) if not real.label_listed(remove, have)]
         for label in add:
             if not real.label_listed(labels, label):
                 labels.append(self._label_canon(label))
@@ -678,11 +764,11 @@ class FakeGh:
         CLOSED succeeds and leaves it as it is, with no comment."""
         self._failing("adapter_issue_close", compound=bool(comment))
         self._known(n)
-        if read_text(_issue_path(self.store, n, "state")) == "CLOSED":
+        if _state(self.store, n) == "CLOSED":
             return
         if comment:
             self._comment_append(_issue_path(self.store, n, "comments"), comment)
-        file_write(_issue_path(self.store, n, "state"), "CLOSED\n")
+        _state_write(self.store, n, "CLOSED")
         if duplicate_of is not None:
             file_write(_issue_path(self.store, n, "reason"), "duplicate\n")
             file_write(_issue_path(self.store, n, "duplicate_of"), "%d\n" % duplicate_of)
@@ -693,7 +779,7 @@ class FakeGh:
         """The stored issue OPEN again, its close reason and duplicate gone."""
         self._failing("adapter_issue_reopen")
         self._known(n)
-        file_write(_issue_path(self.store, n, "state"), "OPEN\n")
+        _state_write(self.store, n, "OPEN")
         for name in ("reason", "duplicate_of"):
             path = _issue_path(self.store, n, name)
             if os.path.lexists(path):
@@ -814,20 +900,14 @@ class FakeGh:
     def issue_parent(self, n: int) -> Optional[int]:
         self._failing("adapter_issue_parent")
         self._known(n)
-        subs = _store_path(self.store, "subs")
-        for parent in sorted(os.listdir(subs)) if os.path.isdir(subs) else []:
-            if str(n) in file_lines(os.path.join(subs, parent)):
+        for parent in _numbered(_store_path(self.store, "subs")):
+            if n in _sub_issues(self.store, int(parent)):
                 return int(parent)
         return None
 
-    def _blockers(self, n: int) -> List[int]:
-        return [int(line) for line in _lines(_store_path(self.store, "blocked_by", n))
-                if plain_number(line)]
-
     def _open_count(self, n: int) -> int:
         """How many of #n's stored blockers are still open."""
-        return sum(1 for b in self._blockers(n)
-                   if _first_line(_issue_path(self.store, b, "state")) == "OPEN")
+        return sum(1 for b in _blockers(self.store, n) if _state(self.store, b) == "OPEN")
 
     def sub_issues_supported(self) -> Optional[bool]:
         """None where the store holds no issue; False where no_sub_issues is
@@ -845,9 +925,8 @@ class FakeGh:
         if stale is not None:
             return real.parse_sub_issues(stale)
         self._known(parent)
-        return [real.SubIssue(int(n), _first_line(_issue_path(self.store, int(n), "state")),
-                              self._open_count(int(n)))
-                for n in _lines(_store_path(self.store, "subs", parent)) if plain_number(n)]
+        return [real.SubIssue(n, _state(self.store, n), self._open_count(n))
+                for n in _sub_issues(self.store, parent)]
 
     def blockers(self, n: int) -> List[int]:
         self._failing("adapter_blockers")
@@ -855,7 +934,7 @@ class FakeGh:
         if stale is not None:
             return real.parse_numbers(stale)
         self._known(n)
-        return self._blockers(n)
+        return _blockers(self.store, n)
 
     def sub_issue_link(self, parent: int, child: int) -> None:
         """The child appended to the parent's stored sub-issues, once."""
@@ -896,7 +975,7 @@ class FakeGh:
     def blockers_states(self, n: int) -> List[Tuple[int, str]]:
         self._failing("adapter_blockers_states")
         self._known(n)
-        return [(b, _first_line(_issue_path(self.store, b, "state"))) for b in self._blockers(n)]
+        return [(b, _state(self.store, b)) for b in _blockers(self.store, n)]
 
 
     # --- PR operations ---
@@ -915,7 +994,7 @@ class FakeGh:
         directory."""
         for name in reversed(_numbered(_store_path(self.store, "prs"))):
             directory = _pr_path(self.store, name)
-            if os.path.isdir(directory) and read_text(os.path.join(directory, "state")) == state:
+            if os.path.isdir(directory) and _pr_state(self.store, name) == state:
                 yield name, directory
 
     def _cross(self, directory: str) -> str:
@@ -928,7 +1007,7 @@ class FakeGh:
         the stored body JSON-encoded as jq -Rs encodes it (an empty string
         where unset), the flag as prs_open answers it."""
         self._failing("adapter_prs_open_bodies")
-        return ["%s\t%s\t%s" % (name, json.dumps(read_raw(os.path.join(d, "body")) or "",
+        return ["%s\t%s\t%s" % (name, json.dumps(_pr_body(self.store, name) or "",
                                                  ensure_ascii=False), self._cross(d))
                 for name, d in self._prs("OPEN")]
 
@@ -974,8 +1053,8 @@ class FakeGh:
         """The stored body of every merged PR into <base>, newest first,
         each followed by a newline."""
         self._failing("adapter_prs_merged_bodies")
-        return "".join((read_raw(os.path.join(d, "body")) or "") + "\n"
-                       for _, d in self._prs("MERGED")
+        return "".join((_pr_body(self.store, name) or "") + "\n"
+                       for name, d in self._prs("MERGED")
                        if read_text(os.path.join(d, "base")) == base)
 
     def pr_create(self, base: str, head: str, title: str, body_file: str,
@@ -986,9 +1065,10 @@ class FakeGh:
         lists - as a gh whose label mutation did not land."""
         self._failing("adapter_pr_create", compound=bool(labels))
         n = self._next_number("next_pr")
-        for name, value in (("state", "OPEN"), ("base", base), ("head", head), ("title", title)):
+        _pr_state_write(self.store, n, "OPEN")
+        for name, value in (("base", base), ("head", head), ("title", title)):
             file_write(_pr_path(self.store, n, name), value + "\n")
-        file_write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
+        _pr_body_write(self.store, n, read_raw(body_file) or "")
         if draft:
             file_write(_pr_path(self.store, n, "draft"), "")
         drops = _lines(_store_path(self.store, "pr_label_drops"))
@@ -1031,8 +1111,7 @@ class FakeGh:
     def pr_state_draft(self, n: int) -> Tuple[str, bool]:
         self._failing("adapter_pr_state_draft")
         self._pr_known(n)
-        return (read_text(_pr_path(self.store, n, "state")) or "",
-                os.path.isfile(_pr_path(self.store, n, "draft")))
+        return _pr_state(self.store, n), _draft(self.store, n)
 
     def pr_ready(self, n: int) -> None:
         """The stored PR no longer a draft."""
@@ -1055,7 +1134,7 @@ class FakeGh:
     def pr_body_edit(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_body_edit")
         self._pr_known(n)
-        file_write(_pr_path(self.store, n, "body"), read_raw(body_file) or "")
+        _pr_body_write(self.store, n, read_raw(body_file) or "")
 
     def pr_title_edit(self, n: int, title: str) -> None:
         self._failing("adapter_pr_title_edit")
@@ -1103,12 +1182,12 @@ class FakeGh:
     def pr_body(self, n: int) -> str:
         self._failing("adapter_pr_body")
         self._pr_known(n)
-        return read_raw(_pr_path(self.store, n, "body")) or ""
+        return _pr_body(self.store, n) or ""
 
     def pr_comments(self, n: int) -> List[dict]:
         self._failing("adapter_pr_comments")
         self._pr_known(n)
-        return self._comments(n, _pr_path(self.store, n, "comments"))
+        return _comments(n, _pr_path(self.store, n, "comments"))
 
     def pr_close(self, n: int, comment: str) -> None:
         """The stored PR CLOSED, <comment> appended by fake-gh - but closing
@@ -1118,10 +1197,10 @@ class FakeGh:
         in the working directory, which an in-process fake has none of."""
         self._failing("adapter_pr_close", compound=True)
         self._pr_known(n)
-        if read_text(_pr_path(self.store, n, "state")) == "CLOSED":
+        if _pr_state(self.store, n) == "CLOSED":
             return
         self._comment_append(_pr_path(self.store, n, "comments"), comment)
-        file_write(_pr_path(self.store, n, "state"), "CLOSED\n")
+        _pr_state_write(self.store, n, "CLOSED")
 
     # --- CI-evidence operations ---
 
@@ -1222,7 +1301,13 @@ class FakeGh:
 
 class FakeStore:
     """Seeds the store at <store> and reads it back, in the layout this
-    module's docstring states."""
+    module's docstring states. The readers - state_of, labels_of, title_of,
+    body_of, comments_of, reason_of, duplicate_of, pr_state_of, pr_body_of,
+    pr_comments_of, draft_of, pr_numbers, blockers_of, sub_issues_of,
+    repo_labels, comment_reads, evidence_reads, reruns, gh_calls and
+    claim_held - answer parsed values: a single value its trailing newline
+    dropped, or None where absent; a body raw, or None; a list empty where
+    absent."""
 
     def __init__(self, store: str) -> None:
         self.store = store
@@ -1230,19 +1315,22 @@ class FakeStore:
     def issue(self, n: int, state: str, *labels: str) -> None:
         """Issue #n afresh, open or closed, carrying the labels named - no
         title, body or comments."""
-        directory = _issue_path(self.store, n)
-        shutil.rmtree(directory, ignore_errors=True)
-        file_write(os.path.join(directory, "state"), state.upper() + "\n")
+        shutil.rmtree(_issue_path(self.store, n), ignore_errors=True)
+        _state_write(self.store, n, state.upper())
         self.labels(n, *labels)
 
     def labels(self, n: int, *labels: str) -> None:
         _labels_write(self.store, n, labels)
 
     def title(self, n: int, title: str) -> None:
-        file_write(_issue_path(self.store, n,"title"), title + "\n")
+        _title_write(self.store, n, title)
 
     def body(self, n: int, body: str) -> None:
-        file_write(_issue_path(self.store, n,"body"), body)
+        _body_write(self.store, n, body)
+
+    def pull(self, n: int) -> None:
+        """Issue #n marked a pull request, not an issue."""
+        file_write(_issue_path(self.store, n, "pull"), "")
 
     def comment(self, n: int, author: str, created: str, body: str, association: str = "") -> None:
         """A comment after any issue #n has; its association OWNER unless
@@ -1276,14 +1364,13 @@ class FakeStore:
     def pr(self, n: int, state: str, head: str, base: str) -> None:
         """PR #n afresh, open, closed or merged, from <head> into <base> - no
         body or comments, same-repo."""
-        directory = _pr_path(self.store, n)
-        shutil.rmtree(directory, ignore_errors=True)
-        file_write(os.path.join(directory, "state"), state.upper() + "\n")
-        file_write(os.path.join(directory, "head"), head + "\n")
-        file_write(os.path.join(directory, "base"), base + "\n")
+        shutil.rmtree(_pr_path(self.store, n), ignore_errors=True)
+        _pr_state_write(self.store, n, state.upper())
+        file_write(_pr_path(self.store, n, "head"), head + "\n")
+        file_write(_pr_path(self.store, n, "base"), base + "\n")
 
     def pr_body(self, n: int, body: str) -> None:
-        file_write(_pr_path(self.store, n, "body"), body)
+        _pr_body_write(self.store, n, body)
 
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""
@@ -1427,6 +1514,82 @@ class FakeStore:
         """Whether the store holds a claim on issue #n."""
         return os.path.isfile(_store_path(self.store, "claims", n))
 
+    # --- reading the store back: the parsed values the fake reads ---
+
+    def state_of(self, n: int) -> Optional[str]:
+        """Issue #n's state, OPEN or CLOSED; None where it has none."""
+        if not os.path.isfile(_issue_path(self.store, n, "state")):
+            return None
+        return _state(self.store, n)
+
+    def labels_of(self, n: int) -> List[str]:
+        """Issue #n's labels, in order; none where it has none."""
+        return _labels(self.store, n)
+
+    def title_of(self, n: int) -> Optional[str]:
+        """Issue #n's title; None where it has none."""
+        return _title(self.store, n)
+
+    def body_of(self, n: int) -> Optional[str]:
+        """Issue #n's body, byte for byte; None where it has none."""
+        return _body(self.store, n)
+
+    def comments_of(self, n: int) -> List[str]:
+        """The bodies of issue #n's comments, in order."""
+        return [comment["body"] for comment in _comments(n, _issue_path(self.store, n, "comments"))]
+
+    def reason_of(self, n: int) -> Optional[str]:
+        """Closed issue #n's reason: completed, not planned or duplicate;
+        None where it has none."""
+        return read_text(_issue_path(self.store, n, "reason"))
+
+    def duplicate_of(self, n: int) -> Optional[int]:
+        """The issue a duplicate close of #n named; None where none did."""
+        text = read_text(_issue_path(self.store, n, "duplicate_of"))
+        return None if text is None else int(text)
+
+    def pr_state_of(self, n: int) -> Optional[str]:
+        """PR #n's state, OPEN, CLOSED or MERGED; None where it has none."""
+        if not os.path.isfile(_pr_path(self.store, n, "state")):
+            return None
+        return _pr_state(self.store, n)
+
+    def pr_body_of(self, n: int) -> Optional[str]:
+        """PR #n's body, byte for byte; None where it has none."""
+        return _pr_body(self.store, n)
+
+    def pr_comments_of(self, n: int) -> List[str]:
+        """The bodies of PR #n's comments, in order."""
+        return [comment["body"] for comment in _comments(n, _pr_path(self.store, n, "comments"))]
+
+    def draft_of(self, n: int) -> bool:
+        """Whether PR #n is a draft."""
+        return _draft(self.store, n)
+
+    def pr_numbers(self) -> List[int]:
+        """The numbers of the PRs the store holds, in numeric order."""
+        return [int(name) for name in _numbered(_store_path(self.store, "prs"))
+                if plain_number(name)]
+
+    def blockers_of(self, n: int) -> List[int]:
+        """The issues #n is blocked by, in edge order; none where it lists
+        none."""
+        return _blockers(self.store, n)
+
+    def sub_issues_of(self, parent: int) -> List[int]:
+        """The sub-issues of #parent, in link order; none where it lists
+        none."""
+        return _sub_issues(self.store, parent)
+
+    def repo_labels(self) -> List[str]:
+        """The repo's labels, each its "<name><TAB><colour><TAB><description>"
+        line; none where the repo has none."""
+        return _lines(_store_path(self.store, "labels"))
+
+    def comment_reads(self) -> int:
+        """How many issue-comment reads the fake made."""
+        return len(file_lines(_store_path(self.store, "comment_reads")))
+
     def fail(self, operation: str, stderr: Optional[str] = None) -> None:
         """Every later call of the operation fails with <stderr>, default
         "fake gh: <operation> failed"; an empty one prints nothing."""
@@ -1475,6 +1638,16 @@ class FakeStore:
         """The quota read answers one more pool line."""
         file_write(_store_path(self.store, "quota"),
                    "%s\t%d\t%d\t%d\n" % (pool, remaining, limit, reset), append=True)
+
+    def quota_empty(self) -> None:
+        """The quota read answers no pool line - called before the quota
+        seeders, the pools they seed are the only ones it answers."""
+        file_write(_store_path(self.store, "quota"), "")
+
+    def no_comment_url(self) -> None:
+        """An issue comment posted through the URL read answers no URL, as a
+        gh that printed none."""
+        file_write(_store_path(self.store, "no_comment_url"), "")
 
     def offline(self) -> None:
         file_write(_store_path(self.store, "offline"), "")
