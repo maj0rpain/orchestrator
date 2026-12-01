@@ -399,8 +399,8 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
-    git = cmd.git
-    refuse_busy_checkout(git, cmd.root, cmd.env, *BUSY_SIGNALS)
+    git, root, env = cmd.git, cmd.root, cmd.env
+    refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
     fork_new_branch(git, name, new_branch_start(git, name, base))
     _exit_on(record_branch_base(git, name, base, git.resolve_commit("HEAD") or ""))
@@ -410,13 +410,15 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
 
 def busy_verb(argv: List[str], cmd: _Run) -> int:
     """`branch busy`: whether the checkout at cmd.root, read through cmd.git
-    under cmd.env, is a busy checkout, every signal applying - exit 3 with the one line naming what holds it on
-    stdout, exit 0 printing nothing when it is free, exit 1 on a usage error
-    or a working tree that cannot be read. Exit 3 is used by no other
-    failure, so a skill can branch on it."""
+    under cmd.env, is a busy checkout, every signal applying - exit 3 with
+    the one line naming what holds it on stdout, exit 0 printing nothing
+    when it is free, exit 1 on a usage error or a working tree that cannot
+    be read. Exit 3 is used by no other failure, so a skill can branch on
+    it."""
     if argv:
         die("usage: orch.sh branch busy")
-    busy = checkout_busy(cmd.git, cmd.root, cmd.env, BUSY_SIGNALS)
+    git, root, env = cmd.git, cmd.root, cmd.env
+    busy = checkout_busy(git, root, env, BUSY_SIGNALS)
     if busy is None:
         return 0
     stdout_write(busy[0] + "\n")
@@ -463,8 +465,8 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     """`branch sync [--finish]`: a base sync of the current plugin-made
     branch - origin's tip of its base merged in, never a rebase, never the
     local base - its base SHA moved to that tip, and a push when it tracks
-    its own name. The branch is the one the flow of the checkout at cmd.root holds, its
-    base the flow's (through the flow base fallback, read through
+    its own name. The branch is the one the flow of the checkout at
+    cmd.root holds, its base the flow's (through the flow base fallback, read through
     cmd.adapters), else one whose git config records a base. Exit 3
     is a conflict, or a pending base merge a failed sync left, the merge left
     in progress for a resolver with nothing else moved; every refusal is exit 1
@@ -478,12 +480,12 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     if joined not in ("", "--finish"):
         die("usage: orch.sh branch sync [--finish]")
     finish = joined == "--finish"
-    git, root = cmd.git, cmd.root
+    git, root, env = cmd.git, cmd.root, cmd.env
     branch = current_branch_or_die(git, suffix=" - nothing was synced")
     state_file = flow_state_file(root)
     state = {"branch": "", "base": ""}
     if os.path.isfile(state_file):
-        state = require_state_read(state_file, cmd.env, ("branch", "base"), 1)
+        state = require_state_read(state_file, env, ("branch", "base"), 1)
     held = state["branch"] == branch
     if held:
         base = flow_base_fallback_into(state["base"], cmd.adapters)
