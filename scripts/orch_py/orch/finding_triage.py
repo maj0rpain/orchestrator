@@ -5,7 +5,9 @@ run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages.
+`orch:` messages - except that a new bundle now reads every member before its
+stricter state and category checks, so of two failing members the later one's
+member check can be the error named.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -247,7 +249,7 @@ class FindingTriage:
         never a review: label - prints its number, then closes each member
         into it. Every member is checked before any write; the state and
         category may be stricter than the members', never looser."""
-        bundle_new_args_check(title, path, state, category, members)
+        self.bundle_new_args_check(title, path, state, category, members)
         pending = self.bundle_members_read(members)
         self.bundle_stricter_check(state, category, pending)
         # The finding-bundle label is the plugin's, but created only where
@@ -260,6 +262,23 @@ class FindingTriage:
         print(b)
         self.bundle_members_close(str(b), members)
         return 0
+
+    @staticmethod
+    def bundle_new_args_check(title: Optional[str], path: str, state: str, category: str,
+                              members: List[str]) -> None:
+        """Dies unless a new bundle's arguments are whole: a title, a body file,
+        a ready state and a category given, the category known, the body file
+        there and at least two members."""
+        if not title or not path or not state or not category:
+            die(BUNDLE_USAGE)
+        if state not in ("ready-for-agent", "ready-for-human"):
+            die(BUNDLE_USAGE)
+        if category_other(category) is None:
+            die("unknown --category '%s' - expected bug or enhancement" % category)
+        if not os.path.isfile(path):
+            die("body file not found: " + path)
+        if len(members) < 2:
+            die("a new bundle needs at least 2 members - got #%s alone" % members[0])
 
     def bundle_resume(self, into: str, members: List[str]) -> int:
         """Resumes bundle #<into>, which must be an open finding-bundle
@@ -523,23 +542,6 @@ def bundle_args(
     if into and (not plain_number(into) or title is not None or path or state or category):
         die(BUNDLE_USAGE)
     return title, path, state, category, into, members
-
-
-def bundle_new_args_check(title: Optional[str], path: str, state: str, category: str,
-                          members: List[str]) -> None:
-    """Dies unless a new bundle's arguments are whole: a title, a body file,
-    a ready state and a category given, the category known, the body file
-    there and at least two members."""
-    if not title or not path or not state or not category:
-        die(BUNDLE_USAGE)
-    if state not in ("ready-for-agent", "ready-for-human"):
-        die(BUNDLE_USAGE)
-    if category_other(category) is None:
-        die("unknown --category '%s' - expected bug or enhancement" % category)
-    if not os.path.isfile(path):
-        die("body file not found: " + path)
-    if len(members) < 2:
-        die("a new bundle needs at least 2 members - got #%s alone" % members[0])
 
 
 def bundled_marker(b: str):

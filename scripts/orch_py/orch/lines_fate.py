@@ -12,9 +12,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.git import Git
 
 # A range of lines, (first, last), both included.
 Range = Tuple[int, int]
@@ -133,7 +132,7 @@ class _FiledLines:
     takes only what varies between its calls: the <ranges>, lines of <path>
     at <old>, and for held, the commit it asks about."""
 
-    git: Git
+    git: Any
     old: str
     ref: str
     path: str
