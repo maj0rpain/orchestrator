@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.0.54
+
+Give the branch noun's `create`, `off`, `busy`, `base-sha` and `sync` verbs
+one shared signature, their arguments and one private `_Run` context holding
+the lookup's adapters, the checkout root and the environment, so no verb has
+its own parameter order. Rename the git adapter's `fetch_default_branch` to
+`fetch_branch`, since the base it fetches is often not the default branch,
+and build its forced refspec and `fetch_branch_at`'s through one helper. No
+`orch.sh branch` verb's arguments, output or exit codes change.
+
 ## 7.0.53
 
 Carry the default-branch lookup's gh adapter, git adapter and repo pin as one
