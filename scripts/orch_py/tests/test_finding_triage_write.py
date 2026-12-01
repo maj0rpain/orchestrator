@@ -578,13 +578,17 @@ MEMBER_11 = ("review:major", "ready-for-agent", "bug")
      (("review:nit", "ready-for-human", "bug"), "ready-for-agent", "enhancement", "13 11",
       "--state ready-for-agent, but issue #13 carries 'ready-for-human' - a bundle is"
       " ready-for-human whenever any member is"),
+     (("review:nit", "needs-triage", "enhancement"), "ready-for-agent", "enhancement",
+      "11 13", "issue #13 carries 'needs-triage' - a bundle takes findings already triaged to"
+      " ready-for-agent or ready-for-human only"),
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11",
       "a new bundle needs at least 2 members - got #11 alone"),
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11 11",
       "issue #11 is named twice")],
     ids=["minor", "no-review-label", "needs-triage", "needs-info", "wontfix", "both-ready",
          "looser-state", "looser-category", "looser-state-casing", "looser-category-casing",
-         "member-check-first", "state-before-category", "one-member", "named-twice"],
+         "member-check-first", "state-before-category", "every-member-read-first",
+         "one-member", "named-twice"],
 )
 def test_every_member_is_checked_before_any_write(
     seed, store, new_bundle, labels, state, category, order, message
@@ -789,7 +793,7 @@ def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the
         " --into %d %s\n" % (b, message, held, " ".join("#" + m for m in left.split()), b, left))
     if held == "left open":
         assert [state_of(store, int(m))[0] for m in left.split()] == ["OPEN"] * len(left.split())
-        assert comments_of(store, int(left.split()[0])) == []
+        assert [comments_of(store, int(m)) for m in left.split()] == [[]] * len(left.split())
 
     seed.unfail()
     orch.gh_class = FakeGh
@@ -801,16 +805,6 @@ def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the
     for m in (31, 32, 33):
         assert comments_of(store, m) == [bundled_into(b)]
         assert closed_into(store, m) == ("CLOSED", "duplicate", str(b))
-
-
-def test_no_member_is_closed_after_its_failed_comment(orch, seed, store, new_bundle):
-    for m in (31, 32):
-        triaged(seed, m, "review:major", "ready-for-agent", "bug")
-    seed.next_issue(40)
-    seed.fail("adapter_issue_comment", GH_502)
-
-    assert new_bundle("ready-for-agent", "bug", "31", "32")[0] == 1
-    assert [state_of(store, m) for m in (31, 32)] == [("OPEN", ""), ("OPEN", "")]
 
 
 @pytest.fixture
