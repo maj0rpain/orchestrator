@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.52
+
+Tidy the flow-state seed and the state noun's tests, with no change to what
+`init` seeds: `flow_state_seed` builds each arg row's value from a local
+`arg_values` dict of its own arguments in place of a module-level table of
+four-parameter lambdas, and the state tests' `a_flow` helper takes
+`**fields`, so `state` in that file always names the imported noun module.
+
 ## 7.0.51
 
 Trim the review pass's tests, with no change to any behaviour: the `begin`
