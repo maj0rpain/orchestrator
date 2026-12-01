@@ -895,7 +895,7 @@ def test_outside_a_repository_there_is_no_current_branch(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "current_branch") is None
 
 
-# --- the side checkout's worktree removal ------------------------------------------
+# --- worktree removal, run in the checkout it names ---------------------------------
 
 
 def test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake(worked, tmp_path):
@@ -903,19 +903,30 @@ def test_a_clean_worktree_is_removed_the_same_from_a_real_repo_and_the_fake(work
 
     assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) is None
     assert not wt.exists()
+    assert run_git(worked, "rev-parse", "--verify", "refs/heads/side")
 
 
-def test_a_dirty_worktree_is_kept_with_git_s_first_error_line(worked, tmp_path):
+def test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr(worked, tmp_path):
     wt = worktree_add(worked, tmp_path / "wt", "-b", "side")
     (wt / "wip.txt").write_text("wip\n")
 
-    assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) == (
-        "fatal: '%s' contains modified or untracked files, use --force to delete it" % wt)
+    assert alike(Git(cwd=str(tmp_path)), "worktree_remove", str(worked), str(wt)) == GitFailure(
+        128, "fatal: '%s' contains modified or untracked files, use --force to delete it\n" % wt)
     assert (wt / "wip.txt").exists()
 
 
-def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_reason():
-    assert FakeGit().worktree_remove("/main", "/main/wt") == "git gave no reason"
+def test_a_locked_worktree_git_refuses_to_remove_gives_its_status_and_whole_stderr(forking):
+    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
+    run_git(forking, "worktree", "lock", str(path))
+
+    failed = Git(cwd=str(forking)).worktree_remove(str(forking), str(path))
+
+    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
+    assert failed.stderr.endswith("\n") and path.exists()
+
+
+def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_stderr():
+    assert FakeGit().worktree_remove("/main", "/main/wt") == GitFailure(1, "")
 
 
 # --- the claim delete's push ------------------------------------------------------
@@ -1500,28 +1511,6 @@ def test_a_worktree_git_refuses_to_add_gives_its_status_and_stderr(forking):
 
 def test_an_unseeded_worktree_add_on_the_fake_fails_with_no_stderr():
     assert FakeGit().worktree_add("/main/.orchestrator/worktrees/t5", TICKET) == GitFailure(1, "")
-
-
-def test_a_ticket_worktree_is_deleted_the_same_from_a_real_repo_and_the_fake(forking):
-    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-
-    assert alike(Git(cwd=str(forking)), "worktree_delete", str(path)) is None
-    assert not path.exists()
-    assert run_git(forking, "rev-parse", "--verify", "refs/heads/" + TICKET)
-
-
-def test_a_locked_worktree_git_refuses_to_delete_gives_its_status_and_whole_stderr(forking):
-    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-    run_git(forking, "worktree", "lock", str(path))
-
-    failed = Git(cwd=str(forking)).worktree_delete(str(path))
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert failed.stderr.endswith("\n") and path.exists()
-
-
-def test_an_unseeded_worktree_delete_on_the_fake_fails_with_no_stderr():
-    assert FakeGit().worktree_delete("/main/.orchestrator/worktrees/t5") == GitFailure(1, "")
 
 
 # --- side-checkout add's operations, run in the main checkout they name ----------

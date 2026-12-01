@@ -388,13 +388,15 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     <main_root>, never with force - the one site of a side checkout's
     teardown and of its refusal message. Then notes the removal and, when
     <here> (the directory the command ran in, read before the removal) was
-    inside <path>, tells the human to close the session. A refusal dies
-    under the `die` <policy>; under `warn` it warns and gives False."""
-    err = git.worktree_remove(main_root, path)
-    if err is not None:
+    inside <path>, tells the human to close the session. A refusal, naming
+    the first line of git's stderr, dies under the `die` <policy>; under
+    `warn` it warns and gives False."""
+    refused = git.worktree_remove(main_root, path)
+    if refused is not None:
+        reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
                    " discard its changes, then run orch.sh side-checkout remove %s."
-                   % (path, err, os.path.basename(path)))
+                   % (path, reason, os.path.basename(path)))
         if policy == "die":
             die(message)
         warn(message)

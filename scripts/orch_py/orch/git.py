@@ -149,7 +149,7 @@ COULD_NOT: Dict[str, Any] = {
     "origin_has_branch": None,
     "push_set_upstream": "git gave no reason",
     "remote_delete": "git gave no reason",
-    "worktree_remove": "git gave no reason",
+    "worktree_remove": GitFailure(1, ""),
     "fetch_branch_at": False,
     "worktree_add_detached_at": GitFailure(1, ""),
     "toplevel_read_at": GitFailure(1, ""),
@@ -158,7 +158,6 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_prune_at": False,
     "dirty_paths": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
-    "worktree_delete": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
     "rebase_abort_at": GitFailure(1, ""),
@@ -679,17 +678,14 @@ class Git:
         return self._output(
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
 
-    # The side checkout's teardown (orch.side_checkout), run in the checkout
-    # it names, as bash's `git -C "$main_root" worktree remove`.
+    # A worktree's removal - the side checkout's teardown and the ticket
+    # worktree's - run in the checkout it names.
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[str]:
-        """`git -C <checkout> worktree remove <path>`, never with force, as
-        bash side_checkout_remove_worktree ran it: None when the worktree is
-        gone, else the first line of what git printed refusing it."""
-        run = self._run(["-C", checkout, "worktree", "remove", path])
-        if run.returncode == 0:
-            return None
-        return run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
+    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
+        """`git -C <checkout> worktree remove <path>`, never with force: None
+        when the worktree is gone, else git's status and stderr, for the
+        caller to keep as much of as it shows."""
+        return self._failure(["-C", checkout, "worktree", "remove", path])
 
     # Side-checkout add's operations, run in the main checkout they name: the
     # sweep before them may have removed the checkout the command ran in.
@@ -912,14 +908,6 @@ class Git:
         failing one's status and stderr."""
         return (self._failure(["init", "-q", path])
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
-
-    def worktree_delete(self, path: str) -> Optional[GitFailure]:
-        """`git worktree remove <path>` where the adapter runs, never with
-        force - the ticket worktree teardown's and add's back-out, which hand
-        git's whole stderr on as bash's did, where worktree_remove keeps only
-        its first line. None when the worktree is gone, else git's status and
-        stderr."""
-        return self._failure(["worktree", "remove", path])
 
     # The ticket merge's operations, each run in the checkout it names, as
     # bash's `git -C <path>`, a branch named in full (refs/heads/<b>) so a tag
@@ -1301,7 +1289,7 @@ class FakeGit:
     def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_common_dir_at", path)
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[str]:
+    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_remove", checkout, path)
 
     def fetch_branch_at(self, checkout: str, branch: str) -> bool:
@@ -1325,9 +1313,6 @@ class FakeGit:
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         return self._answer("worktree_add", path, branch)
-
-    def worktree_delete(self, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_delete", path)
 
     def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
         return self._answer("init_with_origin", path, url)
