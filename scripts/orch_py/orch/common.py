@@ -452,10 +452,14 @@ def temp_text_file(
 def jq_tostring(value: Any) -> str:
     """<value> as jq's tostring and string interpolation write it: a string
     as itself, anything else - true and false as words, a number, null, an
-    array or object - as its compact JSON text, non-ASCII kept."""
+    array or object - as its compact JSON text, non-ASCII kept but DEL
+    escaped, as jq escapes it."""
     if isinstance(value, str):
         return value
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    # Python's encoder leaves DEL as it is; a DEL can only stand inside a
+    # string.
+    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    return text.replace("\x7f", "\\u007f")
 
 
 class JqUnreadable(Exception):

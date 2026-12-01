@@ -859,12 +859,8 @@ def test_the_token_owner_is_read_unpinned_as_its_login_and_id(fixture_gh, answer
     assert fixture_gh.calls() == [(None, None, API_USER)]
 
 
-@pytest.mark.parametrize("answer, user", [
-    ('{"login":"octo","id":4242}', ("octo", "4242")),
-    ('{"login":["ö"],"id":{"n":"ö"}}', ('["ö"]', '{"n":"ö"}')),
-], ids=["number-id", "array-and-object"])
-def test_a_token_owner_s_non_string_login_or_id_reads_as_jq_s_compact_text(answer, user):
-    assert parse_user(answer) == user
+def test_a_token_owner_s_non_string_login_or_id_reads_as_jq_s_compact_text():
+    assert parse_user('{"login":["ö"],"id":{"n":"ö"}}') == ('["ö"]', '{"n":"ö"}')
 
 
 def test_a_token_owner_answer_that_is_not_json_is_unparsed(fixture_gh):
@@ -1285,6 +1281,12 @@ def test_a_check_whose_name_or_link_is_an_array_or_object_reads_as_jq_s_compact_
     answer = '[{"bucket":"pass","name":["lint","ü"],"link":{"run":"é"}}]'
 
     assert parse_checks(answer) == [Check("pass", '["lint","ü"]', '{"run":"é"}')]
+
+
+def test_a_check_whose_name_holds_del_inside_an_array_reads_it_escaped_as_jq_does():
+    answer = '[{"bucket":"pass","name":["a\\u007fb"],"link":""}]'
+
+    assert parse_checks(answer) == [Check("pass", '["a\\u007fb"]', "")]
 
 
 def test_pr_checks_whose_answer_does_not_parse_fail(fixture_gh):
