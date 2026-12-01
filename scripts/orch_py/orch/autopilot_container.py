@@ -47,6 +47,7 @@ import re
 import shutil
 import sys
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
+from enum import Enum
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
@@ -77,9 +78,14 @@ SHADOW_PATTERN = (r"^(%s|orchestrator\.(model|effort)\.|%s$|user\.(name|email)$)
 # The kinds of a role's agent setting, each an ORCH_<KIND>_<ROLE> variable.
 AGENT_KINDS = ("model", "effort")
 
-# How an orch call's stream is taken: let through, captured, or for stdout
-# sent to stderr (bash's >&2), for stderr thrown away (2>/dev/null).
-THROUGH, CAPTURE, TO_STDERR, DISCARD = "through", "capture", "to-stderr", "discard"
+
+class Stdout(Enum):
+    """How an orch call's stdout is taken: let through, captured, or sent to
+    stderr (bash's >&2)."""
+
+    THROUGH = "through"
+    CAPTURE = "capture"
+    TO_STDERR = "to-stderr"
 
 
 def watch(command: Sequence[str], directory: str, env: Mapping[str, str]) -> None:
@@ -91,21 +97,23 @@ def watch(command: Sequence[str], directory: str, env: Mapping[str, str]) -> Non
     os.execvpe(command[0], list(command), dict(env))
 
 
-def orch(argv: Sequence[str], directory: str, env: Mapping[str, str], stdout: str = THROUGH,
-         stderr: str = THROUGH) -> Tuple[int, str]:
+def run_orch(argv: Sequence[str], directory: str, env: Mapping[str, str],
+             stdout: Stdout = Stdout.THROUGH, quiet: bool = False) -> Tuple[int, str]:
     """`orch.sh <argv>` run in-process through orch.cli.main, as bash ran it
     in <directory> with <env> exported: the working directory and os.environ
     are that call's for its length, PWD naming the directory and MISE_QUIET
-    set as orch.sh sets it, both restored after. Its exit status - a death
-    included - and its stdout where <stdout> is CAPTURE, else ""."""
+    set as orch.sh sets it, both restored after: its stdout taken as the
+    Stdout member <stdout> says, its stderr thrown away (bash's 2>/dev/null)
+    when <quiet>. Its exit status - a death included - and its stdout where
+    <stdout> is Stdout.CAPTURE, else ""."""
     captured = io.StringIO()
     saved_cwd, saved_env = os.getcwd(), dict(os.environ)
     with ExitStack() as streams:
-        if stdout == CAPTURE:
+        if stdout is Stdout.CAPTURE:
             streams.enter_context(redirect_stdout(captured))
-        elif stdout == TO_STDERR:
+        elif stdout is Stdout.TO_STDERR:
             streams.enter_context(redirect_stdout(sys.stderr))
-        if stderr == DISCARD:
+        if quiet:
             streams.enter_context(redirect_stderr(io.StringIO()))
         try:
             os.chdir(directory)
@@ -160,7 +168,7 @@ def _identity(env: Mapping[str, str], gh, git) -> None:
             die("commit identity: cannot write " + key)
 
 
-def _listed(directory: str) -> bool:
+def _has_entries(directory: str) -> bool:
     """Whether <directory> holds an entry, as bash's `[ -n "$(ls -A)" ]`:
     False for one that cannot be listed."""
     try:
@@ -194,8 +202,8 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
     repo = env["REPO"]
     if os.path.exists(os.path.join(clone_dir, ".git")):
         unpinned = {name: value for name, value in env.items() if name != "GH_REPO"}
-        code, out = orch(["repo", "show", "--name"], clone_dir, unpinned, stdout=CAPTURE,
-                         stderr=DISCARD)
+        code, out = run_orch(["repo", "show", "--name"], clone_dir, unpinned,
+                             stdout=Stdout.CAPTURE, quiet=True)
         clone_repo = out.rstrip("\n")
         if code != 0 or not clone_repo:
             die("clone: %s has an unreadable origin, so it cannot be confirmed as REPO=%s; %s"
@@ -203,7 +211,7 @@ def _clone(env: Mapping[str, str], gh, orch_sh: str, clone_dir: str) -> None:
         if clone_repo.lower() != repo.lower():
             die("clone: %s is a clone of %s, not REPO=%s; %s"
                 % (clone_dir, clone_repo, repo, CLONE_FIX))
-    elif not os.path.isdir(clone_dir) or not _listed(clone_dir):
+    elif not os.path.isdir(clone_dir) or not _has_entries(clone_dir):
         try:
             gh.repo_clone(repo, clone_dir)
         except GhFailed:
@@ -253,14 +261,14 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
     reaches the watcher."""
     _shadows_removed(clone)
     _global_from_env(clone, PARALLEL_KEY, env.get(PARALLEL_VARIABLE, ""))
-    code, settings = orch(["autopilot", "settings"], clone_dir, env, stdout=CAPTURE)
+    code, settings = run_orch(["autopilot", "settings"], clone_dir, env, stdout=Stdout.CAPTURE)
     if code != 0:
         die("autopilot settings: autopilot settings failed")
     for setting in settings.split():
         if setting != "permission-mode":
             _global_from_env(clone, SETTING_PREFIX + setting,
                              env.get("ORCH_" + setting.upper().replace("-", "_"), ""))
-    code, roles = orch(["agent", "roles"], clone_dir, env, stdout=CAPTURE)
+    code, roles = run_orch(["agent", "roles"], clone_dir, env, stdout=Stdout.CAPTURE)
     if code != 0:
         die("autopilot settings: agent roles failed")
     for role in roles.split():
@@ -268,9 +276,9 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
             value = env.get("ORCH_%s_%s" % (kind.upper(), role.upper()), "")
             argv = (["agent", "set", role, "--" + kind, value, "--global"] if value
                     else ["agent", "clear", role, "--" + kind, "--global"])
-            if orch(argv, clone_dir, env)[0] != 0:
+            if run_orch(argv, clone_dir, env)[0] != 0:
                 sys.exit(1)
-    if orch(["autopilot", "show"], clone_dir, env, stdout=TO_STDERR)[0] != 0:
+    if run_orch(["autopilot", "show"], clone_dir, env, stdout=Stdout.TO_STDERR)[0] != 0:
         sys.exit(1)
 
 

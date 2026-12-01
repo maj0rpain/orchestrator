@@ -1235,14 +1235,10 @@ def test_the_default_clone_is_a_git_repository_with_a_github_origin(store, tmp_p
     assert Git(cwd=str(clone)).origin_url() == "https://github.com/owner/name.git"
 
 
-@pytest.mark.parametrize("answer, user", [
-    ('{"id":4242}', ("", "4242")),
-    ('{"login":"octo"}', ("octo", "")),
-], ids=["no-login", "no-id"])
-def test_a_seeded_token_owner_answer_is_read_as_gh_s(seed, store, tmp_path, answer, user):
-    seed.user(answer)
+def test_a_seeded_token_owner_answer_is_read_as_gh_s(seed, store, tmp_path):
+    seed.user('{"login":"hubot","id":7}')
 
-    assert unpinned(store, tmp_path).api_user() == user
+    assert unpinned(store, tmp_path).api_user() == ("hubot", "7")
 
 
 @pytest.mark.parametrize("operation, call", [

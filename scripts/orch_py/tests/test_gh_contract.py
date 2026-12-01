@@ -837,8 +837,9 @@ def test_a_failed_credential_helper_setup_raises_its_report_already_passed_throu
     ('{"login":"octo","id":4242}\n', ("octo", "4242")),
     ('{"id":4242}\n', ("", "4242")),
     ('{"login":"octo","id":null}\n', ("octo", "")),
+    ('{"login":"octo"}\n', ("octo", "")),
     ("[1]\n", ("", "")),
-], ids=["login-and-id", "no-login", "null-id", "no-object"])
+], ids=["login-and-id", "no-login", "null-id", "absent-id", "no-object"])
 def test_the_token_owner_is_read_unpinned_as_its_login_and_id(fixture_gh, answer, user):
     fixture_gh.reply(API_USER, answer)
 
