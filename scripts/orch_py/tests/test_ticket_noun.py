@@ -4,11 +4,15 @@ ticket sections for the verbs the noun takes: the verb dispatch and
 its unknown-op refusal, every usage line, `publish` (its argument checks
 before any write, the second --blocked-by refusal, the verify-then-die arms
 and the `## Blocked by` rewrite), `next` and `list` ordering, `report save`
-and `report show` in bash's layout, `parent`, and the verbs already in
+and `report show` in bash's layout, `parent`, the verbs already in
 Python - `exists` (the no-repo exit 2, #3050), `block`, `unblock`, `retire`
 (the save point and the untrusted comments, #334) and `reset` - through the
 entry, where test_ticket.py's function-level cases do not already reach
-them."""
+them, and the landing verbs' refusals that read no real git state: the
+argument and usage refusals of `close` (leaving the issue open), `merge` and
+`reclaim`, and merge's no-worktree refusal, on a FakeGit listing no
+worktrees. The landing verbs' other cases run in a real repository, in
+test_ticket_landing.py."""
 from __future__ import annotations
 
 import os
@@ -16,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import CLAUDE, GH_502, SESSIONS, died_of, fake, snapshot
+from conftest import CLAUDE, GH_502, SESSIONS, TICKET_PARENT, died_of, fake, snapshot, wt_path
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -618,6 +622,53 @@ def test_each_verb_refuses_a_wrong_argument_count_with_its_usage_line(root, seed
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, *argv)) == (
         1, "", "orch: %s\n" % usage)
+
+
+def no_worktrees(root):
+    """A FakeGit checkout at <root> on TICKET_PARENT, its worktree list
+    holding no worktrees."""
+    git = FakeGit(toplevel=str(root))
+    git.seed("worktree_list", answer=[])
+    git.seed("current_branch", answer=TICKET_PARENT)
+    return git
+
+
+@pytest.mark.parametrize("argv, err", [
+    ((), "orch: usage: orch.sh ticket close <n> [--unmerged]\n"),
+    (("--unmerged",), "orch: usage: orch.sh ticket close <n> [--unmerged]\n"),
+    (("7", "8"), "orch: usage: orch.sh ticket close <n> [--unmerged]\n"),
+    (("7", "--bogus"),
+     "orch: unknown flag: --bogus (usage: orch.sh ticket close <n> [--unmerged])\n"),
+    (("abc",), "orch: not a plain issue number: abc\n"),
+])
+def test_close_refuses_bad_arguments_leaving_the_issue_open(root, seed, capsys, argv, err):
+    seed.issue(7, "open")
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "close", *argv)) == (1, "", err)
+    assert seed.state_of(7) == "OPEN"
+
+
+@pytest.mark.parametrize("argv, err", [
+    ((), "orch: usage: orch.sh ticket merge <n>\n"),
+    (("7", "8"), "orch: usage: orch.sh ticket merge <n>\n"),
+    (("9",), "orch: no ticket worktree for ticket 9 at %s\n"),
+    (("07",), "orch: not a ticket number: 07 (want a positive integer)\n"),
+])
+def test_merge_refuses_bad_arguments_and_a_ticket_with_no_worktree(root, seed, capsys, argv, err):
+    if "%s" in err:
+        err %= wt_path(root, 9)
+
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "merge", *argv,
+                                               git=no_worktrees(root))) == (1, "", err)
+
+
+@pytest.mark.parametrize("argv, err", [
+    ((), "orch: usage: orch.sh ticket reclaim <parent>\n"),
+    (("90", "91"), "orch: usage: orch.sh ticket reclaim <parent>\n"),
+    (("abc",), "orch: parent must be a plain issue number, got: abc\n"),
+])
+def test_reclaim_refuses_bad_arguments(root, seed, capsys, argv, err):
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", *argv)) == (1, "", err)
 
 
 def test_next_never_reads_a_ticket_with_no_dependency_summary_as_unblocked(root, seed, capsys,
