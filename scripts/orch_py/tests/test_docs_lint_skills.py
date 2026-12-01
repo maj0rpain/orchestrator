@@ -6,9 +6,8 @@ review's by their sites, quick implementation's steps 1 to 3 run the
 unattended modes (#616), each skill's description and body fit their caps
 (#4054), a side checkout's recorded issue is read, prefilled and in the
 glossary (#874), and orch-interview's Closing holds four route options
-(#1980). Every fixture self-test the bash rules held carries over; each test
-asserts only what a rule returns, or what a run of their registry checks
-prints and exits with."""
+(#1980). Each test asserts only what a rule returns, or what a run of their
+registry checks prints and exits with."""
 from __future__ import annotations
 
 from conftest import answered, lint_section, write

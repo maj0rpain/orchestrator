@@ -2,9 +2,8 @@
 roots: docs/junie/AGENTS.md names every agent (#264), finds the plugin (#416),
 is marked once and lists orch.planning_allowlist's lists (ADR-0025), and its
 custom-agents section names the agents the review pass, the interview and the
-spec review's runners depend on. Every fixture self-test the bash rules held
-carries over; each test asserts only what a rule returns, or what a run of
-their registry checks prints and exits with."""
+spec review's runners depend on. Each test asserts only what a rule returns, or
+what a run of their registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest

@@ -3,9 +3,9 @@ orch.docs_lint.commands, in process on tmp_path roots: every plugin command a
 skill or agent offers has a command file, no command runs orch.sh itself and
 each is a thin route to an orch- skill section that exists (#127), no skill or
 agent calls a sub-issue endpoint (#179), every gh call in one passes -R (#520),
-and every noun orch.sh routes, with its verbs, is in the CLI conventions. Every
-fixture self-test the bash rules held carries over; each test asserts only what
-a rule returns, or what a run of their registry checks prints and exits with."""
+and every noun orch.sh routes, with its verbs, is in the CLI conventions. Each
+test asserts only what a rule returns, or what a run of their registry checks
+prints and exits with."""
 from __future__ import annotations
 
 import pytest

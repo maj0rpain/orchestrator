@@ -1,7 +1,7 @@
 """The docs linter's changelog rules, orch.docs_lint.changelog, in process:
 scan_changelog on tmp_path roots, and scan_changelog_fragments on tmp_path
-git repos, its parent lookup faked with FakeGh. Every fixture self-test the
-bash rules held carries over; each test asserts only what a rule returns."""
+git repos, its parent lookup faked with FakeGh. Each test asserts only what a
+rule returns."""
 from __future__ import annotations
 
 import pytest

@@ -4,9 +4,9 @@ mattpocock-skills skill point at docs/host-capabilities.md (#127), no skill or
 agent names a skill by its Claude-scoped name or hardcodes a host ask-tool
 name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
-(#1309) and running a subagent pool (#3118) keep their shape. Every fixture
-self-test the bash rules held carries over; each test asserts only what a rule
-returns, or what a run of their registry checks prints and exits with."""
+(#1309) and running a subagent pool (#3118) keep their shape. Each test asserts
+only what a rule returns, or what a run of their registry checks prints and
+exits with."""
 from __future__ import annotations
 
 import pytest

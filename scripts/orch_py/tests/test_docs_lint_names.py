@@ -2,9 +2,8 @@
 tmp_path roots - git repos where a rule reads the tracked files: old skill and
 command names, commands named after a host built-in, old glossary names, the
 skill directories' prefix and name lines, and backticked orch- names that
-resolve. Every fixture self-test the bash rules held carries over; each test
-asserts only what a rule returns, or what a run of their registry checks
-prints and exits with."""
+resolve. Each test asserts only what a rule returns, or what a run of their
+registry checks prints and exits with."""
 from __future__ import annotations
 
 import pytest

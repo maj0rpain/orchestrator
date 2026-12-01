@@ -3,9 +3,9 @@ tmp_path roots: each audit skill's Hand off step files through the batch form,
 its Hunt step reads agent get auditor, runs audit begin and names the
 area-<k>.md findings file and runs no agent sync, its Report step runs audit
 report and its Rank step states its categories, and orch-audit-tests' opening
-names the brief that holds the quality rule (#2485, #2528). Every fixture
-self-test the bash rules held carries over; each test asserts only what a rule
-returns, or what a run of their registry checks prints and exits with."""
+names the brief that holds the quality rule (#2485, #2528). Each test asserts
+only what a rule returns, or what a run of their registry checks prints and
+exits with."""
 from __future__ import annotations
 
 from conftest import answered, lint_section, write
