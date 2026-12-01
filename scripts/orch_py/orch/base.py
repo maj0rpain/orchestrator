@@ -59,6 +59,15 @@ class LookupAdapters:
         self.git = git
         self.pin = pin
 
+    @classmethod
+    def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
+        """A noun's carrier: the gh adapter <gh> when a test handed one in,
+        else one made from <env> at the first gh() call (adapter_of); the git
+        adapter <git>; the repo pin <pin>, else one on <git>'s origin under
+        <env>."""
+        pin = RepoPin(env, git) if pin is None else pin
+        return cls(adapter_of(gh, env, pin), git, pin)
+
     def gh(self) -> Any:
         """The gh adapter, made at the first call and kept."""
         if self._gh is None:
@@ -189,8 +198,7 @@ def run_default_branch(argv: List[str], root: str, gh=None, git=None,
     git = Git() if git is None else git
     if argv and argv != ["--sha"]:
         die("usage: orch.sh default-branch [--sha]")
-    pin = RepoPin(env, git) if pin is None else pin
-    default = default_branch(LookupAdapters(adapter_of(gh, env, pin), git, pin)).name
+    default = default_branch(LookupAdapters.of(gh, git, env, pin)).name
     if not argv:
         stdout_write(default + "\n")
         return 0
@@ -214,8 +222,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    pin = RepoPin(env, git) if pin is None else pin
-    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "set":
         return set_verb(rest, adapters, root, env)
     if op == "show":

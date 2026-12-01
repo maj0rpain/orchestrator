@@ -45,14 +45,13 @@ from orch.flow_state import (
     flow_holding_phase,
     flow_state_file,
 )
-from orch.gh import adapter_of, gh_or_die
+from orch.gh import gh_or_die
 from orch.git import Git
 from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
 from orch.marked_comment import NotText, marked_comment_texts
 from orch.pr import current_open_pr
-from orch.repo import RepoPin
 
 # The verbs.
 OPS = "begin|known-items"
@@ -197,8 +196,7 @@ def run(
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
-    pin = RepoPin(env, git) if pin is None else pin
-    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "known-items":
         return known_items(argv[1:], adapters.gh(), git)
     return begin(argv[1:], adapters, env, root)

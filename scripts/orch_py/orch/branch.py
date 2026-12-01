@@ -28,9 +28,7 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
 from orch.common import die, plain_number, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
-from orch.gh import adapter_of
 from orch.git import Git, GitFailure, git_failed
-from orch.repo import RepoPin
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -286,8 +284,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    pin = RepoPin(env, git) if pin is None else pin
-    adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "busy":
         return busy_verb(rest, git, root, env)
     if op == "base-sha":

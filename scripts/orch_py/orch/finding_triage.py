@@ -38,7 +38,6 @@ from orch.filed_finding import (
 )
 from orch.gh import (
     GhFailed,
-    adapter_of,
     gh_or_die,
     gh_reason,
     label_listed,
@@ -47,7 +46,6 @@ from orch.gh import (
 from orch.git import Git
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
-from orch.repo import RepoPin
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each a FindingTriage method of its name.
@@ -604,8 +602,7 @@ def run(
     resolved, unused here."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    pin = RepoPin(env, git) if pin is None else pin
-    noun = FindingTriage(LookupAdapters(adapter_of(gh, env, pin), git, pin), env, fate,
+    noun = FindingTriage(LookupAdapters.of(gh, git, env, pin), env, fate,
                          mkstemp)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):

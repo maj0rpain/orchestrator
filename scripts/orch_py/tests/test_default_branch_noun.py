@@ -45,7 +45,7 @@ def test_github_s_answer_wins_over_a_stale_origin_head(capsys, seed):
         0, "trunk\n", "")
 
 
-def test_an_answer_naming_no_branch_falls_back_to_origin_head(capsys, seed):
+def test_no_answer_from_github_falls_back_to_origin_head(capsys, seed):
     assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
         0, "some-feature\n", "")
 

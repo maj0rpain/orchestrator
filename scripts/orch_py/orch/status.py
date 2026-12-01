@@ -18,11 +18,9 @@ from orch.base import LookupAdapters
 from orch.checkout import checkout_holding, checkouts_or_die
 from orch.common import stdout_write
 from orch.flow_state import flow_base_fallback_into, flow_state_file, require_state_read
-from orch.gh import adapter_of
 from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.host import flow_cmd
-from orch.repo import RepoPin
 from orch.review import review_budget_fallback
 
 # The keys the flow lines read, in one read.
@@ -92,10 +90,9 @@ def run(
     default branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    pin = RepoPin(env, git) if pin is None else pin
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
-        adapters = LookupAdapters(adapter_of(gh, env, pin), git, pin)
+        adapters = LookupAdapters.of(gh, git, env, pin)
         stdout_write(flow_lines(root, state_file, adapters, env))
     else:
         stdout_write("No active flow. Run %s from an approved plan.\n" % flow_cmd(env, "start"))
