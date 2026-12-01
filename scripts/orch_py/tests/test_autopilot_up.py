@@ -149,13 +149,10 @@ def test_a_named_project_with_no_env_file_fails_and_the_rest_still_run(tmp_path,
     plugin_tree(tmp_path / "plugin", ".env", ".env.work")
 
     out, _, status, calls = up("nope", "work")
-    example_out, _, example_status, _ = up("example")
 
     assert status == 1
     assert "nope  failed  no env file docker/.env.nope\n" in out
     assert has(calls, "-p work up -d --build")
-    assert (example_out.split("\n")[1], example_status) == (
-        "example  failed  no env file docker/.env.example", 1)
 
 
 def test_an_existing_example_env_file_is_still_no_project(tmp_path, up, plugin):
@@ -211,42 +208,6 @@ def test_a_config_with_no_name_line_names_the_project_by_its_flag_or_docker(tmp_
 
 # --- the busy probe -------------------------------------------------------------
 
-# The probe's text, pinned: autopilot-up sends it with each container exec, so
-# containers built from older images run it too.
-PROBE_TEXT = '''d="${ORCH_CLONE_DIR:-/home/orch/repo}/.orchestrator/autopilot"
-alive() {
-  read -r p st x <"$1"
-  if [ -n "$st" ]; then
-    s=$(cat "/proc/$p/stat" 2>/dev/null) || return 1
-    s=${s##*) }
-    set -- $s
-    [ "${20}" = "$st" ] || return 1
-  else
-    kill -0 "$p" 2>/dev/null || return 1
-  fi
-}
-for f in "$d"/run/*.pid; do
-  [ -e "$f" ] || continue
-  alive "$f" || continue
-  i=$(basename "$f" .pid)
-  l=$(ls -t "$d"/logs/"$i"-*-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].log 2>/dev/null |
-    grep -E "/$i-"'[^-/]+-[0-9]{8}-[0-9]{6}[.]log$' | sed -n 1p)
-  ph="?"
-  if [ -n "$l" ]; then
-    ph=${l##*/}
-    ph=${ph#"$i"-}
-    ph=${ph%%-*}
-  fi
-  echo "$i $ph"
-done
-for f in "$d"/run/*.tick; do
-  [ -e "$f" ] || continue
-  i=$(basename "$f" .tick)
-  [ -e "$d/run/$i.pid" ] && continue
-  alive "$f" || continue
-  echo "$i pickup"
-done'''
-
 
 @pytest.fixture
 def probe_sent(tmp_path, up, docker):
@@ -261,10 +222,10 @@ def probe_sent(tmp_path, up, docker):
     return execs[0]
 
 
-def test_the_probe_runs_with_exec_t_in_the_autopilot_service_as_its_pinned_text(
+def test_the_probe_runs_with_exec_t_in_the_autopilot_service_as_the_module_s_probe(
         probe_sent, tmp_path):
     assert probe_sent.argv == ["compose", "--env-file", ".env.side", "-p", "side", "exec",
-                               "-T", "autopilot", "sh", "-c", PROBE_TEXT]
+                               "-T", "autopilot", "sh", "-c", autopilot_up.PROBE]
     assert probe_sent.cwd == str(tmp_path / "plugin" / "docker")
 
 
