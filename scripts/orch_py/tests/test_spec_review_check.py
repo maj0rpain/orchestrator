@@ -12,7 +12,7 @@ import re
 import pytest
 
 from conftest import (UNATTENDED_TAIL, assert_check_passes as assert_passes,
-                      assert_check_refused as assert_refused, nudge, orch_issue,
+                      assert_check_refused as assert_refused, byte_stdout, nudge, orch_issue,
                       orch_spec_review, refused_lines as refused, rewrite_lines, write)
 from orch import spec_review
 
@@ -128,6 +128,18 @@ def test_a_clean_batch_passes_with_its_compact_view_and_the_pass_line(root, caps
 
     assert_passes(root, capsys, d, SRC_VIEW, passes(4, 4) + nudge(d))
     assert not (d / "spec.fetched.md").exists()
+
+
+def test_a_batch_holding_a_byte_that_is_not_utf8_prints_it_back_as_written(root, monkeypatch):
+    d = round_dir(root)
+    (d / "batch.md").write_bytes(
+        SRC_BATCH.replace("Alpha primed", "Alpha \xff primed").encode("latin-1"))
+    written = byte_stdout(monkeypatch)
+
+    assert check(root, d) == 0
+
+    assert written() == SRC_VIEW.replace("Alpha primed", "Alpha \xff primed").encode(
+        "latin-1")
 
 
 def test_a_lone_decision_item_counts_an_anchor_for_each_option(root, capsys):

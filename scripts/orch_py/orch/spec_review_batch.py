@@ -7,7 +7,9 @@ The batch's grammar is the `@@` lines: the `@@ lens` lines first, then one
 entry per item - its findings, comments and quotes, its summary and why, its
 options, and each edit's anchor -> replace -> end block, read by the shared
 @@ block reader (BlockReader), which the ticket parser reads its blocks with
-too. Each line has one trailing CR stripped before it is read (#2547).
+too; both parsers share the parser base (_BlockParser), which names their
+file in a structure violation and turns a block the reader refuses into
+one. Each line has one trailing CR stripped before it is read (#2547).
 
 Two kinds of violation: a structure violation, or a malformed lens file,
 stops the run; a content violation is collected under check, so one run
@@ -21,6 +23,7 @@ on its own against the body as read - each problem naming its `@@ anchor`
 line. check takes the all answer; apply takes the batch question's answer
 (answer_dispositions), and the decline reasons the human gave
 (reasons_read), which the ticket items' answer reads with the same rule.
+Both verbs first require the round's files with round_file_required.
 
 An autopilot round's apply runs twice (the spec module's hold): the first,
 the hold run, takes every fundamental item as recommended and holds it back;
@@ -31,7 +34,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Dict, List, NoReturn, Optional, Tuple
+from typing import Callable, Dict, List, NoReturn, Optional, Tuple
 
 from orch.autopilot import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
@@ -50,6 +53,14 @@ TITLES = {"consolidation": "Consolidation", "fidelity": "Fidelity",
 # The most words a @@ summary may hold (#1352), so each line of the compact
 # view stays short.
 SUMMARY_WORDS = 30
+
+
+def round_file_required(directory: str, name: str, shown: str = "") -> None:
+    """Die `<shown> not found in <directory>` unless <directory>/<name> is a
+    file; <shown> is <name> unless given, for a check that names the file it
+    stands for."""
+    if not os.path.isfile("%s/%s" % (directory, name)):
+        die("%s not found in %s" % (shown or name, directory))
 
 
 def lens_known(name: str) -> bool:
@@ -205,6 +216,39 @@ class BlockReader:
         return None
 
 
+class _BlockParser:
+    """What the batch parser and the ticket parser share: the run's
+    violations, the block reader, and the name of the file read, which
+    prefixes every structure violation's line number. feed() and
+    finish_blocks() are the reader's feed() and finish(), a block it refuses
+    stopping the run."""
+
+    def __init__(self, violations: Violations, name: str):
+        self.violations = violations
+        self.name = name
+        self.reader = BlockReader()
+
+    def stop(self, line: int, message: str) -> NoReturn:
+        self.violations.stop("%s line %d: %s" % (self.name, line, message))
+
+    def content(self, line: int, message: str) -> None:
+        """A content violation at <line>, prefixed as stop() prefixes a
+        structure violation."""
+        self.violations.content("%s line %d: %s" % (self.name, line, message))
+
+    def feed(self, line: str, lineno: int):
+        try:
+            return self.reader.feed(line, lineno)
+        except Malformed as bad:
+            self.stop(bad.line, bad.message)
+
+    def finish_blocks(self) -> Optional[Block]:
+        try:
+            return self.reader.finish()
+        except Malformed as bad:
+            self.stop(bad.line, bad.message)
+
+
 # --- the batch ------------------------------------------------------------------
 
 
@@ -289,13 +333,10 @@ class Batch:
         return ""
 
 
-def item_check(item: Item, violations: Violations) -> None:
+def item_check(item: Item, content: Callable[[int, str], None]) -> None:
     """Reports, naming the item's header line, each part the item lacks
-    that its recommendation needs - each a content violation, so every
-    missing part is named."""
-    def content(line: int, message: str) -> None:
-        violations.content("batch.md line %d: %s" % (line, message))
-
+    that its recommendation needs - each a content violation, through the
+    parser's <content>, so every missing part is named."""
     n = item.n
     for option in item.options:
         if option.summary is None:
@@ -330,24 +371,17 @@ def item_check(item: Item, violations: Violations) -> None:
         content(item.line, "item %s has no @@ why" % n)
 
 
-class _BatchParser:
+class _BatchParser(_BlockParser):
     """batch_parse's state while it reads the file."""
 
     def __init__(self, violations: Violations, autopilot: bool):
-        self.violations = violations
+        super().__init__(violations, "batch.md")
         self.autopilot = autopilot
         self.batch = Batch()
         self.item: Optional[Item] = None
         self.option: Optional[Option] = None
         self.comment: Optional[Comment] = None
         self.quote_wanted = False
-        self.reader = BlockReader()
-
-    def stop(self, line: int, message: str) -> NoReturn:
-        self.violations.stop("batch.md line %d: %s" % (line, message))
-
-    def content(self, line: int, message: str) -> None:
-        self.violations.content("batch.md line %d: %s" % (line, message))
 
     def mark_check(self, line: int, n: str, rec: str, mark: str) -> None:
         if mark in ("material", "minor"):
@@ -378,10 +412,7 @@ class _BatchParser:
             self.item.edit = edit
 
     def line(self, line: str, lineno: int) -> None:
-        try:
-            outcome = self.reader.feed(line, lineno)
-        except Malformed as bad:
-            self.stop(bad.line, bad.message)
+        outcome = self.feed(line, lineno)
         if outcome == "consumed":
             return
         if isinstance(outcome, Block):
@@ -429,7 +460,7 @@ class _BatchParser:
 
     def kw_item(self, args: str, lineno: int) -> None:
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
         n, group, rec, rec_tail = read_words(args, 4)
         if not plain_positive_number(n):
             self.stop(lineno, "item number must be a positive number, got '%s'" % n)
@@ -576,16 +607,13 @@ class _BatchParser:
         self.reader.open("anchor", lineno)
 
     def finish(self, lineno: int) -> Batch:
-        try:
-            block = self.reader.finish()
-        except Malformed as bad:
-            self.stop(bad.line, bad.message)
+        block = self.finish_blocks()
         if block is not None:
             self.block(block)
         if self.quote_wanted:
             self.stop(lineno, "@@ comment must be followed by @@ quote")
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
         for name in SPEC_REVIEW_LENSES:
             if self.batch.lens(name) is None:
                 self.violations.stop("batch.md: no @@ lens line for %s - every lens in the table"

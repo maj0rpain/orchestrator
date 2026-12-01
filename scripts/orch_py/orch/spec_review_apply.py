@@ -41,12 +41,14 @@ from typing import Callable, Dict, List, Mapping, Tuple
 from orch import spec, ticket
 from orch.autopilot import autopilot_active
 from orch.common import (capture, copy_or_die, die, err_line, lines_of,
-                         nonempty_file, read_raw, text_file_append, text_file_write)
+                         nonempty_file, read_raw, stdout_write, text_file_append,
+                         text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decline_reason,
-                                    lens_state_line, one_line, reasons_read, validate)
+                                    lens_state_line, one_line, reasons_read,
+                                    round_file_required, validate)
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
 
@@ -69,14 +71,6 @@ def label_retire(issue: str) -> str:
 
 def _log(directory: str) -> str:
     return directory + "/applied.log"
-
-
-def round_file_required(directory: str, name: str, shown: str = "") -> None:
-    """Die `<shown> not found in <directory>` unless <directory>/<name> is a
-    file; <shown> is <name> unless given, for a check that names the file it
-    stands for."""
-    if not os.path.isfile("%s/%s" % (directory, name)):
-        die("%s not found in %s" % (shown or name, directory))
 
 
 def logged(directory: str, label: str) -> bool:
@@ -256,8 +250,8 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     """apply's run once orch/spec_review.py's apply has parsed and checked
     its arguments, <options>: the round directory's checks, the answer
     validated and applied, the ticket step and the GitHub writes - its exit
-    code, 3 for the ticket pause. <resume> is a --resume run's; <gh_of> makes
-    the gh adapter, at the first GitHub call."""
+    code, 3 for the ticket pause. <resume> is a --resume run's; <gh_of>
+    answers the run's one gh adapter, made at its first call."""
     issue, ticket_answer = options.issue, options.ticket_answer
     directory = options.directory
     if not os.path.isdir(directory):
@@ -322,13 +316,6 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                            "item", "batch.md", "the answer")
 
     # The ticket step's entry: only an applied edit can leave a ticket behind.
-    gh_made: List[object] = []
-
-    def gh():
-        if not gh_made:
-            gh_made.append(gh_of())
-        return gh_made[0]
-
     text, changed = result.text, result.text != result.fetched
     tickets_section = TICKETS_NO_EDIT
     kind, breakdown = "", changed
@@ -339,7 +326,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         # breakdown it decided on; the rerun keeps that decision.
         kind = ""
     elif changed:
-        kind, err, code = capture(lambda: ticket.ticket_exists(gh(), issue))
+        kind, err, code = capture(lambda: ticket.ticket_exists(gh_of(), issue))
         if code == 0 and kind is None:
             code = 1
         if code == 1:
@@ -352,7 +339,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             # again.
             local_write(directory + "/spec.md", text)
             spec.spec_round_answer_clear(directory, landed(directory))
-            print(kind)
+            stdout_write(kind + "\n")
             return 3
         if not os.path.isfile(directory + "/tickets.md"):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"
@@ -366,7 +353,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],
             [taken.dispositions.get(i) == "declined" for i in range(len(ticket_items.items))],
             "ticket item", "tickets.md", "the --tickets answer")
-        followed = tickets_follow(gh(), ticket_items, taken, directory, text, kind, issue)
+        followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue)
         text, copies = followed.body.text, followed.copies
         tickets_section = tickets_lines(ticket_items, taken, ticket_reasons)
     local_write(directory + "/spec.md", text)
@@ -380,7 +367,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     log = changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
     local_write(directory + "/changelog.md", log + "\n")
 
-    issues = Issue(gh(), git, env)
+    issues = Issue(gh_of(), git, env)
     # Ticket text edits, then edges, then the body, then the retire: a ticket's
     # text edit before its edge, whose ## Blocked by rewrite reads the edited
     # body back; a collapsed ## Ticket edit inside the body; a retire after it.
@@ -396,12 +383,12 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         if item.kind in ("block", "unblock"):
             change = ticket.ticket_block if item.kind == "block" else ticket.ticket_unblock
             write(directory, "%s #%s by #%s" % (item.kind, item.t, item.b),
-                  lambda item=item, change=change: change(gh(), item.t, item.b))
+                  lambda item=item, change=change: change(gh_of(), item.t, item.b))
     if changed:
         write(directory, "the body of issue #" + issue,
               lambda: issues.update([issue, directory + "/spec.md"]))
     if ticket_items is not None and taken.retire:
-        write(directory, label_retire(issue), lambda: ticket.ticket_retire(gh(), issue, root))
+        write(directory, label_retire(issue), lambda: ticket.ticket_retire(gh_of(), issue, root))
     write(directory, label_changelog(issue),
           lambda: issues.comment([issue, directory + "/changelog.md"]))
     spec.spec_round_complete(directory, log, landed(directory))

@@ -9,7 +9,8 @@ session drafted - text edits against ticket-<t>.md or the collapsed body's
 Its grammar is the `@@` lines: `@@ recommend` first, then one entry per item
 and per `@@ closed` line, each edit's anchor -> replace -> end block read by
 the batch's shared @@ block reader (orch/spec_review_batch.py's
-BlockReader). Each line has one trailing CR stripped before it is read
+BlockReader), through the parser base the batch parser shares
+(_BlockParser). Each line has one trailing CR stripped before it is read
 (#2547). A structure violation stops; a content violation - an item lacking
 its summary or its edit - is collected under check (Violations).
 
@@ -28,11 +29,11 @@ Tickets lines (tickets_lines).
 from __future__ import annotations
 
 import os
-from typing import Dict, List, NoReturn, Optional, Tuple
+from typing import Callable, Dict, List, Optional
 
 from orch.common import (die, is_at_line, lines_of, plain_number, plain_positive_number,
                          read_raw, read_words, trim, without_cr)
-from orch.spec_review_batch import (Block, BlockReader, Edit, Edited, Malformed, Violations,
+from orch.spec_review_batch import (Block, Edit, Edited, Violations, _BlockParser,
                                     answer_tokens, at_line, decline_reason, one_line)
 from orch.ticket import blocked_by_section_numbers, ticket_listing_state, ticket_sub_issues
 
@@ -84,40 +85,33 @@ class Tickets:
         return None
 
 
-def item_check(item: TicketItem, violations: Violations) -> None:
+def item_check(item: TicketItem, content: Callable[[int, str], None]) -> None:
     """Reports, naming the item's header line, a text item lacking its
-    summary or its anchor/replace block - each a content violation."""
+    summary or its anchor/replace block - each a content violation, through
+    the parser's <content>."""
     if not item.is_text_edit():
         return
     if item.summary is None:
-        violations.content("tickets.md line %d: item %s has no @@ summary" % (item.line, item.n))
+        content(item.line, "item %s has no @@ summary" % item.n)
     if item.edit is None:
-        violations.content("tickets.md line %d: item %s has no @@ anchor/@@ replace/@@ end block"
-                           % (item.line, item.n))
+        content(item.line, "item %s has no @@ anchor/@@ replace/@@ end block" % item.n)
 
 
-class _TicketsParser:
+class _TicketsParser(_BlockParser):
     """tickets_parse's state while it reads the file."""
 
     def __init__(self, violations: Violations):
-        self.violations = violations
+        super().__init__(violations, "tickets.md")
         self.tickets = Tickets()
         self.item: Optional[TicketItem] = None
         self.seen = False
-        self.reader = BlockReader()
-
-    def stop(self, line: int, message: str) -> NoReturn:
-        self.violations.stop("tickets.md line %d: %s" % (line, message))
 
     def item_done(self) -> None:
         if self.item is not None:
-            item_check(self.item, self.violations)
+            item_check(self.item, self.content)
 
     def line(self, line: str, lineno: int) -> None:
-        try:
-            outcome = self.reader.feed(line, lineno)
-        except Malformed as bad:
-            self.stop(bad.line, bad.message)
+        outcome = self.feed(line, lineno)
         if outcome == "consumed":
             return
         if isinstance(outcome, Block):
@@ -221,10 +215,7 @@ class _TicketsParser:
         self.tickets.closed.append(Closed(t, what, lineno))
 
     def finish(self) -> Tickets:
-        try:
-            self.reader.finish()
-        except Malformed as bad:
-            self.stop(bad.line, bad.message)
+        self.finish_blocks()
         self.item_done()
         if not self.seen:
             die("tickets.md is empty - it holds @@ recommend and the ticket items, or"
