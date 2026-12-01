@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.25
+
+The `audit` noun's tests keep each piece of shared setup once: conftest's new
+`full_run` fixture is the one copy of the committed `full/` run directory, which
+the report tests and the dispatch test take; `test_audit_file` reaches the
+committed run through `AUDIT_FIXTURES` in place of its own `FULL_RUN` path; and
+the `issue fetch` and `spec fetch` drift-line tests build their audit-filed body
+with `audit.audit_body_render`. Test-only: no behaviour changes.
+
 ## 7.0.24
 
 The audit module's names and records read as what they hold: `audit file`'s
