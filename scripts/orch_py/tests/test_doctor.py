@@ -1720,9 +1720,11 @@ def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail
 
     run = flow_doctor(capsys, seed, tmp_path)
 
-    assert [line for line in flow_lines(run) if line.startswith("FAIL")] == [
-        "FAIL  review loop's terminal state cannot be read: cannot create the review directory"
-        " %s/.orchestrator/review" % tmp_path]
+    fail = ("FAIL  review loop's terminal state cannot be read: cannot create the review"
+            " directory %s/.orchestrator/review" % tmp_path)
+    assert [line for line in flow_lines(run) if line.startswith("FAIL")] == [fail]
+    # No blank line follows the FAIL line, so the flow state group goes on.
+    assert fail + "\n\n" not in run.out
     assert "could not run" not in run.out
     assert run.code == 1
 

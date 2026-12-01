@@ -1184,16 +1184,13 @@ def check_flow_review_terminal(d: Doctor) -> None:
     """The proactive surface for the classification `redo review` refuses
     on: a human sees "this loop looks interrupted" before wondering why redo
     won't run. The classification is the review module's, handed the
-    iteration and budget the probe read: the word, its detail and, for
-    malformed, the record path last."""
+    iteration and budget the probe read: a TerminalReport, read by field -
+    the word, its detail and, for malformed, the record path."""
     i, budget = d.flow["iteration"], d.flow["budget"]
-    lines = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
-    if lines is None:
+    report = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
+    if report is None:
         return
-    # The unreadable answer's detail keeps its orch: message's newline as a
-    # last, empty line; stripping the joined answer's trailing newlines keeps
-    # that blank tail out of the FAIL line.
-    word, _, detail = "\n".join(lines).rstrip("\n").partition("\n")
+    word, detail = report.word, report.detail
     if word == "none":
         d.ok("review loop: not started yet")
     elif word == "ready":
@@ -1214,11 +1211,9 @@ def check_flow_review_terminal(d: Doctor) -> None:
     # A FAIL, not a warn: the record is there but unreadable, and
     # /orchestrator:next will not rewrite it - only a human editing it will.
     elif word == "malformed":
-        shape, _, record = detail.partition("\n")
         d.fail("review loop's last iteration (%s) has a malformed terminal state - %s"
-               % (i, shape))
-        d.remedy("rewrite the first line of %s in the expected shape above"
-                 % record.split("\n", 1)[0])
+               % (i, detail))
+        d.remedy("rewrite the first line of %s in the expected shape above" % report.record)
     elif word == "unreadable":
         d.fail("review loop's terminal state cannot be read: " + detail)
 

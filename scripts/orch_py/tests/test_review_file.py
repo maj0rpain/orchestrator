@@ -115,6 +115,10 @@ def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimm
         "**Why not fixed in the loop:** it is a spec question", "",
         "**Spec question:** Should it archive first?", "")
     assert issue_labels(seed, 18) == ["bug", "needs-triage", "review:major"]
+    assert repo_labels(seed) == [
+        ("review:major", "d93f0b", "Review finding filed at major severity"),
+        ("needs-triage", "e4e669", "Not yet triaged"),
+        ("bug", "d73a4a", "Something isn't working")]
 
 
 def test_an_upper_case_hex_head_files_as_given(root, seed, filing, parts, capsys):
@@ -135,16 +139,6 @@ def test_a_nit_files_making_its_label_and_the_triage_label_a_repo_lacks(
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("enhancement", "a2eeef", "New feature or request")]
     assert "**Severity:** nit - Misleads a reader\n" in seed.body_of(n)
-
-
-@pytest.mark.parametrize("axis, category", [("spec", "bug"), ("Standards", "enhancement")])
-def test_the_category_is_the_axis_s_whatever_its_case(root, seed, filing, parts, capsys,
-                                                        axis, category):
-    assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", axis)) == 0
-    n = capsys.readouterr().out.strip()
-    assert issue_labels(seed, n) == sorted([category, "needs-triage", "review:major"])
-    assert [label[0] for label in repo_labels(seed)] == ["review:major", "needs-triage",
-                                                          category]
 
 
 def test_a_category_label_the_repo_has_is_left_as_it_is_and_still_applied(
