@@ -268,7 +268,7 @@ def byte_lines(data: bytes) -> List[bytes]:
     return lines
 
 
-def printed(lines: List[bytes]) -> bytes:
+def join_lines(lines: List[bytes]) -> bytes:
     """<lines> as awk's print writes them, each ending in one newline."""
     return b"".join(line + b"\n" for line in lines)
 

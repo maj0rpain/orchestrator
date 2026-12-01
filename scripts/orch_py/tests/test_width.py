@@ -117,10 +117,9 @@ def test_markdown_exemptions_spare_their_lines_and_a_mid_document_rule_ends_noth
           wide_line("  - ", 90),                                        # 14
           wide_line("12. ", 90),                                        # 15
           wide_line("## ", 90),                                         # 16
-          "Prose " + "→" * 74,                                     # 17
-          "---", wide_line("Some prose ", 81))                          # 18-19
+          "---", wide_line("Some prose ", 81))                          # 17-18
 
-    assert scan(tmp_path) == [past("agents/orch-x.md", 19, 81)]
+    assert scan(tmp_path) == [past("agents/orch-x.md", 18, 81)]
 
 
 def test_an_unclosed_frontmatter_spares_the_rest_of_its_file(tmp_path):

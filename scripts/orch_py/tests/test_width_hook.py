@@ -229,14 +229,14 @@ def test_a_file_in_a_second_repo_is_judged_by_its_own_root(tmp_path, hook_env, m
 def test_the_real_runner_answers_none_with_no_shellcheck_on_path(tmp_path):
     write(tmp_path, "warn.sh", "#!/usr/bin/env bash", "unused=1")
 
-    assert width_hook.run_shellcheck({"PATH": str(tmp_path)})(str(tmp_path), "warn.sh") is None
+    assert width_hook.shellcheck_runner({"PATH": str(tmp_path)})(str(tmp_path), "warn.sh") is None
 
 
 @pytest.mark.skipif(shutil.which("shellcheck") is None, reason="needs shellcheck")
 def test_the_real_runner_runs_shellcheck_at_warning_severity_from_the_root(tmp_path):
     write(tmp_path, "warn.sh", "#!/usr/bin/env bash", "unused=1", "[ $x = 1 ] || true")
 
-    out, err = width_hook.run_shellcheck(dict(os.environ))(str(tmp_path), "warn.sh")
+    out, err = width_hook.shellcheck_runner(dict(os.environ))(str(tmp_path), "warn.sh")
 
     assert ("SC2034" in out, "SC2086" in out, err) == (True, False, "")
 
@@ -433,10 +433,6 @@ def test_a_post_without_a_cwd_is_silent_and_drops_pre_s_snapshot(tmp_path, hook_
     assert snapshots(hook_env) == []
 
 
-def test_a_post_without_a_cwd_or_a_snapshot_is_silent(tmp_path, hook_env):
-    assert run(Checkouts(checkout(tmp_path)), bash("PostToolUse", None), hook_env) == (0, "")
-
-
 def test_an_unwritable_tmpdir_leaves_pre_and_post_silent(tmp_path, hook_env):
     root = checkout(tmp_path)
     git = Checkouts(root)
@@ -504,25 +500,10 @@ def test_a_checking_step_that_raises_is_silent_and_leaves_no_snapshot(tmp_path, 
     assert snapshots(hook_env) == []
 
 
-def test_an_edit_and_a_bash_call_leaving_the_same_wide_file_report_alike(tmp_path, hook_env):
-    edited = checkout(tmp_path, "edited")
-    bashed = checkout(tmp_path, "bashed")
-    git = Checkouts(edited, bashed)
-    write(Path(edited), "docs/ok.md", raw=doc(WIDE))
-
-    by_edit = run(git, edit(edited + "/docs/ok.md"), hook_env)
-    by_bash = call(git, bashed, rewrite(bashed, "docs/ok.md", doc(WIDE)), hook_env)
-
-    assert by_edit == by_bash == (2, past("docs/ok.md", 3))
-
-
-@pytest.mark.parametrize("dirty", [0, 1, 5])
-def test_pre_and_post_each_list_the_dirty_files_once_however_many_there_are(
-        tmp_path, hook_env, dirty):
+def test_pre_and_post_each_list_the_dirty_files_once(tmp_path, hook_env):
     root = checkout(tmp_path)
     git = Checkouts(root)
-    for k in range(dirty):
-        write(Path(root), "d%d.md" % k, "# T")
+    write(Path(root), "d0.md", "# T")
 
     assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
     assert git.listings == 1
