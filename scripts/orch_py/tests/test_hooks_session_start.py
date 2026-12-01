@@ -5,6 +5,7 @@ resume keep them."""
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -14,76 +15,74 @@ from orch.hooks import session_start
 KINDS = ("grilling", "planning")
 
 
-def make_markers(tmp_path, session):
-    """Writes both of <session>'s markers into tmp_path."""
+def make_markers(hook_env, session):
+    """Writes both of <session>'s markers into <hook_env>'s TMPDIR."""
     for kind in KINDS:
-        hook_marker(tmp_path, kind, session).write_text("")
+        hook_marker(hook_env["TMPDIR"], kind, session).write_text("")
 
 
-def markers_present(tmp_path, session):
-    """How many of <session>'s two markers are in tmp_path."""
-    return sum(hook_marker(tmp_path, kind, session).exists() for kind in KINDS)
+def markers_present(hook_env, session):
+    """How many of <session>'s two markers are in <hook_env>'s TMPDIR."""
+    return sum(hook_marker(hook_env["TMPDIR"], kind, session).exists() for kind in KINDS)
 
 
-def test_clear_removes_the_session_s_grilling_and_planning_markers(tmp_path):
-    make_markers(tmp_path, "ss1")
+def test_clear_removes_the_session_s_grilling_and_planning_markers(hook_env):
+    make_markers(hook_env, "ss1")
 
-    assert session_start.main(start_event("clear", "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
-    assert markers_present(tmp_path, "ss1") == 0
+    assert session_start.main(start_event("clear", "ss1"), hook_env) == ("", "", 0)
+    assert markers_present(hook_env, "ss1") == 0
 
 
-def test_clear_on_junie_removes_the_markers_too(tmp_path):
-    make_markers(tmp_path, "ss1")
+def test_clear_on_junie_removes_the_markers_too(hook_env):
+    make_markers(hook_env, "ss1")
 
     session_start.main(start_event("clear", "ss1", cwd="/home/u/.junie", project_path="/repo"),
-                       {"TMPDIR": str(tmp_path)})
+                       hook_env)
 
-    assert markers_present(tmp_path, "ss1") == 0
+    assert markers_present(hook_env, "ss1") == 0
 
 
 @pytest.mark.parametrize("source", ["compact", "startup", "resume", ""])
-def test_any_other_source_leaves_both_markers_and_prints_nothing(tmp_path, source):
-    make_markers(tmp_path, "ss1")
+def test_any_other_source_leaves_both_markers_and_prints_nothing(hook_env, source):
+    make_markers(hook_env, "ss1")
 
-    assert session_start.main(start_event(source, "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
-    assert markers_present(tmp_path, "ss1") == 2
-
-
-def test_with_no_session_id_no_marker_is_removed(tmp_path):
-    make_markers(tmp_path, "")
-    make_markers(tmp_path, "ss2")
-
-    assert session_start.main(start_event("clear", None),
-                              {"TMPDIR": str(tmp_path)}) == ("", "", 0)
-    assert markers_present(tmp_path, "") + markers_present(tmp_path, "ss2") == 4
+    assert session_start.main(start_event(source, "ss1"), hook_env) == ("", "", 0)
+    assert markers_present(hook_env, "ss1") == 2
 
 
-def test_another_session_s_markers_stay_in_place(tmp_path):
-    make_markers(tmp_path, "ss3")
+def test_with_no_session_id_no_marker_is_removed(hook_env):
+    make_markers(hook_env, "")
+    make_markers(hook_env, "ss2")
 
-    session_start.main(start_event("clear", "ss4"), {"TMPDIR": str(tmp_path)})
+    assert session_start.main(start_event("clear", None), hook_env) == ("", "", 0)
+    assert markers_present(hook_env, "") + markers_present(hook_env, "ss2") == 4
 
-    assert markers_present(tmp_path, "ss3") == 2
+
+def test_another_session_s_markers_stay_in_place(hook_env):
+    make_markers(hook_env, "ss3")
+
+    session_start.main(start_event("clear", "ss4"), hook_env)
+
+    assert markers_present(hook_env, "ss3") == 2
 
 
-def test_clear_with_no_marker_present_exits_0_silently(tmp_path):
-    assert session_start.main(start_event("clear", "ss1"), {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+def test_clear_with_no_marker_present_exits_0_silently(hook_env):
+    assert session_start.main(start_event("clear", "ss1"), hook_env) == ("", "", 0)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
-def test_a_failed_deletion_still_exits_0_silently(tmp_path):
-    make_markers(tmp_path, "ro1")
-    tmp_path.chmod(0o500)
+def test_a_failed_deletion_still_exits_0_silently(hook_env):
+    make_markers(hook_env, "ro1")
+    Path(hook_env["TMPDIR"]).chmod(0o500)
     try:
-        answer = session_start.main(start_event("clear", "ro1"),
-                                    {"TMPDIR": str(tmp_path)})
+        answer = session_start.main(start_event("clear", "ro1"), hook_env)
     finally:
-        tmp_path.chmod(0o700)
+        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     assert answer == ("", "", 0)
-    assert markers_present(tmp_path, "ro1") == 2
+    assert markers_present(hook_env, "ro1") == 2
 
 
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])
-def test_a_payload_that_is_no_object_fails_open(tmp_path, text):
-    assert session_start.main(text, {"TMPDIR": str(tmp_path)}) == ("", "", 0)
+def test_a_payload_that_is_no_object_fails_open(hook_env, text):
+    assert session_start.main(text, hook_env) == ("", "", 0)

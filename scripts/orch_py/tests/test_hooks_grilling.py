@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (LABELS_TABLE, hold_flow, prompt_event, skill_event, state_json, write,
-                      write_labels_doc)
+from conftest import (LABELS_TABLE, hold_flow, hook_marker, prompt_event, skill_event,
+                      state_json, write, write_labels_doc)
 from orch.hooks import grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -30,11 +30,6 @@ CONFIRM = "Implement the suggested plan"
 JUNIE_NEXT_REDO = ("the **Next phase** and **Redo** sections of %s/skills/orch-flow/SKILL.md"
                    % PLUGIN_ROOT)
 CLAUDE_NEXT_REDO = "/orchestrator:next or /orchestrator:redo"
-
-
-def marker(hook_env, kind, session):
-    """The <kind> marker of <session>, a Path."""
-    return Path(hook_env["TMPDIR"]) / ("orchestrator-%s-%s" % (kind, session))
 
 
 def claude_prompt_event(prompt, session, cwd):
@@ -139,7 +134,7 @@ def test_no_issue_tracker_doc_brings_no_precondition_warning(hook_repo, hook_env
 def test_the_message_is_sent_once_per_session_and_arms_the_grilling_marker(hook_repo, hook_env,
                                                                             skill):
     assert RULES in context(skill_event(skill, "s1", hook_repo), hook_env)
-    assert marker(hook_env, "grilling", "s1").exists()
+    assert hook_marker(hook_env["TMPDIR"], "grilling", "s1").exists()
     assert output(skill_event(skill, "s1", hook_repo), hook_env) is None
     assert RULES in context(skill_event(skill, "s2", hook_repo), hook_env)
 
@@ -161,9 +156,9 @@ def test_a_load_outside_any_git_repo_sends_nothing_and_arms_nothing(tmp_path, ho
     nogit.mkdir()
 
     assert grilling.main(skill_event("grilling", "ng1", nogit), hook_env) == ("", "", 0)
-    assert not marker(hook_env, "grilling", "ng1").exists()
+    assert not hook_marker(hook_env["TMPDIR"], "grilling", "ng1").exists()
     assert RULES in context(skill_event("grilling", "ng1", hook_repo), hook_env)
-    assert marker(hook_env, "grilling", "ng1").exists()
+    assert hook_marker(hook_env["TMPDIR"], "grilling", "ng1").exists()
 
 
 def test_a_load_with_no_git_on_the_hook_s_path_sends_nothing_and_arms_nothing(
@@ -173,7 +168,7 @@ def test_a_load_with_no_git_on_the_hook_s_path_sends_nothing_and_arms_nothing(
     env = dict(hook_env, PATH=str(empty))
 
     assert grilling.main(skill_event("grilling", "np1", hook_repo), env) == ("", "", 0)
-    assert not marker(hook_env, "grilling", "np1").exists()
+    assert not hook_marker(hook_env["TMPDIR"], "grilling", "np1").exists()
 
 
 def test_the_repo_root_is_found_by_the_git_the_hook_s_environment_names(
@@ -200,7 +195,8 @@ def test_an_unwritable_temp_directory_sends_no_planning_message(hook_repo, hook_
     finally:
         Path(hook_env["TMPDIR"]).chmod(0o700)
 
-    assert (out, status, str(marker(hook_env, "grilling", "ro2")) in err) == ("", 1, True)
+    named = str(hook_marker(hook_env["TMPDIR"], "grilling", "ro2")) in err
+    assert (out, status, named) == ("", 1, True)
 
 
 @pytest.mark.parametrize("state, named, subject", [
@@ -225,7 +221,7 @@ def test_a_flow_beside_the_planning_is_named_by_what_its_state_holds(hook_repo, 
 
     assert (named in text, subject in text, CLAUDE_NEXT_REDO in text, POINTER in text) \
         == (True, True, True, True)
-    assert marker(hook_env, "grilling", "f1").exists()
+    assert hook_marker(hook_env["TMPDIR"], "grilling", "f1").exists()
 
 
 def test_unreadable_state_names_no_flow_issue_and_no_phase(hook_repo, hook_env):
@@ -247,8 +243,8 @@ def test_a_state_path_that_is_no_file_is_no_flow(hook_repo, hook_env):
 def test_junie_writes_the_planning_marker_never_the_guard_s(hook_repo, hook_env):
     context(prompt_event("$grill-with-docs probe test", "j1", hook_repo), hook_env)
 
-    assert (marker(hook_env, "planning", "j1").exists(),
-            marker(hook_env, "grilling", "j1").exists()) == (True, False)
+    assert (hook_marker(hook_env["TMPDIR"], "planning", "j1").exists(),
+            hook_marker(hook_env["TMPDIR"], "grilling", "j1").exists()) == (True, False)
     assert output(prompt_event("$grilling again", "j1", hook_repo), hook_env) is None
 
 
@@ -307,10 +303,10 @@ def test_a_junie_prompt_outside_any_git_repo_arms_nothing_to_confirm(tmp_path, h
     nogit.mkdir()
 
     assert output(prompt_event("$grilling", "jg1", nogit), hook_env) is None
-    assert not marker(hook_env, "planning", "jg1").exists()
+    assert not hook_marker(hook_env["TMPDIR"], "planning", "jg1").exists()
     assert output(prompt_event(CONFIRM, "jg1", hook_repo), hook_env) is None
     assert RULES in context(prompt_event("$grilling", "jg1", hook_repo), hook_env)
-    assert marker(hook_env, "planning", "jg1").exists()
+    assert hook_marker(hook_env["TMPDIR"], "planning", "jg1").exists()
 
 
 def test_junie_beside_an_active_flow_names_no_plugin_command_and_is_sent_once(hook_repo, hook_env):
@@ -319,7 +315,7 @@ def test_junie_beside_an_active_flow_names_no_plugin_command_and_is_sent_once(ho
     text = context(prompt_event("$grilling", "j3", hook_repo), hook_env)
 
     assert (JUNIE_NEXT_REDO in text, "/orchestrator:next" in text) == (True, False)
-    assert marker(hook_env, "planning", "j3").exists()
+    assert hook_marker(hook_env["TMPDIR"], "planning", "j3").exists()
     assert output(prompt_event("$grilling", "j3", hook_repo), hook_env) is None
 
 
