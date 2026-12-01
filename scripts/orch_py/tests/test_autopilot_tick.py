@@ -286,6 +286,15 @@ def test_github_paused_with_no_github_pause_file_holds_nothing_and_says_nothing(
     assert capsys.readouterr() == ("", "")
 
 
+def test_github_paused_where_the_main_checkout_cannot_be_read_holds_nothing_and_says_nothing(
+        t, capsys):
+    t.pause("github-limit", NOW + 1800)
+    t.git.seed("main_checkout", answer=None)
+
+    assert t.github_paused() is False
+    assert capsys.readouterr() == ("", "")
+
+
 def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys):
     t.pause("limit", NOW + 172800)
 
