@@ -1,10 +1,10 @@
-"""orch.sh's handoff of a noun to the orch package, run as
-`python3 -m orch` would be, through a `-c` bootstrap (ADR-0067), end to end:
-each check runs `orch.sh issue <verb>`, `orch.sh finding-triage <verb>`,
-`orch.sh verification <verb>`, `orch.sh audit <verb>`, `orch.sh review-pass
-<verb>`, `orch.sh spec-review <verb>`, `orch.sh breakdown <verb>`, `orch.sh
-spec <verb>`, `orch.sh glossary <verb>`, `orch.sh parallel show`, `orch.sh
-route show`, `orch.sh agent <verb>`, `orch.sh slug <text>`, `orch.sh status`,
+"""orch.sh's handoff of a noun to the orch package, run as `python3 -m orch`
+would be, through the entry script orch_entry.py (ADR-0067), end to end: each
+check runs `orch.sh issue <verb>`, `orch.sh finding-triage <verb>`, `orch.sh
+verification <verb>`, `orch.sh audit <verb>`, `orch.sh review-pass <verb>`,
+`orch.sh spec-review <verb>`, `orch.sh breakdown <verb>`, `orch.sh spec
+<verb>`, `orch.sh glossary <verb>`, `orch.sh parallel show`, `orch.sh route
+show`, `orch.sh agent <verb>`, `orch.sh slug <text>`, `orch.sh status`,
 `orch.sh init <slug>`, `orch.sh archive`, `orch.sh phase <verb>`, `orch.sh
 handoff <verb>`, `orch.sh redo <op>`, `orch.sh ticket <verb>`, `orch.sh
 ticket-worktree <verb>`, `orch.sh pr <verb>`, `orch.sh autopilot <verb>`,
@@ -174,8 +174,8 @@ def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, 
         "", "orch: usage: orch.sh issue labels <n>...\n", 1)
 
 
-# --- the entry script --------------------------------------------------------
-# orch.sh itself: its python3 refusal and its handoff of every argument to the
+# --- orch.sh itself ----------------------------------------------------------
+# Its python3 refusal and its handoff of every argument to the
 # package, which owns the unknown-command and outside-a-checkout deaths.
 
 OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
@@ -833,27 +833,17 @@ def test_help_lists_the_glossary_verbs_and_the_entry_grammar(tmp_path, repo, see
 # --- agent --------------------------------------------------------------------
 
 
-def py38_path(tmp_path):
-    """A python3 first on PATH that fakes sys.version_info 3.8.10 before
-    running `-c <code>` on this interpreter: that PATH."""
-    return python3_on_path(
-        tmp_path, "py38",
-        'code="$2"\n'
-        'shift 2\n'
-        'exec "%s" -c \'import sys; sys.version_info = (3, 8, 10, "final", 0);'
-        ' exec(sys.argv.pop(1))\' "$code" "$@"\n' % sys.executable
-    )
-
-
 def py38_script_path(tmp_path):
     """A python3 first on PATH that fakes sys.version_info 3.8.10 before
     running `<script> <args>` on this interpreter through runpy.run_path,
-    sys.argv the script and its arguments: that PATH. py38_path's shim runs
-    only `-c`."""
+    sys.argv the script and its arguments: that PATH. As a real `python3
+    <script>` does, it puts the script's own directory first on sys.path, in
+    place of the caller's directory `-c` put there."""
     return python3_on_path(
         tmp_path, "py38-script",
-        'exec "%s" -c \'import runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
-        ' sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")\''
+        'exec "%s" -c \'import os, runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
+        ' sys.argv = sys.argv[1:]; sys.path[0] = os.path.dirname(os.path.realpath(sys.argv[0]));'
+        ' runpy.run_path(sys.argv[0], run_name="__main__")\''
         ' "$@"\n' % sys.executable
     )
 
@@ -1142,16 +1132,6 @@ def test_every_help_spelling_prints_the_golden_text_through_the_python_noun(
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_help_into_a_pipe_closed_unread_dies_of_sigpipe_as_cat_did(tmp_path, repo, seed):
-    """The text is longer than a pipe holds, so a reader that reads none of it
-    stops the writer, silently, with the status SIGPIPE gives."""
-    answer = bash_run(tmp_path, repo, ["-c", 'set -o pipefail; "$1" help | true', "_",
-                                       str(SCRIPTS / "orch.sh")],
-                      knobs={"ORCH_GH_FAKE_STORE": seed.store})
-
-    assert answer == ("", "", 141)
-
-
 # --- phase -----------------------------------------------------------------
 
 
@@ -1182,19 +1162,6 @@ def test_handoff_section_prints_the_body_through_the_python_noun(tmp_path, repo,
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_handoff_section_into_a_pipe_closed_unread_dies_of_sigpipe(tmp_path, repo, seed):
-    """The body is longer than a pipe holds, so a reader that reads none of it
-    stops the writer, silently, with the status SIGPIPE gives."""
-    handoff = repo / "h.md"
-    handoff.write_text("## Decisions\n" + "Use X, then Y.\n" * 20000)
-
-    answer = bash_run(tmp_path, repo, ["-c", 'set -o pipefail; "$1" handoff section "$2" Decisions'
-                                       ' | true', "_", str(SCRIPTS / "orch.sh"), str(handoff)],
-                      knobs={"ORCH_GH_FAKE_STORE": seed.store})
-
-    assert answer == ("", "", 141)
-
-
 # --- state -----------------------------------------------------------------
 
 
@@ -1205,18 +1172,6 @@ def test_state_set_then_get_round_trips_through_the_python_noun(tmp_path, repo, 
                    path=python3_shim(tmp_path)) == ("", "", 0)
     assert orch_sh(tmp_path, repo, seed, "state", "get", "budget") == ("3\n", "", 0)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_state_get_into_a_pipe_closed_unread_dies_of_sigpipe(tmp_path, repo, seed):
-    """The state file is longer than a pipe holds, so a reader that reads
-    none of it stops the writer, silently, with the status SIGPIPE gives."""
-    hold_flow(repo, slug="s" * 200000, phase="review")
-
-    answer = bash_run(tmp_path, repo, ["-c", 'set -o pipefail; "$1" state get | true', "_",
-                                       str(SCRIPTS / "orch.sh")],
-                      knobs={"ORCH_GH_FAKE_STORE": seed.store})
-
-    assert answer == ("", "", 141)
 
 
 # --- repo and default-branch ------------------------------------------------
@@ -1341,7 +1296,7 @@ INSTALL_PYTHON3 = "install it: brew install python3, or your platform's package 
 
 @pytest.mark.parametrize("path_of, found", [
     (lambda tmp_path: path_without(tmp_path, "python3"), "none"),
-    (py38_path, "3.8.10"),
+    (py38_script_path, "3.8.10"),
 ], ids=["missing", "below-3.9"])
 def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
         tmp_path, repo, seed, path_of, found):

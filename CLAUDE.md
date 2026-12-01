@@ -11,11 +11,12 @@ Standards: `CONTRIBUTING.md#Develop`, `docs/agents/cli-conventions.md`,
 `scripts/orch.sh` is a thin entry point: every noun is Python (ADR-0067), and
 `orch.sh` keeps only its `python3` check before it hands
 every argument to the standard-library package in `scripts/orch_py/orch/`, as
-`python3 -m orch <noun> ...` would run it, through a `-c` bootstrap. The
-package owns the noun list, each noun's code in the module of the concept it
-serves, its pytest tests beside it in `scripts/orch_py/tests/`. No script
-sources a bash module. The hooks are Python too: each `hooks/hooks.json` line
-runs `scripts/orch_py/hook.py <hook>`, the entry to
+`python3 -m orch <noun> ...` would run it, through the entry script
+`scripts/orch_py/orch_entry.py`. The package owns the noun list, each noun's
+code in the module of the concept it serves, its pytest tests beside it in
+`scripts/orch_py/tests/`. No script sources a bash module. The hooks are
+Python too: each `hooks/hooks.json` line runs `scripts/orch_py/hook.py <hook>`,
+the entry to
 the `orch.hooks` package.
 See CONTRIBUTING.md's Layout for the full map.
 There is no top-level `tests/`, and `hooks/` holds only `hooks.json`.
