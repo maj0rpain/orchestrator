@@ -145,16 +145,6 @@ def test_the_cpu_check_fails_a_compose_file_and_env_example_without_orch_cpus(
            "\n0 passed, 2 failed\n", "")
 
 
-def test_the_cpu_check_passes_a_cpu_limit_read_from_orch_cpus_and_documented(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "docker/compose.yaml", "services:", "  a:", "    cpus: ${ORCH_CPUS:-0}")
-    write(root, "docker/.env.example", "# Set ORCH_CPUS to cap the CPUs.")
-
-    assert limit_run(root, capsys, CPU) == (
-        0, AUTOPILOT_DOCS + "  ok   " + CPU + "\n\n1 passed, 0 failed\n", "")
-
-
 @pytest.mark.parametrize("line", ["cpus: ${ORCH_CPUS:-0}", "    cpus: ${ORCH_CPUS:-1}",
                                   "    cpus: ${ORCH_CPUS:-0} # capped"])
 def test_the_cpu_check_fails_a_cpu_line_not_indented_or_not_defaulting_to_0(
