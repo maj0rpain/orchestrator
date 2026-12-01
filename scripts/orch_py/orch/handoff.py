@@ -41,8 +41,8 @@ from orch.autopilot import autopilot_active, autopilot_block_report
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of,
                          move_files_aside, read_raw, rm_f, stdout_write, temp_text_file, trim,
                          warn)
-from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
-                             require_state_readable)
+from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
+                             require_issue, require_state_readable)
 from orch.gh import GhFailed, adapter_of, gh_reason
 from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
@@ -398,7 +398,7 @@ def handoff_comment_post(gh, issue: str, name: str, path: str) -> bool:
     post fails. The temp body is removed on every path."""
     with handoff_comment_body(name, path) as body:
         try:
-            gh.issue_comment(int(issue), body)
+            gh.issue_comment(recorded_number(issue), body)
         except GhFailed as failed:
             _post_failed(name, issue, failed)
             return False
@@ -582,7 +582,7 @@ def _handoff_comment_retire(gh, issue: str, names: Sequence[str],
         with temp_text_file(marked_comment_write("handoff", stem, "retired") + RETIRED_TEXT,
                             unmade, unwritten, mkstemp) as path:
             try:
-                gh.issue_comment(int(issue), path)
+                gh.issue_comment(recorded_number(issue), path)
             except GhFailed as failed:
                 die("could not retire the %s handoff on issue #%s: %s%s"
                     % (stem, issue, gh_reason(failed.stderr), tail))

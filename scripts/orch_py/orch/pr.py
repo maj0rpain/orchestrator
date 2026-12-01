@@ -57,7 +57,7 @@ from orch.checkout import checkout_branch, current_branch_or_die
 from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, jq_tostring,
                          lines_of, plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
-                             flow_holding_phase, flow_state_file, recorded_pr,
+                             flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_or_die, gh_reason, label_listed
 from orch.git import Git, git_failed
@@ -482,7 +482,7 @@ def update_pr(cmd: _Run, recorded: str, branch: str, base: str, issue: str, titl
     none. A failed push dies before any PR write; a failed write dies naming
     it and each write already landed. A rerun repeats every write."""
     gh = cmd.gh()
-    n = recorded_pr(recorded)
+    n = recorded_number(recorded)
     state, _ = gh_or_die("read the state of PR #%s, recorded in state" % recorded,
                          gh.pr_state_draft, n)
     if state != "OPEN":

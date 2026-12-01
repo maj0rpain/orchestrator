@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.0.39
+
+A recorded issue or PR that is no number now reaches gh as it is, so `redo
+review`, `redo spec` (its PR close and `--new-issue`'s issue close), `handoff
+post`, the handoff comment retire, every issue-timeline read and the autopilot's
+Standing writes on the recorded issue (`autopilot sync-finish`, `sync-fail`,
+`ask`, `reenter`, and `phase advance`'s label move) die with gh's reason instead
+of a Python traceback. One helper, `recorded_number` (renamed
+from `recorded_pr`), converts every recorded number, and doctor reads the flow's
+issue and a side checkout's issue through it.
+
 ## 7.0.38
 
 The review noun's verbs take one per-call context, `review file` tests a
