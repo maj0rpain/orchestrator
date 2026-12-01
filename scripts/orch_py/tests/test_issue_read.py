@@ -434,18 +434,15 @@ def test_fetch_writes_the_body_with_lf_lines_and_one_newline_added(seed, capsys,
     assert content(out) == written
 
 
-@pytest.mark.parametrize("stderr, reason", [
-    (GH_502, "HTTP 502: Bad Gateway"), ("", "gh gave no reason"),
-], ids=["reason", "silent"])
-def test_a_failed_body_read_dies_leaving_the_target_and_no_temp_file(seed, capsys, tmp_path, stderr, reason):
+def test_a_failed_body_read_dies_leaving_the_target_and_no_temp_file(seed, capsys, tmp_path):
     seed.issue(23, "open")
-    seed.fail("adapter_issue_body", stderr)
+    seed.fail("adapter_issue_body", GH_502)
     out = tmp_path / "body.md"
     out.write_text("Body of #23.\n")
 
     assert orch_issue(seed, "fetch", "23", str(out)) == 1
     assert capsys.readouterr() == (
-        "", "orch: gh could not read the body of issue #23: %s\n" % reason
+        "", "orch: gh could not read the body of issue #23: HTTP 502: Bad Gateway\n"
     )
     assert content(out) == "Body of #23.\n"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["body.md", "store"]

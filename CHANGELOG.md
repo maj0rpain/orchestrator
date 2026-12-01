@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.0.22
+
+`orch.sh issue close` given a comment file it cannot read now dies with
+`orch: could not read comment file: <path>` (exit 1), closing nothing, in place
+of a Python traceback. It and the side checkout's ownership-marker read now
+call `orch.common.read_text` rather than copies of its logic. The issue noun's
+helpers are renamed to say what they do: `require_issue_number` and
+`file_args_issue`. Seven gh failure tests drop their `silent` case, which
+re-asserted the "gh gave no reason" rule the gh contract test already covers.
+
 ## 7.0.21
 
 The verification tests call `verification_store` by its own name, so `store`
