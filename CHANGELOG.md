@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.21
+
+The verification tests call `verification_store` by its own name, so `store`
+there means only the gh fake's store fixture; `verification_records` names its
+local `directory`, and `gone` says why it stays independent of
+`verification.group_there`. The duplicated ceiling test is gone: its neighbour,
+the run nobody waits on, now asserts its second call's whole stderr. Test-only:
+no behaviour changes.
+
 ## 7.0.20
 
 `orch.sh` now starts the `orch` package by `exec`ing the entry script
