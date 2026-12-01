@@ -159,7 +159,7 @@ class Up:
                 ids.append(image_id)
 
         for image in self.docker.image_names(compose):
-            for image_id in self.docker.image_ids(image, None, self.env):
+            for image_id in self.docker.image_ids(image, self.env):
                 add(image_id)
         for image_id in self.docker.container_image_ids(compose):
             add(image_id)
@@ -174,7 +174,7 @@ class Up:
         for image_id in old_ids:
             if image_id in new_ids:
                 continue
-            if not self.docker.image_rm(image_id, None, self.env):
+            if not self.docker.image_rm(image_id, self.env):
                 warn("warning: could not remove image %s" % image_id)
 
     def project(self, name: str) -> bool:
@@ -233,7 +233,7 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
         else:
             names.append(arg)
     docker = docker_adapter.adapter(env)
-    engine = docker.engine(None, env)
+    engine = docker.engine(env)
     if engine is None:
         die("docker info failed; is Docker running?")
     stdout_write("engine: %s\n" % engine)
