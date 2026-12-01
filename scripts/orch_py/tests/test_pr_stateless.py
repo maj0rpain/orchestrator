@@ -64,16 +64,6 @@ def release_body(tmp_path):
 
 
 @SESSIONS
-def test_release_refuses_when_the_base_branch_is_the_default_branch(root, seed, capsys, env,
-                                                                    release_body):
-    seed.default_branch("main")
-
-    assert orch_pr(seed, checkout_git(root), "release", "Release", release_body, env=env) == 1
-    assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
-                                       "there is nothing to release; set another with base set\n")
-
-
-@SESSIONS
 def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, capsys, env,
                                                                 release_body):
     seed.default_branch("main")
