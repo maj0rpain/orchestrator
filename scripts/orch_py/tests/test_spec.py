@@ -764,6 +764,15 @@ def test_pause_round_overwrites_a_round_marker_already_there(root, seed, capsys)
     assert round_marker(root).read_text() == "21 3 3\n"
 
 
+@pytest.fixture
+def claimed_issue(seed):
+    """Issue #21 open, carrying ready-for-agent, orch:spec and orch:running,
+    with its claim held: what an autopilot flow's pause --round would
+    release."""
+    seed.issue(21, "open", "ready-for-agent", "orch:spec", "orch:running")
+    seed.claim(21)
+
+
 # Each refusal before the phase refusals, at a phase and with no issue that
 # the phase refusals would refuse too: the usage, the round-count parse, the
 # last round, in that order.
@@ -783,10 +792,8 @@ def test_pause_round_overwrites_a_round_marker_already_there(root, seed, capsys)
 @pytest.mark.parametrize("phase, issue", [("spec", 21), ("implement", None), ("done", 21)],
                          ids=["spec", "no-issue", "done"])
 def test_pause_round_refuses_its_argument_before_the_phase_refusals(
-        root, seed, store, capsys, args, message, phase, issue):
+        root, seed, store, capsys, claimed_issue, args, message, phase, issue):
     flow_state(root, phase, issue)
-    seed.issue(21, "open", "orch:running")
-    seed.claim(21)
     before = snapshot(store)
 
     assert orch_spec(root, seed, "pause", "--round", *args, env=AUTOPILOT) == 1
@@ -803,10 +810,8 @@ def test_pause_round_refuses_its_argument_before_the_phase_refusals(
     ("implement", None, "no issue recorded in state - the spec phase must publish one first"),
 ], ids=["no-issue", "done", "implement", "no-issue-before-done", "no-issue-before-phase"])
 def test_pause_round_refuses_outside_an_active_spec_phase_writing_nothing(
-        root, seed, store, capsys, phase, issue, message):
+        root, seed, store, capsys, claimed_issue, phase, issue, message):
     flow_state(root, phase, issue)
-    seed.issue(21, "open", "orch:running")
-    seed.claim(21)
     before = snapshot(store)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
@@ -815,17 +820,15 @@ def test_pause_round_refuses_outside_an_active_spec_phase_writing_nothing(
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("argv, message", [
-    ((), "orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
-         " first.\n"),
-    (("truncated",), UNREADABLE)], ids=["no-state", "truncated"])
+@pytest.mark.parametrize("state_file, message", [
+    ("missing", "orch: no active flow (.orchestrator/state.json not found). Run"
+                " /orchestrator:start first.\n"),
+    ("truncated", UNREADABLE)], ids=["no-state", "truncated"])
 def test_pause_round_without_a_readable_state_file_is_refused_before_any_write(
-        root, seed, store, capsys, argv, message):
-    if argv:
+        root, seed, store, capsys, claimed_issue, state_file, message):
+    if state_file == "truncated":
         state = flow_state(root, "spec", 21)
         state.write_text(state.read_text()[:20])
-    seed.issue(21, "open", "orch:running")
-    seed.claim(21)
     before = snapshot(store)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
@@ -835,10 +838,9 @@ def test_pause_round_without_a_readable_state_file_is_refused_before_any_write(
 
 
 @pytest.mark.parametrize("phase", ["spec", "implement", "done"])
-def test_pause_round_opens_the_state_file_exactly_once(root, seed, capsys, monkeypatch, phase):
+def test_pause_round_opens_the_state_file_exactly_once(
+        root, seed, capsys, monkeypatch, claimed_issue, phase):
     state = flow_state(root, phase, 21)
-    seed.issue(21, "open", "orch:running")
-    seed.claim(21)
     opens = Opens(monkeypatch, state)
 
     orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT)
@@ -847,12 +849,10 @@ def test_pause_round_opens_the_state_file_exactly_once(root, seed, capsys, monke
 
 
 @pytest.fixture
-def autopilot_flow(root, seed):
+def autopilot_flow(root, claimed_issue):
     """An autopilot flow at phase spec on issue #21, which carries
     orch:running and whose claim is held."""
     flow_state(root, "spec", 21)
-    seed.issue(21, "open", "ready-for-agent", "orch:spec", "orch:running")
-    seed.claim(21)
 
 
 def test_pause_round_in_autopilot_releases_the_claim_then_prints_the_block(

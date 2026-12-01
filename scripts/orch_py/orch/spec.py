@@ -45,7 +45,7 @@ from __future__ import annotations
 import glob
 import os
 import shlex
-from typing import List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.autopilot import autopilot_active
 from orch.common import (ORCH_DIR_NAME, copy_or_die, die, mkdir_p_or_die, plain_number,
@@ -332,6 +332,21 @@ def spec_round_count_parse(arg: str) -> Tuple[int, int]:
 # --- the noun -----------------------------------------------------------------
 
 
+class SpecCall(NamedTuple):
+    """One spec command's inputs, built once by run after its entry read and
+    handed to every op that acts on the flow's issue: the flow's issue and
+    phase, the checkout root, the environment, gh_of - the maker of the gh
+    adapter, so an op that makes no GitHub call never makes one - and the git
+    adapter."""
+
+    issue: str
+    phase: str
+    root: str
+    env: Mapping[str, str]
+    gh_of: Callable[[], object]
+    git: Git
+
+
 def spec_phase_guard(op: str, issue: str, phase: str, code: int) -> None:
     """The refusals every op that acts inside the spec phase shares once the
     caller holds the flow's <issue> and <phase> from its entry read - no
@@ -356,8 +371,7 @@ def spec_marker_write(root: str, marker: str, line: str) -> None:
     text_file_write(path, line + "\n", "cannot write " + path)
 
 
-def issue_op(op: str, args: List[str], issue: str, phase: str, gh_of, git,
-             env: Mapping[str, str]) -> int:
+def issue_op(op: str, args: List[str], call: SpecCall) -> int:
     """`spec <fetch|update|comment|comments> <file>`: `issue <op>` on the
     flow's recorded issue, run in-process, so the drift line and every issue
     message come from the code that prints them. A done flow's issue is
@@ -365,39 +379,38 @@ def issue_op(op: str, args: List[str], issue: str, phase: str, gh_of, git,
     it and points at the stateless issue op."""
     if len(args) != 1:
         die("usage: orch.sh spec <fetch|update|comment|comments> <file>")
-    require_value("issue", issue)
-    if phase == "done":
+    require_value("issue", call.issue)
+    if call.phase == "done":
         die("the flow on issue #%s is done - spec %s acts only on an active flow's issue;"
-            " for another issue use orch.sh issue %s <n> <file>" % (issue, op, op))
+            " for another issue use orch.sh issue %s <n> <file>" % (call.issue, op, op))
     # Imported on call, so a spec-review run, which loads this module for the
     # round directory, never loads the issue noun.
     from orch.issue import Issue
 
-    return getattr(Issue(gh_of(), git, env), op)([issue, args[0]])
+    return getattr(Issue(call.gh_of(), call.git, call.env), op)([call.issue, args[0]])
 
 
 PAUSE_USAGE = "usage: orch.sh spec pause [--round <k>/<n>]"
 
 
-def pause(args: List[str], issue: str, phase: str, root: str, gh_of,
-          env: Mapping[str, str]) -> int:
+def pause(args: List[str], call: SpecCall) -> int:
     """`spec pause`: stops the spec phase's session after the spec is
     written - writes the spec-paused marker, then prints the stop block with
     the host's Next line. The marker is written first, so a failed write
     prints no block; the phase is left at spec. With --round <k>/<n>, the
     stop after a spec review round instead: see pause_round."""
     if args[:1] == ["--round"]:
-        return pause_round(args[1:], issue, phase, root, gh_of, env)
+        return pause_round(args[1:], call)
     if args:
         die(PAUSE_USAGE)
-    spec_phase_guard("pause", issue, phase, 1)
-    spec_marker_write(root, SPEC_PAUSED_MARKER, issue)
-    print_next_block(env, "Spec #%s written. The spec review runs in a fresh session." % issue)
+    spec_phase_guard("pause", call.issue, call.phase, 1)
+    spec_marker_write(call.root, SPEC_PAUSED_MARKER, call.issue)
+    print_next_block(call.env,
+                     "Spec #%s written. The spec review runs in a fresh session." % call.issue)
     return 0
 
 
-def pause_round(args: List[str], issue: str, phase: str, root: str, gh_of,
-                env: Mapping[str, str]) -> int:
+def pause_round(args: List[str], call: SpecCall) -> int:
     """`spec pause --round <k>/<n>` (#1347): the stop after round k of n,
     k < n, has applied its answer - writes the round marker naming the
     flow's issue, the next round k+1 and the count n, so the fresh session's
@@ -413,16 +426,16 @@ def pause_round(args: List[str], issue: str, phase: str, root: str, gh_of,
     if k >= n:
         die("round %d is the last of %d - the last round never pauses; go on to the ticket"
             " breakdown" % (k, n))
-    spec_phase_guard("pause", issue, phase, 1)
-    spec_marker_write(root, SPEC_ROUND_MARKER, "%s %d %d" % (issue, k + 1, n))
-    if autopilot_active(env):
+    spec_phase_guard("pause", call.issue, call.phase, 1)
+    spec_marker_write(call.root, SPEC_ROUND_MARKER, "%s %d %d" % (call.issue, k + 1, n))
+    if autopilot_active(call.env):
         # Imported on call, as the issue noun is: a spec-review run never
         # loads the chain.
         from orch.standing import standing_pause
 
-        standing_pause(gh_of(), issue, "wrote the round marker")
-    print_next_block(env, "Spec review round %d of %d applied. Round %d runs in a fresh session."
-                     % (k, n, k + 1))
+        standing_pause(call.gh_of(), call.issue, "wrote the round marker")
+    print_next_block(call.env, "Spec review round %d of %d applied. Round %d runs in a fresh"
+                     " session." % (k, n, k + 1))
     return 0
 
 
@@ -449,7 +462,7 @@ def spec_round_carry(rounds: str, k: int) -> None:
                         "cannot copy round %d's %s into %s/%d" % (k - 1, name, rounds, k))
 
 
-def round_dir(args: List[str], issue: str, phase: str, root: str) -> int:
+def round_dir(args: List[str], call: SpecCall) -> int:
     """`spec round-dir <k>/<n>`: round k's working directory made ready and
     printed, after the round marker naming the flow's issue, k and n is
     written - last, so a failed write prints no path and a round never runs
@@ -457,15 +470,15 @@ def round_dir(args: List[str], issue: str, phase: str, root: str) -> int:
     if len(args) != 1:
         die("usage: orch.sh spec round-dir <k>/<n>")
     k, n = spec_round_count_parse(args[0])
-    spec_phase_guard("round-dir", issue, phase, 1)
-    rounds = spec_rounds_dir(root)
+    spec_phase_guard("round-dir", call.issue, call.phase, 1)
+    rounds = spec_rounds_dir(call.root)
     directory = "%s/%d" % (rounds, k)
     spec_round_dir_reset(directory)
     if k == 1:
         spec_round_sweep(rounds, directory)
     else:
         spec_round_carry(rounds, k)
-    spec_marker_write(root, SPEC_ROUND_MARKER, "%s %d %d" % (issue, k, n))
+    spec_marker_write(call.root, SPEC_ROUND_MARKER, "%s %d %d" % (call.issue, k, n))
     print(directory + "/")
     return 0
 
@@ -531,27 +544,23 @@ def run(
     """`orch.sh spec <op> ...` in the checkout root <root> cli.main
     resolved: the real adapters and the process's environment unless a test
     hands in fakes. Every op but round makes the entry read of the flow's
-    issue and phase here, before the op is checked, and hands both on; round
-    reserves exit 1 for "no round marker", so it makes its own read, dying
-    exit 2."""
+    issue and phase here, before the op is checked, then builds the SpecCall
+    once and hands it on; round reserves exit 1 for "no round marker", so it
+    makes its own read, dying exit 2, and is handed no SpecCall."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op = argv[0] if argv else ""
     args = argv[1:]
-    state = {"issue": "", "phase": ""}
-    if op != "round":
-        state = require_state_read(flow_state_file(root), env, ("issue", "phase"), 1)
+    if op == "round":
+        return round_op(args, root, env)
+    state = require_state_read(flow_state_file(root), env, ("issue", "phase"), 1)
     if op not in OPS.split("|"):
         die("unknown spec op: %s (want %s)" % (op or "<none>", OPS))
-    issue, phase = state["issue"], state["phase"]
-
     # The gh adapter, made at the first GitHub call: only the issue ops and
     # an autopilot flow's pause --round make one.
-    gh_of = adapter_of(gh, env)
+    call = SpecCall(state["issue"], state["phase"], root, env, adapter_of(gh, env), git)
     if op in ISSUE_OPS:
-        return issue_op(op, args, issue, phase, gh_of, git, env)
+        return issue_op(op, args, call)
     if op == "pause":
-        return pause(args, issue, phase, root, gh_of, env)
-    if op == "round-dir":
-        return round_dir(args, issue, phase, root)
-    return round_op(args, root, env)
+        return pause(args, call)
+    return round_dir(args, call)
