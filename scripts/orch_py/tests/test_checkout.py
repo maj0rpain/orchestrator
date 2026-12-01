@@ -1,6 +1,6 @@
-"""The checkout concept module's scan, holdings, branch reads, in-progress
-probes, ticket-worktree refusal, busy-checkout refusal and discard sequence,
-against real repositories under tmp_path: git's worktree semantics are git's,
+"""The checkout concept module's scan, branch reads, in-progress probes,
+ticket-worktree refusal, busy-checkout refusal and discard sequence, against
+real repositories under tmp_path: git's worktree semantics are git's,
 so no fake models them - FakeGit stands in only for a git step that fails.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
@@ -28,7 +28,6 @@ from orch.checkout import (
     branch_checkout,
     checkout_branch,
     checkout_gitdir_into,
-    checkout_holding,
     checkouts,
     checkouts_or_die,
     discard_flow_branch_work,
@@ -165,38 +164,6 @@ def test_a_pointer_naming_no_git_folder_asks_git(main, tmp_path):
 
 def test_a_path_in_no_checkout_has_no_git_folder(tmp_path):
     assert checkout_gitdir_into(Git(cwd=str(tmp_path)), str(tmp_path)) is None
-
-
-# --- what a checkout holds --------------------------------------------------------
-
-
-def test_a_checkout_holding_a_flow_names_its_slug_phase_and_issue(main):
-    hold_flow(main, slug="foo", phase="implement", issue=12)
-
-    assert checkout_holding(Git(cwd=str(main)), str(main)) == "flow foo implement #12"
-
-
-def test_a_flow_with_no_issue_says_so(main):
-    hold_flow(main, slug="foo", phase="spec", issue=None)
-
-    assert checkout_holding(Git(cwd=str(main)), str(main)) == "flow foo spec (no issue)"
-
-
-def test_a_flow_whose_state_cannot_be_read_says_so(main):
-    hold_flow(main)
-    (main / ".orchestrator" / "state.json").write_text("{not json\n")
-
-    assert checkout_holding(Git(cwd=str(main)), str(main)) == \
-        "flow (state.json cannot be read)"
-
-
-def test_a_checkout_with_no_flow_names_its_branch_or_none(main):
-    git = Git(cwd=str(main))
-    holding = checkout_holding(git, str(main))
-    run_git(main, "checkout", "-q", "--detach")
-
-    assert (holding, checkout_holding(git, str(main))) == \
-        ("branch orch/1-feature", "(no branch)")
 
 
 # --- the ticket-worktree refusal ----------------------------------------------------
