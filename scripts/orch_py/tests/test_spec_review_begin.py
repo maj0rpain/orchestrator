@@ -9,10 +9,9 @@ import os
 
 import pytest
 
-from conftest import byte_stdout, flow_state, orch_spec_review, state_json
+from conftest import CLAUDE_DETECTED, byte_stdout, flow_state, orch_spec_review, state_json
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
-ON_CLAUDE = {"CLAUDECODE": "1"}
 
 
 def review_dir(root, n="14"):
@@ -105,7 +104,7 @@ def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_step(
     seed_review(root)
     before = state_json(root).read_bytes()
 
-    assert begin(root, "14", *carry, env=ON_CLAUDE if on_claude else {}) == 1
+    assert begin(root, "14", *carry, env=CLAUDE_DETECTED if on_claude else {}) == 1
 
     assert capsys.readouterr() == (
         "", "orch: " + HOLDS[phase] % COMMANDS[(phase, on_claude)] + "\n")

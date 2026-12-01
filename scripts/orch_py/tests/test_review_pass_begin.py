@@ -9,12 +9,11 @@ from __future__ import annotations
 import pytest
 
 from orch.git import FakeGit
-from conftest import GITHUB_ORIGIN, flow_state, orch_review_pass, state_json, write
+from conftest import CLAUDE_DETECTED, GITHUB_ORIGIN, flow_state, orch_review_pass, state_json, write
 
 BRANCH = "quick/12-foo"
 USAGE = "orch: usage: orch.sh review-pass begin <issue>\n"
 OFF_CLAUDE_NEXT = "/orchestrator:next (or orch-flow's Next phase section)"
-ON_CLAUDE = {"CLAUDECODE": "1"}
 
 
 @pytest.fixture
@@ -158,7 +157,7 @@ def review_loop_refusal(issue, phase, next_cmd):
             " flow's review loop; run %s\n" % (issue, phase, next_cmd))
 
 
-@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (ON_CLAUDE, "/orchestrator:next")],
+@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (CLAUDE_DETECTED, "/orchestrator:next")],
                          ids=["off-claude", "on-claude"])
 @pytest.mark.parametrize("phase", ["implement", "review"])
 def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_phase_command(
@@ -182,7 +181,7 @@ def test_an_active_flow_holding_the_branch_under_another_issue_names_its_own_iss
     assert capsys.readouterr() == ("", review_loop_refusal(30, "review", OFF_CLAUDE_NEXT))
 
 
-@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (ON_CLAUDE, "/orchestrator:next")],
+@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (CLAUDE_DETECTED, "/orchestrator:next")],
                          ids=["off-claude", "on-claude"])
 def test_a_flow_at_spec_holding_the_issue_refuses_it_as_not_yet_built(
         root, seed, capsys, env, next_cmd):
@@ -200,7 +199,7 @@ def test_a_flow_at_spec_holding_the_issue_refuses_it_as_not_yet_built(
 def test_a_phase_that_is_no_flow_phase_refuses_it_pointing_at_doctor(root, seed, capsys):
     flow_state(root, "bogus", 12, None)
 
-    assert begin(seed, checkout_git(root), "12", env=ON_CLAUDE) == 1
+    assert begin(seed, checkout_git(root), "12", env=CLAUDE_DETECTED) == 1
 
     assert capsys.readouterr() == (
         "", "orch: the active flow holds issue #12 at phase 'bogus', which is not a flow phase"
