@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.0.38
+
+The review noun's verbs take one per-call context, `review file` tests a
+severity's membership, and doctor reads the review loop's terminal state by
+field: a behaviour-preserving refactor, with duplicated `review file` render
+coverage cut from the suite.
+
 ## 7.0.37
 
 The test suite names its shared test values once, in conftest: the pinned
