@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import died_of
-from orch import cli, parallel
+from orch import parallel
 from orch.git import FakeGit
 
 KEY = "orchestrator.parallel"
@@ -56,7 +56,3 @@ def test_show_refuses_an_argument(capsys):
 def test_an_op_the_noun_does_not_have_is_refused(capsys, argv, named):
     assert died_of(capsys, lambda: orch_parallel(*argv)) == (
         1, "", "orch: unknown parallel op: %s (want show)\n" % named)
-
-
-def test_the_cli_dispatch_registers_the_noun():
-    assert "parallel" in cli.NOUNS

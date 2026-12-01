@@ -213,7 +213,8 @@ def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
 @pytest.mark.parametrize("argv, usage", [
     ((), "usage: orch.sh verification run <command> | stop <checkout>"),
     (("go",), "usage: orch.sh verification run <command> | stop <checkout>"),
-    (("run",), "usage: orch.sh verification run <command>"),
+    (("runner",), "usage: orch.sh verification run <command> | stop <checkout>"),
+    (("run",),"usage: orch.sh verification run <command>"),
     (("run", ""), "usage: orch.sh verification run <command>"),
     (("run", "a", "b"), "usage: orch.sh verification run <command>"),
     (("stop",), "usage: orch.sh verification stop <checkout>"),

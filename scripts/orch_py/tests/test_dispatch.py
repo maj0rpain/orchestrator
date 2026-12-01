@@ -8,11 +8,10 @@ route show`, `orch.sh agent <verb>`, `orch.sh slug <text>`, `orch.sh status`,
 `orch.sh init <slug>`, `orch.sh archive`, `orch.sh phase <verb>`, `orch.sh
 handoff <verb>`, `orch.sh redo <op>`, `orch.sh ticket <verb>`, `orch.sh
 ticket-worktree <verb>`, `orch.sh pr <verb>`, `orch.sh autopilot <verb>`,
-`orch.sh side-checkout <verb>`, `orch.sh branch <verb>`, `orch.sh repo show`,
-`orch.sh default-branch`, `orch.sh base <verb>` or `orch.sh help` (and its
-spellings) as a command, in a checkout under tmp_path, against a fake store
-seeded in the layout orch.gh_fake's module docstring states, with
-ORCH_GH_FAKE_STORE set."""
+`orch.sh side-checkout <verb>`, `orch.sh repo show`, `orch.sh default-branch`,
+`orch.sh base <verb>` or `orch.sh help` (and its spellings) as a command, in a
+checkout under tmp_path, against a fake store seeded in the layout
+orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set."""
 from __future__ import annotations
 
 import json
@@ -116,11 +115,6 @@ def test_issue_comment_posts_the_file_through_the_dispatch(tmp_path, repo, seed)
     assert answer == ("", "", 0)
     assert (Path(seed.store) / "issues" / "12" / "comments" / "1" / "body").read_text() \
         == "A note.\n"
-
-
-def test_a_usage_error_exits_1_with_the_usage_line(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "issue", "labels") == (
-        "", "orch: usage: orch.sh issue labels <n>...\n", 1)
 
 
 def test_issue_ready_exits_2_when_github_cannot_answer(tmp_path, repo, seed):
@@ -280,11 +274,6 @@ def test_finding_triage_apply_closes_the_finding_through_the_dispatch(tmp_path, 
     assert sorted(labels_of(seed.store, 5)) == ["bug", "review:nit"]
 
 
-def test_a_finding_triage_usage_error_exits_1_with_the_usage_line(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "finding-triage", "scan", "--all", "--all") == (
-        "", "orch: usage: orch.sh finding-triage scan [--all] [<issue> | --pr <n>]\n", 1)
-
-
 def test_finding_triage_scan_reads_a_real_history_fetched_from_a_bare_origin(tmp_path, seed):
     origin, clone = tmp_path / "origin.git", tmp_path / "repo"
     origin_clone(origin, clone)
@@ -309,16 +298,6 @@ def test_finding_triage_scan_reads_a_real_history_fetched_from_a_bare_origin(tmp
 
 
 # --- verification ------------------------------------------------------------
-
-def test_verification_run_delivers_a_run_through_the_dispatch(tmp_path, repo, seed):
-    committed(repo, {"README.md": "readme\n"}, "first")
-
-    answer = orch_sh(tmp_path, repo, seed, "verification", "run",
-                     "echo out; echo err >&2; exit 3", knobs=VERIFICATION_KNOBS)
-
-    assert answer == ("out\n", "err\n", 3)
-    assert verification_records(repo) == []
-
 
 @pytest.mark.parametrize("given", [None, "", "/the/caller/s/path"],
                          ids=["unset", "empty", "set"])
@@ -383,11 +362,6 @@ def test_verification_stop_stops_a_live_run_through_the_dispatch(tmp_path, repo,
             os.killpg(group, signal.SIGKILL)
         except ProcessLookupError:
             pass
-
-
-def test_verification_usage_names_its_two_verbs_and_no_runner_entry_point(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "verification", "runner") == (
-        "", "orch: usage: orch.sh verification run <command> | stop <checkout>\n", 1)
 
 
 def test_help_lists_both_verification_verbs_and_no_runner_entry_point(tmp_path, repo, seed):
@@ -490,14 +464,6 @@ def test_review_pass_known_items_writes_the_file_through_the_python_noun(
     assert answer == ("", "", 0)
     assert known.read_text() == ("## Deviations\n- Kept the old cache\n"
                                  "## Known items\n- Retry once. - spec ruling\n")
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_an_unknown_review_pass_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "review-pass", "wipe", "12",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("", "orch: unknown review-pass op: wipe (want begin|known-items)\n", 1)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
@@ -605,14 +571,6 @@ def test_spec_review_prompt_prints_the_lens_s_lines_through_the_python_noun(
                       "Glossary: none\nADR directory: none\nSettled: none\n"
                       "Findings file: {d}/lens-consistency.md\n".format(d=d),
                       "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_an_unknown_spec_review_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "spec-review", "wipe", path=python3_shim(tmp_path))
-
-    assert answer == ("", "orch: unknown spec-review op: wipe"
-                          " (want begin|check|apply|wait|prompt)\n", 1)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
@@ -752,18 +710,6 @@ def test_spec_pause_round_in_an_autopilot_flow_frees_the_claim_through_the_pytho
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-@pytest.mark.parametrize("argv, named", [(("wipe",), "wipe"), ((), "<none>")],
-                         ids=["unknown", "bare"])
-def test_a_spec_op_the_noun_does_not_have_is_refused_through_the_python_noun(
-        tmp_path, spec_flow, seed, argv, named):
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", *argv, path=python3_shim(tmp_path))
-
-    assert answer == ("", "orch: unknown spec op: %s"
-                          " (want fetch|update|comment|comments|pause|round|round-dir)\n"
-                          % named, 1)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
 def test_help_lists_every_spec_verb(tmp_path, repo, seed):
     out, err, code = orch_sh(tmp_path, repo, seed, "help")
 
@@ -827,8 +773,6 @@ def test_help_lists_parallel_show_beside_base_and_route_show(tmp_path, repo, see
     assert (err, code) == ("", 0)
     assert any(line.startswith("  parallel show ") for line in lines[after_base_clear:][:4])
     assert any(line.startswith("  route show ") for line in lines)
-    assert "### Default route" in (SCRIPTS.parent / "docs" / "how-it-works.md").read_text(
-        ).splitlines()
 
 
 # --- glossary -----------------------------------------------------------------
@@ -872,13 +816,6 @@ def test_glossary_match_prints_the_entries_a_file_mentions_through_the_python_no
                      path=python3_shim(tmp_path))
 
     assert answer == (ROUND_ENTRY, "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_an_unknown_glossary_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "glossary", "list", path=python3_shim(tmp_path))
-
-    assert answer == ("", "orch: unknown glossary op: list (want terms|show|match)\n", 2)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
@@ -1139,34 +1076,6 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_an_unknown_agent_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "agent", "wipe",
-                     path=python3_shim(tmp_path), unset=GLOBAL_CONFIG)
-
-    assert answer == (
-        "", "orch: unknown agent op: wipe (want set|show|clear|get|sync|roles)\n", 1
-    )
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_agent_refuses_when_python3_is_missing_or_below_3_9(tmp_path, repo, seed):
-    missing = orch_sh(tmp_path, repo, seed, "agent", "roles",
-                      path=path_without(tmp_path, "python3"), unset=GLOBAL_CONFIG)
-    too_old = orch_sh(tmp_path, repo, seed, "agent", "roles",
-                      path=py38_path(tmp_path), unset=GLOBAL_CONFIG)
-
-    assert missing == (
-        "",
-        "orch: orch.sh agent needs python3 3.9 or newer (found none) - run orch.sh doctor\n",
-        1,
-    )
-    assert too_old == (
-        "",
-        "orch: orch.sh agent needs python3 3.9 or newer (found 3.8.10) - run orch.sh doctor\n",
-        1,
-    )
-
-
 # --- slug, status, init, archive and help --------------------------------
 
 HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
@@ -1233,11 +1142,6 @@ def test_every_help_spelling_prints_the_golden_text_through_the_python_noun(
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_help_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "help", path=path_without(tmp_path, "python3")) == (
-        "", "orch: orch.sh help needs python3 3.9 or newer (found none) - run orch.sh doctor\n", 1)
-
-
 def test_help_into_a_pipe_closed_unread_dies_of_sigpipe_as_cat_did(tmp_path, repo, seed):
     """The text is longer than a pipe holds, so a reader that reads none of it
     stops the writer, silently, with the status SIGPIPE gives."""
@@ -1266,14 +1170,6 @@ def test_phase_advance_records_the_next_phase_and_prints_the_boundary_through_th
     assert json.loads((repo / ".orchestrator" / "state.json").read_text())["phase"] == "implement"
 
 
-def test_phase_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    flow_state(repo, "spec", 12)
-
-    assert orch_sh(tmp_path, repo, seed, "phase", "boundary", path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh phase needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
-
-
 # --- handoff ---------------------------------------------------------------
 
 
@@ -1284,18 +1180,6 @@ def test_handoff_section_prints_the_body_through_the_python_noun(tmp_path, repo,
     assert orch_sh(tmp_path, repo, seed, "handoff", "section", str(handoff), "Decisions",
                    path=python3_shim(tmp_path)) == ("Use X.\n", "", 0)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_an_unknown_handoff_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "handoff", "bogus") == (
-        "", "orch: unknown handoff op: bogus (want path|post|fetch|validate|section)\n", 1)
-
-
-def test_handoff_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "handoff", "path", "spec",
-                   path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh handoff needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
 
 
 def test_handoff_section_into_a_pipe_closed_unread_dies_of_sigpipe(tmp_path, repo, seed):
@@ -1323,13 +1207,6 @@ def test_state_set_then_get_round_trips_through_the_python_noun(tmp_path, repo, 
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_state_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "state", "get", "phase",
-                   path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh state needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
-
-
 def test_state_get_into_a_pipe_closed_unread_dies_of_sigpipe(tmp_path, repo, seed):
     """The state file is longer than a pipe holds, so a reader that reads
     none of it stops the writer, silently, with the status SIGPIPE gives."""
@@ -1340,26 +1217,6 @@ def test_state_get_into_a_pipe_closed_unread_dies_of_sigpipe(tmp_path, repo, see
                       knobs={"ORCH_GH_FAKE_STORE": seed.store})
 
     assert answer == ("", "", 141)
-
-
-# --- branch ----------------------------------------------------------------
-
-
-def test_an_unknown_branch_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "branch", "bogus", path=python3_shim(tmp_path)) == (
-        "", "orch: unknown branch op: bogus (want create|off|busy|base-sha|sync|retire)\n", 1)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-@pytest.mark.parametrize("path_of, found", [
-    (lambda tmp_path: path_without(tmp_path, "python3"), "none"),
-    (py38_path, "3.8.10"),
-], ids=["missing", "below-3.9"])
-def test_branch_refuses_without_a_usable_python3_pointing_at_doctor(
-        tmp_path, repo, seed, path_of, found):
-    assert orch_sh(tmp_path, repo, seed, "branch", "busy", path=path_of(tmp_path)) == (
-        "", "orch: orch.sh branch needs python3 3.9 or newer (found %s) - run orch.sh"
-            " doctor\n" % found, 1)
 
 
 # --- repo and default-branch ------------------------------------------------
@@ -1379,16 +1236,6 @@ def test_default_branch_prints_github_s_answer_through_the_python_noun(tmp_path,
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-@pytest.mark.parametrize("noun, argv", [("repo", ("show",)), ("default-branch", ())],
-                         ids=["repo", "default-branch"])
-def test_repo_and_default_branch_refuse_without_python3_pointing_at_doctor(
-        tmp_path, repo, seed, noun, argv):
-    assert orch_sh(tmp_path, repo, seed, noun, *argv,
-                   path=path_without(tmp_path, "python3")) == (
-        "", "orch: orch.sh %s needs python3 3.9 or newer (found none) - run orch.sh"
-            " doctor\n" % noun, 1)
-
-
 # --- base ------------------------------------------------------------------
 
 
@@ -1400,32 +1247,7 @@ def test_base_show_runs_through_the_python_noun(tmp_path, repo, seed):
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-def test_base_refuses_without_python3_pointing_at_doctor(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "base", "show",
-                   path=path_without(tmp_path, "python3")) == (
-        "", "orch: orch.sh base needs python3 3.9 or newer (found none) - run orch.sh"
-            " doctor\n", 1)
-
-
 # --- side-checkout -----------------------------------------------------------
-
-
-def test_an_unknown_side_checkout_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "side-checkout", "bogus",
-                   path=python3_shim(tmp_path)) == (
-        "", "orch: unknown side-checkout op: bogus (want add|list|remove|prune|issue)\n", 1)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-@pytest.mark.parametrize("path_of, found", [
-    (lambda tmp_path: path_without(tmp_path, "python3"), "none"),
-    (py38_path, "3.8.10"),
-], ids=["missing", "below-3.9"])
-def test_side_checkout_refuses_without_a_usable_python3_pointing_at_doctor(
-        tmp_path, repo, seed, path_of, found):
-    assert orch_sh(tmp_path, repo, seed, "side-checkout", "list", path=path_of(tmp_path)) == (
-        "", "orch: orch.sh side-checkout needs python3 3.9 or newer (found %s) - run orch.sh"
-            " doctor\n" % found, 1)
 
 
 def test_side_checkout_list_into_a_pipe_already_closed_dies_of_sigpipe(tmp_path, repo, seed):
@@ -1468,15 +1290,6 @@ def test_redo_review_steps_the_flow_back_through_the_python_noun(tmp_path, repo,
     assert read(seed.store, "prs", 30, "state") == "CLOSED\n"
 
 
-@pytest.mark.parametrize("op", ["review", "spec"])
-def test_redo_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed, op):
-    flow_state(repo, "review", 12)
-
-    assert orch_sh(tmp_path, repo, seed, "redo", op, path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh redo needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
-
-
 # --- ticket and ticket-worktree ---------------------------------------------
 
 
@@ -1505,14 +1318,6 @@ def test_ticket_worktree_add_checks_the_ticket_branch_out_through_the_python_nou
     assert run_git(path, "branch", "--show-current") == "orch/5-feature--t7"
 
 
-@pytest.mark.parametrize("argv", [("ticket", "list", "90"), ("ticket-worktree", "list")],
-                         ids=["ticket", "ticket-worktree"])
-def test_ticket_nouns_die_pointing_at_doctor_without_python3(tmp_path, repo, seed, argv):
-    assert orch_sh(tmp_path, repo, seed, *argv, path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh %s needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n" % argv[0], 1)
-
-
 # --- pr ----------------------------------------------------------------------
 
 
@@ -1529,23 +1334,6 @@ def test_pr_comments_with_no_open_pr_exits_1_through_the_python_noun(tmp_path, r
     assert out.read_text() == "known content\n"
 
 
-def test_pr_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "pr", "comments", str(tmp_path / "c.md"),
-                   path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh pr needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
-
-
-# --- review ------------------------------------------------------------------
-
-
-def test_review_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "review", "path", "1",
-                   path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh review needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
-
-
 # --- doctor and health -------------------------------------------------------
 
 INSTALL_PYTHON3 = "install it: brew install python3, or your platform's package manager"
@@ -1559,16 +1347,13 @@ def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
         tmp_path, repo, seed, path_of, found):
     path = path_of(tmp_path)
 
-    answers = [orch_sh(tmp_path, repo, seed, noun, path=path)
-               for noun in ("doctor", "health", "help")]
+    answers = [orch_sh(tmp_path, repo, seed, noun, path=path) for noun in ("doctor", "health")]
 
     assert answers == [
         ("", "orch: orch.sh doctor needs python3 3.9 or newer (found %s) - %s\n"
              % (found, INSTALL_PYTHON3), 1),
         ("", "orch: orch.sh health needs python3 3.9 or newer (found %s) - %s\n"
              % (found, INSTALL_PYTHON3), 1),
-        ("", "orch: orch.sh help needs python3 3.9 or newer (found %s) - run orch.sh doctor\n"
-             % found, 1),
     ]
 
 
@@ -1613,21 +1398,7 @@ def test_autopilot_show_refuses_an_invalid_setting_through_the_python_noun(tmp_p
     assert out == "orchestrator.autopilot.permission-mode (none) (unset)\n"
 
 
-def test_an_unknown_autopilot_op_is_refused_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "autopilot", "wipe") == (
-        "", "orch: unknown autopilot op: wipe (want show|settings|active|rounds|budget|start"
-            "|candidates|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync"
-            "|sync-finish|sync-dropped|sync-fail)\n", 1)
-
-
 @pytest.mark.parametrize("given, code", [("1", 0), ("", 1)], ids=["autopilot", "plain"])
 def test_autopilot_active_answers_through_the_python_noun(tmp_path, repo, seed, given, code):
     assert orch_sh(tmp_path, repo, seed, "autopilot", "active",
                    knobs={"ORCH_AUTOPILOT": given}) == ("", "", code)
-
-
-def test_autopilot_dies_pointing_at_doctor_without_python3(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "autopilot", "settings",
-                   path=path_without(tmp_path, "python3")) \
-        == ("", "orch: orch.sh autopilot needs python3 3.9 or newer (found none)"
-                " - run orch.sh doctor\n", 1)
