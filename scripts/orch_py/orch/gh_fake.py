@@ -170,7 +170,7 @@ The store's layout (#280), the one statement of it:
                     gh's stderr
   quota             the rate_limit read's answer, one
                     "<pool><TAB><remaining><TAB><limit><TAB><reset>" line
-                    per pool; absent, full pools
+                    per pool, or any line a test plants; absent, full pools
   noauth            present, gh is not authenticated: every operation fails
                     as unauthorised (the fake's auth status read fails
                     saying so)
@@ -1747,8 +1747,12 @@ class FakeStore:
 
     def quota(self, pool: str, remaining: int, limit: int, reset: int) -> None:
         """The quota read answers one more pool line."""
-        file_write(_store_path(self.store, "quota"),
-                   "%s\t%d\t%d\t%d\n" % (pool, remaining, limit, reset), append=True)
+        self.quota_line("%s\t%d\t%d\t%d" % (pool, remaining, limit, reset))
+
+    def quota_line(self, line: str) -> None:
+        """The quota read answers one more line, <line> as given - a
+        malformed one, which gh never prints, among them."""
+        file_write(_store_path(self.store, "quota"), line + "\n", append=True)
 
     def quota_empty(self) -> None:
         """The quota read answers no pool line - called before the quota

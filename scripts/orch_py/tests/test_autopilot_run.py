@@ -22,6 +22,7 @@ from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot, s
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
+from orch.session_log import SessionLog, session_log_read
 from test_autopilot import ORIGIN, plan_comment
 
 LAUNCHER = "fake-claude"
@@ -559,6 +560,18 @@ def test_the_session_log_says_how_much_core_and_graphql_usage_changed(w):
     assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
 
 
+def test_a_malformed_pool_line_is_passed_over_for_a_later_real_line_of_that_pool(w):
+    w.seed.quota_line("core\tmany\t5000\t9999999999")
+    w.seed.quota("core", 5000, 5000, 9999999999)
+    w.seed.quota("graphql", 4950, 5000, 9999999999)
+    w.starter.release = [7]
+    w.starter.effect = usage_after(w)
+
+    w.run()
+
+    assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
+
+
 def test_a_failed_rate_limit_read_at_the_start_writes_no_usage_line(w):
     w.seed.fail("adapter_rate_limit", "HTTP 502")
     w.starter.release = [7]
@@ -749,6 +762,21 @@ def test_a_rejecting_event_with_no_resets_at_falls_back_to_the_hour(w):
            + "Claude AI usage limit reached|%d\n" % R2)
 
     assert (kind(w), w.limit()) == ("limited", iso(NOW + 3600) + "\n")
+
+
+@pytest.mark.parametrize("log,said", [
+    (rl_event("allowed", 0.1, R1, "allowed", 0.1, R3) + "\n" + result_log("done"),
+     SessionLog(False, None, None, "done")),
+    (rl_event("rejected", 1, R1, "rejected", 0.8, R3) + "\n", SessionLog(True, R3, R1, "")),
+    (rl_event("rejected", 1, None, "allowed", 0.2, None) + "\n"
+     + "Claude AI usage limit reached|%d\n" % R2, SessionLog(True, None, None, "")),
+], ids=["no-rejecting-window", "rejecting-with-reset", "rejecting-without-reset"])
+def test_the_session_log_read_answers_the_last_rate_limit_event_s_rejecting_window(
+        tmp_path, log, said):
+    path = tmp_path / "session.log"
+    path.write_text(log)
+
+    assert session_log_read(str(path), NOW) == said
 
 
 def test_no_reset_with_a_later_early_pause_keeps_the_hour_fallback_in_the_comment(w):

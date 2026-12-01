@@ -1,6 +1,7 @@
 """The merged-PR backstop (#2477, #2478) of the pr noun: the newest-merge
 pick (#3074) and pr_close_missed's four statuses, then its two callers -
-close_missed_rows, which autopilot's tick calls in process, and
+close_missed_issues, which autopilot's tick calls in process with the
+issues it may close, and
 close_missed_finish, which side-checkout's sweep calls in process - on the gh fake's store, the cases of the bash
 `pr: PR-line pick and newest merge` section among them."""
 from __future__ import annotations
@@ -24,23 +25,31 @@ def line(*fields):
 # --- the newest-merge pick (#3074) ----------------------------------------------------
 
 
+def picked(lines):
+    """The newest merge among merged-PR <lines>, parsed as the backstop's
+    read parses them: its PR number, merge time and closing issues."""
+    newest = pr.newest_merge(pr.merged_prs_parse(lines))
+    return newest.number, newest.merged_at, newest.closing
+
+
 def test_the_newest_merge_is_the_line_with_the_latest_timestamp():
     lines = [line("1", "h", "2025-01-01T00:00:00Z", "a"),
              line("2", "h", "2025-03-01T00:00:00Z", "b"),
              line("3", "h", "2025-02-01T00:00:00Z", "c")]
 
-    assert pr.newest_merge(lines) == ("2", "2025-03-01T00:00:00Z", "b")
+    assert picked(lines) == ("2", "2025-03-01T00:00:00Z", ("b",))
 
 
 def test_of_equal_merge_timestamps_the_earlier_line_is_the_newest():
     lines = [line("4", "h", "2025-03-01T00:00:00Z", "a"),
              line("2", "h", "2025-03-01T00:00:00Z", "b")]
 
-    assert pr.newest_merge(lines) == ("4", "2025-03-01T00:00:00Z", "a")
+    assert picked(lines) == ("4", "2025-03-01T00:00:00Z", ("a",))
 
 
 def test_a_blank_line_and_a_line_with_no_timestamp_are_never_the_newest():
-    assert pr.newest_merge(["", line("5", "h"), line("6", "h", "", "x"), ""]) is None
+    assert pr.newest_merge(pr.merged_prs_parse(
+        ["", line("5", "h"), line("6", "h", "", "x"), ""])) is None
 
 
 # --- pr_close_missed's four statuses --------------------------------------------------
@@ -55,7 +64,8 @@ CLOSE_COMMENT = ("Closed by the orchestrator: PR #%d merged into `main` with `Cl
 
 def close_missed(seed, issue, merged_at, closing):
     """pr_close_missed on issue <issue> and its PR #(100+issue) merged into
-    main at <merged_at>, its closing issues <closing>, at NOW: its status."""
+    main at <merged_at>, its closing issues the numbers <closing>, at NOW:
+    its status."""
     return pr.pr_close_missed(fake(seed), str(issue), str(100 + issue), merged_at, closing,
                               "main", NOW)
 
@@ -63,7 +73,7 @@ def close_missed(seed, issue, merged_at, closing):
 def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_comment(seed, capsys):
     seed.issue(50, "open", "orch:done")
 
-    assert close_missed(seed, 50, HOUR_AGO, "12,50") == 0
+    assert close_missed(seed, 50, HOUR_AGO, ("12", "50")) == 0
 
     assert capsys.readouterr() == ("", "")
     assert (seed.state_of(50), seed.reason_of(50)) == ("CLOSED", "completed")
@@ -71,7 +81,7 @@ def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_commen
     assert seed.labels_of(50) == ["orch:done"]
 
 
-@pytest.mark.parametrize("closing", ["", "5", "500,150", "5,0"],
+@pytest.mark.parametrize("closing", [(), ("5",), ("500", "150"), ("5", "0")],
                          ids=["none", "other", "longer", "part"])
 def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, closing):
     seed.issue(50, "open")
@@ -85,7 +95,7 @@ def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, clos
 def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
     seed.issue(50, "open")
 
-    assert close_missed(seed, 50, "yesterday", "50") == 1
+    assert close_missed(seed, 50, "yesterday", ("50",)) == 1
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(50) == "OPEN"
@@ -94,28 +104,28 @@ def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
 def test_a_merge_inside_the_grace_period_leaves_the_issue_open_for_the_caller_to_warn(seed, capsys):
     seed.issue(50, "open")
 
-    assert close_missed(seed, 50, MINUTE_AGO, "50") == 3
+    assert close_missed(seed, 50, MINUTE_AGO, ("50",)) == 3
     # A second short of five minutes is still inside it.
-    assert close_missed(seed, 50, "2026-06-01T11:55:01Z", "50") == 3
+    assert close_missed(seed, 50, "2026-06-01T11:55:01Z", ("50",)) == 3
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(50) == "OPEN"
     # Five minutes to the second is past it.
-    assert close_missed(seed, 50, "2026-06-01T11:55:00Z", "50") == 0
+    assert close_missed(seed, 50, "2026-06-01T11:55:00Z", ("50",)) == 0
 
 
 def test_a_failed_close_warns_naming_the_issue_and_the_pr(seed, capsys):
     seed.issue(50, "open")
     seed.fail("adapter_issue_close", GH_502)
 
-    assert close_missed(seed, 50, HOUR_AGO, "50") == 2
+    assert close_missed(seed, 50, HOUR_AGO, ("50",)) == 2
 
     assert capsys.readouterr() == (
         "", "orch: could not close issue #50 after PR #150 merged: HTTP 502: Bad Gateway\n")
     assert seed.state_of(50) == "OPEN"
 
 
-# --- the tick's close, close_missed_rows (#2478) ----------------------------------------
+# --- the tick's close, close_missed_issues (#2478) --------------------------------------
 
 
 @pytest.fixture
@@ -142,18 +152,16 @@ def merged(seed, issue, merged_at, *closing, n=None, head=None, base="main"):
     seed.pr_merged(n, merged_at, *(closing or (issue,)))
 
 
-def tick(seed, table, gh=None):
-    """close_missed_rows on the done <table>, its `<issue> <running> <sync>
-    <human>` lines, as autopilot's tick calls it, against <gh> (the gh fake
-    on <seed>'s store when None), at NOW: the rows it kept, as lines of the
-    same shape."""
-    rows = [text.split() for text in table.splitlines()]
-    kept = pr.close_missed_rows(rows, gh=fake(seed) if gh is None else gh,
-                                git=checkout(), env={}, now=lambda: NOW)
-    return "".join(" ".join(row) + "\n" for row in kept)
+def tick(seed, *issues, gh=None):
+    """close_missed_issues on <issues>, the done issues not carrying
+    orch:running, oldest first, as autopilot's tick calls it, against <gh>
+    (the gh fake on <seed>'s store when None), at NOW: the issues it
+    closed."""
+    return pr.close_missed_issues(list(issues), gh=fake(seed) if gh is None else gh,
+                                  git=checkout(), env={}, now=lambda: NOW)
 
 
-def test_a_tick_keeps_the_done_table_less_exactly_the_issues_it_closed(github, capsys):
+def test_a_tick_closes_exactly_the_issues_whose_merged_pr_should_have(github, capsys):
     merged(github, 50, HOUR_AGO)
     merged(github, 51, MINUTE_AGO)
     merged(github, 52, HOUR_AGO)
@@ -163,15 +171,12 @@ def test_a_tick_keeps_the_done_table_less_exactly_the_issues_it_closed(github, c
     merged(github, 56, HOUR_AGO, head="orch/560-other")
     merged(github, 57, HOUR_AGO, n=157, head="orch/57-a")
     merged(github, 57, MINUTE_AGO, n=257, head="orch/57-b")
-    table = ("50 0 0 0\n51 0 0 0\n52 1 0 0\n53 0 1 1\n54 0 0 0\n55 0 0 0\n56 0 0 0\n"
-             "57 0 0 0\n")
+    # #52 carries orch:running, so the tick does not hand it over.
 
-    kept = tick(github, table)
+    closed = tick(github, "50", "51", "53", "54", "55", "56", "57")
 
-    assert (kept, capsys.readouterr().err) == (
-        "51 0 0 0\n52 1 0 0\n54 0 0 0\n55 0 0 0\n56 0 0 0\n57 0 0 0\n", "")
+    assert (closed, capsys.readouterr().err) == ({"50", "53"}, "")
     assert github.comments_of(50) == [CLOSE_COMMENT % (150, 50)]
-    # orch:sync and needs-human do not stop the close.
     assert github.state_of(53) == "CLOSED"
     for n in (51, 52, 54, 55, 56, 57):
         assert github.state_of(n) == "OPEN"
@@ -181,25 +186,28 @@ def test_a_fork_pr_is_not_the_issues_pr(github, capsys):
     merged(github, 50, HOUR_AGO)
     github.pr_cross(150)
 
-    kept = tick(github, "50 0 0 0\n")
+    closed = tick(github, "50")
 
-    assert (kept, capsys.readouterr().err) == (
-        "50 0 0 0\n", "orch: ignored 1 PR(s) from forks for the merged PRs\n")
+    assert (closed, capsys.readouterr().err) == (
+        set(), "orch: ignored 1 PR(s) from forks for the merged PRs\n")
     assert github.state_of(50) == "OPEN"
 
 
-def test_a_tick_whose_every_issue_is_running_reads_nothing(github, capsys):
+def test_a_tick_handed_no_issue_reads_nothing(github, capsys):
+    # Every done issue carries orch:running, so the tick hands over none.
     merged(github, 50, HOUR_AGO)
     github.fail("adapter_issue_created_at", GH_502)
     github.fail("adapter_prs_merged_closing", GH_502)
 
-    kept = tick(github, "50 1 0 0\n51 1 1 0\n")
+    closed = tick(github)
 
-    assert (kept, capsys.readouterr().err) == ("50 1 0 0\n51 1 1 0\n", "")
+    assert (closed, capsys.readouterr().err) == (set(), "")
+    assert github.state_of(50) == "OPEN"
 
 
-def test_the_one_read_is_bounded_by_the_first_issue_not_running(github, capsys):
-    # #85 is running and the oldest; #86's creation bounds the read, so #87's
+def test_the_one_read_is_bounded_by_the_first_issue_handed_over(github, capsys):
+    # #85 is running and the oldest, so the tick does not hand it over;
+    # #86's creation bounds the read, so #87's
     # PR, merged after #85 was created but before #86 was, is never read,
     # while #86's, merged before #87 was created, is.
     merged(github, 85, HOUR_AGO)
@@ -209,9 +217,9 @@ def test_the_one_read_is_bounded_by_the_first_issue_not_running(github, capsys):
     merged(github, 87, "2026-05-30T00:00:00Z")
     github.issue_created(87, "2026-05-31T12:00:00Z")
 
-    kept = tick(github, "85 1 0 0\n86 0 0 0\n87 0 0 0\n")
+    closed = tick(github, "86", "87")
 
-    assert (kept, capsys.readouterr().err) == ("85 1 0 0\n87 0 0 0\n", "")
+    assert (closed, capsys.readouterr().err) == ({"86"}, "")
     assert (github.state_of(86), github.state_of(87)) == ("CLOSED", "OPEN")
 
 
@@ -220,25 +228,25 @@ def test_the_one_read_is_bounded_by_the_first_issue_not_running(github, capsys):
                                  " Gateway"),
     ("adapter_prs_merged_closing", "could not read the merged PRs: HTTP 502: Bad Gateway"),
 ], ids=["created", "merged"])
-def test_a_failed_read_keeps_the_whole_table_with_its_warning(github, capsys, failing, warning):
+def test_a_failed_read_closes_nothing_with_its_warning(github, capsys, failing, warning):
     merged(github, 50, HOUR_AGO)
     github.fail(failing, GH_502)
 
-    kept = tick(github, "50 0 0 0\n51 1 0 0\n")
+    closed = tick(github, "50")
 
-    assert (kept, capsys.readouterr().err) == (
-        "50 0 0 0\n51 1 0 0\n", "orch: %s - no merged-PR close this tick\n" % warning)
+    assert (closed, capsys.readouterr().err) == (
+        set(), "orch: %s - no merged-PR close this tick\n" % warning)
     assert github.state_of(50) == "OPEN"
 
 
-def test_a_malformed_merged_pr_line_keeps_the_whole_table_with_its_warning(github, capsys):
+def test_a_malformed_merged_pr_line_closes_nothing_with_its_warning(github, capsys):
     merged(github, 50, HOUR_AGO)
     github.pr_cross(150, "maybe")
 
-    kept = tick(github, "50 0 0 0\n")
+    closed = tick(github, "50")
 
-    assert (kept, capsys.readouterr().err) == (
-        "50 0 0 0\n", "orch: the merged PRs could not be read: a malformed line - no merged-PR"
+    assert (closed, capsys.readouterr().err) == (
+        set(), "orch: the merged PRs could not be read: a malformed line - no merged-PR"
                        " close this tick\n")
 
 
@@ -259,10 +267,10 @@ def test_a_failed_close_keeps_its_issue_while_the_others_close(github, capsys):
     for n in (50, 51, 52):
         merged(github, n, HOUR_AGO)
 
-    kept = tick(github, "50 0 0 0\n51 0 0 0\n52 0 0 0\n", gh=CloseFailing(github, 51))
+    closed = tick(github, "50", "51", "52", gh=CloseFailing(github, 51))
 
-    assert (kept, capsys.readouterr().err) == (
-        "51 0 0 0\n", "orch: could not close issue #51 after PR #151 merged: HTTP 502: Bad Gateway\n")
+    assert (closed, capsys.readouterr().err) == (
+        {"50", "52"}, "orch: could not close issue #51 after PR #151 merged: HTTP 502: Bad Gateway\n")
     assert [github.state_of(n) for n in (50, 51, 52)] == ["CLOSED", "OPEN", "CLOSED"]
 
 

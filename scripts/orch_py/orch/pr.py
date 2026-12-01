@@ -16,8 +16,9 @@ dies with bash's "unknown pr op" refusal, naming every op.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind
-two entries: close_missed_rows, which autopilot's tick calls in process at
-most once a tick, never once per issue, and close_missed_finish, which
+two entries: close_missed_issues, which autopilot's tick calls in process at
+most once a tick, never once per issue, with the issues it may close -
+answering the ones it closed - and close_missed_finish, which
 orch/side_checkout.py's sweep calls in process once per finished checkout,
 each call carrying that checkout's one issue. Each ends whatever its reads
 and closes did, after their warnings; only close_missed_finish's usage error
@@ -47,7 +48,8 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+                    Tuple, TypeVar)
 
 from orch import comments
 from orch.autopilot import iso_epoch
@@ -166,20 +168,78 @@ class _Run:
 PR_CLOSE_GRACE = 300
 
 
-def pr_close_missed(gh, issue: str, pr: str, merged_at: str, closing: str, default: str,
-                    now: float) -> int:
+class MergedPr(NamedTuple):
+    """A PR merged into the default branch, as a trust-filtered line of the
+    merged-PR read names it: its number, head branch, merge time (a UTC
+    timestamp) and closing issues, the numbers of its
+    closingIssuesReferences - empty for none."""
+
+    number: str
+    head: str
+    merged_at: str
+    closing: Tuple[str, ...]
+
+
+class OpenPr(NamedTuple):
+    """An open PR, as a trust-filtered line of sync detection's read names
+    it: its number, head branch and mergeability - gh's MERGEABLE,
+    CONFLICTING or UNKNOWN."""
+
+    number: str
+    head: str
+    mergeable: str
+
+
+def _pr_fields(line: str, count: int) -> List[str]:
+    """The first <count> tab-separated fields of a trust-filtered PR
+    <line>, each one the line lacks read as ""."""
+    return (line.split("\t") + [""] * count)[:count]
+
+
+def merged_prs_parse(lines: Sequence[str]) -> List[MergedPr]:
+    """The merged-PR read's trust-filtered <lines>, each `<number><TAB>
+    <head branch><TAB><mergedAt><TAB><closing issues>`, the closing issues
+    comma-separated, as MergedPr records in their order. A field a line
+    lacks reads as "", and its closing issues as none."""
+    prs = []
+    for text in lines:
+        number, head, merged_at, closing = _pr_fields(text, 4)
+        issues = tuple(issue for issue in closing.split(",") if issue)
+        prs.append(MergedPr(number, head, merged_at, issues))
+    return prs
+
+
+def open_prs_parse(lines: Sequence[str]) -> List[OpenPr]:
+    """Sync detection's trust-filtered open-PR <lines>, each `<number><TAB>
+    <head branch><TAB><mergeable>`, as OpenPr records in their order. A
+    field a line lacks reads as ""."""
+    return [OpenPr(*_pr_fields(text, 3)) for text in lines]
+
+
+_Pr = TypeVar("_Pr", MergedPr, OpenPr)
+
+
+def prs_by_prefix(prs: Sequence[_Pr], prefix: str) -> List[_Pr]:
+    """The records of <prs>, merged or open, whose head branch starts with
+    <prefix>, in their order; a record with no head branch never matches a
+    non-empty prefix."""
+    return [record for record in prs if record.head.startswith(prefix)]
+
+
+def pr_close_missed(gh, issue: str, pr: str, merged_at: str, closing: Sequence[str],
+                    default: str, now: float) -> int:
     """The backstop for GitHub's auto-close (#2477). <issue> is open and its
     work finished - the caller checked both - and PR <pr> merged into
     <default>, the default branch, at <merged_at>, a UTC timestamp. Closes
     the issue as completed, with a comment naming the PR and the default
     branch, when the merge is at least PR_CLOSE_GRACE seconds old at <now>,
-    epoch seconds, and <closing> - its closingIssuesReferences,
-    comma-separated numbers - lists <issue>. Labels are left as they are.
+    epoch seconds, and <closing> - the numbers of its
+    closingIssuesReferences - lists <issue>. Labels are left as they are.
     Returns 0 when it closed the issue, 1 on a silent skip, 2 when the close
     failed, after a warning that skips this issue only, 3 when every other
     condition held but the merge is inside the grace period (the caller may
     warn)."""
-    if issue not in closing.split(","):
+    if issue not in closing:
         return 1
     merged = iso_epoch(merged_at)
     if merged is None:
@@ -198,40 +258,38 @@ def pr_close_missed(gh, issue: str, pr: str, merged_at: str, closing: str, defau
     return 0
 
 
-def newest_merge(lines: Sequence[str]) -> Optional[Tuple[str, str, str]]:
-    """The newest merge among <lines>, the merged-PR read's lines the
-    caller picked - its PR number, merge timestamp and closing issues - or
-    None when no line has a merge timestamp, as bash's pr_close_newest
-    picked it: the timestamps (one ISO format) compared as strings, a blank
-    line skipped, a line with no timestamp never picked, and of equal
-    timestamps the earlier line winning."""
-    best: Optional[List[str]] = None
-    for text in lines:
-        fields = text.split("\t") + ["", "", ""]
-        if fields[2] and (best is None or fields[2] > best[2]):
-            best = fields
-    return None if best is None else (best[0], best[2], best[3])
+def newest_merge(prs: Sequence[MergedPr]) -> Optional[MergedPr]:
+    """The newest merge among <prs>, the merged PRs the caller picked, or
+    None when none has a merge time, as bash's pr_close_newest picked it:
+    the times (one ISO format) compared as strings, a PR with no merge time
+    never picked, and of equal times the earlier PR winning."""
+    best: Optional[MergedPr] = None
+    for merged in prs:
+        if merged.merged_at and (best is None or merged.merged_at > best.merged_at):
+            best = merged
+    return best
 
 
-def pr_close_newest(gh, issue: str, default: str, lines: Sequence[str],
-                 now: float) -> Tuple[int, str]:
-    """pr_close_missed's status on the newest merge among <lines> - the
-    caller's pick of the merged-PR read's lines, the ones that may close
-    <issue> - and that merge's PR number; 1 and "" when no line has a merge
-    timestamp."""
-    newest = newest_merge(lines)
+def pr_close_newest(gh, issue: str, default: str, prs: Sequence[MergedPr],
+                    now: float) -> Tuple[int, str]:
+    """pr_close_missed's status on the newest merge among <prs> - the
+    caller's pick of the merged PRs, the ones that may close <issue> - and
+    that merge's PR number; 1 and "" when none has a merge time."""
+    newest = newest_merge(prs)
     if newest is None:
         return 1, ""
-    number, merged_at, closing = newest
-    return pr_close_missed(gh, issue, number, merged_at, closing, default, now), number
+    status = pr_close_missed(gh, issue, newest.number, newest.merged_at, newest.closing,
+                             default, now)
+    return status, newest.number
 
 
-def pr_merged_closing_read(cmd: _Run, skip: str, issue: str) -> Optional[Tuple[str, List[str]]]:
+def pr_merged_closing_read(cmd: _Run, skip: str,
+                           issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The backstop's one read: the default branch, then the PRs merged
     into it since <issue> - the oldest the caller may close - was created,
-    fork PRs dropped (trust_filter_prs), as the merged-PR read's lines less
-    their flag. None after a warning ending in <skip>, the caller's words
-    for what it gives up, when any read fails."""
+    fork PRs dropped (trust_filter_prs), as MergedPr records. None after a
+    warning ending in <skip>, the caller's words for what it gives up, when
+    any read fails."""
     default = cmd.default()
     try:
         since = cmd.gh().issue_created_at(int(issue))
@@ -245,50 +303,39 @@ def pr_merged_closing_read(cmd: _Run, skip: str, issue: str) -> Optional[Tuple[s
         warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
         return None
     try:
-        return default, trust_filter_prs("the merged PRs", raw)
+        lines = trust_filter_prs("the merged PRs", raw)
     except Unparsed:
         warn("the merged PRs could not be read: a malformed line - %s" % skip)
         return None
+    return default, merged_prs_parse(lines)
 
 
-def pr_lines_by_prefix(lines: Sequence[str], prefix: str) -> List[str]:
-    """The lines of <lines> whose head branch, the second tab-separated
-    field, starts with <prefix>, in their order; a line with no second
-    field never matches."""
-    return [text for text in lines if "\t" in text and text.split("\t")[1].startswith(prefix)]
-
-
-def close_missed_rows(rows: List[List[str]], gh=None, git=None,
-                      env: Optional[Mapping[str, str]] = None,
-                      now: Callable[[], float] = time.time) -> List[List[str]]:
-    """The tick's merged-PR backstop (#2478), on the done table's <rows>,
-    `[<issue>, <running>, <sync>, <human>]` each, oldest issue first -
-    called in-process by autopilot's tick, once a tick and only on rows that
-    are not empty. Reads the PRs merged into the default branch since the
-    first issue not carrying orch:running was created - once, and not at
-    all when every issue carries it - and closes each issue not carrying it
-    whose newest merged PR from `orch/<issue>-` should have closed it;
-    orch:sync and needs-human do not stop it. The rows less every issue it
-    closed: all of them when the read fails. A failed read or close warns
-    and skips. The real adapters, the process's environment and clock unless
-    a caller hands in others."""
-    bound = next((row[0] for row in rows if row[1] == "0"), None)
-    if bound is None:
-        return rows
+def close_missed_issues(issues: Sequence[str], gh=None, git=None,
+                        env: Optional[Mapping[str, str]] = None,
+                        now: Callable[[], float] = time.time) -> Set[str]:
+    """The tick's merged-PR backstop (#2478), on <issues>, the open
+    orch:done issues not carrying orch:running, oldest first - called
+    in-process by autopilot's tick, once a tick and only with issues to
+    close. Reads the PRs merged into the default branch since the first
+    issue was created - once, and not at all for no issues - and closes
+    each issue whose newest merged PR from `orch/<issue>-` should have
+    closed it. The issues it closed: none when the read fails. A failed
+    read or close warns and skips. The real adapters, the process's
+    environment and clock unless a caller hands in others."""
+    closed: Set[str] = set()
+    if not issues:
+        return closed
     cmd = _Run(gh, Git() if git is None else git, os.environ if env is None else env)
-    read = pr_merged_closing_read(cmd, "no merged-PR close this tick", bound)
+    read = pr_merged_closing_read(cmd, "no merged-PR close this tick", issues[0])
     if read is None:
-        return rows
+        return closed
     default, prs = read
     at = now()
-    kept = []
-    for row in rows:
-        if row[1] == "0":
-            picked = pr_lines_by_prefix(prs, branch_name_flow(row[0], ""))
-            if pr_close_newest(cmd.gh(), row[0], default, picked, at)[0] == 0:
-                continue
-        kept.append(row)
-    return kept
+    for issue in issues:
+        picked = prs_by_prefix(prs, branch_name_flow(issue, ""))
+        if pr_close_newest(cmd.gh(), issue, default, picked, at)[0] == 0:
+            closed.add(issue)
+    return closed
 
 
 FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
@@ -318,8 +365,10 @@ def close_missed_finish(
     if read is None:
         return
     default, prs = read
-    field, wanted = (0, number) if number else (1, branch)
-    picked = [text for text in prs if (text.split("\t") + [""])[field] == wanted]
+    if number:
+        picked = [merged for merged in prs if merged.number == number]
+    else:
+        picked = [merged for merged in prs if merged.head == branch]
     status, closed = pr_close_newest(cmd.gh(), issue, default, picked, now())
     if status == 3:
         warn("issue #%s is still open: PR #%s merged less than %d minutes ago - GitHub may yet"

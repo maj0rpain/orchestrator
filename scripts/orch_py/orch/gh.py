@@ -613,7 +613,30 @@ def number_of(text: str) -> int:
     return int(match.group(1)) if match else 0
 
 
-Pools = Callable[[], str]
+PoolsReader = Callable[[], str]
+
+
+class Pool(NamedTuple):
+    """One GitHub rate-limit pool: its name (core or graphql), the calls
+    left in it, its limit, and the epoch second it resets at."""
+
+    name: str
+    remaining: int
+    limit: int
+    reset: int
+
+
+def pools_parse(text: str) -> List[Pool]:
+    """The pools gh's rate-limit read <text> names, in its order: a line is
+    a pool only when it splits on whitespace into exactly four fields, the
+    last three plain numbers. Every other line is dropped."""
+    found = []
+    for line in lines_of(text):
+        fields = line.split()
+        if len(fields) == 4 and all(plain_number(field) for field in fields[1:]):
+            name, remaining, limit, reset = fields
+            found.append(Pool(name, int(remaining), int(limit), int(reset)))
+    return found
 
 
 def limit_line(reset: int, clauses: List[str]) -> str:
@@ -638,9 +661,9 @@ class Limits:
     a first secondary one on a compound write (which a rerun could duplicate)
     is given up on, failing the call with the distinct message in place of
     gh's stderr. Any other failure passes through untouched. <pools> reads
-    the rate-limit pools, a "<pool><TAB><remaining><TAB><limit><TAB><reset>"
-    line each, raising GhFailed when it cannot: the read is never retried nor
-    handled.
+    the rate-limit pools as gh answers them, the text pools_parse reads into
+    Pool records, raising GhFailed when it cannot: the read is never retried
+    nor handled.
 
     run makes the GitHub limit record of a limit given up on itself
     (orch.autopilot's github_limit_record: in an autopilot process the
@@ -662,7 +685,7 @@ class Limits:
     def __init__(
         self,
         env: Mapping[str, str],
-        pools: Pools,
+        pools: PoolsReader,
         sleep: Callable[[float], None],
         now: Callable[[], float],
         main_checkout: Callable[[], Optional[str]] = lambda: None,
@@ -697,18 +720,14 @@ class Limits:
 
     def reset(self) -> int:
         """The epoch second a limit is waited out until: the latest reset
-        among the pools at 0 remaining; with none, or a failed read of the
-        pools, 15 minutes from now."""
+        among the Pool records at 0 remaining; with none, or a failed read
+        of the pools, 15 minutes from now."""
         try:
             answer = self.pools()
         except GhFailed:
             answer = ""
-        latest = 0
-        for line in lines_of(answer):
-            fields = line.split()
-            if len(fields) >= 4 and plain_number(fields[1]) and int(fields[1]) == 0:
-                latest = max(latest, number_of(fields[3]))
-        return latest or int(self.now()) + LIMIT_RESET_FALLBACK
+        exhausted = [pool.reset for pool in pools_parse(answer) if pool.remaining == 0]
+        return max(exhausted, default=0) or int(self.now()) + LIMIT_RESET_FALLBACK
 
 
 # --- claims -------------------------------------------------------------------
