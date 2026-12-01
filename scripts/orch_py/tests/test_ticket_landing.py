@@ -22,7 +22,7 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET7, TICKET_PARENT, added, committed,
                       conflicting, died_of, fake, has_branch, hold_flow, lock_ref, mid_rebase,
-                      orch_tw, rebasing, run_git, state_json, tip, wt_path)
+                      orch_tw, rebasing, run_git, state_json, tip, write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.git import Git, GitFailure
@@ -435,9 +435,7 @@ def reclaim_setup(repo, seed, capsys, count):
 
 def report(repo, n):
     """Ticket <n>'s report saved where `ticket report save` keeps it."""
-    reports = repo / ".orchestrator" / "reports"
-    reports.mkdir(parents=True, exist_ok=True)
-    (reports / ("%s.md" % n)).write_text("Ticket: #%s\n" % n)
+    write(repo, Path(".orchestrator", "reports", "%s.md" % n), "Ticket: #%s" % n)
 
 
 def reclaim(seed, env=None):

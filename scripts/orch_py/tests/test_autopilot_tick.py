@@ -23,7 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import PROC_START as START, hold_flow, iso, orch_autopilot, proc_add
+from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso, orch_autopilot,
+                      proc_add)
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
@@ -1067,8 +1068,6 @@ def test_a_sweep_that_meets_a_github_limit_writes_the_pause_and_ends_the_tick(t,
 
 # --- the pause files' format -------------------------------------------------------
 
-GOLDEN = Path(__file__).resolve().parent / "github_pause" / "github-limit"
-
 
 def test_a_limit_the_tick_meets_and_an_early_pause_match_the_github_pause_golden_file(t):
     # The golden file holds GOLDEN_NOW + 1800 as a pause file holds it.
@@ -1077,13 +1076,13 @@ def test_a_limit_the_tick_meets_and_an_early_pause_match_the_github_pause_golden
     t.clock = lambda: conftest.NOW
     t.seed.quota("graphql", 1, 5000, conftest.NOW + 1800)
     t.tick()
-    assert Path(t.path("github-early-graphql")).read_bytes() == GOLDEN.read_bytes()
+    assert Path(t.path("github-early-graphql")).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
 
     t.seed.ratelimit()
     t.seed.quota_empty()
     t.seed.quota("core", 0, 5000, conftest.NOW + 1800)
     assert t.tick() == 1
-    assert Path(t.path("github-limit")).read_bytes() == GOLDEN.read_bytes()
+    assert Path(t.path("github-limit")).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
 
 
 # --- the tick's directory ----------------------------------------------------------

@@ -16,7 +16,7 @@ from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Stat
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
-from conftest import died_of, git_identity, origin_clone, run_git
+from conftest import GITHUB_LIMIT_LINE, died_of, git_identity, origin_clone, run_git
 
 FORK = "https://github.com/fork/widgets.git"
 BODY = ["issue", "view", "5", "--json", "body", "--jq", ".body"]
@@ -28,10 +28,6 @@ RATE_LIMIT = [
     "[.key, .value.remaining, .value.limit, .value.reset] | @tsv",
 ]
 NOW = 1_900_000_000
-LIMIT_TAIL = (
-    ". An autopilot session ends its turn now and does not retry; the watcher"
-    " picks the work up after the reset."
-)
 
 
 def identity_ssh(host):
@@ -1510,10 +1506,7 @@ def test_a_primary_limit_fails_once_naming_the_latest_exhausted_reset(fixture_gh
 
     stderr = limit_failure(real_gh(fixture_gh, sleeps=sleeps))
 
-    assert stderr == (
-        "orch: GitHub API rate limit reached - it resets at 2036-07-18T13:20:00Z"
-        + LIMIT_TAIL + "\n"
-    )
+    assert stderr == GITHUB_LIMIT_LINE % "2036-07-18T13:20:00Z" + "\n"
     assert fixture_gh.argvs() == [BODY, RATE_LIMIT]
     assert sleeps == []
 
@@ -1664,8 +1657,7 @@ def test_a_no_wait_call_gives_up_at_once_on_a_first_secondary_limit(fixture_gh):
 
     stderr = limit_failure(gh)
 
-    assert stderr == ("orch: GitHub API rate limit reached - it resets at 2033-05-18T03:33:20Z"
-                      + LIMIT_TAIL + "\n")
+    assert stderr == GITHUB_LIMIT_LINE % "2033-05-18T03:33:20Z" + "\n"
     assert fixture_gh.argvs() == [BODY, RATE_LIMIT]
     assert sleeps == []
 
@@ -1701,8 +1693,8 @@ def test_a_limit_given_up_on_dies_carrying_the_limit_message(fixture_gh, capsys)
     code, _, err = died_of(capsys, lambda: gh_or_die("read the body of issue #5", gh.issue_body, 5))
 
     assert code == 1
-    assert err == ("orch: gh could not read the body of issue #5: orch: GitHub API rate limit"
-                   " reached - it resets at 2036-07-18T13:20:00Z" + LIMIT_TAIL + "\n")
+    assert err == ("orch: gh could not read the body of issue #5: "
+                   + GITHUB_LIMIT_LINE % "2036-07-18T13:20:00Z" + "\n")
 
 
 # --- the claim delete ------------------------------------------------------------

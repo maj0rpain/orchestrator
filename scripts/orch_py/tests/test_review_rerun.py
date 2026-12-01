@@ -9,11 +9,10 @@ file an autopilot process writes, nothing in a plain one. Cases run again in
 an autopilot session print what the plain one prints."""
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, GITHUB_ORIGIN, NOW, SESSIONS, answered, orch_review
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, GITHUB_PAUSE_GOLDEN,
+                      NOW, SESSIONS, answered, orch_review, pause_of)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
@@ -160,22 +159,6 @@ def test_no_repo_to_work_on_exits_2_with_the_remedy(root, seed, capsys):
 
 # --- the autopilot reset record, met through rerun --------------------------------
 
-GOLDEN = Path(__file__).resolve().parent / "github_pause" / "github-limit"
-LIMIT = ("orch: GitHub API rate limit reached - it resets at %s. An autopilot session ends"
-         " its turn now and does not retry; the watcher picks the work up after the reset.")
-
-
-@pytest.fixture
-def main(tmp_path):
-    """The main checkout's root, tmp_path/main."""
-    path = tmp_path / "main"
-    path.mkdir()
-    return path
-
-
-def pause_of(main):
-    return main / ".orchestrator" / "autopilot" / "github-limit"
-
 
 def limited(seed, root, main, env, reset=NOW + 1800):
     """`review rerun 7` under a primary limit whose core pool resets at
@@ -189,7 +172,7 @@ def limited(seed, root, main, env, reset=NOW + 1800):
 
 
 def limit_death(reset):
-    return "orch: gh could not read the checks of PR #7: %s\n" % (LIMIT % reset)
+    return "orch: gh could not read the checks of PR #7: %s\n" % (GITHUB_LIMIT_LINE % reset)
 
 
 def test_a_session_meeting_a_limit_records_the_pause_and_the_hit_file(root, seed, capsys, main,
@@ -199,8 +182,8 @@ def test_a_session_meeting_a_limit_records_the_pause_and_the_hit_file(root, seed
     code = limited(seed, root, main, dict(AUTOPILOT, ORCH_AUTOPILOT_HIT_FILE=str(hit)))
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T08:30:00Z"))
-    assert pause_of(main).read_bytes() == GOLDEN.read_bytes()
-    assert hit.read_bytes() == GOLDEN.read_bytes()
+    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
+    assert hit.read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
 
 
 @pytest.mark.parametrize("flag", ["ORCH_AUTOPILOT_TICK", "ORCH_AUTOPILOT_RUN"])
@@ -211,7 +194,7 @@ def test_an_autopilot_process_outside_a_session_records_the_pause_and_no_hit_fil
     code = limited(seed, root, main, dict(CLAUDE, ORCH_AUTOPILOT_HIT_FILE=str(hit), **{flag: "1"}))
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T08:30:00Z"))
-    assert pause_of(main).read_bytes() == GOLDEN.read_bytes()
+    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
     assert not hit.exists()
 
 

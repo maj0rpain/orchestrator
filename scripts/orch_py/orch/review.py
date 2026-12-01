@@ -434,14 +434,14 @@ class _CiCall:
             self.head = ""
             self.unread = failed.stderr
 
-    def refs_unread(self) -> bool:
-        """Whether the call must stop because the PR it was given by number
-        could not be read - printing `unreachable` and its detail line; the
-        flow's PR, whose unread refs only key its total by PR, goes on."""
+    def unread_verdict(self) -> Optional[List[str]]:
+        """The `unreachable` verdict and its detail line the call stops with
+        when the PR it was given by number could not be read; None when the
+        refs were read, or for the flow's PR, whose unread refs only key its
+        total by PR and which goes on. Prints nothing."""
         if self.unread is None or not self.given:
-            return False
-        lines_print(ci_unreachable("could not read PR #%s: %s" % (self.pr, gh_reason(self.unread))))
-        return True
+            return None
+        return ci_unreachable("could not read PR #%s: %s" % (self.pr, gh_reason(self.unread)))
 
     def context(self, start: int) -> None:
         """push_age from the head's push before <start>, the wait's first
@@ -509,7 +509,9 @@ def review_ci_once(call: _CiCall, clock: Callable[[], float]) -> int:
     call.gh.limits.no_wait = True
     start = int(clock())
     call.refs_read()
-    if call.refs_unread():
+    unread = call.unread_verdict()
+    if unread:
+        lines_print(unread)
         return 1
     call.context(start)
     lines, grace_none = call.probe(0)
@@ -544,7 +546,9 @@ def review_ci_wait(call: _CiCall, root: str, env: Mapping[str, str],
     call.refs_read()
     if not guard.limited_check():
         return still_running(block)
-    if call.refs_unread():
+    unread = call.unread_verdict()
+    if unread:
+        lines_print(unread)
         return 1
     total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
                              sleep, call_start=guard.call_start, code=2)

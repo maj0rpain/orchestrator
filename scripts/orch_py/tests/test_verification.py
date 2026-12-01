@@ -29,6 +29,7 @@ from conftest import (
     verification_records as records,
     verification_store,
     worktree_add,
+    write,
 )
 from orch import verification
 from orch.git import Git
@@ -417,8 +418,7 @@ def bash_record(root, command, main=None, **files):
     mapped to its text, or to None for a file left out. Its directory."""
     token_file = verification_store(root) / "id"
     if not token_file.exists():
-        token_file.parent.mkdir(parents=True, exist_ok=True)
-        token_file.write_text("a-bash-token\n")
+        write(token_file.parent, token_file.name, raw="a-bash-token\n")
     token = token_file.read_text().strip()
     key = subprocess.run(
         ["git", "hash-object", "--stdin"], cwd=str(root), check=True, stdout=subprocess.PIPE,
@@ -564,7 +564,7 @@ def pid_written_late(record, pid):
     """Writes <pid> as the pid of <record> 0.2 s on, as a call starting the
     record's runner does once Popen returns, unless by then the record has
     gone or holds another state than its planted stale one: the timer."""
-    def write():
+    def write_pid():
         try:
             if (record / "state").read_text() != "stale\n":
                 return
@@ -573,7 +573,7 @@ def pid_written_late(record, pid):
         except OSError:
             pass
 
-    timer = threading.Timer(0.2, write)
+    timer = threading.Timer(0.2, write_pid)
     timer.start()
     return timer
 

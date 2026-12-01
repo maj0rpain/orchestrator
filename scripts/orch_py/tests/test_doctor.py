@@ -510,8 +510,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def capabilities_plugin(tmp_path):
     """The plugin root, its capabilities reference CAPABILITIES."""
     plugin = tmp_path / PLUGIN
-    (plugin / "docs").mkdir(parents=True, exist_ok=True)
-    (plugin / "docs" / "host-capabilities.md").write_text(CAPABILITIES)
+    write(plugin, Path("docs", "host-capabilities.md"), raw=CAPABILITIES)
     return str(plugin)
 
 
@@ -1324,8 +1323,8 @@ HANDOFFS_AT = {
 
 def complete_handoff(path, name):
     """A complete <name> handoff at <path>, a Path, every section filled."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name]))
+    write(path.parent, path.name,
+          raw="".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name]))
 
 
 def flow(tmp_path, phase="spec", handoffs=None, **state):
@@ -2640,9 +2639,7 @@ def claims_git(tmp_path):
 def run_record(tmp_path, issue, text, kind="pid"):
     """Issue <issue>'s run (or tick) record under the main checkout at
     tmp_path, holding <text>."""
-    run_dir = tmp_path / ".orchestrator" / "autopilot" / "run"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / ("%s.%s" % (issue, kind))).write_text(text)
+    write(tmp_path, Path(".orchestrator", "autopilot", "run", "%s.%s" % (issue, kind)), raw=text)
 
 
 def claim_lines(run):
