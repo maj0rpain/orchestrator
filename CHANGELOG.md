@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.0.40
+
+Doctor's code sheds a dead `PrRead` field and a one-caller skip-line helper,
+moves `default_known` onto `Doctor`, and has the glossary check share
+`answer_or_fail`: a behaviour-preserving refactor. Its tests drop the direct
+`ci_probe` and Standards-resolution duplicates in `test_review_doctor.py` and a
+real-repository tag case, keeping the two behaviours only they pinned at
+doctor's report.
+
 ## 7.0.39
 
 A recorded issue or PR that is no number now reaches gh as it is, so `redo
