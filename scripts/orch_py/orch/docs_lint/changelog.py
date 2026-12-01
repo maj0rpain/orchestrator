@@ -201,5 +201,5 @@ def fragment_check(run: Run) -> Check:
         return Check("the changelog fragment rule skipped (CHANGELOG_BASE unset)", nothing)
     return Check("the PR adds one changelog fragment and bumps nothing by hand",
                  scan_changelog_fragments,
-                 (run.env["CHANGELOG_BASE"], run.env.get("NO_VERSION_BUMP", ""), run.tmp,
+                 (run.env["CHANGELOG_BASE"], run.env.get("NO_VERSION_BUMP", ""), run.scratch,
                   adapter(run.env, cwd=run.root)))

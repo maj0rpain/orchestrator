@@ -9,12 +9,12 @@ from typing import Callable, List, Mapping, NamedTuple, Tuple
 
 class Run(NamedTuple):
     """What a run hands a chosen check: the plugin root it lints, the
-    environment it reads its switches from, and its scratch directory, inside
-    the temp root it removes on exit."""
+    environment it reads its switches from, and <scratch>, its scratch
+    directory, inside the temp root it removes on exit."""
 
     root: str
     env: Mapping[str, str]
-    tmp: str
+    scratch: str
 
 
 class Title(NamedTuple):

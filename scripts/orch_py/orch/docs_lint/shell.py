@@ -50,15 +50,15 @@ def _early_exit(segment: bytes) -> bool:
         k = segment.find(stop)
         if k != -1 and k < cut:
             cut = k
-    found = [w for w in _WORD_SPLIT.split(segment[:cut])]
+    words = _WORD_SPLIT.split(segment[:cut])
     j = 0
-    while j < len(found) and found[j] == b"":
+    while j < len(words) and words[j] == b"":
         j += 1
-    if j < len(found) and _HEAD.search(found[j]):
+    if j < len(words) and _HEAD.search(words[j]):
         return True
-    if j >= len(found) or found[j] != b"grep":
+    if j >= len(words) or words[j] != b"grep":
         return False
-    for option in found[j + 1:]:
+    for option in words[j + 1:]:
         option = _QUOTES.sub(b"", option, count=1)
         if any(quiet.search(option) for quiet in _QUIET):
             return True

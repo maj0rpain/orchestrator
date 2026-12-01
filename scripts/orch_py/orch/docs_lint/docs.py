@@ -11,7 +11,7 @@ from typing import List, Pattern
 
 from orch.common import SPACE, SPACE_CLASS, file_lines
 from orch.docs_lint.markdown import (file_text, matching_lines, md_section,
-                                     md_section_first_block, relative, skill_and_agent_md_files,
+                                     md_section_first_block, relative, skill_and_agent_tree_files,
                                      sorted_glob, text_lines, tree_files)
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
@@ -30,7 +30,7 @@ def scan_docs_paths(root: str) -> List[str]:
     not exist, as "<file>:<line>: names missing <path>", one line per
     naming."""
     found: List[str] = []
-    for path in skill_and_agent_md_files(root):
+    for path in skill_and_agent_tree_files(root):
         for number, line in enumerate(text_lines(path), 1):
             for match in DOCS_PATH.finditer(line):
                 named = "docs/" + match.group(0).split("docs/", 1)[1]
@@ -57,7 +57,7 @@ def scan_driver_loop(root: str) -> List[str]:
     carries it."""
     found: List[str] = []
     doc = file_text(root + "/" + DRIVER_LOOP)
-    files = [relative(root, path) for path in skill_and_agent_md_files(root)]
+    files = [relative(root, path) for path in skill_and_agent_tree_files(root)]
     for label in LOOP_LABELS:
         if label not in doc:
             found.append("%s: missing loop step label %s" % (DRIVER_LOOP, label))

@@ -14,7 +14,7 @@ from conftest import answered, lint_section, write
 from orch import docs_lint
 from orch.docs_lint import phrases
 from orch.docs_lint.checks import Check
-from orch.docs_lint.phrases import PR_WRITING_SITES, scan_names_phrase
+from orch.docs_lint.phrases import PR_WRITING_SITES, Site, scan_names_phrase
 
 PR_WRITING = "docs/pr-writing.md"
 
@@ -41,22 +41,23 @@ def test_a_site_that_never_names_the_phrase_or_lacks_its_section_is_flagged(tmp_
 def test_a_section_that_names_the_phrase_only_outside_it_is_flagged(tmp_path):
     write(tmp_path, "skills/orch-review/SKILL.md", "# R", "", "## The iteration", "",
           "Look at CI.", "", "## Other", "", "Run `review ci --no-wait`.")
+    site = Site("skills/orch-review/SKILL.md", "## The iteration")
 
-    assert scan_names_phrase(str(tmp_path), ("skills/orch-review/SKILL.md|## The iteration",),
-                             "review ci --no-wait") == [
+    assert scan_names_phrase(str(tmp_path), (site,), "review ci --no-wait") == [
         "skills/orch-review/SKILL.md: ## The iteration does not name review ci --no-wait"]
 
 
 def test_a_whole_file_site_that_does_not_name_the_phrase_is_flagged(tmp_path):
     write(tmp_path, "skills/orch-interview/SKILL.md", "# I", "", "Read each issue first.")
 
-    assert scan_names_phrase(str(tmp_path), ("skills/orch-interview/SKILL.md",),
+    assert scan_names_phrase(str(tmp_path), (Site("skills/orch-interview/SKILL.md"),),
                              "issue labels") == [
         "skills/orch-interview/SKILL.md: does not name issue labels"]
 
 
 def test_a_missing_file_is_flagged_as_not_naming_the_phrase_or_lacking_its_section(tmp_path):
-    assert scan_names_phrase(str(tmp_path), ("GLOSSARY.md", "docs/a.md|## A"), "x") == [
+    assert scan_names_phrase(str(tmp_path), (Site("GLOSSARY.md"), Site("docs/a.md", "## A")),
+                             "x") == [
         "GLOSSARY.md: does not name x", "docs/a.md: no ## A section"]
 
 
@@ -65,10 +66,12 @@ def test_sites_naming_the_phrase_wrapped_across_lines_or_not_are_spared(tmp_path
     write(tmp_path, "docs/a.md", "# A", "", "## Padded  ", "", "Run the `--host",
           "junie` sync.")
 
-    assert scan_names_phrase(str(tmp_path), ("skills/orch-interview/SKILL.md",
-                                             "docs/a.md|## Padded"), "issue labels") == [
+    assert scan_names_phrase(str(tmp_path), (Site("skills/orch-interview/SKILL.md"),
+                                             Site("docs/a.md", "## Padded")),
+                             "issue labels") == [
         "docs/a.md: ## Padded does not name issue labels"]
-    assert scan_names_phrase(str(tmp_path), ("docs/a.md|## Padded",), "--host junie") == []
+    assert scan_names_phrase(str(tmp_path), (Site("docs/a.md", "## Padded"),),
+                             "--host junie") == []
 
 
 # --- the registry's checks ----------------------------------------------------
@@ -97,7 +100,7 @@ def antigravity_readme_checks():
     """The host capability table's phrase checks on the Antigravity
     README."""
     return [check for check in lint_section("host capability table", of=phrases)
-            if isinstance(check, Check) and ANTIGRAVITY_README in check.args[0][0]]
+            if isinstance(check, Check) and check.args[0][0].file == ANTIGRAVITY_README]
 
 
 def test_the_antigravity_readme_checks_flag_a_subagents_section_naming_none_of_its_phrases(

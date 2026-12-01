@@ -17,8 +17,8 @@ from typing import List
 from orch import cli
 from orch.common import SPACE_CLASS, file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
-                                     md_section, relative, skill_and_agent_files,
-                                     skill_and_agent_md_files, text_lines, walked_files)
+                                     md_section, relative, skill_and_agent_top_files,
+                                     skill_and_agent_tree_files, text_lines, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
 
 # --- commands (#127) ----------------------------------------------------------
@@ -35,7 +35,7 @@ def scan_offered_commands(root: str) -> List[str]:
     commands/<cmd>.md, once per file, in byte order. That file is the route
     scan_command_routes checks reaches a skill section."""
     found: List[str] = []
-    for path in skill_and_agent_files(root):
+    for path in skill_and_agent_top_files(root):
         offered = {name for line in text_lines(path) for name in OFFERED.findall(line)}
         for name in sorted(offered, key=lambda name: name.encode("utf-8", "surrogateescape")):
             if not os.path.isfile("%s/commands/%s.md" % (root, name)):
@@ -107,7 +107,7 @@ def scan_unpinned_gh(root: str) -> List[str]:
     """Each gh call in a skill or agent file that passes no -R, as "<file>:
     gh call without -R: <call>"."""
     return ["%s: gh call without -R: %s" % (relative(root, path), call)
-            for path in skill_and_agent_md_files(root)
+            for path in skill_and_agent_tree_files(root)
             for call in GH_CALL.findall(flat_text(file_text(path)))
             if not PINNED.search(call)]
 

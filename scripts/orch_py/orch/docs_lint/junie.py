@@ -77,16 +77,16 @@ def scan_junie_planning(root: str) -> List[str]:
     lists the hooks print, read through the module when the rule runs."""
     lines = file_lines(root + "/" + SNIPPET)
     found: List[str] = []
-    for which in ("begin", "end"):
-        count = lines.count("<!-- orchestrator:%s -->" % which)
+    for marker in ("begin", "end"):
+        count = lines.count("<!-- orchestrator:%s -->" % marker)
         if count != 1:
-            found.append("%s: has %d %s markers, not 1" % (SNIPPET, count, which))
+            found.append("%s: has %d %s markers, not 1" % (SNIPPET, count, marker))
     body = flat_text(file_text(root + "/" + SNIPPET))
-    for which, text in (("records", planning_allowlist.planning_records_text()),
-                        ("allowlist", planning_allowlist.planning_allowlist_text())):
+    for listed, text in (("records", planning_allowlist.planning_records_text()),
+                         ("allowlist", planning_allowlist.planning_allowlist_text())):
         if "(%s)" % text not in body:
             found.append("%s: does not list the planning %s as orch.planning_allowlist does: (%s)"
-                         % (SNIPPET, which, text))
+                         % (SNIPPET, listed, text))
     return found
 
 

@@ -1,6 +1,6 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-skill-file listing, the files-present reader and the whitespace-flattening
+skill listers, the files-present reader and the whitespace-flattening
 helper, each reading a file as awk, grep, sed and tr read one. The markdown
 section reader's self-tests live here."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ import pytest
 from conftest import write
 from orch.common import file_lines
 from orch.docs_lint.markdown import (file_text, files_present, flat_text, md_section,
-                                     md_section_first_block, skill_md_files)
+                                     md_section_first_block, skill_entry_files, skill_top_files)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")
@@ -54,7 +54,8 @@ def test_md_section_first_block_of_a_section_with_no_fence_or_no_heading_is_empt
             md_section_first_block(doc, "## Missing")) == ([], [])
 
 
-def test_skill_md_files_lists_every_md_file_directly_in_a_skill_directory_in_byte_order(tmp_path):
+def test_skill_top_files_lists_every_md_file_directly_in_a_skill_directory_in_byte_order(
+        tmp_path):
     for name in ("skills/orch-review/SKILL.md", "skills/orch-review/triage.md",
                  "skills/orch-review-pass/SKILL.md", "skills/orch-flow/phase-spec.md",
                  "skills/orch-flow/SKILL.md", "skills/orch-flow/deeper/nested.md",
@@ -62,14 +63,28 @@ def test_skill_md_files_lists_every_md_file_directly_in_a_skill_directory_in_byt
         write(tmp_path, name, "x")
     (tmp_path / "skills/orch-flow/folder.md").mkdir()
 
-    assert [path[len(str(tmp_path)) + 1:] for path in skill_md_files(str(tmp_path))] == [
+    assert [path[len(str(tmp_path)) + 1:] for path in skill_top_files(str(tmp_path))] == [
         "skills/orch-flow/SKILL.md", "skills/orch-flow/phase-spec.md",
         "skills/orch-review-pass/SKILL.md", "skills/orch-review/SKILL.md",
         "skills/orch-review/triage.md"]
 
 
-def test_skill_md_files_of_a_root_with_no_skills_is_empty(tmp_path):
-    assert skill_md_files(str(tmp_path)) == []
+def test_skill_top_files_of_a_root_with_no_skills_is_empty(tmp_path):
+    assert skill_top_files(str(tmp_path)) == []
+
+
+def test_skill_entry_files_lists_only_each_skill_directory_s_skill_md_file_in_byte_order(
+        tmp_path):
+    for name in ("skills/orch-review/SKILL.md", "skills/orch-review/triage.md",
+                 "skills/orch-review-pass/SKILL.md", "skills/orch-flow/SKILL.md",
+                 "skills/orch-flow/phase-spec.md", "skills/orch-flow/deeper/SKILL.md",
+                 "skills/SKILL.md"):
+        write(tmp_path, name, "x")
+    (tmp_path / "skills/orch-folder/SKILL.md").mkdir(parents=True)
+
+    assert [path[len(str(tmp_path)) + 1:] for path in skill_entry_files(str(tmp_path))] == [
+        "skills/orch-flow/SKILL.md", "skills/orch-review-pass/SKILL.md",
+        "skills/orch-review/SKILL.md"]
 
 
 def test_files_present_names_each_missing_path_and_keeps_the_present_ones_in_order(tmp_path):

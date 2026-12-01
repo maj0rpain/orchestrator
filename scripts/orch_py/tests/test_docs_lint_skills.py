@@ -13,7 +13,7 @@ from __future__ import annotations
 from conftest import answered, lint_section, write
 from orch import docs_lint, glossary
 from orch.docs_lint import skills
-from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, scan_audit_tests, scan_interview_closing,
+from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
                                    scan_skill_refs, scan_spec_review_refs, scan_unattended_modes)
@@ -47,32 +47,57 @@ def test_the_default_list_flags_each_heading_of_a_root_that_has_none(tmp_path):
 
 # --- audit tests (#1309, #2499) -----------------------------------------------
 
-def test_a_missing_audit_tests_command_and_steps_missing_or_out_of_order_are_flagged(tmp_path):
-    write(tmp_path, AUDIT_TESTS_SKILL, "# I", "", "## 1. Scope", "", "## 2. Measure", "",
+AUDIT_TESTS = "orch-audit-tests has its command and its seven step headings in order"
+SEVEN_STEPS = ("# I", "", "## 1. Scope", "", "## 2. Measure", "", "## 3. Partition", "",
+               "## 4. Hunt", "", "## 5. Rank", "", "## 6. Report", "", "## 7. Hand off")
+
+
+def audit_tests_run(root, capsys):
+    """(exit code, stdout, stderr) of a run of the registry's audit tests
+    section, its skills check alone, on <root>."""
+    return answered(capsys, docs_lint.main([], str(root), lint_section(
+        "audit tests (#1309, #2499)", of=skills)))
+
+
+def test_the_audit_tests_check_fails_a_missing_command_and_steps_missing_or_out_of_order(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, AUDIT_TESTS_SKILL, "# I", "", "## 1. Scope", "", "## 2. Measure", "",
           "## 3. Partition", "", "## 5. Rank", "", "## 4. Hunt", "", "## 6. Report")
 
-    assert scan_audit_tests(str(tmp_path)) == [
-        "commands/audit-tests.md: missing",
-        AUDIT_TESTS_SKILL + ": required heading out of order: ## 5. Rank",
-        AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off"]
+    assert audit_tests_run(root, capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + AUDIT_TESTS + "\n"
+           "     commands/audit-tests.md: missing\n"
+           "  FAIL " + AUDIT_TESTS + "\n"
+           "     " + AUDIT_TESTS_SKILL + ": required heading out of order: ## 5. Rank\n"
+           "  FAIL " + AUDIT_TESTS + "\n"
+           "     " + AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off\n"
+           "\n0 passed, 3 failed\n", "")
 
 
-def test_a_command_file_routing_elsewhere_is_flagged(tmp_path):
-    write(tmp_path, "commands/audit-tests.md",
+def test_the_audit_tests_check_fails_a_command_file_routing_elsewhere(tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, "commands/audit-tests.md",
           "Call the Skill tool with `orchestrator:orch-interview` and follow it.")
+    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
 
-    assert scan_audit_tests(str(tmp_path))[0] == (
-        "commands/audit-tests.md: does not route to orch-audit-tests")
+    assert audit_tests_run(root, capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + AUDIT_TESTS + "\n"
+           "     commands/audit-tests.md: does not route to orch-audit-tests\n"
+           "\n0 passed, 1 failed\n", "")
 
 
-def test_the_seven_step_headings_in_order_and_a_wrapped_route_are_spared(tmp_path):
-    write(tmp_path, "commands/audit-tests.md", "Call the Skill tool with",
+def test_the_audit_tests_check_passes_the_seven_step_headings_in_order_and_a_wrapped_route(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, "commands/audit-tests.md", "Call the Skill tool with",
           "`orchestrator:orch-audit-tests` and follow it.")
-    write(tmp_path, AUDIT_TESTS_SKILL, "# I", "", "## 1. Scope", "", "## 2. Measure", "",
-          "## 3. Partition", "", "## 4. Hunt", "", "## 5. Rank", "", "## 6. Report", "",
-          "## 7. Hand off")
+    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
 
-    assert scan_audit_tests(str(tmp_path)) == []
+    assert audit_tests_run(root, capsys) == (
+        0, "\naudit tests (#1309, #2499)\n  ok   " + AUDIT_TESTS + "\n\n1 passed, 0 failed\n", "")
 
 
 # --- skill reference files (#1147, #1145) -------------------------------------

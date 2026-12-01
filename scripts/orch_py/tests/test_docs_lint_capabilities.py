@@ -16,8 +16,8 @@ from orch import docs_lint
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_pointer, scan_capability_table,
-                                         scan_claude_scoped_names, scan_report_capability,
-                                         scan_row_unverified, scan_subagent_pool)
+                                         scan_claude_scoped_names, scan_row_unverified,
+                                         scan_subagent_pool)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -154,36 +154,67 @@ OPEN_REPORT = "Open a report in the browser"
 REPORT_ROW = "| %s | `xdg-open`. | Unverified. |" % OPEN_REPORT
 
 
-def test_the_report_check_flags_a_table_with_no_report_row_and_a_fallback_with_no_summary(
-        tmp_path):
-    write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
+REPORT = ("docs/host-capabilities.md has a row for opening the report, with the Markdown"
+          " fallback")
+NO_REPORT_ROW = REFERENCE + ": no row for " + OPEN_REPORT
+NO_REPORT_FALLBACK = REFERENCE + ": no fallback for " + OPEN_REPORT
+
+
+def report_run(root, capsys):
+    """(exit code, stdout, stderr) of a run of the registry's audit tests
+    section, its capabilities check alone, on <root>."""
+    return answered(capsys, docs_lint.main([], str(root), lint_section(
+        "audit tests (#1309, #2499)", of=capabilities)))
+
+
+def test_the_report_check_fails_a_table_with_no_report_row_and_a_fallback_with_no_summary(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
           "## Fallbacks", "", "### " + OPEN_REPORT, "", "Say where the file is.")
 
-    assert scan_report_capability(str(tmp_path)) == [
-        "docs/host-capabilities.md: no row for Open a report in the browser",
-        "docs/host-capabilities.md: the fallback for Open a report in the browser gives no"
-        " Markdown summary"]
+    assert report_run(root, capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + REPORT + "\n"
+           "     " + NO_REPORT_ROW + "\n"
+           "  FAIL " + REPORT + "\n"
+           "     " + REFERENCE + ": the fallback for " + OPEN_REPORT + " gives no Markdown"
+           " summary\n"
+           "\n0 passed, 2 failed\n", "")
 
 
-def test_the_report_check_flags_a_report_row_with_no_fallback_subsection(tmp_path):
-    write(tmp_path, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### Ask", "",
+def test_the_report_check_fails_a_report_row_with_no_fallback_subsection(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### Ask", "",
           "Write a Markdown summary.")
 
-    assert scan_report_capability(str(tmp_path)) == [
-        "docs/host-capabilities.md: no fallback for Open a report in the browser"]
+    assert report_run(root, capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + REPORT + "\n"
+           "     " + NO_REPORT_FALLBACK + "\n"
+           "\n0 passed, 1 failed\n", "")
 
 
-def test_the_report_check_accepts_a_report_row_with_a_markdown_summary_fallback_wrapped(tmp_path):
-    write(tmp_path, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
+def test_the_report_check_passes_a_report_row_with_a_markdown_summary_fallback_wrapped(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
           "", "Write a Markdown", "summary in chat.")
 
-    assert scan_report_capability(str(tmp_path)) == []
+    assert report_run(root, capsys) == (
+        0, "\naudit tests (#1309, #2499)\n  ok   " + REPORT + "\n\n1 passed, 0 failed\n", "")
 
 
-def test_the_report_check_flags_a_root_with_no_reference_for_its_row_and_its_fallback(tmp_path):
-    assert scan_report_capability(str(tmp_path)) == [
-        "docs/host-capabilities.md: no row for Open a report in the browser",
-        "docs/host-capabilities.md: no fallback for Open a report in the browser"]
+def test_the_report_check_fails_a_root_with_no_reference_for_its_row_and_its_fallback(
+        tmp_path, lint_env, capsys):
+    assert report_run(tmp_path / "root", capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + REPORT + "\n"
+           "     " + NO_REPORT_ROW + "\n"
+           "  FAIL " + REPORT + "\n"
+           "     " + NO_REPORT_FALLBACK + "\n"
+           "\n0 passed, 2 failed\n", "")
 
 
 # --- subagent pool (#3118) ----------------------------------------------------

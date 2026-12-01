@@ -17,8 +17,9 @@ from typing import List, Sequence, Tuple
 from orch import glossary
 from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
-                                     skill_description, skill_md_files, sorted_glob)
-from orch.docs_lint.phrases import scan_names_phrase
+                                     skill_description, skill_entry_files, skill_top_files,
+                                     sorted_glob)
+from orch.docs_lint.phrases import Site, scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
 # name. Each must stay present exactly as written, in the listed order. The
@@ -138,11 +139,6 @@ def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> 
     return found + scan_required_headings(root, pairs)
 
 
-def scan_audit_tests(root: str) -> List[str]:
-    """scan_skill_steps for orch-audit-tests."""
-    return scan_skill_steps(root, "audit-tests", AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS)
-
-
 # A skill's SKILL.md is the entrypoint (capped at 24000 body bytes); path-only
 # or shared detail sections sit in reference files beside it, read on demand.
 # A reference file is a .md file directly in skills/<name>/ other than
@@ -151,7 +147,7 @@ def scan_audit_tests(root: str) -> List[str]:
 def scan_skill_refs(root: str) -> List[str]:
     """One line per reference file its skill's SKILL.md does not name."""
     found: List[str] = []
-    for path in skill_md_files(root):
+    for path in skill_top_files(root):
         directory, base = os.path.split(path)
         if base == "SKILL.md":
             continue
@@ -181,7 +177,8 @@ def scan_spec_review_refs(root: str) -> List[str]:
         found.append(SPEC_PHASE + ": spec phase step 4 does not name orch-spec-review's"
                      " spec-phase.md")
     return found + scan_names_phrase(
-        root, ("skills/orch-spec-review/applying.md|## Applying the answer",), "spec-review apply")
+        root, (Site("skills/orch-spec-review/applying.md", "## Applying the answer"),),
+        "spec-review apply")
 
 
 QUICK = "skills/orch-quick-implement/SKILL.md"
@@ -221,9 +218,7 @@ def scan_skill_description_length(root: str) -> List[str]:
     """One line per skill whose frontmatter description is over 1024
     characters."""
     found: List[str] = []
-    for path in sorted_glob(root, "skills/*/SKILL.md"):
-        if not os.path.isfile(path):
-            continue
+    for path in skill_entry_files(root):
         line = skill_description(path)
         text = line[len("description: "):] if line.startswith("description: ") else line
         if len(text) > 1024:

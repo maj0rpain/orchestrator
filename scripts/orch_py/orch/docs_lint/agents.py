@@ -15,9 +15,8 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 from orch import agent
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, files_present, flat_lines,
-                                     flat_text, md_section, relative, skill_description,
-                                     skill_md_files, sorted_glob, tree_files)
-from orch.docs_lint.names import name_line
+                                     flat_text, md_section, name_line, relative,
+                                     skill_description, skill_top_files, sorted_glob, tree_files)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -41,7 +40,7 @@ def scan_dispatch_copies(root: str) -> List[str]:
     general-purpose agent briefed with a plugin agent's file. A
     general-purpose agent named with no agent file is not the tier."""
     found: List[str] = []
-    for path in skill_md_files(root):
+    for path in skill_top_files(root):
         text = file_text(path)
         if sum("`%s`" % line in text for line in REPORT_LINES) >= 5:
             found.append(relative(root, path) + ": restates the implementer's six report lines")
@@ -70,7 +69,7 @@ def agent_start_files(root: str) -> List[str]:
     """Every file a start site can live in: each skill file, then every .md
     file under agents/ and docs/, at any depth, in byte order, as find lists
     them."""
-    return skill_md_files(root) + tree_files(root, ("agents", "docs"), ".md", links=False)
+    return skill_top_files(root) + tree_files(root, ("agents", "docs"), ".md", links=False)
 
 
 def name_shapes() -> List[Tuple[str, Pattern[str]]]:

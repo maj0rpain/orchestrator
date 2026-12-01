@@ -14,9 +14,9 @@ import pytest
 from conftest import answered, lint_section, write
 from orch import autopilot, autopilot_container, docs_lint
 from orch.docs_lint import docker
+from orch.docs_lint.checks import Check
 from orch.docs_lint.docker import (scan_autopilot_env, scan_build_args, scan_clone_dir,
-                                   scan_cpu_limit, scan_dockerignore_secrets,
-                                   scan_memory_limit)
+                                   scan_dockerignore_secrets)
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -114,52 +114,79 @@ NO_MEM = "docker/compose.yaml: autopilot has no mem_limit: ${ORCH_MEMORY:-0} lin
 NO_SWAP = "docker/compose.yaml: autopilot has no memswap_limit: ${ORCH_MEMORY:-0} line"
 
 
+CPU = "docker/compose.yaml limits CPU from ORCH_CPUS and .env.example documents it"
+MEMORY = "docker/compose.yaml limits memory from ORCH_MEMORY and .env.example documents it"
+AUTOPILOT_DOCS = "\nautopilot docs (#1497)\n"
+
+
 def bare_limits(root):
     """A compose file and an env example under <root> naming no limit."""
     write(root, "docker/compose.yaml", "services:", "  a:", "    restart: no")
     write(root, "docker/.env.example", "# FOO=")
 
 
-def test_a_compose_file_and_env_example_without_orch_cpus_are_flagged(tmp_path):
-    bare_limits(tmp_path)
+def limit_run(root, capsys, label):
+    """(exit code, stdout, stderr) of a run of the registry's autopilot docs
+    section on <root>, its check labelled <label> alone."""
+    checks = [item for item in lint_section("autopilot docs (#1497)", of=docker)
+              if not isinstance(item, Check) or item.label == label]
+    return answered(capsys, docs_lint.main([], str(root), checks))
 
-    assert scan_cpu_limit(str(tmp_path)) == [
-        NO_CPUS, "docker/.env.example: does not mention ORCH_CPUS"]
 
+def test_the_cpu_check_fails_a_compose_file_and_env_example_without_orch_cpus(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    bare_limits(root)
 
-def test_a_cpu_limit_read_from_orch_cpus_and_documented_is_spared(tmp_path):
-    write(tmp_path, "docker/compose.yaml", "services:", "  a:", "    cpus: ${ORCH_CPUS:-0}")
-    write(tmp_path, "docker/.env.example", "# Set ORCH_CPUS to cap the CPUs.")
-
-    assert scan_cpu_limit(str(tmp_path)) == []
+    assert limit_run(root, capsys, CPU) == (
+        1, AUTOPILOT_DOCS + "  FAIL " + CPU + "\n     " + NO_CPUS + "\n"
+           "  FAIL " + CPU + "\n     docker/.env.example: does not mention ORCH_CPUS\n"
+           "\n0 passed, 2 failed\n", "")
 
 
 @pytest.mark.parametrize("line", ["cpus: ${ORCH_CPUS:-0}", "    cpus: ${ORCH_CPUS:-1}",
                                   "    cpus: ${ORCH_CPUS:-0} # capped"])
-def test_a_cpu_line_not_indented_or_not_defaulting_to_0_is_flagged(tmp_path, line):
-    write(tmp_path, "docker/compose.yaml", "services:", "  a:", line)
-    write(tmp_path, "docker/.env.example", "ORCH_CPUS=2")
+def test_the_cpu_check_fails_a_cpu_line_not_indented_or_not_defaulting_to_0(
+        tmp_path, lint_env, capsys, line):
+    root = tmp_path / "root"
+    write(root, "docker/compose.yaml", "services:", "  a:", line)
+    write(root, "docker/.env.example", "ORCH_CPUS=2")
 
-    assert scan_cpu_limit(str(tmp_path)) == [NO_CPUS]
-
-
-def test_a_compose_file_without_either_memory_key_is_flagged_for_both(tmp_path):
-    bare_limits(tmp_path)
-
-    assert scan_memory_limit(str(tmp_path)) == [
-        NO_MEM, NO_SWAP, "docker/.env.example: does not mention ORCH_MEMORY"]
+    assert limit_run(root, capsys, CPU) == (
+        1, AUTOPILOT_DOCS + "  FAIL " + CPU + "\n     " + NO_CPUS + "\n"
+           "\n0 passed, 1 failed\n", "")
 
 
-def test_a_compose_file_with_mem_limit_but_no_memswap_limit_is_flagged(tmp_path):
-    write(tmp_path, "docker/compose.yaml", "services:", "  a:", "    mem_limit: ${ORCH_MEMORY:-0}")
-    write(tmp_path, "docker/.env.example", "ORCH_MEMORY=")
+def test_the_memory_check_fails_a_compose_file_without_either_memory_key_for_both(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    bare_limits(root)
 
-    assert scan_memory_limit(str(tmp_path)) == [NO_SWAP]
+    assert limit_run(root, capsys, MEMORY) == (
+        1, AUTOPILOT_DOCS + "  FAIL " + MEMORY + "\n     " + NO_MEM + "\n"
+           "  FAIL " + MEMORY + "\n     " + NO_SWAP + "\n"
+           "  FAIL " + MEMORY + "\n     docker/.env.example: does not mention ORCH_MEMORY\n"
+           "\n0 passed, 3 failed\n", "")
 
 
-def test_a_root_with_no_docker_files_is_flagged_for_every_limit_line(tmp_path):
-    assert scan_memory_limit(str(tmp_path)) == [
-        NO_MEM, NO_SWAP, "docker/.env.example: does not mention ORCH_MEMORY"]
+def test_the_memory_check_fails_a_compose_file_with_mem_limit_but_no_memswap_limit(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, "docker/compose.yaml", "services:", "  a:", "    mem_limit: ${ORCH_MEMORY:-0}")
+    write(root, "docker/.env.example", "ORCH_MEMORY=")
+
+    assert limit_run(root, capsys, MEMORY) == (
+        1, AUTOPILOT_DOCS + "  FAIL " + MEMORY + "\n     " + NO_SWAP + "\n"
+           "\n0 passed, 1 failed\n", "")
+
+
+def test_the_memory_check_fails_a_root_with_no_docker_files_for_every_limit_line(
+        tmp_path, lint_env, capsys):
+    assert limit_run(tmp_path / "root", capsys, MEMORY) == (
+        1, AUTOPILOT_DOCS + "  FAIL " + MEMORY + "\n     " + NO_MEM + "\n"
+           "  FAIL " + MEMORY + "\n     " + NO_SWAP + "\n"
+           "  FAIL " + MEMORY + "\n     docker/.env.example: does not mention ORCH_MEMORY\n"
+           "\n0 passed, 3 failed\n", "")
 
 
 # --- every autopilot setting's variable is in the env example (#3103) --------
