@@ -87,29 +87,32 @@ HISTORY = {
 }
 
 
-@pytest.fixture
-def old_names_root(tmp_path):
-    """A repo tracking every old-name, live-name and history file above, and
-    an untracked note naming improve-tests."""
-    return tracked(tmp_path / "root", dict(RENAMED, **LIVE, **HISTORY),
+@pytest.fixture(scope="module")
+def old_names_findings(tmp_path_factory):
+    """scan_old_names' findings, a tuple, over a repo tracking every old-name,
+    live-name and history file above, and an untracked note naming
+    improve-tests."""
+    root = tracked(tmp_path_factory.mktemp("old-names") / "root",
+                   dict(RENAMED, **LIVE, **HISTORY),
                    untracked=[(".orchestrator/notes.md", "Run improve-tests.\n")])
+    return tuple(scan_old_names(root))
 
 
 @pytest.mark.parametrize("path", sorted(RENAMED))
 def test_an_old_skill_or_command_name_in_a_tracked_file_is_flagged_with_its_line(
-        old_names_root, path):
-    assert flagged(scan_old_names(old_names_root), path) == [
+        old_names_findings, path):
+    assert flagged(old_names_findings, path) == [
         "%s:1: %s: %s" % (path, OLD, RENAMED[path].rstrip("\n"))]
 
 
 @pytest.mark.parametrize("path", sorted(LIVE))
-def test_the_live_names_are_spared(old_names_root, path):
-    assert flagged(scan_old_names(old_names_root), path) == []
+def test_the_live_names_are_spared(old_names_findings, path):
+    assert flagged(old_names_findings, path) == []
 
 
 def test_history_tests_out_of_scope_notes_and_untracked_files_may_name_the_old_ones(
-        old_names_root):
-    assert [line for line in scan_old_names(old_names_root)
+        old_names_findings):
+    assert [line for line in old_names_findings
             if line.split(":", 1)[0] not in RENAMED] == []
 
 
