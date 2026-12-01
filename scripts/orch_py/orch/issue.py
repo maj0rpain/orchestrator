@@ -14,7 +14,6 @@ primitive: fold-in choreography belongs in the calling skill's prose.
 """
 from __future__ import annotations
 
-import json
 import os
 from typing import List, Mapping, Optional
 
@@ -22,6 +21,7 @@ from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
     die,
     file_write_atomic,
+    jq_tostring,
     list_join,
     plain_number,
     state_word,
@@ -122,10 +122,7 @@ class Issue:
         published["comments"] = [
             {field: c.get(field) for field in ("author", "createdAt", "body")} for c in kept
         ]
-        # jq escapes DEL, which Python's encoder leaves as it is; a DEL can
-        # only stand inside a string.
-        return json.dumps(published, ensure_ascii=False, separators=(",", ":")) \
-            .replace("\x7f", "\\u007f")
+        return jq_tostring(published)
 
     def comments(self, args: List[str]) -> int:
         """Writes the issue's trusted comments to the file in the rendered

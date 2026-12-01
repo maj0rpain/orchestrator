@@ -17,6 +17,7 @@ from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, SESSIONS, CountingGh, Unpar
                       comments_of, orch_pr, prs_of, read, snapshot)
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
+from orch.pr import listed_body
 from orch.repo import REPO_REMEDY, RepoPin
 
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
@@ -877,6 +878,16 @@ def test_read_takes_leading_zeros_as_the_number_without_them(root, seed, capsys,
                    gh=listing(seed, *lines)) == 0
     assert capsys.readouterr() == ("", "")
     assert pr_md.read_text() == text
+
+
+@pytest.mark.parametrize("encoded, body", [
+    ('["Refs #12","ü"]', '["Refs #12","ü"]'),
+    ('{"body":"Refs #12"}', '{"body":"Refs #12"}'),
+    ("null", "null"),
+    ("4.5", "4.5"),
+], ids=["array", "object", "null", "number"])
+def test_a_listed_body_that_is_no_string_reads_as_jq_s_compact_text(encoded, body):
+    assert listed_body(encoded) == body
 
 
 def test_read_of_012_with_no_pr_naming_issue_12_names_issue_12(root, seed, capsys, pr_md):

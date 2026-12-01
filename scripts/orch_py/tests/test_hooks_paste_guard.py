@@ -555,6 +555,47 @@ def test_an_entry_the_scan_cannot_read_allows(tmp_path, armed, decide, refused, 
     assert decide(t) == "allow"
 
 
+@pytest.mark.parametrize("decide, refused", LEGS)
+def test_a_bash_call_whose_input_is_no_object_allows(tmp_path, armed, decide, refused):
+    t = Transcript(tmp_path / "input-string.jsonl", armed)
+    t.entry("assistant", [{"type": "tool_use", "id": "toolu_x", "name": "Bash",
+                           "input": APPLY_COMMAND}])
+
+    assert decide(t) == "allow"
+
+
+@pytest.mark.parametrize("decide, refused", LEGS)
+@pytest.mark.parametrize("command, disarms", [
+    (["bash", APPLY_COMMAND], True),
+    ({"run": APPLY_COMMAND}, True),
+    (None, False),
+    (False, False),
+    (7, False),
+], ids=["array", "object", "null", "false", "number"])
+def test_a_bash_command_that_is_no_string_reads_as_jq_s_text_or_empty(
+        tmp_path, armed, decide, refused, command, disarms):
+    t = Transcript(tmp_path / "command.jsonl", armed).bash("toolu_p1", command)
+
+    assert decide(t) == ("allow" if disarms else refused)
+
+
+@pytest.mark.parametrize("decide, refused", LEGS)
+@pytest.mark.parametrize("view_text, text, pastes", [
+    ("4242\n", 4242, True),
+    ("null\n", None, False),
+    ("false\n", False, False),
+], ids=["number", "null", "false"])
+def test_a_text_block_that_is_no_string_reads_as_jq_s_text_or_empty(
+        tmp_path, decide, refused, view_text, text, pastes):
+    (tmp_path / "words").mkdir()
+    view = tmp_path / "words" / "view.md"
+    view.write_text(view_text)
+    t = Transcript(tmp_path / "text.jsonl").check("toolu_c1", "batch", view)
+    t.entry("assistant", [{"type": "text", "text": text}])
+
+    assert decide(t) == ("allow" if pastes else refused)
+
+
 # --- the re-read window
 
 

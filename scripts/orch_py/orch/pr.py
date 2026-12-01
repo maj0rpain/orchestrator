@@ -54,13 +54,12 @@ from orch.autopilot import iso_epoch
 from orch.base import base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
-from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
-                         plain_number, read_raw, stdout_write, temp_text_file, warn)
+from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, jq_tostring,
+                         lines_of, plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_pr,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (GhFailed, Unparsed, adapter_of, gh_or_die, gh_reason, jq_text,
-                     label_listed)
+from orch.gh import GhFailed, Unparsed, adapter_of, gh_or_die, gh_reason, label_listed
 from orch.git import Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.review import ci_ready_gate
@@ -751,12 +750,14 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
 def listed_body(encoded: str) -> str:
     """A PR body as the open-PR listing carries it, a JSON string, decoded
     as `jq -r .` decodes it under a `$(...)` capture: every trailing newline
-    dropped. Unparsed when it is no JSON."""
+    dropped. A body that decodes to an array or object is written as jq's
+    tostring writes it, compact on one line, where `jq -r` would pretty-print
+    it: GitHub answers neither here. Unparsed when it is no JSON."""
     try:
         value = json.loads(encoded)
     except ValueError:
         raise Unparsed("a body that is no JSON") from None
-    return jq_text(value).rstrip("\n")
+    return jq_tostring(value).rstrip("\n")
 
 
 def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
