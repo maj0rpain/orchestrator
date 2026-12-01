@@ -1,6 +1,8 @@
 """The open-issue read beside the gh adapter's state reads: one read of an
-issue's labels, and its body when asked, refusing one that is not open -
-messages as the bash open_issue_read worded them."""
+issue's labels, and its body when asked, and a failed read naming the issue
+as given - messages as the bash open_issue_read worded them. Its refusal of
+an issue that is not open, and its unhinted failed read, are checked through
+the finding-triage noun's scan."""
 from __future__ import annotations
 
 import pytest
@@ -22,13 +24,6 @@ def test_an_open_issue_answers_its_labels_and_its_body_when_asked(seed):
         ["review:nit", "needs-triage"], "The finding.")
 
 
-def test_an_issue_that_is_not_open_dies_with_the_message_given(seed, capsys):
-    seed.issue(5, "closed", "review:nit")
-
-    assert died_of(capsys, lambda: open_issue_read(fake(seed), "5", NOT_OPEN, body=True)) == (
-        1, "", "orch: " + NOT_OPEN + "\n")
-
-
 @pytest.mark.parametrize("body, operation", [
     (False, "adapter_issue_state_labels"), (True, "adapter_issue_state_labels_body"),
 ])
@@ -40,10 +35,3 @@ def test_a_failed_read_dies_naming_the_issue_as_given_and_the_hint(seed, capsys,
                                                    hint="no member was touched")) == (
         1, "", "orch: gh could not read issue #047: HTTP 502: Bad Gateway"
                " - no member was touched\n")
-
-
-def test_a_failed_read_with_no_hint_dies_with_gh_s_reason_alone(seed, capsys):
-    seed.fail("adapter_issue_state_labels", GH_502)
-
-    assert died_of(capsys, lambda: open_issue_read(fake(seed), "5", NOT_OPEN)) == (
-        1, "", "orch: gh could not read issue #5: HTTP 502: Bad Gateway\n")

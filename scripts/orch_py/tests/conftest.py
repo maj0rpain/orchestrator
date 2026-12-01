@@ -28,11 +28,12 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, issue, pr, review, review_pass, spec_review, ticket_worktree,
-                  verification)
+from orch import (audit, autopilot, finding_triage, issue, pr, review, review_pass, spec_review,
+                  ticket_worktree, verification)
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, Worktree
+from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
 from orch.triage_labels import LABELS_DOC
@@ -957,6 +958,23 @@ def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):
     try:
         return issue.run(list(argv), CHECKOUT, gh=gh, git=git or FakeGit(toplevel=CHECKOUT),
                          env=env)
+    except SystemExit as died:
+        return died.code
+
+
+def orch_finding_triage(seed, git, *argv, env=None, gh_class=FakeGh, fate=lines_fate,
+                        mkstemp=tempfile.mkstemp):
+    """`orch.sh finding-triage <argv>` in-process, in the checkout of the git
+    adapter <git>, under <env> (empty when None), with the Lines fate <fate>
+    and the temporary-file maker <mkstemp>, and a <gh_class> - FakeGh or a
+    subclass - on <seed>'s store pinned to <git>'s origin as its gh adapter:
+    its exit code, a SystemExit's included."""
+    env = {} if env is None else env
+    pin = RepoPin(env, git)
+    gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
+    try:
+        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
+                                  fate=fate, mkstemp=mkstemp)
     except SystemExit as died:
         return died.code
 

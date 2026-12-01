@@ -5,12 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, labels_doc
-from orch import finding_triage
-from orch.gh_fake import FakeGh
+from conftest import CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, labels_doc, orch_finding_triage
 from orch.git import FakeGit
 from orch.lines_fate import Fate
-from orch.repo import RepoPin
 
 HEAD = "a" * 40
 FIX = "f" * 40
@@ -61,27 +58,16 @@ class Fates:
         return self.fates.get(path, Fate("unchanged", ""))
 
 
-def orch_finding_triage(seed, *argv, git=None, fate=None, env=None):
-    """`orch.sh finding-triage <argv>` in-process: its exit code, a
-    SystemExit's included."""
-    env = {} if env is None else env
-    git = repo() if git is None else git
-    pin = RepoPin(env, git)
-    gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
-    try:
-        return finding_triage.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                                  fate=Fates() if fate is None else fate)
-    except SystemExit as died:
-        return died.code
+def triage(seed, *argv, git=None, fate=None):
+    """orch_finding_triage of <argv> in the checkout <git> - repo()'s when
+    None - with the fake Lines fate <fate>, Fates()'s when None."""
+    return orch_finding_triage(seed, repo() if git is None else git, *argv,
+                               fate=Fates() if fate is None else fate)
 
 
 def scan(seed, *argv, **kwargs):
-    """`orch.sh finding-triage scan <argv>` in-process, as orch_finding_triage."""
-    return orch_finding_triage(seed, "scan", *argv, **kwargs)
-
-
-def lines(out):
-    return out.splitlines()
+    """`orch.sh finding-triage scan <argv>` in-process, as triage."""
+    return triage(seed, "scan", *argv, **kwargs)
 
 
 def test_each_finding_prints_its_six_tab_separated_columns_in_issue_order(seed, capsys):
@@ -201,7 +187,7 @@ def test_only_open_untriaged_filed_findings_are_listed(seed, capsys):
     finding(seed, 12, ["review:blocking", "needs-triage"], "`src/other.sh:2` at " + HEAD)
 
     assert scan(seed) == 0
-    assert [line.split("\t")[0] for line in lines(capsys.readouterr().out)] == ["1"]
+    assert [line.split("\t")[0] for line in capsys.readouterr().out.splitlines()] == ["1"]
 
 
 def test_a_finding_with_two_filed_severities_is_scanned_once(seed, capsys):
@@ -235,7 +221,7 @@ def test_all_lists_every_open_filed_finding_with_its_triage_state(seed, capsys):
     finding(seed, 24, ["review:nit", "wontfix"], "`src/other.sh:2` at " + HEAD, state="closed")
 
     assert scan(seed, "--all") == 0
-    assert [line.split("\t")[::5] for line in lines(capsys.readouterr().out)] == [
+    assert [line.split("\t")[::5] for line in capsys.readouterr().out.splitlines()] == [
         ["20", "-"], ["21", "needs-info,ready-for-human"], ["22", "wontfix"],
         ["23", "needs-triage,ready-for-agent"]]
 
@@ -344,6 +330,6 @@ def test_a_failed_fetch_of_the_default_branch_dies_before_any_line(seed, capsys)
 
 @pytest.mark.parametrize("argv", [[], ["prune"]])
 def test_an_unknown_verb_dies_with_the_noun_s_usage(seed, capsys, argv):
-    assert orch_finding_triage(seed, *argv) == 1
+    assert triage(seed, *argv) == 1
     assert capsys.readouterr() == (
         "", "orch: usage: orch.sh finding-triage <scan|apply|bundle> ...\n")
