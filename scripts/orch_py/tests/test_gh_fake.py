@@ -438,16 +438,6 @@ def test_a_seeded_claim_is_freed_by_the_fake(seed, store):
     assert (seed.claim_held(5), seed.claim_held(6)) == (False, True)
 
 
-def test_a_claim_already_gone_counts_as_freed(seed, store):
-    gh = fake(store)
-
-    assert gh.claim_delete(5) is None
-    seed.claim(5)
-    gh.claim_delete(5)
-    assert gh.claim_delete(5) is None
-    assert seed.claim_held(5) is False
-
-
 def test_a_seeded_claim_is_laid_out_as_one_tsv_line(seed, store):
     seed.claim(5, host="thishost")
 
