@@ -35,11 +35,11 @@ import re
 import stat
 from typing import List, Optional, Sequence, Union
 
-from orch.common import SPACE, byte_lines, printed, read_bytes, stderr_write, stdout_write
+from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
 from orch.git import Git
 from orch.shell_code import top_level
 
-Path = Union[str, bytes, "os.PathLike[str]"]
+StrOrBytesPath = Union[str, bytes, "os.PathLike[str]"]
 
 USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
 LIMIT = 80
@@ -158,7 +158,7 @@ def collation_key(path: bytes):
     return (locale.strxfrm(os.fsdecode(path)), path)
 
 
-def root_findings(root: Path) -> List[bytes]:
+def root_findings(root: StrOrBytesPath) -> List[bytes]:
     """The findings of every covered file under <root>, a directory, in the
     order the locale's collation gives their paths."""
     top = os.fsencode(root)
@@ -175,7 +175,9 @@ def _physical(directory: bytes) -> bytes:
     return os.path.realpath(directory or b".")
 
 
-def files_findings(files: Sequence[Path], root: Optional[Path] = None) -> List[bytes]:
+def files_findings(
+    files: Sequence[StrOrBytesPath], root: Optional[StrOrBytesPath] = None
+) -> List[bytes]:
     """The findings of each of <files> in turn, each named by its path inside
     <root> (a directory, resolved physically), else inside its own repo root
     as git reads it; a file that is not a regular file, lies outside its root
@@ -228,5 +230,5 @@ def main(argv: Sequence[str]) -> int:
     else:
         stderr_write(USAGE)
         return 2
-    stdout_write(printed(findings).decode("utf-8", "surrogateescape"))
+    stdout_write(join_lines(findings).decode("utf-8", "surrogateescape"))
     return 0

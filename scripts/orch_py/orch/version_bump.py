@@ -29,7 +29,7 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import SPACE, byte_lines, printed, read_bytes, stderr_write, stdout_write
+from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
@@ -221,8 +221,8 @@ def bump(root: str, entries: List[str]) -> str:
     for pj in manifests:
         pj.lines[pj.version] = pj.lines[pj.version].replace(old, quoted, 1)
         written(root, pj.path, b"\n".join(pj.lines))
-    entry = b"## %s\n\n" % new.encode() + b"".join(printed(prose) + b"\n" for prose in proses)
-    written(root, CHANGELOG, printed(log[:top]) + entry + printed(log[top:]))
+    entry = b"## %s\n\n" % new.encode() + b"".join(join_lines(prose) + b"\n" for prose in proses)
+    written(root, CHANGELOG, join_lines(log[:top]) + entry + join_lines(log[top:]))
     for name in entries:
         removed(root, FRAGMENTS + "/" + name)
     return new

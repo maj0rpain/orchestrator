@@ -242,7 +242,7 @@ class _Scanner:
             prev = c
             i += 1
 
-    def line(self, line: bytes) -> bool:
+    def step(self, line: bytes) -> bool:
         """<line>'s top-level flag, stepping the state past it and leaving
         its words view in self.words."""
         if self.current:
@@ -275,7 +275,7 @@ def top_level(lines: Iterable[bytes]) -> List[bool]:
     """Each of one file's <lines>' top-level flag: True when the line starts
     outside any open quote, substitution, arithmetic or heredoc."""
     scanner = _Scanner()
-    return [scanner.line(line) for line in lines]
+    return [scanner.step(line) for line in lines]
 
 
 def words(lines: Iterable[bytes]) -> List[bytes]:
@@ -286,7 +286,7 @@ def words(lines: Iterable[bytes]) -> List[bytes]:
     scanner = _Scanner()
     views: List[bytes] = []
     for line in lines:
-        scanner.line(line)
+        scanner.step(line)
         views.append(scanner.words)
     return views
 

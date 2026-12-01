@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.0.48
+
+Internal renames and test cuts in the width checker's area: the width hook's
+runner builder is `shellcheck_runner`, the shell scanner's per-line method is
+`step`, `orch.common`'s inverse of `byte_lines` is `join_lines`, and the width
+module's path alias is `StrOrBytesPath`. Four width and width-hook tests or
+cases that re-asserted coverage held elsewhere are cut. No behaviour changes.
+
 ## 7.0.47
 
 Tidy the autopilot container's entrypoint and the docker adapter, with no
