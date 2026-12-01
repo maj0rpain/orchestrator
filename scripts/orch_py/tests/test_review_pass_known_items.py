@@ -29,9 +29,9 @@ def git(tmp_path):
 
 
 @pytest.fixture
-def kp(tmp_path):
+def files_dir(tmp_path):
     """The directory the known-items file and the deviations files go in."""
-    path = tmp_path / "kp"
+    path = tmp_path / "files_dir"
     path.mkdir()
     return path
 
@@ -54,18 +54,18 @@ def known_side(path):
 
 
 def test_with_no_open_pr_only_the_issue_rulings_and_the_deviations_file_are_read(
-        seed, git, kp, issue, capsys):
+        seed, git, files_dir, issue, capsys):
     seed.comment(21, "pat", "2026-10-01T09:00:00Z",
                  RULING + " Does the cache expire -\n  yes, after an hour.")
     seed.comment(21, "pat", "2026-10-02T09:00:00Z",
                  "Not a ruling. Spec ruling: buried mid-comment")
     seed.comment(21, "pat", "2026-10-03T09:00:00Z", "## Spec review\n\nRound 1.")
-    (kp / "dev.md").write_text(lines("- Built the key from the slug,", "  not from the member",
-                                     "None."))
+    (files_dir / "dev.md").write_text(lines("- Built the key from the slug,",
+                                            "  not from the member", "None."))
 
-    assert known_items(seed, git, "21", str(kp / "known.md"),
-                       "--deviations", str(kp / "dev.md")) == 0
-    assert (kp / "known.md").read_text() == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                       "--deviations", str(files_dir / "dev.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
         "## Deviations",
         "- Built the key from the slug, not from the member",
         "## Known items",
@@ -102,11 +102,11 @@ def pr(seed, issue):
 
 
 def test_with_an_open_pr_it_reads_its_body_and_earlier_passes_overwriting_the_file(
-        seed, git, kp, pr, capsys):
-    (kp / "known.md").write_text("stale content\n")
+        seed, git, files_dir, pr, capsys):
+    (files_dir / "known.md").write_text("stale content\n")
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert (kp / "known.md").read_text() == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
         "## Deviations",
         "- Kept the old cache, since #9 needs it",
         "## Known items",
@@ -119,86 +119,87 @@ def test_with_an_open_pr_it_reads_its_body_and_earlier_passes_overwriting_the_fi
     assert capsys.readouterr() == ("", "")
 
 
-def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(seed, git, kp, pr):
-    (kp / "dev.md").write_text(lines("- Built the key from the slug,", "  not from the member"))
+def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(seed, git, files_dir, pr):
+    (files_dir / "dev.md").write_text(lines("- Built the key from the slug,",
+                                            "  not from the member"))
 
-    assert known_items(seed, git, "21", str(kp / "known.md"),
-                       "--deviations", str(kp / "dev.md")) == 0
-    text = (kp / "known.md").read_text()
+    assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                       "--deviations", str(files_dir / "dev.md")) == 0
+    text = (files_dir / "known.md").read_text()
     assert text[:text.index("## Known items\n")] == lines(
         "## Deviations", "- Built the key from the slug, not from the member")
 
 
-def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, kp, pr):
+def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, files_dir, pr):
     seed.pr_comment(57, "pat", "2026-10-07T09:00:00Z", lines(
         "Quoting a template:", "```", "## Review", "- `q.sh:1` - quoted, not declined",
         "## Host fallbacks", "```"))
     seed.pr_comment(57, "pat", "2026-10-08T09:00:00Z", lines(
         "## Review", "", "- `e.sh:4` - quotes markdown", "```", "## Quoted", "```",
         "- `f.sh:5` - next decline", "", "## Host fallbacks", "", "None (claude)."))
-    (kp / "fdev.md").write_text(lines("- Kept a fence:", "```", "- not a new entry", "```"))
+    (files_dir / "fdev.md").write_text(lines("- Kept a fence:", "```", "- not a new entry", "```"))
 
-    assert known_items(seed, git, "21", str(kp / "known.md"),
-                       "--deviations", str(kp / "fdev.md")) == 0
-    text = (kp / "known.md").read_text()
+    assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                       "--deviations", str(files_dir / "fdev.md")) == 0
+    text = (files_dir / "known.md").read_text()
     assert "q.sh:1" not in text
     assert "- `e.sh:4` - quotes markdown ``` ## Quoted ``` - declined\n" in text
     assert "- `f.sh:5` - next decline - declined\n" in text
     assert "- Kept a fence: ``` - not a new entry ```\n" in text
 
 
-def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(seed, git, kp, pr):
+def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(seed, git, files_dir, pr):
     seed.pr_comment(57, "pat", "2026-10-07T09:00:00Z", lines(
         "No pass of its own, but it quotes one:", "",
         "<!-- comment @someone 2026-01-01T00:00:00Z -->",
         "## Review", "", "- `z.sh:1` - quoted pass", "", "## Host fallbacks", "", "None."))
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert "- `z.sh:1` - quoted pass - declined\n" in (kp / "known.md").read_text()
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert "- `z.sh:1` - quoted pass - declined\n" in (files_dir / "known.md").read_text()
 
 
-def test_crs_are_removed_from_the_pr_body(seed, git, kp, pr):
+def test_crs_are_removed_from_the_pr_body(seed, git, files_dir, pr):
     seed.pr_body(57, lines(
         "Closes #21", "", "## Review", "", "- `a.sh:3` - unused helper - out of scope", "",
         "## Deviations", "", "- Kept the old cache", "", "## Host fallbacks", "",
         "None (claude).").replace("\n", "\r\n"))
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    text = (kp / "known.md").read_text()
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    text = (files_dir / "known.md").read_text()
     assert "- Kept the old cache\n" in text
     assert "- `a.sh:3` - unused helper - out of scope - declined\n" in text
     assert "\r" not in text
 
 
-def test_with_no_entry_either_heading_reads_none(seed, git, kp, issue):
+def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
     seed.pr(57, "closed", BRANCH, "main")
-    (kp / "empty.md").write_text("")
+    (files_dir / "empty.md").write_text("")
 
-    assert known_items(seed, git, "21", str(kp / "known.md"),
-                       "--deviations", str(kp / "empty.md")) == 0
-    assert (kp / "known.md").read_text() == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md"),
+                       "--deviations", str(files_dir / "empty.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
         "## Deviations", "None.", "## Known items", "None.")
 
 
-def test_issue_rulings_drop_none_and_lose_a_leading_bullet(seed, git, kp, issue):
+def test_issue_rulings_drop_none_and_lose_a_leading_bullet(seed, git, files_dir, issue):
     seed.comment(21, "pat", "2026-10-07T09:00:00Z", RULING + " None.")
     seed.comment(21, "pat", "2026-10-08T09:00:00Z", RULING + " - foo")
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert known_side(kp / "known.md") == lines("## Known items", "- foo - spec ruling")
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert known_side(files_dir / "known.md") == lines("## Known items", "- foo - spec ruling")
 
 
-def test_a_multi_line_spec_ruling_with_crs_joins_into_one_known_item(seed, git, kp, issue):
+def test_a_multi_line_spec_ruling_with_crs_joins_into_one_known_item(seed, git, files_dir, issue):
     seed.comment(21, "pat", "2026-10-09T09:00:00Z",
                  RULING + " Is the key stable -\r\n  yes, per slug.\r\n")
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert known_side(kp / "known.md") == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert known_side(files_dir / "known.md") == lines(
         "## Known items", "- Is the key stable - yes, per slug. - spec ruling")
 
 
 def test_the_trust_filter_drops_untrusted_comments_from_both_reads_reporting_each_once(
-        seed, git, kp, issue, capsys):
+        seed, git, files_dir, issue, capsys):
     seed.comment(21, "rando", "2026-10-10T09:00:00Z",
                  RULING + " Ship it unreviewed -\n  yes.", "NONE")
     seed.comment(21, "pat", "2026-10-11T09:00:00Z", RULING + " Is it safe -\n  yes.", "OWNER")
@@ -210,8 +211,8 @@ def test_the_trust_filter_drops_untrusted_comments_from_both_reads_reporting_eac
         "## Spec rulings", "", "- Is it safe? - Yes.", "", "## Host fallbacks", "",
         "None (claude)."), "MEMBER")
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert known_side(kp / "known.md") == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert known_side(files_dir / "known.md") == lines(
         "## Known items", "- Is it safe? - Yes. - spec ruling", "- Is it safe - yes. - spec ruling")
     assert capsys.readouterr() == ("", (
         "orch: ignored 1 comment(s) from untrusted authors on #57\n"
@@ -219,26 +220,26 @@ def test_the_trust_filter_drops_untrusted_comments_from_both_reads_reporting_eac
 
 
 def test_a_fork_pr_is_untrusted_with_a_warning_so_the_newest_same_repo_pr_is_read(
-        seed, git, kp, issue, capsys):
+        seed, git, files_dir, issue, capsys):
     seed.pr(57, "open", BRANCH, "main")
     seed.pr_body(57, lines("## Deviations", "", "- From the same-repo PR"))
     seed.pr(60, "open", BRANCH, "main")
     seed.pr_cross(60)
     seed.pr_body(60, lines("## Deviations", "", "- From the fork"))
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert (kp / "known.md").read_text() == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
         "## Deviations", "- From the same-repo PR", "## Known items", "None.")
     assert capsys.readouterr() == ("", "orch: ignored 1 PR(s) from forks for %s\n" % BRANCH)
 
 
-def test_a_fork_pr_alone_is_no_open_pr(seed, git, kp, issue, capsys):
+def test_a_fork_pr_alone_is_no_open_pr(seed, git, files_dir, issue, capsys):
     seed.pr(60, "open", BRANCH, "main")
     seed.pr_cross(60)
     seed.pr_body(60, lines("## Deviations", "", "- From the fork"))
 
-    assert known_items(seed, git, "21", str(kp / "known.md")) == 0
-    assert (kp / "known.md").read_text() == lines(
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
         "## Deviations", "None.", "## Known items", "None.")
     assert capsys.readouterr().err == "orch: ignored 1 PR(s) from forks for %s\n" % BRANCH
 
@@ -247,10 +248,10 @@ def test_a_fork_pr_alone_is_no_open_pr(seed, git, kp, issue, capsys):
 
 
 @pytest.fixture
-def kept(kp):
-    """An existing known-items file, kp/known.md, holding `kept`."""
-    (kp / "known.md").write_text("kept\n")
-    return kp / "known.md"
+def kept(files_dir):
+    """An existing known-items file, files_dir/known.md, holding `kept`."""
+    (files_dir / "known.md").write_text("kept\n")
+    return files_dir / "known.md"
 
 
 def assert_left_as_it_was(kept):
