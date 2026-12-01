@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.0.20
+
+`orch.sh` now starts the `orch` package by `exec`ing the entry script
+`scripts/orch_py/orch_entry.py` in place of its `-c` bootstrap string. Python
+puts the script's own directory first on `sys.path`, never the caller's, so a
+`json.py` or `orch.py` in the working directory still shadows nothing, and
+every noun's arguments, streams, exit code and pid are as before. The tests now
+run that file rather than a hand-written copy of the bootstrap; the
+closed-pipe checks for `help`, a long `handoff section` and a long `state get`
+move to the cheaper entry-point check, and the unknown-noun test is renamed.
+
 ## 7.0.19
 
 The verification noun's record has its own type, `RunRecord`, in place of a
