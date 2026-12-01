@@ -1482,6 +1482,34 @@ def test_the_pr_readers_answer_none_or_empty_for_what_the_store_lacks(seed):
     assert (seed.pr_body_of(4), seed.pr_comments_of(4), seed.pr_state_of(9)) == (None, [], None)
 
 
+def test_a_created_pr_s_branches_title_and_labels_read_back(seed, store, tmp_path):
+    seed.label("Needs-Human", "0e8a16", "")
+    seed.next_pr(40)
+    body = tmp_path / "body.md"
+    body.write_text("Closes #3\n")
+
+    fake(store).pr_create("main", "orch/3-x", "New PR", str(body), labels=["needs-human", "bug"])
+
+    assert (seed.pr_head_of(40), seed.pr_base_of(40), seed.pr_title_of(40),
+            seed.pr_labels_of(40)) == ("orch/3-x", "main", "New PR", ["Needs-Human", "bug"])
+
+
+def test_the_pr_branch_title_and_label_readers_answer_none_or_empty_where_absent(seed):
+    assert (seed.pr_head_of(9), seed.pr_base_of(9), seed.pr_title_of(9),
+            seed.pr_labels_of(9)) == (None, None, None, [])
+
+
+def test_checks_reads_count_each_checks_read_zero_before_any(seed, store):
+    seed.pr(5, "open", "topic", "main")
+    seed.checks(5, "required", "green")
+    before = seed.checks_reads(5)
+    gh = fake(store)
+    gh.pr_checks(5, "required")
+    gh.pr_checks(5, "all")
+
+    assert (before, seed.checks_reads(5)) == (0, 2)
+
+
 def test_the_edge_readers_answer_the_lists_in_order_empty_where_absent(seed):
     seed.sub_issue(10, 12)
     seed.sub_issue(10, 11)
@@ -1527,6 +1555,27 @@ def test_a_comment_posted_under_no_comment_url_answers_no_url_but_lands(seed, st
 
     assert fake(store).issue_comment_url(5, str(note)) == ""
     assert seed.comments_of(5) == ["A note."]
+
+
+def test_a_pr_title_seeded_reads_back_and_is_what_a_retitle_replaces(seed, store):
+    seed.pr(50, "open", "topic", "main")
+    seed.pr_title(50, "old title")
+    seeded = seed.pr_title_of(50)
+    fake(store).pr_title_edit(50, "New title")
+
+    assert (seeded, seed.pr_title_of(50)) == ("old title", "New title")
+
+
+def test_labels_seeded_as_dropped_never_land_on_a_created_pr(seed, store, tmp_path):
+    seed.next_pr(40)
+    seed.pr_label_drops("needs review", "wip")
+    body = tmp_path / "body.md"
+    body.write_text("Closes #3\n")
+
+    fake(store).pr_create("main", "orch/3-x", "New PR", str(body),
+                          labels=["ci", "needs review", "wip"])
+
+    assert seed.pr_labels_of(40) == ["ci"]
 
 
 def test_an_emptied_quota_answers_no_pool_then_only_the_pools_seeded_after(seed, store):

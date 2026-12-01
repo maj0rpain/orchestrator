@@ -20,10 +20,11 @@ FakeStore seeds and reads back the store, for a test that runs orch.sh on
 it. Its readers answer the parsed values the fake itself reads, through the
 same per-field functions FakeGh reads and writes through: state_of,
 labels_of, title_of, body_of, comments_of, reason_of and duplicate_of for an
-issue; pr_state_of, pr_body_of, pr_comments_of and draft_of for a PR;
-pr_numbers, blockers_of, sub_issues_of, repo_labels and comment_reads; and
-evidence_reads, reruns, gh_calls and claim_held. A single value it lacks
-reads as None, a list as empty.
+issue; pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
+pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers, blockers_of,
+sub_issues_of, repo_labels and comment_reads; and evidence_reads,
+checks_reads, reruns, gh_calls and claim_held. A single value it lacks reads
+as None, a list as empty.
 
 The store's layout (#280), the one statement of it:
 
@@ -1303,8 +1304,9 @@ class FakeStore:
     """Seeds the store at <store> and reads it back, in the layout this
     module's docstring states. The readers - state_of, labels_of, title_of,
     body_of, comments_of, reason_of, duplicate_of, pr_state_of, pr_body_of,
-    pr_comments_of, draft_of, pr_numbers, blockers_of, sub_issues_of,
-    repo_labels, comment_reads, evidence_reads, reruns, gh_calls and
+    pr_comments_of, draft_of, pr_head_of, pr_base_of, pr_title_of,
+    pr_labels_of, pr_numbers, blockers_of, sub_issues_of, repo_labels,
+    comment_reads, evidence_reads, checks_reads, reruns, gh_calls and
     claim_held - answer parsed values: a single value its trailing newline
     dropped, or None where absent; a body raw, or None; a list empty where
     absent."""
@@ -1372,6 +1374,9 @@ class FakeStore:
     def pr_body(self, n: int, body: str) -> None:
         _pr_body_write(self.store, n, body)
 
+    def pr_title(self, n: int, title: str) -> None:
+        file_write(_pr_path(self.store, n, "title"), title + "\n")
+
     def pr_draft(self, n: int) -> None:
         """PR #n a draft."""
         file_write(_pr_path(self.store, n, "draft"), "")
@@ -1379,6 +1384,12 @@ class FakeStore:
     def pr_labels(self, n: int, *labels: str) -> None:
         """PR #n's labels: exactly <labels>, one a line, in order."""
         file_write(_pr_path(self.store, n, "labels"), "".join(label + "\n" for label in labels))
+
+    def pr_label_drops(self, *names: str) -> None:
+        """The labels a PR create never stores, as a gh whose label mutation
+        did not land: exactly <names>."""
+        file_write(_store_path(self.store, "pr_label_drops"),
+                   "".join(name + "\n" for name in names))
 
     def pr_head(self, n: int, oid: str, *commits: str) -> None:
         """PR #n's head SHA and its commits, oldest first, in the store -
@@ -1565,6 +1576,26 @@ class FakeStore:
     def draft_of(self, n: int) -> bool:
         """Whether PR #n is a draft."""
         return _draft(self.store, n)
+
+    def pr_head_of(self, n: int) -> Optional[str]:
+        """PR #n's head branch; None where it has none."""
+        return read_text(_pr_path(self.store, n, "head"))
+
+    def pr_base_of(self, n: int) -> Optional[str]:
+        """PR #n's base branch; None where it has none."""
+        return read_text(_pr_path(self.store, n, "base"))
+
+    def pr_title_of(self, n: int) -> Optional[str]:
+        """PR #n's title; None where it has none."""
+        return read_text(_pr_path(self.store, n, "title"))
+
+    def pr_labels_of(self, n: int) -> List[str]:
+        """PR #n's labels, in order; none where it has none."""
+        return _lines(_pr_path(self.store, n, "labels"))
+
+    def checks_reads(self, n: int) -> int:
+        """How many times PR #n's checks were read, any scope."""
+        return len(file_lines(_store_path(self.store, "checks", n, "reads")))
 
     def pr_numbers(self) -> List[int]:
         """The numbers of the PRs the store holds, in numeric order."""
