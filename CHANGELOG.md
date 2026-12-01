@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.0.31
+
+The test fakes keep each store field's layout in one place: `orch.gh_fake`
+reads and writes an issue's title, body and state and a PR's state and body
+through one module-level reader and writer per field, which `FakeGh` and
+`FakeStore` both call. `FakeStore` gains a reader for every field the tests
+read (`state_of`, `labels_of`, `comments_of`, `pr_body_of` and the rest) and
+the `pull`, `no_comment_url`, `quota_empty`, `pr_title` and `pr_label_drops`
+seeders, and the tests read and seed the store through them instead of by
+hand. The gh and docker fakes now share one store writer,
+`orch.common.file_write`, so both write UTF-8 with surrogateescape.
+`FakeGh.issue_parent` answers the numerically first parent, and the unused
+`DockerStore.unfail` is gone.
+
 ## 7.0.30
 
 `orch.sh verification run` computes its tree state with one `git hash-object
