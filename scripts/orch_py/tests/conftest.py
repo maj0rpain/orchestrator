@@ -313,8 +313,8 @@ LABELS_TABLE = (
 def labels_doc(*rows):
     """A triage-labels doc's text, its role table mapping each (role, label)
     row."""
-    lines = ["| `%s` | `%s` | Meant |\n" % row for row in rows]
-    return "# Triage Labels\n\n" + LABELS_TABLE + "".join(lines)
+    table = ["| `%s` | `%s` | Meant |\n" % row for row in rows]
+    return "# Triage Labels\n\n" + LABELS_TABLE + "".join(table)
 
 
 def checkout(tmp_path, doc=None):
@@ -678,10 +678,7 @@ def record_base(root, branch, base=None, sha=None):
 def lock_ref(repo, branch):
     """A lock file on local branch <branch>'s ref, as a git run holding it
     leaves one, so no git can delete the branch."""
-    lock = repo / ".git" / "refs" / "heads" / (branch + ".lock")
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    lock.write_text("")
-    return lock
+    return write(repo, Path(".git", "refs", "heads", branch + ".lock"), raw="")
 
 
 def rebasing(path):
@@ -701,9 +698,7 @@ def hold_flow(path, **state):
     """Writes <state> as the state.json of the checkout at <path>: its
     path."""
     state_file = state_json(path)
-    state_file.parent.mkdir(parents=True, exist_ok=True)
-    state_file.write_text(json.dumps(state) + "\n")
-    return state_file
+    return write(state_file.parent, state_file.name, raw=json.dumps(state) + "\n")
 
 
 def done_flow(path, slug):
@@ -1253,9 +1248,9 @@ def assert_check_refused(root, capsys, d, err, *args):
     assert _round_files(d) == before
 
 
-def refused_lines(*lines):
-    """A refusal's stderr: each of <lines> as an `orch: ` line."""
-    return "".join("orch: %s\n" % line for line in lines)
+def refused_lines(*messages):
+    """A refusal's stderr: each of <messages> as an `orch: ` line."""
+    return "".join("orch: %s\n" % message for message in messages)
 
 
 def lines_rewritten(text, changes):
@@ -1338,8 +1333,8 @@ class FixtureGh:
         self._save()
 
     def calls(self):
-        lines = (self.root / "calls.log").read_text().splitlines()
-        return [tuple(json.loads(line)[:2]) + (json.loads(line)[2],) for line in lines]
+        logged = (self.root / "calls.log").read_text().splitlines()
+        return [tuple(json.loads(line)[:2]) + (json.loads(line)[2],) for line in logged]
 
     def argvs(self):
         return [argv for _, _, argv in self.calls()]
