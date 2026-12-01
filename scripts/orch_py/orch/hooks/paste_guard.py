@@ -245,7 +245,7 @@ def pasted(view: str, blocks: List[str]) -> bool:
     return any(all(line in block for line in lines) for block in map(_norm, blocks))
 
 
-def _wait(env: Mapping[str, str]) -> int:
+def _window_seconds(env: Mapping[str, str]) -> int:
     """The window's length in seconds: PASTE_GUARD_WAIT, or env's
     ORCH_PASTE_GUARD_WAIT when it is a whole number smaller."""
     given = env.get("ORCH_PASTE_GUARD_WAIT", "")
@@ -274,7 +274,7 @@ def check(transcript: str, env: Mapping[str, str],
         readable = False
     if not readable:
         return None
-    tries = _wait(env) * READS_PER_SECOND
+    tries = _window_seconds(env) * READS_PER_SECOND
     last_size, view = None, ""
     while True:
         try:

@@ -51,6 +51,12 @@ def test_get_prints_a_key_s_value(root, capsys):
     assert orch_state(capsys, root, "get", "budget") == (0, "unbounded\n", "")
 
 
+def test_get_prints_a_value_holding_a_nul_with_its_nul_kept(root, capsys):
+    a_flow(root, phase="done\0")
+
+    assert orch_state(capsys, root, "get", "phase") == (0, "done\0\n", "")
+
+
 def test_get_prints_a_number_and_a_boolean_as_json_prints_them(root, capsys):
     a_flow(root, issue=42, flake_rerun_used=True)
 

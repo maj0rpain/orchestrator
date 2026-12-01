@@ -37,7 +37,7 @@ import re
 from typing import Mapping, Optional, Pattern
 
 from orch.common import SPACE_CLASS
-from orch.flow_state import flow_state_file, flow_state_get_many
+from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
 from orch.git import Git
 from orch.hooks import core
 from orch.planning_allowlist import planning_allowlist_text, planning_records_text
@@ -71,8 +71,9 @@ ORCH_INTERVIEW = entry_pattern("orch-interview")
 class Flow:
     """The flow beside the planning session, from its one read of the
     state file: whether it is active, readable, and its issue, slug and
-    phase. No file, or phase done, is no active flow; a state file that
-    cannot be read is a running flow, unnamed."""
+    phase. No file is no active flow; otherwise flow_state_running judges
+    that read, so a state file that cannot be read is a running flow,
+    unnamed."""
 
     def __init__(self, root: str) -> None:
         self.active = False
@@ -82,12 +83,11 @@ class Flow:
         if not os.path.isfile(state):
             return
         values = flow_state_get_many(state, ("issue", "slug", "phase"))
+        self.active = flow_state_running(values)
         if values is None:
-            self.active = True
             return
         self.readable = True
         self.issue, self.slug, self.phase = values["issue"], values["slug"], values["phase"]
-        self.active = self.phase != "done"
 
 
 def _flow_branches(flow: Flow, next_redo: str) -> str:

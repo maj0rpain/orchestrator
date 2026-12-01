@@ -11,8 +11,9 @@ from pathlib import Path
 import pytest
 
 from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
-                             flow_state_get_many, flow_state_seed, phase_write, phase_write_try,
-                             recorded_number, require_value, state_write_many)
+                             flow_state_get_many, flow_state_running, flow_state_seed,
+                             phase_write, phase_write_try, recorded_number, require_value,
+                             state_write_many)
 from conftest import PINNED_CLOCK, died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
@@ -66,6 +67,7 @@ def test_a_nul_inside_a_value_is_dropped(tmp_path):
 @pytest.mark.parametrize("text, active", [
     (None, False),
     ('{"phase":"done"}', False),
+    ('{"phase":"done\\u0000"}', False),
     ('{"phase":"review"}', True),
     ('{"slug":"x"}', True),
     ('{"phase":null}', True),
@@ -73,14 +75,25 @@ def test_a_nul_inside_a_value_is_dropped(tmp_path):
     ("not json", True),
     ("[1]", True),
     ("", True),
-], ids=["absent", "done", "review", "no-phase", "null-phase", "other-case", "unparseable",
-        "array", "empty"])
+], ids=["absent", "done", "done-nul", "review", "no-phase", "null-phase", "other-case",
+        "unparseable", "array", "empty"])
 def test_only_no_file_or_a_done_phase_is_no_running_flow(tmp_path, text, active):
     state = tmp_path / "state.json"
     if text is not None:
         state.write_text(text)
 
     assert flow_state_active(str(state)) is active
+
+
+@pytest.mark.parametrize("values, running", [
+    (None, True),
+    ({"phase": "done"}, False),
+    ({"phase": "review"}, True),
+    ({"phase": ""}, True),
+    ({"phase": "Done"}, True),
+], ids=["unreadable", "done", "review", "no-phase", "other-case"])
+def test_a_flow_runs_unless_its_state_was_read_with_phase_done(values, running):
+    assert flow_state_running(values) is running
 
 
 def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
