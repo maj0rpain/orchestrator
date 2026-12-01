@@ -31,10 +31,10 @@ def orch_state(capsys, root, *argv):
         list(argv), str(root), env=CLAUDE, clock=lambda: PINNED_CLOCK))
 
 
-def a_flow(root, **state):
-    """<root>'s state.json, a flow named state at review with <state> over
+def a_flow(root, **fields):
+    """<root>'s state.json, a flow named state at review with <fields> over
     it: its path."""
-    return hold_flow(root, **dict({"slug": "state", "phase": "review", "issue": None}, **state))
+    return hold_flow(root, **dict({"slug": "state", "phase": "review", "issue": None}, **fields))
 
 
 def state_of(root):
