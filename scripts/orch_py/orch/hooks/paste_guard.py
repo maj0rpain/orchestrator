@@ -74,7 +74,7 @@ import re
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.common import JQ_WHITESPACE, jq_alternative, jq_tostring
+from orch.common import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 from orch.hooks import core
 
 # Seconds the guards keep re-reading the transcript for the paste before they
@@ -105,22 +105,8 @@ BLOCK_LEAD = ("Blocked by the orchestrator: the human has not seen this round's 
 _WHITESPACE = re.compile("[%s]+" % JQ_WHITESPACE)
 
 
-class _Unreadable(Exception):
-    """A transcript entry the scan cannot read: a field looked up in a value
-    that is neither an object nor null."""
-
-
-def _get(value, key):
-    """<value>'s <key>: None for a None value or a missing key."""
-    if value is None:
-        return None
-    if isinstance(value, dict):
-        return value.get(key)
-    raise _Unreadable(key)
-
-
 def _content(entry):
-    return _get(_get(entry, "message"), "content")
+    return jq_field(jq_field(entry, "message"), "content")
 
 
 def _objects(items, kind):
@@ -148,7 +134,7 @@ def _apply_ids(entry) -> list:
         return []
     return [jq_alternative(use.get("id"), "") for use in _objects(content, "tool_use")
             if use.get("name") == "Bash"
-            and APPLY in jq_tostring(jq_alternative(_get(use.get("input"), "command"), ""))]
+            and APPLY in core.jq_text_or_empty(jq_field(use.get("input"), "command"))]
 
 
 def _result_text(content) -> str:
@@ -158,7 +144,7 @@ def _result_text(content) -> str:
         return content
     if not isinstance(content, list):
         return ""
-    return "\n".join(jq_tostring(jq_alternative(block.get("text"), ""))
+    return "\n".join(core.jq_text_or_empty(block.get("text"))
                      for block in _objects(content, "text"))
 
 
@@ -181,7 +167,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     """The armed view.md's path and the assistant text blocks written after
     its pass line, or None when the guard is not armed: no arming pass line,
     or an apply or human message after it. Raises OSError on a failed read
-    and _Unreadable on an entry it cannot read.
+    and JqUnreadable on an entry it cannot read.
 
     Bounded: only lines holding the needle or the apply literal, as JSON
     writes them, are decoded to find the last arming pass line and whether a
@@ -240,7 +226,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                 return None
             content = _content(entry)
             if entry.get("type") == "assistant" and isinstance(content, list):
-                blocks += [jq_tostring(jq_alternative(block.get("text"), ""))
+                blocks += [core.jq_text_or_empty(block.get("text"))
                            for block in _objects(content, "text")]
     return view, blocks
 
@@ -299,7 +285,7 @@ def check(transcript: str, env: Mapping[str, str],
             last_size = size
             try:
                 found = scan(transcript)
-            except (OSError, _Unreadable):
+            except (OSError, JqUnreadable):
                 return None
             if found is None:
                 return None

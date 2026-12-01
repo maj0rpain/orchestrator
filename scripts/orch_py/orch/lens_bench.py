@@ -91,9 +91,9 @@ import tempfile
 from decimal import Decimal
 from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, exit_status, file_lines,
-                         jq_alternative, lines_of, plain_positive_number, read_bytes, read_raw,
-                         read_text, rm_f, stderr_write, stdout_write, trim)
+from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_lines,
+                         jq_alternative, jq_field, lines_of, plain_positive_number, read_bytes,
+                         read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
 
 NAME = "lens-bench.py"
@@ -135,10 +135,6 @@ class _Exited(Exception):
 class _Signalled(BaseException):
     """An INT or TERM during `run`, raised by its handler: exit 130 through
     the cleanup."""
-
-
-class _JqError(Exception):
-    """Where a jq program would have failed on its input."""
 
 
 # --- jq's values ----------------------------------------------------------------------
@@ -215,8 +211,8 @@ def _tostring(value: Any) -> str:
 
 def _json_values(data: bytes) -> Iterator[Any]:
     """The JSON values of a stream, as jq reads them: whitespace apart, bytes
-    that are not UTF-8 replaced, every number a double. Raises _JqError where
-    the stream stops parsing, after the values before it."""
+    that are not UTF-8 replaced, every number a double. Raises JqUnreadable
+    where the stream stops parsing, after the values before it."""
     text = data.decode("utf-8", "replace")
     decoder = json.JSONDecoder(parse_int=float)
     at = _JSON_SPACE.match(text, 0).end()
@@ -224,7 +220,7 @@ def _json_values(data: bytes) -> Iterator[Any]:
         try:
             value, at = decoder.raw_decode(text, at)
         except (ValueError, RecursionError):
-            raise _JqError() from None
+            raise JqUnreadable() from None
         yield value
         at = _JSON_SPACE.match(text, at).end()
 
@@ -237,23 +233,12 @@ def _raw_outputs(data: bytes, key: str) -> Tuple[str, bool]:
     ok = True
     try:
         for value in _json_values(data):
-            found = jq_alternative(_index(value, key), None)
+            found = jq_alternative(jq_field(value, key), None)
             if found is not None:
                 lines.append(found if isinstance(found, str) else _pretty(found))
-    except _JqError:
+    except JqUnreadable:
         ok = False
     return "".join(line + "\n" for line in lines).rstrip("\n"), ok
-
-
-def _index(value: Any, key: str) -> Any:
-    """jq's `.<key>`: null on null, an object's value or null, an error on
-    anything else."""
-    if value is None:
-        return None
-    if isinstance(value, dict):
-        return value.get(key)
-    raise _JqError()
-
 
 
 def _has(value: Any, key: str) -> bool:
@@ -262,7 +247,7 @@ def _has(value: Any, key: str) -> bool:
         return False
     if isinstance(value, dict):
         return key in value
-    raise _JqError()
+    raise JqUnreadable()
 
 
 def _each(value: Any) -> List[Any]:
@@ -293,7 +278,7 @@ def _number(value: Any) -> float:
     error on anything else."""
     value = jq_alternative(value, 0.0)
     if isinstance(value, bool) or not isinstance(value, float):
-        raise _JqError()
+        raise JqUnreadable()
     return value
 
 
@@ -338,21 +323,21 @@ class Transcript(NamedTuple):
 
 
 def _slurped(path: str) -> List[Any]:
-    """The transcript at <path>'s values, as `jq -s` reads them; _JqError when
-    it cannot be read or does not parse."""
+    """The transcript at <path>'s values, as `jq -s` reads them; JqUnreadable
+    when it cannot be read or does not parse."""
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError:
-        raise _JqError() from None
+        raise JqUnreadable() from None
     return list(_json_values(data))
 
 
 def _total_input(usage: Any) -> float:
     """A usage's input tokens, cached ones counted."""
-    return (_number(_index(usage, "input_tokens"))
-            + _number(_index(usage, "cache_read_input_tokens"))
-            + _number(_index(usage, "cache_creation_input_tokens")))
+    return (_number(jq_field(usage, "input_tokens"))
+            + _number(jq_field(usage, "cache_read_input_tokens"))
+            + _number(jq_field(usage, "cache_creation_input_tokens")))
 
 
 def _is(value: Any, kind: str) -> bool:
@@ -368,21 +353,21 @@ def transcript_of(messages: List[Any]) -> Transcript:
     pending: List[Tuple[str, str]] = []
     results: Dict[str, str] = {}
     for message in messages:
-        message_body = jq_alternative(_index(message, "message"), {})
-        if _index(message, "type") == "assistant" and _index(message_body, "id") is not None:
-            message_id = _index(message_body, "id")
+        message_body = jq_alternative(jq_field(message, "message"), {})
+        if jq_field(message, "type") == "assistant" and jq_field(message_body, "id") is not None:
+            message_id = jq_field(message_body, "id")
             if not isinstance(message_id, str):
-                raise _JqError()
+                raise JqUnreadable()
             if message_id not in at:
                 at[message_id] = len(turns)
-                usage = jq_alternative(_index(message_body, "usage"), {})
+                usage = jq_alternative(jq_field(message_body, "usage"), {})
                 turns.append(Turn(_total_input(usage), [], pending))
                 pending = []
             uses = turns[at[message_id]].uses
-            content = jq_alternative(_index(message_body, "content"), [])
+            content = jq_alternative(jq_field(message_body, "content"), [])
             uses.extend(u for u in _each(content) if _is(u, "tool_use"))
-        elif _index(message, "type") == "user":
-            content = _index(message_body, "content")
+        elif jq_field(message, "type") == "user":
+            content = jq_field(message_body, "content")
             if prompt is None and (isinstance(content, str) or not any(
                     _is(item, "tool_result") for item in _each(jq_alternative(content, [])))):
                 prompt = _text(content)
@@ -392,7 +377,7 @@ def transcript_of(messages: List[Any]) -> Transcript:
                         continue
                     use_id = item.get("tool_use_id")
                     if not isinstance(use_id, str):
-                        raise _JqError()
+                        raise JqUnreadable()
                     text = _text(item.get("content"))
                     pending.append((use_id, text))
                     results[use_id] = text
@@ -406,11 +391,11 @@ def _ranged_read(use: Dict[str, Any]) -> bool:
 
 
 def _use_id(use: Dict[str, Any]) -> str:
-    """A tool use's `.id`; _JqError when it is no string, as jq's object
+    """A tool use's `.id`; JqUnreadable when it is no string, as jq's object
     index on it fails."""
     ident = use.get("id")
     if not isinstance(ident, str):
-        raise _JqError()
+        raise JqUnreadable()
     return ident
 
 
@@ -492,11 +477,11 @@ def _located(use: Dict[str, Any], names: List[str]) -> bool:
     """Whether a tool use targets a name the spec gives."""
     family = _family(use)
     if family == "read":
-        path = _index(use.get("input"), "file_path")
+        path = jq_field(use.get("input"), "file_path")
         return isinstance(path, str) and any(
             path == name or path.endswith("/" + name) for name in names if _pathlike(name))
     if family == "search":
-        pattern = _index(use.get("input"), "pattern")
+        pattern = jq_field(use.get("input"), "pattern")
         return isinstance(pattern, str) and any(
             _token_in(name, pattern) for name in names
             if len(name) >= 3 and _WORD_CHAR.search(name))
@@ -514,7 +499,7 @@ def _tag(turn: Turn, names: List[str]) -> str:
 def _bump(totals: Dict[str, float], key: Any, amount: float) -> None:
     """jq's `.[<key>] += <amount>`: a key not there yet is added at the end."""
     if not isinstance(key, str):
-        raise _JqError()
+        raise JqUnreadable()
     totals[key] = totals[key] + amount if key in totals else amount
 
 
@@ -532,7 +517,7 @@ def diagnosis_of(transcript: Transcript, names: List[str], run_name: str) -> Dia
         use = by_id.get(ident) or {"name": "unknown", "input": {}}
         family = _family(use)
         if family == "read":
-            if _index(use.get("input"), "file_path") == spec:
+            if jq_field(use.get("input"), "file_path") == spec:
                 return "the spec"
             return "ranged reads" if _ranged_read(use) else "whole reads"
         return "Grep/Glob" if family == "search" else use.get("name")
@@ -909,7 +894,7 @@ def _report(directory: str, out: IO[str]) -> None:
         try:
             transcript = transcript_of(_slurped(path))
             measures = measures_of(transcript)
-        except _JqError:
+        except JqUnreadable:
             raise _Failed("%s: not a transcript" % path) from None
         map_path = "%s/%s/map.md" % (directory, run_name)
         has_map = os.path.isfile(map_path)
@@ -924,7 +909,7 @@ def _report(directory: str, out: IO[str]) -> None:
         out.write(row + "\n")
         try:
             diagnoses.append(diagnosis_of(transcript, names, run_name))
-        except _JqError:
+        except JqUnreadable:
             raise _Failed("%s: not a transcript" % path) from None
         turns_all.append(measures.turns)
         input_all.append(measures.input)

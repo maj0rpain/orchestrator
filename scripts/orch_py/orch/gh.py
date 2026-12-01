@@ -45,8 +45,8 @@ from typing import (
 )
 
 from orch.autopilot import epoch_iso, github_limit_record
-from orch.common import (die, jq_alternative, jq_tostring, lines_of, message_line, plain_number,
-                         warn)
+from orch.common import (JqUnreadable, die, jq_alternative, jq_field, jq_tostring, lines_of,
+                         message_line, plain_number, warn)
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -503,16 +503,6 @@ def parse_checks(text: str) -> List[Check]:
 API_UNPARSED = "gh api answered with something jq could not read\n"
 
 
-def _jq_field(value, key: str):
-    """jq's `.<key>`: null on null, the field (null where absent) on an
-    object; Unparsed on anything else."""
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise Unparsed("no object")
-    return value.get(key)
-
-
 def _jq_each(value) -> list:
     """jq's `.[]`: an array's items, an object's values; Unparsed on
     anything else, null included."""
@@ -555,8 +545,8 @@ def _jq_checked(commit) -> str:
     """The jq `checked` the bash adapter ran: "yes" where the commit's rollup counts any
     check run or status, else "no" - compared as jq compares, so only a
     count above zero, a string, an array or an object is above 0."""
-    contexts = _jq_field(_jq_field(commit, "statusCheckRollup"), "contexts")
-    count = jq_alternative(_jq_field(contexts, "totalCount"), 0)
+    contexts = jq_field(jq_field(commit, "statusCheckRollup"), "contexts")
+    count = jq_alternative(jq_field(contexts, "totalCount"), 0)
     return "yes" if _jq_order(count) > (3, 0) else "no"
 
 
@@ -577,12 +567,12 @@ def parse_commits_checked(text: str) -> CommitsChecked:
 def _commits_checked_lines(answer) -> List[str]:
     """The lines the bash adapter's jq printed for the GraphQL answer: the base tip's,
     then one per commit."""
-    pr = _jq_field(_jq_field(_jq_field(answer, "data"), "repository"), "pullRequest")
-    base = _jq_field(pr, "baseRef")
-    lines = ["" if base is None else _jq_checked(_jq_field(base, "target"))]
-    for node in _jq_each(_jq_field(_jq_field(pr, "commits"), "nodes")):
-        commit = _jq_field(node, "commit")
-        lines.append("%s\t%s" % (jq_tostring(_jq_field(commit, "oid")), _jq_checked(commit)))
+    pr = jq_field(jq_field(jq_field(answer, "data"), "repository"), "pullRequest")
+    base = jq_field(pr, "baseRef")
+    lines = ["" if base is None else _jq_checked(jq_field(base, "target"))]
+    for node in _jq_each(jq_field(jq_field(pr, "commits"), "nodes")):
+        commit = jq_field(node, "commit")
+        lines.append("%s\t%s" % (jq_tostring(jq_field(commit, "oid")), _jq_checked(commit)))
     return lines
 
 
@@ -1304,7 +1294,7 @@ class Gh:
             raise
         try:
             return read(_json(answer))
-        except Unparsed:
+        except (Unparsed, JqUnreadable):
             raise GhFailed(API_UNPARSED) from None
 
     def branch_required_checks(self, branch: str) -> List[str]:
@@ -1314,9 +1304,9 @@ class Gh:
         from lacking access, fails it as any other failure does."""
 
         def contexts(answer) -> List[str]:
-            listed = _jq_each(jq_alternative(_jq_field(answer, "contexts"), []))
-            checks = _jq_each(jq_alternative(_jq_field(answer, "checks"), []))
-            listed = listed + [_jq_field(check, "context") for check in checks]
+            listed = _jq_each(jq_alternative(jq_field(answer, "contexts"), []))
+            checks = _jq_each(jq_alternative(jq_field(answer, "checks"), []))
+            listed = listed + [jq_field(check, "context") for check in checks]
             return _jq_raw_lines(_jq_unique(listed))
 
         return self._api_read(
@@ -1338,7 +1328,7 @@ class Gh:
         GitHub's order; none for none."""
         return self._api_read(
             "", "repos/{owner}/{repo}/rules/branches/%s" % branch,
-            lambda answer: _jq_raw_lines([_jq_field(rule, "type") for rule in _jq_each(answer)]))
+            lambda answer: _jq_raw_lines([jq_field(rule, "type") for rule in _jq_each(answer)]))
 
     # --- GitHub Actions operations ---
 

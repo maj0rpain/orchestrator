@@ -1446,6 +1446,20 @@ def test_a_ci_evidence_answer_that_does_not_parse_fails(fixture_gh, call, argv, 
     assert failed.value.stderr == API_UNPARSED
 
 
+@pytest.mark.parametrize("call, argv, answer", [
+    (lambda gh: gh.branch_required_checks("main"), protection_argv("main"),
+     '{"contexts":[],"checks":["build"]}\n'),
+    (lambda gh: gh.pr_commits_checked(31), commits_checked_argv(31),
+     '{"data":{"repository":{"pullRequest":{"baseRef":null,"commits":{"nodes":["x"]}}}}}\n'),
+], ids=["required-checks", "commits-checked"])
+def test_a_ci_evidence_answer_reading_a_field_off_a_string_fails(fixture_gh, call, argv, answer):
+    fixture_gh.reply(argv, answer)
+
+    with pytest.raises(GhFailed) as failed:
+        call(real_gh(fixture_gh))
+    assert failed.value.stderr == API_UNPARSED
+
+
 # --- Actions runs ------------------------------------------------------------
 
 

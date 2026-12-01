@@ -21,8 +21,9 @@ copy gone), the capture of a call's stderr and death that bash's capture
 made, with the first-line quote bash's err_line made (its bash copy gone),
 the status a call ends with that bash's subshell gives (subshell), a
 JSON value as jq's tostring and string interpolation write it (jq_tostring),
-jq's `//` (jq_alternative) and the White_Space characters jq's regexes read
-\\s as (JQ_WHITESPACE).
+jq's `.<key>` (jq_field) and the JqUnreadable it raises, jq's `//`
+(jq_alternative) and the White_Space characters jq's regexes read \\s as
+(JQ_WHITESPACE).
 
 Every `orch: ` message goes through die or warn: die(message, 2) is the
 exit-2 death, for a command that reserves exit 1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
@@ -455,6 +456,20 @@ def jq_tostring(value: Any) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+
+
+class JqUnreadable(Exception):
+    """A jq step met a value it cannot read."""
+
+
+def jq_field(value: Any, key: str) -> Any:
+    """jq's `.<key>`: None on None, the field on a dict (None where it is
+    absent); JqUnreadable on anything else."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise JqUnreadable(key)
+    return value.get(key)
 
 
 def jq_alternative(value: Any, default: Any) -> Any:
