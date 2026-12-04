@@ -28,6 +28,7 @@ from orch.common import (
     rm_f_or_die,
     stdout_write,
     text_file_write,
+    warn,
 )
 from orch.git import Git
 from orch.host import host_detect
@@ -114,15 +115,19 @@ class CopySpec:
     """The copy fields of a syncing host: its copy directory under the
     checkout root, the .git/info/exclude pattern that keeps the copies out of
     git, whether a role at inherit still gets copies, its frontmatter writer,
-    and whether its copies are planned in every checkout - by doctor's drift
+    whether its copies are planned in every checkout - by doctor's drift
     check, and by bare agent sync when the detected host syncs no copies -
-    or, for bare sync there, only once the checkout opted into them."""
+    or, for bare sync there, only once the checkout opted into them, and the
+    name of the host's CLI when that CLI reads its copy directory only when a
+    session starts, else None: agent sync reports the copies it changes on
+    such a host, and doctor's drift remedies name the new session it needs."""
 
     directory: str
     exclude: str
     at_inherit: bool
     writer: CopyWriter
     always_planned: bool
+    session_start_cli: Optional[str]
 
 
 @dataclass(frozen=True)
@@ -191,6 +196,7 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
                 text, values["model"], values["effort"]
             ),
             always_planned=True,
+            session_start_cli=None,
         ),
         doctor_check=lambda cache, root, home, records: _check_junie_doctor(
             cache, root, home, records
@@ -211,6 +217,7 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             at_inherit=True,
             writer=lambda text, values: antigravity_copy_content(text, values["model"]),
             always_planned=False,
+            session_start_cli="agy",
         ),
     ),
 })
@@ -692,12 +699,47 @@ def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
             text_file_write(target, entry.content, "agent sync: cannot write %s" % target)
 
 
+def _missing_and_stale(plan: SyncPlan) -> Tuple[List[str], List[str]]:
+    """The copy files <plan> writes: those missing from its copy directory,
+    then those there but stale."""
+    missing = [w.name + ".md" for w in plan.writes if w.state == "missing"]
+    stale = [w.name + ".md" for w in plan.writes if w.state != "missing"]
+    return missing, stale
+
+
+def _sync_report(plan: SyncPlan, host: str) -> Optional[str]:
+    """The report agent sync prints once it carried out <plan> for <host>:
+    the copies it wrote new, updated and deleted, and the new session they
+    need - or None when <host>'s CLI does not read its copies only at session
+    start, or the plan changed no copy."""
+    copies = _copies(host)
+    cli = copies.session_start_cli
+    if cli is None:
+        return None
+    new, updated = _missing_and_stale(plan)
+    deleted = [name + ".md" for name in plan.deletes]
+    kinds = [
+        label + " " + " ".join(files)
+        for label, files in (("new", new), ("updated", updated), ("deleted", deleted))
+        if files
+    ]
+    if not kinds:
+        return None
+    return (
+        "%s agent copies changed in %s (%s) - %s may read them only when a session"
+        " starts, so this session may not see new copies and may run updated ones"
+        " as they were; start a new %s session to run them as synced"
+        % (HOST_SPECS[host].display_name, copies.directory, "; ".join(kinds), cli, cli)
+    )
+
+
 def _apply_sync(context: SyncContext, hosts: Sequence[str]) -> None:
     """Syncs, in the sync context <context>, the copies of each syncing host
     in <hosts>, in that order, once every host's plan is built: a refusal in
     any of them dies before any host's write. With more than one host, a
     refusal that does not name its host by its --host remedy says which host
-    refused."""
+    refused. Once a host's plan is carried out, prints its sync report, if
+    it has one."""
     plans = [(host, agent_sync_plan(context, host)) for host in hosts]
     for host, plan in plans:
         refusal = _refusal(plan, host)
@@ -711,6 +753,9 @@ def _apply_sync(context: SyncContext, hosts: Sequence[str]) -> None:
         die(message)
     for host, plan in plans:
         _apply_plan(plan, context.cache, host)
+        report = _sync_report(plan, host)
+        if report is not None:
+            warn(report)
 
 
 def _has_local_setting(cache: ConfigCache, host: str) -> bool:
@@ -1229,9 +1274,14 @@ def _check_sync_drift(
     then warns when the copy directory for <host> in the checkout of the
     sync context <context> differs from what agent_sync_plan would leave
     (missing, stale, extra, unmarked in the way, or a plugin agent file it
-    cannot read)."""
+    cannot read). Every remedy names the sync, then any new session the
+    host's CLI needs before it reads the copies."""
     plan = agent_sync_plan(context, host)
     display_name = HOST_SPECS[host].display_name
+    cli = _copies(host).session_start_cli
+    sync_remedy = "orch.sh agent sync --host %s" % host
+    if cli is not None:
+        sync_remedy += ", then start a new %s session" % cli
     for agent_untranslated in plan.untranslatable:
         records.append((
             "fail",
@@ -1240,11 +1290,10 @@ def _check_sync_drift(
         ))
         records.append((
             "remedy",
-            "fix the tools: line of %s or reinstall the plugin, then run orch.sh agent sync --host %s"
-            % (agent_untranslated.path, host),
+            "fix the tools: line of %s or reinstall the plugin, then run %s"
+            % (agent_untranslated.path, sync_remedy),
         ))
-    missing = [w.name + ".md" for w in plan.writes if w.state == "missing"]
-    stale = [w.name + ".md" for w in plan.writes if w.state != "missing"]
+    missing, stale = _missing_and_stale(plan)
     extra = [name + ".md" for name in plan.deletes]
     refused = [name + ".md" for name in plan.refused]
     if not (missing or stale or extra or refused or plan.unreadable):
@@ -1267,11 +1316,11 @@ def _check_sync_drift(
     if plan.unreadable:
         records.append((
             "remedy",
-            "make %s readable or reinstall the plugin, then run orch.sh agent sync --host %s"
-            % (plan.unreadable[0], host),
+            "make %s readable or reinstall the plugin, then run %s"
+            % (plan.unreadable[0], sync_remedy),
         ))
     else:
-        records.append(("remedy", "orch.sh agent sync --host %s" % host))
+        records.append(("remedy", sync_remedy))
 
 
 def _drift_checked(context: SyncContext, env: Mapping[str, str], host: str) -> bool:
