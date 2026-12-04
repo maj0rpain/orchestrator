@@ -6,7 +6,9 @@ ADR-0045); a standalone pass takes --no-smells, which hides zen of python
 findings too, and the command offers it (#419, #4524);
 the agents that write tests carry one Cheapest sufficient test paragraph, and
 the Standards reviewer its four test-cost smells outside the smell baseline
-(#1307, ADR-0018); and the pass lives in its own skill, which refers into no
+(#1307, ADR-0018); a case the spec's Testing Decisions name outranks a
+test-cost finding in the three sections that hold that rule (#4516,
+ADR-0070); and the pass lives in its own skill, which refers into no
 loop section, while every caller invokes it and orch-review keeps no copy
 (#1138). Structure only, never wording (ADR-0027)."""
 from __future__ import annotations
@@ -171,6 +173,22 @@ def scan_test_cost_smells(root: str) -> List[str]:
         if bold in base:
             found.append("%s: %s is inside the ## Smell baseline" % (STANDARDS, bold))
     return found
+
+
+# A case the spec's Testing Decisions name outranks a test-cost finding
+# (ADR-0070). The rule has three homes, and each must keep naming Testing
+# Decisions: the Standards reviewer's Test-cost smells, review-loop triage's
+# Authority, and the review pass skill's Review pass.
+SPEC_NAMED_HOMES = (Site(STANDARDS, "## Test-cost smells"),
+                    Site("skills/orch-review/triage.md",
+                         "## Authority: what the loop refuses to act on"),
+                    Site(PASS, "## Review pass"))
+
+
+def scan_spec_named_tests(root: str) -> List[str]:
+    """One line per home of the spec-named tests rule that is missing or
+    no longer names Testing Decisions."""
+    return scan_names_phrase(root, SPEC_NAMED_HOMES, "Testing Decisions")
 
 
 # The review pass lives in its own skill, orch-review-pass, so a pass loads none

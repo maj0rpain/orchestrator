@@ -164,6 +164,9 @@ CHECKS = [
           " paragraph", review_pass.scan_cheapest_test),
     Check("the Standards reviewer carries the four test-cost smells outside the smell baseline",
           review_pass.scan_test_cost_smells),
+    Header("spec-named tests (#4516)"),
+    Check("a case the spec's Testing Decisions name outranks a test-cost finding in its three"
+          " homes", review_pass.scan_spec_named_tests),
     Header("audit tests (#1309, #2499)"),
     Check("orch-audit-tests has its command and its seven step headings in order",
           skills.scan_skill_steps,

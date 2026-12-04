@@ -14,14 +14,15 @@ from orch.docs_lint import review_pass
 from orch.docs_lint.review_pass import (scan_cheapest_test, scan_previously_declined,
                                         scan_review_loop_prompt, scan_review_loop_sheds_pass,
                                         scan_review_pass, scan_review_pass_callers,
-                                        scan_review_pass_self_contained, scan_standalone_smells,
-                                        scan_test_cost_smells)
+                                        scan_review_pass_self_contained, scan_spec_named_tests,
+                                        scan_standalone_smells, scan_test_cost_smells)
 
 PASS = "skills/orch-review-pass/SKILL.md"
 QUICK = "skills/orch-quick-implement/SKILL.md"
 REVIEW = "skills/orch-review/SKILL.md"
 STANDARDS = "agents/orch-reviewer-standards.md"
 SYNC = "skills/orch-sync/SKILL.md"
+TRIAGE = "skills/orch-review/triage.md"
 COMMAND = "commands/review-pass.md"
 PASS_PROMPT = ("Base SHA: <base SHA>", "Spec issue: #<issue>", "Iteration: <NN>",
                "Report path: <prefix>-<standards|spec>.md", "orch.sh: <the path ORCH holds>")
@@ -261,6 +262,58 @@ def test_a_test_cost_smell_wrapped_across_lines_counts_in_either_section(tmp_pat
 
     assert scan_test_cost_smells(str(tmp_path)) == [
         STANDARDS + ": **Per-test setup** is inside the ## Smell baseline"]
+
+
+# --- spec-named tests (#4516) ------------------------------------------------
+
+SMELLS = "## Test-cost smells"
+AUTHORITY = "## Authority: what the loop refuses to act on"
+REVIEW_PASS = "## Review pass"
+NAMED = "Read the spec's Testing Decisions first."
+
+
+def plant_spec_named_homes(root, standards=NAMED, triage=NAMED, review_pass=NAMED):
+    """Writes the three homes of the spec-named tests rule, each section
+    holding the given line, a heading of None leaving that section out."""
+    def body(heading, line):
+        return ("# H", "", heading, "", line) if line is not None else ("# H", "", "## Other")
+    write(root, STANDARDS, *body(SMELLS, standards))
+    write(root, TRIAGE, *body(AUTHORITY, triage))
+    write(root, PASS, *body(REVIEW_PASS, review_pass))
+
+
+def test_three_sections_naming_testing_decisions_are_spared(tmp_path):
+    plant_spec_named_homes(tmp_path)
+
+    assert scan_spec_named_tests(str(tmp_path)) == []
+
+
+def test_the_standards_reviewers_test_cost_smells_dropping_testing_decisions_is_flagged(
+        tmp_path):
+    plant_spec_named_homes(tmp_path, standards="Read the spec first.")
+
+    assert scan_spec_named_tests(str(tmp_path)) == [
+        STANDARDS + ": " + SMELLS + " does not name Testing Decisions"]
+
+
+def test_triages_authority_dropping_testing_decisions_is_flagged(tmp_path):
+    plant_spec_named_homes(tmp_path, triage="Covered deviations only.")
+
+    assert scan_spec_named_tests(str(tmp_path)) == [
+        TRIAGE + ": " + AUTHORITY + " does not name Testing Decisions"]
+
+
+def test_the_review_pass_dropping_testing_decisions_is_flagged(tmp_path):
+    plant_spec_named_homes(tmp_path, review_pass="Decline what you must.")
+
+    assert scan_spec_named_tests(str(tmp_path)) == [
+        PASS + ": " + REVIEW_PASS + " does not name Testing Decisions"]
+
+
+def test_a_missing_home_section_is_flagged_as_missing(tmp_path):
+    plant_spec_named_homes(tmp_path, triage=None)
+
+    assert scan_spec_named_tests(str(tmp_path)) == [TRIAGE + ": no " + AUTHORITY + " section"]
 
 
 # --- review pass skill (#1138) ------------------------------------------------

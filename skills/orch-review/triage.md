@@ -6,7 +6,7 @@ clean-iteration record.
 
 ## Dispositions and triage rules
 
-Apply the two demotions under **Authority** first, then the **Severity**
+Apply the three demotions under **Authority** first, then the **Severity**
 rubric, then give each finding one disposition:
 
 - **Fix** - every blocking finding, every major that needs no decision,
@@ -152,8 +152,8 @@ in the issue's label rather than its title: the label can change.
 
 ## Authority: what the loop refuses to act on
 
-Applied before the rubric. Both would overturn a decision a human already made
-with more context than you have:
+Applied before the rubric. All three would overturn a decision a human already
+made with more context than you have:
 
 - **Covered deviations.** A Spec-axis finding covered by `03-implement.md`'s
   **Deviations** section becomes a recorded note: not fixed, not filed. Each
@@ -168,6 +168,32 @@ with more context than you have:
   lost: not fixed, not filed. Demote on the reviewers' **reports**, and leave
   their briefs alone: filtering the reports also catches a rejected design
   arrived at by a different route.
+- **Spec-named tests.** A case the spec's **Testing Decisions** name
+  explicitly - a specific behaviour, input or failure - at the seam they give
+  for it outranks a test-cost finding. A module or seam merely listed there
+  protects no test, and acceptance criteria do not count. A finding whose fix
+  would leave no test asserting a named case at its seam becomes a recorded
+  note quoting the Testing Decisions line that names the case: not fixed, not
+  filed, in every iteration, the final one included. So does a Duplicated
+  coverage or Expensive seam finding against a test of a named case that names
+  no surviving test - the test that will still assert the case after the fix,
+  which must exist, or, when proposed, would assert it. Deleting one of two
+  tests that both assert the case, folding cases into one parametrized test
+  (one row each), sharing setup, or moving the test to another seam the spec
+  agreed for the case keeps it asserted, and gets the normal rubric; deleting
+  it because a broader test runs the same code without asserting the case, or
+  moving it to a seam the spec did not give for the case, drops it. Fetch the
+  spec issue's body only in an iteration where some finding's fix would delete
+  or weaken a test: `bash "$ORCH" issue fetch <spec issue> <file>`, into a
+  `mktemp` file outside the working tree, opened with the Read tool. A body
+  with no Testing Decisions section names no case, so nothing is demoted under
+  this rule. A failed fetch demotes every finding whose fix would delete or
+  weaken a test, with the authority `spec unread`, so the loop never deletes a
+  test it could not check. Like **Rejected alternatives**, this demotes on the
+  **reports**, so it holds however the reviewer reached the finding - the
+  safety net beside the Standards reviewer's own rule, not a replacement for
+  it. See
+  `docs/adr/0070-a-test-case-the-spec-names-outranks-the-standards-axiss-test-cost-check.md`.
 
 Demoted findings go in the record and the PR comment, and are never filed: an
 issue whose only correct triage is "close" is noise, but a deliberate omission
