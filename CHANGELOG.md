@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.1.0
+
+A case the spec's Testing Decisions name, at the seam they give for it, now
+outranks a test-cost finding (ADR-0070). The Standards reviewer reads the
+Testing Decisions before raising Duplicated coverage or Expensive seam against
+a test, and names the test that keeps a named case asserted. Review-loop
+triage gains a third Authority demotion, Spec-named tests: a finding whose fix
+would leave a named case unasserted at its seam, or that names no surviving
+test, becomes a recorded note in every iteration, the final one included, and
+the closer lists it under `## Demoted`; a spec that cannot be read demotes
+every test-deleting finding as `spec unread`. A review pass declines such a
+finding with the Testing Decisions line as its reason. A docs-lint check pins
+`Testing Decisions` in the rule's three homes.
+
 ## 7.0.54
 
 Give the branch noun's `create`, `off`, `busy`, `base-sha` and `sync` verbs
