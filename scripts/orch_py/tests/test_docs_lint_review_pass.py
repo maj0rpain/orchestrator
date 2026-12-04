@@ -3,9 +3,10 @@ orch.docs_lint.review_pass, in process on tmp_path roots: the pass is defined
 once and quick implementation runs it (#342), a standalone pass reads earlier
 declines and both reviewer prompts are the seven variables (#418, #1532), a
 standalone pass takes --no-smells (#419, #4524), the test-cost paragraph and
-smells sit where they belong (#1307), and the pass lives in its own skill
-(#1138). Each test asserts only what a rule returns, or what a run of their
-registry checks prints and exits with."""
+smells sit where they belong (#1307), the pass lives in its own skill
+(#1138), and the three homes of the spec-named tests rule name Testing
+Decisions (#4516). Each test asserts only what a rule returns, or what a run
+of their registry checks prints and exits with."""
 from __future__ import annotations
 
 from conftest import answered, lint_section, write
@@ -266,20 +267,21 @@ def test_a_test_cost_smell_wrapped_across_lines_counts_in_either_section(tmp_pat
 
 # --- spec-named tests (#4516) ------------------------------------------------
 
-SMELLS = "## Test-cost smells"
-AUTHORITY = "## Authority: what the loop refuses to act on"
-REVIEW_PASS = "## Review pass"
+SMELLS_HEADING = "## Test-cost smells"
+AUTHORITY_HEADING = "## Authority: what the loop refuses to act on"
+REVIEW_PASS_HEADING = "## Review pass"
 NAMED = "Read the spec's Testing Decisions first."
 
 
-def plant_spec_named_homes(root, standards=NAMED, triage=NAMED, review_pass=NAMED):
+def plant_spec_named_homes(root, standards_line=NAMED, triage_line=NAMED,
+                           pass_line=NAMED):
     """Writes the three homes of the spec-named tests rule, each section
-    holding the given line, a heading of None leaving that section out."""
+    holding the given line, a line of None leaving that section out."""
     def body(heading, line):
         return ("# H", "", heading, "", line) if line is not None else ("# H", "", "## Other")
-    write(root, STANDARDS, *body(SMELLS, standards))
-    write(root, TRIAGE, *body(AUTHORITY, triage))
-    write(root, PASS, *body(REVIEW_PASS, review_pass))
+    write(root, STANDARDS, *body(SMELLS_HEADING, standards_line))
+    write(root, TRIAGE, *body(AUTHORITY_HEADING, triage_line))
+    write(root, PASS, *body(REVIEW_PASS_HEADING, pass_line))
 
 
 def test_three_sections_naming_testing_decisions_are_spared(tmp_path):
@@ -290,30 +292,31 @@ def test_three_sections_naming_testing_decisions_are_spared(tmp_path):
 
 def test_the_standards_reviewers_test_cost_smells_dropping_testing_decisions_is_flagged(
         tmp_path):
-    plant_spec_named_homes(tmp_path, standards="Read the spec first.")
+    plant_spec_named_homes(tmp_path, standards_line="Read the spec first.")
 
     assert scan_spec_named_tests(str(tmp_path)) == [
-        STANDARDS + ": " + SMELLS + " does not name Testing Decisions"]
+        STANDARDS + ": " + SMELLS_HEADING + " does not name Testing Decisions"]
 
 
 def test_triages_authority_dropping_testing_decisions_is_flagged(tmp_path):
-    plant_spec_named_homes(tmp_path, triage="Covered deviations only.")
+    plant_spec_named_homes(tmp_path, triage_line="Covered deviations only.")
 
     assert scan_spec_named_tests(str(tmp_path)) == [
-        TRIAGE + ": " + AUTHORITY + " does not name Testing Decisions"]
+        TRIAGE + ": " + AUTHORITY_HEADING + " does not name Testing Decisions"]
 
 
 def test_the_review_pass_dropping_testing_decisions_is_flagged(tmp_path):
-    plant_spec_named_homes(tmp_path, review_pass="Decline what you must.")
+    plant_spec_named_homes(tmp_path, pass_line="Decline what you must.")
 
     assert scan_spec_named_tests(str(tmp_path)) == [
-        PASS + ": " + REVIEW_PASS + " does not name Testing Decisions"]
+        PASS + ": " + REVIEW_PASS_HEADING + " does not name Testing Decisions"]
 
 
 def test_a_missing_home_section_is_flagged_as_missing(tmp_path):
-    plant_spec_named_homes(tmp_path, triage=None)
+    plant_spec_named_homes(tmp_path, triage_line=None)
 
-    assert scan_spec_named_tests(str(tmp_path)) == [TRIAGE + ": no " + AUTHORITY + " section"]
+    assert scan_spec_named_tests(str(tmp_path)) == [
+        TRIAGE + ": no " + AUTHORITY_HEADING + " section"]
 
 
 # --- review pass skill (#1138) ------------------------------------------------

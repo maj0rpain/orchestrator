@@ -122,9 +122,9 @@ step 3's `--deviations`.
    names is not one: it is declined under **Spec-named tests**, never a spec
    question.
 
-   **Spec-named tests.** A case the spec's Testing Decisions name explicitly
-   - a specific behaviour, input or failure - at the seam they give for it
-   outranks a test-cost finding (see
+   **Spec-named tests.** A case the spec's Testing Decisions name
+   explicitly - a specific behaviour, input or failure - at the seam they
+   give for it outranks a test-cost finding (see
    `docs/adr/0070-a-test-case-the-spec-names-outranks-the-standards-axiss-test-cost-check.md`).
    When some finding's fix would delete or weaken a test, read the spec's body
    once: `bash "$ORCH" issue fetch <issue> <file>`, into a `mktemp` file
