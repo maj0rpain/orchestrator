@@ -32,8 +32,9 @@ yet confirmed. The Junie CLI column comes from the documentation bundled with
 Junie CLI 3419.7 and from tool calls observed in Junie CLI 3419.7 sessions
 (recorded under `~/.junie/sessions`),
 which count as verified facts. The Antigravity CLI column comes from live
-probes against Antigravity CLI (`agy 1.5.13`, some re-checked on `1.5.14`) and
-its bundled plugin documentation.
+probes against Antigravity CLI (`agy 1.5.13`, some re-checked on `1.5.14`, and
+its subagent starts re-tested through T3 Code's ACP on `agy 1.5.24`) and its
+bundled plugin documentation.
 
 `orch.sh doctor` reads this table: every row whose cell in the detected
 host's column is marked **Fallback** is reported as a capability that host
