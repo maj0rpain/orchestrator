@@ -116,9 +116,30 @@ step 3's `--deviations`.
 
    **Strengthen, don't relax.** Fix the code under test. Never delete or
    weaken an assertion or a fixture the spec names to get a run green. A
-   finding you cannot fix without that is a **spec question** (step 7),
-   recorded as one, never a decline, so a quick implementation's PR opens
-   as a draft.
+   finding you cannot get green without that is a **spec question** (step
+   7), recorded as one, never a decline, so a quick implementation's PR
+   opens as a draft. A reviewer's test-cost finding against a case the spec
+   names is not one: it is declined under **Spec-named tests**, never a spec
+   question.
+
+   **Spec-named tests.** A case the spec's Testing Decisions name
+   explicitly - a specific behaviour, input or failure - at the seam they
+   give for it outranks a test-cost finding (see
+   `docs/adr/0070-a-test-case-the-spec-names-outranks-the-standards-axiss-test-cost-check.md`).
+   When some finding's fix would delete or weaken a test, read the spec's body
+   once: `bash "$ORCH" issue fetch <issue> <file>`, into a `mktemp` file
+   outside the working tree, opened with the Read tool. Decline, never fix
+   and never record as a spec question, a finding whose fix would leave no
+   test asserting a named case at its seam, and a Duplicated coverage or
+   Expensive seam finding against a test of a named case that names no
+   surviving test - the test that will still assert the case after the fix.
+   Its reason is the Testing Decisions line that names the case. Deleting one
+   of two tests that both assert the case, folding cases into one
+   parametrized test, sharing setup, or moving the test to another seam the
+   spec agreed for the case keeps it asserted: judge that finding as any
+   other. A spec with no Testing Decisions declines nothing under this rule;
+   when the read fails, decline every finding whose fix would delete or weaken
+   a test, with the reason `spec unread`.
 
    A doc-agreement finding is not a smell-baseline finding: a standalone
    pass keeps it. One that says
@@ -127,9 +148,10 @@ step 3's `--deviations`.
 6. **Declines.** Record each finding you decline, one line each:
    `` `file:line` - <claim> - <reason> `` - its `file:line`, or `-` when the
    report gave `-` for its location; the finding's claim, in a few words;
-   and your reason for declining it. If you declined none, the record says
-   `None declined.` The caller says where this record goes. A spec question
-   is never declined.
+   and your reason for declining it - for a **Spec-named tests** decline,
+   the Testing Decisions line that names the case, or `spec unread`. If you
+   declined none, the record says `None declined.` The caller says where
+   this record goes. A spec question is never declined.
 7. **Spec questions.** A finding is a **spec question**, the third outcome
    beside fix and decline, when its fix needs a decision about *what the
    change does* - its behaviour - that the spec, plan and deviations leave

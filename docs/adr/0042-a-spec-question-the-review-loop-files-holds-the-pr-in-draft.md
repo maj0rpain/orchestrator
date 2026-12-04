@@ -1,5 +1,8 @@
 # A spec question the review loop files holds the PR in draft
 
+Amended by ADR-0070: triage applies three Authority demotions before it
+classifies a spec question, Spec-named tests the third.
+
 Superseded in part by ADR-0043: outside the review loop, a spec question has no
 "only a major" clause; a review pass judges it by content alone.
 

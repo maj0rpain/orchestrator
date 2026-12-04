@@ -18,8 +18,10 @@ plugin's `orch.sh`, **known items**, the path of the known-items file - see
 repo's standards documents, or `Standards: none` - see step 2. The spec issue is
 the Spec reviewer's material; you need it to tell scope from standards, and
 before raising a doc-agreement finding against an ADR, to see whether the spec
-carries the amending ADR's wording (see **Doc-agreement check**). Otherwise
-reading it is optional. When you do, fetch its body as plain text with
+carries the amending ADR's wording (see **Doc-agreement check**), and before
+raising a Duplicated coverage or Expensive seam finding against a test, to read
+its Testing Decisions (see **Test-cost smells**). Otherwise reading it is
+optional. When you do, fetch its body as plain text with
 `bash "<orch.sh>" issue fetch <spec issue> <file>`, and its comments with
 `bash "<orch.sh>" issue comments <spec issue> <file>`, each into its own
 temporary file outside the working tree (`mktemp`), pinned to the repo
@@ -245,6 +247,22 @@ The cheaper seam is one the spec agreed; a seam it did not agree is a
 deviation for the implementer, never a remedy here. Report each with the
 source `test-cost check | possible <smell> (judgement call)`. Not being
 smell-baseline findings, a standalone review pass never leaves them out.
+
+**Cases the spec names.** Before raising Duplicated coverage or Expensive
+seam against a test, read the spec's Testing Decisions. A case they name
+explicitly - a specific behaviour, input or failure - at the seam they give
+for it outranks a test-cost finding (ADR-0070); a module or seam merely listed
+there protects no test, and acceptance criteria do not count. A test of a named
+case is never Duplicated coverage when the fix would leave no test asserting
+the case at that seam: deleting it because a broader test runs the same code
+without asserting the case, or moving it to a seam the spec did not give for
+the case, drops it. Deleting one of two tests that both assert the case,
+folding cases into one parametrized test (one row each), sharing setup, or
+moving the test to another seam the spec agreed for the case keeps it asserted,
+and stays a finding. Such a finding against a test of a named case names the
+test that will still assert the case after the fix - an existing test, or the
+merged or parametrized test it proposes - or it is not a finding. When the spec
+cannot be read, raise the finding as usual: triage checks it.
 
 ## Pattern findings
 

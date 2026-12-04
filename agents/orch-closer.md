@@ -184,9 +184,11 @@ sees.
     rules on it;
   - `## Already filed` - the findings met again already filed, with their
     issue numbers, so the human can triage them;
-  - `## Demoted` - every covered deviation, and every rejected-alternative
-    proposal with the reason it lost, each with its authority, as the
-    records list them (see
-    `docs/adr/0002-recorded-deviations-outrank-the-spec-axis.md`);
+  - `## Demoted` - every covered deviation, every rejected-alternative
+    proposal with the reason it lost, and every Spec-named tests note with
+    the Testing Decisions line that protects it (or `spec unread`), each with
+    its authority, as the records list them (see
+    `docs/adr/0002-recorded-deviations-outrank-the-spec-axis.md` and
+    `docs/adr/0070-a-test-case-the-spec-names-outranks-the-standards-axiss-test-cost-check.md`);
   - `## CI` - the CI result;
   - `## Host fallbacks` - the host fallbacks, or `None (<host>).`
