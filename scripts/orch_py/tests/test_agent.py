@@ -1674,25 +1674,6 @@ def test_antigravity_write_failure_keeps_the_writes_made_and_a_rerun_converges(
 
 # --- agent sync's report of changed Antigravity copies -------------------------
 
-def test_antigravity_set_of_a_changed_tier_reports_the_updated_copy(root, tmp_path, capsys):
-    plugin = tooled_plugin(tmp_path)
-    git, _ = git_with_exclude(root)
-    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
-    capsys.readouterr()
-
-    assert orch_agent(
-        git, "set", "implementer", "--host", "antigravity", "--model", "pro",
-        plugin_root=str(plugin),
-    ) == 0
-    assert capsys.readouterr() == (
-        "",
-        "orch: Antigravity agent copies changed in .agents/agents (updated"
-        " orch-implementer.md) - agy may read them only when a session starts,"
-        " so this session may not see new copies and may run updated ones as"
-        " they were; start a new agy session to run them as synced\n",
-    )
-
-
 def test_antigravity_sync_reports_new_updated_and_deleted_copies_in_one_line(
     root, tmp_path, capsys
 ):

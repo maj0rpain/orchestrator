@@ -91,7 +91,7 @@ copies by kind and saying to start a new `agy` session to run them as synced;
 it prints nothing when no copy changed. For example:
 
 ```
-orch: Antigravity agent copies changed in .agents/agents (new orch-implementer.md orch-fixer.md; updated orch-reviewer-spec.md) - agy may read them only when a session starts, so this session may not see new copies and may run updated ones as they were; start a new agy session to run them as synced
+orch: Antigravity agent copies changed in .agents/agents (new orch-fixer.md orch-implementer.md; updated orch-reviewer-spec.md orch-reviewer-standards.md) - agy may read them only when a session starts, so this session may not see new copies and may run updated ones as they were; start a new agy session to run them as synced
 ```
 
 A skill whose own sync printed that report still starts each agent natively

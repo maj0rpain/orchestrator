@@ -699,12 +699,20 @@ def _apply_plan(plan: SyncPlan, cache: ConfigCache, host: str) -> None:
             text_file_write(target, entry.content, "agent sync: cannot write %s" % target)
 
 
-def _missing_and_stale(plan: SyncPlan) -> Tuple[List[str], List[str]]:
-    """The copy files <plan> writes: those missing from its copy directory,
-    then those there but stale."""
+def _changed_files(plan: SyncPlan) -> Tuple[List[str], List[str], List[str]]:
+    """The copy files <plan> changes: those it writes that are missing from
+    its copy directory, those it writes that are there but stale, and those
+    it deletes."""
     missing = [w.name + ".md" for w in plan.writes if w.state == "missing"]
     stale = [w.name + ".md" for w in plan.writes if w.state != "missing"]
-    return missing, stale
+    deleted = [name + ".md" for name in plan.deletes]
+    return missing, stale, deleted
+
+
+def _labelled_files(kinds: Sequence[Tuple[str, List[str]]]) -> List[str]:
+    """One "<label> <file> <file>..." part per kind in <kinds> that names
+    any file, in order, leaving out each empty kind."""
+    return [label + " " + " ".join(files) for label, files in kinds if files]
 
 
 def _sync_report(plan: SyncPlan, host: str) -> Optional[str]:
@@ -716,13 +724,8 @@ def _sync_report(plan: SyncPlan, host: str) -> Optional[str]:
     cli = copies.session_start_cli
     if cli is None:
         return None
-    new, updated = _missing_and_stale(plan)
-    deleted = [name + ".md" for name in plan.deletes]
-    kinds = [
-        label + " " + " ".join(files)
-        for label, files in (("new", new), ("updated", updated), ("deleted", deleted))
-        if files
-    ]
+    new, updated, deleted = _changed_files(plan)
+    kinds = _labelled_files((("new", new), ("updated", updated), ("deleted", deleted)))
     if not kinds:
         return None
     return (
@@ -1293,18 +1296,11 @@ def _check_sync_drift(
             "fix the tools: line of %s or reinstall the plugin, then run %s"
             % (agent_untranslated.path, sync_remedy),
         ))
-    missing, stale = _missing_and_stale(plan)
-    extra = [name + ".md" for name in plan.deletes]
+    missing, stale, extra = _changed_files(plan)
     refused = [name + ".md" for name in plan.refused]
     if not (missing or stale or extra or refused or plan.unreadable):
         return
-    parts: List[str] = []
-    if missing:
-        parts.append("missing " + " ".join(missing))
-    if stale:
-        parts.append("stale " + " ".join(stale))
-    if extra:
-        parts.append("extra " + " ".join(extra))
+    parts = _labelled_files((("missing", missing), ("stale", stale), ("extra", extra)))
     if refused:
         parts.append(" ".join(refused) + " carries no sync marker and is in the way")
     parts.extend("cannot read " + path for path in plan.unreadable)
