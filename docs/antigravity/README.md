@@ -57,11 +57,12 @@ dies naming the install.
 
 ## Subagents and agent settings
 
-Standalone `agy` starts the plugin's agents natively through
-`invoke_subagent`, from generated, git-excluded copies in the checkout's
-`.agents/agents/orch-*.md` (ADR-0069). Antigravity does not know Claude Code's
-tool names, so the plugin's own `agents/` files fail fast there; a workspace
-copy of the same name wins over the plugin's agent, so the copy is what runs.
+`agy` starts the plugin's agents natively through `invoke_subagent`, standalone
+and through T3 Code's ACP alike, from generated, git-excluded copies in the
+checkout's `.agents/agents/orch-*.md` (ADR-0069, ADR-0071). Antigravity does
+not know Claude Code's tool names, so the plugin's own `agents/` files fail
+fast there; a workspace copy of the same name wins over the plugin's agent, so
+the copy is what runs.
 `orch.sh agent sync` writes one copy for every agent with a role - every agent
 but the Claude-Code-only `orch-autopilot-planner` - even when every role is
 `inherit`, each with:
@@ -82,12 +83,15 @@ agent: on Antigravity, bare `agent sync` syncs Antigravity's copies alone. It
 then starts each agent by its bare name, `TypeName: "orch-<name>"` with no
 `orchestrator:` prefix and no `Model` argument (the copy carries the tier),
 and resumes a finished subagent with `send_message` to its `conversationId`.
+`agy` reads `.agents/agents/` at session start (seen through T3 Code on `agy
+1.5.24`; standalone unverified), so a copy synced or changed mid-session is
+seen only from the next session.
 
 The read-only audits run no `agent sync` (ADR-0060). Run `orch.sh agent sync
---host antigravity` yourself first for their hunters to run natively, with
-their tool allowlist and the `auditor` tier; in a checkout never synced, an
-audit starts a general-purpose subagent briefed with the hunter's file and
-tells you so.
+--host antigravity` yourself before starting the session for their hunters to
+run natively, with their tool allowlist and the `auditor` tier; in a checkout
+never synced, an audit starts a general-purpose subagent briefed with the
+hunter's file and tells you so.
 
 Antigravity's agent setting is a model tier per role, set with `--host
 antigravity`. For example, to run the reviewers on the `pro` tier:
@@ -97,9 +101,10 @@ orch.sh agent set reviewer --host antigravity --model pro
 ```
 
 That stores `orchestrator.antigravity.model.reviewer` in git config and syncs
-the copies. A tier is `flash_lite`, `flash`, `pro` or `inherit`: `agy` takes
-only tier names in an agent's `model:` and silently drops an agent whose
-`model:` holds a raw model ID, so `set` refuses one. Antigravity has no effort
+the copies; the new tier reaches the next session. A tier is `flash_lite`,
+`flash`, `pro` or `inherit`: `agy` takes only tier names in an agent's
+`model:` and silently drops an agent whose `model:` holds a raw model ID, so
+`set` refuses one. Antigravity has no effort
 setting, so `--effort` is refused. `orch.sh agent get reviewer --host
 antigravity` prints the one line `model <tier|inherit>`, and `orch.sh agent
 clear reviewer --host antigravity` (or `--model inherit`) rewrites the role's
@@ -121,12 +126,11 @@ it also warns when the copies are missing, stale, extra or unmarked, naming
 
 ## Current fallbacks
 
-- **Subagents in T3 Code**: through T3 Code's ACP, `invoke_subagent`
-  subagents hit 60 s tool-approval timeouts (`agy 1.5.13` to `1.5.14`), so
-  where `delegate_task` is available skills start subagents with it instead,
-  as a fresh general-purpose subagent briefed with the agent's file, and
-  record that as a host fallback. `agy 1.5.16`'s changelog says the stall is
-  fixed; #4493 re-tests it.
+- **Agent copies read at session start**: seen through T3 Code on `agy
+  1.5.24`, `agy` reads `.agents/agents/` once, when the session starts, so a
+  copy synced mid-session is "not found" until the next session. The plugin
+  agent then starts as a general-purpose subagent briefed with its file,
+  recorded as a host fallback; #4623 tracks a fix.
 - **Read-only audits in an unsynced checkout**: they run no `agent sync`
   (ADR-0060), so without copies their hunters start as general-purpose
   subagents briefed with the hunter's file, which the audit reports to you.
