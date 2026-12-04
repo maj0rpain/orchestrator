@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.1.1
+
+Through T3 Code, Antigravity now starts the plugin's agents natively with
+`invoke_subagent` from their agent copies, as standalone does, keeping their
+tool allowlists and model tiers: the `delegate_task` host fallback is dropped
+after a re-test on `agy 1.5.24` (ADR-0071). The docs also record that `agy`
+reads `.agents/agents/` at session start, so a plugin agent reported "not
+found" after a mid-session `agent sync` starts as a general-purpose subagent
+briefed with its file, recorded as a host fallback.
+
 ## 7.1.0
 
 A case the spec's Testing Decisions name, at the seam they give for it, now
