@@ -274,9 +274,13 @@ once the checkout holds a local Antigravity setting or a marked copy in
 `.agents/agents/`, so a checkout that never used Antigravity gets no
 `.agents/agents/` files. A sync that would overwrite a hand-written
 `orch-*.md` without the sync marker refuses before writing anything, for every
-host it syncs. `orch.sh doctor` lists every host's role settings and warns
-when a host's copies drift, its remedy naming the host: `orch.sh agent sync
---host junie` or `--host antigravity`.
+host it syncs. Since `agy` may read its copies only when a session starts, a
+sync that writes, updates or deletes an Antigravity copy says so in one
+`orch: ` line, naming the copies and the new `agy` session they need; Junie's
+copies are synced silently. `orch.sh doctor` lists every host's role settings
+and warns when a host's copies drift, its remedy naming the host: `orch.sh
+agent sync --host junie`, or `orch.sh agent sync --host antigravity, then
+start a new agy session`.
 
 ## Autopilot
 
