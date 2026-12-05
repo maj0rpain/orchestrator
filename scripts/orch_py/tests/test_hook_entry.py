@@ -269,6 +269,8 @@ def agy_handler(hook):
 EXPECTED_ROOT_HOOKS = {"hooks": {
     "SessionStart": [agy_handler("session_start")],
     "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]}],
+    "PreInvocation": [agy_handler("grilling")],
+    "PostToolUse": [{"matcher": "read_file", "hooks": [agy_handler("grilling")]}],
 }}
 
 
@@ -364,3 +366,28 @@ def test_the_root_run_command_line_denies_a_subagent_s_pgrep_in_agy_s_shape(tmp_
 def test_the_root_run_command_line_passes_a_root_session_s_command_writing_nothing(tmp_path):
     assert run_agy_line(root_command_of("bash_guard"), run_command_event("a3", "a3", "cat"),
                         tmp_path) == ("", "", 0)
+
+
+def test_the_root_grilling_lines_send_a_read_s_pending_message_as_inject_steps(tmp_path,
+                                                                               hook_repo):
+    grilling_skill = "/opt/skills/grilling/SKILL.md"
+    read = agy_event("PostToolUse", "a2", cwd=str(hook_repo),
+                     toolCall={"name": "read_file", "args": {"Path": grilling_skill}})
+    call = agy_event("PreInvocation", "a2", cwd=str(hook_repo), invocationNum=1,
+                     lastUserInput="go on")
+
+    recorded = run_agy_line(root_command_of("grilling"), read, tmp_path)
+    out, err, status = run_agy_line(root_command_of("grilling"), call, tmp_path)
+
+    assert recorded == ("", "", 0)
+    assert ("Do NOT offer to implement" in
+            json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"], err, status,
+            hook_marker(tmp_path, "grilling", "a2").exists()) == (True, "", 0, True)
+
+
+def test_the_root_grilling_line_writes_nothing_on_a_call_with_nothing_to_send(tmp_path,
+                                                                              hook_repo):
+    call = agy_event("PreInvocation", "a3", cwd=str(hook_repo), invocationNum=0,
+                     lastUserInput="fix the bug")
+
+    assert run_agy_line(root_command_of("grilling"), call, tmp_path) == ("", "", 0)

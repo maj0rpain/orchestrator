@@ -3,11 +3,22 @@
     "SessionStart": [
       { "type": "command", "command": "python3 scripts/orch_py/hook.py session_start --host antigravity" }
     ],
+    "PreInvocation": [
+      { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" }
+    ],
     "PreToolUse": [
       {
         "matcher": "run_command",
         "hooks": [
           { "type": "command", "command": "python3 scripts/orch_py/hook.py bash_guard --host antigravity" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" }
         ]
       }
     ]

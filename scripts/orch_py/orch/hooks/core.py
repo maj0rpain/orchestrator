@@ -242,7 +242,8 @@ def context(event: str, text: str, host: str = "") -> str:
 
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,
-# Junie's, which the guard never reads (ADR-0025).
+# which the guard never reads: Junie's (ADR-0025), and on Antigravity a
+# planning message pending for the next PreInvocation to send.
 GRILLING = "grilling"
 PLANNING = "planning"
 
@@ -359,3 +360,10 @@ def plugin_root(env: Mapping[str, str]) -> str:
     if not entry.startswith("/"):
         entry = os.getcwd() + "/" + entry
     return normalize_path(entry + "/../../..")
+
+
+def own_skill_file(env: Mapping[str, str], skill: str) -> str:
+    """The physical path of this plugin's own skills/<skill>/SKILL.md, under
+    plugin_root, as tool_path gives a tool call's path: comparing the two
+    tells a read of this plugin's copy from another checkout's (ADR-0023)."""
+    return physical_path(normalize_path(plugin_root(env) + "/skills/%s/SKILL.md" % skill))
