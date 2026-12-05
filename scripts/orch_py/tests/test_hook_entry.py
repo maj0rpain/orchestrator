@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (agy_event, ask_payload, bash_event, edit_event, foreign_imports,
-                      hook_marker, needs_stdlib_module_names, path_without, prompt_event,
-                      skill_event, start_event, stop_payload)
+from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, edit_event,
+                      foreign_imports, hook_marker, needs_stdlib_module_names, path_without,
+                      prompt_event, skill_event, start_event, stop_payload)
 from hook import HOOKS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -379,8 +379,8 @@ def test_a_hooks_json_guard_line_writes_claude_code_s_deny_under_an_inherited_ho
 def run_command_event(conversation, root, command):
     """agy's PreToolUse payload on run_command running <command>, from
     <conversation> under root session <root>."""
-    return agy_event("PreToolUse", conversation, root, toolCall={
-        "name": "run_command", "args": {"CommandLine": command, "WaitMsBeforeAsync": 500}})
+    return agy_tool_call("PreToolUse", conversation, "run_command",
+                         {"CommandLine": command, "WaitMsBeforeAsync": 500}, root)
 
 
 def test_the_root_run_command_line_denies_a_subagent_s_pgrep_in_agy_s_shape(tmp_path):
@@ -393,8 +393,7 @@ def test_the_root_run_command_line_denies_a_subagent_s_pgrep_in_agy_s_shape(tmp_
 def test_the_root_grilling_lines_send_a_read_s_pending_message_as_inject_steps(tmp_path,
                                                                                hook_repo):
     grilling_skill = "/opt/skills/grilling/SKILL.md"
-    read = agy_event("PostToolUse", "a2", cwd=str(hook_repo),
-                     toolCall={"name": "read_file", "args": {"Path": grilling_skill}})
+    read = agy_read(grilling_skill, "a2", hook_repo)
     call = agy_event("PreInvocation", "a2", cwd=str(hook_repo), invocationNum=1,
                      lastUserInput="go on")
 
@@ -408,8 +407,8 @@ def test_the_root_grilling_lines_send_a_read_s_pending_message_as_inject_steps(t
 
 
 @pytest.mark.parametrize("hook, payload", [
-    ("paste_guard", agy_event("PreToolUse", "a4", toolCall={"name": "ask_question", "args": {}},
-                              transcriptPath="/nonexistent/transcript_full.jsonl")),
+    ("paste_guard", agy_tool_call("PreToolUse", "a4", "ask_question", {},
+                                  transcriptPath="/nonexistent/transcript_full.jsonl")),
     ("paste_stop_guard", agy_event("Stop", "a4", transcriptPath="/nonexistent",
                                    executionNum=0, continuationActive=False)),
 ], ids=["ask", "stop"])
@@ -420,8 +419,7 @@ def test_the_root_paste_guard_lines_pass_an_unarmed_session_writing_nothing(tmp_
 
 def agy_write(conversation, tool, path, cwd):
     """agy's PreToolUse payload of a <tool> call writing <path>."""
-    return agy_event("PreToolUse", conversation, cwd=str(cwd),
-                     toolCall={"name": tool, "args": {"Path": str(path)}})
+    return agy_tool_call("PreToolUse", conversation, tool, {"Path": str(path)}, cwd=cwd)
 
 
 def test_the_root_guard_line_denies_a_planning_source_write_in_agy_s_shape(tmp_path, hook_repo):
@@ -440,8 +438,7 @@ def test_the_root_quick_implement_line_lifts_the_guard_on_a_read_of_the_plugin_s
         tmp_path):
     grilling_marker = hook_marker(tmp_path, "grilling", "a6")
     grilling_marker.write_text("")
-    read = agy_event("PostToolUse", "a6", toolCall={"name": "read_file", "args": {
-        "Path": str(PLUGIN_ROOT / "skills/orch-quick-implement/SKILL.md")}})
+    read = agy_read(PLUGIN_ROOT / "skills/orch-quick-implement/SKILL.md", "a6")
 
     answer = run_agy_line(root_command_of("quick_implement"), read, tmp_path)
 

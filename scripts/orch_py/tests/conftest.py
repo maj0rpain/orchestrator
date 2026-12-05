@@ -511,13 +511,20 @@ def agy_prompt(prompt, conversation, cwd=None, invocation=0, root=None):
     return agy_event("PreInvocation", conversation, root, **fields)
 
 
+def agy_tool_call(event, conversation, tool, args, root=None, cwd=None, **more):
+    """An agy <event> payload of a <tool> call with arguments <args>, its
+    cwd <cwd> (none when None), with <more>'s camelCase fields added."""
+    fields = {"toolCall": {"name": tool, "args": args}}
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    fields.update(more)
+    return agy_event(event, conversation, root, **fields)
+
+
 def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
     """An agy PostToolUse payload of a <tool> call on <path>, its cwd <cwd>
     (none when None)."""
-    fields = {"toolCall": {"name": tool, "args": {"Path": str(path)}}}
-    if cwd is not None:
-        fields["cwd"] = str(cwd)
-    return agy_event("PostToolUse", conversation, root, **fields)
+    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root, cwd)
 
 
 def prompt_event(prompt, session, project):

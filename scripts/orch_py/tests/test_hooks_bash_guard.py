@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from conftest import agy_event, bash_event
+from conftest import agy_tool_call, bash_event
 from orch.hooks import bash_guard
 
 PREFIX = "exec </dev/null\n"
@@ -344,8 +344,8 @@ def agy_guard(command, conversation="sub", root="r1", tool="run_command", env=No
     """bash_guard's answer, on Antigravity, to agy's PreToolUse on <tool> running
     <command> as its CommandLine, from <conversation> under root session <root>
     (a subagent by default), env AGY_ENV with <env> added."""
-    payload = agy_event("PreToolUse", conversation, root, toolCall={
-        "name": tool, "args": {"CommandLine": command, "WaitMsBeforeAsync": 500}})
+    payload = agy_tool_call("PreToolUse", conversation, tool,
+                            {"CommandLine": command, "WaitMsBeforeAsync": 500}, root)
     return bash_guard.main(payload, dict(AGY_ENV, **(env or {})))
 
 

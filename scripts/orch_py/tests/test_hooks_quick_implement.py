@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import agy_event, agy_prompt, agy_read, hook_marker, read_only, skill_event
+from conftest import agy_prompt, agy_read, agy_tool_call, hook_marker, read_only, skill_event
 from orch.hooks import grilling as grilling_hook, guard, quick_implement
 
 
@@ -167,8 +167,8 @@ def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(ho
     quick_implement.main(agy_read(OWN_SKILL, "a7"), agy_env)
     for hook in (grilling_hook, quick_implement):
         hook.main(agy_prompt(turn, "a7", invocation=1, cwd=hook_repo), agy_env)
-    write = agy_event("PreToolUse", "a7", cwd=str(hook_repo), toolCall={
-        "name": "write_file", "args": {"Path": str(hook_repo / "src/main.ts")}})
+    write = agy_tool_call("PreToolUse", "a7", "write_file",
+                          {"Path": str(hook_repo / "src/main.ts")}, cwd=hook_repo)
 
     assert guard.main(write, agy_env) == ("", "", 0)
 

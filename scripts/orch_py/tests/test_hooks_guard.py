@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from orch.hooks import guard
-from conftest import (agy_event, edit_event, git_repo, hold_flow, hook_marker, run_git,
+from conftest import (agy_tool_call, edit_event, git_repo, hold_flow, hook_marker, run_git,
                       worktree_add)
 
 # Each denial's reason, as the bash guard worded it, for the path relative to
@@ -454,8 +454,7 @@ def agy_judged(env, path, repo, conversation="s1", root=None, tool="write_file",
     """The reason the guard denies agy's <tool> call on <path> with, None
     when it lets it through: a deny is agy's decision "deny" alone, a
     pass-through empty stdout, either way with no stderr and exit 0."""
-    payload = agy_event("PreToolUse", conversation, root, cwd=str(repo),
-                        toolCall={"name": tool, "args": {key: str(path)}})
+    payload = agy_tool_call("PreToolUse", conversation, tool, {key: str(path)}, root, repo)
     out, err, status = guard.main(payload, env)
     assert (err, status) == ("", 0)
     if out == "":

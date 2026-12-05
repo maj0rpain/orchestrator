@@ -17,7 +17,7 @@ import os
 
 import pytest
 
-from conftest import agy_event, ask_payload, orch_spec_review, stop_payload
+from conftest import agy_event, agy_tool_call, ask_payload, orch_spec_review, stop_payload
 from orch.hooks import paste_guard
 from orch.spec_review import NUDGE
 
@@ -919,9 +919,8 @@ def agy_armed(tmp_path, views):
 
 def agy_ask(transcript_path, tool="ask_question"):
     """main's answer to agy's PreToolUse on <tool>, reading <transcript_path>."""
-    return paste_guard.main(agy_event(
-        "PreToolUse", "c1", toolCall={"name": tool, "args": {}},
-        transcriptPath=str(transcript_path)), AGY)
+    return paste_guard.main(agy_tool_call(
+        "PreToolUse", "c1", tool, {}, transcriptPath=str(transcript_path)), AGY)
 
 
 def agy_stop(transcript_path, execution=0, continuation=False):
