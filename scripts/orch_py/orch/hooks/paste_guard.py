@@ -1,7 +1,9 @@
 """The paste guard, both its legs: main, PreToolUse on AskUserQuestion
 (#1287, #1350), and stop_main, Stop (#1421), sharing one transcript scan.
 hook.py's table picks the leg from its argument, never from the payload's
-hook_event_name.
+hook_event_name. On Antigravity, run from the root hooks.json with `--host
+antigravity`, the legs guard ask_question and Stop, reading agy's
+transcript_full.jsonl (see Antigravity below).
 
 An attended spec review must paste `spec-review check`'s view into chat
 before it asks the human about it, and in later rounds it drifts into asking
@@ -60,11 +62,24 @@ near-miss message disarmed the guard.
 - stop_main allows when the payload's stop_hook_active is set: the session is
   already going on from this guard's refusal, so it cannot loop.
 
-Claude Code only, the PreToolUse leg: Junie's nudge in the pass line is the
-whole enforcement there. Junie reads the same hooks file, and a Stop entry has
-no tool matcher, so stop_main may fire there; whether Junie fires Stop is
-unverified, and on its payload or transcript the guard fails open like any
-unreadable input (docs/host-capabilities.md, "Guard the batch question").
+Antigravity: agy_scan reads the transcript_full.jsonl the payload's
+transcriptPath leads to - the path itself, the file of that name in it when
+it is a directory, else the one beside it - in place of scan, on the same
+arm, paste and disarm rules: a human message is a USER_INPUT step from
+USER_EXPLICIT, a paste one PLANNER_RESPONSE step's content, a Bash tool_use
+a run_command call in its tool_calls, and a tool result a GENERIC step,
+answering its PLANNER_RESPONSE's calls by position, since agy's steps carry
+no call ids. stop_main allows when executionNum is above 0 or
+continuationActive is set: agy keeps continuationActive false across its
+forced continuations. The deny is agy's decision "deny", the Stop refusal
+its decision "continue", and an allow writes nothing.
+
+The PreToolUse leg runs on Claude Code and Antigravity, not Junie: Junie's
+nudge in the pass line is the whole enforcement there. Junie reads
+hooks/hooks.json, and a Stop entry has no tool matcher, so stop_main may fire
+there; whether Junie fires Stop is unverified, and on its payload or
+transcript the guard fails open like any unreadable input
+(docs/host-capabilities.md, "Guard the batch question").
 """
 from __future__ import annotations
 
@@ -94,6 +109,13 @@ NEEDLE = "; it is saved in "
 # The command text that disarms the guard in a Bash tool_use. The scan's
 # search and its decode both read it.
 APPLY = "spec-review apply"
+
+# The ask tool's name on each host the ask leg guards, by core's host name.
+ASK_TOOLS = {"antigravity": "ask_question"}
+ASK_TOOL = "AskUserQuestion"
+
+# agy's transcript file, which its payload's transcriptPath leads to.
+TRANSCRIPT_FULL = "transcript_full.jsonl"
 
 DENY_LEAD = ("Blocked by the orchestrator: the human has not seen this round's view in chat."
              " Do not ask this question with the ask tool. ")
@@ -157,6 +179,12 @@ def _decode(raw: bytes):
     return entry if isinstance(entry, dict) else None
 
 
+def _pass_line():
+    """An arming pass line's pattern, its group the view.md path it names,
+    built on NEEDLE as it stands at the scan."""
+    return re.compile(r"\.md passes: .*" + re.escape(NEEDLE) + r"(/.*/view\.md)\Z")
+
+
 def _json_escaped(text: str) -> bytes:
     """<text> as JSON writes it inside a string: a backslash before each
     backslash and double quote."""
@@ -175,7 +203,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     then only the entries after that line, up to the first human message or
     apply call."""
     needle, apply = _json_escaped(NEEDLE), _json_escaped(APPLY)
-    pass_line = re.compile(r"\.md passes: .*" + re.escape(NEEDLE) + r"(/.*/view\.md)\Z")
+    pass_line = _pass_line()
     applied: list = []
     pending: List[Tuple[int, bytes]] = []
     seen_needle = False
@@ -231,6 +259,86 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     return view, blocks
 
 
+def transcript_full(path: str) -> str:
+    """The transcript_full.jsonl agy's transcriptPath <path> leads to: <path>
+    itself when it names that file, the file of that name inside it when it
+    is a directory, else the one beside it. "" for no path."""
+    if not path:
+        return ""
+    if os.path.basename(path) == TRANSCRIPT_FULL:
+        return path
+    if os.path.isdir(path):
+        return os.path.join(path, TRANSCRIPT_FULL)
+    return os.path.join(os.path.dirname(path), TRANSCRIPT_FULL)
+
+
+def _tool_calls(step) -> list:
+    """A PLANNER_RESPONSE step's tool calls, none when tool_calls is no
+    list."""
+    calls = step.get("tool_calls")
+    return calls if isinstance(calls, list) else []
+
+
+def _applies(call) -> bool:
+    """Whether agy's tool call <call> is a run_command whose CommandLine
+    holds APPLY. Raises JqUnreadable on a call or args that is no object."""
+    command = jq_field(jq_field(call, "args"), "CommandLine")
+    return jq_field(call, "name") == "run_command" and APPLY in core.jq_text_or_empty(command)
+
+
+def _last_view(text: str, pass_line) -> str:
+    """The view.md the last arming pass line among <text>'s lines names, or
+    "" when none does."""
+    views = [match.group(1) for match in map(pass_line.search, text.split("\n")) if match]
+    return views[-1] if views else ""
+
+
+def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
+    """scan's answer on agy's transcript_full.jsonl, one step per line, in
+    file order: the armed view.md's path and the PLANNER_RESPONSE contents
+    written after its pass line, or None. A human message is a USER_INPUT
+    step from USER_EXPLICIT; a paste is one PLANNER_RESPONSE step's content;
+    a tool result is a GENERIC step, the GENERIC steps after a
+    PLANNER_RESPONSE answering its tool_calls by position - agy's steps carry
+    no call ids - and one past its last call answering none. Raises OSError
+    on a failed read and JqUnreadable on a tool call it cannot read.
+
+    Bounded only as far as positions allow: a transcript no line of which
+    holds the needle is decoded not at all, else every step is, since
+    counting a result's position takes every step before it."""
+    needle, pass_line = _json_escaped(NEEDLE), _pass_line()
+    with open(transcript, "rb") as lines:
+        if not any(needle in raw for raw in lines):
+            return None
+        lines.seek(0)
+        view, blocks, disarmed = "", [], False
+        calls: list = []
+        answered = 0
+        for raw in lines:
+            step = _decode(raw)
+            if step is None:
+                continue
+            kind = step.get("type")
+            if kind == "USER_INPUT" and step.get("source") == "USER_EXPLICIT":
+                disarmed = True
+            elif kind == "PLANNER_RESPONSE":
+                blocks.append(core.jq_text_or_empty(step.get("content")))
+                calls, answered = _tool_calls(step), 0
+                if any(_applies(call) for call in calls):
+                    disarmed = True
+            elif kind == "GENERIC":
+                answers = calls[answered] if answered < len(calls) else None
+                answered += 1
+                if answers is not None and _applies(answers):
+                    continue
+                armed = _last_view(core.jq_text_or_empty(step.get("content")), pass_line)
+                if armed:
+                    view, blocks, disarmed = armed, [], False
+    if not view or disarmed:
+        return None
+    return view, blocks
+
+
 def _norm(text: str) -> str:
     return _WHITESPACE.sub(" ", text).strip(" ")
 
@@ -263,10 +371,12 @@ def _nonempty_readable(path: str) -> bool:
 
 
 def check(transcript: str, env: Mapping[str, str],
-          sleep: Callable[[float], None] = time.sleep) -> Optional[str]:
+          sleep: Callable[[float], None] = time.sleep,
+          read: Callable[[str], Optional[Tuple[str, List[str]]]] = scan) -> Optional[str]:
     """The armed view.md to refuse with, or None - allow - when the guard is
     not armed, fails open, or finds the paste within the re-read window,
-    sleeping through <sleep> between reads."""
+    sleeping through <sleep> between reads and reading the transcript with
+    <read>, scan or agy_scan."""
     try:
         readable = (bool(transcript) and os.path.isfile(transcript)
                     and os.access(transcript, os.R_OK))
@@ -284,7 +394,7 @@ def check(transcript: str, env: Mapping[str, str],
         if size != last_size:
             last_size = size
             try:
-                found = scan(transcript)
+                found = read(transcript)
             except (OSError, JqUnreadable):
                 return None
             if found is None:
@@ -317,27 +427,47 @@ def instruction(view: str) -> str:
             " `spec-review check` printed and saved in %s:\n\n%s" % (view, contents))
 
 
+def _check(payload: core.Payload, env: Mapping[str, str],
+           sleep: Callable[[float], None]) -> Optional[str]:
+    """check's answer on the transcript <payload> names, read as its host
+    writes it: agy's transcript_full.jsonl on Antigravity, else Claude
+    Code's."""
+    if payload.host == "antigravity":
+        return check(transcript_full(payload.transcript), env, sleep, agy_scan)
+    return check(payload.transcript, env, sleep)
+
+
 def main(stdin_text: str, env: Mapping[str, str],
          sleep: Callable[[float], None] = time.sleep) -> core.Result:
-    """PreToolUse on AskUserQuestion: denies the ask while the guard is
-    armed and the view is not pasted."""
-    payload = core.read_payload(stdin_text)
-    if payload.tool != "AskUserQuestion":
+    """PreToolUse on the ask tool, AskUserQuestion or Antigravity's
+    ask_question: denies the ask while the guard is armed and the view is
+    not pasted."""
+    payload = core.read_payload(stdin_text, env)
+    if payload.tool != ASK_TOOLS.get(payload.host, ASK_TOOL):
         return core.Result()
-    view = check(payload.transcript, env, sleep)
+    view = _check(payload, env, sleep)
     if view is None:
         return core.Result()
-    return core.Result(out=core.deny(DENY_LEAD + instruction(view)))
+    return core.Result(out=core.deny(DENY_LEAD + instruction(view), payload.host))
 
 
 def stop_main(stdin_text: str, env: Mapping[str, str],
               sleep: Callable[[float], None] = time.sleep) -> core.Result:
     """Stop: blocks the turn's end while the guard is armed and the final
     reply does not hold the view."""
-    payload = core.read_payload(stdin_text)
-    if payload.stop_active:
+    payload = core.read_payload(stdin_text, env)
+    if _going_on(payload):
         return core.Result()
-    view = check(payload.transcript, env, sleep)
+    view = _check(payload, env, sleep)
     if view is None:
         return core.Result()
-    return core.Result(out=core.block(BLOCK_LEAD + instruction(view)))
+    return core.Result(out=core.block(BLOCK_LEAD + instruction(view), payload.host))
+
+
+def _going_on(payload: core.Payload) -> bool:
+    """Whether the session is already going on from a Stop hook's refusal:
+    Claude Code's stop_hook_active, or on Antigravity an executionNum above
+    0 or continuationActive - which alone stays false across agy's forced
+    continuations."""
+    return (payload.stop_active or payload.continuation_active
+            or (payload.execution or 0) > 0)

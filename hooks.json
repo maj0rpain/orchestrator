@@ -12,6 +12,12 @@
         "hooks": [
           { "type": "command", "command": "python3 scripts/orch_py/hook.py bash_guard --host antigravity" }
         ]
+      },
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py paste_guard --host antigravity" }
+        ]
       }
     ],
     "PostToolUse": [
@@ -21,6 +27,9 @@
           { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" }
         ]
       }
+    ],
+    "Stop": [
+      { "type": "command", "command": "python3 scripts/orch_py/hook.py paste_stop_guard --host antigravity" }
     ]
   }
 }

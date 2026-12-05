@@ -268,9 +268,11 @@ def agy_handler(hook):
 # {matcher, hooks} group per tool name.
 EXPECTED_ROOT_HOOKS = {"hooks": {
     "SessionStart": [agy_handler("session_start")],
-    "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]}],
     "PreInvocation": [agy_handler("grilling")],
+    "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]},
+                   {"matcher": "ask_question", "hooks": [agy_handler("paste_guard")]}],
     "PostToolUse": [{"matcher": "read_file", "hooks": [agy_handler("grilling")]}],
+    "Stop": [agy_handler("paste_stop_guard")],
 }}
 
 
@@ -391,3 +393,14 @@ def test_the_root_grilling_line_writes_nothing_on_a_call_with_nothing_to_send(tm
                      lastUserInput="fix the bug")
 
     assert run_agy_line(root_command_of("grilling"), call, tmp_path) == ("", "", 0)
+
+
+@pytest.mark.parametrize("hook, payload", [
+    ("paste_guard", agy_event("PreToolUse", "a4", toolCall={"name": "ask_question", "args": {}},
+                              transcriptPath="/nonexistent/transcript_full.jsonl")),
+    ("paste_stop_guard", agy_event("Stop", "a4", transcriptPath="/nonexistent",
+                                   executionNum=0, continuationActive=False)),
+], ids=["ask", "stop"])
+def test_the_root_paste_guard_lines_pass_an_unarmed_session_writing_nothing(tmp_path, hook,
+                                                                           payload):
+    assert run_agy_line(root_command_of(hook), payload, tmp_path) == ("", "", 0)
