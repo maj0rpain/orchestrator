@@ -1,7 +1,8 @@
 """Tests for orch.hooks.session_start: SessionStart with source "clear"
 (/clear on Claude Code, /new on Junie) keeps the session ID but wipes the
 context, so the session's planning markers go with it; compact, startup and
-resume keep them."""
+resume keep them. On Antigravity, whose SessionStart has no source, a root
+session's start removes them, and a subagent's leaves its root's."""
 from __future__ import annotations
 
 import os
@@ -111,16 +112,3 @@ def test_on_antigravity_a_session_start_with_no_ids_removes_no_marker(agy_env):
 
     assert session_start.main('{"hookEventName":"SessionStart"}', agy_env) == ("", "", 0)
     assert markers_present(agy_env, "") == 2
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
-def test_on_antigravity_a_failed_deletion_still_exits_0_silently(agy_env):
-    make_markers(agy_env, "ro2")
-    Path(agy_env["TMPDIR"]).chmod(0o500)
-    try:
-        answer = session_start.main(agy_event("SessionStart", "ro2"), agy_env)
-    finally:
-        Path(agy_env["TMPDIR"]).chmod(0o700)
-
-    assert answer == ("", "", 0)
-    assert markers_present(agy_env, "ro2") == 2

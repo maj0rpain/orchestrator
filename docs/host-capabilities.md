@@ -25,8 +25,10 @@ same way.
 
 Adding a host means adding a column here, teaching the plugin to detect it
 (`host_detect` in `scripts/orch_py/orch/host.py` for a host told apart by its
-environment, `host_from_project_path` in the same file for one told apart
-by its hook payload, which the hooks read), and teaching doctor
+environment, and `hook_host` in the same file for the hooks: it names
+Antigravity outright from the `--host` that `hook.py` is run with from that
+host's own root `hooks.json`, else tells a host apart by its hook payload
+through `host_from_project_path`), and teaching doctor
 (`scripts/orch_py/orch/doctor.py`) to name its install methods (#132).
 Fill a cell only with a verified fact, and write "unverified" for anything not
 yet confirmed. The Junie CLI column comes from the documentation bundled with

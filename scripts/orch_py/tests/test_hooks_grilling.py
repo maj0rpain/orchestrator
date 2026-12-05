@@ -2,7 +2,9 @@
 when an interview skill loads on Claude Code (PostToolUse on Skill) or a
 planning entry point is named in a Junie prompt (UserPromptSubmit), it injects
 the planning message, and on Junie it asks the closing question again when a
-plan is confirmed (ADR-0025).
+plan is confirmed (ADR-0025). On Antigravity it sends it on PreInvocation: on
+a turn's first model call whose prompt names an entry point, or after a
+read_file of a planning SKILL.md recorded it as pending.
 
 The golden files of grilling/ are the bash hook-grilling.sh's output, captured
 before it was deleted, the plugin root written as <plugin root>: the port's
@@ -452,6 +454,17 @@ def test_on_antigravity_a_turn_s_first_prompt_naming_an_entry_point_sends_the_me
         hook_repo, agy_env, prompt):
     assert RULES in agy_context(agy_prompt(prompt, "a1", hook_repo), agy_env)
     assert armed(agy_env, "a1").exists()
+
+
+def test_on_antigravity_a_prompt_with_no_cwd_sends_nothing_from_the_hook_s_own_directory(
+        hook_repo, agy_env, monkeypatch):
+    # agy runs a hook from the plugin's own directory, a repo of its own on a
+    # clone: a payload with no cwd names no workspace, so no repo is planned.
+    monkeypatch.chdir(hook_repo)
+    no_cwd = agy_event("PreInvocation", "a16", invocationNum=0, lastUserInput="/grill-me x")
+
+    assert grilling.main(no_cwd, agy_env) == ("", "", 0)
+    assert os.listdir(agy_env["TMPDIR"]) == []
 
 
 def test_on_antigravity_a_later_model_call_of_the_turn_is_no_prompt_trigger(hook_repo, agy_env):

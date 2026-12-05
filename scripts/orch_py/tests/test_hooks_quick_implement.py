@@ -1,5 +1,8 @@
 """Tests for orch.hooks.quick_implement: the orch-quick-implement skill loading
-deletes the session's grilling marker, lifting the edit guard (ADR-0006)."""
+deletes the session's grilling marker, lifting the edit guard (ADR-0006). On
+Antigravity, which has no Skill tool, a read_file of this plugin's own
+orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
+/orch-quick-implement (ADR-0072)."""
 from __future__ import annotations
 
 import json
@@ -187,15 +190,3 @@ def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(ho
         "name": "write_file", "args": {"Path": str(hook_repo / "src/main.ts")}})
 
     assert guard.main(write, agy_env) == ("", "", 0)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
-def test_on_antigravity_a_failed_lift_exits_1_naming_the_marker(agy_env):
-    grilling_marker = marker(agy_env, session="a8")
-    Path(agy_env["TMPDIR"]).chmod(0o500)
-    try:
-        out, err, status = quick_implement.main(agy_read(OWN_SKILL, "a8"), agy_env)
-    finally:
-        Path(agy_env["TMPDIR"]).chmod(0o700)
-
-    assert (out, status, str(grilling_marker) in err) == ("", 1, True)

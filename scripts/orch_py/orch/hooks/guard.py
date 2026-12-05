@@ -25,6 +25,7 @@ import os
 from typing import Mapping, Optional
 
 from orch.hooks import core
+from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, planning_allowlist_text,
                                      planning_allowlisted, planning_excluded, planning_record)
 
@@ -92,9 +93,8 @@ def _lift(host: str, env: Mapping[str, str]) -> str:
     SKILL.md, by its absolute path; elsewhere the Skill call. Junie has
     neither, since the guard does not arm there - ADR-0025."""
     if host == "antigravity":
-        return ("read %s/skills/orch-quick-implement/SKILL.md with the read_file tool."
-                % core.plugin_root(env))
-    return "call the Skill tool with \"orchestrator:orch-quick-implement\"."
+        return "read %s with the read_file tool." % core.skill_file(env, QUICK_IMPLEMENT)
+    return "call the Skill tool with \"orchestrator:%s\"." % QUICK_IMPLEMENT
 
 
 def _source_reason(rel: str, host: str, env: Mapping[str, str]) -> str:

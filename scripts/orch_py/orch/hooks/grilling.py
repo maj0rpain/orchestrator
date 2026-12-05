@@ -224,8 +224,9 @@ def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
             # never sends the message twice.
             return _remove_pending(pending, core.Result())
         point_to_closing = _pending_points_to_closing(pending)
+        consumed = pending
     elif payload.invocation == 0 and not sent and TRIGGER.search(payload.prompt):
-        pending = ""
+        consumed = ""
         point_to_closing = not ORCH_INTERVIEW.search(payload.prompt)
     else:
         return core.Result()
@@ -240,8 +241,9 @@ def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
             return failed
     sending = core.Result(out=core.context(payload.event, text, payload.host))
     # The grilling marker already written stops a second send, so a pending
-    # marker that cannot be deleted still lets this one go out.
-    return _remove_pending(pending, sending) if pending else sending
+    # marker that cannot be deleted still lets this one go out. <consumed> is
+    # the pending marker this send delivers, "" for a prompt's.
+    return _remove_pending(consumed, sending) if consumed else sending
 
 
 def _record_pending(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
@@ -313,7 +315,11 @@ def _write_marker(marker: str) -> Optional[core.Result]:
 
 def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     """The root of the repository the payload's cwd is in, by the git <env>
-    names, or None outside any, or when git cannot start: nothing is sent."""
+    names, or None outside any, or when git cannot start, or with no cwd (an
+    agy payload with none), which `git -C ""` would read as the hook's own
+    directory: nothing is sent."""
+    if not payload.cwd:
+        return None
     try:
         return Git(env=env).toplevel_at(payload.cwd)
     except OSError:
@@ -333,18 +339,15 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     flow = Flow(root)
     labels = TriageLabels(lambda: root)
     plugin_root = core.plugin_root(env)
-    closing_skill = plugin_root + "/skills/orch-interview/SKILL.md"
+    closing_skill = core.skill_file(env, "orch-interview")
     if host == "junie":
-        ask_tool = "the ask_user tool"
-        next_redo = ("the **Next phase** and **Redo** sections of %s/skills/orch-flow/SKILL.md\n"
+        next_redo = ("the **Next phase** and **Redo** sections of %s\n"
                      "    (this host has no plugin commands: read that file and follow the"
                      " section\n"
-                     "    the user picks)" % plugin_root)
+                     "    the user picks)" % core.skill_file(env, "orch-flow"))
     elif host == "antigravity":
-        ask_tool = "the ask_question tool"
         next_redo = "/orch-flow's **Next phase** and **Redo** sections"
     else:
-        ask_tool = "the AskUserQuestion tool"
         next_redo = "/orchestrator:next or /orchestrator:redo"
 
     if point_to_closing:
@@ -362,9 +365,9 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     session_facts = (
         "- This repo's triage labels: ready-for-agent is `%s`, wontfix is `%s`,"
         " ready-for-human is `%s`.\n"
-        "- Ask the closing questions with %s."
+        "- Ask the closing questions with the %s tool."
         % (labels.label("ready-for-agent"), labels.label("wontfix"),
-           labels.label("ready-for-human"), ask_tool))
+           labels.label("ready-for-human"), core.ASK_TOOLS[host]))
 
     if plan_confirmed:
         return (

@@ -110,10 +110,6 @@ NEEDLE = "; it is saved in "
 # search and its decode both read it.
 APPLY = "spec-review apply"
 
-# The ask tool's name on each host the ask leg guards, by core's host name.
-ASK_TOOLS = {"antigravity": "ask_question"}
-ASK_TOOL = "AskUserQuestion"
-
 # agy's transcript file, which its payload's transcriptPath leads to.
 TRANSCRIPT_FULL = "transcript_full.jsonl"
 
@@ -191,6 +187,13 @@ def _json_escaped(text: str) -> bytes:
     return text.replace("\\", "\\\\").replace('"', '\\"').encode("utf-8")
 
 
+def _last_view(text: str, pass_line) -> str:
+    """The view.md the last arming pass line among <text>'s lines names, or
+    "" when none does."""
+    views = [match.group(1) for match in map(pass_line.search, text.split("\n")) if match]
+    return views[-1] if views else ""
+
+
 def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     """The armed view.md's path and the assistant text blocks written after
     its pass line, or None when the guard is not armed: no arming pass line,
@@ -232,10 +235,9 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
                         answers = jq_alternative(result.get("tool_use_id"), None)
                         if answers is not None and answers in applied:
                             continue
-                        for text in _result_text(result.get("content")).split("\n"):
-                            match = pass_line.search(text)
-                            if match:
-                                pass_end, view, disarmed = end, match.group(1), False
+                        armed = _last_view(_result_text(result.get("content")), pass_line)
+                        if armed:
+                            pass_end, view, disarmed = end, armed, False
                 else:
                     ids = _apply_ids(entry)
                     if ids:
@@ -284,13 +286,6 @@ def _applies(call) -> bool:
     holds APPLY. Raises JqUnreadable on a call or args that is no object."""
     command = jq_field(jq_field(call, "args"), "CommandLine")
     return jq_field(call, "name") == "run_command" and APPLY in core.jq_text_or_empty(command)
-
-
-def _last_view(text: str, pass_line) -> str:
-    """The view.md the last arming pass line among <text>'s lines names, or
-    "" when none does."""
-    views = [match.group(1) for match in map(pass_line.search, text.split("\n")) if match]
-    return views[-1] if views else ""
 
 
 def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -443,7 +438,8 @@ def main(stdin_text: str, env: Mapping[str, str],
     ask_question: denies the ask while the guard is armed and the view is
     not pasted."""
     payload = core.read_payload(stdin_text, env)
-    if payload.tool != ASK_TOOLS.get(payload.host, ASK_TOOL):
+    # Not on Junie, whose pass line's nudge is the whole enforcement there.
+    if payload.host == "junie" or payload.tool != core.ASK_TOOLS[payload.host]:
         return core.Result()
     view = _check(payload, env, sleep)
     if view is None:

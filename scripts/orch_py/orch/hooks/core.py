@@ -1,6 +1,6 @@
 """What every hook shares: the payload reader, the deny, block and context
-output each host reads, the Bash hook's rewriting allow, marker paths, the
-tool-path handling and the plugin root.
+output each host reads, the Bash hook's rewriting allow, each host's ask tool,
+marker paths, the tool-path handling, the plugin root and its skill files.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -99,7 +99,7 @@ def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Pa
     gives it. `cwd` prefers Junie's project_path, because Junie's own cwd is
     ~/.junie, not the repo (#202); this also moves where tool_path resolves a
     relative path on Junie. A payload with neither falls back to the process
-    working directory."""
+    working directory, but on Antigravity, where it reads empty."""
     data = _fields(stdin_text)
     project = _text(data.get("project_path"))
     host = hook_host((env or {}).get(HOST_KEY, ""), project)
@@ -140,7 +140,9 @@ def _antigravity_payload(data: dict) -> Payload:
     differs from rootConversationId. `tool` and `tool_args` are toolCall's
     name and args, `tool_path` args' Path, else TargetFile (the IDE's
     tools'). agy has no Skill tool, SessionStart source or
-    stop_hook_active, so skill, start_source and stop_active read empty."""
+    stop_hook_active, so skill, start_source and stop_active read empty. A
+    missing cwd reads empty too, never the process working directory: agy
+    runs a hook from the plugin's own directory, not the workspace."""
     call = _object(data.get("toolCall"))
     args = _object(call.get("args"))
     conversation = _text(data.get("conversationId"))
@@ -150,7 +152,7 @@ def _antigravity_payload(data: dict) -> Payload:
         paths = []
     return Payload(
         session=root,
-        cwd=_text(data.get("cwd")) or os.getcwd(),
+        cwd=_text(data.get("cwd")),
         event=_text(data.get("hookEventName")),
         tool=_text(call.get("name")),
         skill="",
@@ -241,6 +243,11 @@ def context(event: str, text: str, host: str = "") -> str:
     })
 
 
+# The tool each host asks the human a question with, by read_payload's host
+# name: the planning message names it, and the paste guard refuses it.
+ASK_TOOLS = {"claude": "AskUserQuestion", "junie": "ask_user", "antigravity": "ask_question"}
+
+
 # The two marker kinds: grilling, which arms the edit guard, and planning,
 # which the guard never reads: Junie's (ADR-0025), and on Antigravity a
 # planning message pending for the next PreInvocation to send.
@@ -266,9 +273,10 @@ def tool_path(payload: Payload) -> str:
     git gives the repo root - or "" when it names none. Claude Code names the
     file under file_path, or under notebook_path for NotebookEdit; Junie's
     tool input may use path instead, and may give it relative to the working
-    directory, so a relative path is resolved against the payload's cwd.
-    Always a path when one is named: an empty result would make the edit
-    guard allow it."""
+    directory, so a relative path is resolved against the payload's cwd, or
+    against / when the cwd is empty (an agy payload with none), never the
+    hook's own working directory. Always a path when one is named: an empty
+    result would make the edit guard allow it."""
     path = payload.tool_path
     if not path:
         return ""
@@ -362,8 +370,15 @@ def plugin_root(env: Mapping[str, str]) -> str:
     return normalize_path(entry + "/../../..")
 
 
+def skill_file(env: Mapping[str, str], skill: str) -> str:
+    """This plugin's own skills/<skill>/SKILL.md under plugin_root, the
+    logical path a hook names to the model. The one spelling of the skill
+    layout: own_skill_file resolves it."""
+    return normalize_path(plugin_root(env) + "/skills/%s/SKILL.md" % skill)
+
+
 def own_skill_file(env: Mapping[str, str], skill: str) -> str:
-    """The physical path of this plugin's own skills/<skill>/SKILL.md, under
-    plugin_root, as tool_path gives a tool call's path: comparing the two
-    tells a read of this plugin's copy from another checkout's (ADR-0023)."""
-    return physical_path(normalize_path(plugin_root(env) + "/skills/%s/SKILL.md" % skill))
+    """skill_file's physical path, as tool_path gives a tool call's path:
+    comparing the two tells a read of this plugin's copy from another
+    checkout's (ADR-0023)."""
+    return physical_path(skill_file(env, skill))

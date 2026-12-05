@@ -1,5 +1,5 @@
 """Tests for orch.hooks.core, what every hook shares: the payload reader, the
-output shapes both hosts read, marker paths, the tool-path handling and the
+output shapes each host reads, marker paths, the tool-path handling and the
 plugin root."""
 from __future__ import annotations
 
@@ -145,7 +145,7 @@ def test_on_antigravity_every_absent_field_reads_empty(tmp_path, monkeypatch):
             read.tool_path, read.prompt, read.transcript, read.cwd, read.workspaces,
             read.invocation, read.execution, read.continuation_active, read.skill,
             read.start_source, read.stop_active) == (
-        "antigravity", "", False, "", "", {}, "", "", "", os.getcwd(), (), None, None, False,
+        "antigravity", "", False, "", "", {}, "", "", "", "", (), None, None, False,
         "", "", False)
 
 

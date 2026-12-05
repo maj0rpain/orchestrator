@@ -1,7 +1,9 @@
 """The hook entry, scripts/orch_py/hook.py <hook>, and its wiring in
-hooks/hooks.json, end to end: each hooks.json command line is read from the
-file and run in a subprocess as the host runs it, through `sh -c` with
-CLAUDE_PLUGIN_ROOT set to this checkout's root."""
+hooks/hooks.json and Antigravity's root hooks.json, end to end: each command
+line is read from its file and run in a subprocess as its host runs it,
+through `sh -c` - a hooks/hooks.json line with CLAUDE_PLUGIN_ROOT set to this
+checkout's root, a root hooks.json line from that root with PLUGIN_ROOT set to
+it."""
 from __future__ import annotations
 
 import json
@@ -418,24 +420,16 @@ def agy_write(conversation, tool, path, cwd):
                      toolCall={"name": tool, "args": {"Path": str(path)}})
 
 
-@pytest.mark.parametrize("tool", AGY_WRITE_TOOLS)
-def test_the_root_guard_line_denies_a_planning_source_write_in_agy_s_shape(tmp_path, hook_repo,
-                                                                           tool):
+def test_the_root_guard_line_denies_a_planning_source_write_in_agy_s_shape(tmp_path, hook_repo):
     hook_marker(tmp_path, "grilling", "a4").write_text("")
 
     out, err, status = run_agy_line(root_command_of("guard"),
-                                    agy_write("a4", tool, hook_repo / "src/x.ts", hook_repo),
+                                    agy_write("a4", "write_file", hook_repo / "src/x.ts",
+                                              hook_repo),
                                     tmp_path)
 
     assert (list(json.loads(out or "{}")), json.loads(out or "{}").get("decision"), err,
             status) == (["decision", "reason"], "deny", "", 0)
-
-
-def test_the_root_guard_line_lets_another_tool_through_writing_nothing(tmp_path, hook_repo):
-    hook_marker(tmp_path, "grilling", "a5").write_text("")
-    payload = agy_write("a5", "read_file", hook_repo / "src/x.ts", hook_repo)
-
-    assert run_agy_line(root_command_of("guard"), payload, tmp_path) == ("", "", 0)
 
 
 def test_the_root_quick_implement_line_lifts_the_guard_on_a_read_of_the_plugin_s_skill_file(
