@@ -149,9 +149,10 @@ orch.sh - deterministic operations for the orchestrator flow
               [--host junie|antigravity]
                               clear the host's keys, or only the one named,
                               in local config, or global with --global;
-                              succeeds silently when nothing was set; a
-                              syncing host's copies are then synced, an
-                              Antigravity copy rewritten without model:
+                              prints nothing of its own, even when nothing
+                              was set; a syncing host's copies are then
+                              synced, an Antigravity copy rewritten
+                              without model:
   agent get <role> [--host junie|antigravity]
                               print exactly `model <alias|inherit>` and
                               `effort <level|inherit>`, each looked up local,
@@ -172,7 +173,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               holds a local Antigravity setting or a marked
                               copy. Refuses an unmarked orch-*.md in the
                               way or an agent with a tool Antigravity
-                              cannot name, changing nothing
+                              cannot name, changing nothing. A sync that
+                              writes, updates or deletes an Antigravity
+                              copy prints one orch: line naming them and
+                              the new agy session they need
   repo show [--name|--host]   print the GitHub repo orch.sh works on and its
                               source: GH_REPO when set, else the checkout's
                               origin - never gh's default repo. --name prints

@@ -84,8 +84,18 @@ then starts each agent by its bare name, `TypeName: "orch-<name>"` with no
 `orchestrator:` prefix and no `Model` argument (the copy carries the tier),
 and resumes a finished subagent with `send_message` to its `conversationId`.
 `agy` reads `.agents/agents/` at session start (seen through T3 Code on `agy
-1.5.24`; standalone unverified), so a copy synced or changed mid-session is
-seen only from the next session.
+1.5.24`; standalone unverified, its test held by #4625), so a copy synced or
+changed mid-session is seen only from the next session. So `agent sync` reports
+whenever it writes, updates or deletes a copy, in one `orch: ` line listing the
+copies by kind and saying to start a new `agy` session to run them as synced;
+it prints nothing when no copy changed. For example:
+
+```
+orch: Antigravity agent copies changed in .agents/agents (new orch-fixer.md orch-implementer.md; updated orch-reviewer-spec.md orch-reviewer-standards.md) - agy may read them only when a session starts, so this session may not see new copies and may run updated ones as they were; start a new agy session to run them as synced
+```
+
+A skill whose own sync printed that report still starts each agent natively
+first, and tells you once to start a new `agy` session for full runs.
 
 The read-only audits run no `agent sync` (ADR-0060). Run `orch.sh agent sync
 --host antigravity` yourself before starting the session for their hunters to
@@ -101,11 +111,13 @@ orch.sh agent set reviewer --host antigravity --model pro
 ```
 
 That stores `orchestrator.antigravity.model.reviewer` in git config and syncs
-the copies; the new tier reaches the next session. A tier is `flash_lite`,
-`flash`, `pro` or `inherit`: `agy` takes only tier names in an agent's
-`model:` and silently drops an agent whose `model:` holds a raw model ID, so
-`set` refuses one. Antigravity has no effort
-setting, so `--effort` is refused. `orch.sh agent get reviewer --host
+the copies, printing the report above for the copies it updated; the new
+tier reaches the next session, so start a new `agy` session before relying on
+it. `agent clear` reports the same way when it changes a copy. A tier is
+`flash_lite`, `flash`, `pro` or `inherit`: `agy` takes only tier names in an
+agent's `model:` and silently drops an agent whose `model:` holds a raw model
+ID, so `set` refuses one. Antigravity has no effort setting, so `--effort` is
+refused. `orch.sh agent get reviewer --host
 antigravity` prints the one line `model <tier|inherit>`, and `orch.sh agent
 clear reviewer --host antigravity` (or `--model inherit`) rewrites the role's
 copies without `model:`, never deleting them.
@@ -122,15 +134,21 @@ tier on every host, and fails on a tier that is not allowed or on a hand-set
 `orchestrator.antigravity.effort.<role>` key. On Antigravity, or once the
 checkout holds a local Antigravity setting or `.agents/agents/orch-*.md` files,
 it also warns when the copies are missing, stale, extra or unmarked, naming
-`orch.sh agent sync --host antigravity` as the remedy.
+`orch.sh agent sync --host antigravity, then start a new agy session` as the
+remedy.
 
 ## Current fallbacks
 
 - **Agent copies read at session start**: seen through T3 Code on `agy
   1.5.24`, `agy` reads `.agents/agents/` once, when the session starts, so a
-  copy synced mid-session is "not found" until the next session. The plugin
-  agent then starts as a general-purpose subagent briefed with its file,
-  recorded as a host fallback; #4623 tracks a fix.
+  copy synced mid-session is "not found" until the next session, and an
+  updated copy may still run as the session loaded it. The plugin agent then
+  starts as a general-purpose subagent briefed with its file, or from its
+  earlier copy, recorded as a host fallback. `agent sync` reports the copies it
+  changed and says to start a new `agy` session, and `doctor`'s drift remedy
+  names that new session after the sync. A sync before the session starts
+  needs a SessionStart hook (#4057); whether standalone `agy` also reads its
+  copies only at session start is tested in #4625.
 - **Read-only audits in an unsynced checkout**: they run no `agent sync`
   (ADR-0060), so without copies their hunters start as general-purpose
   subagents briefed with the hunter's file, which the audit reports to you.

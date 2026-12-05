@@ -18,4 +18,6 @@ Code's ACP, `agy` reads `.agents/agents/` at session start (standalone `agy`
 was not tested): a copy an `agent sync` writes mid-session is "not found"
 until the next session, so a plugin agent reported "not found"
 takes the first tier of the **Start a fresh subagent** fallback, recorded as a
-host fallback, until #4623 makes the copies exist before a session starts.
+host fallback, until a SessionStart hook (#4057) makes the copies exist before
+a session starts; #4623 has `agent sync` report changed copies so a skill and
+its user know a new session is needed.

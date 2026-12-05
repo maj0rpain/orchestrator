@@ -45,6 +45,7 @@ from conftest import (
     worktree_add,
     wt_path,
 )
+from test_agent import sync_report
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -955,6 +956,12 @@ ANTIGRAVITY_COPIES = [
 ]
 
 
+# What the first sync of the real plugin's Antigravity copies reports.
+FIRST_ANTIGRAVITY_REPORT = sync_report(
+    new=[name.removesuffix(".md") for name in ANTIGRAVITY_COPIES]
+)
+
+
 def local_config(repo):
     """<repo>'s local git config, as `git config --local --list` prints it:
     its key=value lines."""
@@ -967,7 +974,9 @@ def test_agent_set_get_show_and_clear_antigravity_copies_through_the_python_noun
     copies_dir = repo / ".agents" / "agents"
 
     assert orch_sh(tmp_path, repo, seed, "agent", "set", "implementer", "--host", "antigravity",
-                   "--model", "pro", path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
+                   "--model", "pro", path=path, unset=GLOBAL_CONFIG) == (
+        "", FIRST_ANTIGRAVITY_REPORT, 0
+    )
     assert "orchestrator.antigravity.model.implementer=pro" in local_config(repo)
     assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
     copy = copies_dir / "orch-implementer.md"
@@ -985,7 +994,9 @@ def test_agent_set_get_show_and_clear_antigravity_copies_through_the_python_noun
     assert "antigravity implementer model pro (local)" in out.splitlines()
 
     assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer", "--host", "antigravity",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
+                   path=path, unset=GLOBAL_CONFIG) == (
+        "", sync_report(updated=["orch-implementer"]), 0
+    )
     assert not any(line.startswith("orchestrator.antigravity.") for line in local_config(repo))
     assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
     assert copy.read_text().startswith(
@@ -1004,7 +1015,7 @@ def test_bare_agent_sync_on_antigravity_writes_only_antigravity_copies_through_t
     git_config(tmp_path, repo, "orchestrator.antigravity.model.closer", "flash")
 
     assert orch_sh(tmp_path, repo, seed, "agent", "sync", path=python3_shim(tmp_path),
-                   knobs=knobs, unset=GLOBAL_CONFIG) == ("", "", 0)
+                   knobs=knobs, unset=GLOBAL_CONFIG) == ("", FIRST_ANTIGRAVITY_REPORT, 0)
     copies_dir = repo / ".agents" / "agents"
     assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
     assert (copies_dir / "orch-closer.md").read_text().startswith(
@@ -1033,7 +1044,9 @@ def test_doctor_names_each_syncing_hosts_copy_drift_with_its_host_remedy_through
         "warn  Antigravity agent copies in %s/.agents/agents are not what agent sync would"
         " leave: missing %s" % (root, " ".join(ANTIGRAVITY_COPIES))
     )
-    assert lines[antigravity + 1] == "      orch.sh agent sync --host antigravity"
+    assert lines[antigravity + 1] == (
+        "      orch.sh agent sync --host antigravity, then start a new agy session"
+    )
 
 
 def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install(
