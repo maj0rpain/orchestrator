@@ -263,15 +263,21 @@ def agy_handler(hook):
             "command": "python3 scripts/orch_py/hook.py %s --host antigravity" % hook}
 
 
+# agy's write and edit tools, the CLI's and the IDE's: one guard group each.
+AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
+                   "multi_replace_file_content", "write_to_file")
+
 # The root hooks.json, agy's own, exactly: SessionStart, PreInvocation and
 # Stop hold handlers directly; PreToolUse and PostToolUse hold one
 # {matcher, hooks} group per tool name.
 EXPECTED_ROOT_HOOKS = {"hooks": {
     "SessionStart": [agy_handler("session_start")],
-    "PreInvocation": [agy_handler("grilling")],
+    "PreInvocation": [agy_handler("grilling"), agy_handler("quick_implement")],
     "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]},
-                   {"matcher": "ask_question", "hooks": [agy_handler("paste_guard")]}],
-    "PostToolUse": [{"matcher": "read_file", "hooks": [agy_handler("grilling")]}],
+                   {"matcher": "ask_question", "hooks": [agy_handler("paste_guard")]}] + [
+        {"matcher": tool, "hooks": [agy_handler("guard")]} for tool in AGY_WRITE_TOOLS],
+    "PostToolUse": [{"matcher": "read_file",
+                     "hooks": [agy_handler("grilling"), agy_handler("quick_implement")]}],
     "Stop": [agy_handler("paste_stop_guard")],
 }}
 
@@ -404,3 +410,41 @@ def test_the_root_grilling_line_writes_nothing_on_a_call_with_nothing_to_send(tm
 def test_the_root_paste_guard_lines_pass_an_unarmed_session_writing_nothing(tmp_path, hook,
                                                                            payload):
     assert run_agy_line(root_command_of(hook), payload, tmp_path) == ("", "", 0)
+
+
+def agy_write(conversation, tool, path, cwd):
+    """agy's PreToolUse payload of a <tool> call writing <path>."""
+    return agy_event("PreToolUse", conversation, cwd=str(cwd),
+                     toolCall={"name": tool, "args": {"Path": str(path)}})
+
+
+@pytest.mark.parametrize("tool", AGY_WRITE_TOOLS)
+def test_the_root_guard_line_denies_a_planning_source_write_in_agy_s_shape(tmp_path, hook_repo,
+                                                                           tool):
+    hook_marker(tmp_path, "grilling", "a4").write_text("")
+
+    out, err, status = run_agy_line(root_command_of("guard"),
+                                    agy_write("a4", tool, hook_repo / "src/x.ts", hook_repo),
+                                    tmp_path)
+
+    assert (list(json.loads(out or "{}")), json.loads(out or "{}").get("decision"), err,
+            status) == (["decision", "reason"], "deny", "", 0)
+
+
+def test_the_root_guard_line_lets_another_tool_through_writing_nothing(tmp_path, hook_repo):
+    hook_marker(tmp_path, "grilling", "a5").write_text("")
+    payload = agy_write("a5", "read_file", hook_repo / "src/x.ts", hook_repo)
+
+    assert run_agy_line(root_command_of("guard"), payload, tmp_path) == ("", "", 0)
+
+
+def test_the_root_quick_implement_line_lifts_the_guard_on_a_read_of_the_plugin_s_skill_file(
+        tmp_path):
+    grilling_marker = hook_marker(tmp_path, "grilling", "a6")
+    grilling_marker.write_text("")
+    read = agy_event("PostToolUse", "a6", toolCall={"name": "read_file", "args": {
+        "Path": str(PLUGIN_ROOT / "skills/orch-quick-implement/SKILL.md")}})
+
+    answer = run_agy_line(root_command_of("quick_implement"), read, tmp_path)
+
+    assert (answer, grilling_marker.exists()) == (("", "", 0), False)

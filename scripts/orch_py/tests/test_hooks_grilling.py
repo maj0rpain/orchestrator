@@ -413,12 +413,6 @@ AGY_NEXT_REDO = "/orch-flow's **Next phase** and **Redo** sections"
 GRILLING_SKILL = "/opt/skills/mattpocock-skills/grilling/SKILL.md"
 
 
-@pytest.fixture
-def agy_env(hook_env):
-    """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
-    return dict(hook_env, ORCH_HOOK_HOST="antigravity")
-
-
 def agy_prompt(prompt, conversation, repo, invocation=0, root=None):
     """An agy PreInvocation payload of model call <invocation> of a turn
     whose prompt is <prompt>."""

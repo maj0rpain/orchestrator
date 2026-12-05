@@ -392,6 +392,12 @@ def hook_env(tmp_path):
     return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
 
 
+@pytest.fixture
+def agy_env(hook_env):
+    """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
+    return dict(hook_env, ORCH_HOOK_HOST="antigravity")
+
+
 def hook_marker(directory, kind, session):
     """The <kind> planning marker of <session> in <directory>, the hook's
     TMPDIR, a Path: written out here, independent of core.marker_path."""

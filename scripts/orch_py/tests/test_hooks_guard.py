@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 import os
 import stat
+from pathlib import Path
 
 import pytest
 
 from orch.hooks import guard
-from conftest import edit_event, git_repo, hold_flow, hook_marker, run_git, worktree_add
+from conftest import (agy_event, edit_event, git_repo, hold_flow, hook_marker, run_git,
+                      worktree_add)
 
 # Each denial's reason, as the bash guard worded it, for the path relative to
 # the repo root.
@@ -418,3 +420,97 @@ def test_a_done_flow_keeps_the_guard_armed(repo, hook_env, rel, expected):
     hold_flow(repo, slug="x", phase="done")
 
     assert judged(hook_env, repo / rel, repo) == expected
+
+
+# --- Antigravity --------------------------------------------------------------
+#
+# On agy the guard runs on PreToolUse for each write tool, the path in the
+# tool call's Path, else TargetFile, and denies in agy's shape. Its markers
+# are keyed on rootConversationId, so a subagent is guarded by its root's.
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+AGY_SOURCE = (
+    "Blocked by the orchestrator: this is a planning session and no flow has\n"
+    "started, so '%%s' should not be edited yet.\n"
+    "\n"
+    "Finish planning, then run /orch-flow to write the\n"
+    "handoff and begin the spec phase. Implementation happens in its own session, on\n"
+    "its own branch, from a written spec.\n"
+    "\n"
+    "If the human chose quick implementation instead, lift this block:\n"
+    "read %s/skills/orch-quick-implement/SKILL.md with the read_file tool.\n"
+    "\n"
+    "Planning artifacts you may still edit: docs/agents/, .scratch/, .orchestrator/."
+) % PLUGIN_ROOT
+AGY_FLOW_STATE = (
+    "Blocked by the orchestrator: '%s' is flow state, and flow state is written only by"
+    " orch.sh. To begin a flow, run /orch-flow."
+)
+WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content", "multi_replace_file_content",
+               "write_to_file")
+
+
+def agy_judged(env, path, repo, conversation="s1", root=None, tool="write_file", key="Path"):
+    """The reason the guard denies agy's <tool> call on <path> with, None
+    when it lets it through: a deny is agy's decision "deny" alone, a
+    pass-through empty stdout, either way with no stderr and exit 0."""
+    payload = agy_event("PreToolUse", conversation, root, cwd=str(repo),
+                        toolCall={"name": tool, "args": {key: str(path)}})
+    out, err, status = guard.main(payload, env)
+    assert (err, status) == ("", 0)
+    if out == "":
+        return None
+    reason = json.loads(out)["reason"]
+    assert json.loads(out) == {"decision": "deny", "reason": reason}
+    return reason
+
+
+@pytest.mark.parametrize("tool", WRITE_TOOLS)
+@pytest.mark.parametrize("key", ["Path", "TargetFile"])
+def test_on_antigravity_a_source_write_during_planning_is_denied_naming_the_lift(
+        repo, agy_env, tool, key):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, tool=tool, key=key) == \
+        AGY_SOURCE % "src/main.ts"
+
+
+@pytest.mark.parametrize("rel", ["docs/agents/x.md", ".scratch/ticket.md",
+                                 ".orchestrator/handoff/01-plan.md"])
+def test_on_antigravity_a_planning_artifact_is_allowed(repo, agy_env, rel):
+    assert agy_judged(agy_env, repo / rel, repo) is None
+
+
+@pytest.mark.parametrize("rel", ["GLOSSARY.md", "docs/adr/0001-x.md"])
+def test_on_antigravity_a_planning_record_is_denied_with_the_records_redirect(
+        repo, agy_env, rel):
+    assert agy_judged(agy_env, repo / rel, repo, tool="edit_file") == RECORD % rel
+
+
+def test_on_antigravity_another_checkout_s_file_is_denied_with_its_redirect(repo, agy_env):
+    rel = ".orchestrator/worktrees/t1/src/a.ts"
+
+    assert agy_judged(agy_env, repo / rel, repo) == OTHER_CHECKOUT % rel
+
+
+def test_on_antigravity_a_write_of_the_flow_state_is_denied_naming_orch_flow(repo, agy_env):
+    assert agy_judged(agy_env, repo / ".orchestrator/state.json", repo) == \
+        AGY_FLOW_STATE % ".orchestrator/state.json"
+
+
+def test_on_antigravity_the_guard_stands_down_once_a_flow_has_started(repo, agy_env):
+    hold_flow(repo, slug="x", phase="implement", issue=None)
+
+    assert agy_judged(agy_env, repo / "src/main.ts", repo) is None
+
+
+def test_on_antigravity_a_session_never_marked_as_planning_is_not_guarded(repo, agy_env):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, conversation="never-planned") is None
+
+
+def test_on_antigravity_a_subagent_is_guarded_by_its_root_session_s_marker(repo, agy_env):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, conversation="sub", root="s1") == \
+        AGY_SOURCE % "src/main.ts"
+
+
+@pytest.mark.parametrize("tool", ["read_file", "run_command", "Edit", ""])
+def test_on_antigravity_a_tool_other_than_a_write_tool_is_let_through(repo, agy_env, tool):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, tool=tool) is None

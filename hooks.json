@@ -4,7 +4,8 @@
       { "type": "command", "command": "python3 scripts/orch_py/hook.py session_start --host antigravity" }
     ],
     "PreInvocation": [
-      { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" }
+      { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" },
+      { "type": "command", "command": "python3 scripts/orch_py/hook.py quick_implement --host antigravity" }
     ],
     "PreToolUse": [
       {
@@ -18,13 +19,44 @@
         "hooks": [
           { "type": "command", "command": "python3 scripts/orch_py/hook.py paste_guard --host antigravity" }
         ]
+      },
+      {
+        "matcher": "write_file",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py guard --host antigravity" }
+        ]
+      },
+      {
+        "matcher": "edit_file",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py guard --host antigravity" }
+        ]
+      },
+      {
+        "matcher": "replace_file_content",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py guard --host antigravity" }
+        ]
+      },
+      {
+        "matcher": "multi_replace_file_content",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py guard --host antigravity" }
+        ]
+      },
+      {
+        "matcher": "write_to_file",
+        "hooks": [
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py guard --host antigravity" }
+        ]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "read_file",
         "hooks": [
-          { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" }
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py grilling --host antigravity" },
+          { "type": "command", "command": "python3 scripts/orch_py/hook.py quick_implement --host antigravity" }
         ]
       }
     ],

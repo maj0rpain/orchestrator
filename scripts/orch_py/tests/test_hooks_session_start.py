@@ -91,12 +91,6 @@ def test_a_payload_that_is_no_object_fails_open(hook_env, text):
 # --- Antigravity --------------------------------------------------------------
 
 
-@pytest.fixture
-def agy_env(hook_env):
-    """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
-    return dict(hook_env, ORCH_HOOK_HOST="antigravity")
-
-
 def test_on_antigravity_a_root_session_start_removes_both_its_markers(agy_env):
     make_markers(agy_env, "c1")
 

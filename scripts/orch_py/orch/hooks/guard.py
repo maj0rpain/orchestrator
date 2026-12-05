@@ -5,6 +5,15 @@ session - which is exactly when it matters. This is the mechanism half: while
 planning is live and no flow has started, code edits are denied, and the
 rejection lands back in the model's context as a correction.
 
+Claude Code and Antigravity CLI; it does not arm on Junie (ADR-0025). On
+Antigravity the root hooks.json runs it with `--host antigravity`, on
+PreToolUse for each of agy's write tools, ANTIGRAVITY_WRITE_TOOLS, whose
+names it checks itself, the path from the call's Path, else TargetFile. The
+grilling marker under rootConversationId arms it, so a subagent is guarded
+by its root session's planning. Its denies take agy's shape and
+name /orch-flow to start a flow, and the absolute path of this plugin's
+orch-quick-implement SKILL.md, whose read_file lifts the guard.
+
 The allowlist of planning artifacts, and the planning records (glossary and
 ADRs) that get their own redirect, are orch.planning_allowlist's, the one the
 flow-start working-tree check reads too; the flow check is orch.flow_state's
@@ -63,26 +72,55 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     return os.path.realpath(parent)
 
 
-def _source_reason(rel: str) -> str:
-    """The denial of a source edit. It names only the Skill lift: the guard
-    does not arm on Junie - ADR-0025."""
+# agy's write and edit tools, the CLI's and the IDE's, each a PreToolUse
+# group of the root hooks.json; the guard checks the name itself too, so a
+# matcher agy ignores cannot widen it.
+ANTIGRAVITY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
+                           "multi_replace_file_content", "write_to_file")
+
+
+def _start_flow(host: str) -> str:
+    """How a deny on <host> tells the model to start a flow."""
+    if host == "antigravity":
+        return "run /orch-flow"
+    return "call the Skill tool with \"orchestrator:orch-flow\""
+
+
+def _lift(host: str, env: Mapping[str, str]) -> str:
+    """How a deny on <host> tells the model to lift the guard: on
+    Antigravity, a read_file of this plugin's own orch-quick-implement
+    SKILL.md, by its absolute path; elsewhere the Skill call. Junie has
+    neither, since the guard does not arm there - ADR-0025."""
+    if host == "antigravity":
+        return ("read %s/skills/orch-quick-implement/SKILL.md with the read_file tool."
+                % core.plugin_root(env))
+    return "call the Skill tool with \"orchestrator:orch-quick-implement\"."
+
+
+def _source_reason(rel: str, host: str, env: Mapping[str, str]) -> str:
+    """The denial of a source edit on <host>, naming how to start a flow and
+    how to lift the guard."""
     return (
         "Blocked by the orchestrator: this is a planning session and no flow has\n"
         "started, so '%s' should not be edited yet.\n"
         "\n"
-        "Finish planning, then call the Skill tool with \"orchestrator:orch-flow\" to write the\n"
+        "Finish planning, then %s to write the\n"
         "handoff and begin the spec phase. Implementation happens in its own session, on\n"
         "its own branch, from a written spec.\n"
         "\n"
         "If the human chose quick implementation instead, lift this block:\n"
-        "call the Skill tool with \"orchestrator:orch-quick-implement\".\n"
+        "%s\n"
         "\n"
-        "Planning artifacts you may still edit: %s." % (rel, planning_allowlist_text())
+        "Planning artifacts you may still edit: %s."
+        % (rel, _start_flow(host), _lift(host, env), planning_allowlist_text())
     )
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    payload = core.read_payload(stdin_text)
+    payload = core.read_payload(stdin_text, env)
+    host = payload.host
+    if host == "antigravity" and payload.tool not in ANTIGRAVITY_WRITE_TOOLS:
+        return core.Result()
     # Only sessions the grilling hook has marked as planning are guarded. A
     # payload with no session_id is never guarded. On Junie the grilling hook
     # writes a marker under another name, which this hook never reads, so the
@@ -125,17 +163,16 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     if file == state_file:
         return core.Result(core.deny(
             "Blocked by the orchestrator: '%s' is flow state, and flow state is written only"
-            " by orch.sh. To begin a flow, call the Skill tool with \"orchestrator:orch-flow\"."
-            % rel))
+            " by orch.sh. To begin a flow, %s." % (rel, _start_flow(host)), host))
     if planning_allowlisted(rel):
         return core.Result()
     # Under an allowlisted prefix but no planning artifact: say what to do.
     if planning_excluded(rel):
         return core.Result(core.deny(
             "Blocked by the orchestrator: '%s' is another checkout's source. Edit it from a"
-            " session opened in that checkout." % rel))
+            " session opened in that checkout." % rel, host))
     if planning_record(rel):
         return core.Result(core.deny(
             "Blocked by the orchestrator: '%s' is a record of decisions, and planning does not"
-            " change records in place. %s" % (rel, PLANNING_RECORD_REDIRECT)))
-    return core.Result(core.deny(_source_reason(rel)))
+            " change records in place. %s" % (rel, PLANNING_RECORD_REDIRECT), host))
+    return core.Result(core.deny(_source_reason(rel, host, env), host))
