@@ -234,7 +234,7 @@ def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
     root = _repo_root(payload, env)
     if root is None:
         return core.Result()
-    text = _message(payload.host, env, root, point_to_closing, False)
+    text = _message(payload.host, env, root, point_to_closing, plan_confirmed=False)
     if marker:
         failed = _write_marker(marker)
         if failed:

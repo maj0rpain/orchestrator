@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import agy_event, hook_marker, start_event
+from conftest import agy_event, hook_marker, read_only, start_event
 from orch.hooks import session_start
 
 KINDS = ("grilling", "planning")
@@ -71,14 +71,10 @@ def test_clear_with_no_marker_present_exits_0_silently(hook_env):
     assert session_start.main(start_event("clear", "ss1"), hook_env) == ("", "", 0)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
 def test_a_failed_deletion_still_exits_0_silently(hook_env):
     make_markers(hook_env, "ro1")
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         answer = session_start.main(start_event("clear", "ro1"), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     assert answer == ("", "", 0)
     assert markers_present(hook_env, "ro1") == 2

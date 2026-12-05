@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import agy_event, agy_prompt, agy_read, hook_marker, skill_event
+from conftest import agy_event, agy_prompt, agy_read, hook_marker, read_only, skill_event
 from orch.hooks import grilling, guard, quick_implement
 
 
@@ -77,15 +77,11 @@ def test_a_read_of_the_installed_skill_file_leaves_the_marker(hook_env):
     assert grilling.exists()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
 def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
     grilling = marker(hook_env)
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         out, err, status = quick_implement.main(
             skill_event("orchestrator:orch-quick-implement", "s1"), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     assert (out, status, str(grilling) in err) == ("", 1, True)
 

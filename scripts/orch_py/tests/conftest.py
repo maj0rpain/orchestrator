@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import builtins
 import calendar
+import contextlib
 import io
 import json
 import locale
@@ -396,6 +397,22 @@ def hook_env(tmp_path):
 def agy_env(hook_env):
     """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
     return dict(hook_env, ORCH_HOOK_HOST="antigravity")
+
+
+@contextlib.contextmanager
+def read_only(directory):
+    """<directory>, a hook's TMPDIR, read-only (0o500) for the with block, so
+    no marker in it can be written or deleted, then writable (0o700) again,
+    whatever the block raised. Skips the test under root, which writes and
+    deletes in any directory."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes and deletes in any directory")
+    path = Path(directory)
+    path.chmod(0o500)
+    try:
+        yield
+    finally:
+        path.chmod(0o700)
 
 
 def hook_marker(directory, kind, session):

@@ -247,9 +247,11 @@ def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Res
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    payload = core.read_payload(stdin_text, env)
-    if payload.host == "antigravity":
-        return _antigravity_main(payload, env)
+    # The host is settled before any parse, so a Claude Code or Junie call
+    # parses its payload once, in _scoped_command: hook.py's `--host` alone
+    # names Antigravity, as core.read_payload's hook_host reads it.
+    if env.get(core.HOST_KEY) == "antigravity":
+        return _antigravity_main(core.read_payload(stdin_text, env), env)
     scoped = _scoped_command(stdin_text, env)
     if scoped is None:
         return core.Result()

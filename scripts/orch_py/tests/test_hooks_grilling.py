@@ -19,7 +19,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, hold_flow, hook_marker,
-                      prompt_event, skill_event, state_json, write, write_labels_doc)
+                      prompt_event, read_only, skill_event, state_json, write,
+                      write_labels_doc)
 from orch.hooks import grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -189,13 +190,9 @@ def test_the_repo_root_is_found_by_the_git_the_hook_s_environment_names(
     assert RULES in context(skill_event("grilling", "pe1", nogit), env)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes in any directory")
 def test_an_unwritable_temp_directory_sends_no_planning_message(hook_repo, hook_env):
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         out, err, status = grilling.main(skill_event("grilling", "ro2", hook_repo), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     named = str(hook_marker(hook_env["TMPDIR"], "grilling", "ro2")) in err
     assert (out, status, named) == ("", 1, True)
@@ -560,26 +557,18 @@ def test_on_antigravity_a_pending_marker_beside_the_grilling_marker_is_deleted_u
     assert (pending(agy_env, "a12").exists(), armed(agy_env, "a12").exists()) == (False, True)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes in any directory")
 def test_on_antigravity_a_failed_pending_write_sends_nothing_and_exits_0(hook_repo, agy_env):
-    Path(agy_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(agy_env["TMPDIR"]):
         out, _, status = grilling.main(agy_read(GRILLING_SKILL, "a13", hook_repo), agy_env)
-    finally:
-        Path(agy_env["TMPDIR"]).chmod(0o700)
 
     assert (out, status, pending(agy_env, "a13").exists()) == ("", 0, False)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes in any directory")
 def test_on_antigravity_a_failed_grilling_marker_write_sends_nothing_and_keeps_it_pending(
         hook_repo, agy_env):
     pending(agy_env, "a14").write_text("closing")
-    Path(agy_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(agy_env["TMPDIR"]):
         out, err, status = grilling.main(agy_prompt("", "a14", hook_repo, invocation=1), agy_env)
-    finally:
-        Path(agy_env["TMPDIR"]).chmod(0o700)
 
     assert (out, status, str(armed(agy_env, "a14")) in err) == ("", 1, True)
     assert (pending(agy_env, "a14").read_text(), armed(agy_env, "a14").exists()) == \
