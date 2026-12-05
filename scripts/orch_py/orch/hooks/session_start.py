@@ -1,14 +1,24 @@
 """The SessionStart hook: resets the session's planning markers when a fresh
-session starts in the same session ID - source "clear", which Claude Code
-fires on /clear and Junie on /new (per Junie CLI's bundled docs). The context
-the planning message went into is gone, so the next planning run must get it
-again, and the edit guard must not stay armed in a context that was never told
-why. hooks.json matches only "clear": compact, startup and resume keep the
-markers, because a compacted session is still the same planning session.
+session starts in the same session ID, so the next planning run gets the
+planning message again, and the edit guard does not stay armed in a context
+that was never told why.
 
-Deletes both kinds, grilling (Claude Code, arms the edit guard) and planning
-(Junie, ADR-0025). Emits no context and never fails the session start: no
-session_id, a missing marker, or a failed deletion all end in a silent exit 0.
+On Claude Code and Junie that is source "clear", which Claude Code fires on
+/clear and Junie on /new (per Junie CLI's bundled docs). hooks/hooks.json
+matches only "clear": compact, startup and resume keep the markers, because a
+compacted session is still the same planning session.
+
+On Antigravity, whose SessionStart payload has no source, it is every root
+session's start (conversationId equal to rootConversationId), the root
+hooks.json running this hook with `--host antigravity`. A subagent's
+SessionStart does nothing: its markers are its root session's, which it must
+not lift. A resumed or compacted root session with the same id loses its
+markers too; a guard armed in a context never told why is the worse failure.
+
+Deletes both kinds, grilling (arms the edit guard) and planning (Junie's,
+ADR-0025, and Antigravity's pending message). Emits no context and never
+fails the session start: no session id, a missing marker, or a failed
+deletion all end in a silent exit 0.
 """
 from __future__ import annotations
 
@@ -19,9 +29,8 @@ from orch.hooks import core
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    payload = core.read_payload(stdin_text)
-    # The source check also stands guard for a host that ignores the matcher.
-    if not payload.session or payload.start_source != "clear":
+    payload = core.read_payload(stdin_text, env)
+    if not payload.session or not _starts_afresh(payload):
         return core.Result()
     for kind in (core.GRILLING, core.PLANNING):
         try:
@@ -29,3 +38,12 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         except OSError:
             pass
     return core.Result()
+
+
+def _starts_afresh(payload: core.Payload) -> bool:
+    """Whether <payload> starts a fresh context in its session id: a root
+    session's on Antigravity, else source "clear" - the source check also
+    standing guard for a host that ignores the matcher."""
+    if payload.host == "antigravity":
+        return not payload.subagent
+    return payload.start_source == "clear"

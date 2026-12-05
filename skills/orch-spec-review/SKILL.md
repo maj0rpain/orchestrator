@@ -277,11 +277,11 @@ spelled out. Compose no view of your own - no summary, no shortening, no
 expansion, in any round: the view the human reads is `check`'s, every round
 alike. The turn ends on the list and the question, in one reply. No edit is
 applied and no changelog is posted before the answer arrives. On Claude Code
-an ask-tool call is refused while the view is unpasted: after each `check`
-that wrote a `view.md`, and until the next `apply` or human message, a hook
-refuses every ask until one text block after that `check` holds the whole view,
-handing back that view each time - end the turn on it and the batch question
-in plain text.
+and Antigravity an ask-tool call is refused while the view is unpasted: after
+each `check` that wrote a `view.md`, and until the next `apply` or human
+message, a hook refuses every ask until one text block after that `check` holds
+the whole view, handing back that view each time - end the turn on it and the
+batch question in plain text.
 
 Read `applying.md` in this skill's directory for the compact view format,
 the batch question's answers and interactive answers (`show`, near-miss

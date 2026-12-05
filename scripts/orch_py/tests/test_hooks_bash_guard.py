@@ -3,7 +3,8 @@ command walker it reads, orch.hooks.bash_walk: the one decision on a plugin
 subagent's or an autopilot session's Bash call - deny a pgrep or pkill word
 under every mode, else deny a plain stdin read under any mode but
 bypassPermissions, else rewrite the command to close stdin under
-bypassPermissions (#2001, #2002, #2085, #2567)."""
+bypassPermissions (#2001, #2002, #2085, #2567). On Antigravity, the hook on
+run_command for a subagent or an autopilot session, denying only."""
 from __future__ import annotations
 
 import json
@@ -12,7 +13,7 @@ import subprocess
 
 import pytest
 
-from conftest import bash_event
+from conftest import agy_tool_call, bash_event
 from orch.hooks import bash_guard
 
 PREFIX = "exec </dev/null\n"
@@ -331,3 +332,52 @@ def run_rewritten(command):
 def test_the_rewrite_ends_a_stray_read_with_stdin_held_open_and_still_feeds_its_readers(command,
                                                                                        printed):
     assert run_rewritten(command) == (printed, 0)
+
+
+# --- Antigravity's run_command --------------------------------------------------
+
+# hook.py's env for a hook it runs with `--host antigravity`.
+AGY_ENV = {"ORCH_HOOK_HOST": "antigravity"}
+
+
+def agy_guard(command, conversation="sub", root="r1", tool="run_command", env=None):
+    """bash_guard's answer, on Antigravity, to agy's PreToolUse on <tool> running
+    <command> as its CommandLine, from <conversation> under root session <root>
+    (a subagent by default), env AGY_ENV with <env> added."""
+    payload = agy_tool_call("PreToolUse", conversation, tool,
+                            {"CommandLine": command, "WaitMsBeforeAsync": 500}, root)
+    return bash_guard.main(payload, dict(AGY_ENV, **(env or {})))
+
+
+def test_on_antigravity_a_subagent_s_pgrep_is_denied_in_agy_s_shape_with_the_poll_reason():
+    assert json.loads(agy_guard("while pgrep x; do sleep 5; done").out) == \
+        {"decision": "deny", "reason": bash_guard.POLL_REASON}
+
+
+def test_on_antigravity_a_subagent_s_plain_stdin_read_is_denied_naming_the_reader():
+    assert json.loads(agy_guard("echo start; cat -").out) == \
+        {"decision": "deny", "reason": bash_guard.READER_REASON % "cat -"}
+
+
+@pytest.mark.parametrize("command", ["pgrep x", "cat", "ls -l"])
+def test_on_antigravity_a_root_session_s_command_is_untouched(command):
+    assert agy_guard(command, conversation="r1") == ("", "", 0)
+
+
+def test_on_antigravity_an_autopilot_root_session_is_in_scope():
+    result = agy_guard("cat", conversation="r1", env={"ORCH_AUTOPILOT": "1"})
+
+    assert json.loads(result.out)["decision"] == "deny"
+
+
+@pytest.mark.parametrize("command", ["ls -l", "cat <<<x", "echo a | cat", "cat < file"],
+                         ids=shown)
+def test_on_antigravity_a_subagent_s_undenied_command_passes_with_no_rewrite_or_allow(command):
+    assert agy_guard(command) == ("", "", 0)
+
+
+@pytest.mark.parametrize("tool, command", [
+    ("read_file", "pgrep x"), ("", "pgrep x"), ("run_command", 7), ("run_command", None),
+], ids=["other-tool", "no-tool", "non-string-command", "no-command"])
+def test_on_antigravity_a_call_with_no_run_command_string_passes_with_no_output(tool, command):
+    assert agy_guard(command, tool=tool) == ("", "", 0)
