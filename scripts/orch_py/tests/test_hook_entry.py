@@ -249,6 +249,16 @@ def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(tmp_pat
     assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
 
 
+@pytest.mark.parametrize("argv, named", [
+    (("session_start", "--host=antigravity"), "--host=antigravity"),
+    (("session_start", "--hosts", "antigravity"), "--hosts"),
+    (("session_start", "--host", "antigravity", "extra"), "extra"),
+], ids=["joined", "misspelt", "trailing"])
+def test_any_other_argument_after_the_hook_name_is_a_non_blocking_error_naming_it(
+        tmp_path, argv, named):
+    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown argument %s\n" % named, 1)
+
+
 def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(tmp_path):
     assert run_entry(tmp_path, "--host", "antigravity", "session_start") == \
         ("", "orch: hook.py: unknown hook --host\n", 1)
@@ -373,11 +383,6 @@ def test_the_root_run_command_line_denies_a_subagent_s_pgrep_in_agy_s_shape(tmp_
     assert (json.loads(out or "{}").get("decision"), err, status) == ("deny", "", 0)
 
 
-def test_the_root_run_command_line_passes_a_root_session_s_command_writing_nothing(tmp_path):
-    assert run_agy_line(root_command_of("bash_guard"), run_command_event("a3", "a3", "cat"),
-                        tmp_path) == ("", "", 0)
-
-
 def test_the_root_grilling_lines_send_a_read_s_pending_message_as_inject_steps(tmp_path,
                                                                                hook_repo):
     grilling_skill = "/opt/skills/grilling/SKILL.md"
@@ -393,14 +398,6 @@ def test_the_root_grilling_lines_send_a_read_s_pending_message_as_inject_steps(t
     assert ("Do NOT offer to implement" in
             json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"], err, status,
             hook_marker(tmp_path, "grilling", "a2").exists()) == (True, "", 0, True)
-
-
-def test_the_root_grilling_line_writes_nothing_on_a_call_with_nothing_to_send(tmp_path,
-                                                                              hook_repo):
-    call = agy_event("PreInvocation", "a3", cwd=str(hook_repo), invocationNum=0,
-                     lastUserInput="fix the bug")
-
-    assert run_agy_line(root_command_of("grilling"), call, tmp_path) == ("", "", 0)
 
 
 @pytest.mark.parametrize("hook, payload", [

@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (LABELS_TABLE, agy_event, hold_flow, hook_marker, prompt_event, skill_event,
-                      state_json, write, write_labels_doc)
+from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, hold_flow, hook_marker,
+                      prompt_event, skill_event, state_json, write, write_labels_doc)
 from orch.hooks import grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -413,19 +413,6 @@ def test_a_payload_that_is_no_object_fails_open(hook_env, text):
 
 AGY_NEXT_REDO = "/orch-flow's **Next phase** and **Redo** sections"
 GRILLING_SKILL = "/opt/skills/mattpocock-skills/grilling/SKILL.md"
-
-
-def agy_prompt(prompt, conversation, repo, invocation=0, root=None):
-    """An agy PreInvocation payload of model call <invocation> of a turn
-    whose prompt is <prompt>."""
-    return agy_event("PreInvocation", conversation, root, invocationNum=invocation,
-                     lastUserInput=prompt, cwd=str(repo))
-
-
-def agy_read(path, conversation, repo, root=None, tool="read_file"):
-    """An agy PostToolUse payload of a <tool> call on <path>."""
-    return agy_event("PostToolUse", conversation, root, cwd=str(repo),
-                     toolCall={"name": tool, "args": {"Path": str(path)}})
 
 
 def agy_context(payload, env):

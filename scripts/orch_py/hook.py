@@ -17,12 +17,15 @@ is handed, as core.ENTRY_KEY is set, and the hook reads agy's payload and
 writes agy's shapes. Without `--host` any inherited HOST_KEY is removed, so a
 hooks/hooks.json line behaves as it always has. `--host` with another value,
 or none, prints `orch: hook.py: unknown host <value>` and exits 1; `--host`
-before the hook name is read as the hook name, an unknown hook.
+before the hook name is read as the hook name, an unknown hook. Any other
+argument after the hook name - `--host=antigravity`, a misspelt option, a
+word after the host - prints `orch: hook.py: unknown argument <arg>` and
+exits 1, so a misspelt line never runs the hook on the wrong host's payload.
 
 Below Python 3.9 it exits 0 with no output - a hook fails open - before it
 imports `orch`. So this file is in syntax every python3 compiles - no
 annotations, f-strings or `from __future__` imports - as orch's __main__.py
-is, and writes its two messages by hand.
+is, and writes its refusals by hand.
 """
 import sys
 
@@ -47,16 +50,25 @@ HOOKS = {
 HOSTS = ("antigravity",)
 
 
+def refuse(what, value):
+    """Writes `orch: hook.py: <what> <value>` - no value when it is empty -
+    and returns exit status 1, a non-blocking error."""
+    sys.stderr.write("orch: hook.py: %s%s\n" % (what, " " + value if value else ""))
+    return 1
+
+
 def main(argv):
     hook = argv[1] if len(argv) > 1 else ""
     if hook not in HOOKS:
-        sys.stderr.write("orch: hook.py: unknown hook%s\n" % (" " + hook if hook else ""))
-        return 1
-    host_given = argv[2:3] == ["--host"]
-    host = argv[3] if host_given and len(argv) > 3 else ""
-    if host_given and host not in HOSTS:
-        sys.stderr.write("orch: hook.py: unknown host%s\n" % (" " + host if host else ""))
-        return 1
+        return refuse("unknown hook", hook)
+    options = argv[2:]
+    if options and options[0] != "--host":
+        return refuse("unknown argument", options[0])
+    host = options[1] if len(options) > 1 else ""
+    if options and host not in HOSTS:
+        return refuse("unknown host", host)
+    if len(options) > 2:
+        return refuse("unknown argument", options[2])
     from orch.hooks import core
 
     module, function = HOOKS[hook]

@@ -485,6 +485,24 @@ def agy_event(event, conversation, root=None, **more):
     return json.dumps(fields)
 
 
+def agy_prompt(prompt, conversation, cwd=None, invocation=0, root=None):
+    """An agy PreInvocation payload of model call <invocation> of a turn
+    whose prompt is <prompt>, its cwd <cwd> (none when None)."""
+    fields = {"invocationNum": invocation, "lastUserInput": prompt}
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return agy_event("PreInvocation", conversation, root, **fields)
+
+
+def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
+    """An agy PostToolUse payload of a <tool> call on <path>, its cwd <cwd>
+    (none when None)."""
+    fields = {"toolCall": {"name": tool, "args": {"Path": str(path)}}}
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return agy_event("PostToolUse", conversation, root, **fields)
+
+
 def prompt_event(prompt, session, project):
     """A Junie UserPromptSubmit hook payload: the repo in project_path, its
     cwd ~/.junie, not the project."""

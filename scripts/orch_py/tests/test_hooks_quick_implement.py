@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import agy_event, hook_marker, skill_event
+from conftest import agy_event, agy_prompt, agy_read, hook_marker, skill_event
 from orch.hooks import grilling, guard, quick_implement
 
 
@@ -106,21 +106,6 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 OWN_SKILL = PLUGIN_ROOT / "skills" / "orch-quick-implement" / "SKILL.md"
 
 
-def agy_read(path, conversation, root=None, tool="read_file"):
-    """agy's PostToolUse payload of a <tool> call on <path>."""
-    return agy_event("PostToolUse", conversation, root,
-                     toolCall={"name": tool, "args": {"Path": str(path)}})
-
-
-def agy_prompt(prompt, conversation, invocation=0, cwd=None):
-    """agy's PreInvocation payload of model call <invocation> of a turn whose
-    prompt is <prompt>."""
-    fields = {"invocationNum": invocation, "lastUserInput": prompt}
-    if cwd is not None:
-        fields["cwd"] = str(cwd)
-    return agy_event("PreInvocation", conversation, **fields)
-
-
 def test_on_antigravity_a_read_of_the_plugin_s_own_skill_file_lifts_the_guard(agy_env):
     grilling_marker = marker(agy_env, session="a1")
 
@@ -190,3 +175,15 @@ def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(ho
         "name": "write_file", "args": {"Path": str(hook_repo / "src/main.ts")}})
 
     assert guard.main(write, agy_env) == ("", "", 0)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
+def test_on_antigravity_a_failed_lift_exits_1_naming_the_marker(agy_env):
+    grilling_marker = marker(agy_env, session="a8")
+    Path(agy_env["TMPDIR"]).chmod(0o500)
+    try:
+        out, err, status = quick_implement.main(agy_read(OWN_SKILL, "a8"), agy_env)
+    finally:
+        Path(agy_env["TMPDIR"]).chmod(0o700)
+
+    assert (out, status, str(grilling_marker) in err) == ("", 1, True)
