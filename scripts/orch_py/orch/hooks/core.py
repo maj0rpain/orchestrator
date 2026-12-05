@@ -34,12 +34,12 @@ class Result(NamedTuple):
 
 class Payload(NamedTuple):
     """Every payload field the hooks that use read_payload read - the Bash
-    hook reads its payload itself - each a string ("" when missing or null),
-    but stop_active and continuation_active, True only when their field is
-    JSON true; subagent, Antigravity's alone; tool_args, the tool call's
-    arguments object ({} when it is none); workspaces, a tuple of strings;
-    and invocation and execution, Antigravity's counts, each an int, or None
-    when missing or no JSON integer."""
+    hook reads its payload itself but on Antigravity - each a string ("" when
+    missing or null), but stop_active and continuation_active, True only
+    when their field is JSON true; subagent, Antigravity's alone; tool_args,
+    the tool call's arguments object ({} when it is none); workspaces, a
+    tuple of strings; and invocation and execution, Antigravity's counts,
+    each an int, or None when missing or no JSON integer."""
     session: str
     cwd: str
     event: str
@@ -88,7 +88,7 @@ def _fields(stdin_text: str) -> dict:
 
 def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Payload:
     """The payload on stdin, every field the hooks that use this reader read
-    (the Bash hook reads its own). A missing or null
+    (the Bash hook reads its own but on Antigravity). A missing or null
     field reads empty, and so does every field of a payload that is not a JSON
     object. `host` is orch.host's hook_host of env's HOST_KEY (None: no
     key) and the payload's project_path; on Antigravity the payload is

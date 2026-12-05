@@ -1,8 +1,10 @@
-"""The Bash hook, PreToolUse on Bash: the one decision for a plugin
-subagent's or an autopilot session's Bash call (#2001, #2002, #2085, #2567).
+"""The Bash hook, PreToolUse on Bash (run_command on Antigravity): the one
+decision for a plugin subagent's or an autopilot session's shell command
+(#2001, #2002, #2085, #2567).
 
-In scope: an agent_type starting `orchestrator:orch-` or `orch-`, or
-ORCH_AUTOPILOT=1 in the hook's environment, and a string tool_input.command.
+In scope on Claude Code and Junie: an agent_type starting
+`orchestrator:orch-` or `orch-`, or ORCH_AUTOPILOT=1 in the hook's
+environment, and a string tool_input.command.
 Everything else, a payload with no command, and a payload that is not JSON,
 passes through with no output and no walk.
 
@@ -30,6 +32,17 @@ exactly one decision, in this order:
      unchanged, still allowed. Under bypassPermissions the walk looks only
      for a pgrep or pkill word.
   4. else no output.
+
+On Antigravity, whose root hooks.json runs this hook with `--host
+antigravity` on PreToolUse for run_command, the payload is agy's (read by
+core.read_payload) and the hook checks the tool name itself. In scope: a
+subagent's payload (its conversationId differs from its rootConversationId),
+or ORCH_AUTOPILOT=1 in the hook's environment, with a string
+toolCall.args.CommandLine; a root session's command passes untouched. The
+same walk denies, in agy's shape, steps 1 and 2 with the same reasons, and
+nothing else is written: agy's payload carries no permission mode, and agy's
+"allow", the one decision that carries a rewritten command, would also
+approve the call past agy's own permission check, so step 3 never applies.
 """
 from __future__ import annotations
 
@@ -203,20 +216,48 @@ def _scoped_command(stdin_text: str, env: Mapping[str, str]):
     return data, command
 
 
+def _deny_reason(command: str, readers_wanted: bool) -> str:
+    """The reason <command> is denied, from one walk: POLL_REASON for a
+    pgrep or pkill word, else, when <readers_wanted>, READER_REASON naming
+    its first plain stdin read; "" when it is not denied."""
+    scan = _Scan(readers_wanted)
+    # The command as the bash hook walked it, read through `$(...)`: its
+    # trailing newlines and any NUL gone.
+    bash_walk.walk(command.replace("\0", "").rstrip("\n"), scan.part)
+    if scan.poll:
+        return POLL_REASON
+    if scan.reader:
+        return READER_REASON % scan.reader
+    return ""
+
+
+def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
+    """The decision on agy's PreToolUse payload <payload>: in scope, a
+    run_command call - the hook checks the tool name itself - from a
+    subagent or under env's ORCH_AUTOPILOT=1, its CommandLine a string; then
+    a deny in agy's shape, or no output. Never an allow: agy's allow, the
+    one decision that carries a rewritten command, also approves the call
+    past agy's own permission check."""
+    command = payload.tool_args.get("CommandLine")
+    in_scope = payload.subagent or env.get("ORCH_AUTOPILOT") == "1"
+    if payload.tool != "run_command" or not isinstance(command, str) or not in_scope:
+        return core.Result()
+    reason = _deny_reason(command, readers_wanted=True)
+    return core.Result(out=core.deny(reason, payload.host) if reason else "")
+
+
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
+    payload = core.read_payload(stdin_text, env)
+    if payload.host == "antigravity":
+        return _antigravity_main(payload, env)
     scoped = _scoped_command(stdin_text, env)
     if scoped is None:
         return core.Result()
     data, command = scoped
     bypass = data.get("permission_mode") == "bypassPermissions"
-    scan = _Scan(readers_wanted=not bypass)
-    # The command as the bash hook walked it, read through `$(...)`: its
-    # trailing newlines and any NUL gone.
-    bash_walk.walk(command.replace("\0", "").rstrip("\n"), scan.part)
-    if scan.poll:
-        return core.Result(out=core.deny(POLL_REASON))
-    if scan.reader:
-        return core.Result(out=core.deny(READER_REASON % scan.reader))
+    reason = _deny_reason(command, readers_wanted=not bypass)
+    if reason:
+        return core.Result(out=core.deny(reason))
     if not bypass:
         return core.Result()
     rewritten = command if command.startswith(STDIN_CLOSE) else STDIN_CLOSE + command

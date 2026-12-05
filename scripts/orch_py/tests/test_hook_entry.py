@@ -268,6 +268,7 @@ def agy_handler(hook):
 # {matcher, hooks} group per tool name.
 EXPECTED_ROOT_HOOKS = {"hooks": {
     "SessionStart": [agy_handler("session_start")],
+    "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]}],
 }}
 
 
@@ -344,3 +345,22 @@ def test_a_hooks_json_guard_line_writes_claude_code_s_deny_under_an_inherited_ho
 
     assert (json.loads(out or "{}").get("hookSpecificOutput", {}).get("permissionDecision"),
             err, status) == ("deny", "", 0)
+
+
+def run_command_event(conversation, root, command):
+    """agy's PreToolUse payload on run_command running <command>, from
+    <conversation> under root session <root>."""
+    return agy_event("PreToolUse", conversation, root, toolCall={
+        "name": "run_command", "args": {"CommandLine": command, "WaitMsBeforeAsync": 500}})
+
+
+def test_the_root_run_command_line_denies_a_subagent_s_pgrep_in_agy_s_shape(tmp_path):
+    out, err, status = run_agy_line(root_command_of("bash_guard"),
+                                    run_command_event("sub", "a2", "pgrep x"), tmp_path)
+
+    assert (json.loads(out or "{}").get("decision"), err, status) == ("deny", "", 0)
+
+
+def test_the_root_run_command_line_passes_a_root_session_s_command_writing_nothing(tmp_path):
+    assert run_agy_line(root_command_of("bash_guard"), run_command_event("a3", "a3", "cat"),
+                        tmp_path) == ("", "", 0)
