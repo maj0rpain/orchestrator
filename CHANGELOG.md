@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.1.2
+
+On Antigravity, `orch.sh agent sync` - bare, with `--host antigravity`, or run
+by `agent set` and `agent clear` - now prints one `orch: ` line whenever it
+writes, updates or deletes an agent copy, listing the copies by kind and saying
+to start a new `agy` session, since `agy` may read `.agents/agents/` only when
+a session starts. A sync that changes no copy, and any Junie sync, stays
+silent. `orch.sh doctor`'s Antigravity copy drift remedies now end with
+`, then start a new agy session`, and the host capabilities doc tells a skill
+whose sync reported changes how to start and record its agents.
+
 ## 7.1.1
 
 Through T3 Code, Antigravity now starts the plugin's agents natively with
