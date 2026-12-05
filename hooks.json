@@ -1,0 +1,7 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "type": "command", "command": "python3 scripts/orch_py/hook.py session_start --host antigravity" }
+    ]
+  }
+}

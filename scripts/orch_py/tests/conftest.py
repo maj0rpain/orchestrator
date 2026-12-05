@@ -469,6 +469,16 @@ def start_event(source, session, **more):
     return json.dumps(fields)
 
 
+def agy_event(event, conversation, root=None, **more):
+    """An Antigravity hook payload of hook event <event> from conversation
+    <conversation>, its rootConversationId <root> - <conversation> itself
+    when None, a root session's - with <more>'s camelCase fields added."""
+    fields = {"hookEventName": event, "conversationId": conversation,
+              "rootConversationId": conversation if root is None else root}
+    fields.update(more)
+    return json.dumps(fields)
+
+
 def prompt_event(prompt, session, project):
     """A Junie UserPromptSubmit hook payload: the repo in project_path, its
     cwd ~/.junie, not the project."""

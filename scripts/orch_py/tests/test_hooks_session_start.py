@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hook_marker, start_event
+from conftest import agy_event, hook_marker, start_event
 from orch.hooks import session_start
 
 KINDS = ("grilling", "planning")
@@ -86,3 +86,47 @@ def test_a_failed_deletion_still_exits_0_silently(hook_env):
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])
 def test_a_payload_that_is_no_object_fails_open(hook_env, text):
     assert session_start.main(text, hook_env) == ("", "", 0)
+
+
+# --- Antigravity --------------------------------------------------------------
+
+
+@pytest.fixture
+def agy_env(hook_env):
+    """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
+    return dict(hook_env, ORCH_HOOK_HOST="antigravity")
+
+
+def test_on_antigravity_a_root_session_start_removes_both_its_markers(agy_env):
+    make_markers(agy_env, "c1")
+
+    assert session_start.main(agy_event("SessionStart", "c1"), agy_env) == ("", "", 0)
+    assert markers_present(agy_env, "c1") == 0
+
+
+def test_on_antigravity_a_subagent_s_session_start_leaves_its_root_s_markers(agy_env):
+    make_markers(agy_env, "c1")
+
+    assert session_start.main(agy_event("SessionStart", "sub", root="c1"), agy_env) == \
+        ("", "", 0)
+    assert markers_present(agy_env, "c1") == 2
+
+
+def test_on_antigravity_a_session_start_with_no_ids_removes_no_marker(agy_env):
+    make_markers(agy_env, "")
+
+    assert session_start.main('{"hookEventName":"SessionStart"}', agy_env) == ("", "", 0)
+    assert markers_present(agy_env, "") == 2
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
+def test_on_antigravity_a_failed_deletion_still_exits_0_silently(agy_env):
+    make_markers(agy_env, "ro2")
+    Path(agy_env["TMPDIR"]).chmod(0o500)
+    try:
+        answer = session_start.main(agy_event("SessionStart", "ro2"), agy_env)
+    finally:
+        Path(agy_env["TMPDIR"]).chmod(0o700)
+
+    assert answer == ("", "", 0)
+    assert markers_present(agy_env, "ro2") == 2

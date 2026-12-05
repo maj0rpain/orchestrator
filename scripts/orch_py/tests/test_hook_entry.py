@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ask_payload, bash_event, edit_event, foreign_imports, hook_marker,
-                      needs_stdlib_module_names, path_without, prompt_event, skill_event,
-                      start_event, stop_payload)
+from conftest import (agy_event, ask_payload, bash_event, edit_event, foreign_imports,
+                      hook_marker, needs_stdlib_module_names, path_without, prompt_event,
+                      skill_event, start_event, stop_payload)
+from hook import HOOKS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -235,3 +236,111 @@ def test_the_entry_and_the_hook_package_import_only_the_standard_library_and_orc
     files = [HOOK_PY, *sorted((HOOK_PY.parent / "orch" / "hooks").glob("*.py"))]
 
     assert foreign_imports(files) == {}
+
+
+@pytest.mark.parametrize("argv, named", [
+    (("session_start", "--host", "nope"), " nope"),
+    (("session_start", "--host", "claude"), " claude"),
+    (("session_start", "--host"), ""),
+], ids=["unknown", "claude", "no-value"])
+def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(tmp_path, argv, named):
+    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
+
+
+def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(tmp_path):
+    assert run_entry(tmp_path, "--host", "antigravity", "session_start") == \
+        ("", "orch: hook.py: unknown hook --host\n", 1)
+
+
+# --- Antigravity's root hooks.json --------------------------------------------
+
+ROOT_HOOKS_JSON = PLUGIN_ROOT / "hooks.json"
+
+
+def agy_handler(hook):
+    """A root hooks.json handler running hook.py <hook> for Antigravity."""
+    return {"type": "command",
+            "command": "python3 scripts/orch_py/hook.py %s --host antigravity" % hook}
+
+
+# The root hooks.json, agy's own, exactly: SessionStart, PreInvocation and
+# Stop hold handlers directly; PreToolUse and PostToolUse hold one
+# {matcher, hooks} group per tool name.
+EXPECTED_ROOT_HOOKS = {"hooks": {
+    "SessionStart": [agy_handler("session_start")],
+}}
+
+
+def test_the_root_hooks_json_is_agy_s_layout_with_each_event_s_handlers():
+    assert json.loads(ROOT_HOOKS_JSON.read_text()) == EXPECTED_ROOT_HOOKS
+
+
+def root_commands():
+    """Every command line of the root hooks.json, a flat event's handlers'
+    and a tool event's groups' alike."""
+    commands = []
+    for entries in json.loads(ROOT_HOOKS_JSON.read_text())["hooks"].values():
+        for entry in entries:
+            handlers = entry["hooks"] if "matcher" in entry else [entry]
+            commands.extend(handler["command"] for handler in handlers)
+    return commands
+
+
+def test_each_root_hooks_json_line_names_a_hook_of_hook_py_for_the_antigravity_host():
+    shapes = [command.split(" ") for command in root_commands()]
+
+    assert [(words[:2], words[2] in HOOKS, words[3:]) for words in shapes] == \
+        [(["python3", "scripts/orch_py/hook.py"], True, ["--host", "antigravity"])] * len(shapes)
+
+
+def root_command_of(hook):
+    """The one root hooks.json command line running hook.py <hook>."""
+    lines = {command for command in root_commands() if command.split(" ")[2] == hook}
+    assert len(lines) == 1, lines
+    return lines.pop()
+
+
+def run_agy_line(command, stdin_text, tmp_path):
+    """<command> run as agy runs a plugin's hook: `sh -c` from the plugin
+    root, PLUGIN_ROOT set to it, TMPDIR tmp_path, the payload on stdin. Its
+    stdout, stderr and exit status."""
+    env = dict(os.environ, PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
+               ANTIGRAVITY_CONVERSATION_ID="agy", PYTHONDONTWRITEBYTECODE="1")
+    run = subprocess.run(["sh", "-c", command], input=stdin_text.encode(), env=env,
+                         cwd=str(PLUGIN_ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         timeout=30)
+    return run.stdout.decode(), run.stderr.decode(), run.returncode
+
+
+def test_the_root_session_start_line_deletes_a_root_session_s_markers_writing_nothing(tmp_path):
+    markers = [hook_marker(tmp_path, kind, "a1") for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+
+    answer = run_agy_line(root_command_of("session_start"), agy_event("SessionStart", "a1"),
+                          tmp_path)
+
+    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
+
+
+def test_a_hooks_json_line_ignores_an_inherited_antigravity_host(tmp_path):
+    markers = [hook_marker(tmp_path, kind, "e4") for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+
+    answer = run_line(command_of("session_start"), start_event("clear", "e4"), tmp_path,
+                      env={"ORCH_HOOK_HOST": "antigravity"})
+
+    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
+
+
+def test_a_hooks_json_guard_line_writes_claude_code_s_deny_under_an_inherited_host(
+        tmp_path, hook_repo):
+    hook_marker(tmp_path, "grilling", "e5").write_text("")
+    payload = edit_event(hook_repo / "src" / "x.ts", hook_repo, "e5")
+
+    out, err, status = run_line(command_of("guard"), payload, tmp_path,
+                                env={"ORCH_HOOK_HOST": "antigravity"})
+
+    assert (json.loads(out or "{}").get("hookSpecificOutput", {}).get("permissionDecision"),
+            err, status) == ("deny", "", 0)
