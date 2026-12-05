@@ -1,5 +1,8 @@
 """Tests for orch.hooks.quick_implement: the orch-quick-implement skill loading
-deletes the session's grilling marker, lifting the edit guard (ADR-0006)."""
+deletes the session's grilling marker, lifting the edit guard (ADR-0006). On
+Antigravity, which has no Skill tool, a read_file of this plugin's own
+orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
+/orch-quick-implement (ADR-0072)."""
 from __future__ import annotations
 
 import json
@@ -8,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hook_marker, skill_event
-from orch.hooks import quick_implement
+from conftest import agy_event, agy_prompt, agy_read, hook_marker, read_only, skill_event
+from orch.hooks import grilling as grilling_hook, guard, quick_implement
 
 
 def marker(hook_env, kind="grilling", session="s1"):
@@ -74,15 +77,11 @@ def test_a_read_of_the_installed_skill_file_leaves_the_marker(hook_env):
     assert grilling.exists()
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
 def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
     grilling = marker(hook_env)
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         out, err, status = quick_implement.main(
             skill_event("orchestrator:orch-quick-implement", "s1"), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     assert (out, status, str(grilling) in err) == ("", 1, True)
 
@@ -90,3 +89,97 @@ def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])
 def test_a_payload_that_is_no_object_fails_open(hook_env, text):
     assert quick_implement.main(text, hook_env) == ("", "", 0)
+
+
+# --- Antigravity --------------------------------------------------------------
+#
+# On agy the hook lifts the guard on a PostToolUse read_file of this plugin's
+# own orch-quick-implement SKILL.md (ADR-0023), and on a PreInvocation whose
+# lastUserInput names /orch-quick-implement. Markers are keyed on
+# rootConversationId, so a subagent's read lifts its root's guard.
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+OWN_SKILL = PLUGIN_ROOT / "skills" / "orch-quick-implement" / "SKILL.md"
+
+
+def test_on_antigravity_a_read_of_the_plugin_s_own_skill_file_lifts_the_guard(agy_env):
+    grilling_marker = marker(agy_env, session="a1")
+
+    assert quick_implement.main(agy_read(OWN_SKILL, "a1"), agy_env) == ("", "", 0)
+    assert not grilling_marker.exists()
+
+
+def test_on_antigravity_a_subagent_s_read_of_the_skill_file_lifts_its_root_s_guard(agy_env):
+    grilling_marker = marker(agy_env, session="a2")
+
+    assert quick_implement.main(agy_read(OWN_SKILL, "sub", root="a2"), agy_env) == ("", "", 0)
+    assert not grilling_marker.exists()
+
+
+def test_on_antigravity_a_read_through_a_symlink_to_the_plugin_lifts_the_guard(
+        tmp_path, agy_env):
+    grilling_marker = marker(agy_env, session="a3")
+    link = tmp_path / "plugin-link"
+    link.symlink_to(PLUGIN_ROOT)
+
+    quick_implement.main(agy_read(link / "skills/orch-quick-implement/SKILL.md", "a3"), agy_env)
+
+    assert not grilling_marker.exists()
+
+
+@pytest.mark.parametrize("path, tool", [
+    ("/elsewhere/checkout/skills/orch-quick-implement/SKILL.md", "read_file"),
+    (OWN_SKILL, "view_file"),
+    (OWN_SKILL.parent / "README.md", "read_file"),
+], ids=["another-checkout-s-copy", "another-tool", "another-file"])
+def test_on_antigravity_any_other_read_lifts_nothing(agy_env, path, tool):
+    grilling_marker = marker(agy_env, session="a4")
+
+    assert quick_implement.main(agy_read(path, "a4", tool=tool), agy_env) == ("", "", 0)
+    assert grilling_marker.exists()
+
+
+@pytest.mark.parametrize("prompt", [
+    "/orch-quick-implement",
+    "go: /orch-quick-implement fix the typo",
+    "<t3_code_instructions>x</t3_code_instructions>\n/orch-quick-implement",
+])
+def test_on_antigravity_a_prompt_naming_orch_quick_implement_lifts_the_guard(agy_env, prompt):
+    grilling_marker = marker(agy_env, session="a5")
+
+    assert quick_implement.main(agy_prompt(prompt, "a5"), agy_env) == ("", "", 0)
+    assert not grilling_marker.exists()
+
+
+@pytest.mark.parametrize("prompt", ["run orch-quick-implement", "/orch-quick-implementation",
+                                    "see a/orch-quick-implement", ""])
+def test_on_antigravity_a_prompt_not_naming_it_as_its_own_word_lifts_nothing(agy_env, prompt):
+    grilling_marker = marker(agy_env, session="a6")
+
+    assert quick_implement.main(agy_prompt(prompt, "a6"), agy_env) == ("", "", 0)
+    assert grilling_marker.exists()
+
+
+def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(hook_repo,
+                                                                            agy_env):
+    turn = "/grill-me plan it"
+    grilling_hook.main(agy_prompt(turn, "a7", cwd=hook_repo), agy_env)
+    quick_implement.main(agy_read(OWN_SKILL, "a7"), agy_env)
+    for hook in (grilling_hook, quick_implement):
+        hook.main(agy_prompt(turn, "a7", invocation=1, cwd=hook_repo), agy_env)
+    write = agy_event("PreToolUse", "a7", cwd=str(hook_repo), toolCall={
+        "name": "write_file", "args": {"Path": str(hook_repo / "src/main.ts")}})
+
+    assert guard.main(write, agy_env) == ("", "", 0)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
+def test_on_antigravity_a_failed_lift_exits_1_naming_the_marker(agy_env):
+    grilling_marker = marker(agy_env, session="a8")
+    Path(agy_env["TMPDIR"]).chmod(0o500)
+    try:
+        out, err, status = quick_implement.main(agy_read(OWN_SKILL, "a8"), agy_env)
+    finally:
+        Path(agy_env["TMPDIR"]).chmod(0o700)
+
+    assert (out, status, str(grilling_marker) in err) == ("", 1, True)

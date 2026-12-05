@@ -2,7 +2,9 @@
 when an interview skill loads on Claude Code (PostToolUse on Skill) or a
 planning entry point is named in a Junie prompt (UserPromptSubmit), it injects
 the planning message, and on Junie it asks the closing question again when a
-plan is confirmed (ADR-0025).
+plan is confirmed (ADR-0025). On Antigravity it sends it on PreInvocation: on
+a turn's first model call whose prompt names an entry point, or after a
+read_file of a planning SKILL.md recorded it as pending.
 
 The golden files of grilling/ are the bash hook-grilling.sh's output, captured
 before it was deleted, the plugin root written as <plugin root>: the port's
@@ -16,8 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (LABELS_TABLE, hold_flow, hook_marker, prompt_event, skill_event,
-                      state_json, write, write_labels_doc)
+from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, hold_flow, hook_marker,
+                      prompt_event, read_only, skill_event, state_json, write,
+                      write_labels_doc)
 from orch.hooks import grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -187,13 +190,9 @@ def test_the_repo_root_is_found_by_the_git_the_hook_s_environment_names(
     assert RULES in context(skill_event("grilling", "pe1", nogit), env)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes in any directory")
 def test_an_unwritable_temp_directory_sends_no_planning_message(hook_repo, hook_env):
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         out, err, status = grilling.main(skill_event("grilling", "ro2", hook_repo), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     named = str(hook_marker(hook_env["TMPDIR"], "grilling", "ro2")) in err
     assert (out, status, named) == ("", 1, True)
@@ -401,3 +400,190 @@ def test_the_grilling_hook_is_the_one_hook_that_injects_context():
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])
 def test_a_payload_that_is_no_object_fails_open(hook_env, text):
     assert grilling.main(text, hook_env) == ("", "", 0)
+
+
+# --- Antigravity --------------------------------------------------------------
+#
+# On agy the hook runs on PreInvocation, matching a turn's first prompt, and on
+# PostToolUse read_file of a planning SKILL.md, which records planning as
+# pending (the planning marker kind) for the next root PreInvocation to send.
+
+AGY_NEXT_REDO = "/orch-flow's **Next phase** and **Redo** sections"
+GRILLING_SKILL = "/opt/skills/mattpocock-skills/grilling/SKILL.md"
+
+
+def agy_context(payload, env):
+    """The system message the hook injects for <payload>, asserting agy's
+    injectSteps shape, empty stderr and exit 0."""
+    out, err, status = grilling.main(payload, env)
+    assert (err, status) == ("", 0)
+    written = json.loads(out)
+    assert list(written) == ["injectSteps"] and len(written["injectSteps"]) == 1
+    return written["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+
+def pending(env, session):
+    """<session>'s pending-planning marker: the planning kind."""
+    return hook_marker(env["TMPDIR"], "planning", session)
+
+
+def armed(env, session):
+    """<session>'s grilling marker."""
+    return hook_marker(env["TMPDIR"], "grilling", session)
+
+
+@pytest.mark.parametrize("prompt", ["/grill-me x", "$grilling", "/orch-interview plan it",
+                                    "<t3_code_instructions>x</t3_code_instructions>\n/grill-me"])
+def test_on_antigravity_a_turn_s_first_prompt_naming_an_entry_point_sends_the_message(
+        hook_repo, agy_env, prompt):
+    assert RULES in agy_context(agy_prompt(prompt, "a1", hook_repo), agy_env)
+    assert armed(agy_env, "a1").exists()
+
+
+def test_on_antigravity_a_prompt_with_no_cwd_sends_nothing_from_the_hook_s_own_directory(
+        hook_repo, agy_env, monkeypatch):
+    # agy runs a hook from the plugin's own directory, a repo of its own on a
+    # clone: a payload with no cwd names no workspace, so no repo is planned.
+    monkeypatch.chdir(hook_repo)
+    no_cwd = agy_event("PreInvocation", "a16", invocationNum=0, lastUserInput="/grill-me x")
+
+    assert grilling.main(no_cwd, agy_env) == ("", "", 0)
+    assert os.listdir(agy_env["TMPDIR"]) == []
+
+
+def test_on_antigravity_a_later_model_call_of_the_turn_is_no_prompt_trigger(hook_repo, agy_env):
+    assert grilling.main(agy_prompt("/grill-me x", "a2", hook_repo, invocation=1), agy_env) == \
+        ("", "", 0)
+    assert os.listdir(agy_env["TMPDIR"]) == []
+
+
+def test_on_antigravity_a_prompt_naming_no_entry_point_sends_nothing(hook_repo, agy_env):
+    assert grilling.main(agy_prompt("let us talk about grilling", "a3", hook_repo), agy_env) == \
+        ("", "", 0)
+    assert os.listdir(agy_env["TMPDIR"]) == []
+
+
+def test_on_antigravity_the_message_is_sent_once_per_session(hook_repo, agy_env):
+    agy_context(agy_prompt("/grill-me x", "a4", hook_repo), agy_env)
+
+    assert grilling.main(agy_prompt("/grill-me again", "a4", hook_repo), agy_env) == ("", "", 0)
+    assert grilling.main(agy_read(GRILLING_SKILL, "a4", hook_repo), agy_env) == ("", "", 0)
+    assert not pending(agy_env, "a4").exists()
+
+
+@pytest.mark.parametrize("path, held", [
+    (CLOSING_SKILL, ""),
+    (GRILLING_SKILL, "closing"),
+], ids=["orch-interview", "grilling"])
+def test_on_antigravity_a_planning_skill_read_records_planning_pending(hook_repo, agy_env, path,
+                                                                       held):
+    assert grilling.main(agy_read(path, "a5", hook_repo), agy_env) == ("", "", 0)
+    assert (pending(agy_env, "a5").read_text(), armed(agy_env, "a5").exists()) == (held, False)
+
+
+def test_on_antigravity_a_read_of_the_plugin_s_orch_interview_through_a_symlink_counts(
+        tmp_path, hook_repo, agy_env):
+    link = tmp_path / "linked-plugin"
+    link.symlink_to(PLUGIN_ROOT)
+
+    grilling.main(agy_read(link / "skills" / "orch-interview" / "SKILL.md", "a6", hook_repo),
+                  agy_env)
+
+    assert pending(agy_env, "a6").read_text() == ""
+
+
+@pytest.mark.parametrize("path, tool", [
+    ("/other/checkout/skills/orch-interview/SKILL.md", "read_file"),
+    ("/opt/skills/tdd/SKILL.md", "read_file"),
+    ("/opt/skills/grilling/notes.md", "read_file"),
+    (GRILLING_SKILL, "write_file"),
+], ids=["another-checkout-s-orch-interview", "another-skill", "no-skill-file", "no-read"])
+def test_on_antigravity_any_other_tool_call_records_nothing(hook_repo, agy_env, path, tool):
+    assert grilling.main(agy_read(path, "a7", hook_repo, tool=tool), agy_env) == ("", "", 0)
+    assert os.listdir(agy_env["TMPDIR"]) == []
+
+
+@pytest.mark.parametrize("path, pointed", [
+    (CLOSING_SKILL, False),
+    (GRILLING_SKILL, True),
+], ids=["orch-interview", "grilling"])
+def test_on_antigravity_the_next_root_call_sends_a_pending_message_once(hook_repo, agy_env, path,
+                                                                       pointed):
+    grilling.main(agy_read(path, "a8", hook_repo), agy_env)
+
+    text = agy_context(agy_prompt("", "a8", hook_repo, invocation=3), agy_env)
+
+    assert (RULES in text, POINTER in text, CLOSING_SKILL in text, NO_POINTER in text) == \
+        (True, pointed, pointed, not pointed)
+    assert (pending(agy_env, "a8").exists(), armed(agy_env, "a8").exists()) == (False, True)
+    assert grilling.main(agy_prompt("", "a8", hook_repo, invocation=4), agy_env) == ("", "", 0)
+
+
+def test_on_antigravity_a_subagent_s_read_records_planning_pending_for_its_root(hook_repo,
+                                                                               agy_env):
+    grilling.main(agy_read(GRILLING_SKILL, "sub", hook_repo, root="a9"), agy_env)
+
+    assert (pending(agy_env, "a9").read_text(), pending(agy_env, "sub").exists()) == \
+        ("closing", False)
+
+
+def test_on_antigravity_a_subagent_s_model_call_neither_sends_nor_deletes_a_pending_message(
+        hook_repo, agy_env):
+    grilling.main(agy_read(GRILLING_SKILL, "a10", hook_repo), agy_env)
+
+    assert grilling.main(agy_prompt("", "sub", hook_repo, root="a10"), agy_env) == ("", "", 0)
+    assert (pending(agy_env, "a10").exists(), armed(agy_env, "a10").exists()) == (True, False)
+    assert RULES in agy_context(agy_prompt("", "a10", hook_repo, invocation=2), agy_env)
+
+
+def test_on_antigravity_the_message_names_agy_s_ask_tool_and_its_flow_commands(hook_repo,
+                                                                              agy_env):
+    hold_flow(hook_repo, slug="x", phase="review", issue=7)
+
+    text = agy_context(agy_prompt("/grill-me", "a11", hook_repo), agy_env)
+
+    assert ("the flow for #7 is active in this checkout, at phase review" in text,
+            "point the user to %s." % AGY_NEXT_REDO in text,
+            "Ask the closing questions with the ask_question tool." in text,
+            "/orchestrator:" in text, "AskUserQuestion" in text) == (True, True, True, False, False)
+
+
+def test_on_antigravity_a_pending_marker_beside_the_grilling_marker_is_deleted_unsent(
+        hook_repo, agy_env):
+    armed(agy_env, "a12").write_text("")
+    pending(agy_env, "a12").write_text("closing")
+
+    assert grilling.main(agy_prompt("", "a12", hook_repo, invocation=1), agy_env) == ("", "", 0)
+    assert (pending(agy_env, "a12").exists(), armed(agy_env, "a12").exists()) == (False, True)
+
+
+def test_on_antigravity_a_failed_pending_write_sends_nothing_and_exits_0(hook_repo, agy_env):
+    with read_only(agy_env["TMPDIR"]):
+        out, _, status = grilling.main(agy_read(GRILLING_SKILL, "a13", hook_repo), agy_env)
+
+    assert (out, status, pending(agy_env, "a13").exists()) == ("", 0, False)
+
+
+def test_on_antigravity_a_failed_grilling_marker_write_sends_nothing_and_keeps_it_pending(
+        hook_repo, agy_env):
+    pending(agy_env, "a14").write_text("closing")
+    with read_only(agy_env["TMPDIR"]):
+        out, err, status = grilling.main(agy_prompt("", "a14", hook_repo, invocation=1), agy_env)
+
+    assert (out, status, str(armed(agy_env, "a14")) in err) == ("", 1, True)
+    assert (pending(agy_env, "a14").read_text(), armed(agy_env, "a14").exists()) == \
+        ("closing", False)
+
+
+def test_on_antigravity_a_failed_pending_delete_still_sends_once_and_its_retry_sends_nothing(
+        hook_repo, agy_env):
+    # A directory in the pending marker's place: present, but no file
+    # os.remove can delete.
+    (pending(agy_env, "a15") / "stuck").mkdir(parents=True)
+
+    out, err, status = grilling.main(agy_prompt("", "a15", hook_repo, invocation=1), agy_env)
+
+    assert (RULES in json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"],
+            str(pending(agy_env, "a15")) in err, status) == (True, True, 0)
+    out, err, status = grilling.main(agy_prompt("", "a15", hook_repo, invocation=2), agy_env)
+    assert (out, str(pending(agy_env, "a15")) in err, status) == ("", True, 0)

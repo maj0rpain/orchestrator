@@ -1,5 +1,5 @@
 """Tests for orch.hooks.core, what every hook shares: the payload reader, the
-output shapes both hosts read, marker paths, the tool-path handling and the
+output shapes each host reads, marker paths, the tool-path handling and the
 plugin root."""
 from __future__ import annotations
 
@@ -115,6 +115,73 @@ def test_a_payload_that_is_no_object_leaves_every_field_empty(text, tmp_path, mo
     assert (read.session, read.skill, read.cwd) == ("", "", os.getcwd())
 
 
+# --- Antigravity's payload ----------------------------------------------------
+
+# The env mapping hook.py hands a hook it runs with `--host antigravity`.
+ANTIGRAVITY = {core.HOST_KEY: "antigravity"}
+
+
+def test_on_antigravity_the_reader_reads_every_field_of_agy_s_payload():
+    read = core.read_payload(payload(
+        conversationId="c2", rootConversationId="c1", hookEventName="PreToolUse",
+        toolCall={"name": "write_file", "args": {"Path": "/f", "TargetFile": "/g"}},
+        lastUserInput="/orch-interview x", transcriptPath="/t", cwd="/c",
+        workspacePaths=["/w1", "/w2"], invocationNum=2, executionNum=1,
+        continuationActive=True), ANTIGRAVITY)
+
+    assert (read.host, read.session, read.subagent, read.event, read.tool, read.tool_args,
+            read.tool_path, read.prompt, read.transcript, read.cwd, read.workspaces,
+            read.invocation, read.execution, read.continuation_active) == (
+        "antigravity", "c1", True, "PreToolUse", "write_file", {"Path": "/f", "TargetFile": "/g"},
+        "/f", "/orch-interview x", "/t", "/c", ("/w1", "/w2"), 2, 1, True)
+
+
+def test_on_antigravity_every_absent_field_reads_empty(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    read = core.read_payload("{}", ANTIGRAVITY)
+
+    assert (read.host, read.session, read.subagent, read.event, read.tool, read.tool_args,
+            read.tool_path, read.prompt, read.transcript, read.cwd, read.workspaces,
+            read.invocation, read.execution, read.continuation_active, read.skill,
+            read.start_source, read.stop_active) == (
+        "antigravity", "", False, "", "", {}, "", "", "", "", (), None, None, False,
+        "", "", False)
+
+
+def test_on_antigravity_the_tool_path_falls_back_from_path_to_target_file():
+    read = core.read_payload(payload(toolCall={"name": "write_to_file",
+                                               "args": {"TargetFile": "/g"}}), ANTIGRAVITY)
+
+    assert read.tool_path == "/g"
+
+
+def test_on_antigravity_a_conversation_that_is_its_own_root_is_no_subagent():
+    read = core.read_payload(payload(conversationId="c1", rootConversationId="c1"), ANTIGRAVITY)
+
+    assert (read.session, read.subagent) == ("c1", False)
+
+
+@pytest.mark.parametrize("value", ["1", 1.5, True, None])
+def test_on_antigravity_a_count_that_is_no_json_integer_reads_empty(value):
+    read = core.read_payload(payload(invocationNum=value, executionNum=value), ANTIGRAVITY)
+
+    assert (read.invocation, read.execution) == (None, None)
+
+
+def test_on_antigravity_a_tool_call_that_is_no_object_reads_empty():
+    read = core.read_payload(payload(toolCall="read_file"), ANTIGRAVITY)
+
+    assert (read.tool, read.tool_args, read.tool_path) == ("", {}, "")
+
+
+def test_without_the_host_key_the_reader_reads_claude_code_s_payload():
+    read = core.read_payload(payload(session_id="s1", conversationId="c1",
+                                     rootConversationId="c1"), {"PATH": "/bin"})
+
+    assert (read.host, read.session) == ("claude", "s1")
+
+
 # --- output -------------------------------------------------------------------
 
 
@@ -148,6 +215,27 @@ def test_injected_context_carries_both_hosts_shapes():
 def test_each_output_is_one_json_object_on_one_newline_ended_text():
     assert [text.endswith("}\n") for text in (
         core.deny("r"), core.block("r"), core.context("E", "c"))] == [True, True, True]
+
+
+def test_on_antigravity_a_deny_is_agy_s_deny_decision():
+    assert json.loads(core.deny("no 'x'\nsee y", "antigravity")) == {
+        "decision": "deny", "reason": "no 'x'\nsee y"}
+
+
+def test_on_antigravity_a_stop_refusal_is_agy_s_continue_decision():
+    assert json.loads(core.block("paste it first", "antigravity")) == {
+        "decision": "continue", "reason": "paste it first"}
+
+
+def test_on_antigravity_injected_context_is_one_system_message_step():
+    assert json.loads(core.context("PreInvocation", "the rules\tand more", "antigravity")) == {
+        "injectSteps": [{"systemMessage": {"systemMessage": "the rules\tand more"}}]}
+
+
+def test_on_antigravity_each_output_is_one_json_object_on_one_newline_ended_text():
+    assert [text.endswith("}\n") for text in (
+        core.deny("r", "antigravity"), core.block("r", "antigravity"),
+        core.context("E", "c", "antigravity"))] == [True, True, True]
 
 
 # --- markers ------------------------------------------------------------------

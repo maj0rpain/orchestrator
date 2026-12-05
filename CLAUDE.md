@@ -17,7 +17,8 @@ code in the module of the concept it serves, its pytest tests beside it in
 `scripts/orch_py/tests/`. No script sources a bash module. The hooks are
 Python too: each `hooks/hooks.json` line runs `scripts/orch_py/hook.py <hook>`,
 the entry to
-the `orch.hooks` package.
+the `orch.hooks` package, and each line of the root `hooks.json`, read by
+Antigravity CLI alone, runs it with `--host antigravity` (ADR-0072).
 See CONTRIBUTING.md's Layout for the full map.
 There is no top-level `tests/`, and `hooks/` holds only `hooks.json`.
 

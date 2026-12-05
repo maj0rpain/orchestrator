@@ -16,14 +16,24 @@ agy plugin install ./orchestrator
 ```
 
 `agy plugin install` unpacks the plugin into
-`~/.gemini/config/plugins/orchestrator/`, copying `skills/`, `agents/`, and
-`scripts/` alongside the promoted `plugin.json`.
+`~/.gemini/config/plugins/orchestrator/`, copying `skills/`, `agents/`,
+`scripts/` and the root `hooks.json` alongside the promoted `plugin.json`.
 
 For a single workspace instead of a user-level install, place the checkout at
-`.agents/plugins/orchestrator/` inside that workspace. In both layouts
-Antigravity gives the model the exact path of each `SKILL.md`, so skills
-resolve `scripts/orch.sh` two directories above the skill's directory without
-needing `CLAUDE_PLUGIN_ROOT`.
+`.agents/plugins/orchestrator/` inside that workspace:
+
+```
+git clone https://github.com/maj0rpain/orchestrator.git .agents/plugins/orchestrator
+```
+
+In both layouts Antigravity gives the model the exact path of each
+`SKILL.md`, so skills resolve `scripts/orch.sh` two directories above the
+skill's directory without needing `CLAUDE_PLUGIN_ROOT`.
+
+**Through T3 Code, use the workspace install.** T3 Code runs `agy` with its
+own data and config dirs, so a user-level `agy plugin install` does not reach
+its sessions: the plugin, and with it the [hooks](#hooks), loads there only
+from a workspace install at `.agents/plugins/orchestrator/` (ADR-0072).
 
 ## Running skills
 
@@ -137,6 +147,54 @@ it also warns when the copies are missing, stale, extra or unmarked, naming
 `orch.sh agent sync --host antigravity, then start a new agy session` as the
 remedy.
 
+## Hooks
+
+`agy` loads a native plugin's hooks only from a `hooks.json` at the plugin
+root, in its own format, so the plugin ships one there beside Claude Code's
+and Junie's `hooks/hooks.json`, which `agy` ignores (ADR-0072). Each of its
+commands runs `python3 scripts/orch_py/hook.py <hook> --host antigravity` from
+the plugin's directory; the hooks are the same `orch.hooks` modules the other
+hosts run, reading `agy`'s payload and writing `agy`'s output shapes. Markers
+are keyed on the session's `rootConversationId`, so a subagent shares its root
+session's planning. On Antigravity:
+
+- **Planning message** (`grilling`, on `PreInvocation` and on `PostToolUse`
+  for `read_file`): a turn whose prompt names a planning entry point, such as
+  `/orch-interview` or `/grill-me`, gets the planning message before its first
+  model call. A `read_file` of this plugin's own `orch-interview/SKILL.md`, or
+  of a grilling `SKILL.md`, records the planning as pending, and the next model
+  call sends it. It is sent at most once per session, names `ask_question` as
+  the ask tool and `/orch-flow` for a flow's next and redo, and points every
+  entry point but `orch-interview` at that skill's `## Closing` section.
+- **Edit guard** (`guard`, on `PreToolUse` for `write_file`, `edit_file`,
+  `replace_file_content`, `multi_replace_file_content` and `write_to_file`):
+  while a session is planning and no flow has started, an edit of a source
+  file is refused, with the planning allowlist, the records redirect and the
+  flow-state deny as on Claude Code. The refusal names `/orch-flow` to start a
+  flow and the absolute path of `orch-quick-implement/SKILL.md`.
+- **Quick-implementation lift** (`quick_implement`, on `PostToolUse` for
+  `read_file` and on `PreInvocation`): a `read_file` of this plugin's own
+  `orch-quick-implement/SKILL.md`, or a prompt naming `/orch-quick-implement`,
+  lifts the edit guard.
+- **Paste guard** (`paste_guard` on `PreToolUse` for `ask_question`, and
+  `paste_stop_guard` on `Stop`): in an attended spec review, an
+  `ask_question` is refused, and the turn kept going, until `spec-review
+  check`'s view is pasted into chat. It reads `agy`'s `transcript_full.jsonl`,
+  and fails open when it cannot.
+- **`run_command` guard** (`bash_guard`, on `PreToolUse` for `run_command`):
+  a subagent's, or an `ORCH_AUTOPILOT=1` session's, command with an unquoted
+  `pgrep` or `pkill` word, or a plain stdin read, is refused. Your own
+  session's commands are untouched, and no command is ever rewritten, since
+  `agy`'s rewriting decision would also approve the call.
+- **Session reset** (`session_start`, on `SessionStart`): a new root session
+  deletes the planning markers keyed to its id; a subagent's start leaves
+  them.
+
+A hook with nothing to say writes nothing: `agy` reads `{}` from a
+`PreToolUse` hook as a deny. No hook syncs agent copies at session start,
+because `agy` reads `.agents/agents/` at the same time as the `SessionStart`
+hook runs, not after it.
+
 ## Current fallbacks
 
 - **Agent copies read at session start**: seen through T3 Code on `agy
@@ -146,15 +204,17 @@ remedy.
   starts as a general-purpose subagent briefed with its file, or from its
   earlier copy, recorded as a host fallback. `agent sync` reports the copies it
   changed and says to start a new `agy` session, and `doctor`'s drift remedy
-  names that new session after the sync. A sync before the session starts
-  needs a SessionStart hook (#4057); whether standalone `agy` also reads its
-  copies only at session start is tested in #4625.
+  names that new session after the sync. No `SessionStart` hook can sync them
+  first: `agy`'s read races the hook (ADR-0072), so sync before you start the
+  session. Whether standalone `agy` also reads its copies only at session
+  start is tested in #4625.
 - **Read-only audits in an unsynced checkout**: they run no `agent sync`
   (ADR-0060), so without copies their hunters start as general-purpose
   subagents briefed with the hunter's file, which the audit reports to you.
-- **Lifecycle hooks (#4057)**: planning-context injection, the planning edit
-  guard, the batch paste guard, and the Bash stdin/pgrep guard hooks are not
-  wired yet; skills follow their documented fallbacks and `orch.sh init` checks
-  the working tree at flow start.
+- **Hooks through a user-level install under T3 Code**: T3 Code sessions load
+  no user-level plugin, so without the workspace install at
+  `.agents/plugins/orchestrator/` none of the [hooks](#hooks) run there, and
+  skills follow their documented fallbacks, with `orch.sh init` checking the
+  working tree at flow start.
 - **Autopilot**: headless autopilot (`orch.sh autopilot`) is Claude Code only
   and refuses on Antigravity CLI.

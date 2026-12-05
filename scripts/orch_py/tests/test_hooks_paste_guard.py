@@ -5,7 +5,8 @@ text block written after the pass line holds every non-blank line of the
 view; stop_main refuses to end the turn on the same terms.
 
 Fixture transcripts are Claude Code's JSONL shape: one entry per content
-block, a tool result in a user entry, a tool_use in an assistant entry.
+block, a tool result in a user entry, a tool_use in an assistant entry; the
+Antigravity section's are agy's transcript_full.jsonl, one step per line.
 ORCH_PASTE_GUARD_WAIT=0 drops the re-read window, so a refused case returns at
 once; the window's own cases pass an env without it and a sleep of their own
 in place of the wall clock."""
@@ -16,7 +17,7 @@ import os
 
 import pytest
 
-from conftest import ask_payload, orch_spec_review, stop_payload
+from conftest import agy_event, ask_payload, orch_spec_review, stop_payload
 from orch.hooks import paste_guard
 from orch.spec_review import NUDGE
 
@@ -851,3 +852,214 @@ def test_the_instruction_names_the_view_md_and_ends_on_its_contents(views):
     text = paste_guard.instruction(str(views["tickets"]))
 
     assert str(views["tickets"]) in text and text.endswith(TICKETS_VIEW.rstrip("\n"))
+
+
+# --- Antigravity: ask_question and Stop, on agy's transcript_full.jsonl
+
+# hook.py's env for a hook it runs with `--host antigravity`, the window
+# dropped.
+AGY = dict(NO_WAIT, ORCH_HOOK_HOST="antigravity")
+
+TRANSCRIPT_FULL = "transcript_full.jsonl"
+
+
+class AgyTranscript:
+    """agy's transcript_full.jsonl being written, in the step shape the probe
+    recorded: one step per line, each with its step_index, source, type and
+    content, a PLANNER_RESPONSE step's tool calls in tool_calls."""
+
+    def __init__(self, directory):
+        directory.mkdir(exist_ok=True)
+        self.path = directory / TRANSCRIPT_FULL
+        self.path.write_bytes(b"")
+        self.steps = 0
+
+    def __str__(self):
+        return str(self.path)
+
+    def step(self, kind, source, content="", **more):
+        fields = dict({"step_index": self.steps, "source": source, "type": kind,
+                       "content": content}, **more)
+        with open(self.path, "a") as f:
+            f.write(json.dumps(fields) + "\n")
+        self.steps += 1
+        return self
+
+    def human(self, text, source="USER_EXPLICIT"):
+        return self.step("USER_INPUT", source, text)
+
+    def response(self, content="", commands=()):
+        """A PLANNER_RESPONSE step: <content>, then one run_command call per
+        command of <commands>."""
+        calls = [{"name": "run_command", "args": {"CommandLine": command,
+                                                  "WaitMsBeforeAsync": 500}}
+                 for command in commands]
+        return self.step("PLANNER_RESPONSE", "MODEL", content, tool_calls=calls)
+
+    def result(self, text):
+        return self.step("GENERIC", "SYSTEM", text)
+
+    def check(self, view):
+        """A passing batch check run as one run_command, its result <view>'s
+        view then the pass line naming <view>."""
+        return self.response(commands=[CHECK_COMMAND]).result(checked(view))
+
+
+def checked(view):
+    """A passing batch check's output: <view>'s view, then the pass line
+    naming it."""
+    return "%s\n%s" % (view.read_text(), pass_line("batch", view))
+
+
+@pytest.fixture
+def agy_armed(tmp_path, views):
+    """agy's transcript armed by a batch check, its view never pasted."""
+    return AgyTranscript(tmp_path / "brain").human("review the spec").check(views["batch"])
+
+
+def agy_ask(transcript_path, tool="ask_question"):
+    """main's answer to agy's PreToolUse on <tool>, reading <transcript_path>."""
+    return paste_guard.main(agy_event(
+        "PreToolUse", "c1", toolCall={"name": tool, "args": {}},
+        transcriptPath=str(transcript_path)), AGY)
+
+
+def agy_stop(transcript_path, execution=0, continuation=False):
+    """stop_main's answer to agy's Stop, reading <transcript_path>."""
+    return paste_guard.stop_main(agy_event(
+        "Stop", "c1", transcriptPath=str(transcript_path), executionNum=execution,
+        continuationActive=continuation), AGY)
+
+
+def test_on_antigravity_an_armed_ask_question_is_denied_in_agy_s_shape(agy_armed, views):
+    assert json.loads(agy_ask(agy_armed).out) == {
+        "decision": "deny",
+        "reason": paste_guard.DENY_LEAD + paste_guard.instruction(str(views["batch"]))}
+
+
+def test_on_antigravity_an_armed_turn_end_is_refused_with_agy_s_continue(agy_armed, views):
+    assert json.loads(agy_stop(agy_armed).out) == {
+        "decision": "continue",
+        "reason": paste_guard.BLOCK_LEAD + paste_guard.instruction(str(views["batch"]))}
+
+
+def agy_decision(leg, transcript_path):
+    """<leg>'s decision on agy's transcript at <transcript_path>, as decided
+    reads it."""
+    return decided(agy_ask(transcript_path) if leg == "ask" else agy_stop(transcript_path))[0]
+
+
+# Each leg on Antigravity, and the decision it refuses with.
+AGY_LEGS = [pytest.param("ask", "deny", id="ask"), pytest.param("stop", "continue", id="stop")]
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_the_view_pasted_in_a_later_response_is_allowed(agy_armed, leg, refused):
+    agy_armed.response("The batch:\n\n%s\n\nWhich way?" % BATCH_VIEW)
+
+    assert agy_decision(leg, agy_armed) == "allow"
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_the_view_pasted_only_in_the_check_s_own_response_is_refused(
+        tmp_path, views, leg, refused):
+    t = AgyTranscript(tmp_path / "brain").response(BATCH_VIEW, [CHECK_COMMAND])
+    t.result(checked(views["batch"]))
+
+    assert agy_decision(leg, t) == refused
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_a_later_spec_review_apply_disarms(agy_armed, leg, refused):
+    agy_armed.response(commands=[APPLY_COMMAND]).result("applied")
+
+    assert agy_decision(leg, agy_armed) == "allow"
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("source, disarms", [("USER_EXPLICIT", True), ("SYSTEM", False)])
+def test_on_antigravity_a_later_human_message_disarms_and_no_other_input_does(
+        agy_armed, leg, refused, source, disarms):
+    agy_armed.human("2 is fine, apply the rest", source)
+
+    assert agy_decision(leg, agy_armed) == ("allow" if disarms else refused)
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_a_check_and_apply_in_one_run_command_leaves_it_disarmed(
+        tmp_path, views, leg, refused):
+    t = AgyTranscript(tmp_path / "brain").response(
+        commands=["%s && %s" % (CHECK_COMMAND, APPLY_COMMAND)])
+    t.result(checked(views["batch"]))
+
+    assert agy_decision(leg, t) == "allow"
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_a_check_and_an_apply_as_two_calls_of_one_step_leave_it_armed(
+        tmp_path, views, leg, refused):
+    t = AgyTranscript(tmp_path / "brain").response(commands=[CHECK_COMMAND, APPLY_COMMAND])
+    t.result(checked(views["batch"])).result("applied")
+
+    assert agy_decision(leg, t) == refused
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_a_generic_step_past_its_step_s_last_call_answers_none_and_arms(
+        tmp_path, views, leg, refused):
+    t = AgyTranscript(tmp_path / "brain").response(commands=[APPLY_COMMAND])
+    t.result("applied").result(checked(views["batch"]))
+
+    assert agy_decision(leg, t) == refused
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("shape", ["the-file", "its-directory", "a-sibling-file"])
+def test_on_antigravity_the_transcript_is_found_through_each_transcript_path_shape(
+        agy_armed, leg, refused, shape):
+    given = {"the-file": agy_armed.path, "its-directory": agy_armed.path.parent,
+             "a-sibling-file": agy_armed.path.parent / "transcript.jsonl"}[shape]
+
+    assert agy_decision(leg, given) == refused
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("given", ["", "none", "none/transcript_full.jsonl"],
+                         ids=["no-path", "missing-directory", "missing-file"])
+def test_on_antigravity_no_transcript_path_or_a_missing_transcript_allows(
+        tmp_path, leg, refused, given):
+    assert agy_decision(leg, tmp_path / given if given else "") == "allow"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_an_unreadable_transcript_allows(agy_armed, leg, refused):
+    agy_armed.path.chmod(0)
+
+    assert agy_decision(leg, agy_armed) == "allow"
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_an_unarmed_transcript_allows(tmp_path, leg, refused):
+    t = AgyTranscript(tmp_path / "brain").human("hi").response("Hello.", ["ls"]).result("a b")
+
+    assert agy_decision(leg, t) == "allow"
+
+
+@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+def test_on_antigravity_a_tool_call_that_is_no_object_allows(agy_armed, leg, refused):
+    agy_armed.step("PLANNER_RESPONSE", "MODEL", "", tool_calls=["run_command"])
+
+    assert agy_decision(leg, agy_armed) == "allow"
+
+
+@pytest.mark.parametrize("execution, continuation", [(1, False), (0, True)],
+                         ids=["execution-num", "continuation-active"])
+def test_on_antigravity_a_stop_already_going_on_from_a_refusal_allows(agy_armed, execution,
+                                                                      continuation):
+    assert agy_stop(agy_armed, execution, continuation) == ("", "", 0)
+
+
+@pytest.mark.parametrize("tool", ["run_command", "AskUserQuestion"])
+def test_on_antigravity_a_tool_other_than_ask_question_is_allowed(agy_armed, tool):
+    assert agy_ask(agy_armed, tool) == ("", "", 0)

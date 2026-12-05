@@ -1,22 +1,27 @@
 """What every hook shares: the payload reader, the deny, block and context
-output both hosts read, the Bash hook's rewriting allow, marker paths, the
-tool-path handling and the plugin root.
+output each host reads, the Bash hook's rewriting allow, each host's ask tool,
+marker paths, the tool-path handling, the plugin root and its skill files.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
 PreToolUse payload carries no cwd (its session_id, missing from Junie's
 bundled docs, is there from build 3419.7), and Junie reads its decision and
 context from top-level fields where Claude Code reads hookSpecificOutput.
+Antigravity, whose root hooks.json runs hook.py with `--host antigravity`
+(HOST_KEY in the hook's env), sends its own camelCase payload, keyed on
+rootConversationId, and reads its own shapes: injectSteps for context,
+decision "deny" and "continue", and empty stdout for a pass-through, since
+agy reads `{}` from a PreToolUse hook as a deny.
 """
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import Mapping, NamedTuple
+from typing import Mapping, NamedTuple, Optional
 
 from orch.common import jq_alternative, jq_tostring
-from orch.host import host_from_project_path
+from orch.host import hook_host
 
 
 class Result(NamedTuple):
@@ -29,8 +34,12 @@ class Result(NamedTuple):
 
 class Payload(NamedTuple):
     """Every payload field the hooks that use read_payload read - the Bash
-    hook reads its payload itself - each a string ("" when missing or null),
-    but stop_active, True only when stop_hook_active is JSON true."""
+    hook reads its payload itself but on Antigravity - each a string ("" when
+    missing or null), but stop_active and continuation_active, True only
+    when their field is JSON true; subagent, Antigravity's alone; tool_args,
+    the tool call's arguments object ({} when it is none); workspaces, a
+    tuple of strings; and invocation and execution, Antigravity's counts,
+    each an int, or None when missing or no JSON integer."""
     session: str
     cwd: str
     event: str
@@ -42,6 +51,12 @@ class Payload(NamedTuple):
     start_source: str
     prompt: str
     host: str
+    subagent: bool
+    tool_args: dict
+    workspaces: tuple
+    invocation: Optional[int]
+    execution: Optional[int]
+    continuation_active: bool
 
 
 def jq_text_or_empty(value) -> str:
@@ -71,20 +86,26 @@ def _fields(stdin_text: str) -> dict:
     return data
 
 
-def read_payload(stdin_text: str) -> Payload:
+def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Payload:
     """The payload on stdin, every field the hooks that use this reader read
-    (the Bash hook reads its own). A missing or null
+    (the Bash hook reads its own but on Antigravity). A missing or null
     field reads empty, and so does every field of a payload that is not a JSON
-    object. A missing session_id leaves `session` empty, which means "not
-    guarded": no planning marker can be keyed to it. `tool_path` is
+    object. `host` is orch.host's hook_host of env's HOST_KEY (None: no
+    key) and the payload's project_path; on Antigravity the payload is
+    agy's, read by _antigravity_payload. A missing session_id leaves
+    `session` empty, which means "not guarded": no planning marker can be
+    keyed to it. `tool_path` is
     tool_input's file_path, else notebook_path, else path, as the payload
     gives it. `cwd` prefers Junie's project_path, because Junie's own cwd is
     ~/.junie, not the repo (#202); this also moves where tool_path resolves a
     relative path on Junie. A payload with neither falls back to the process
-    working directory. `host` is orch.host's host_from_project_path."""
+    working directory, but on Antigravity, where it reads empty."""
     data = _fields(stdin_text)
-    tool_input = data.get("tool_input") or {}
     project = _text(data.get("project_path"))
+    host = hook_host((env or {}).get(HOST_KEY, ""), project)
+    if host == "antigravity":
+        return _antigravity_payload(data)
+    tool_input = data.get("tool_input") or {}
     named_path = ""
     for key in ("file_path", "notebook_path", "path"):
         if jq_alternative(tool_input.get(key), None) is not None:
@@ -101,8 +122,67 @@ def read_payload(stdin_text: str) -> Payload:
         stop_active=data.get("stop_hook_active") is True,
         start_source=_text(data.get("source")),
         prompt=_text(data.get("prompt")),
-        host=host_from_project_path(project),
+        host=host,
+        subagent=False,
+        tool_args=tool_input,
+        workspaces=(),
+        invocation=None,
+        execution=None,
+        continuation_active=False,
     )
+
+
+def _antigravity_payload(data: dict) -> Payload:
+    """agy's camelCase payload <data>, as read_payload reads it on
+    Antigravity. `session` is rootConversationId, the session key: a
+    subagent's markers are its root session's, as a Claude Code subagent's
+    hooks share its session's id. `subagent` is a conversationId that
+    differs from rootConversationId. `tool` and `tool_args` are toolCall's
+    name and args, `tool_path` args' Path, else TargetFile (the IDE's
+    tools'). agy has no Skill tool, SessionStart source or
+    stop_hook_active, so skill, start_source and stop_active read empty. A
+    missing cwd reads empty too, never the process working directory: agy
+    runs a hook from the plugin's own directory, not the workspace."""
+    call = _object(data.get("toolCall"))
+    args = _object(call.get("args"))
+    conversation = _text(data.get("conversationId"))
+    root = _text(data.get("rootConversationId"))
+    paths = data.get("workspacePaths")
+    if not isinstance(paths, list):
+        paths = []
+    return Payload(
+        session=root,
+        cwd=_text(data.get("cwd")),
+        event=_text(data.get("hookEventName")),
+        tool=_text(call.get("name")),
+        skill="",
+        tool_path=_text(args.get("Path")) or _text(args.get("TargetFile")),
+        transcript=_text(data.get("transcriptPath")),
+        stop_active=False,
+        start_source="",
+        prompt=_text(data.get("lastUserInput")),
+        host="antigravity",
+        subagent=conversation != root,
+        tool_args=args,
+        workspaces=tuple(_text(path) for path in paths),
+        invocation=_count(data.get("invocationNum")),
+        execution=_count(data.get("executionNum")),
+        continuation_active=data.get("continuationActive") is True,
+    )
+
+
+def _object(value) -> dict:
+    """<value> when it is a JSON object, else {}: a field agy sends as
+    anything else reads empty."""
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value) -> Optional[int]:
+    """<value> when it is a JSON integer, else None (JSON true is no
+    integer, though Python's bool is an int)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
 
 
 def _json(obj) -> str:
@@ -110,11 +190,14 @@ def _json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
 
 
-def deny(reason: str) -> str:
-    """A PreToolUse deny as one JSON object both hosts understand: Claude Code
+def deny(reason: str, host: str = "") -> str:
+    """A PreToolUse deny: on <host> "antigravity", agy's decision "deny" with
+    its reason; else one JSON object both other hosts understand: Claude Code
     reads hookSpecificOutput, Junie reads the top-level decision and reason.
     "block" is Claude Code's legacy top-level value; that Junie accepts it
     too is unverified until the manual Junie acceptance run (#121)."""
+    if host == "antigravity":
+        return _json({"decision": "deny", "reason": reason})
     return _json({
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -136,26 +219,38 @@ def allow(updated_input) -> str:
     }})
 
 
-def block(reason: str) -> str:
-    """A Stop refusal: the top-level decision "block" with its reason, which
-    Claude Code hands the session as the instruction to go on, not ending the
-    turn. Stop has no hookSpecificOutput decision; that Junie reads it is
+def block(reason: str, host: str = "") -> str:
+    """A Stop refusal: the top-level decision with its reason, which the host
+    hands the session as the instruction to go on, not ending the turn -
+    "continue" on <host> "antigravity", agy's, else "block", Claude Code's.
+    Stop has no hookSpecificOutput decision; that Junie reads it is
     unverified (docs/host-capabilities.md, "Guard the batch question")."""
-    return _json({"decision": "block", "reason": reason})
+    return _json({"decision": "continue" if host == "antigravity" else "block",
+                  "reason": reason})
 
 
-def context(event: str, text: str) -> str:
-    """Injected context for hook event <event> as one JSON object both hosts
+def context(event: str, text: str, host: str = "") -> str:
+    """Injected context for hook event <event>: on <host> "antigravity", one
+    of agy's injectSteps, a system message, which agy takes on PreInvocation
+    and SessionStart alone; else one JSON object both other hosts
     understand: Claude Code reads hookSpecificOutput, Junie reads the
     top-level additionalContext."""
+    if host == "antigravity":
+        return _json({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})
     return _json({
         "hookSpecificOutput": {"hookEventName": event, "additionalContext": text},
         "additionalContext": text,
     })
 
 
+# The tool each host asks the human a question with, by read_payload's host
+# name: the planning message names it, and the paste guard refuses it.
+ASK_TOOLS = {"claude": "AskUserQuestion", "junie": "ask_user", "antigravity": "ask_question"}
+
+
 # The two marker kinds: grilling, which arms the edit guard, and planning,
-# Junie's, which the guard never reads (ADR-0025).
+# which the guard never reads: Junie's (ADR-0025), and on Antigravity a
+# planning message pending for the next PreInvocation to send.
 GRILLING = "grilling"
 PLANNING = "planning"
 
@@ -178,9 +273,10 @@ def tool_path(payload: Payload) -> str:
     git gives the repo root - or "" when it names none. Claude Code names the
     file under file_path, or under notebook_path for NotebookEdit; Junie's
     tool input may use path instead, and may give it relative to the working
-    directory, so a relative path is resolved against the payload's cwd.
-    Always a path when one is named: an empty result would make the edit
-    guard allow it."""
+    directory, so a relative path is resolved against the payload's cwd, or
+    against / when the cwd is empty (an agy payload with none), never the
+    hook's own working directory. Always a path when one is named: an empty
+    result would make the edit guard allow it."""
     path = payload.tool_path
     if not path:
         return ""
@@ -255,6 +351,10 @@ def physical_path(path: str) -> str:
 # plugin_root reads the plugin root.
 ENTRY_KEY = "ORCH_HOOK_ENTRY"
 
+# The environment key hook.py sets to the host its `--host` names, and
+# removes when it names none, from which read_payload reads the host.
+HOST_KEY = "ORCH_HOOK_HOST"
+
 
 def plugin_root(env: Mapping[str, str]) -> str:
     """This install's plugin root, the directory two above the entry script's
@@ -268,3 +368,17 @@ def plugin_root(env: Mapping[str, str]) -> str:
     if not entry.startswith("/"):
         entry = os.getcwd() + "/" + entry
     return normalize_path(entry + "/../../..")
+
+
+def skill_file(env: Mapping[str, str], skill: str) -> str:
+    """This plugin's own skills/<skill>/SKILL.md under plugin_root, the
+    logical path a hook names to the model. The one spelling of the skill
+    layout: own_skill_file resolves it."""
+    return normalize_path(plugin_root(env) + "/skills/%s/SKILL.md" % skill)
+
+
+def own_skill_file(env: Mapping[str, str], skill: str) -> str:
+    """skill_file's physical path, as tool_path gives a tool call's path:
+    comparing the two tells a read of this plugin's copy from another
+    checkout's (ADR-0023)."""
+    return physical_path(skill_file(env, skill))
