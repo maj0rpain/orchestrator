@@ -45,6 +45,7 @@ from conftest import (
     worktree_add,
     wt_path,
 )
+from test_agent import sync_report
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -955,19 +956,10 @@ ANTIGRAVITY_COPIES = [
 ]
 
 
-def antigravity_report(kinds):
-    """The line agent sync prints on stderr once it changed Antigravity's
-    copies, listing them by <kinds>."""
-    return (
-        "orch: Antigravity agent copies changed in .agents/agents (%s) - agy may"
-        " read them only when a session starts, so this session may not see new"
-        " copies and may run updated ones as they were; start a new agy session"
-        " to run them as synced\n" % kinds
-    )
-
-
 # What the first sync of the real plugin's Antigravity copies reports.
-FIRST_ANTIGRAVITY_REPORT = antigravity_report("new " + " ".join(ANTIGRAVITY_COPIES))
+FIRST_ANTIGRAVITY_REPORT = sync_report(
+    new=[name.removesuffix(".md") for name in ANTIGRAVITY_COPIES]
+)
 
 
 def local_config(repo):
@@ -1003,7 +995,7 @@ def test_agent_set_get_show_and_clear_antigravity_copies_through_the_python_noun
 
     assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer", "--host", "antigravity",
                    path=path, unset=GLOBAL_CONFIG) == (
-        "", antigravity_report("updated orch-implementer.md"), 0
+        "", sync_report(updated=["orch-implementer"]), 0
     )
     assert not any(line.startswith("orchestrator.antigravity.") for line in local_config(repo))
     assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES

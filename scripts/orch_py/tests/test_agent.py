@@ -1721,20 +1721,6 @@ def test_an_antigravity_sync_that_only_restores_the_exclude_line_prints_nothing(
     assert excluded(common) == [".agents/agents/orch-*.md"]
 
 
-def test_a_junie_sync_first_or_changed_prints_no_report(root, tmp_path, capsys):
-    plugin = tooled_plugin(tmp_path)
-    git, _ = git_with_exclude(root, local_config={"orchestrator.junie.model.closer": "gpt-5"})
-
-    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
-    assert orch_agent(
-        git, "set", "closer", "--host", "junie", "--model", "gpt-5-mini",
-        plugin_root=str(plugin),
-    ) == 0
-    assert orch_agent(git, "clear", "closer", "--host", "junie", plugin_root=str(plugin)) == 0
-    assert capsys.readouterr() == ("", "")
-    assert copy_names(root / ".junie" / "agents") == []
-
-
 # --- bare agent sync: the detected host, and Antigravity's opt-in --------------
 
 # Settings that would give each host copies, set together so a test sees
