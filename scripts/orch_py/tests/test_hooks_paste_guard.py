@@ -944,11 +944,9 @@ def test_on_antigravity_an_armed_turn_end_is_refused_with_agy_s_continue(agy_arm
 
 
 def agy_decision(leg, transcript_path):
-    """<leg>'s decision on agy's transcript at <transcript_path>: allow for
-    empty stdout, else the decision it writes."""
-    result = agy_ask(transcript_path) if leg == "ask" else agy_stop(transcript_path)
-    assert (result.err, result.status) == ("", 0)
-    return json.loads(result.out)["decision"] if result.out else "allow"
+    """<leg>'s decision on agy's transcript at <transcript_path>, as decided
+    reads it."""
+    return decided(agy_ask(transcript_path) if leg == "ask" else agy_stop(transcript_path))[0]
 
 
 # Each leg on Antigravity, and the decision it refuses with.

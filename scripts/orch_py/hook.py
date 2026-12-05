@@ -17,10 +17,9 @@ is handed, as core.ENTRY_KEY is set, and the hook reads agy's payload and
 writes agy's shapes. Without `--host` any inherited HOST_KEY is removed, so a
 hooks/hooks.json line behaves as it always has. `--host` with another value,
 or none, prints `orch: hook.py: unknown host <value>` and exits 1; `--host`
-before the hook name is read as the hook name, an unknown hook. Any other
-argument after the hook name - `--host=antigravity`, a misspelt option, a
-word after the host - prints `orch: hook.py: unknown argument <arg>` and
-exits 1, so a misspelt line never runs the hook on the wrong host's payload.
+before the hook name is read as the hook name, an unknown hook. Only
+`--host` as the argument after the hook name is read; any other argument
+there, or after the host, is ignored, as it always has been.
 
 Below Python 3.9 it exits 0 with no output - a hook fails open - before it
 imports `orch`. So this file is in syntax every python3 compiles - no
@@ -61,14 +60,10 @@ def main(argv):
     hook = argv[1] if len(argv) > 1 else ""
     if hook not in HOOKS:
         return refuse("unknown hook", hook)
-    options = argv[2:]
-    if options and options[0] != "--host":
-        return refuse("unknown argument", options[0])
-    host = options[1] if len(options) > 1 else ""
-    if options and host not in HOSTS:
+    host_given = argv[2:3] == ["--host"]
+    host = argv[3] if host_given and len(argv) > 3 else ""
+    if host_given and host not in HOSTS:
         return refuse("unknown host", host)
-    if len(options) > 2:
-        return refuse("unknown argument", options[2])
     from orch.hooks import core
 
     module, function = HOOKS[hook]

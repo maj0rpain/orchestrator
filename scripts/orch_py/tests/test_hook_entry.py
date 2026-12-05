@@ -249,14 +249,21 @@ def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(tmp_pat
     assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
 
 
-@pytest.mark.parametrize("argv, named", [
-    (("session_start", "--host=antigravity"), "--host=antigravity"),
-    (("session_start", "--hosts", "antigravity"), "--hosts"),
-    (("session_start", "--host", "antigravity", "extra"), "extra"),
-], ids=["joined", "misspelt", "trailing"])
-def test_any_other_argument_after_the_hook_name_is_a_non_blocking_error_naming_it(
-        tmp_path, argv, named):
-    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown argument %s\n" % named, 1)
+@pytest.mark.parametrize("words, payload, session", [
+    ("extra", start_event("clear", "e6"), "e6"),
+    ("--host=antigravity", start_event("clear", "e6"), "e6"),
+    ("--hosts antigravity", start_event("clear", "e6"), "e6"),
+    ("--host antigravity extra", agy_event("SessionStart", "a6"), "a6"),
+], ids=["word", "joined", "misspelt", "after-the-host"])
+def test_a_word_after_the_hook_name_other_than_host_is_ignored_and_the_hook_runs(
+        tmp_path, words, payload, session):
+    markers = [hook_marker(tmp_path, kind, session) for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+
+    answer = run_line(command_of("session_start") + " " + words, payload, tmp_path)
+
+    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
 def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(tmp_path):

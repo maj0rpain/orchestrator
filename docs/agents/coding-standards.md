@@ -29,12 +29,11 @@ printing its own `orch: ` line: `orch.sh`'s `python3` check
 nothing, and `require_python` in the Python entry point
 (`scripts/orch_py/orch/__main__.py`), which runs before `orch.common`'s `die`
 is imported. The hooks are the other: `scripts/orch_py/hook.py` writes its
-refusals - its unknown-hook, unknown-host and unknown-argument lines - by
-hand for the same reason, and each
+unknown-hook and unknown-host lines by hand for the same reason, and each
 hook in `scripts/orch_py/orch/hooks/` returns its stderr, `orch: ` lines
-included, in its result for `hook.py` to write, never printing it. The autopilot
-container's entry script, `scripts/orch_py/autopilot_container.py`, writes its
-below-3.9 line by hand for the same reason, and so does
+included, in its result for `hook.py` to write, never printing it. The
+autopilot container's entry script, `scripts/orch_py/autopilot_container.py`,
+writes its below-3.9 line by hand for the same reason, and so does
 `scripts/autopilot-up.py`'s version check, before it imports `orch`.
 
 A command that reserves exit 1 for a meaningful "no" exits 1 only for that "no"
