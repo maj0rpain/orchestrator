@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from conftest import agy_event, agy_prompt, agy_read, hook_marker, read_only, skill_event
-from orch.hooks import grilling, guard, quick_implement
+from orch.hooks import grilling as grilling_hook, guard, quick_implement
 
 
 def marker(hook_env, kind="grilling", session="s1"):
@@ -163,9 +163,9 @@ def test_on_antigravity_a_prompt_not_naming_it_as_its_own_word_lifts_nothing(agy
 def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(hook_repo,
                                                                             agy_env):
     turn = "/grill-me plan it"
-    grilling.main(agy_prompt(turn, "a7", cwd=hook_repo), agy_env)
+    grilling_hook.main(agy_prompt(turn, "a7", cwd=hook_repo), agy_env)
     quick_implement.main(agy_read(OWN_SKILL, "a7"), agy_env)
-    for hook in (grilling, quick_implement):
+    for hook in (grilling_hook, quick_implement):
         hook.main(agy_prompt(turn, "a7", invocation=1, cwd=hook_repo), agy_env)
     write = agy_event("PreToolUse", "a7", cwd=str(hook_repo), toolCall={
         "name": "write_file", "args": {"Path": str(hook_repo / "src/main.ts")}})
