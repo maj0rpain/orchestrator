@@ -31,8 +31,8 @@ a subagent's PreInvocation neither sends nor deletes. The ask tool is
 ask_question, and a flow's next and redo are /orch-flow's sections.
 
 It injects context only. It cannot force compliance, which is why the real
-durability lives in .orchestrator/state.json and, on Claude Code, the edit
-guard; on Junie, orch.sh init's flow-start working-tree check (ADR-0025). It
+durability lives in .orchestrator/state.json and, on Claude Code and
+Antigravity, the edit guard; on Junie, orch.sh init's flow-start working-tree check (ADR-0025). It
 sends only what depends on the session: the planning rules, this repo's
 triage labels, the host's ask tool, and, beside a running flow, that flow and
 its two cases (about that flow, point to its next or redo; about anything
