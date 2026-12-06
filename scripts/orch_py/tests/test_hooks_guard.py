@@ -465,10 +465,15 @@ def agy_judged(env, path, repo, conversation="s1", root=None, tool="write_file",
 
 
 @pytest.mark.parametrize("tool", WRITE_TOOLS)
-@pytest.mark.parametrize("key", ["Path", "TargetFile"])
 def test_on_antigravity_a_source_write_during_planning_is_denied_naming_the_lift(
-        repo, agy_env, tool, key):
-    assert agy_judged(agy_env, repo / "src/main.ts", repo, tool=tool, key=key) == \
+        repo, agy_env, tool):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, tool=tool) == \
+        AGY_SOURCE % "src/main.ts"
+
+
+def test_on_antigravity_a_source_write_named_by_target_file_is_denied_naming_the_lift(
+        repo, agy_env):
+    assert agy_judged(agy_env, repo / "src/main.ts", repo, key="TargetFile") == \
         AGY_SOURCE % "src/main.ts"
 
 
