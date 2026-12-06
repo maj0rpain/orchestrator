@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.6
+
+The Antigravity guide's Hooks section and How it works' Activation section now say that a pending planning message, recorded by a `read_file` of a planning `SKILL.md`, is sent by the root session's next model call, as the `grilling` hook does: a subagent's model call neither sends nor deletes it.
+
 ## 7.3.5
 
 Rename the finding-triage write tests' helper that returns an issue's state
