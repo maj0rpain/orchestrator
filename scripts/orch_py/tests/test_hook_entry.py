@@ -15,9 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, edit_event,
-                      foreign_imports, hook_marker, needs_stdlib_module_names, path_without,
-                      prompt_event, skill_event, start_event, stop_payload)
+from conftest import (AGY_WRITE_TOOLS, agy_event, agy_read, agy_tool_call, ask_payload,
+                      bash_event, both_markers, edit_event, foreign_imports, hook_marker,
+                      needs_stdlib_module_names, path_without, prompt_event, skill_event,
+                      start_event, stop_payload)
 from hook import HOOKS
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -97,9 +98,7 @@ def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
 
 
 def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path):
-    markers = [hook_marker(tmp_path, kind, "e2") for kind in ("grilling", "planning")]
-    for marker in markers:
-        marker.write_text("")
+    markers = both_markers(tmp_path, "e2")
     payload = start_event("clear", "e2")
 
     answer = run_line(command_of("session_start"), payload, tmp_path,
@@ -257,9 +256,7 @@ def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(tmp_pat
 ], ids=["word", "joined", "misspelt", "after-the-host"])
 def test_a_word_after_the_hook_name_other_than_host_is_ignored_and_the_hook_runs(
         tmp_path, words, payload, session):
-    markers = [hook_marker(tmp_path, kind, session) for kind in ("grilling", "planning")]
-    for marker in markers:
-        marker.write_text("")
+    markers = both_markers(tmp_path, session)
 
     answer = run_line(command_of("session_start") + " " + words, payload, tmp_path)
 
@@ -281,10 +278,6 @@ def agy_handler(hook):
     return {"type": "command",
             "command": "python3 scripts/orch_py/hook.py %s --host antigravity" % hook}
 
-
-# agy's write and edit tools, the CLI's and the IDE's: one guard group each.
-AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
-                   "multi_replace_file_content", "write_to_file")
 
 # The root hooks.json, agy's own, exactly: SessionStart, PreInvocation and
 # Stop hold handlers directly; PreToolUse and PostToolUse hold one
@@ -343,9 +336,7 @@ def run_agy_line(command, stdin_text, tmp_path):
 
 
 def test_the_root_session_start_line_deletes_a_root_session_s_markers_writing_nothing(tmp_path):
-    markers = [hook_marker(tmp_path, kind, "a1") for kind in ("grilling", "planning")]
-    for marker in markers:
-        marker.write_text("")
+    markers = both_markers(tmp_path, "a1")
 
     answer = run_agy_line(root_command_of("session_start"), agy_event("SessionStart", "a1"),
                           tmp_path)
@@ -354,9 +345,7 @@ def test_the_root_session_start_line_deletes_a_root_session_s_markers_writing_no
 
 
 def test_a_hooks_json_line_ignores_an_inherited_antigravity_host(tmp_path):
-    markers = [hook_marker(tmp_path, kind, "e4") for kind in ("grilling", "planning")]
-    for marker in markers:
-        marker.write_text("")
+    markers = both_markers(tmp_path, "e4")
 
     answer = run_line(command_of("session_start"), start_event("clear", "e4"), tmp_path,
                       env={"ORCH_HOOK_HOST": "antigravity"})

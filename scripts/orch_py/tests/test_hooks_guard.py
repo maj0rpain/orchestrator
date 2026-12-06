@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from orch.hooks import guard
-from conftest import (agy_tool_call, edit_event, git_repo, hold_flow, hook_marker, run_git,
-                      worktree_add)
+from conftest import (AGY_WRITE_TOOLS, agy_tool_call, edit_event, git_repo, hold_flow,
+                      hook_marker, run_git, worktree_add)
 
 # Each denial's reason, as the bash guard worded it, for the path relative to
 # the repo root.
@@ -446,8 +446,6 @@ AGY_FLOW_STATE = (
     "Blocked by the orchestrator: '%s' is flow state, and flow state is written only by"
     " orch.sh. To begin a flow, run /orch-flow."
 )
-WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content", "multi_replace_file_content",
-               "write_to_file")
 
 
 def agy_judged(env, path, repo, conversation="s1", root=None, tool="write_file", key="Path"):
@@ -464,7 +462,7 @@ def agy_judged(env, path, repo, conversation="s1", root=None, tool="write_file",
     return reason
 
 
-@pytest.mark.parametrize("tool", WRITE_TOOLS)
+@pytest.mark.parametrize("tool", AGY_WRITE_TOOLS)
 @pytest.mark.parametrize("key", ["Path", "TargetFile"])
 def test_on_antigravity_a_source_write_during_planning_is_denied_naming_the_lift(
         repo, agy_env, tool, key):

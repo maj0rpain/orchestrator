@@ -6,7 +6,6 @@ orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -173,13 +172,9 @@ def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(ho
     assert guard.main(write, agy_env) == ("", "", 0)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
 def test_on_antigravity_a_failed_lift_exits_1_naming_the_marker(agy_env):
     grilling_marker = marker(agy_env, session="a8")
-    Path(agy_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(agy_env["TMPDIR"]):
         out, err, status = quick_implement.main(agy_read(OWN_SKILL, "a8"), agy_env)
-    finally:
-        Path(agy_env["TMPDIR"]).chmod(0o700)
 
     assert (out, status, str(grilling_marker) in err) == ("", 1, True)
