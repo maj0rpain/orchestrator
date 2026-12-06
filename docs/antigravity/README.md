@@ -165,10 +165,11 @@ session's planning. On Antigravity:
   for `read_file`): a turn whose prompt names a planning entry point, such as
   `/orch-interview` or `/grill-me`, gets the planning message before its first
   model call. A `read_file` of this plugin's own `orch-interview/SKILL.md`, or
-  of a grilling `SKILL.md`, records the planning as pending, and the next model
-  call sends it. It is sent at most once per session, names `ask_question` as
-  the ask tool and `/orch-flow` for a flow's next and redo, and points every
-  entry point but `orch-interview` at that skill's `## Closing` section.
+  of a grilling `SKILL.md`, records the planning as pending, and the root
+  session's next model call sends it. It is sent at most once per session,
+  names `ask_question` as the ask tool and `/orch-flow` for a flow's next and
+  redo, and points every entry point but `orch-interview` at that skill's
+  `## Closing` section.
 - **Edit guard** (`guard`, on `PreToolUse` for `write_file`, `edit_file`,
   `replace_file_content`, `multi_replace_file_content` and `write_to_file`):
   while a session is planning and no flow has started, an edit of a source
