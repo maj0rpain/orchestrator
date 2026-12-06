@@ -724,8 +724,8 @@ same hook runs on `PreInvocation` and on `PostToolUse` for `read_file`. A
 turn's first model call whose prompt names an entry point by Junie's grammar
 gets the message. A `read_file` of this plugin's own
 `orch-interview/SKILL.md`, or of a grilling `SKILL.md`, records the planning
-as pending, since `PostToolUse` cannot inject context on `agy`, and the next
-model call sends it. Its markers are keyed on the session's
+as pending, since `PostToolUse` cannot inject context on `agy`, and the root
+session's next model call sends it. Its markers are keyed on the session's
 `rootConversationId`, so a subagent plans with its root session, and a new
 root session's `SessionStart` deletes them. On Antigravity the question is
 asked with its `ask_question` tool.
