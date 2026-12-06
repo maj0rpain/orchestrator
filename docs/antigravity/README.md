@@ -95,11 +95,7 @@ then starts each agent by its bare name, `TypeName: "orch-<name>"` with no
 and resumes a finished subagent with `send_message` to its `conversationId`.
 `agy` reads `.agents/agents/` at session start (seen standalone on `agy 1.5.25`
 and through T3 Code's ACP on `agy 1.5.24`, #4625), so a copy synced or changed
-mid-session is seen only from the next session. `invoke_subagent` takes no
-definition (its arguments are `TypeName`, `Role`, `Prompt`, `Model` and
-`Workspace`); a separate `define_subagent` tool defines a subagent for the rest
-of the conversation, seen working standalone on `agy 1.5.25`, and starting the
-plugin's agents that way is planned in #4647. So `agent sync` reports
+mid-session is seen only from the next session. So `agent sync` reports
 whenever it writes, updates or deletes a copy, in one `orch: ` line listing the
 copies by kind and saying to start a new `agy` session to run them as synced;
 it prints nothing when no copy changed. For example:
