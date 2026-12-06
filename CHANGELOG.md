@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.2.1
+
+The Antigravity docs now record that standalone `agy 1.5.25`, like `agy 1.5.24` through T3 Code, reads `.agents/agents/` only at session start and runs an updated agent copy as the session loaded it, and that `invoke_subagent` takes no definition while a separate `define_subagent` tool can define one mid-session (its use is planned in #4647).
+
 ## 7.2.0
 
 On Antigravity CLI the plugin's lifecycle hooks now run, from a second
