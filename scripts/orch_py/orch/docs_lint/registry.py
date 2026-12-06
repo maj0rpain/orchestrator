@@ -175,7 +175,7 @@ CHECKS = [
     # names a Markdown summary in its place.
     Check("docs/host-capabilities.md has a row for opening the report, with the Markdown fallback",
           capabilities.scan_capability_fallback,
-          (capabilities.OPEN_REPORT, "markdown summary", "gives no Markdown summary")),
+          (capabilities.OPEN_REPORT, ("markdown summary", "gives no Markdown summary"))),
     Header("audit docs (#2485)"),
     Check("orch-audit-docs has its command and its six step headings in order",
           skills.scan_skill_steps,
@@ -200,6 +200,9 @@ CHECKS = [
     Header("subagent pool (#3118)"),
     Check("the reference and each pool site name Run a subagent pool",
           capabilities.scan_subagent_pool),
+    Header("defined agent (#4647)"),
+    Check("the Start a fresh subagent fallback names a defined agent and orch.sh agent definition",
+          capabilities.scan_defined_agent),
     Header("review pass skill (#1138)"),
     Check("orch-review-pass refers into no orch-review section and says how to start a reviewer",
           review_pass.scan_review_pass_self_contained),

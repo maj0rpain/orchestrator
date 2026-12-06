@@ -4,7 +4,8 @@ mattpocock-skills skill point at docs/host-capabilities.md (#127), no skill or
 agent names a skill by its Claude-scoped name or hardcodes a host ask-tool
 name, and the reference's table, its Agent settings section (#1359), its
 Unverified Junie cells (#2003, #1986) and its fallbacks for opening a report
-(#1309) and running a subagent pool (#3118) keep their shape. Each test asserts
+(#1309), running a subagent pool (#3118) and starting a fresh subagent as a
+defined agent (#4647) keep their shape. Each test asserts
 only what a rule returns, or what a run of their registry checks prints and
 exits with."""
 from __future__ import annotations
@@ -16,8 +17,8 @@ from orch import docs_lint
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_pointer, scan_capability_table,
-                                         scan_claude_scoped_names, scan_row_unverified,
-                                         scan_subagent_pool)
+                                         scan_claude_scoped_names, scan_defined_agent,
+                                         scan_row_unverified, scan_subagent_pool)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -303,6 +304,52 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
 
 
+# --- defined agent (#4647) ----------------------------------------------------
+
+FRESH_ROW = "| Start a fresh subagent | Agent tool. | General. |"
+
+
+def fresh_fallback(root, *body):
+    """A reference with the Start a fresh subagent row and its fallback
+    subsection, its body the lines given."""
+    write(root, REFERENCE, *TABLE, FRESH_ROW, "", "## Fallbacks", "", "### Start a fresh subagent",
+          "", *body)
+
+
+def test_the_defined_agent_check_accepts_a_fallback_naming_both_phrases_wrapped(tmp_path):
+    fresh_fallback(tmp_path, "1. **A defined agent**, from `orch.sh agent", "definition <agent>`.",
+                   "2. **A fresh general-purpose agent.**")
+
+    assert scan_defined_agent(str(tmp_path)) == []
+
+
+def test_the_defined_agent_check_flags_a_fallback_naming_neither_phrase(tmp_path):
+    fresh_fallback(tmp_path, "1. **A fresh general-purpose agent.**")
+
+    assert scan_defined_agent(str(tmp_path)) == [
+        "docs/host-capabilities.md: the fallback for Start a fresh subagent names no defined"
+        " agent",
+        "docs/host-capabilities.md: the fallback for Start a fresh subagent names no orch.sh agent"
+        " definition"]
+
+
+def test_the_defined_agent_check_flags_a_fallback_naming_the_tier_but_not_the_verb(tmp_path):
+    fresh_fallback(tmp_path, "1. **A defined agent**, from `agent get`.")
+
+    assert scan_defined_agent(str(tmp_path)) == [
+        "docs/host-capabilities.md: the fallback for Start a fresh subagent names no orch.sh agent"
+        " definition"]
+
+
+def test_the_defined_agent_check_flags_a_reference_with_no_row_or_fallback_once_each(tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
+          "## Fallbacks", "", "### Ask", "", "Ask.")
+
+    assert scan_defined_agent(str(tmp_path)) == [
+        "docs/host-capabilities.md: no row for Start a fresh subagent",
+        "docs/host-capabilities.md: no fallback for Start a fresh subagent"]
+
+
 # --- the registry's checks ----------------------------------------------------
 
 def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its_header(
@@ -320,13 +367,14 @@ def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its
           "| %s | `xdg-open`. | Unverified. | `open`. |" % OPEN_REPORT,
           "| Run a subagent pool | Background. | Foreground. | Background. |", "",
           "## Agent settings", "", "## Fallbacks", "", "### " + OPEN_REPORT, "",
-          "A Markdown summary.", "", "### Run a subagent pool", "", "Foreground batches.")
+          "A Markdown summary.", "", "### Run a subagent pool", "", "Foreground batches.", "",
+          "### Start a fresh subagent", "", "A defined agent, from `orch.sh agent definition`.")
     site = "Run a subagent pool, as docs/host-capabilities.md says."
     pool_sites(root, site, (site,), site, site)
     checks = lint_section("host capabilities (#127)", "start sites read the agent setting (#1359)",
                           "host capability table", "stdin guard instruction (#2003)",
                           "run a long command (#1986)", "audit tests (#1309, #2499)",
-                          "subagent pool (#3118)", of=capabilities)
+                          "subagent pool (#3118)", "defined agent (#4647)", of=capabilities)
 
     assert answered(capsys, docs_lint.main([], str(root), checks)) == (
         1, "\nhost capabilities (#127)\n"
@@ -352,4 +400,7 @@ def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its
            " fallback\n"
            "\nsubagent pool (#3118)\n"
            "  ok   the reference and each pool site name Run a subagent pool\n"
-           "\n7 passed, 2 failed\n", "")
+           "\ndefined agent (#4647)\n"
+           "  ok   the Start a fresh subagent fallback names a defined agent and orch.sh agent"
+           " definition\n"
+           "\n8 passed, 2 failed\n", "")
