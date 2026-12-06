@@ -125,7 +125,7 @@ def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
     assert orch("apply", "2", "ready-for-human", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
     assert sorted(seed.labels_of(2)) == ["enhancement", "ready-for-human", "review:major"]
-    assert "enhancement\ta2eeef\tNew feature or request" in seed.repo_labels()
+    assert ("enhancement", "a2eeef", "New feature or request") in seed.repo_labels()
 
 
 def test_a_finding_filed_with_no_category_gets_the_one_asked_for(orch, seed, comment):
@@ -156,7 +156,7 @@ def test_a_category_label_create_that_fails_is_forgiven_leaving_the_repos_own(
     assert orch("apply", "2", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
     assert sorted(seed.labels_of(2)) == ["bug", "ready-for-agent", "review:major"]
-    assert seed.repo_labels() == ["bug\t123456\tThe repo's own bug"]
+    assert seed.repo_labels() == [("bug", "123456", "The repo's own bug")]
 
 
 EVERY_ROLE = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -469,8 +469,8 @@ def test_bundle_files_the_bundle_and_closes_each_member_into_it(seed, new_bundle
     assert seed.title_of(20) == "Area (2 findings)"
     assert seed.body_of(20) == BUNDLE_BODY
     assert sorted(seed.labels_of(20)) == ["bug", "finding-bundle", "ready-for-human"]
-    assert "finding-bundle\tc5def5\tSeveral filed findings worked as one" in seed.repo_labels()
-    assert "bug\td73a4a\tSomething isn't working" in seed.repo_labels()
+    assert ("finding-bundle", "c5def5", "Several filed findings worked as one") in seed.repo_labels()
+    assert ("bug", "d73a4a", "Something isn't working") in seed.repo_labels()
     for m in (11, 13):
         assert seed.comments_of(m) == [bundled_into(20)]
         assert closed_into(seed, m) == ("CLOSED", "duplicate", 20)
@@ -672,7 +672,7 @@ def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiv
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
     assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
     assert seed.repo_labels() == [
-        "finding-bundle\t123456\tThe repo's own", "bug\t654321\tThe repo's own bug"]
+        ("finding-bundle", "123456", "The repo's own"), ("bug", "654321", "The repo's own bug")]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
 
 

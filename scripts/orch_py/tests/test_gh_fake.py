@@ -247,8 +247,8 @@ def test_label_create_adds_a_missing_label_and_fails_on_one_in_any_casing(seed, 
         " and description\n"
     )
     assert seed.repo_labels() == [
-        "Bug\td73a4a\tSomething is wrong",
-        "finding-bundle\tc5def5\tSeveral filed findings worked as one",
+        ("Bug", "d73a4a", "Something is wrong"),
+        ("finding-bundle", "c5def5", "Several filed findings worked as one"),
     ]
 
 
@@ -261,9 +261,9 @@ def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed
     gh.label_upsert("review:major", "d93f0b", "Review finding filed at major severity")
 
     assert seed.repo_labels() == [
-        "nit\tc5def5\tSmall",
-        "Bug\tffffff\tRewritten",
-        "review:major\td93f0b\tReview finding filed at major severity",
+        ("nit", "c5def5", "Small"),
+        ("Bug", "ffffff", "Rewritten"),
+        ("review:major", "d93f0b", "Review finding filed at major severity"),
     ]
 
 
@@ -1492,12 +1492,12 @@ def test_the_edge_readers_answer_the_lists_in_order_empty_where_absent(seed):
     assert (seed.sub_issues_of(11), seed.blockers_of(12)) == ([], [])
 
 
-def test_the_repo_labels_read_back_as_their_lines_none_where_absent(seed):
+def test_the_repo_labels_read_back_as_tuples_in_store_order_none_where_absent(seed):
     assert seed.repo_labels() == []
+    seed.label("wip", "", "")
     seed.label("bug", "d73a4a", "Something is wrong")
-    seed.label_names("bug", "wip")
 
-    assert seed.repo_labels() == ["bug\t\t", "wip\t\t"]
+    assert seed.repo_labels() == [("wip", "", ""), ("bug", "d73a4a", "Something is wrong")]
 
 
 def test_comment_reads_count_the_issue_comment_reads_zero_before_any(seed, store):

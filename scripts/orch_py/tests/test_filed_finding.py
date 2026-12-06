@@ -91,7 +91,7 @@ def test_the_category_label_is_created_where_missing_with_its_colour_and_descrip
     gh = fake(seed)
 
     assert filed_finding.category_label_ensure(gh, "enhancement") is True
-    assert seed.repo_labels() == ["enhancement\ta2eeef\tNew feature or request"]
+    assert seed.repo_labels() == [("enhancement", "a2eeef", "New feature or request")]
 
 
 def test_a_category_label_that_exists_is_left_as_it_is_and_the_failed_create_forgiven(
@@ -103,7 +103,7 @@ def test_a_category_label_that_exists_is_left_as_it_is_and_the_failed_create_for
     seed.fail("adapter_label_create", "HTTP 502: Bad Gateway")
     assert filed_finding.category_label_ensure(gh, "documentation") is True
 
-    assert seed.repo_labels() == ["Bug\tffffff\tours"]
+    assert seed.repo_labels() == [("Bug", "ffffff", "ours")]
     assert capsys.readouterr() == ("", "")
 
 

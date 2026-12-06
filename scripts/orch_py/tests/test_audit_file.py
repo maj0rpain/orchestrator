@@ -62,11 +62,6 @@ def head_at(root, sha=SHA):
     return git
 
 
-def repo_labels(seed):
-    """The repo's labels in the store, one (name, colour, description) each."""
-    return [tuple(line.split("\t")) for line in seed.repo_labels()]
-
-
 def test_a_finding_is_filed_and_its_number_alone_printed(seed, root, parts, capsys):
     seed.next_issue(31)
 
@@ -108,7 +103,7 @@ def test_missing_labels_are_created_and_the_repo_s_own_left_as_they_are(
 
     orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
 
-    assert repo_labels(seed) == [
+    assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),
         ("documentation", "0075ca", "Improvements or additions to documentation"),
     ]
@@ -119,7 +114,7 @@ def test_a_missing_needs_triage_label_is_created_as_bash_creates_it(seed, root, 
 
     orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
 
-    assert repo_labels(seed) == [
+    assert seed.repo_labels() == [
         ("documentation", "ffffff", "The repo's own"),
         ("needs-triage", "e4e669", "Not yet triaged"),
     ]
@@ -140,7 +135,7 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts)
     orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
 
     assert seed.labels_of(1) == ["triage me", "documentation"]
-    assert [name for name, _, _ in repo_labels(seed)] == ["triage me", "documentation"]
+    assert [name for name, _, _ in seed.repo_labels()] == ["triage me", "documentation"]
 
 
 # --- an issue already open ---------------------------------------------------

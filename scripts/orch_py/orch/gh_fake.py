@@ -24,8 +24,9 @@ pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of, pr_base_of,
 pr_title_of and pr_labels_of for a PR; blockers_of and sub_issues_of. The
 rest read their files themselves: reason_of and duplicate_of for an issue;
 pr_numbers, repo_labels and comment_reads; and evidence_reads,
-checks_reads, reruns, gh_calls and claim_held. A single value it lacks
-reads as None, a list as empty.
+checks_reads, reruns, gh_calls and claim_held. repo_labels answers each
+label as a parsed (name, colour, description) tuple, in the store's order.
+A single value it lacks reads as None, a list as empty.
 
 The store's layout (#280), the one statement of it:
 
@@ -1692,10 +1693,10 @@ class FakeStore:
         none."""
         return _sub_issues(self.store, parent)
 
-    def repo_labels(self) -> List[str]:
-        """The repo's labels, each its "<name><TAB><colour><TAB><description>"
-        line; none where the repo has none."""
-        return _lines(_store_path(self.store, "labels"))
+    def repo_labels(self) -> List[Tuple[str, str, str]]:
+        """The repo's labels in the store's order, each (name, colour,
+        description); none where the repo has none."""
+        return real.parse_label_details(read_raw(_store_path(self.store, "labels")) or "")
 
     def comment_reads(self) -> int:
         """How many issue-comment reads the fake made."""

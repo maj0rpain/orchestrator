@@ -61,12 +61,6 @@ def with_flag(parts, flag, *value):
     return out
 
 
-def repo_labels(seed):
-    """The repo's labels in the store, one (name, colour, description) each,
-    in the store's order."""
-    return [tuple(line.split("\t")) for line in seed.repo_labels()]
-
-
 def issue_labels(seed, n):
     return sorted(seed.labels_of(n))
 
@@ -84,7 +78,7 @@ def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alon
     assert orch_review(seed, root, "file", "major", "Comment drifted from the code", *parts,
                        env=env) == 0
     assert capsys.readouterr() == ("17\n", "")
-    assert repo_labels(seed) == [
+    assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),
         ("review:major", "d93f0b", "Review finding filed at major severity"),
         ("enhancement", "a2eeef", "New feature or request")]
@@ -115,7 +109,7 @@ def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimm
         "**Why not fixed in the loop:** it is a spec question", "",
         "**Spec question:** Should it archive first?", "")
     assert issue_labels(seed, 18) == ["bug", "needs-triage", "review:major"]
-    assert repo_labels(seed) == [
+    assert seed.repo_labels() == [
         ("review:major", "d93f0b", "Review finding filed at major severity"),
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("bug", "d73a4a", "Something isn't working")]
@@ -134,7 +128,7 @@ def test_a_nit_files_making_its_label_and_the_triage_label_a_repo_lacks(
     assert orch_review(seed, root, "file", "nit", "Rename it", *parts) == 0
     n = capsys.readouterr().out.strip()
     assert issue_labels(seed, n) == ["enhancement", "needs-triage", "review:nit"]
-    assert repo_labels(seed) == [
+    assert seed.repo_labels() == [
         ("review:nit", "c5def5", "Review finding filed at nit severity"),
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("enhancement", "a2eeef", "New feature or request")]
@@ -148,7 +142,7 @@ def test_a_category_label_the_repo_has_is_left_as_it_is_and_still_applied(
 
     assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", "spec")) == 0
     assert capsys.readouterr() == ("23\n", "")
-    assert ("bug", "123456", "The repo's own bug") in repo_labels(seed)
+    assert ("bug", "123456", "The repo's own bug") in seed.repo_labels()
     assert "bug" in issue_labels(seed, 23)
 
 
@@ -168,8 +162,8 @@ def test_the_triage_label_is_the_repo_s_renamed_one(root, seed, filing, parts, c
     assert orch_review(seed, root, "file", "nit", "Rename it", *parts) == 0
     n = capsys.readouterr().out.strip()
     assert issue_labels(seed, n) == ["enhancement", "review:nit", "triage me"]
-    assert ("triage me", "e4e669", "Not yet triaged") in repo_labels(seed)
-    assert "needs-triage" not in [label[0] for label in repo_labels(seed)]
+    assert ("triage me", "e4e669", "Not yet triaged") in seed.repo_labels()
+    assert "needs-triage" not in [label[0] for label in seed.repo_labels()]
 
 
 # --- the guards, in order, before any write -----------------------------------
@@ -361,7 +355,7 @@ def test_a_failed_issue_create_dies_printing_no_number_the_labels_ensured_left(
     assert orch_review(seed, root, "file", "major", "T", *parts) == 1
     assert capsys.readouterr() == ("", "orch: gh could not create the issue: HTTP 502: Bad Gateway\n")
     assert seed.state_of(19) is None
-    assert [label[0] for label in repo_labels(seed)] == ["review:major", "needs-triage",
+    assert [label[0] for label in seed.repo_labels()] == ["review:major", "needs-triage",
                                                           "enhancement"]
 
 
