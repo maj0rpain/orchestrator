@@ -1,5 +1,6 @@
-"""What every hook shares: the payload reader, the deny, block and context
-output each host reads, the Bash hook's rewriting allow, each host's ask tool,
+"""What every hook shares: the payload reader, the hook-host rule
+(payload_host), the deny, block and context output each host reads, the Bash
+hook's rewriting allow, each host's ask tool, agy's read and shell tools,
 marker paths, the tool-path handling, the plugin root and its skill files.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
@@ -255,7 +256,8 @@ ASK_TOOLS = {CLAUDE: "AskUserQuestion", JUNIE: "ask_user", ANTIGRAVITY: "ask_que
 
 # Antigravity's (agy's) read tool and shell tool, each named once: the edit
 # guard's deny tells the model to lift it with the read tool, and the hooks
-# that check a read or a shell call on agy compare the payload's tool to these.
+# that check a read or a shell call on agy compare the payload's tool, or a
+# transcript call's name, to these.
 ANTIGRAVITY_READ_TOOL = "read_file"
 ANTIGRAVITY_SHELL_TOOL = "run_command"
 
