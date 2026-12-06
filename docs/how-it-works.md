@@ -644,14 +644,24 @@ hooks), and Antigravity from `ANTIGRAVITY_AGENT` or
 shell. Install the whole plugin, not just its skills: every skill runs
 `scripts/orch.sh`.
 
+The hooks are one set of Python modules, `orch.hooks`, run by
+`scripts/orch_py/hook.py <hook>`. Claude Code and Junie read
+`hooks/hooks.json`; Antigravity reads only a `hooks.json` at the plugin root,
+in its own format, whose lines add `--host antigravity` so the hooks read
+`agy`'s payload and write its output shapes (ADR-0072). On Antigravity the
+edit guard arms, and the planning message, paste guard and `run_command`
+guard run, wherever the plugin's hooks load: through T3 Code, only from a
+workspace install at `.agents/plugins/orchestrator/`.
+
 ## Activation
 
 A `PostToolUse` hook on `Skill(orch-interview)`, and on the
 `mattpocock-skills` entry points named above when they are installed, starts
 a planning session. It delivers its message once per session, at the first
 planning load that delivers it: one whose working directory is inside a git
-repository. A load that sends nothing writes no marker, so on Claude Code it
-does not arm the edit guard (on Junie the guard never arms, ADR-0025). It
+repository. A load that sends nothing writes no marker, so on Claude Code and
+Antigravity it does not arm the edit guard (on Junie the guard never arms,
+ADR-0025). It
 tells the model that once a
 shared understanding is reached, the next step is a human's call, not the
 model's: call the host's ask tool with exactly four options (three off Claude
@@ -708,6 +718,17 @@ suggested plan`, the hook asks the question there, before any file is
 edited. On Junie the question is asked with its `ask_user` tool. On Claude
 Code the `UserPromptSubmit` entry exits silently.
 
+On Antigravity the hooks run from the root `hooks.json` (ADR-0072), and the
+same hook runs on `PreInvocation` and on `PostToolUse` for `read_file`. A
+turn's first model call whose prompt names an entry point by Junie's grammar
+gets the message. A `read_file` of this plugin's own
+`orch-interview/SKILL.md`, or of a grilling `SKILL.md`, records the planning
+as pending, since `PostToolUse` cannot inject context on `agy`, and the next
+model call sends it. Its markers are keyed on the session's
+`rootConversationId`, so a subagent plans with its root session, and a new
+root session's `SessionStart` deletes them. On Antigravity the question is
+asked with its `ask_question` tool.
+
 A `PreToolUse` hook on `Edit`/`Write` enforces that: during a planning
 session with no flow started, or with only a `done` flow, source edits are
 denied. Agent docs, scratch and flow-state files stay writable - the paths
@@ -721,10 +742,15 @@ inline. A third
 `PostToolUse` hook on the same `Skill` matcher lifts the guard for a quick
 implementation: it deletes the session's marker file when
 `orchestrator:orch-quick-implement` fires, without the edit guard itself
-changing. The guard does not arm on Junie (ADR-0025): there the planning
-message and the snippet's standing planning section steer planning away from
-source edits, and `orch.sh init`'s working-tree check catches any at flow
-start.
+changing. The guard arms on Claude Code and on Antigravity. On Antigravity
+it covers `agy`'s write and edit tools, guards the root session's subagents
+too, and lifts on a `read_file` of this plugin's own
+`orch-quick-implement/SKILL.md` or a prompt naming `/orch-quick-implement`;
+its deny names that file and `/orch-flow` (ADR-0072). Through T3 Code it arms
+only from a workspace install at `.agents/plugins/orchestrator/`. The guard
+does not arm on Junie (ADR-0025): there the planning message and the
+snippet's standing planning section steer planning away from source edits,
+and `orch.sh init`'s working-tree check catches any at flow start.
 
 ### Default route
 

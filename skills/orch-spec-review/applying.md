@@ -72,8 +72,9 @@ A **near-miss reply** (the doc's **Near-miss reply**) matches none of these
 forms: a typo, extra words around an answer word, or mixed forms such as
 `recommended but not 4`. It is never re-pasted. Its one-line restatement is in
 the grammar `apply` accepts (e.g. "Apply as recommended, except item 4
-declined" - `-4`). *No* runs the question path below. On Claude Code the
-confirmation ask passes the hook: the near-miss message disarmed the guard.
+declined" - `-4`). *No* runs the question path below. On Claude Code and
+Antigravity the confirmation ask passes the hook: the near-miss message
+disarmed the guard.
 
 An Other answer of `show <n>...` is not an answer to the batch question.
 Run `bash "$ORCH" spec-review check <dir> --full <n>...` with the numbers it
@@ -81,10 +82,10 @@ names, then end the turn again on a turn-final reply, per the doc, holding
 its stdout word for word and the batch question. It writes the full items'
 view to `<dir>/view.md` in place of the batch view, and its pass line names
 that file and gives the same instruction as the batch `check`'s. On Claude
-Code an ask-tool call is refused until the view is pasted, as for the batch
-question. `apply` never receives a `show` answer. A `--full` refusal - a
-number not in `batch.md` - is told to the human, and the batch question
-asked again, the same way.
+Code and Antigravity an ask-tool call is refused until the view is pasted, as
+for the batch question. `apply` never receives a `show` answer. A `--full`
+refusal - a number not in `batch.md` - is told to the human, and the batch
+question asked again, the same way.
 
 A question, or *No* to a near-miss confirmation, is not an answer to the
 batch question either: the doc's **Question path** runs. Do not run `apply`,
@@ -92,7 +93,7 @@ which never receives a question. Re-run `bash "$ORCH" spec-review check
 <dir>`, and end the turn again on its new view word for word and the batch
 question. The re-run's pass
 line arms the guard again (the human's message disarmed it), so on Claude Code
-only a paste made after it lets a later ask through.
+and Antigravity only a paste made after it lets a later ask through.
 
 The spec batch is asked once; a long spec is one longer question, not twenty
 prompts.

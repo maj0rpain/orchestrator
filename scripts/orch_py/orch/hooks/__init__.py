@@ -1,5 +1,6 @@
 """The plugin's hooks, run by scripts/orch_py/hook.py <hook> from
-hooks/hooks.json, one process per hook call.
+hooks/hooks.json (Claude Code and Junie) and from the root hooks.json
+(Antigravity, with `--host antigravity`), one process per hook call.
 
 `core` holds what every hook shares; each other module is one hook concept,
 its `main(stdin_text, env)` returning what the hook writes and its exit status

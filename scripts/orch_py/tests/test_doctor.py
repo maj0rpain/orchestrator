@@ -596,6 +596,20 @@ def test_antigravity_starts_the_plugin_s_agents_natively(capsys, seed, tmp_path)
     assert "Start a fresh subagent" not in lacks.split(", ")
 
 
+def test_antigravity_s_lifecycle_hooks_are_not_reported_as_fallbacks(capsys, seed, tmp_path):
+    run = orch_doctor(capsys, seed, tmp_path, "--env",
+                      env=doctor_env(tmp_path, ANTIGRAVITY_AGENT="1"), plugin=str(REPO_ROOT))
+
+    lacks = re.search(r"^warn  host: Antigravity CLI lacks: ([^;]*);", run.out, re.M).group(1)
+    assert not {
+        "Inject context at planning time",
+        "Arm the edit guard",
+        "Guard the batch question",
+        "A stray stdin read in a Bash call ends instead of hanging",
+        "A process poll or kill by pattern is refused",
+    } & set(lacks.split(", "))
+
+
 def test_doctor_names_the_orch_sh_of_its_own_plugin_root_by_default(capsys, seed, tmp_path):
     git = checkout_git(tmp_path)
     env = doctor_env(tmp_path)

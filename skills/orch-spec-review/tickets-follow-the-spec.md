@@ -103,10 +103,10 @@ When an open ticket is affected, ask **one ticket question** as the spec
 batch is asked: a turn-final reply, per **Turn-final reply** in
 `docs/turn-final-reply.md` under the plugin root, holding `check --tickets`'s
 stdout word for word, composing no view of your own, then the ticket question
-with its answer words spelled out. On Claude Code an ask-tool call is
-refused until the view is pasted, as the spec batch's is. Its options are
-the spec batch's, under **Batch view and interactive answers** in `applying.md`,
-each offered once and with the same rules, except:
+with its answer words spelled out. On Claude Code and Antigravity an ask-tool
+call is refused until the view is pasted, as the spec batch's is. Its options
+are the spec batch's, under **Batch view and interactive answers** in
+`applying.md`, each offered once and with the same rules, except:
 
 - **Retire and break down again** is added: no ticket is edited; the
   breakdown is retired after the body is published, and the issue broken

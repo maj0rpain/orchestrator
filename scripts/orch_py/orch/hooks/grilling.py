@@ -1,5 +1,5 @@
 """The planning-message hook: delivers the planning message once per session
-when planning starts. One hook, two hosts; the tool that asks the closing
+when planning starts. One hook, three hosts; the tool that asks the closing
 question and the sentence on how to run the next skill differ between them,
 and only Junie asks the question again when a plan is confirmed.
 
@@ -17,9 +17,22 @@ on Junie the closing question is asked again when that screen is confirmed.
 The payload's host tells the hosts apart; Claude Code's own UserPromptSubmit
 is ignored.
 
+Antigravity CLI: the root hooks.json runs it with `--host antigravity`, on
+PreInvocation and on PostToolUse for read_file. A turn's first model call
+(invocationNum 0) whose lastUserInput names an entry point, by Junie's
+grammar, gets the message. A read_file of this plugin's own
+orch-interview/SKILL.md (compared physically, ADR-0023) or of a grilling
+SKILL.md cannot inject context from PostToolUse on agy, so it records
+planning as pending - the planning marker kind, holding "closing" for a
+grilling read - and the next root PreInvocation sends it, writes the
+grilling marker and deletes the pending one. Markers are keyed on
+rootConversationId, so a subagent's read records planning for its root, and
+a subagent's PreInvocation neither sends nor deletes. The ask tool is
+ask_question, and a flow's next and redo are /orch-flow's sections.
+
 It injects context only. It cannot force compliance, which is why the real
-durability lives in .orchestrator/state.json and, on Claude Code, the edit
-guard; on Junie, orch.sh init's flow-start working-tree check (ADR-0025). It
+durability lives in .orchestrator/state.json and, on Claude Code and
+Antigravity, the edit guard; on Junie, orch.sh init's flow-start working-tree check (ADR-0025). It
 sends only what depends on the session: the planning rules, this repo's
 triage labels, the host's ask tool, and, beside a running flow, that flow and
 its two cases (about that flow, point to its next or redo; about anything
@@ -121,7 +134,9 @@ def _flow_branches(flow: Flow, next_redo: str) -> str:
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    payload = core.read_payload(stdin_text)
+    payload = core.read_payload(stdin_text, env)
+    if payload.host == "antigravity":
+        return _antigravity(payload, env)
     event = payload.event or "PostToolUse"
     junie = payload.host == "junie"
     plan_confirmed = False
@@ -154,32 +169,9 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     elif marker and os.path.exists(marker):
         return core.Result()
 
-    try:
-        root = Git(env=env).toplevel_at(payload.cwd)
-    except OSError:
-        # git cannot start in <env>: as no repository, nothing is sent.
-        return core.Result()
+    root = _repo_root(payload, env)
     if root is None:
         return core.Result()
-
-    # Beside an active flow (#640): the planning may be re-planning that
-    # flow, or a different change planned in another terminal on the same
-    # checkout. The hook cannot tell which - the skill's arguments are free
-    # text - so it states both cases, and the model picks one. A done flow is
-    # finished work, so planning beside it gets the ordinary message.
-    flow = Flow(root)
-    labels = TriageLabels(lambda: root)
-    plugin_root = core.plugin_root(env)
-    closing_skill = plugin_root + "/skills/orch-interview/SKILL.md"
-    if junie:
-        ask_tool = "the ask_user tool"
-        next_redo = ("the **Next phase** and **Redo** sections of %s/skills/orch-flow/SKILL.md\n"
-                     "    (this host has no plugin commands: read that file and follow the"
-                     " section\n"
-                     "    the user picks)" % plugin_root)
-    else:
-        ask_tool = "the AskUserQuestion tool"
-        next_redo = "/orchestrator:next or /orchestrator:redo"
 
     # The orch-interview skill loads in full, so its entry point needs no
     # pointer. Every other entry point, and Junie's plan-confirmed prompt,
@@ -190,6 +182,174 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         point_to_closing = not ORCH_INTERVIEW.search(payload.prompt)
     else:
         point_to_closing = "orch-interview" not in payload.skill
+    text = _message(payload.host, env, root, point_to_closing, plan_confirmed)
+
+    # The marker means the message was delivered: written only now, the
+    # message built, so a load that ends early leaves none and arms no guard
+    # (#2544).
+    if marker:
+        failed = _write_marker(marker)
+        if failed:
+            return failed
+    return core.Result(out=core.context(event, text))
+
+
+# What an Antigravity pending-planning marker holds when the read that
+# recorded it was a grilling SKILL.md: the message it sends points at the
+# `## Closing` section. A read of orch-interview's own leaves it empty.
+CLOSING = "closing"
+
+
+def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
+    """The hook on Antigravity: a PostToolUse read of a planning SKILL.md
+    records planning as pending, since agy's PostToolUse cannot inject
+    context; a root session's PreInvocation sends a pending message, else,
+    on a turn's first model call (invocationNum 0), one its prompt's entry
+    point asks for. lastUserInput keeps the turn's prompt at every later
+    call, so matching there would re-arm a guard a quick implementation has
+    just lifted. A subagent's PreInvocation neither sends nor deletes: its
+    markers are its root session's."""
+    if payload.event == "PostToolUse":
+        return _record_pending(payload, env)
+    if payload.event != "PreInvocation" or payload.subagent:
+        return core.Result()
+    marker = pending = ""
+    if payload.session:
+        marker = core.marker_path(env, core.GRILLING, payload.session)
+        pending = core.marker_path(env, core.PLANNING, payload.session)
+    sent = bool(marker) and os.path.exists(marker)
+    if pending and os.path.exists(pending):
+        if sent:
+            # Its delete failed after the message went out: retrying it
+            # never sends the message twice.
+            return _remove_pending(pending, core.Result())
+        point_to_closing = _pending_points_to_closing(pending)
+        consumed = pending
+    elif payload.invocation == 0 and not sent and TRIGGER.search(payload.prompt):
+        consumed = ""
+        point_to_closing = not ORCH_INTERVIEW.search(payload.prompt)
+    else:
+        return core.Result()
+
+    root = _repo_root(payload, env)
+    if root is None:
+        return core.Result()
+    text = _message(payload.host, env, root, point_to_closing, plan_confirmed=False)
+    if marker:
+        failed = _write_marker(marker)
+        if failed:
+            return failed
+    sending = core.Result(out=core.context(payload.event, text, payload.host))
+    # The grilling marker already written stops a second send, so a pending
+    # marker that cannot be deleted still lets this one go out. <consumed> is
+    # the pending marker this send delivers, "" for a prompt's.
+    return _remove_pending(consumed, sending) if consumed else sending
+
+
+def _record_pending(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
+    """A read_file of this plugin's own orch-interview SKILL.md, or of a
+    grilling SKILL.md, recorded as planning pending under the session key,
+    holding CLOSING for the latter. Another checkout's orch-interview is no
+    trigger (ADR-0023). Nothing is recorded once the message was sent, and a
+    failed write, reported on stderr, sends nothing and exits 0."""
+    if payload.tool != "read_file" or not payload.session:
+        return core.Result()
+    path = core.tool_path(payload)
+    if path == core.own_skill_file(env, "orch-interview"):
+        held = ""
+    elif os.path.basename(path) == "SKILL.md" and "grilling" in os.path.basename(
+            os.path.dirname(path)):
+        held = CLOSING
+    else:
+        return core.Result()
+    if os.path.exists(core.marker_path(env, core.GRILLING, payload.session)):
+        return core.Result()
+    pending = core.marker_path(env, core.PLANNING, payload.session)
+    try:
+        with open(pending, "w") as marker:
+            marker.write(held)
+    except OSError as error:
+        return core.Result(err="orch: hook.py grilling: cannot write %s: %s\n"
+                           % (pending, error.strerror))
+    return core.Result()
+
+
+def _pending_points_to_closing(pending: str) -> bool:
+    """Whether the pending message points at the `## Closing` section: unless
+    the marker reads empty, an orch-interview read's. One that cannot be read
+    points there too - the pointer only adds a read of the section, where
+    leaving it out could skip the close's rules."""
+    try:
+        with open(pending) as marker:
+            return marker.read() != ""
+    except OSError:
+        return True
+
+
+def _remove_pending(pending: str, result: core.Result) -> core.Result:
+    """<result> once the pending marker is deleted; a failed delete reported
+    on its stderr, the exit status still <result>'s."""
+    try:
+        os.remove(pending)
+    except FileNotFoundError:
+        pass
+    except OSError as error:
+        return result._replace(err=result.err + "orch: hook.py grilling: cannot remove %s: %s\n"
+                               % (pending, error.strerror))
+    return result
+
+
+def _write_marker(marker: str) -> Optional[core.Result]:
+    """None once the grilling or planning marker <marker> is written, else
+    the failure as the hook's result: no message goes out with no marker
+    behind it."""
+    try:
+        open(marker, "w").close()
+    except OSError as error:
+        # As the bash hook's `: >"$marker"` under `set -e` did: the failure
+        # is the hook's, a non-blocking error the host shows.
+        return core.Result(err="orch: hook.py grilling: cannot write %s: %s\n"
+                           % (marker, error.strerror), status=1)
+    return None
+
+
+def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
+    """The root of the repository the payload's cwd is in, by the git <env>
+    names, or None outside any, or when git cannot start, or with no cwd (an
+    agy payload with none), which `git -C ""` would read as the hook's own
+    directory: nothing is sent."""
+    if not payload.cwd:
+        return None
+    try:
+        return Git(env=env).toplevel_at(payload.cwd)
+    except OSError:
+        return None
+
+
+def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: bool,
+             plan_confirmed: bool) -> str:
+    """The planning message for the repo at <root> in <host>'s words, or, on
+    <plan_confirmed>, Junie's closing question again; pointed at the
+    `## Closing` section by absolute path on <point_to_closing>."""
+    # Beside an active flow (#640): the planning may be re-planning that
+    # flow, or a different change planned in another terminal on the same
+    # checkout. The hook cannot tell which - the skill's arguments are free
+    # text - so it states both cases, and the model picks one. A done flow is
+    # finished work, so planning beside it gets the ordinary message.
+    flow = Flow(root)
+    labels = TriageLabels(lambda: root)
+    plugin_root = core.plugin_root(env)
+    closing_skill = core.skill_file(env, "orch-interview")
+    if host == "junie":
+        next_redo = ("the **Next phase** and **Redo** sections of %s\n"
+                     "    (this host has no plugin commands: read that file and follow the"
+                     " section\n"
+                     "    the user picks)" % core.skill_file(env, "orch-flow"))
+    elif host == "antigravity":
+        next_redo = "/orch-flow's **Next phase** and **Redo** sections"
+    else:
+        next_redo = "/orchestrator:next or /orchestrator:redo"
+
     if point_to_closing:
         closing_line = ("- The rules for closing this planning are in the `## Closing` section"
                         " of\n"
@@ -205,12 +365,12 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     session_facts = (
         "- This repo's triage labels: ready-for-agent is `%s`, wontfix is `%s`,"
         " ready-for-human is `%s`.\n"
-        "- Ask the closing questions with %s."
+        "- Ask the closing questions with the %s tool."
         % (labels.label("ready-for-agent"), labels.label("wontfix"),
-           labels.label("ready-for-human"), ask_tool))
+           labels.label("ready-for-human"), core.ASK_TOOLS[host]))
 
     if plan_confirmed:
-        return core.Result(out=core.context(event, (
+        return (
             "The orchestrator plugin is installed in this repo, and the user just\n"
             "confirmed a plan from a planning session.\n"
             "%s\n"
@@ -219,9 +379,9 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
             "- %s, and without editing any file first, ask the\n"
             "  user how to carry the plan out, by the Closing section's route question."
         ) % ("\n" + flow_branches if flow_branches else "", closing_line, session_facts,
-             confirm_lead)))
+             confirm_lead)
 
-    text = (
+    return (
         "The orchestrator plugin is installed in this repo. Planning is phase one\n"
         "of an orchestrated flow: plan -> spec -> implement -> review, where each phase\n"
         "runs in a fresh session connected by handoff files.\n"
@@ -242,17 +402,3 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         " single ticket."
     ) % (planning_allowlist_text(), planning_records_text(),
          flow_branches + "\n" if flow_branches else "", closing_line, session_facts)
-
-    # The marker means the message was delivered: written only now, the
-    # message built, so a load that ends early leaves none and arms no guard
-    # (#2544).
-    if marker:
-        try:
-            open(marker, "w").close()
-        except OSError as error:
-            # As the bash hook's `: >"$marker"` under `set -e` did: the
-            # failure is the hook's, a non-blocking error the host shows,
-            # and no message goes out with no marker behind it.
-            return core.Result(err="orch: hook.py grilling: cannot write %s: %s\n"
-                               % (marker, error.strerror), status=1)
-    return core.Result(out=core.context(event, text))

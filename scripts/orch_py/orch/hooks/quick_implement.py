@@ -8,9 +8,18 @@ deletes the session's grilling marker, so the edit guard lifts without the
 guard itself changing at all - see
 docs/adr/0006-quick-implementation-unblocks-the-edit-guard-by-deleting-the-planning-marker.md.
 
-Claude Code only. The guard does not arm on Junie, so there is nothing to lift
-there, and the PreToolUse Read lift ADR-0023 added is removed - see
+The guard does not arm on Junie, so there is nothing to lift there, and the
+PreToolUse Read lift ADR-0023 added is removed - see
 docs/adr/0025-on-junie-planning-is-a-nudge-not-a-guard.md.
+
+On Antigravity CLI, which has no Skill tool, the root hooks.json runs it with
+`--host antigravity` on PostToolUse for read_file and on PreInvocation. It
+lifts the guard on a read_file of this plugin's own orch-quick-implement
+SKILL.md, compared physically, so another checkout's copy lifts nothing
+(ADR-0023's rule), and on a PreInvocation whose lastUserInput names
+/orch-quick-implement as its own word, by the grilling hook's entry-point
+grammar. Markers are keyed on rootConversationId, so a subagent's read lifts
+its root session's guard.
 """
 from __future__ import annotations
 
@@ -23,10 +32,12 @@ SKILL = "orch-quick-implement"
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    payload = core.read_payload(stdin_text)
-    if payload.skill != SKILL and not payload.skill.endswith(":" + SKILL):
-        return core.Result()
-    if not payload.session:
+    payload = core.read_payload(stdin_text, env)
+    if payload.host == "antigravity":
+        lifts = _antigravity_lifts(payload, env)
+    else:
+        lifts = payload.skill == SKILL or payload.skill.endswith(":" + SKILL)
+    if not lifts or not payload.session:
         return core.Result()
     marker = core.marker_path(env, core.GRILLING, payload.session)
     try:
@@ -39,3 +50,20 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         return core.Result(err="orch: hook.py quick_implement: cannot remove %s: %s\n"
                            % (marker, error.strerror), status=1)
     return core.Result()
+
+
+def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
+    """Whether agy's <payload> lifts the guard: a PostToolUse read_file of
+    this plugin's own SKILL.md, compared physically, so another checkout's
+    copy lifts nothing (ADR-0023); or a PreInvocation whose lastUserInput
+    names /orch-quick-implement as its own word."""
+    if payload.event == "PostToolUse":
+        return payload.tool == "read_file" and \
+            core.tool_path(payload) == core.own_skill_file(env, SKILL)
+    if payload.event == "PreInvocation":
+        # Imported only here: the grilling hook's grammar, one for every
+        # entry point, whose imports a read_file's lift pays for none of.
+        from orch.hooks.grilling import entry_pattern
+
+        return bool(entry_pattern(SKILL).search(payload.prompt))
+    return False

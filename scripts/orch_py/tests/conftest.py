@@ -15,6 +15,7 @@ from __future__ import annotations
 import ast
 import builtins
 import calendar
+import contextlib
 import io
 import json
 import locale
@@ -392,6 +393,28 @@ def hook_env(tmp_path):
     return {"TMPDIR": str(markers), "PATH": os.environ["PATH"]}
 
 
+@pytest.fixture
+def agy_env(hook_env):
+    """hook_env as hook.py hands it a hook it runs with `--host antigravity`."""
+    return dict(hook_env, ORCH_HOOK_HOST="antigravity")
+
+
+@contextlib.contextmanager
+def read_only(directory):
+    """<directory>, a hook's TMPDIR, read-only (0o500) for the with block, so
+    no marker in it can be written or deleted, then writable (0o700) again,
+    whatever the block raised. Skips the test under root, which writes and
+    deletes in any directory."""
+    if os.geteuid() == 0:
+        pytest.skip("root writes and deletes in any directory")
+    path = Path(directory)
+    path.chmod(0o500)
+    try:
+        yield
+    finally:
+        path.chmod(0o700)
+
+
 def hook_marker(directory, kind, session):
     """The <kind> planning marker of <session> in <directory>, the hook's
     TMPDIR, a Path: written out here, independent of core.marker_path."""
@@ -467,6 +490,41 @@ def start_event(source, session, **more):
         fields["session_id"] = session
     fields.update(more)
     return json.dumps(fields)
+
+
+def agy_event(event, conversation, root=None, **more):
+    """An Antigravity hook payload of hook event <event> from conversation
+    <conversation>, its rootConversationId <root> - <conversation> itself
+    when None, a root session's - with <more>'s camelCase fields added."""
+    fields = {"hookEventName": event, "conversationId": conversation,
+              "rootConversationId": conversation if root is None else root}
+    fields.update(more)
+    return json.dumps(fields)
+
+
+def agy_prompt(prompt, conversation, cwd=None, invocation=0, root=None):
+    """An agy PreInvocation payload of model call <invocation> of a turn
+    whose prompt is <prompt>, its cwd <cwd> (none when None)."""
+    fields = {"invocationNum": invocation, "lastUserInput": prompt}
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    return agy_event("PreInvocation", conversation, root, **fields)
+
+
+def agy_tool_call(event, conversation, tool, args, root=None, cwd=None, **more):
+    """An agy <event> payload of a <tool> call with arguments <args>, its
+    cwd <cwd> (none when None), with <more>'s camelCase fields added."""
+    fields = {"toolCall": {"name": tool, "args": args}}
+    if cwd is not None:
+        fields["cwd"] = str(cwd)
+    fields.update(more)
+    return agy_event(event, conversation, root, **fields)
+
+
+def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
+    """An agy PostToolUse payload of a <tool> call on <path>, its cwd <cwd>
+    (none when None)."""
+    return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root, cwd)
 
 
 def prompt_event(prompt, session, project):

@@ -1,7 +1,8 @@
 """Tests for orch.hooks.session_start: SessionStart with source "clear"
 (/clear on Claude Code, /new on Junie) keeps the session ID but wipes the
 context, so the session's planning markers go with it; compact, startup and
-resume keep them."""
+resume keep them. On Antigravity, whose SessionStart has no source, a root
+session's start removes them, and a subagent's leaves its root's."""
 from __future__ import annotations
 
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hook_marker, start_event
+from conftest import agy_event, hook_marker, read_only, start_event
 from orch.hooks import session_start
 
 KINDS = ("grilling", "planning")
@@ -70,14 +71,10 @@ def test_clear_with_no_marker_present_exits_0_silently(hook_env):
     assert session_start.main(start_event("clear", "ss1"), hook_env) == ("", "", 0)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
 def test_a_failed_deletion_still_exits_0_silently(hook_env):
     make_markers(hook_env, "ro1")
-    Path(hook_env["TMPDIR"]).chmod(0o500)
-    try:
+    with read_only(hook_env["TMPDIR"]):
         answer = session_start.main(start_event("clear", "ro1"), hook_env)
-    finally:
-        Path(hook_env["TMPDIR"]).chmod(0o700)
 
     assert answer == ("", "", 0)
     assert markers_present(hook_env, "ro1") == 2
@@ -86,3 +83,41 @@ def test_a_failed_deletion_still_exits_0_silently(hook_env):
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])
 def test_a_payload_that_is_no_object_fails_open(hook_env, text):
     assert session_start.main(text, hook_env) == ("", "", 0)
+
+
+# --- Antigravity --------------------------------------------------------------
+
+
+def test_on_antigravity_a_root_session_start_removes_both_its_markers(agy_env):
+    make_markers(agy_env, "c1")
+
+    assert session_start.main(agy_event("SessionStart", "c1"), agy_env) == ("", "", 0)
+    assert markers_present(agy_env, "c1") == 0
+
+
+def test_on_antigravity_a_subagent_s_session_start_leaves_its_root_s_markers(agy_env):
+    make_markers(agy_env, "c1")
+
+    assert session_start.main(agy_event("SessionStart", "sub", root="c1"), agy_env) == \
+        ("", "", 0)
+    assert markers_present(agy_env, "c1") == 2
+
+
+def test_on_antigravity_a_session_start_with_no_ids_removes_no_marker(agy_env):
+    make_markers(agy_env, "")
+
+    assert session_start.main('{"hookEventName":"SessionStart"}', agy_env) == ("", "", 0)
+    assert markers_present(agy_env, "") == 2
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes in any directory")
+def test_on_antigravity_a_failed_deletion_still_exits_0_silently(agy_env):
+    make_markers(agy_env, "ro2")
+    Path(agy_env["TMPDIR"]).chmod(0o500)
+    try:
+        answer = session_start.main(agy_event("SessionStart", "ro2"), agy_env)
+    finally:
+        Path(agy_env["TMPDIR"]).chmod(0o700)
+
+    assert answer == ("", "", 0)
+    assert markers_present(agy_env, "ro2") == 2

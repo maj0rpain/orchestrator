@@ -1,6 +1,7 @@
-"""The host orch.sh runs under (host_detect) and the host a hook payload names
-(host_from_project_path, the payload rule the hooks read), the one definition
-of each, kept to what the nouns and hooks use: the plugin commands a
+"""The host orch.sh runs under (host_detect) and the host a hook serves
+(hook_host: Antigravity when hook.py's `--host` names it, else
+host_from_project_path, the payload rule that tells Junie from Claude Code),
+the one definition of each, kept to what the nouns and hooks use: the plugin commands a
 message names for it (plugin_cmd), a flow command's among them (flow_cmd),
 their bash copies gone, and the block that ends a session
 naming the fresh one to start
@@ -48,6 +49,16 @@ def host_from_project_path(project_path: str) -> str:
     whatever the shell exports, and a stray export in a user's profile must
     not disarm the edit guard."""
     return "junie" if project_path else "claude"
+
+
+def hook_host(named_host: str, project_path: str) -> str:
+    """The host a hook serves: "antigravity" when <named_host>, the host
+    hook.py's `--host` named, is it - Antigravity's root hooks.json names its
+    host outright, and its payload carries no project_path - else the payload
+    rule, host_from_project_path, for Claude Code and Junie."""
+    if named_host == "antigravity":
+        return "antigravity"
+    return host_from_project_path(project_path)
 
 
 def plugin_cmd(env: Mapping[str, str], command: str, fallback: str) -> str:
