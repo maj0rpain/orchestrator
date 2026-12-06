@@ -190,8 +190,12 @@ def _json_escaped(text: str) -> bytes:
 def _last_view(text: str, pass_line) -> str:
     """The view.md the last arming pass line among <text>'s lines names, or
     "" when none does."""
-    views = [match.group(1) for match in map(pass_line.search, text.split("\n")) if match]
-    return views[-1] if views else ""
+    view = ""
+    for line in text.split("\n"):
+        match = pass_line.search(line)
+        if match:
+            view = match.group(1)
+    return view
 
 
 def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -422,8 +426,8 @@ def instruction(view: str) -> str:
             " `spec-review check` printed and saved in %s:\n\n%s" % (view, contents))
 
 
-def _check(payload: core.Payload, env: Mapping[str, str],
-           sleep: Callable[[float], None]) -> Optional[str]:
+def _check_host_transcript(payload: core.Payload, env: Mapping[str, str],
+                           sleep: Callable[[float], None]) -> Optional[str]:
     """check's answer on the transcript <payload> names, read as its host
     writes it: agy's transcript_full.jsonl on Antigravity, else Claude
     Code's."""
@@ -441,7 +445,7 @@ def main(stdin_text: str, env: Mapping[str, str],
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
     if payload.host == "junie" or payload.tool != core.ASK_TOOLS[payload.host]:
         return core.Result()
-    view = _check(payload, env, sleep)
+    view = _check_host_transcript(payload, env, sleep)
     if view is None:
         return core.Result()
     return core.Result(out=core.deny(DENY_LEAD + instruction(view), payload.host))
@@ -454,7 +458,7 @@ def stop_main(stdin_text: str, env: Mapping[str, str],
     payload = core.read_payload(stdin_text, env)
     if _going_on(payload):
         return core.Result()
-    view = _check(payload, env, sleep)
+    view = _check_host_transcript(payload, env, sleep)
     if view is None:
         return core.Result()
     return core.Result(out=core.block(BLOCK_LEAD + instruction(view), payload.host))
