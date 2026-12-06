@@ -7,7 +7,8 @@ Claude-scoped name or hardcodes a host ask-tool name; and the reference keeps
 its shape: every table row filled, its Agent settings section before its
 Fallbacks and linked from the table (#1359), the stdin and long-command rows'
 Junie cells **Unverified** (#2003, #1986), and the fallbacks for opening a
-report (#1309) and running a subagent pool (#3118), named at each pool site."""
+report (#1309), running a subagent pool (#3118), named at each pool site, and
+starting a fresh subagent, whose first tier is a defined agent (#4647)."""
 from __future__ import annotations
 
 import os
@@ -172,12 +173,12 @@ def scan_row_unverified(root: str, row: str) -> List[str]:
     return []
 
 
-def scan_capability_fallback(root: str, capability: str, phrase: str,
-                             complaint: str) -> List[str]:
+def scan_capability_fallback(root: str, capability: str,
+                             *phrases: Tuple[str, str]) -> List[str]:
     """One line when the reference has no row for <capability>, one when its
-    Fallbacks have no ### subsection of that name, and one when that
-    subsection, read flattened, lacks <phrase> in any case, ending in the
-    <complaint> words."""
+    Fallbacks have no ### subsection of that name, and, for each (phrase,
+    complaint) pair of <phrases> in order, one when that subsection, read
+    flattened, lacks the phrase in any case, ending in the complaint words."""
     path = os.path.join(root, REFERENCE)
     found: List[str] = []
     if "| %s |" % capability not in file_text(path):
@@ -185,8 +186,10 @@ def scan_capability_fallback(root: str, capability: str, phrase: str,
     fallback = md_section(file_lines(path), "### " + capability)
     if fallback is None:
         found.append("%s: no fallback for %s" % (REFERENCE, capability))
-    elif phrase.lower() not in flat_lines(fallback).lower():
-        found.append("%s: the fallback for %s %s" % (REFERENCE, capability, complaint))
+        return found
+    text = flat_lines(fallback).lower()
+    found += ["%s: the fallback for %s %s" % (REFERENCE, capability, complaint)
+              for phrase, complaint in phrases if phrase.lower() not in text]
     return found
 
 
@@ -209,8 +212,8 @@ def scan_subagent_pool(root: str) -> List[str]:
     autopilot's step 3, the Hunt step of each audit skill) whose skill is
     missing or whose step does not name the capability. Structure only,
     never a site's wording (ADR-0027)."""
-    found = scan_capability_fallback(root, POOL, "foreground batches",
-                                     "names no foreground batches")
+    found = scan_capability_fallback(root, POOL, ("foreground batches",
+                                                  "names no foreground batches"))
     for skill, step in POOL_SITES:
         path = "skills/orch-%s/SKILL.md" % skill
         if not os.path.isfile(os.path.join(root, path)):
@@ -218,3 +221,11 @@ def scan_subagent_pool(root: str) -> List[str]:
         elif POOL not in step_section(os.path.join(root, path), step):
             found.append("%s: the %s step does not name %s" % (path, step, POOL))
     return found
+
+
+FRESH_SUBAGENT = "Start a fresh subagent"
+# On Antigravity an agent the session has no current copy of runs as a defined
+# agent, the first tier of the Start a fresh subagent fallback, from the four
+# values agent definition prints (ADR-0073).
+DEFINED_AGENT_PHRASES = (("a defined agent", "names no defined agent"),
+                         ("orch.sh agent definition", "names no orch.sh agent definition"))

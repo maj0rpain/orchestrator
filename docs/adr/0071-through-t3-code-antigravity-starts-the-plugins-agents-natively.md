@@ -1,5 +1,8 @@
 # Through T3 Code, Antigravity starts the plugin's agents natively
 
+Superseded in part by ADR-0073: a plugin agent reported "not found" runs as a
+defined agent, not a general-purpose one.
+
 Supersedes in part ADR-0069: its T3 Code `delegate_task` host fallback.
 
 ADR-0069 kept a recorded host fallback for Antigravity running through T3

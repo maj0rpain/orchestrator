@@ -16,7 +16,7 @@ first. `orch.sh <noun> <verb> [args...]` - e.g. `orch.sh branch retire <old>
 | `route`   | `show`                                               |
 | `audit`   | `begin` (takes code, docs or tests), `report`, `file` (a title and flags for one finding, or --run with a run directory and numbers for a run's picks) |
 | `autopilot` | `show`, `settings`, `active`, `rounds`, `budget`, `start`, `candidates`, `tick`, `watch`, `run`, `ask`, `answer`, `reenter`, `questions`, `reply`, `resume`, `sync`, `sync-finish`, `sync-dropped`, `sync-fail` |
-| `agent`   | `set`, `show`, `clear`, `get`, `sync`, `roles`      |
+| `agent`   | `set`, `show`, `clear`, `get`, `definition`, `sync`, `roles` |
 | `repo`    | `show`                                               |
 | `branch`  | `create`, `off`, `busy`, `base-sha`, `sync`, `retire` |
 | `issue`   | `fetch`, `update`, `comment`, `comments`, `publish`, `triage`, `ready`, `next`, `labels`, `close` |

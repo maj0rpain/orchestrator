@@ -389,6 +389,14 @@ model and effort; for Antigravity, Antigravity CLI tool names, `mainAgent:
 false`, and any non-`inherit` model tier). Never committed; sync writes over or
 deletes only a file that carries the marker.
 
+**Defined agent**:
+One of the plugin's agents started on Antigravity from a subagent type the
+session defines mid-conversation, rather than from its agent copy: it runs
+on its role's model tier with its agent file as its brief, but without the
+copy's tool allowlist. A host fallback, taken when the session has no current
+copy of the agent: none was there when the session read its copies at
+session start, or the copy changed since.
+
 **Converted noun**:
 An `orch.sh` noun whose code has moved from bash to the plugin's Python
 package, one noun at a time. `orch.sh` stays its one entry point, and the noun

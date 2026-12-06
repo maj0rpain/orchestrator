@@ -49,7 +49,7 @@ on exactly its own cells.
 | --- | --- | --- | --- |
 | Invoke a skill from a step | The Skill tool, by scoped name (`orchestrator:orch-flow`). | No Skill tool, so the model cannot invoke one mid-step. A human still starts one with `/<name>`, or Junie picks one automatically. Naming a skill as `$<name>` in a prompt is unverified. **Fallback**. | No Skill tool, so the model cannot invoke one mid-step; a human invokes a skill directly as `/<name>` (e.g. `/orch-flow`). **Fallback**. |
 | Ask a multiple-choice question | `AskUserQuestion`. | `ask_user`, which the plan agent and the main agent both have (#202). | `ask_question`. |
-| Start a fresh subagent | The Agent tool, as a fresh general-purpose agent, or as one of the plugin's agents from `agents/` by its `orchestrator:<name>`, on its role's [agent setting](#agent-settings). | Junie CLI documents custom subagents, each run in its own context ([Junie CLI subagents](https://junie.jetbrains.com/docs/junie-cli-subagents.html)). It loads the plugin's `agents/` as custom agents (#200), but a capability filter at agent start usually hides them, and starting a hidden agent by name fails with `Unknown agent`. Claude Code and Junie both read its `tools:` YAML list as the agent's allowlist, so an agent left visible starts with the tools it needs. **Fallback**. Take the fallback below, whose first tier is a fresh general-purpose agent briefed with the agent's file, and record the reason as the agent hidden by Junie's capability filter. JetBrains tracks the filter as JUNIE-5493: appending the plugin's `docs/junie/AGENTS.md` snippet to `~/.junie/AGENTS.md` keeps the agents visible, and [docs/junie/README.md](junie/README.md) gives the command and a per-prompt fallback. The [agent setting](#agent-settings) reaches Junie in generated copies of the plugin's agents under the checkout's `.junie/agents/`, which a skill refreshes with `bash "$ORCH" agent sync` once per run before its first plugin agent; the copy carries the setting, so nothing is passed to the start. Whether a copy a skill names (rather than the user's prompt) gets past the capability filter is unverified (see **Agent settings**). | `invoke_subagent`, as a fresh general-purpose agent, or as one of the plugin's agents by its bare name (`TypeName: "orch-<name>"`, no `orchestrator:` prefix) and no `Model` argument, on its role's [agent setting](#agent-settings). Antigravity cannot run the plugin's own `agents/` files, whose `tools:` name Claude Code's tools, so the agent runs from its generated copy in the checkout's `.agents/agents/`, which wins over the plugin's agent of the same name and carries Antigravity CLI tool names, so it keeps its tool allowlist: a skill runs `bash "$ORCH" agent sync` once per run before its first plugin agent, except the read-only audits (ADR-0060). A finished subagent is resumed with `send_message` to its `conversationId`. Standalone `agy` runs a subagent's `run_command` and `write_file` without `--dangerously-skip-permissions`; through T3 Code's ACP, in a `full-access` session, a subagent's `run_command` and `write_file` run with no approval stall (re-tested on `agy 1.5.24`). `agy` reads `.agents/agents/` at session start (seen standalone on `agy 1.5.25` and through T3 Code's ACP on `agy 1.5.24`, #4625), so a copy a mid-session `agent sync` writes or changes takes effect only in the next session; that read races the `SessionStart` hook rather than following it, so no hook syncs the copies (ADR-0072). `invoke_subagent` takes no definition (its arguments are `TypeName`, `Role`, `Prompt`, `Model` and `Workspace`); a separate `define_subagent` tool defines a subagent for the rest of the conversation, seen working standalone on `agy 1.5.25`, and starting the plugin's agents that way is planned in #4647. When `agent sync` writes, updates or deletes a copy, it says so in one `orch: ` line on stderr, listing the copies by kind (new, updated, deleted) and advising a new `agy` session; a sync that changed no copy prints nothing. When the run's own `agent sync` printed that report: a **new** copy's agent is still started natively with `invoke_subagent` first, in case this `agy` picks the copy up; an **updated** copy's agent is started natively too, and recorded under **Host fallbacks** with the reason "agent copies changed after the session started; the session's earlier copy may have run", as the starting skill says; a **deleted** copy alone needs nothing, since its agent is gone from the plugin and no skill starts it. When the report lists a new or an updated copy, tell the user once in the session, never at each agent start, to start a new `agy` session for full runs. Two cases take the first tier of the fallback below, a fresh general-purpose agent briefed with the agent's file: a skill that ran `agent sync` this run and gets "not found" from `invoke_subagent` for a plugin agent, which records it under **Host fallbacks** with the reason "agent copies synced after the session started", as the starting skill says; and a read-only audit, which runs no `agent sync`, whose hunter `invoke_subagent` reports "not found", whatever the cause, reported to the user in the session as the audit skill says of its never-synced case. |
+| Start a fresh subagent | The Agent tool, as a fresh general-purpose agent, or as one of the plugin's agents from `agents/` by its `orchestrator:<name>`, on its role's [agent setting](#agent-settings). | Junie CLI documents custom subagents, each run in its own context ([Junie CLI subagents](https://junie.jetbrains.com/docs/junie-cli-subagents.html)). It loads the plugin's `agents/` as custom agents (#200), but a capability filter at agent start usually hides them, and starting a hidden agent by name fails with `Unknown agent`. Claude Code and Junie both read its `tools:` YAML list as the agent's allowlist, so an agent left visible starts with the tools it needs. **Fallback**. Take the fallback below's general-purpose tier, a fresh general-purpose agent briefed with the agent's file (Junie cannot define an agent at call time, so it skips the defined-agent tier), and record the reason as the agent hidden by Junie's capability filter. JetBrains tracks the filter as JUNIE-5493: appending the plugin's `docs/junie/AGENTS.md` snippet to `~/.junie/AGENTS.md` keeps the agents visible, and [docs/junie/README.md](junie/README.md) gives the command and a per-prompt fallback. The [agent setting](#agent-settings) reaches Junie in generated copies of the plugin's agents under the checkout's `.junie/agents/`, which a skill refreshes with `bash "$ORCH" agent sync` once per run before its first plugin agent; the copy carries the setting, so nothing is passed to the start. Whether a copy a skill names (rather than the user's prompt) gets past the capability filter is unverified (see **Agent settings**). | `invoke_subagent`, as a fresh general-purpose agent, or as one of the plugin's agents by its bare name (`TypeName: "orch-<name>"`, no `orchestrator:` prefix) and no `Model` argument, on its role's [agent setting](#agent-settings). Antigravity cannot run the plugin's own `agents/` files, whose `tools:` name Claude Code's tools, so the agent runs from its generated copy in the checkout's `.agents/agents/`, which wins over the plugin's agent of the same name and carries Antigravity CLI tool names, so it keeps its tool allowlist: a skill runs `bash "$ORCH" agent sync` once per run before its first plugin agent, except the read-only audits (ADR-0060). A finished subagent is resumed with `send_message` to its `conversationId`. Standalone `agy` runs a subagent's `run_command` and `write_file` without `--dangerously-skip-permissions`; through T3 Code's ACP, in a `full-access` session, a subagent's `run_command` and `write_file` run with no approval stall (re-tested on `agy 1.5.24`). `agy` reads `.agents/agents/` at session start (seen standalone on `agy 1.5.25` and through T3 Code's ACP on `agy 1.5.24`, #4625), so a copy a mid-session `agent sync` writes or changes takes effect only in the next session; that read races the `SessionStart` hook rather than following it, so no hook syncs the copies (ADR-0072). `invoke_subagent` takes no definition (its arguments are `TypeName`, `Role`, `Prompt`, `Model` and `Workspace`); a separate `define_subagent` tool defines a subagent type for the rest of the conversation, seen working standalone on `agy 1.5.25` and through T3 Code's ACP, which the fallback below starts as a defined agent (ADR-0073). When `agent sync` writes, updates or deletes a copy, it says so in one `orch: ` line on stderr, listing the copies by kind (new, updated, deleted) and advising a new `agy` session; a sync that changed no copy prints nothing. When the run's own `agent sync` printed that report: a **new** copy's agent goes straight to a defined agent, the fallback below's first tier, with no native try, recorded under **Host fallbacks** with the reason "agent copy new since the session started; started as a defined agent"; an **updated** copy's agent goes straight to a defined agent too, so it runs the current brief and model tier rather than the copy the session loaded, with the reason "agent copy updated since the session started; started as a defined agent"; a **deleted** copy alone needs nothing, since its agent is gone from the plugin and no skill starts it. When the report lists a new or an updated copy, tell the user once in the session, never at each agent start, to start a new `agy` session for full runs, since only a native copy keeps its tool allowlist. Any other "not found" from `invoke_subagent` for a plugin agent takes a defined agent too, recorded under **Host fallbacks** with the reason "agent not found; started as a defined agent", as the starting skill says; a read-only audit, which runs no `agent sync`, takes it for a hunter `invoke_subagent` reports "not found", whatever the cause, and keeps reporting its never-synced case to the user in the session, as the audit skill says. A defined agent that cannot be defined or started falls through to the general-purpose tier, its reason's tail replaced by the failure, as the fallback below says. |
 | Start a background subagent | The Agent tool, run in the background, so several ticket subagents build at once and each report returns as it finishes. | No documented way to start a subagent in the background and keep working while it runs. **Fallback**. | `invoke_subagent` runs asynchronously in the background and notifies the caller when it finishes, started as the **Start a fresh subagent** row says, through T3 Code's ACP too: there it ran in the background and returned its finish notice (re-tested on `agy 1.5.24`). |
 | Run a subagent pool | Background Agent calls: at most the pool's size in flight, the next started on each completion notice, with no sleep or poll between them. Where the session's own instructions forbid a background Agent call (seen: Claude Code through the Agent SDK in T3 Code), take the fallback under [Run a subagent pool](#run-a-subagent-pool) and say which tier. | No background subagent, per the row above, so no pool whose slot refills on each return. **Fallback**. | Concurrent `invoke_subagent` calls: at most the pool's size in flight, the next started on each completion notice, with no sleep or poll between them. Through T3 Code's ACP only a single start was re-tested (`agy 1.5.24`), so concurrent starts there are unverified. |
 | Start a forked subagent | The Agent tool, as a fork. The plugin never asks for one: a fork inherits the context the plugin keeps out. | None. The plugin never asks for one. **Fallback**. | None. The plugin never asks for one. **Fallback**. |
@@ -108,9 +108,10 @@ the plugin's agents that `agent sync` writes into the checkout's
 frontmatter. A copy named like a plugin agent wins over the plugin's own, so
 the agent starts on the copy's setting. Whether a copy a skill names (rather
 than the user's prompt) gets past Junie's capability filter is **Unverified**.
-If it is hidden, the first tier of the **Start a fresh subagent** fallback
-below, a general-purpose agent briefed with the agent's file, runs without the
-setting and is recorded as a host fallback.
+If it is hidden, the general-purpose tier of the **Start a fresh subagent**
+fallback below, a general-purpose agent briefed with the agent's file, runs
+without the setting and is recorded as a host fallback: Junie cannot define an
+agent at call time, so it skips the fallback's defined-agent tier.
 
 Antigravity shares that copy-driven workflow. Its setting (`--host
 antigravity`) is a model tier alone - `flash_lite`, `flash`, `pro` or
@@ -118,15 +119,19 @@ antigravity`) is a model tier alone - `flash_lite`, `flash`, `pro` or
 `.agents/agents/`, are written for every agent with a role even at `inherit`:
 each translates the agent's `tools:` to Antigravity CLI's tool names, adds
 `mainAgent: false`, and carries `model:` only for a tier other than `inherit`
-(ADR-0069). Without a copy, Antigravity cannot start the plugin's agent at
-all. The read-only audits keep ADR-0060's exception: they sync nothing, so in
-a checkout never synced their hunters take the first tier of the **Start a
-fresh subagent** fallback, reported to the user in the session.
+(ADR-0069). Without a copy the session loaded, Antigravity cannot start the
+plugin's agent natively, so it starts it as a defined agent, the first tier of
+the **Start a fresh subagent** fallback, on the role's Antigravity model tier
+(ADR-0073). The read-only audits keep ADR-0060's exception: they sync nothing,
+so in a checkout never synced their hunters run as defined agents on the
+`auditor` model tier, reported to the user in the session.
 
-Every tier of that fallback takes
+Tiers 2 and 3 of that fallback take
 no setting: a general-purpose agent briefed with the agent's file, or the work
 done in this session, starts on the session's model and effort, and there the
-skill skips the read and starts the agent as the fallback says.
+skill skips the read and starts the agent as the fallback says. Tier 1, a
+defined agent, runs on its role's Antigravity model tier, which `orch.sh agent
+definition` reads, so the skill reads no `agent get` for it either.
 
 ## Fallbacks
 
@@ -145,7 +150,34 @@ This is the one definition of how any of the plugin's agents (its files under
 natively. The skill that starts the agent says only which agent, with which
 prompt, and where to record the fallback. Take the first tier that fits:
 
-1. **A fresh general-purpose agent.** On a host that has fresh subagents but
+1. **A defined agent.** On a host that can define a subagent at call time
+   (Antigravity's `define_subagent`), for an agent the session has no current
+   copy of, as the **Start a fresh subagent** row's Antigravity cell says, run
+   `bash "$ORCH" agent definition <agent>` (`orch.sh agent definition`), which
+   prints `name`, `description`, `model` and `system-prompt`. Call
+   `define_subagent` with `Name`, `Description` and `SystemPrompt` from the
+   printed `name`, `description` and `system-prompt`, `EnableWriteTools:
+   true`, `EnableSubagentTools: false` and `EnableMCPTools: false`. Then start
+   the agent with `invoke_subagent`, `TypeName` the printed name and `Model`
+   the printed `model`, `inherit` included; `Role` and `Prompt` are what the
+   skill would give the agent natively. Define each agent once per
+   conversation, before its first start in it, and only invoke it on every
+   later start; a pool defines each distinct agent before its first start. A
+   `define_subagent` answering "already exists" for the `-defined` name means
+   this conversation defined it earlier, so invoke it. No check is made that
+   an earlier definition still matches a brief edited since. If
+   `define_subagent` is missing, or errors with anything but "already
+   exists", or `agent definition` fails, or `invoke_subagent` fails for the
+   defined name, take tier 2, and record the case's reason with its tail
+   replaced by the failure, for example "agent copy new since the session
+   started; defined agent unavailable (<the error, one line>); started as a
+   general-purpose agent". A defined agent that started and then failed its
+   work is not a fall-through: treat it as a failed native start of that
+   agent. A defined agent has no tool allowlist: `EnableWriteTools` grants
+   `write_file`, `edit_file` and `run_command` together, and every plugin
+   agent needs one of them, so a lens's read-only behaviour rests on its
+   brief (ADR-0073).
+2. **A fresh general-purpose agent.** On a host that has fresh subagents but
    cannot start the plugin's agent natively (did not load `agents/`, or hid
    it, as Junie's capability filter does), or cannot restrict an agent's tools,
    start a fresh general-purpose agent - still never a fork. Its prompt is the
@@ -156,7 +188,7 @@ prompt, and where to record the fallback. Take the first tier that fits:
    it keeps Bash either way, so its read-only behaviour through Bash always
    rested on the brief. A lens loses its Read, Grep, and Glob restriction, so
    its read-only behaviour rests on its brief.
-2. **In this session.** On a host with no fresh subagent at all, do the
+3. **In this session.** On a host with no fresh subagent at all, do the
    subagent's work yourself, in this session, from its brief alone: for one of
    the plugin's agents, its file under `agents/`. Read only the files and the
    issue the brief names, and write the report it asks for - for a lens, the

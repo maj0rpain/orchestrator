@@ -104,14 +104,17 @@ it prints nothing when no copy changed. For example:
 orch: Antigravity agent copies changed in .agents/agents (new orch-fixer.md orch-implementer.md; updated orch-reviewer-spec.md orch-reviewer-standards.md) - agy may read them only when a session starts, so this session may not see new copies and may run updated ones as they were; start a new agy session to run them as synced
 ```
 
-A skill whose own sync printed that report still starts each agent natively
-first, and tells you once to start a new `agy` session for full runs.
+A skill whose own sync printed that report starts each new or updated copy's
+agent as a defined agent, with no native try, and tells you once to start a
+new `agy` session for full runs: a defined agent runs on its role's tier with
+the current brief, but only a native copy keeps the tool allowlist (see
+[Current fallbacks](#current-fallbacks)).
 
 The read-only audits run no `agent sync` (ADR-0060). Run `orch.sh agent sync
 --host antigravity` yourself before starting the session for their hunters to
 run natively, with their tool allowlist and the `auditor` tier; in a checkout
-never synced, an audit starts a general-purpose subagent briefed with the
-hunter's file and tells you so.
+never synced, an audit starts each hunter as a defined agent on the `auditor`
+tier, with the hunter's file as its brief, and tells you so.
 
 Antigravity's agent setting is a model tier per role, set with `--host
 antigravity`. For example, to run the reviewers on the `pro` tier:
@@ -201,20 +204,27 @@ hook runs, not after it.
   through T3 Code's ACP on `agy 1.5.24` (#4625), `agy` reads `.agents/agents/`
   once, when the session starts, so a copy synced mid-session is "not found"
   until the next session, and an updated copy runs as the session loaded it
-  (seen standalone on `agy 1.5.25`). The plugin agent then
-  starts as a general-purpose subagent briefed with its file, or from its
-  earlier copy, recorded as a host fallback. `agent sync` reports the copies it
+  (seen standalone on `agy 1.5.25`). So a skill starts the agent of a new or
+  updated copy, and any other plugin agent `invoke_subagent` reports "not
+  found", as a defined agent, recorded as a host fallback: it defines
+  `orch-<name>-defined` with `define_subagent` from what `orch.sh agent
+  definition` prints, once per conversation, and starts it on the role's tier
+  with the plugin's agent file as its brief, but without the copy's tool
+  allowlist (ADR-0073). Where `define_subagent` is missing or fails, the agent
+  starts as a general-purpose subagent briefed with its file, on the session's
+  model. `agent sync` reports the copies it
   changed and says to start a new `agy` session, and `doctor`'s drift remedy
   names that new session after the sync. No `SessionStart` hook can sync them
   first: `agy`'s read races the hook (ADR-0072), so sync before you start the
   session. `invoke_subagent` takes no definition (its arguments are
   `TypeName`, `Role`, `Prompt`, `Model` and `Workspace`); a separate
   `define_subagent` tool defines a subagent for the rest of the conversation,
-  seen working standalone on `agy 1.5.25`, and starting the plugin's agents
-  that way is planned in #4647.
+  seen working standalone on `agy 1.5.25` and through T3 Code's ACP, honouring
+  `invoke_subagent`'s `Model` and refusing a name that already exists.
 - **Read-only audits in an unsynced checkout**: they run no `agent sync`
-  (ADR-0060), so without copies their hunters start as general-purpose
-  subagents briefed with the hunter's file, which the audit reports to you.
+  (ADR-0060), so without copies their hunters start as defined agents on the
+  `auditor` tier, with the hunter's file as their brief and without its tool
+  allowlist, which the audit reports to you.
 - **Hooks through a user-level install under T3 Code**: T3 Code sessions load
   no user-level plugin, so without the workspace install at
   `.agents/plugins/orchestrator/` none of the [hooks](#hooks) run there, and

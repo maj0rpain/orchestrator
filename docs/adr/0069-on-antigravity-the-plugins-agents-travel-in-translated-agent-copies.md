@@ -4,6 +4,9 @@ Superseded in part by ADR-0071: through T3 Code's ACP, Antigravity starts the
 plugin's agents natively with `invoke_subagent`, and the `delegate_task` host
 fallback is dropped; the rest of this ADR stands.
 
+Superseded in part by ADR-0073: a read-only audit's hunter in a checkout never
+synced runs as a defined agent, not a general-purpose one.
+
 On Antigravity, a role's agent setting uses
 `orchestrator.antigravity.model.<role>` (`flash_lite`, `flash`, `pro`, or
 `inherit`; `--effort` is refused), and every role-mapped plugin agent reaches
