@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.0
+
+On Antigravity, a plugin agent the session has no current copy of - its copy new or updated by this run's `agent sync`, or "not found" for any other reason, such as a read-only audit's hunter in a checkout never synced - now runs as a defined agent: `define_subagent` defines `orch-<name>-defined` once per conversation, pointing at the plugin's own agent file as its brief, and `invoke_subagent` starts it on the role's Antigravity model tier. It is the new first tier of the **Start a fresh subagent** fallback, before the general-purpose agent, and is still recorded as a host fallback, since a defined agent has no tool allowlist. The new `orch.sh agent definition <agent>` prints the four values a skill passes, and a docs-lint check keeps the tier in `docs/host-capabilities.md`. ADR-0073 records the decision, and the glossary gains **Defined agent**.
+
 ## 7.2.1
 
 The Antigravity docs now record that standalone `agy 1.5.25`, like `agy 1.5.24` through T3 Code, reads `.agents/agents/` only at session start and runs an updated agent copy as the session loaded it, and that `invoke_subagent` takes no definition while a separate `define_subagent` tool can define one mid-session (its use is planned in #4647).
