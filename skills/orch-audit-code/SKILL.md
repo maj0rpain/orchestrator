@@ -78,7 +78,8 @@ the `model` and `effort` it prints on each start, per **Agent settings** in
 `docs/host-capabilities.md`. Then run `bash "$ORCH" audit begin code` once,
 before the first hunter starts; it prints the run directory, git-excluded,
 where every working file goes. This skill runs no `agent sync`, which would
-write `.junie/agents/` in the checkout (ADR-0060). Start one fresh subagent per
+write agent copies into the checkout (`.junie/agents/` for Junie,
+`.agents/agents/` for Antigravity) (ADR-0060). Start one fresh subagent per
 area (see the *Start a fresh subagent* row of `docs/host-capabilities.md`),
 never a fork, each an `orch-code-auditor`, run as a subagent pool of 4 (host
 capability *Run a subagent pool*, size hint: the area's file count; see that row
