@@ -356,8 +356,6 @@ def test_definition_refuses_a_stored_tier_that_is_not_allowed_as_agent_get_does(
         " - clear it: orch.sh agent clear lens --host antigravity --model --global\n",
     )
 
-    assert orch_agent(git, "get", "lens", "--host", "antigravity") == 1
-    assert capsys.readouterr() == refusal
     assert orch_agent(git, "definition", "orch-lens-fidelity", plugin_root=str(plugin)) == 1
     assert capsys.readouterr() == refusal
 

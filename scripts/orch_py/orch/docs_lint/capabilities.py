@@ -229,10 +229,3 @@ FRESH_SUBAGENT = "Start a fresh subagent"
 # values agent definition prints (ADR-0073).
 DEFINED_AGENT_PHRASES = (("a defined agent", "names no defined agent"),
                          ("orch.sh agent definition", "names no orch.sh agent definition"))
-
-
-def scan_defined_agent(root: str) -> List[str]:
-    """scan_capability_fallback for starting a fresh subagent, its fallback
-    naming a defined agent and orch.sh agent definition (#4647). Structure
-    only, never the tier's wording (ADR-0027)."""
-    return scan_capability_fallback(root, FRESH_SUBAGENT, *DEFINED_AGENT_PHRASES)

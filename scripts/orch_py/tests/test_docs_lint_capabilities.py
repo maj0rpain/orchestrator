@@ -17,8 +17,8 @@ from orch import docs_lint
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
                                          scan_capability_pointer, scan_capability_table,
-                                         scan_claude_scoped_names, scan_defined_agent,
-                                         scan_row_unverified, scan_subagent_pool)
+                                         scan_claude_scoped_names, scan_row_unverified,
+                                         scan_subagent_pool)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -314,6 +314,13 @@ def fresh_fallback(root, *body):
     subsection, its body the lines given."""
     write(root, REFERENCE, *TABLE, FRESH_ROW, "", "## Fallbacks", "", "### Start a fresh subagent",
           "", *body)
+
+
+def scan_defined_agent(root):
+    """The registry's defined-agent check: the Start a fresh subagent fallback
+    scanned for its defined-agent phrases."""
+    return capabilities.scan_capability_fallback(root, capabilities.FRESH_SUBAGENT,
+                                                 *capabilities.DEFINED_AGENT_PHRASES)
 
 
 def test_the_defined_agent_check_accepts_a_fallback_naming_both_phrases_wrapped(tmp_path):
