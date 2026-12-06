@@ -260,7 +260,12 @@ so the global config it writes is the test's own.
   `comments_of`, `pr_state_of`, `pr_body_of`, `blockers_of`, `repo_labels`,
   `comment_reads` and the rest that docstring names - and sets one through
   its seeders, or through a `FakeGh` operation, such as `claim_delete` or
-  `sub_issue_unlink`, where the test acts as the code under test would. Three
+  `sub_issue_unlink`, where the test acts as the code under test would.
+  `repo_labels` answers each repo label parsed, as a (name, colour,
+  description) tuple in the store's order, never the labels file's lines. A
+  test that checks a run left the store as it was, but for the
+  fault-injection files it seeded and the counters the fake moves as it
+  reads, compares `FakeStore`'s `settled` before and after the run. Three
   places spell the layout outside `orch.gh_fake`: the layout tests in
   `test_gh_fake.py`, the fake's own tests, which read and write it raw
   because the layout or the writer's encoding is what they test; a test

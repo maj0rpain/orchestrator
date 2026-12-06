@@ -1,5 +1,28 @@
 # Changelog
 
+## 7.3.4
+
+The docs lint now reports a role-mapped agent whose `tools:` line is not a YAML flow list once, as `tools: is not a YAML flow list`, rather than also repeating it as `agent sync`'s Antigravity translator refusal.
+
+## 7.3.3
+
+Cut the agent noun's test cost, with no behaviour change: the doctor-records
+tests share one `home` fixture in place of fourteen copies of the same empty
+home setup, and the bare `agent sync` tests drop the host-detection rows that
+asserted nothing new. The three Junie-first environments stay on the
+global-only-settings and clean-checkout cases, the ignores-keys test pairs each
+environment with a key, the two Antigravity opt-in tests run once under Claude
+Code, and each on-host test runs under the one variable a real host session
+sets.
+
+## 7.3.2
+
+Internal cleanup of the agent module, with no change to any message: the writer's refusal is now the `UntranslatableAgentError` exception, which names the part of the agent file to fix, so doctor's remedy for an untranslatable plugin agent comes from the cause rather than a hard-coded Antigravity line; the Antigravity tools translator is renamed `_translate_tools_in_place`; and bare `agent sync` reads each host's `always_planned` from the host table, as doctor does, in place of a duplicate tuple.
+
+## 7.3.1
+
+The gh fake's store layout is spelled outside `orch.gh_fake` only in the three places CONTRIBUTING names again. `FakeStore.settled()` answers the store minus its bookkeeping - the fault-injection files under `fail/` and `lag/` and the read-side counters the fake moves as it answers - and replaces the tests' snapshot-key filters; `test_spec` reads issue 15 through `FakeStore`'s per-field readers. `FakeStore.repo_labels()` now answers parsed (name, colour, description) tuples, so the two duplicated `repo_labels(seed)` test helpers and the raw tab-separated label assertions are gone. CONTRIBUTING, the `seed` fixture's docstring and `orch.gh_fake`'s module docstring name both readers.
+
 ## 7.3.0
 
 On Antigravity, a plugin agent the session has no current copy of - its copy new or updated by this run's `agent sync`, or "not found" for any other reason, such as a read-only audit's hunter in a checkout never synced - now runs as a defined agent: `define_subagent` defines `orch-<name>-defined` once per conversation, pointing at the plugin's own agent file as its brief, and `invoke_subagent` starts it on the role's Antigravity model tier. It is the new first tier of the **Start a fresh subagent** fallback, before the general-purpose agent, and is still recorded as a host fallback, since a defined agent has no tool allowlist. The new `orch.sh agent definition <agent>` prints the four values a skill passes, and a docs-lint check keeps the tier in `docs/host-capabilities.md`. ADR-0073 records the decision, and the glossary gains **Defined agent**.

@@ -343,6 +343,23 @@ def test_the_frontmatter_scan_refuses_a_role_mapped_agent_as_agent_sync_does(
         "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: " + reason + WANT]
 
 
+def test_a_role_mapped_agent_whose_tools_line_is_no_flow_list_is_flagged_once(tmp_path):
+    agent_file(tmp_path, "orch-reviewer-x", "name: orch-reviewer-x", "tools: Read, Grep")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: tools: is not a YAML flow list"]
+
+
+def test_a_non_flow_tools_line_below_a_role_mapped_frontmatter_is_flagged_once(tmp_path):
+    # The translator would also refuse it for having no tools: line in its
+    # frontmatter; that refusal shows once the line is a flow list.
+    write(tmp_path, "agents/orch-reviewer-x.md",
+          "---", "name: orch-reviewer-x", "---", "tools: Read, Grep")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-reviewer-x.md: tools: is not a YAML flow list"]
+
+
 # --- closer's filed body lines -----------------------------------------------
 
 def test_the_filing_scan_flags_a_labelled_line_the_section_drops(tmp_path):

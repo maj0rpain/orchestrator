@@ -55,12 +55,11 @@ def flow(root, seed):
 def test_a_refusing_gate_exits_1_leaving_the_pr_a_draft_and_the_phase_review(flow, seed, capsys,
                                                                              env, answer, err):
     seed.checks(7, "required", answer)
-    before = snapshot(seed.store)
+    before = seed.settled()
 
     assert answered(capsys, ready(seed, flow, env=env)) == (1, "", err)
     assert (phase_of(flow), seed.draft_of(7)) == ("review", True)
-    assert {k: v for k, v in snapshot(seed.store).items() if "checks" not in k} == {
-        k: v for k, v in before.items() if "checks" not in k}
+    assert seed.settled() == before
 
 
 @SESSIONS

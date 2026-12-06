@@ -76,7 +76,7 @@ def triaged(seed, n, *labels, state="open"):
     seed.body(n, "**Axis:** Spec\n")
 
 
-def state_of(seed, n):
+def state_and_reason(seed, n):
     """Issue #n's state and its close reason - None where it has none."""
     return seed.state_of(n), seed.reason_of(n)
 
@@ -91,7 +91,7 @@ def test_close_fixed_posts_the_comment_under_the_disclaimer_and_closes_as_comple
 
     assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
     assert seed.comments_of(2) == [POSTED]
-    assert state_of(seed, 2) == ("CLOSED", "completed")
+    assert state_and_reason(seed, 2) == ("CLOSED", "completed")
     assert sorted(seed.labels_of(2)) == ["bug", "review:major"]
 
 
@@ -100,7 +100,7 @@ def test_wontfix_closes_as_not_planned_into_wontfix(orch, seed, comment):
 
     assert orch("apply", "3", "wontfix", "--comment-file", str(comment)) == (0, "", "")
     assert seed.comments_of(3) == [POSTED]
-    assert state_of(seed, 3) == ("CLOSED", "not planned")
+    assert state_and_reason(seed, 3) == ("CLOSED", "not planned")
     assert sorted(seed.labels_of(3)) == ["enhancement", "review:nit", "wontfix"]
 
 
@@ -113,7 +113,7 @@ def test_a_ready_outcome_labels_the_finding_and_leaves_it_open(
     assert orch("apply", "2", outcome, "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
     assert seed.comments_of(2) == [POSTED]
-    assert state_of(seed, 2) == ("OPEN", None)
+    assert state_and_reason(seed, 2) == ("OPEN", None)
     assert sorted(seed.labels_of(2)) == ["bug", outcome, "review:major"]
 
 
@@ -125,7 +125,7 @@ def test_a_flipped_category_leaves_exactly_the_one_asked_for_creating_its_label(
     assert orch("apply", "2", "ready-for-human", "--category", "enhancement",
                 "--comment-file", str(comment)) == (0, "", "")
     assert sorted(seed.labels_of(2)) == ["enhancement", "ready-for-human", "review:major"]
-    assert "enhancement\ta2eeef\tNew feature or request" in seed.repo_labels()
+    assert ("enhancement", "a2eeef", "New feature or request") in seed.repo_labels()
 
 
 def test_a_finding_filed_with_no_category_gets_the_one_asked_for(orch, seed, comment):
@@ -156,7 +156,7 @@ def test_a_category_label_create_that_fails_is_forgiven_leaving_the_repos_own(
     assert orch("apply", "2", "ready-for-agent", "--category", "bug",
                 "--comment-file", str(comment)) == (0, "", "")
     assert sorted(seed.labels_of(2)) == ["bug", "ready-for-agent", "review:major"]
-    assert seed.repo_labels() == ["bug\t123456\tThe repo's own bug"]
+    assert seed.repo_labels() == [("bug", "123456", "The repo's own bug")]
 
 
 EVERY_ROLE = ("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix")
@@ -219,7 +219,7 @@ def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("apply", "5", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert state_of(seed, 5) == ("CLOSED", "completed")
+    assert state_and_reason(seed, 5) == ("CLOSED", "completed")
     assert sorted(seed.labels_of(5)) == ["bug", "review:minor"]
 
 
@@ -289,7 +289,7 @@ def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, comment
         1, "", "orch: gh could not close issue #50: HTTP 502: Bad Gateway\n")
     seed.unfail()
     assert orch("apply", "50", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert state_of(seed, 50) == ("CLOSED", "completed")
+    assert state_and_reason(seed, 50) == ("CLOSED", "completed")
     assert seed.comments_of(50) == [POSTED]
 
 
@@ -302,7 +302,7 @@ def test_a_matching_comment_that_is_not_the_newest_still_skips_the_post(
 
     assert orch("apply", "52", "wontfix", "--comment-file", str(comment)) == (0, "", "")
     assert seed.comments_of(52) == [POSTED + "\n\n", "thanks"]
-    assert state_of(seed, 52) == ("CLOSED", "not planned")
+    assert state_and_reason(seed, 52) == ("CLOSED", "not planned")
 
 
 @pytest.mark.parametrize(
@@ -347,7 +347,7 @@ def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, comme
     seed.fail("adapter_issue_comment", GH_502)
 
     assert orch("apply", "2", "wontfix", "--comment-file", str(comment))[0] == 1
-    assert state_of(seed, 2) == ("OPEN", None)
+    assert state_and_reason(seed, 2) == ("OPEN", None)
     assert sorted(seed.labels_of(2)) == ["bug", "needs-triage", "review:major"]
 
 
@@ -370,15 +370,14 @@ def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, 
       "orch: could not read issue #53's comments: its comments did not parse\n")],
     ids=["failed", "unparsed"],
 )
-def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, store, comment, fail,
+def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, comment, fail,
                                                           message):
     triaged(seed, 53, "review:major", "needs-triage", "bug")
     fail(seed)
-    before = snapshot(store)
+    before = seed.settled()
 
     assert orch("apply", "53", "close-fixed", "--comment-file", str(comment)) == (1, "", message)
-    assert {k: v for k, v in snapshot(store).items() if not k.startswith("lag")} == {
-        k: v for k, v in before.items() if not k.startswith("lag")}
+    assert seed.settled() == before
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
@@ -390,7 +389,7 @@ def test_an_unreadable_comment_file_dies_naming_it_posting_nothing(orch, seed, c
         1, "", "orch: could not write the triage comment from %s - nothing was posted on"
                " issue #2\n" % comment)
     assert seed.comments_of(2) == []
-    assert state_of(seed, 2) == ("OPEN", None)
+    assert state_and_reason(seed, 2) == ("OPEN", None)
 
 
 def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, comment):
@@ -405,7 +404,7 @@ def test_a_temp_file_that_cannot_be_made_dies_posting_nothing(orch, seed, commen
         1, "", "orch: could not create a temp file for the triage comment on issue #2"
                " - nothing was posted\n")
     assert seed.comments_of(2) == []
-    assert state_of(seed, 2) == ("OPEN", None)
+    assert state_and_reason(seed, 2) == ("OPEN", None)
 
 
 def test_a_temp_file_that_cannot_be_written_dies_naming_the_comment_file_posting_nothing(
@@ -449,7 +448,7 @@ def new_bundle(orch, bundle_body):
 
 def closed_into(seed, n):
     """Member #n's state, close reason and the issue it is a duplicate of."""
-    return state_of(seed, n) + (seed.duplicate_of(n),)
+    return state_and_reason(seed, n) + (seed.duplicate_of(n),)
 
 
 def issue_of(seed, n):
@@ -465,12 +464,12 @@ def test_bundle_files_the_bundle_and_closes_each_member_into_it(seed, new_bundle
     seed.next_issue(20)
 
     assert new_bundle("ready-for-human", "bug", "11", "13") == (0, "20\n", "")
-    assert state_of(seed, 20) == ("OPEN", None)
+    assert state_and_reason(seed, 20) == ("OPEN", None)
     assert seed.title_of(20) == "Area (2 findings)"
     assert seed.body_of(20) == BUNDLE_BODY
     assert sorted(seed.labels_of(20)) == ["bug", "finding-bundle", "ready-for-human"]
-    assert "finding-bundle\tc5def5\tSeveral filed findings worked as one" in seed.repo_labels()
-    assert "bug\td73a4a\tSomething isn't working" in seed.repo_labels()
+    assert ("finding-bundle", "c5def5", "Several filed findings worked as one") in seed.repo_labels()
+    assert ("bug", "d73a4a", "Something isn't working") in seed.repo_labels()
     for m in (11, 13):
         assert seed.comments_of(m) == [bundled_into(20)]
         assert closed_into(seed, m) == ("CLOSED", "duplicate", 20)
@@ -672,7 +671,7 @@ def test_a_label_the_repo_has_is_not_created_again_and_a_failed_create_is_forgiv
     assert new_bundle("ready-for-agent", "bug", "15", "16") == (0, "21\n", "")
     assert sorted(seed.labels_of(21)) == ["bug", "finding-bundle", "ready-for-agent"]
     assert seed.repo_labels() == [
-        "finding-bundle\t123456\tThe repo's own", "bug\t654321\tThe repo's own bug"]
+        ("finding-bundle", "123456", "The repo's own"), ("bug", "654321", "The repo's own bug")]
     assert [closed_into(seed, m)[2] for m in (15, 16)] == [21, 21]
 
 
@@ -685,7 +684,7 @@ def test_a_failed_bundle_create_dies_touching_no_member(seed, new_bundle):
         1, "", "orch: gh could not create the bundle issue: HTTP 502: Bad Gateway"
                " - no member was touched\n")
     for m in (17, 18):
-        assert state_of(seed, m) == ("OPEN", None)
+        assert state_and_reason(seed, m) == ("OPEN", None)
         assert seed.comments_of(m) == []
 
 
@@ -780,7 +779,7 @@ def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the
         "orch: bundle #%d: %s - members %s: %s; resume with: orch.sh finding-triage bundle"
         " --into %d %s\n" % (b, message, held, " ".join("#" + m for m in left.split()), b, left))
     if held == "left open":
-        assert [state_of(seed, int(m))[0] for m in left.split()] == ["OPEN"] * len(left.split())
+        assert [seed.state_of(int(m)) for m in left.split()] == ["OPEN"] * len(left.split())
         assert [seed.comments_of(int(m)) for m in left.split()] == [[]] * len(left.split())
 
     seed.unfail()
@@ -873,7 +872,7 @@ def test_into_dies_on_a_closed_members_comments_it_cannot_read(
     fail(seed)
 
     assert orch("bundle", "--into", "63", "66") == (1, "", message)
-    assert state_of(seed, 66) == ("CLOSED", None)
+    assert state_and_reason(seed, 66) == ("CLOSED", None)
     assert seed.comments_of(66) == []
 
 
@@ -906,17 +905,16 @@ def test_into_checks_the_bundle_and_its_members_before_any_write(
 
 
 @pytest.mark.parametrize("after, n", [(0, 47), (1, 34)], ids=["bundle", "member"])
-def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, store, after, n):
+def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, after, n):
     triaged(seed, 34, "review:major", "ready-for-agent", "bug")
     seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
     seed.fail_after("adapter_issue_state_labels", after, GH_502)
-    before = snapshot(store)
+    before = seed.settled()
 
     assert orch("bundle", "--into", "47", "34") == (
         1, "", "orch: gh could not read issue #%d: HTTP 502: Bad Gateway - no member was"
                " touched\n" % n)
-    assert {k: v for k, v in snapshot(store).items() if not k.startswith("fail")} == {
-        k: v for k, v in before.items() if not k.startswith("fail")}
+    assert seed.settled() == before
 
 
 def test_into_reads_each_member_once_and_checks_no_state_or_category(orch, seed):

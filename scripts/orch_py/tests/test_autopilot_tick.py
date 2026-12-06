@@ -399,15 +399,15 @@ def seed_labels(seed, skip=None, cased=(), **changed):
 def test_a_repo_with_no_labels_gets_every_standing_label_with_its_colour_and_description(t):
     assert t.tick() == 0
     assert sorted(t.seed.repo_labels()) == [
-        "needs-human\td93f0b\tWaiting on the human",
-        "orch:done\tc2e0c6\tAutopilot flow: done",
-        "orch:implement\t0e8a16\tAutopilot flow: implement phase next",
-        "orch:limited\tc5def5\tAutopilot session stopped on a usage or GitHub API rate limit;"
-        " retried after the reset",
-        "orch:review\t5319e7\tAutopilot flow: review phase next",
-        "orch:running\tfbca04\tAutopilot session running",
-        "orch:spec\t1d76db\tAutopilot flow: spec phase next",
-        "orch:sync\t0075ca\tAutopilot: base sync requested on a done flow",
+        ("needs-human", "d93f0b", "Waiting on the human"),
+        ("orch:done", "c2e0c6", "Autopilot flow: done"),
+        ("orch:implement", "0e8a16", "Autopilot flow: implement phase next"),
+        ("orch:limited", "c5def5", "Autopilot session stopped on a usage or GitHub API rate limit;"
+         " retried after the reset"),
+        ("orch:review", "5319e7", "Autopilot flow: review phase next"),
+        ("orch:running", "fbca04", "Autopilot session running"),
+        ("orch:spec", "1d76db", "Autopilot flow: spec phase next"),
+        ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow"),
     ]
 
 
@@ -431,9 +431,9 @@ def test_a_drifted_colour_or_description_is_updated_and_a_missing_label_created(
                 orch_running=("fbca04", "stale words"))
 
     assert t.tick() == 0
-    assert {"orch:review\t5319e7\tAutopilot flow: review phase next",
-            "orch:running\tfbca04\tAutopilot session running",
-            "orch:sync\t0075ca\tAutopilot: base sync requested on a done flow"} <= set(
+    assert {("orch:review", "5319e7", "Autopilot flow: review phase next"),
+            ("orch:running", "fbca04", "Autopilot session running"),
+            ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow")} <= set(
         t.seed.repo_labels())
 
 
