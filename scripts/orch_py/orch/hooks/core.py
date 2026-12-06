@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Mapping, NamedTuple, Optional
 
 from orch.common import jq_alternative, jq_tostring
-from orch.host import hook_host
+from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
 
 
 class Result(NamedTuple):
@@ -86,13 +86,19 @@ def _fields(stdin_text: str) -> dict:
     return data
 
 
+def payload_host(env: Optional[Mapping[str, str]], project_path: str = "") -> str:
+    """The host a hook serves, the one rule read_payload and the Bash hook
+    apply: orch.host's hook_host of env's HOST_KEY (None, or no key: empty)
+    and <project_path>."""
+    return hook_host((env or {}).get(HOST_KEY, ""), project_path)
+
+
 def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Payload:
     """The payload on stdin, every field the hooks that use this reader read
     (the Bash hook reads its own but on Antigravity). A missing or null
     field reads empty, and so does every field of a payload that is not a JSON
-    object. `host` is orch.host's hook_host of env's HOST_KEY (None: no
-    key) and the payload's project_path; on Antigravity the payload is
-    agy's, read by _antigravity_payload. A missing session_id leaves
+    object. `host` is payload_host of env and the payload's project_path;
+    on Antigravity the payload is agy's, read by _antigravity_payload. A missing session_id leaves
     `session` empty, which means "not guarded": no planning marker can be
     keyed to it. `tool_path` is
     tool_input's file_path, else notebook_path, else path, as the payload
@@ -102,8 +108,8 @@ def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Pa
     working directory, but on Antigravity, where it reads empty."""
     data = _fields(stdin_text)
     project = _text(data.get("project_path"))
-    host = hook_host((env or {}).get(HOST_KEY, ""), project)
-    if host == "antigravity":
+    host = payload_host(env, project)
+    if host == ANTIGRAVITY:
         return _antigravity_payload(data)
     tool_input = data.get("tool_input") or {}
     named_path = ""
@@ -161,7 +167,7 @@ def _antigravity_payload(data: dict) -> Payload:
         stop_active=False,
         start_source="",
         prompt=_text(data.get("lastUserInput")),
-        host="antigravity",
+        host=ANTIGRAVITY,
         subagent=conversation != root,
         tool_args=args,
         workspaces=tuple(_text(path) for path in paths),
@@ -191,12 +197,12 @@ def _json(obj) -> str:
 
 
 def deny(reason: str, host: str = "") -> str:
-    """A PreToolUse deny: on <host> "antigravity", agy's decision "deny" with
+    """A PreToolUse deny: on <host> ANTIGRAVITY, agy's decision "deny" with
     its reason; else one JSON object both other hosts understand: Claude Code
     reads hookSpecificOutput, Junie reads the top-level decision and reason.
     "block" is Claude Code's legacy top-level value; that Junie accepts it
     too is unverified until the manual Junie acceptance run (#121)."""
-    if host == "antigravity":
+    if host == ANTIGRAVITY:
         return _json({"decision": "deny", "reason": reason})
     return _json({
         "hookSpecificOutput": {
@@ -222,20 +228,20 @@ def allow(updated_input) -> str:
 def block(reason: str, host: str = "") -> str:
     """A Stop refusal: the top-level decision with its reason, which the host
     hands the session as the instruction to go on, not ending the turn -
-    "continue" on <host> "antigravity", agy's, else "block", Claude Code's.
+    "continue" on <host> ANTIGRAVITY, agy's, else "block", Claude Code's.
     Stop has no hookSpecificOutput decision; that Junie reads it is
     unverified (docs/host-capabilities.md, "Guard the batch question")."""
-    return _json({"decision": "continue" if host == "antigravity" else "block",
+    return _json({"decision": "continue" if host == ANTIGRAVITY else "block",
                   "reason": reason})
 
 
 def context(event: str, text: str, host: str = "") -> str:
-    """Injected context for hook event <event>: on <host> "antigravity", one
+    """Injected context for hook event <event>: on <host> ANTIGRAVITY, one
     of agy's injectSteps, a system message, which agy takes on PreInvocation
     and SessionStart alone; else one JSON object both other hosts
     understand: Claude Code reads hookSpecificOutput, Junie reads the
     top-level additionalContext."""
-    if host == "antigravity":
+    if host == ANTIGRAVITY:
         return _json({"injectSteps": [{"systemMessage": {"systemMessage": text}}]})
     return _json({
         "hookSpecificOutput": {"hookEventName": event, "additionalContext": text},
@@ -245,7 +251,13 @@ def context(event: str, text: str, host: str = "") -> str:
 
 # The tool each host asks the human a question with, by read_payload's host
 # name: the planning message names it, and the paste guard refuses it.
-ASK_TOOLS = {"claude": "AskUserQuestion", "junie": "ask_user", "antigravity": "ask_question"}
+ASK_TOOLS = {CLAUDE: "AskUserQuestion", JUNIE: "ask_user", ANTIGRAVITY: "ask_question"}
+
+# Antigravity's (agy's) read tool and shell tool, each named once: the edit
+# guard's deny tells the model to lift it with the read tool, and the hooks
+# that check a read or a shell call on agy compare the payload's tool to these.
+ANTIGRAVITY_READ_TOOL = "read_file"
+ANTIGRAVITY_SHELL_TOOL = "run_command"
 
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,
@@ -352,7 +364,7 @@ def physical_path(path: str) -> str:
 ENTRY_KEY = "ORCH_HOOK_ENTRY"
 
 # The environment key hook.py sets to the host its `--host` names, and
-# removes when it names none, from which read_payload reads the host.
+# removes when it names none, from which payload_host reads the host.
 HOST_KEY = "ORCH_HOOK_HOST"
 
 

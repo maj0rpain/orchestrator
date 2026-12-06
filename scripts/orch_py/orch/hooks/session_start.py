@@ -26,6 +26,7 @@ import os
 from typing import Mapping
 
 from orch.hooks import core
+from orch.host import ANTIGRAVITY
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
@@ -44,6 +45,6 @@ def _starts_afresh(payload: core.Payload) -> bool:
     """Whether <payload> starts a fresh context in its session id: a root
     session's on Antigravity, else source "clear" - the source check also
     standing guard for a host that ignores the matcher."""
-    if payload.host == "antigravity":
+    if payload.host == ANTIGRAVITY:
         return not payload.subagent
     return payload.start_source == "clear"

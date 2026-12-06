@@ -23,7 +23,10 @@ A cell marked **Unverified** means nobody has confirmed whether that host has
 the capability. Try it; if it is missing, take the fallback and record it the
 same way.
 
-Adding a host means adding a column here, teaching the plugin to detect it
+Adding a host means adding a column here, giving it a host-name constant in
+`scripts/orch_py/orch/host.py` beside `CLAUDE`, `JUNIE` and `ANTIGRAVITY`, the
+one name every host comparison in the host module and the hooks reads,
+teaching the plugin to detect it
 (`host_detect` in `scripts/orch_py/orch/host.py` for a host told apart by its
 environment, and `hook_host` in the same file for the hooks: it names
 Antigravity outright from the `--host` that `hook.py` is run with from that
