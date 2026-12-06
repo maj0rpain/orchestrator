@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import snapshot, until, writable_after
+from conftest import snapshot, until, writable_after, write
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
@@ -1504,9 +1504,7 @@ def plant(store, files):
     """Each of <files>, a layout path to its text, written raw into the
     store."""
     for name, text in files.items():
-        path = Path(store) / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
+        write(Path(store), name, raw=text)
 
 
 def test_the_settled_store_drops_the_fault_injection_and_read_side_bookkeeping(seed, store):

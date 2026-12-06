@@ -370,7 +370,7 @@ def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, 
       "orch: could not read issue #53's comments: its comments did not parse\n")],
     ids=["failed", "unparsed"],
 )
-def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, store, comment, fail,
+def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, comment, fail,
                                                           message):
     triaged(seed, 53, "review:major", "needs-triage", "bug")
     fail(seed)
@@ -905,7 +905,7 @@ def test_into_checks_the_bundle_and_its_members_before_any_write(
 
 
 @pytest.mark.parametrize("after, n", [(0, 47), (1, 34)], ids=["bundle", "member"])
-def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, store, after, n):
+def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, after, n):
     triaged(seed, 34, "review:major", "ready-for-agent", "bug")
     seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
     seed.fail_after("adapter_issue_state_labels", after, GH_502)

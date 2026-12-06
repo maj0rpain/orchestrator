@@ -218,7 +218,7 @@ def test_fetch_of_an_audit_filed_body_prints_its_drift_line(root, seed, capsys, 
     assert capsys.readouterr() == ("cited files changed since %s: none\n" % sha, "")
 
 
-def test_update_replaces_the_flow_issue_s_body_alone(root, seed, store, capsys, tmp_path, flow):
+def test_update_replaces_the_flow_issue_s_body_alone(root, seed, capsys, tmp_path, flow):
     seed.body(14, "The old body.")
     body = tmp_path / "body.md"
     body.write_text(TRICKY)
@@ -249,7 +249,7 @@ def test_a_write_of_a_missing_file_names_it_and_reaches_no_gh(root, seed, store,
     assert snapshot(store) == before
 
 
-def test_comment_posts_the_file_on_the_flow_issue_alone(root, seed, store, capsys, tmp_path, flow):
+def test_comment_posts_the_file_on_the_flow_issue_alone(root, seed, capsys, tmp_path, flow):
     body = tmp_path / "body.md"
     body.write_text(TRICKY)
     untouched = issue_15(seed)

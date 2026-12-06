@@ -629,7 +629,7 @@ def refusal_seeds(seed):
 ], ids=["no needs-human", "already replied", "no question", "a missing file", "an empty file",
         "unparseable comments", "a failed comments read", "not a number"])
 def test_reply_refusals_post_nothing_and_keep_the_label(
-        root, seed, store, capsys, tmp_path, issue, file, setup, message):
+        root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
             "empty": text_file(tmp_path, "e.md", "")}[file]
