@@ -1089,23 +1089,16 @@ EARLIER = "b" * 40
 
 def test_the_review_reads_of_a_store_written_raw_answer_as_the_store_holds_them(store):
     # The store as its layout writes it, raw.
-    for n, head, base in ((7, "topic", "main"), (8, "other", "next"), (9, "bare", "main")):
-        pr = store / "prs" / str(n)
-        pr.mkdir(parents=True)
-        (pr / "state").write_text("OPEN\n")
-        (pr / "head").write_text(head + "\n")
-        (pr / "base").write_text(base + "\n")
-    (store / "prs" / "7" / "head_oid").write_text(HEAD + "\n")
-    (store / "prs" / "7" / "commits").write_text("%s\n%s\n" % (EARLIER, HEAD))
-    (store / "prs" / "7" / "url").write_text("https://ghe.example.com/x/y/pull/7\n")
-    (store / "prs" / "9" / "head_oid").write_text("")
-    for name in ("protection", "rules", "job_logs"):
-        (store / name).mkdir()
-    (store / "protection" / "main").write_text("build\nlint\n")
-    (store / "rules" / "main").write_text("deletion\nrequired_status_checks\n")
-    (store / "check_runs").write_text("main\n%s\n" % EARLIER)
-    (store / "statuses").write_text("next\n")
-    (store / "job_logs" / "77").write_text("build\tstep\tline one\n")
+    plant(store, {
+        "prs/7/state": "OPEN\n", "prs/7/head": "topic\n", "prs/7/base": "main\n",
+        "prs/8/state": "OPEN\n", "prs/8/head": "other\n", "prs/8/base": "next\n",
+        "prs/9/state": "OPEN\n", "prs/9/head": "bare\n", "prs/9/base": "main\n",
+        "prs/7/head_oid": HEAD + "\n", "prs/7/commits": "%s\n%s\n" % (EARLIER, HEAD),
+        "prs/7/url": "https://ghe.example.com/x/y/pull/7\n", "prs/9/head_oid": "",
+        "protection/main": "build\nlint\n", "rules/main": "deletion\nrequired_status_checks\n",
+        "check_runs": "main\n%s\n" % EARLIER, "statuses": "next\n",
+        "job_logs/77": "build\tstep\tline one\n",
+    })
     gh = fake(store)
 
     assert gh.pr_url_head(7) == ("https://ghe.example.com/x/y/pull/7", HEAD)
