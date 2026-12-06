@@ -1975,7 +1975,10 @@ def test_bare_sync_off_a_syncing_host_creates_nothing_in_a_clean_checkout(
         {"ORCHESTRATOR_HOST": "bogus"}, "local", "orchestrator.antigravity.model.bogus",
         id="unsupported-unknown-role",
     ),
-    pytest.param({"CLAUDECODE": "1"}, "local", "orchestrator.model.closer", id="claude-hostless-model"),
+    pytest.param(
+        {"CLAUDECODE": "1"}, "local", "orchestrator.model.closer",
+        id="claude-hostless-model",
+    ),
 ])
 def test_bare_sync_off_a_syncing_host_ignores_keys_that_do_not_opt_into_antigravity(
     root, tmp_path, capsys, env, scope, key
