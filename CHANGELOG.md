@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.7
+
+The read-only audit skills (`orch-audit-docs`, `orch-audit-code`, `orch-audit-tests`) now give the full reason they run no `agent sync`: it would write agent copies into the checkout, `.junie/agents/` for Junie and `.agents/agents/` for Antigravity, where they named only `.junie/agents/` before.
+
 ## 7.3.6
 
 The Antigravity guide's Hooks section and How it works' Activation section now say that a pending planning message, recorded by a `read_file` of a planning `SKILL.md`, is sent by the root session's next model call, as the `grilling` hook does: a subagent's model call neither sends nor deletes it.
