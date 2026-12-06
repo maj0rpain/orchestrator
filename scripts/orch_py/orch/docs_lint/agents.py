@@ -258,8 +258,8 @@ def scan_agent_frontmatter(root: str) -> List[str]:
         if agent.agent_role_of(agent_name) is not None:
             try:
                 agent.antigravity_copy_content("\n".join(lines), "inherit")
-            except agent.UntranslatableAgent as reason:
-                found.append(where + "agent sync refuses its Antigravity copy: %s" % reason)
+            except agent.UntranslatableAgentError as refusal:
+                found.append(where + "agent sync refuses its Antigravity copy: %s" % refusal)
         if agent_name in IMPLEMENTER_COPIES and tools != implementer:
             found.append(where + "tools: is not the implementer's")
         if agent_name in AUDITORS and tools != AUDITOR_TOOLS:
