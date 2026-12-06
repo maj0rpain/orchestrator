@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.3
+
+Cut the agent noun's test cost, with no behaviour change: the doctor-records
+tests share one `home` fixture in place of fourteen copies of the same empty
+home setup, and the bare `agent sync` tests drop the host-detection rows that
+asserted nothing new. The three Junie-first environments stay on the
+global-only-settings and clean-checkout cases, the ignores-keys test pairs each
+environment with a key, the two Antigravity opt-in tests run once under Claude
+Code, and each on-host test runs under the one variable a real host session
+sets.
+
 ## 7.3.2
 
 Internal cleanup of the agent module, with no change to any message: the writer's refusal is now the `UntranslatableAgentError` exception, which names the part of the agent file to fix, so doctor's remedy for an untranslatable plugin agent comes from the cause rather than a hard-coded Antigravity line; the Antigravity tools translator is renamed `_translate_tools_in_place`; and bare `agent sync` reads each host's `always_planned` from the host table, as doctor does, in place of a duplicate tuple.
