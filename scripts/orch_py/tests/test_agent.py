@@ -3341,10 +3341,10 @@ def test_doctor_remedy_names_the_part_the_writer_refused_on(root, tmp_path, caps
     git, _ = git_with_exclude(root)
     translate = agent.antigravity_copy_content
 
-    def refuse_the_fixer(agent_text, model):
-        if "name: orch-fixer\n" in agent_text:
+    def refuse_the_fixer(text, model):
+        if "name: orch-fixer\n" in text:
             raise agent.UntranslatableAgentError("has no description", "the description: line")
-        return translate(agent_text, model)
+        return translate(text, model)
 
     monkeypatch.setattr(agent, "antigravity_copy_content", refuse_the_fixer)
 
