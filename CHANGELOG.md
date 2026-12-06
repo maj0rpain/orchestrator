@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.3.5
+
+Rename the finding-triage write tests' helper that returns an issue's state
+and close reason from `state_of` to `state_and_reason`, so it is no longer
+mistaken for the fake store's state-only `state_of` reader, with no change to
+any behaviour; the bundle-failure test that needs only the state reads it
+through the fake's reader directly.
+
+Drop three gh fake seeder tests that repeated another test's case: the
+dropped-label case stays asserted by the store-layout test and the pr noun's
+publish test, the `pull` case by `test_issue_state_answers_pull_for_a_pull_request`,
+and the `no_comment_url` case by
+`test_issue_comment_url_answers_the_posted_comment_s_url`.
+
 ## 7.3.4
 
 The docs lint now reports a role-mapped agent whose `tools:` line is not a YAML flow list once, as `tools: is not a YAML flow list`, rather than also repeating it as `agent sync`'s Antigravity translator refusal.
