@@ -196,7 +196,8 @@ import time
 from typing import Callable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import file_lines, file_write, plain_number, read_raw, read_text, stderr_write
+from orch.common import (file_lines, file_write, plain_number, read_raw, read_text, rm_f,
+                         stderr_write)
 from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
 from orch.git import Git
 
@@ -393,9 +394,7 @@ def _reason_write(store: str, n: int, reason: str) -> None:
 
 def _reason_clear(store: str, n: int) -> None:
     """Issue #n in the store at <store> left with no close reason."""
-    path = _issue_path(store, n, "reason")
-    if os.path.lexists(path):
-        os.remove(path)
+    rm_f(_issue_path(store, n, "reason"))
 
 
 def _reason(store: str, n: int) -> Optional[str]:
@@ -411,9 +410,7 @@ def _duplicate_of_write(store: str, n: int, duplicate_of: int) -> None:
 
 def _duplicate_of_clear(store: str, n: int) -> None:
     """Issue #n in the store at <store> left with no duplicate named."""
-    path = _issue_path(store, n, "duplicate_of")
-    if os.path.lexists(path):
-        os.remove(path)
+    rm_f(_issue_path(store, n, "duplicate_of"))
 
 
 def _duplicate_of(store: str, n: int) -> Optional[int]:
@@ -531,9 +528,7 @@ def _draft_write(store: str, n: int) -> None:
 
 def _draft_clear(store: str, n: int) -> None:
     """PR #n in the store at <store> no longer a draft."""
-    path = _pr_path(store, n, "draft")
-    if os.path.lexists(path):
-        os.remove(path)
+    rm_f(_pr_path(store, n, "draft"))
 
 
 def _draft(store: str, n: int) -> bool:
@@ -569,9 +564,7 @@ def _commits_write(store: str, n: int, commits: Sequence[str]) -> None:
 def _commits_clear(store: str, n: int) -> None:
     """PR #n in the store at <store> left with no commits stored, so its
     head stands for them."""
-    path = _pr_path(store, n, "commits")
-    if os.path.lexists(path):
-        os.remove(path)
+    rm_f(_pr_path(store, n, "commits"))
 
 
 def _commits(store: str, n: int) -> Optional[List[str]]:
@@ -1633,9 +1626,7 @@ class FakeGh:
         """The claim on #n removed from the store; none there is freed all
         the same."""
         self._failing("adapter_claim_delete")
-        path = _claim_path(self.store, n)
-        if os.path.lexists(path):
-            os.remove(path)
+        rm_f(_claim_path(self.store, n))
 
 
 class FakeStore:
@@ -1800,8 +1791,7 @@ class FakeStore:
         a call, the last repeating."""
         script = _checks_script_path(self.store, n, scope)
         file_write(script, "".join(answer + "\n" for answer in answers))
-        if os.path.lexists(script + ".n"):
-            os.remove(script + ".n")
+        rm_f(script + ".n")
 
     def next_pr(self, n: int) -> None:
         file_write(_store_path(self.store, "next_pr"), "%d\n" % n)
@@ -2039,5 +2029,4 @@ class FakeStore:
 
     def online(self) -> None:
         for name in ("offline", "noauth", "ratelimit"):
-            if os.path.exists(_store_path(self.store, name)):
-                os.remove(_store_path(self.store, name))
+            rm_f(_store_path(self.store, name))
