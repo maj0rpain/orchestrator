@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.2
+
+Internal cleanup of the agent module, with no change to any message: the writer's refusal is now the `UntranslatableAgentError` exception, which names the part of the agent file to fix, so doctor's remedy for an untranslatable plugin agent comes from the cause rather than a hard-coded Antigravity line; the Antigravity tools translator is renamed `_translate_tools_in_place`; and bare `agent sync` reads each host's `always_planned` from the host table, as doctor does, in place of a duplicate tuple.
+
 ## 7.3.1
 
 The gh fake's store layout is spelled outside `orch.gh_fake` only in the three places CONTRIBUTING names again. `FakeStore.settled()` answers the store minus its bookkeeping - the fault-injection files under `fail/` and `lag/` and the read-side counters the fake moves as it answers - and replaces the tests' snapshot-key filters; `test_spec` reads issue 15 through `FakeStore`'s per-field readers. `FakeStore.repo_labels()` now answers parsed (name, colour, description) tuples, so the two duplicated `repo_labels(seed)` test helpers and the raw tab-separated label assertions are gone. CONTRIBUTING, the `seed` fixture's docstring and `orch.gh_fake`'s module docstring name both readers.
