@@ -196,8 +196,8 @@ import time
 from typing import Callable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import (file_lines, file_write, plain_number, plain_positive_number, read_raw,
-                         read_text, stderr_write)
+from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
+                         stderr_write)
 from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
 from orch.git import Git
 
@@ -1344,10 +1344,11 @@ class FakeGh:
 
     def _prs(self, state: str) -> Iterator[int]:
         """The numbers of the stored PRs in <state>, newest first - only the
-        entries named by a canonical number, a plain number with no leading
-        zero, so each number names its own directory."""
+        entries named by a canonical number, the one int() writes back as the
+        same name (0 among them, 007 not), so each number names its own
+        directory."""
         for name in reversed(_numbered(_store_path(self.store, "prs"))):
-            if not plain_positive_number(name):
+            if not plain_number(name) or str(int(name)) != name:
                 continue
             n = int(name)
             if os.path.isdir(_pr_path(self.store, n)) and _pr_state(self.store, n) == state:

@@ -497,6 +497,13 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     assert gh.pr_comments(9) == []
 
 
+def test_a_pr_seeded_as_number_zero_is_listed_with_the_open_prs(seed, store):
+    seed.pr(0, "open", "topic", "main")
+    seed.pr(4, "open", "topic", "main")
+
+    assert fake(store).prs_open("topic") == ["4\tfalse", "0\tfalse"]
+
+
 def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
     seed.pr(4, "merged", "topic", "main")
     seed.pr(9, "merged", "topic", "main")
