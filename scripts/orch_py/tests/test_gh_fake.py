@@ -1500,6 +1500,49 @@ def test_the_repo_labels_read_back_as_tuples_in_store_order_none_where_absent(se
     assert seed.repo_labels() == [("wip", "", ""), ("bug", "d73a4a", "Something is wrong")]
 
 
+def plant(store, files):
+    """Each of <files>, a layout path to its text, written raw into the
+    store."""
+    for name, text in files.items():
+        path = Path(store) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+
+def test_the_settled_store_drops_the_fault_injection_and_read_side_bookkeeping(seed, store):
+    plant(store, {
+        "fail/adapter_issue_close": "boom\n", "fail/adapter_issue_close.after": "1\n",
+        "fail/adapter_issue_close.times": "2\n", "lag/adapter_issue_state": "1\n",
+        "lag/adapter_issue_state.after": "1\n", "lag/adapter_issue_state.stale": "OPEN\n",
+        "checks/5/required.n": "1\n", "checks/5/all.n": "2\n", "checks/5/reads": "x\n",
+        "comment_reads": "5\n", "prs/5/evidence_reads": "x\n",
+        "checks/5/required": "green\n", "prs/5/state": "OPEN\n",
+    })
+
+    assert seed.settled() == {"checks/5/required": b"green\n", "prs/5/state": b"OPEN\n"}
+
+
+def test_the_settled_store_keeps_every_other_file_with_its_contents(seed, store):
+    kept = {"gh_calls": "api user\n", "held": "42\n", "offline": "", "ratelimit": "limit\n",
+            "noauth": "", "labels": "bug\t\t\n", "issues/5/state": "OPEN\n",
+            "issues/5/comments/1/body": "Hi.\n", "claims/5": "5\th\t1\tspec\tt\n"}
+    plant(store, kept)
+
+    assert seed.settled() == {name: text.encode() for name, text in kept.items()}
+
+
+def test_the_settled_store_skips_a_hold_fifo_without_blocking(seed, store):
+    plant(store, {"issues/5/state": "OPEN\n"})
+    (store / "hold").mkdir()
+    os.mkfifo(str(store / "hold" / "adapter_label_upsert"))
+    answers = []
+    read = threading.Thread(target=lambda: answers.append(seed.settled()), daemon=True)
+    read.start()
+    read.join(5)
+
+    assert answers == [{"issues/5/state": b"OPEN\n"}]
+
+
 def test_comment_reads_count_the_issue_comment_reads_zero_before_any(seed, store):
     seed.issue(5, "open")
     before = seed.comment_reads()

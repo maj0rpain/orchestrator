@@ -633,11 +633,10 @@ def test_reply_refusals_post_nothing_and_keep_the_label(
     refusal_seeds(seed)
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
             "empty": text_file(tmp_path, "e.md", "")}[file]
-    before = snapshot(store)
+    before = seed.settled()
     if setup:
         setup(seed)
 
     assert (run_ap(seed, root, CLAUDE, "reply", issue, path), capsys.readouterr()) == (
         1, ("", message.format(file=path)))
-    assert {name: text for name, text in snapshot(store).items()
-            if not name.startswith(("lag/", "fail/"))} == before
+    assert seed.settled() == before

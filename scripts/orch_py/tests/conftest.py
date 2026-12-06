@@ -124,7 +124,9 @@ def seed(store):
     evidence_reads, checks_reads, reruns, gh_calls and claim_held.
     repo_labels answers each label as a parsed (name, colour, description)
     tuple, in the store's order. A single value the store lacks reads as
-    None, a list as empty."""
+    None, a list as empty. One more reader, settled, answers raw files keyed
+    by layout path, as snapshot does: the whole store but its fault
+    injection and read-side bookkeeping."""
     return FakeStore(str(store))
 
 

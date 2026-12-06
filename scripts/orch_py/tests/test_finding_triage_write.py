@@ -374,11 +374,10 @@ def test_a_comments_read_that_fails_dies_before_any_write(orch, seed, store, com
                                                           message):
     triaged(seed, 53, "review:major", "needs-triage", "bug")
     fail(seed)
-    before = snapshot(store)
+    before = seed.settled()
 
     assert orch("apply", "53", "close-fixed", "--comment-file", str(comment)) == (1, "", message)
-    assert {k: v for k, v in snapshot(store).items() if not k.startswith("lag")} == {
-        k: v for k, v in before.items() if not k.startswith("lag")}
+    assert seed.settled() == before
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads a file whatever its mode")
@@ -910,13 +909,12 @@ def test_into_dies_on_a_read_gh_fails_saying_no_member_was_touched(orch, seed, s
     triaged(seed, 34, "review:major", "ready-for-agent", "bug")
     seed.issue(47, "open", "finding-bundle", "ready-for-agent", "bug")
     seed.fail_after("adapter_issue_state_labels", after, GH_502)
-    before = snapshot(store)
+    before = seed.settled()
 
     assert orch("bundle", "--into", "47", "34") == (
         1, "", "orch: gh could not read issue #%d: HTTP 502: Bad Gateway - no member was"
                " touched\n" % n)
-    assert {k: v for k, v in snapshot(store).items() if not k.startswith("fail")} == {
-        k: v for k, v in before.items() if not k.startswith("fail")}
+    assert seed.settled() == before
 
 
 def test_into_reads_each_member_once_and_checks_no_state_or_category(orch, seed):
