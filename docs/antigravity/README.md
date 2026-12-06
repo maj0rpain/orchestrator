@@ -93,9 +93,9 @@ agent: on Antigravity, bare `agent sync` syncs Antigravity's copies alone. It
 then starts each agent by its bare name, `TypeName: "orch-<name>"` with no
 `orchestrator:` prefix and no `Model` argument (the copy carries the tier),
 and resumes a finished subagent with `send_message` to its `conversationId`.
-`agy` reads `.agents/agents/` at session start (seen through T3 Code on `agy
-1.5.24`; standalone unverified, its test held by #4625), so a copy synced or
-changed mid-session is seen only from the next session. So `agent sync` reports
+`agy` reads `.agents/agents/` at session start (seen standalone on `agy 1.5.25`
+and through T3 Code's ACP on `agy 1.5.24`, #4625), so a copy synced or changed
+mid-session is seen only from the next session. So `agent sync` reports
 whenever it writes, updates or deletes a copy, in one `orch: ` line listing the
 copies by kind and saying to start a new `agy` session to run them as synced;
 it prints nothing when no copy changed. For example:
@@ -197,17 +197,21 @@ hook runs, not after it.
 
 ## Current fallbacks
 
-- **Agent copies read at session start**: seen through T3 Code on `agy
-  1.5.24`, `agy` reads `.agents/agents/` once, when the session starts, so a
-  copy synced mid-session is "not found" until the next session, and an
-  updated copy may still run as the session loaded it. The plugin agent then
+- **Agent copies read at session start**: seen standalone on `agy 1.5.25` and
+  through T3 Code's ACP on `agy 1.5.24` (#4625), `agy` reads `.agents/agents/`
+  once, when the session starts, so a copy synced mid-session is "not found"
+  until the next session, and an updated copy runs as the session loaded it
+  (seen standalone on `agy 1.5.25`). The plugin agent then
   starts as a general-purpose subagent briefed with its file, or from its
   earlier copy, recorded as a host fallback. `agent sync` reports the copies it
   changed and says to start a new `agy` session, and `doctor`'s drift remedy
   names that new session after the sync. No `SessionStart` hook can sync them
   first: `agy`'s read races the hook (ADR-0072), so sync before you start the
-  session. Whether standalone `agy` also reads its copies only at session
-  start is tested in #4625.
+  session. `invoke_subagent` takes no definition (its arguments are
+  `TypeName`, `Role`, `Prompt`, `Model` and `Workspace`); a separate
+  `define_subagent` tool defines a subagent for the rest of the conversation,
+  seen working standalone on `agy 1.5.25`, and starting the plugin's agents
+  that way is planned in #4647.
 - **Read-only audits in an unsynced checkout**: they run no `agent sync`
   (ADR-0060), so without copies their hunters start as general-purpose
   subagents briefed with the hunter's file, which the audit reports to you.
