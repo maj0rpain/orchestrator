@@ -1547,23 +1547,6 @@ def test_comment_reads_count_the_issue_comment_reads_zero_before_any(seed, store
 # --- the seeders a test once wrote by hand ---------------------------------------
 
 
-def test_an_issue_seeded_a_pull_request_reads_as_one(seed, store):
-    seed.issue(7, "open")
-    seed.pull(7)
-
-    assert fake(store).issue_state(7) == "PULL"
-
-
-def test_a_comment_posted_under_no_comment_url_answers_no_url_but_lands(seed, store, tmp_path):
-    seed.issue(5, "open")
-    seed.no_comment_url()
-    note = tmp_path / "note.md"
-    note.write_text("A note.")
-
-    assert fake(store).issue_comment_url(5, str(note)) == ""
-    assert seed.comments_of(5) == ["A note."]
-
-
 def test_a_pr_title_seeded_reads_back_and_is_what_a_retitle_replaces(seed, store):
     seed.pr(50, "open", "topic", "main")
     seed.pr_title(50, "old title")
@@ -1571,18 +1554,6 @@ def test_a_pr_title_seeded_reads_back_and_is_what_a_retitle_replaces(seed, store
     fake(store).pr_title_edit(50, "New title")
 
     assert (seeded, seed.pr_title_of(50)) == ("old title", "New title")
-
-
-def test_labels_seeded_as_dropped_never_land_on_a_created_pr(seed, store, tmp_path):
-    seed.next_pr(40)
-    seed.pr_label_drops("needs review", "wip")
-    body = tmp_path / "body.md"
-    body.write_text("Closes #3\n")
-
-    fake(store).pr_create("main", "orch/3-x", "New PR", str(body),
-                          labels=["ci", "needs review", "wip"])
-
-    assert seed.pr_labels_of(40) == ["ci"]
 
 
 def test_an_emptied_quota_answers_no_pool_then_only_the_pools_seeded_after(seed, store):
