@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.4
+
+The docs lint now reports a role-mapped agent whose `tools:` line is not a YAML flow list once, as `tools: is not a YAML flow list`, rather than also repeating it as `agent sync`'s Antigravity translator refusal.
+
 ## 7.3.3
 
 Cut the agent noun's test cost, with no behaviour change: the doctor-records
