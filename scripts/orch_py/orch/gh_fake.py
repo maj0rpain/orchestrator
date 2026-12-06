@@ -18,14 +18,24 @@ something is written to the fifo.
 
 FakeStore seeds and reads back the store, for a test that runs orch.sh on
 it. Its readers answer the parsed values the fake itself reads. These go
-through the same per-field functions FakeGh reads and writes through:
-state_of, labels_of, title_of, body_of and comments_of for an issue;
-pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of, pr_base_of,
-pr_title_of and pr_labels_of for a PR; blockers_of and sub_issues_of. The
-rest read their files themselves: reason_of and duplicate_of for an issue;
-pr_numbers, repo_labels and comment_reads; and evidence_reads,
-checks_reads, reruns, gh_calls and claim_held. A single value it lacks
-reads as None, a list as empty.
+through the same per-field helpers FakeGh reads and writes through:
+state_of, labels_of, title_of, body_of, comments_of, reason_of and
+duplicate_of for an issue; pr_state_of, pr_body_of, pr_comments_of,
+draft_of, pr_head_of, pr_base_of, pr_title_of, pr_labels_of,
+evidence_reads and checks_reads for a PR; blockers_of, sub_issues_of,
+repo_labels and claim_held. Only pr_numbers, comment_reads, reruns and
+gh_calls - readers of the top-level prs listing directory and logs - read
+their files themselves. A single value it lacks reads as None, a list as
+empty.
+
+Every per-issue and per-PR field, and the edge, claim and repo-label files,
+is reached through one module-level helper - a reader/writer pair, with a
+clear where an operation removes it, or a path helper for a file or
+directory several operations append to, drop from or rewrite - and no other
+site joins its path. The top-level knob, log and failure files are exempt
+and spell their paths inline: each is built under the store from a constant
+name, keyed at most by a branch, job or operation name and never by an issue
+or PR number, so no per-issue or per-PR field is spelt there.
 
 The store's layout (#280), the one statement of it:
 
@@ -183,7 +193,7 @@ import shutil
 import socket
 import stat
 import time
-from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
 from orch.common import file_lines, file_write, plain_number, read_raw, read_text, stderr_write
@@ -531,6 +541,162 @@ def _draft(store: str, n: int) -> bool:
     return os.path.isfile(_pr_path(store, n, "draft"))
 
 
+def _pr_comments_path(store: str, n: int) -> str:
+    """The path of PR #n's comments directory in the store at <store>."""
+    return _pr_path(store, n, "comments")
+
+
+def _head_oid_write(store: str, n: int, oid: str) -> None:
+    """PR #n's head SHA in the store at <store>; empty, GitHub's null
+    head."""
+    file_write(_pr_path(store, n, "head_oid"), oid + "\n")
+
+
+def _head_oid(store: str, n: int) -> str:
+    """PR #n's head SHA in the store at <store>, the store's one head rule:
+    its head_oid as stored, empty included (GitHub's null head), forty zeros
+    where absent."""
+    oid = read_text(_pr_path(store, n, "head_oid"))
+    return NO_HEAD_OID if oid is None else oid
+
+
+def _commits_write(store: str, n: int, commits: Sequence[str]) -> None:
+    """PR #n's commit SHAs in the store at <store>: exactly <commits>, one a
+    line, oldest first."""
+    file_write(_pr_path(store, n, "commits"), "".join(sha + "\n" for sha in commits))
+
+
+def _commits_clear(store: str, n: int) -> None:
+    """PR #n in the store at <store> left with no commits stored, so its
+    head stands for them."""
+    path = _pr_path(store, n, "commits")
+    if os.path.lexists(path):
+        os.remove(path)
+
+
+def _commits(store: str, n: int) -> Optional[List[str]]:
+    """PR #n's commit SHAs in the store at <store>, oldest first, as `cat`
+    prints them and a capture reads them; None where none are stored."""
+    text = read_raw(_pr_path(store, n, "commits"))
+    return None if text is None else real.lines_of(text.rstrip("\n"))
+
+
+def _pr_url_write(store: str, n: int, url: str) -> None:
+    """PR #n's URL in the store at <store>."""
+    file_write(_pr_path(store, n, "url"), url + "\n")
+
+
+def _pr_url(store: str, n: int) -> Optional[str]:
+    """PR #n's URL in the store at <store>, its url file's first line; None
+    where it is absent."""
+    return _first_line_or_none(_pr_path(store, n, "url"))
+
+
+def _diff_write(store: str, n: int, diff: str) -> None:
+    """PR #n's diff in the store at <store>, byte for byte."""
+    file_write(_pr_path(store, n, "diff"), diff)
+
+
+def _diff(store: str, n: int) -> Optional[str]:
+    """PR #n's diff in the store at <store>, raw; None where it is
+    absent."""
+    return read_raw(_pr_path(store, n, "diff"))
+
+
+def _mergeable_write(store: str, n: int, mergeable: str) -> None:
+    """PR #n's mergeability in the store at <store>: <mergeable>, MERGEABLE,
+    CONFLICTING or UNKNOWN."""
+    file_write(_pr_path(store, n, "mergeable"), mergeable + "\n")
+
+
+def _mergeable(store: str, n: int) -> Optional[str]:
+    """PR #n's mergeability in the store at <store>; None where it is
+    absent."""
+    return read_text(_pr_path(store, n, "mergeable"))
+
+
+def _merged_at_write(store: str, n: int, merged_at: str) -> None:
+    """PR #n's merge time in the store at <store>, a UTC timestamp."""
+    file_write(_pr_path(store, n, "merged_at"), merged_at + "\n")
+
+
+def _merged_at(store: str, n: int) -> Optional[str]:
+    """PR #n's merge time in the store at <store>; None where it is
+    absent."""
+    return read_text(_pr_path(store, n, "merged_at"))
+
+
+def _closing_write(store: str, n: int, closing: Sequence[int]) -> None:
+    """The issues PR #n's closingIssuesReferences lists in the store at
+    <store>: exactly <closing>, one a line."""
+    file_write(_pr_path(store, n, "closing"), "".join("%d\n" % i for i in closing))
+
+
+def _closing(store: str, n: int) -> List[str]:
+    """The issue numbers PR #n's closingIssuesReferences lists in the store
+    at <store>, as stored; none where it is absent."""
+    return file_lines(_pr_path(store, n, "closing"))
+
+
+def _cross_repository_write(store: str, n: int, flag: str) -> None:
+    """PR #n's cross-repository flag in the store at <store>, as given."""
+    file_write(_pr_path(store, n, "cross_repository"), flag + "\n")
+
+
+def _cross_repository(store: str, n: int) -> str:
+    """PR #n's cross-repository flag in the store at <store>, as stored;
+    false where it is absent."""
+    cross = read_text(_pr_path(store, n, "cross_repository"))
+    return "false" if cross is None else cross
+
+
+def _no_base_ref_write(store: str, n: int) -> None:
+    """PR #n's evidence read in the store at <store> left with no answer for
+    the base tip."""
+    file_write(_pr_path(store, n, "no_base_ref"), "")
+
+
+def _no_base_ref(store: str, n: int) -> bool:
+    """Whether PR #n's evidence read in the store at <store> has no answer
+    for the base tip."""
+    return os.path.isfile(_pr_path(store, n, "no_base_ref"))
+
+
+def _evidence_raw_write(store: str, n: int, raw: str) -> None:
+    """PR #n's evidence read's whole answer in the store at <store>, byte
+    for byte."""
+    file_write(_pr_path(store, n, "evidence_raw"), raw)
+
+
+def _evidence_raw(store: str, n: int) -> Optional[str]:
+    """PR #n's evidence read's whole answer in the store at <store>, raw;
+    None where it is absent."""
+    return read_raw(_pr_path(store, n, "evidence_raw"))
+
+
+def _evidence_reads_path(store: str, n: int) -> str:
+    """The path of PR #n's evidence-read log in the store at <store>, one
+    line per read."""
+    return _pr_path(store, n, "evidence_reads")
+
+
+def _checks_path(store: str, n: int) -> str:
+    """The path of PR #n's checks directory in the store at <store>."""
+    return _store_path(store, "checks", n)
+
+
+def _checks_script_path(store: str, n: int, scope: str) -> str:
+    """The path of PR #n's checks script for <scope> in the store at
+    <store>; its cursor is this path plus .n."""
+    return os.path.join(_checks_path(store, n), scope)
+
+
+def _checks_reads_path(store: str, n: int) -> str:
+    """The path of PR #n's checks-read log in the store at <store>, one
+    line per read."""
+    return os.path.join(_checks_path(store, n), "reads")
+
+
 def _blocked_by_path(store: str, n: int) -> str:
     """The path of issue #n's blocked-by list in the store at <store>."""
     return _store_path(store, "blocked_by", n)
@@ -800,7 +966,7 @@ class FakeGh:
         """PULL for a PR the store holds or an issue number marked pull, the
         stored state otherwise."""
         self._failing("adapter_issue_state")
-        if os.path.isdir(_store_path(self.store, "prs", n)):
+        if os.path.isdir(_pr_path(self.store, n)):
             return "PULL"
         self._known(n)
         if _pull(self.store, n):
@@ -1170,50 +1336,49 @@ class FakeGh:
         first, each `<number><TAB><flag>`, the flag the stored
         cross_repository file as stored, false where unset."""
         self._failing("adapter_prs_open")
-        return ["%s\t%s" % (name, self._cross(d)) for name, d in self._prs("OPEN")
-                if _pr_head(self.store, name) == head
-                and (not base or _pr_base(self.store, name) == base)]
+        return ["%d\t%s" % (n, _cross_repository(self.store, n)) for n in self._prs("OPEN")
+                if _pr_head(self.store, n) == head
+                and (not base or _pr_base(self.store, n) == base)]
 
-    def _prs(self, state: str):
-        """The stored PRs in <state>, newest first: each number and
-        directory."""
+    def _prs(self, state: str) -> Iterator[int]:
+        """The numbers of the stored PRs in <state>, newest first - only the
+        entries named by a canonical number, a plain number with no leading
+        zero, so each number names its own directory."""
         for name in reversed(_numbered(_store_path(self.store, "prs"))):
-            directory = _pr_path(self.store, name)
-            if os.path.isdir(directory) and _pr_state(self.store, name) == state:
-                yield name, directory
-
-    def _cross(self, directory: str) -> str:
-        """The PR's cross_repository flag as stored; false where unset."""
-        cross = read_text(os.path.join(directory, "cross_repository"))
-        return "false" if cross is None else cross
+            if not plain_number(name) or str(int(name)) != name:
+                continue
+            n = int(name)
+            if os.path.isdir(_pr_path(self.store, n)) and _pr_state(self.store, n) == state:
+                yield n
 
     def prs_open_bodies(self) -> List[str]:
         """Every open PR, newest first, each `<number><TAB><body><TAB><flag>`,
         the stored body JSON-encoded as jq -Rs encodes it (an empty string
         where unset), the flag as prs_open answers it."""
         self._failing("adapter_prs_open_bodies")
-        return ["%s\t%s\t%s" % (name, json.dumps(_pr_body(self.store, name) or "",
-                                                 ensure_ascii=False), self._cross(d))
-                for name, d in self._prs("OPEN")]
+        return ["%d\t%s\t%s" % (n, json.dumps(_pr_body(self.store, n) or "", ensure_ascii=False),
+                               _cross_repository(self.store, n))
+                for n in self._prs("OPEN")]
 
     def prs_open_mergeability(self) -> List[str]:
         """Every open PR, newest first, each `<number><TAB><head><TAB>
         <mergeable><TAB><flag>`, the mergeable the stored mergeable file
         (UNKNOWN where unset), the flag as prs_open answers it."""
         self._failing("adapter_prs_open_mergeability")
-        return ["\t".join([name, _pr_head(self.store, name) or "",
-                           read_text(os.path.join(d, "mergeable")) or "UNKNOWN", self._cross(d)])
-                for name, d in self._prs("OPEN")]
+        return ["\t".join([str(n), _pr_head(self.store, n) or "",
+                           _mergeable(self.store, n) or "UNKNOWN",
+                           _cross_repository(self.store, n)])
+                for n in self._prs("OPEN")]
 
     def prs_merged(self, head: str, base: str) -> List[str]:
         """The merged PRs from <head> into <base>, newest first, each
         `<number><TAB><head SHA><TAB><flag>`, the head SHA as _head_oid
         reads it, the flag as prs_open answers it."""
         self._failing("adapter_prs_merged")
-        return ["%s\t%s\t%s" % (name, self._head_oid(int(name)), self._cross(d))
-                for name, d in self._prs("MERGED")
-                if _pr_head(self.store, name) == head
-                and _pr_base(self.store, name) == base]
+        return ["%d\t%s\t%s" % (n, _head_oid(self.store, n), _cross_repository(self.store, n))
+                for n in self._prs("MERGED")
+                if _pr_head(self.store, n) == head
+                and _pr_base(self.store, n) == base]
 
     def prs_merged_closing(self, base: str, since: str) -> List[str]:
         """The merged PRs into <base> merged at or after <since>, newest
@@ -1222,25 +1387,25 @@ class FakeGh:
         closing numbers comma-joined, the flag as prs_open answers it."""
         self._failing("adapter_prs_merged_closing")
         rows = []
-        for name, d in self._prs("MERGED"):
-            if _pr_base(self.store, name) != base:
+        for n in self._prs("MERGED"):
+            if _pr_base(self.store, n) != base:
                 continue
-            merged_at = read_text(os.path.join(d, "merged_at"))
+            merged_at = _merged_at(self.store, n)
             merged_at = EPOCH if merged_at is None else merged_at
             if merged_at < since:
                 continue
-            rows.append("\t".join([name, _pr_head(self.store, name) or "", merged_at,
-                                   ",".join(file_lines(os.path.join(d, "closing"))),
-                                   self._cross(d)]))
+            rows.append("\t".join([str(n), _pr_head(self.store, n) or "", merged_at,
+                                   ",".join(_closing(self.store, n)),
+                                   _cross_repository(self.store, n)]))
         return rows
 
     def prs_merged_bodies(self, base: str) -> str:
         """The stored body of every merged PR into <base>, newest first,
         each followed by a newline."""
         self._failing("adapter_prs_merged_bodies")
-        return "".join((_pr_body(self.store, name) or "") + "\n"
-                       for name, _ in self._prs("MERGED")
-                       if _pr_base(self.store, name) == base)
+        return "".join((_pr_body(self.store, n) or "") + "\n"
+                       for n in self._prs("MERGED")
+                       if _pr_base(self.store, n) == base)
 
     def pr_create(self, base: str, head: str, title: str, body_file: str,
                   draft: bool = False, labels: Sequence[str] = ()) -> int:
@@ -1270,27 +1435,21 @@ class FakeGh:
         self._pr_known(n)
         return _pr_labels(self.store, n)
 
-    def _head_oid(self, n: int) -> str:
-        """PR #n's head SHA, the store's one head rule: its head_oid as
-        stored, empty included (GitHub's null head), forty zeros where
-        absent."""
-        oid = read_text(_pr_path(self.store, n, "head_oid"))
-        return NO_HEAD_OID if oid is None else oid
-
     def pr_refs(self, n: int) -> Tuple[str, str, str]:
         """The stored head SHA (_head_oid), head and base."""
         self._failing("adapter_pr_refs")
         self._pr_known(n)
-        return (self._head_oid(n), _pr_head(self.store, n) or "", _pr_base(self.store, n) or "")
+        return (_head_oid(self.store, n), _pr_head(self.store, n) or "",
+                _pr_base(self.store, n) or "")
 
     def pr_url_head(self, n: int) -> Tuple[str, str]:
         """The stored url - https://github.com/o/r/pull/<n> where none is
         stored - and the head SHA (_head_oid)."""
         self._failing("adapter_pr_url_head")
         self._pr_known(n)
-        url = _pr_path(self.store, n, "url")
-        stored = _first_line(url) if os.path.isfile(url) else "https://github.com/o/r/pull/%d" % n
-        return stored, self._head_oid(n)
+        url = _pr_url(self.store, n)
+        return ("https://github.com/o/r/pull/%d" % n if url is None else url,
+                _head_oid(self.store, n))
 
     def pr_state_draft(self, n: int) -> Tuple[str, bool]:
         self._failing("adapter_pr_state_draft")
@@ -1312,7 +1471,7 @@ class FakeGh:
     def pr_comment(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_comment")
         self._pr_known(n)
-        self._comment_append(_pr_path(self.store, n, "comments"), read_raw(body_file) or "")
+        self._comment_append(_pr_comments_path(self.store, n), read_raw(body_file) or "")
 
     def pr_body_edit(self, n: int, body_file: str) -> None:
         self._failing("adapter_pr_body_edit")
@@ -1336,7 +1495,7 @@ class FakeGh:
     def pr_diff(self, n: int) -> str:
         self._failing("adapter_pr_diff")
         self._pr_known(n)
-        return read_raw(_pr_path(self.store, n, "diff")) or ""
+        return _diff(self.store, n) or ""
 
     def pr_checks(self, n: int, scope: str) -> Checks:
         """The next answer of the script checks seeded for the PR and
@@ -1344,9 +1503,8 @@ class FakeGh:
         each read logged in checks/<n>/reads. An unscripted scope has no
         checks, gh's NO_CHECKS line saying so."""
         self._failing("adapter_pr_checks")
-        directory = _store_path(self.store, "checks", n)
-        file_write(os.path.join(directory, "reads"), "read\n", append=True)
-        script = os.path.join(directory, scope)
+        file_write(_checks_reads_path(self.store, n), "read\n", append=True)
+        script = _checks_script_path(self.store, n, scope)
         if not os.path.isfile(script):
             return Checks(reported=NO_CHECKS)
         answers = file_lines(script)
@@ -1369,7 +1527,7 @@ class FakeGh:
     def pr_comments(self, n: int) -> List[dict]:
         self._failing("adapter_pr_comments")
         self._pr_known(n)
-        return _comments(n, _pr_path(self.store, n, "comments"))
+        return _comments(n, _pr_comments_path(self.store, n))
 
     def pr_close(self, n: int, comment: str) -> None:
         """The stored PR CLOSED, <comment> appended by fake-gh - but closing
@@ -1381,7 +1539,7 @@ class FakeGh:
         self._pr_known(n)
         if _pr_state(self.store, n) == "CLOSED":
             return
-        self._comment_append(_pr_path(self.store, n, "comments"), comment)
+        self._comment_append(_pr_comments_path(self.store, n), comment)
         _pr_state_write(self.store, n, "CLOSED")
 
     # --- CI-evidence operations ---
@@ -1412,8 +1570,8 @@ class FakeGh:
         no_base_ref leaves the base tip's answer empty."""
         self._failing("adapter_pr_commits_checked")
         self._pr_known(n)
-        file_write(_pr_path(self.store, n, "evidence_reads"), "read\n", append=True)
-        raw = read_raw(_pr_path(self.store, n, "evidence_raw"))
+        file_write(_evidence_reads_path(self.store, n), "read\n", append=True)
+        raw = _evidence_raw(self.store, n)
         if raw is not None:
             return real.parse_commits_checked(raw)
         listed = file_lines(_store_path(self.store, "check_runs"))
@@ -1422,14 +1580,14 @@ class FakeGh:
         def checked(ref: str) -> str:
             return "yes" if ref in listed else "no"
 
-        if os.path.isfile(_pr_path(self.store, n, "no_base_ref")):
+        if _no_base_ref(self.store, n):
             base = ""
         else:
             base = checked(_pr_base(self.store, n) or "")
-        if os.path.isfile(_pr_path(self.store, n, "commits")):
-            commits = self._stored_lines("prs", n, "commits")
-        else:
-            commits = [self._head_oid(n)] if self._head_oid(n) else []
+        commits = _commits(self.store, n)
+        if commits is None:
+            head_oid = _head_oid(self.store, n)
+            commits = [head_oid] if head_oid else []
         return base, [(sha, checked(sha)) for sha in commits]
 
     # --- GitHub Actions operations ---
@@ -1575,16 +1733,14 @@ class FakeStore:
         """PR #n's head SHA and its commits, oldest first, in the store -
         given none, the head alone, or none when the head is
         empty."""
-        file_write(_pr_path(self.store, n, "head_oid"), oid + "\n")
-        path = _pr_path(self.store, n, "commits")
-        if os.path.lexists(path):
-            os.remove(path)
+        _head_oid_write(self.store, n, oid)
+        _commits_clear(self.store, n)
         if commits:
-            file_write(path, "".join(sha + "\n" for sha in commits))
+            _commits_write(self.store, n, commits)
 
     def pr_url(self, n: int, url: str) -> None:
         """PR #n's canonical URL, the one pr_url_head answers."""
-        file_write(_pr_path(self.store, n, "url"), url + "\n")
+        _pr_url_write(self.store, n, url)
 
     def required_checks(self, branch: str, *contexts: str) -> None:
         """Classic branch protection on <branch>, requiring the checks
@@ -1607,16 +1763,16 @@ class FakeStore:
 
     def no_base_ref(self, n: int) -> None:
         """PR #n's evidence read has no answer for the base tip."""
-        file_write(_pr_path(self.store, n, "no_base_ref"), "")
+        _no_base_ref_write(self.store, n)
 
     def evidence_raw(self, n: int, *lines: str) -> None:
         """PR #n's evidence read answers <lines>, as its jq prints them, in
         place of the answer the store would build."""
-        file_write(_pr_path(self.store, n, "evidence_raw"), "".join(line + "\n" for line in lines))
+        _evidence_raw_write(self.store, n, "".join(line + "\n" for line in lines))
 
     def evidence_reads(self, n: int) -> int:
         """How many times PR #n's evidence read was made."""
-        return len(file_lines(_pr_path(self.store, n, "evidence_reads")))
+        return len(file_lines(_evidence_reads_path(self.store, n)))
 
     def job_log(self, job: int, log: str) -> None:
         """Actions job <job>'s failed-step log, byte for byte."""
@@ -1627,13 +1783,13 @@ class FakeStore:
         return file_lines(_store_path(self.store, "reruns"))
 
     def pr_diff(self, n: int, diff: str) -> None:
-        file_write(_pr_path(self.store, n, "diff"), diff)
+        _diff_write(self.store, n, diff)
 
     def pr_merged(self, n: int, merged_at: str, *closing: int) -> None:
         """PR #n merged at the UTC timestamp <merged_at>, its
         closingIssuesReferences the issues given."""
-        file_write(_pr_path(self.store, n, "merged_at"), merged_at + "\n")
-        file_write(_pr_path(self.store, n, "closing"), "".join("%d\n" % i for i in closing))
+        _merged_at_write(self.store, n, merged_at)
+        _closing_write(self.store, n, closing)
 
     def issue_created(self, n: int, created_at: str) -> None:
         """Issue #n created at the UTC timestamp <created_at>."""
@@ -1642,7 +1798,7 @@ class FakeStore:
     def checks(self, n: int, scope: str, *answers: str) -> None:
         """PR #n's checks for <scope>, required or all, scripted: one answer
         a call, the last repeating."""
-        script = _store_path(self.store, "checks", n, scope)
+        script = _checks_script_path(self.store, n, scope)
         file_write(script, "".join(answer + "\n" for answer in answers))
         if os.path.lexists(script + ".n"):
             os.remove(script + ".n")
@@ -1654,13 +1810,13 @@ class FakeStore:
                    association: str = "") -> None:
         """A comment after any PR #n has; its association OWNER unless
         given."""
-        _comment_write(_pr_path(self.store, n, "comments"), author, created,
+        _comment_write(_pr_comments_path(self.store, n), author, created,
                        association or "OWNER", body)
 
     def pr_cross(self, n: int, flag: str = "true") -> None:
         """PR #n's cross-repository flag, a fork PR's by default, stored as
         given."""
-        file_write(_pr_path(self.store, n, "cross_repository"), flag + "\n")
+        _cross_repository_write(self.store, n, flag)
 
     def default_branch(self, answer: str) -> None:
         """The repo's default branch as GitHub answers it, byte for byte."""
@@ -1678,7 +1834,7 @@ class FakeStore:
     def pr_mergeable(self, n: int, value: str) -> None:
         """PR #n's mergeability - MERGEABLE, CONFLICTING or UNKNOWN, which a
         PR never seeded reports."""
-        file_write(_pr_path(self.store, n, "mergeable"), value + "\n")
+        _mergeable_write(self.store, n, value)
 
     def label_names(self, *names: str) -> None:
         """The repo's labels: exactly <names>, with no colour or
@@ -1746,7 +1902,7 @@ class FakeStore:
 
     def pr_comments_of(self, n: int) -> List[str]:
         """The bodies of PR #n's comments, in order."""
-        return [comment["body"] for comment in _comments(n, _pr_path(self.store, n, "comments"))]
+        return [comment["body"] for comment in _comments(n, _pr_comments_path(self.store, n))]
 
     def draft_of(self, n: int) -> bool:
         """Whether PR #n is a draft."""
@@ -1770,7 +1926,7 @@ class FakeStore:
 
     def checks_reads(self, n: int) -> int:
         """How many times PR #n's checks were read, any scope."""
-        return len(file_lines(_store_path(self.store, "checks", n, "reads")))
+        return len(file_lines(_checks_reads_path(self.store, n)))
 
     def pr_numbers(self) -> List[int]:
         """The numbers of the PRs the store holds, in numeric order."""
