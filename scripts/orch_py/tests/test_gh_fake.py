@@ -434,6 +434,13 @@ def test_a_seeded_claim_is_freed_by_the_fake(seed, store):
     assert (seed.claim_held(5), seed.claim_held(6)) == (False, True)
 
 
+def test_a_claim_the_fake_cannot_remove_fails_the_claim_delete(store):
+    os.makedirs(os.path.join(str(store), "claims", "5"))
+
+    with pytest.raises(IsADirectoryError):
+        fake(store).claim_delete(5)
+
+
 def test_a_seeded_claim_is_laid_out_as_one_tsv_line(seed, store):
     seed.claim(5, host="thishost")
 
