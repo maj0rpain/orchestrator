@@ -220,7 +220,10 @@ def scan_lens_description_starters(root: str) -> List[str]:
 # translates a role-mapped agent's list through orch.agent's
 # ANTIGRAVITY_TOOL_MAP for its Antigravity copy (ADR-0069), so such an agent
 # must pass that translator: the rule runs it rather than parsing the list
-# again, and approves exactly what sync accepts.
+# again, and approves exactly what sync accepts. It runs the translator only
+# on a tools: line it found to be a flow list, so a line that is not one is
+# reported once, by the rule's own check; any other refusal shows once the
+# line is a flow list.
 FORBIDDEN_TOOLS = ("Agent", "Skill", "AskUserQuestion")
 IMPLEMENTER_COPIES = ("orch-fixer", "orch-closer")
 AUDITORS = ("orch-code-auditor", "orch-test-auditor")
@@ -233,9 +236,11 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     """Each way an agent is off the rule: its name: line is not its file's
     name, it declares no tools: line, the line is no YAML flow list, it lists
     a forbidden tool, agent sync's Antigravity translator refuses a
-    role-mapped agent, with its reason, the fixer's or the closer's is not
-    the implementer's, or an auditor's is not exactly Read, Grep, Glob, Write.
-    Each but the translator reads the file's first name: and tools: lines."""
+    role-mapped agent whose tools: line is a flow list, with its reason, the
+    fixer's or the closer's is not the implementer's, or an auditor's is not
+    exactly Read, Grep, Glob, Write. Each but the translator reads the file's
+    first name: and tools: lines; the translator runs only on a tools: line
+    the rule found to be a flow list."""
     found: List[str] = []
     implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
     for path in agent_files(root):
@@ -249,13 +254,14 @@ def scan_agent_frontmatter(root: str) -> List[str]:
         if tools is None:
             found.append(where + "declares no tools:")
             continue
-        if not (tools.startswith("tools: [") and tools.endswith("]")):
+        flow_list = tools.startswith("tools: [") and tools.endswith("]")
+        if not flow_list:
             found.append(where + "tools: is not a YAML flow list")
         listed = tools[len("tools: "):] if tools.startswith("tools: ") else tools
         for tool in _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " ")):
             if tool in FORBIDDEN_TOOLS:
                 found.append(where + "lists " + tool)
-        if agent.agent_role_of(agent_name) is not None:
+        if flow_list and agent.agent_role_of(agent_name) is not None:
             try:
                 agent.antigravity_copy_content("\n".join(lines), "inherit")
             except agent.UntranslatableAgent as reason:
