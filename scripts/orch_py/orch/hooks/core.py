@@ -250,7 +250,7 @@ ASK_TOOLS = {"claude": "AskUserQuestion", "junie": "ask_user", "antigravity": "a
 
 # The two marker kinds: grilling, which arms the edit guard, and planning,
 # which the guard never reads: Junie's (ADR-0025), and on Antigravity a
-# planning message pending for the next PreInvocation to send.
+# planning message pending for the next root PreInvocation to send.
 GRILLING = "grilling"
 PLANNING = "planning"
 
