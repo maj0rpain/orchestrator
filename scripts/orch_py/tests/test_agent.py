@@ -1,7 +1,8 @@
 """The agent noun run in-process on FakeGit and tmp_path: immutable HostSpec
-table, canonical roles and name shapes, scoped config caching, all six CLI
-verbs (set, show, clear, get, sync, roles), partial-mutation order on errors,
-shared agent_sync_plan, and .junie/agents/ and .agents/agents/ copy-sync."""
+table, canonical roles and name shapes, scoped config caching, all seven CLI
+verbs (set, show, clear, get, definition, sync, roles), partial-mutation order
+on errors, shared agent_sync_plan, and .junie/agents/ and .agents/agents/
+copy-sync."""
 from __future__ import annotations
 
 import io
@@ -102,11 +103,11 @@ def test_cli_routes_agent_noun_and_refuses_unknown_or_missing_op(root, capsys, m
     )
 
     assert died_of(capsys, lambda: cli.main(["agent"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: <none> (want set|show|clear|get|sync|roles)\n"
+        1, "", "orch: unknown agent op: <none> (want set|show|clear|get|definition|sync|roles)\n"
     )
     assert died_of(capsys, lambda: cli.main(
         ["agent", "bogus"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: bogus (want set|show|clear|get|sync|roles)\n"
+        1, "", "orch: unknown agent op: bogus (want set|show|clear|get|definition|sync|roles)\n"
     )
 
 
@@ -249,6 +250,159 @@ def test_get_validates_flag_shape_host_and_role_in_order(root, capsys):
         "orch: unknown role lens reviewer"
         " (want implementer|lens|reviewer|fixer|closer|resolver|auditor)\n",
     )
+
+
+# --- agent definition ---------------------------------------------------------
+
+
+def definition_lines(plugin, name, model="inherit"):
+    """What agent definition prints for <name> of the plugin at <plugin>,
+    whose agent files tooled_plugin wrote, on the Antigravity tier <model>."""
+    return (
+        "name %s-defined\n"
+        "description Does %s things.\n"
+        "model %s\n"
+        "system-prompt You are %s. Read %s/agents/%s.md and follow its body as"
+        " your brief; ignore its frontmatter.\n"
+        % (name, name, model, name, plugin, name)
+    )
+
+
+@pytest.mark.parametrize("name", ["orch-lens-fidelity", "orch-reviewer-spec", "orch-code-auditor"])
+def test_definition_prints_the_defined_agents_four_lines(root, tmp_path, capsys, name):
+    plugin = tooled_plugin(tmp_path)
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", name, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == (definition_lines(plugin, name), "")
+
+
+def test_definition_reads_the_installed_plugins_own_agent_file_in_a_checkout_never_synced(
+    root, capsys
+):
+    # This test file sits at <plugin>/scripts/orch_py/tests/.
+    plugin = os.path.realpath(
+        os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "..")
+    )
+    agent_file = os.path.join(plugin, "agents", "orch-lens-fidelity.md")
+    with open(agent_file, encoding="utf-8") as f:
+        description = next(
+            line[len("description: "):] for line in f.read().splitlines()
+            if line.startswith("description: ")
+        )
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", "orch-lens-fidelity") == 0
+    assert not (root / ".agents").exists()
+    assert capsys.readouterr() == (
+        "name orch-lens-fidelity-defined\n"
+        "description %s\n"
+        "model inherit\n"
+        "system-prompt You are orch-lens-fidelity. Read %s and follow its body as"
+        " your brief; ignore its frontmatter.\n" % (description, agent_file),
+        "",
+    )
+
+
+def test_definition_names_the_agent_file_by_absolute_path_from_a_relative_plugin_root(
+    root, tmp_path, capsys, monkeypatch
+):
+    plugin = tooled_plugin(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", "orch-lens-fidelity", plugin_root="plugin") == 0
+    assert capsys.readouterr() == (definition_lines(plugin.resolve(), "orch-lens-fidelity"), "")
+
+
+def test_definition_model_is_the_roles_antigravity_tier_local_then_global_else_inherit(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git = FakeGit(
+        toplevel=str(root),
+        local_config=[
+            ("orchestrator.antigravity.model.lens", "flash"),
+            ("orchestrator.model.reviewer", "opus"),
+            ("orchestrator.junie.model.auditor", "gpt-5"),
+        ],
+        global_config={
+            "orchestrator.antigravity.model.lens": "pro",
+            "orchestrator.antigravity.model.reviewer": "flash_lite",
+        },
+    )
+
+    for name, model in (
+        ("orch-lens-fidelity", "flash"),
+        ("orch-reviewer-spec", "flash_lite"),
+        ("orch-code-auditor", "inherit"),
+    ):
+        assert orch_agent(git, "definition", name, plugin_root=str(plugin)) == 0
+        assert capsys.readouterr() == (definition_lines(plugin, name, model), "")
+
+
+def test_definition_refuses_a_stored_tier_that_is_not_allowed_as_agent_get_does(
+    root, tmp_path, capsys
+):
+    plugin = tooled_plugin(tmp_path)
+    git = FakeGit(
+        toplevel=str(root),
+        global_config={"orchestrator.antigravity.model.lens": "gemini-3"},
+    )
+    refusal = (
+        "",
+        "orch: orchestrator.antigravity.model.lens is gemini-3 - not an allowed model"
+        " (want flash_lite|flash|pro|inherit)"
+        " - clear it: orch.sh agent clear lens --host antigravity --model --global\n",
+    )
+
+    assert orch_agent(git, "get", "lens", "--host", "antigravity") == 1
+    assert capsys.readouterr() == refusal
+    assert orch_agent(git, "definition", "orch-lens-fidelity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == refusal
+
+
+@pytest.mark.parametrize("argv, message", [
+    ((), "orch: agent definition needs an agent name\n"),
+    (("orch-lens-fidelity", "extra"), "orch: usage: orch.sh agent definition <agent>\n"),
+    (("orch-lens-bogus",),
+     "orch: unknown agent orch-lens-bogus (no agents/orch-lens-bogus.md in the plugin)\n"),
+    (("orch-bogus",), "orch: unknown agent orch-bogus (no agents/orch-bogus.md in the plugin)\n"),
+    (("../agents/orch-fixer",),
+     "orch: unknown agent ../agents/orch-fixer (no agents/../agents/orch-fixer.md in the plugin)\n"),
+    (("orch-autopilot-planner",),
+     "orch: agent orch-autopilot-planner has no role - it runs on Claude Code only\n"),
+])
+def test_definition_refuses_no_name_an_unknown_agent_and_the_role_less_planner(
+    root, tmp_path, capsys, argv, message
+):
+    plugin = tooled_plugin(tmp_path)
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", message)
+
+
+@pytest.mark.parametrize("head", [
+    "---\nname: orch-fixer\n",
+    "---\nname: orch-fixer\ndescription:\n",
+    "---\nname: orch-fixer\ndescription:   \n",
+    "---\nname: orch-fixer\ndescription: >\n  Fixes\n  things.\n",
+    "---\nname: orch-fixer\ndescription: |\n  Fixes things.\n",
+    "---\nname: orch-fixer\ndescription: Fixes\n  things.\n",
+    "---\nname: orch-fixer\ndescription: Fixes things.\ndescription: Again.\n",
+    "name: orch-fixer\ndescription: Fixes things.\n",
+], ids=["missing", "empty", "blank", "folded", "literal", "continued", "repeated", "no-frontmatter"])
+def test_definition_refuses_an_agent_with_no_one_line_description(root, tmp_path, capsys, head):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-fixer.md").write_text(
+        "%stools: [Read]\n---\n\ndescription: not the frontmatter's.\n" % head,
+        encoding="utf-8",
+    )
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", "orch-fixer", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: agent orch-fixer has no one-line description\n")
 
 
 def test_show_lists_all_roles_for_each_host_in_table_order_marking_invalid_values(root, capsys):
@@ -1205,6 +1359,16 @@ def test_sync_names_the_first_unreadable_plugin_agent_in_listing_order(
 
     assert orch_agent(git, "sync", plugin_root=str(plugin)) == 1
     assert capsys.readouterr() == ("", "orch: agent sync: cannot read %s\n" % first)
+
+
+@pytest.mark.parametrize("how", UNREADABLE)
+def test_definition_refuses_an_agent_file_it_cannot_read(root, tmp_path, capsys, how):
+    plugin = fake_plugin(tmp_path)
+    path = unreadable_agent(plugin, "orch-fixer", how)
+    git = FakeGit(toplevel=str(root))
+
+    assert orch_agent(git, "definition", "orch-fixer", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: agent definition: cannot read %s\n" % path)
 
 
 def test_set_and_clear_skip_trailing_sync_on_config_error(root, tmp_path, capsys):

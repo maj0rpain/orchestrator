@@ -178,6 +178,15 @@ orch.sh - deterministic operations for the orchestrator flow
                               then global, else inherit - for --host
                               antigravity one line, `model <tier|inherit>`;
                               refuses a disallowed value, naming its key
+  agent definition <agent>    print the four lines a skill on Antigravity
+                              defines the plugin agent <agent> with: `name
+                              <agent>-defined`, `description <its one-line
+                              description>`, `model <tier|inherit>` - the
+                              role's Antigravity tier, as agent get --host
+                              antigravity reads it - and `system-prompt`,
+                              naming the plugin's own agents/<agent>.md by
+                              absolute path; refuses an unknown or role-less
+                              agent, or one with no one-line description
   agent roles                 print the agent setting's roles, one per line
   agent sync [--host junie|antigravity]
                               write, refresh and delete this checkout's

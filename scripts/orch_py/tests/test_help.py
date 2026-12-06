@@ -43,6 +43,7 @@ def test_help_prints_the_golden_text_byte_for_byte(capsys, argv):
     "issue publish", "pr publish", "pr release [--force] <title> <body-file>", "pr open",
     "ticket publish", "ticket next", "ticket close", "ticket reset",
     "branch retire", "branch create", "branch off", "redo review", "redo spec",
+    "agent definition <agent>",
 ])
 def test_help_documents_the_entry(capsys, entry):
     assert entry in help_text(capsys)

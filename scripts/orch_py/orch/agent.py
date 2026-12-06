@@ -5,8 +5,10 @@ through an immutable data-driven HostSpec table, plus copy-sync of the
 plugin's agents into each syncing host's copy directory: .junie/agents/ for
 Junie (ADR-0052), carrying the role's setting, and .agents/agents/ for
 Antigravity (ADR-0069), carrying Antigravity CLI tool names, mainAgent: false
-and the role's tier. Every host difference - setting kinds, copy fields,
-display name, host-only doctor checks - lives in that table's rows."""
+and the role's tier, and the definition an Antigravity skill starts an
+agent from when the session has no current copy of it. Every host
+difference - setting kinds, copy fields, display name, host-only doctor
+checks - lives in that table's rows."""
 from __future__ import annotations
 
 import json
@@ -34,7 +36,7 @@ from orch.git import Git
 from orch.host import host_detect
 
 # The verbs, in the unknown-op message's order.
-OPS = "set|show|clear|get|sync|roles"
+OPS = "set|show|clear|get|definition|sync|roles"
 
 # The roles, in the order show and roles print them. The list lives here alone.
 AGENT_ROLES: Tuple[str, ...] = (
@@ -411,18 +413,26 @@ def _get(args: List[str], cache: ConfigCache) -> int:
     else:
         die(usage)
     agent_require_role(role)
-    lines: List[str] = []
-    for kind in HOST_SPECS[host].kinds:
-        value, src = cache.lookup(kind, role, host)
-        if not agent_allowed(kind, value, host):
-            key = agent_key(host, kind, role)
-            die(
-                "%s is %s - not an allowed %s (want %s) - clear it: %s"
-                % (key, value, kind, agent_values(kind, host), agent_clear_cmd(host, kind, role, src))
-            )
-        lines.append("%s %s\n" % (kind, value))
+    lines = [
+        "%s %s\n" % (kind, agent_effective(cache, kind, role, host))
+        for kind in HOST_SPECS[host].kinds
+    ]
     sys.stdout.write("".join(lines))
     return 0
+
+
+def agent_effective(cache: ConfigCache, kind: str, role: str, host: str) -> str:
+    """<role>'s effective <kind> on <host>, looked up local, then global,
+    else inherit; dies naming its key, the allowed values and the clear
+    remedy when the stored value is not allowed."""
+    value, src = cache.lookup(kind, role, host)
+    if not agent_allowed(kind, value, host):
+        key = agent_key(host, kind, role)
+        die(
+            "%s is %s - not an allowed %s (want %s) - clear it: %s"
+            % (key, value, kind, agent_values(kind, host), agent_clear_cmd(host, kind, role, src))
+        )
+    return value
 
 
 def agent_shape_ere(glob: str) -> str:
@@ -437,6 +447,71 @@ def agent_role_of(name: str) -> Optional[str]:
         if re.fullmatch(agent_shape_ere(glob), name) is not None:
             return role
     return None
+
+
+# The host whose subagent types agent definition prints: only Antigravity
+# defines an agent at call time.
+DEFINITION_HOST = "antigravity"
+
+
+# A description: value that opens a YAML block scalar, whose text is on the
+# lines below it.
+_BLOCK_SCALAR = re.compile(r"[|>][-+0-9]*")
+
+
+def _description(lines: List[str]) -> Optional[str]:
+    """The description: value in the frontmatter of an agent file of
+    <lines>; None unless exactly one description: line holds it, non-empty
+    and whole - no block scalar, no indented line carrying it on."""
+    if not lines or lines[0] != "---":
+        return None
+    end = next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
+    frontmatter = lines[1:end]
+    at = [i for i, line in enumerate(frontmatter) if line.startswith("description:")]
+    if len(at) != 1:
+        return None
+    line = at[0]
+    value = frontmatter[line][len("description:"):].strip()
+    carried_on = line + 1 < len(frontmatter) and frontmatter[line + 1][:1] in (" ", "\t")
+    if not value or _BLOCK_SCALAR.fullmatch(value) or carried_on:
+        return None
+    return value
+
+
+def _definition(args: List[str], cache: ConfigCache, plugin_root: str) -> int:
+    """`orch.sh agent definition <agent>`: the four values a skill on
+    Antigravity defines the plugin agent <agent> with, read from the
+    plugin's own agent file under <plugin_root> and the role's Antigravity
+    tier in <cache>."""
+    if not args:
+        die("agent definition needs an agent name")
+    if len(args) > 1:
+        die("usage: orch.sh agent definition <agent>")
+    name = args[0]
+    agents_dir = os.path.join(os.path.abspath(plugin_root), "agents")
+    # Checked against the listing before any path is built from it, so a
+    # name that walks out of agents/ is unknown too.
+    if name + ".md" not in _list_orch_md(agents_dir):
+        die("unknown agent %s (no agents/%s.md in the plugin)" % (name, name))
+    role = agent_role_of(name)
+    if role is None:
+        die("agent %s has no role - it runs on Claude Code only" % name)
+    path = os.path.join(agents_dir, name + ".md")
+    text = read_raw(path)
+    if text is None:
+        die("agent definition: cannot read %s" % path)
+    description = _description(lines_of(text))
+    if description is None:
+        die("agent %s has no one-line description" % name)
+    model = agent_effective(cache, "model", role, DEFINITION_HOST)
+    sys.stdout.write(
+        "name %s-defined\n"
+        "description %s\n"
+        "model %s\n"
+        "system-prompt You are %s. Read %s and follow its body as your brief;"
+        " ignore its frontmatter.\n" % (name, description, model, name, path)
+    )
+    return 0
 
 
 def agent_copy_marked(path: str) -> bool:
@@ -944,7 +1019,8 @@ def run(
     """`orch.sh agent <op> ...` in the checkout root <root> cli.main
     resolved: the real git adapter, the process's environment, and the
     installed plugin's root unless a test hands in others. set, clear and
-    sync run in the one sync context built here."""
+    sync run in the one sync context built here, and definition reads its
+    plugin root."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op = argv[0] if argv else ""
@@ -958,6 +1034,8 @@ def run(
     if op == "get":
         return _get(argv[1:], cache)
     context = sync_context(cache, root, plugin_root)
+    if op == "definition":
+        return _definition(argv[1:], cache, context.plugin_root)
     if op == "set":
         return _set(argv[1:], context)
     if op == "clear":
