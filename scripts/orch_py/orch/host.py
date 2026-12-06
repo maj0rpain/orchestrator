@@ -15,8 +15,9 @@ from typing import Mapping
 
 from orch.common import die
 
-# The hosts the nouns and hooks branch on, each named once here: a mistyped
-# host is a NameError, never a silent fall-through to another host's path.
+# The hosts the host module and the hooks branch on, each named once here: a
+# mistyped host is a NameError, never a silent fall-through to another host's
+# path.
 CLAUDE = "claude"
 JUNIE = "junie"
 ANTIGRAVITY = "antigravity"
