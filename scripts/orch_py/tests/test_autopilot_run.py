@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot, snapshot
+from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -950,12 +950,11 @@ def test_unreadable_comments_still_write_the_limit_file(w):
 
 def test_claims_that_cannot_be_read_at_the_end_die_touching_nothing(w, capsys):
     w.seed.fail_after("adapter_claim_list", 1, "HTTP 500 claims")
-    before = snapshot(w.store)
+    before = w.seed.settled()
 
     assert ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2)) == 1
     assert "could not list the claims on origin" in capsys.readouterr().err
-    assert {k: v for k, v in snapshot(w.store).items() if not k.startswith("fail")} == {
-        k: v for k, v in before.items() if not k.startswith("fail")}
+    assert w.seed.settled() == before
     assert w.limit() is None
 
 

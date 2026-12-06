@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import snapshot, until, writable_after
+from conftest import snapshot, until, writable_after, write
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
@@ -247,8 +247,8 @@ def test_label_create_adds_a_missing_label_and_fails_on_one_in_any_casing(seed, 
         " and description\n"
     )
     assert seed.repo_labels() == [
-        "Bug\td73a4a\tSomething is wrong",
-        "finding-bundle\tc5def5\tSeveral filed findings worked as one",
+        ("Bug", "d73a4a", "Something is wrong"),
+        ("finding-bundle", "c5def5", "Several filed findings worked as one"),
     ]
 
 
@@ -261,9 +261,9 @@ def test_label_upsert_rewrites_a_label_in_its_casing_and_adds_a_missing_one(seed
     gh.label_upsert("review:major", "d93f0b", "Review finding filed at major severity")
 
     assert seed.repo_labels() == [
-        "nit\tc5def5\tSmall",
-        "Bug\tffffff\tRewritten",
-        "review:major\td93f0b\tReview finding filed at major severity",
+        ("nit", "c5def5", "Small"),
+        ("Bug", "ffffff", "Rewritten"),
+        ("review:major", "d93f0b", "Review finding filed at major severity"),
     ]
 
 
@@ -1089,23 +1089,16 @@ EARLIER = "b" * 40
 
 def test_the_review_reads_of_a_store_written_raw_answer_as_the_store_holds_them(store):
     # The store as its layout writes it, raw.
-    for n, head, base in ((7, "topic", "main"), (8, "other", "next"), (9, "bare", "main")):
-        pr = store / "prs" / str(n)
-        pr.mkdir(parents=True)
-        (pr / "state").write_text("OPEN\n")
-        (pr / "head").write_text(head + "\n")
-        (pr / "base").write_text(base + "\n")
-    (store / "prs" / "7" / "head_oid").write_text(HEAD + "\n")
-    (store / "prs" / "7" / "commits").write_text("%s\n%s\n" % (EARLIER, HEAD))
-    (store / "prs" / "7" / "url").write_text("https://ghe.example.com/x/y/pull/7\n")
-    (store / "prs" / "9" / "head_oid").write_text("")
-    for name in ("protection", "rules", "job_logs"):
-        (store / name).mkdir()
-    (store / "protection" / "main").write_text("build\nlint\n")
-    (store / "rules" / "main").write_text("deletion\nrequired_status_checks\n")
-    (store / "check_runs").write_text("main\n%s\n" % EARLIER)
-    (store / "statuses").write_text("next\n")
-    (store / "job_logs" / "77").write_text("build\tstep\tline one\n")
+    plant(store, {
+        "prs/7/state": "OPEN\n", "prs/7/head": "topic\n", "prs/7/base": "main\n",
+        "prs/8/state": "OPEN\n", "prs/8/head": "other\n", "prs/8/base": "next\n",
+        "prs/9/state": "OPEN\n", "prs/9/head": "bare\n", "prs/9/base": "main\n",
+        "prs/7/head_oid": HEAD + "\n", "prs/7/commits": "%s\n%s\n" % (EARLIER, HEAD),
+        "prs/7/url": "https://ghe.example.com/x/y/pull/7\n", "prs/9/head_oid": "",
+        "protection/main": "build\nlint\n", "rules/main": "deletion\nrequired_status_checks\n",
+        "check_runs": "main\n%s\n" % EARLIER, "statuses": "next\n",
+        "job_logs/77": "build\tstep\tline one\n",
+    })
     gh = fake(store)
 
     assert gh.pr_url_head(7) == ("https://ghe.example.com/x/y/pull/7", HEAD)
@@ -1492,12 +1485,53 @@ def test_the_edge_readers_answer_the_lists_in_order_empty_where_absent(seed):
     assert (seed.sub_issues_of(11), seed.blockers_of(12)) == ([], [])
 
 
-def test_the_repo_labels_read_back_as_their_lines_none_where_absent(seed):
+def test_the_repo_labels_read_back_as_tuples_in_store_order_none_where_absent(seed):
     assert seed.repo_labels() == []
+    seed.label("wip", "", "")
     seed.label("bug", "d73a4a", "Something is wrong")
-    seed.label_names("bug", "wip")
 
-    assert seed.repo_labels() == ["bug\t\t", "wip\t\t"]
+    assert seed.repo_labels() == [("wip", "", ""), ("bug", "d73a4a", "Something is wrong")]
+
+
+def plant(store, files):
+    """Each of <files>, a layout path to its text, written raw into the
+    store."""
+    for name, text in files.items():
+        write(Path(store), name, raw=text)
+
+
+def test_the_settled_store_drops_the_fault_injection_and_read_side_bookkeeping(seed, store):
+    plant(store, {
+        "fail/adapter_issue_close": "boom\n", "fail/adapter_issue_close.after": "1\n",
+        "fail/adapter_issue_close.times": "2\n", "lag/adapter_issue_state": "1\n",
+        "lag/adapter_issue_state.after": "1\n", "lag/adapter_issue_state.stale": "OPEN\n",
+        "checks/5/required.n": "1\n", "checks/5/all.n": "2\n", "checks/5/reads": "x\n",
+        "comment_reads": "5\n", "prs/5/evidence_reads": "x\n",
+        "checks/5/required": "green\n", "prs/5/state": "OPEN\n",
+    })
+
+    assert seed.settled() == {"checks/5/required": b"green\n", "prs/5/state": b"OPEN\n"}
+
+
+def test_the_settled_store_keeps_every_other_file_with_its_contents(seed, store):
+    kept = {"gh_calls": "api user\n", "held": "42\n", "offline": "", "ratelimit": "limit\n",
+            "noauth": "", "labels": "bug\t\t\n", "issues/5/state": "OPEN\n",
+            "issues/5/comments/1/body": "Hi.\n", "claims/5": "5\th\t1\tspec\tt\n"}
+    plant(store, kept)
+
+    assert seed.settled() == {name: text.encode() for name, text in kept.items()}
+
+
+def test_the_settled_store_skips_a_hold_fifo_without_blocking(seed, store):
+    plant(store, {"issues/5/state": "OPEN\n"})
+    (store / "hold").mkdir()
+    os.mkfifo(str(store / "hold" / "adapter_label_upsert"))
+    answers = []
+    read = threading.Thread(target=lambda: answers.append(seed.settled()), daemon=True)
+    read.start()
+    read.join(5)
+
+    assert answers == [{"issues/5/state": b"OPEN\n"}]
 
 
 def test_comment_reads_count_the_issue_comment_reads_zero_before_any(seed, store):

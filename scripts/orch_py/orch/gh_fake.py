@@ -24,8 +24,13 @@ pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of, pr_base_of,
 pr_title_of and pr_labels_of for a PR; blockers_of and sub_issues_of. The
 rest read their files themselves: reason_of and duplicate_of for an issue;
 pr_numbers, repo_labels and comment_reads; and evidence_reads,
-checks_reads, reruns, gh_calls and claim_held. A single value it lacks
-reads as None, a list as empty.
+checks_reads, reruns, gh_calls and claim_held. repo_labels answers each
+label as a parsed (name, colour, description) tuple, in the store's order.
+A single value it lacks reads as None, a list as empty. One reader stands
+apart from these: settled answers raw files keyed by layout path, as
+conftest's snapshot does - every file the store holds with its contents,
+but the fault injection and the read-side bookkeeping the layout below
+names, and skipping a hold/<operation> fifo.
 
 The store's layout (#280), the one statement of it:
 
@@ -88,6 +93,8 @@ The store's layout (#280), the one statement of it:
                     order the edges were added
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
+                    (every file under fail/ and lag/ is fault injection a
+                    test seeds)
   fail/<operation>.after
                     a countdown: while above zero, each call of that
                     operation succeeds despite fail/<operation> and counts it
@@ -177,13 +184,14 @@ The store's layout (#280), the one statement of it:
 """
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import shutil
 import socket
 import stat
 import time
-from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
 from orch.common import file_lines, file_write, plain_number, read_raw, read_text, stderr_write
@@ -1384,6 +1392,13 @@ class FakeGh:
             os.remove(path)
 
 
+# The store files FakeStore.settled drops, as layout-path patterns: the
+# fault injection under fail/ and lag/ that tests seed, and the read-side
+# bookkeeping the fake moves as it reads.
+SETTLED_DROPS = ("fail/*", "lag/*", "checks/*/*.n", "checks/*/reads", "comment_reads",
+                 "prs/*/evidence_reads")
+
+
 class FakeStore:
     """Seeds the store at <store> and reads it back, in the layout this
     module's docstring states. The readers - state_of, labels_of, title_of,
@@ -1393,7 +1408,8 @@ class FakeStore:
     comment_reads, evidence_reads, checks_reads, reruns, gh_calls and
     claim_held - answer parsed values: a single value its trailing newline
     dropped, or None where absent; a body raw, or None; a list empty where
-    absent."""
+    absent. settled, apart from them, answers raw files keyed by layout
+    path."""
 
     def __init__(self, store: str) -> None:
         self.store = store
@@ -1692,14 +1708,31 @@ class FakeStore:
         none."""
         return _sub_issues(self.store, parent)
 
-    def repo_labels(self) -> List[str]:
-        """The repo's labels, each its "<name><TAB><colour><TAB><description>"
-        line; none where the repo has none."""
-        return _lines(_store_path(self.store, "labels"))
+    def repo_labels(self) -> List[Tuple[str, str, str]]:
+        """The repo's labels in the store's order, each (name, colour,
+        description); none where the repo has none."""
+        return real.parse_label_details(read_raw(_store_path(self.store, "labels")) or "")
 
     def comment_reads(self) -> int:
         """How many issue-comment reads the fake made."""
         return len(file_lines(_store_path(self.store, "comment_reads")))
+
+    def settled(self) -> Dict[str, bytes]:
+        """Every file the store holds, its layout path to its contents, but
+        the bookkeeping SETTLED_DROPS names - the store a run leaves, to
+        compare before and after it. A hold/<operation> fifo is skipped:
+        it holds nothing, and opening it would block."""
+        files = {}
+        for directory, _, names in os.walk(self.store):
+            for name in names:
+                path = os.path.join(directory, name)
+                relative = os.path.relpath(path, self.store)
+                dropped = any(fnmatch.fnmatchcase(relative, drop) for drop in SETTLED_DROPS)
+                if dropped or stat.S_ISFIFO(_mode(path)):
+                    continue
+                with open(path, "rb") as f:
+                    files[relative] = f.read()
+        return files
 
     def fail(self, operation: str, stderr: Optional[str] = None) -> None:
         """Every later call of the operation fails with <stderr>, default

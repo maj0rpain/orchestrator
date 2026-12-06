@@ -121,8 +121,12 @@ def seed(store):
     pr_state_of, pr_body_of, pr_comments_of, draft_of, pr_head_of,
     pr_base_of, pr_title_of and pr_labels_of for a PR; pr_numbers,
     blockers_of, sub_issues_of, repo_labels and comment_reads; and
-    evidence_reads, checks_reads, reruns, gh_calls and claim_held. A single
-    value the store lacks reads as None, a list as empty."""
+    evidence_reads, checks_reads, reruns, gh_calls and claim_held.
+    repo_labels answers each label as a parsed (name, colour, description)
+    tuple, in the store's order. A single value the store lacks reads as
+    None, a list as empty. One more reader, settled, answers raw files keyed
+    by layout path, as snapshot does: the whole store but its fault
+    injection and read-side bookkeeping."""
     return FakeStore(str(store))
 
 
