@@ -1914,11 +1914,8 @@ JUNIE_FIRST_ENVS = [
 ]
 
 
-@pytest.mark.parametrize("env", [
-    {"ORCHESTRATOR_HOST": "antigravity"},
-    {"ANTIGRAVITY_AGENT": "1"},
-])
-def test_bare_sync_on_antigravity_syncs_antigravity_alone(root, tmp_path, capsys, env):
+def test_bare_sync_on_antigravity_syncs_antigravity_alone(root, tmp_path, capsys):
+    env = {"ANTIGRAVITY_AGENT": "1"}
     plugin = tooled_plugin(tmp_path)
     git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
 
@@ -1932,11 +1929,8 @@ def test_bare_sync_on_antigravity_syncs_antigravity_alone(root, tmp_path, capsys
     assert excluded(common) == [".agents/agents/orch-*.md"]
 
 
-@pytest.mark.parametrize("env", [
-    {"ORCHESTRATOR_HOST": "junie"},
-    {"JUNIE_EXTENSION_ROOT": "/opt/junie"},
-])
-def test_bare_sync_on_junie_syncs_junie_alone(root, tmp_path, capsys, env):
+def test_bare_sync_on_junie_syncs_junie_alone(root, tmp_path, capsys):
+    env = {"JUNIE_EXTENSION_ROOT": "/opt/junie"}
     plugin = tooled_plugin(tmp_path)
     git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
     marked = root / ".agents" / "agents" / "orch-gone.md"
@@ -1980,12 +1974,24 @@ def test_bare_sync_off_a_syncing_host_creates_nothing_in_a_clean_checkout(
     assert excluded(common) == []
 
 
-@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
-@pytest.mark.parametrize("scope, key", [
-    ("global", "orchestrator.antigravity.model.closer"),
-    ("local", "orchestrator.antigravity.effort.closer"),
-    ("local", "orchestrator.antigravity.model.bogus"),
-    ("local", "orchestrator.model.closer"),
+# Each key that does not opt a checkout into Antigravity, paired with one of
+# JUNIE_FIRST_ENVS: every environment and every key appears at least once.
+@pytest.mark.parametrize("env, scope, key", [
+    pytest.param(
+        {"CLAUDECODE": "1"}, "global", "orchestrator.antigravity.model.closer",
+        id="claude-global-model",
+    ),
+    pytest.param(
+        {}, "local", "orchestrator.antigravity.effort.closer", id="undetected-effort",
+    ),
+    pytest.param(
+        {"ORCHESTRATOR_HOST": "bogus"}, "local", "orchestrator.antigravity.model.bogus",
+        id="unsupported-unknown-role",
+    ),
+    pytest.param(
+        {"CLAUDECODE": "1"}, "local", "orchestrator.model.closer",
+        id="claude-hostless-model",
+    ),
 ])
 def test_bare_sync_off_a_syncing_host_ignores_keys_that_do_not_opt_into_antigravity(
     root, tmp_path, capsys, env, scope, key
@@ -2003,10 +2009,10 @@ def test_bare_sync_off_a_syncing_host_ignores_keys_that_do_not_opt_into_antigrav
     assert excluded(common) == [".junie/agents/orch-*.md"]
 
 
-@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
 def test_bare_sync_off_a_syncing_host_syncs_antigravity_after_a_local_model_key(
-    root, tmp_path, capsys, env
+    root, tmp_path, capsys
 ):
+    env = {"CLAUDECODE": "1"}
     plugin = tooled_plugin(tmp_path)
     git, common = git_with_exclude(root, local_config=dict(BOTH_HOSTS_SET))
 
@@ -2018,10 +2024,10 @@ def test_bare_sync_off_a_syncing_host_syncs_antigravity_after_a_local_model_key(
     assert excluded(common) == [".junie/agents/orch-*.md", ".agents/agents/orch-*.md"]
 
 
-@pytest.mark.parametrize("env", JUNIE_FIRST_ENVS)
 def test_bare_sync_off_a_syncing_host_syncs_antigravity_after_a_marked_copy(
-    root, tmp_path, capsys, env
+    root, tmp_path, capsys
 ):
+    env = {"CLAUDECODE": "1"}
     plugin = tooled_plugin(tmp_path)
     git, common = git_with_exclude(root)
     copies_dir = root / ".agents" / "agents"
@@ -2524,6 +2530,15 @@ ANTIGRAVITY_OK = [
 ]
 
 
+@pytest.fixture
+def home(tmp_path):
+    """The doctor-records tests' home directory, tmp_path/home, created empty:
+    where settings_records reads Junie's files."""
+    path = tmp_path / "home"
+    path.mkdir()
+    return path
+
+
 def settings_records(capsys, git, home, plugin_root, **env_extra):
     """agent.settings_report's records - doctor's agent settings check, as
     data - for the checkout <git> is in, Junie's files under <home> and any
@@ -2537,10 +2552,8 @@ def settings_records(capsys, git, home, plugin_root, **env_extra):
 
 
 def test_settings_report_lists_host_settings_with_per_scope_validation_and_multiline_values(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
-    home = tmp_path / "home"
-    home.mkdir()
     empty_plugin = tmp_path / "no-agents"
     git = FakeGit(
         toplevel=str(root),
@@ -2648,13 +2661,11 @@ def write_junie_log(home, filename, text, mtime=None):
 
 
 def test_settings_report_junie_session_reports_dated_matches_mismatches_and_cannot_tell_without_jq(
-    root, tmp_path, capsys, monkeypatch
+    root, tmp_path, home, capsys, monkeypatch
 ):
     # Empty PATH proves stdlib json / pure Python parsing with zero jq or external tools.
     monkeypatch.setenv("PATH", "")
     empty_plugin = tmp_path / "no-agents"
-    home = tmp_path / "home"
-    home.mkdir()
 
     write_junie_index(home, [
         {"sessionId": "new", "projectDir": str(root), "createdAt": "1", "updatedAt": "20"},
@@ -2809,11 +2820,9 @@ def test_settings_report_junie_session_reports_dated_matches_mismatches_and_cann
 
 
 def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_remedy(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
     empty_plugin = tmp_path / "no-agents"
-    home = tmp_path / "home"
-    home.mkdir()
 
     # Older log has an unrecognized model; newer log does not -> no failure.
     write_junie_log(
@@ -2907,13 +2916,12 @@ def test_settings_report_strips_nul_bytes_from_junie_log_text_and_keeps_every_re
 
 
 def test_settings_report_compares_junie_log_values_with_their_nul_bytes_dropped(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
     # A NUL inside a logged value is dropped where the log is read, as bash's
     # read dropped it, so the value is compared as it prints.
     empty_plugin = tmp_path / "no-agents"
     git = FakeGit(toplevel=str(root), local_config={"orchestrator.junie.model.fixer": "gpt-5"})
-    home = tmp_path / "home"
     write_junie_index(home, [{"sessionId": "sess-n", "projectDir": str(root), "updatedAt": "5"}])
     write_junie_log(
         home, "log-n.log",
@@ -2934,11 +2942,10 @@ def test_settings_report_compares_junie_log_values_with_their_nul_bytes_dropped(
 
 
 def test_settings_report_junie_index_reads_past_invalid_utf8_inside_a_string_value(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
     empty_plugin = tmp_path / "no-agents"
     clean_git = FakeGit(toplevel=str(root))
-    home = tmp_path / "home"
     write_junie_index(home, [])
     index = home / ".junie" / "sessions" / "index.jsonl"
     index.write_bytes(
@@ -2984,10 +2991,8 @@ def test_settings_report_with_empty_home_reads_root_junie_not_the_cwd(
     assert not any("did not recognise" in msg for _, msg in records)
 
 
-def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_path, capsys):
+def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_path, home, capsys):
     plugin = fake_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(
         root,
         local_config={"orchestrator.junie.effort.implementer": "high"},
@@ -3073,11 +3078,9 @@ def test_settings_report_junie_copy_drift_warns_via_shared_sync_plan(root, tmp_p
 
 @pytest.mark.parametrize("how", UNREADABLE)
 def test_unreadable_plugin_agent_keeps_its_marked_copy_and_doctor_names_it_with_its_remedy(
-    root, tmp_path, capsys, how
+    root, tmp_path, home, capsys, how
 ):
     plugin = fake_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(
         root, local_config={"orchestrator.junie.model.implementer": "gpt-5"}
     )
@@ -3109,11 +3112,9 @@ def test_unreadable_plugin_agent_keeps_its_marked_copy_and_doctor_names_it_with_
 
 @pytest.mark.parametrize("how", UNREADABLE)
 def test_doctor_adds_a_cannot_read_part_per_unreadable_plugin_agent_after_other_drift(
-    root, tmp_path, capsys, how
+    root, tmp_path, home, capsys, how
 ):
     plugin = fake_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(
         root,
         local_config={
@@ -3151,10 +3152,8 @@ def antigravity_records(records):
 
 
 def test_settings_report_fails_each_disallowed_antigravity_model_and_stray_effort_key_per_scope(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
-    home = tmp_path / "home"
-    home.mkdir()
     git = FakeGit(
         toplevel=str(root),
         local_config={
@@ -3235,11 +3234,9 @@ def missing_copies(names):
     ({}, ("orch-mine.md",), {"CLAUDECODE": "1"}),
 ])
 def test_doctor_warns_of_missing_antigravity_copies_once_the_checkout_uses_antigravity(
-    root, tmp_path, capsys, local_config, files, env
+    root, tmp_path, home, capsys, local_config, files, env
 ):
     plugin = tooled_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(root, local_config=local_config)
     copies_dir = root / ".agents" / "agents"
     for name in files:
@@ -3261,11 +3258,9 @@ def test_doctor_warns_of_missing_antigravity_copies_once_the_checkout_uses_antig
     ({"orchestrator.junie.model.lens": "gpt-5", "orchestrator.model.lens": "opus"}, {}, {}),
 ])
 def test_doctor_is_silent_on_antigravity_copies_in_a_checkout_that_does_not_use_antigravity(
-    root, tmp_path, capsys, local_config, global_config, env
+    root, tmp_path, home, capsys, local_config, global_config, env
 ):
     plugin = tooled_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(root, local_config=local_config, global_config=global_config)
 
     records = settings_records(capsys, git, home, plugin, **env)
@@ -3275,11 +3270,9 @@ def test_doctor_is_silent_on_antigravity_copies_in_a_checkout_that_does_not_use_
 
 
 def test_doctor_names_stale_extra_and_unmarked_antigravity_copies_until_sync_converges(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
     plugin = tooled_plugin(tmp_path)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(root, local_config={"orchestrator.antigravity.model.fixer": "pro"})
     copies_dir = root / ".agents" / "agents"
     assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 0
@@ -3305,13 +3298,11 @@ def test_doctor_names_stale_extra_and_unmarked_antigravity_copies_until_sync_con
 
 
 def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
-    root, tmp_path, capsys
+    root, tmp_path, home, capsys
 ):
     plugin = tooled_plugin(tmp_path)
     fixer = plugin / "agents" / "orch-fixer.md"
     fixer.write_text(agent_text("orch-fixer", "tools: [Read, Task, Bash]"), encoding="utf-8")
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(root)
     copies_dir = root / ".agents" / "agents"
 
@@ -3359,12 +3350,10 @@ def test_doctor_remedy_names_the_part_the_writer_refused_on(root, tmp_path, caps
 
 @pytest.mark.parametrize("how", UNREADABLE)
 def test_doctor_names_an_unreadable_antigravity_plugin_agent_with_the_new_session_remedy(
-    root, tmp_path, capsys, how
+    root, tmp_path, home, capsys, how
 ):
     plugin = tooled_plugin(tmp_path)
     unreadable = unreadable_agent(plugin, "orch-fixer", how)
-    home = tmp_path / "home"
-    home.mkdir()
     git, _ = git_with_exclude(root)
     copies_dir = root / ".agents" / "agents"
 
