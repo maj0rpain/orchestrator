@@ -1670,6 +1670,19 @@ def test_antigravity_sync_dies_naming_an_untranslatable_agent_before_any_write(
     assert not (common / "info" / "exclude").exists()
 
 
+def test_antigravity_sync_plan_names_the_tools_line_as_the_part_to_fix(root, tmp_path):
+    plugin = tooled_plugin(tmp_path)
+    (plugin / "agents" / "orch-fixer.md").write_text(
+        agent_text("orch-fixer", "tools: [Read, Task, Bash]"), encoding="utf-8"
+    )
+    git, _ = git_with_exclude(root)
+    context = agent.sync_context(agent.ConfigCache(git), str(root), str(plugin))
+
+    plan = agent.agent_sync_plan(context, "antigravity")
+
+    assert [(u.name, u.part) for u in plan.untranslatable] == [("orch-fixer", "the tools: line")]
+
+
 def test_antigravity_sync_skips_a_role_less_agent_whatever_its_tools(root, tmp_path, capsys):
     plugin = tooled_plugin(tmp_path)
     (plugin / "agents" / "orch-autopilot-planner.md").write_text(
@@ -3318,6 +3331,30 @@ def test_doctor_fails_naming_an_untranslatable_plugin_agent_and_carries_on(
             " --host antigravity, then start a new agy session" % fixer,
         ),
     ] + antigravity_drift(copies_dir, missing_copies(others))
+
+
+def test_doctor_remedy_names_the_part_the_writer_refused_on(root, tmp_path, capsys, monkeypatch):
+    plugin = tooled_plugin(tmp_path)
+    fixer = plugin / "agents" / "orch-fixer.md"
+    home = tmp_path / "home"
+    home.mkdir()
+    git, _ = git_with_exclude(root)
+    translate = agent.antigravity_copy_content
+
+    def refuse_the_fixer(agent_text, model):
+        if "name: orch-fixer\n" in agent_text:
+            raise agent.UntranslatableAgentError("has no description", "the description: line")
+        return translate(agent_text, model)
+
+    monkeypatch.setattr(agent, "antigravity_copy_content", refuse_the_fixer)
+
+    records = settings_records(capsys, git, home, plugin, ORCHESTRATOR_HOST="antigravity")
+
+    assert (
+        "remedy",
+        "fix the description: line of %s or reinstall the plugin, then run orch.sh agent sync"
+        " --host antigravity, then start a new agy session" % fixer,
+    ) in records
 
 
 @pytest.mark.parametrize("how", UNREADABLE)

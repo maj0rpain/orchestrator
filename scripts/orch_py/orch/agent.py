@@ -99,13 +99,18 @@ class KindRule:
 # A syncing host's frontmatter writer: what agent sync writes for a plugin
 # agent whose file holds the text, given the role's copy value per kind
 # (an invalid or unset value already read as inherit). It raises
-# UntranslatableAgent when the host cannot take that agent as written.
+# UntranslatableAgentError when the host cannot take that agent as written.
 CopyWriter = Callable[[str, Mapping[str, str]], str]
 
 
-class UntranslatableAgent(Exception):
+class UntranslatableAgentError(Exception):
     """A plugin agent a syncing host's writer cannot turn into a copy: its
-    message says why, read after the agent's name."""
+    message says why, read after the agent's name, and its part names the
+    part of the agent file to fix, read after "fix"."""
+
+    def __init__(self, reason: str, part: str) -> None:
+        super().__init__(reason)
+        self.part = part
 
 
 # A host-only doctor check: (cache, checkout root, HOME, records), appending
@@ -242,13 +247,6 @@ def _copies(host: str) -> CopySpec:
     copies = HOST_SPECS[host].copies
     assert copies is not None, "%s is not a syncing host" % host
     return copies
-
-
-# The syncing hosts doctor's drift check, and bare agent sync off a syncing
-# host, plan in every checkout, in table order.
-ALWAYS_PLANNED_HOSTS: Tuple[str, ...] = tuple(
-    name for name in SYNC_HOSTS if _copies(name).always_planned
-)
 
 
 def default_plugin_root() -> str:
@@ -560,29 +558,35 @@ def agent_copy_content(agent_text: str, model: str, effort: str) -> str:
     return _marked_copy(lines, extra)
 
 
+# The part of a plugin agent's file a tools: refusal names, read after "fix".
+_TOOLS_PART = "the tools: line"
+
 # The flow list a plugin agent's tools: line must hold, as the refusals show it.
 _TOOLS_WANT = "want tools: [<tool>, ...], each one of %s" % "|".join(ANTIGRAVITY_TOOL_MAP)
 
 
-def _antigravity_tools(lines: List[str]) -> None:
+def _translate_tools_in_place(lines: List[str]) -> None:
     """Translates, in place, the tools: line inside the frontmatter of the
     agent file whose <lines> are given into Antigravity CLI tool names, in
-    order; raises UntranslatableAgent when there is no such line, it holds no
+    order; raises UntranslatableAgentError when there is no such line, it holds no
     flow list, or the list names a tool ANTIGRAVITY_TOOL_MAP has no name
     for."""
     end = _frontmatter_end(lines)
     at = next((i for i in range(1, end) if lines[i].startswith("tools:")), None)
     if at is None:
-        raise UntranslatableAgent("has no tools: line (%s)" % _TOOLS_WANT)
+        raise UntranslatableAgentError("has no tools: line (%s)" % _TOOLS_WANT, _TOOLS_PART)
     flow = re.fullmatch(r"tools:[ \t]*\[(.*)\][ \t]*", lines[at])
     if flow is None:
-        raise UntranslatableAgent("has a tools: line that is not a flow list (%s)" % _TOOLS_WANT)
+        raise UntranslatableAgentError(
+            "has a tools: line that is not a flow list (%s)" % _TOOLS_WANT, _TOOLS_PART
+        )
     inner = flow.group(1).strip()
     tools = [tool.strip() for tool in inner.split(",")] if inner else []
     for tool in tools:
         if tool not in ANTIGRAVITY_TOOL_MAP:
-            raise UntranslatableAgent(
-                "names tool %s, which has no Antigravity CLI name (%s)" % (tool, _TOOLS_WANT)
+            raise UntranslatableAgentError(
+                "names tool %s, which has no Antigravity CLI name (%s)" % (tool, _TOOLS_WANT),
+                _TOOLS_PART,
             )
     lines[at] = "tools: [%s]" % ", ".join(ANTIGRAVITY_TOOL_MAP[tool] for tool in tools)
 
@@ -592,9 +596,9 @@ def antigravity_copy_content(agent_text: str, model: str) -> str:
     holds <agent_text>: that text with its tools: flow list translated
     through ANTIGRAVITY_TOOL_MAP, and the marker, mainAgent: false and
     model: (only when not inherit) right after its opening ---. Raises
-    UntranslatableAgent when its tools cannot be translated."""
+    UntranslatableAgentError when its tools cannot be translated."""
     lines = lines_of(agent_text)
-    _antigravity_tools(lines)
+    _translate_tools_in_place(lines)
     extra = ["mainAgent: false"]
     if model != "inherit":
         extra.append("model: " + model)
@@ -613,12 +617,13 @@ class PlannedWrite:
 @dataclass(frozen=True)
 class UntranslatedAgent:
     """A wanted plugin agent the host's writer could not turn into a copy:
-    its name, its file's full path and the writer's reason, read after the
-    name."""
+    its name, its file's full path, the writer's reason, read after the
+    name, and the part of the file to fix, read after "fix"."""
 
     name: str
     path: str
     reason: str
+    part: str
 
 
 @dataclass(frozen=True)
@@ -710,8 +715,10 @@ def agent_sync_plan(context: SyncContext, host: str) -> SyncPlan:
             continue
         try:
             content = copies.writer(agent_text, values)
-        except UntranslatableAgent as reason:
-            untranslatable.append(UntranslatedAgent(name, agent_file, str(reason)))
+        except UntranslatableAgentError as refusal:
+            untranslatable.append(
+                UntranslatedAgent(name, agent_file, str(refusal), refusal.part)
+            )
             continue
         target = os.path.join(plan_dir, filename)
         state = "missing"
@@ -876,7 +883,7 @@ def agent_bare_sync_hosts(context: SyncContext, env: Mapping[str, str]) -> Tuple
         return (detected,)
     return tuple(
         host for host in SYNC_HOSTS
-        if host in ALWAYS_PLANNED_HOSTS or agent_opted_in(context, host)
+        if _copies(host).always_planned or agent_opted_in(context, host)
     )
 
 
@@ -1376,8 +1383,8 @@ def _check_sync_drift(
         ))
         records.append((
             "remedy",
-            "fix the tools: line of %s or reinstall the plugin, then run %s"
-            % (agent_untranslated.path, sync_remedy),
+            "fix %s of %s or reinstall the plugin, then run %s"
+            % (agent_untranslated.part, agent_untranslated.path, sync_remedy),
         ))
     missing, stale, extra = _changed_files(plan)
     refused = [name + ".md" for name in plan.refused]
