@@ -16,7 +16,7 @@ import pytest
 from conftest import (AUTOPILOT, PINNED_CLOCK, SESSIONS, TICKET_PARENT, FakeClock, Opens,
                       answered, committed, hold_flow, orch_review, rebasing, record, run_git,
                       run_git_failing, state_json, worktree_add, write)
-from orch import review, review_record
+from orch import review_record
 from orch.common import exclude_orch_dirs
 from orch.git import Git
 
