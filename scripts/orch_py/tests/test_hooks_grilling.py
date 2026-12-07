@@ -2,9 +2,10 @@
 when an interview skill loads on Claude Code (PostToolUse on Skill) or a
 planning entry point is named in a Junie prompt (UserPromptSubmit), it injects
 the planning message, and on Junie it asks the closing question again when a
-plan is confirmed (ADR-0025). On Antigravity it sends it on PreInvocation: on
-a turn's first model call whose prompt names an entry point, or after a
-read_file of a planning SKILL.md recorded it as pending.
+plan is confirmed (ADR-0025). On Antigravity it sends it on PreInvocation:
+on a root session's turn's first model call whose prompt names an entry
+point, or on a root session's model call after a read_file of a planning
+SKILL.md recorded it as pending; a subagent's model calls send nothing.
 
 The golden files of grilling/ are the bash hook-grilling.sh's output, captured
 before it was deleted, the plugin root written as <plugin root>: the port's
@@ -404,8 +405,8 @@ def test_a_payload_that_is_no_object_fails_open(hook_env, text):
 
 # --- Antigravity --------------------------------------------------------------
 #
-# On agy the hook runs on PreInvocation, matching a turn's first prompt, and on
-# PostToolUse read_file of a planning SKILL.md, which records planning as
+# On agy the hook runs on PreInvocation, matching a root session's turn's
+# first prompt, and on PostToolUse read_file of a planning SKILL.md, which records planning as
 # pending (the planning marker kind) for the next root PreInvocation to send.
 
 AGY_NEXT_REDO = "/orch-flow's **Next phase** and **Redo** sections"
@@ -534,6 +535,15 @@ def test_on_antigravity_a_subagent_s_model_call_neither_sends_nor_deletes_a_pend
     assert grilling.main(agy_prompt("", "sub", hook_repo, root="a10"), agy_env) == ("", "", 0)
     assert (pending(agy_env, "a10").exists(), armed(agy_env, "a10").exists()) == (True, False)
     assert RULES in agy_context(agy_prompt("", "a10", hook_repo, invocation=2), agy_env)
+
+
+def test_on_antigravity_a_subagent_s_first_prompt_naming_an_entry_point_sends_nothing(
+        hook_repo, agy_env):
+    assert grilling.main(agy_prompt("/grill-me x", "sub", hook_repo, root="a17"), agy_env) == \
+        ("", "", 0)
+    assert (armed(agy_env, "a17").exists(), armed(agy_env, "sub").exists(),
+            pending(agy_env, "a17").exists(), pending(agy_env, "sub").exists()) == \
+        (False, False, False, False)
 
 
 def test_on_antigravity_the_message_names_agy_s_ask_tool_and_its_flow_commands(hook_repo,

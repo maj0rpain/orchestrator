@@ -18,9 +18,9 @@ The payload's host tells the hosts apart; Claude Code's own UserPromptSubmit
 is ignored.
 
 Antigravity CLI: the root hooks.json runs it with `--host antigravity`, on
-PreInvocation and on PostToolUse for read_file. A turn's first model call
-(invocationNum 0) whose lastUserInput names an entry point, by Junie's
-grammar, gets the message. A read_file of this plugin's own
+PreInvocation and on PostToolUse for read_file. A root session's first
+model call of a turn (invocationNum 0) whose lastUserInput names an entry
+point, by Junie's grammar, gets the message. A read_file of this plugin's own
 orch-interview/SKILL.md (compared physically, ADR-0023) or of a grilling
 SKILL.md cannot inject context from PostToolUse on agy, so it records
 planning as pending - the planning marker kind, holding "closing" for a
