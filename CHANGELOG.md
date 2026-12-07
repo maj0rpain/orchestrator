@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.25
+
+The common-module tests' permission-refusing stub, `refused`, is now defined
+inside the one test that uses it, the parametrized removal-failure test, so
+every one-use raising stub in the common-module and fake-GitHub tests takes the
+same nested shape. No behaviour change.
+
 ## 7.3.24
 
 The grilling hook's tests name the grilling SKILL.md path `GRILLING_SKILL_FILE`,
