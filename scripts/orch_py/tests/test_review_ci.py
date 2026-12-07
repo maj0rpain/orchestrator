@@ -77,6 +77,10 @@ def still(block):
     return "orch: still running after %ss - run the same command again\n" % block
 
 
+# The two forms of review ci a case runs in: waiting, and --no-wait.
+FORMS = pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["wait", "no-wait"])
+
+
 def pushed(git, head, age):
     """<head> pushed to origin's topic <age> seconds before NOW, by the
     remote-tracking ref's reflog."""
@@ -155,7 +159,7 @@ def pushed_flow(flow, seed):
     return git
 
 
-@pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["waiting", "no-wait"])
+@FORMS
 def test_an_old_push_with_nothing_reported_is_none_without_waiting_the_grace(flow, seed, capsys,
                                                                             pushed_flow, argv):
     seed.checks(7, "required", "none", "green")
@@ -347,9 +351,6 @@ def test_several_earlier_commits_and_no_evidence_give_none_from_one_evidence_rea
 
     assert no_ci(evidence_flow, seed, capsys) == (0, NO_SIGNALS, "")
     assert seed.evidence_reads(7) == 1
-
-
-FORMS = pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["wait", "no-wait"])
 
 
 @FORMS

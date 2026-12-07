@@ -494,8 +494,9 @@ class _CiCall:
         if verdict == "none":
             # Only reachable with the grace spent or skipped: the detail line
             # says which, here rather than in ci_probe, so doctor's lines are
-            # unchanged. probe has already read the evidence for a `none`.
-            if self._no_ci:
+            # unchanged. probe has already read the evidence for a `none`,
+            # so no_ci() answers from that read with no new one.
+            if self.no_ci():
                 detail = NO_CI_SIGNALS % (self.base, self.base)
             else:
                 detail = "nothing reported before the %ss grace ran out" % self.grace
@@ -570,8 +571,6 @@ def review_ci_wait(call: _CiCall, root: str, env: Mapping[str, str],
     call.gh.limits.wait = total
     elapsed = total.taken()
     call.context(int(total.start))
-    if call.head and not total.limited_check():
-        return still_running(block)
     while True:
         lines, grace_none = call.probe(elapsed)
         if not total.limited_check():
