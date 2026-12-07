@@ -991,7 +991,7 @@ def test_a_docs_adr_that_is_no_directory_fails(capsys, seed, tmp_path, make):
     (lambda seed: None, "ok    sub-issues supported"),
     (lambda seed: seed.no_sub_issues(),
      "warn  sub-issues do not appear to be supported on this GitHub instance - breakdown"
-     " publish will fail at its sub-issue listing read (ticket_link) at spec time."),
+     " publish will fail at its sub-issue link (ticket_link) at spec time."),
     (lambda seed: seed.fail("adapter_sub_issues_supported", GH_502),
      "warn  sub-issues support could not be probed: HTTP 502: Bad Gateway"),
     (lambda seed: seed.fail_times("adapter_sub_issues_supported", 5),

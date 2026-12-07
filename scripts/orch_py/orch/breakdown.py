@@ -256,7 +256,8 @@ def publish(args: List[str], gh_of, root: str) -> int:
             gh = gh_of()
             if not gh.pin():
                 die(REPO_REMEDY)
-        if not n:
+        fresh = not n
+        if fresh:
             ticket = tickets[k]
             unmade = "could not create a temp file for ticket %s's body" % k
             with temp_text_file(ticket.body, unmade, unmade) as body_file:
@@ -266,10 +267,12 @@ def publish(args: List[str], gh_of, root: str) -> int:
             # Recorded before the link, so a rerun can tell "created,
             # unlinked" from "not created". A failed write dies here.
             breakdown_record(numbers, k, n, "created")
-        # Fresh or resumed alike: link only what is not yet linked, add only
-        # the blocking edges the ticket lacks, read it all back.
+        # A ticket created just now holds no link yet: link it and add every
+        # edge with nothing read first. One resumed from its created record
+        # may hold some from a run that died: link only what is not yet
+        # linked and add only the edges it lacks. Both are read back.
         _or_die_naming("ticket %s of the draft (#%s): the link failed" % (k, n),
-                       lambda: ticket_link(gh, parent, n, want))
+                       lambda: ticket_link(gh, parent, n, want, fresh=fresh))
         breakdown_record(numbers, k, n, "linked")
     text_file_write(directory + "/published", "",
                     "could not write the published marker %s/published" % directory)
