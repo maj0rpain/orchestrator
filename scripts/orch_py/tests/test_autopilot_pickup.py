@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hold_flow
+from conftest import hold_flow, write
 from orch.side_checkout import short_slug
 from test_autopilot_tick import API_LIMIT, NOW, ClaimListingCountingGh, Ticker
 
@@ -385,9 +385,7 @@ def test_a_hand_labelled_issue_gets_a_side_checkout_its_flow_and_the_minimal_pla
 
 def test_a_main_checkout_s_unreadable_state_still_gives_the_minimal_plan_host_fallbacks(p):
     p.issue(7, "Add the widget")
-    state = Path(p.main) / ".orchestrator" / "state.json"
-    state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text('{"slug":"other","host_fallbacks":fal')
+    write(Path(p.main), ".orchestrator/state.json", raw='{"slug":"other","host_fallbacks":fal')
 
     assert p.tick() == 0
     assert "\n## Host fallbacks\n\nNone\n" in p.seed.comments_of(7)[-1]

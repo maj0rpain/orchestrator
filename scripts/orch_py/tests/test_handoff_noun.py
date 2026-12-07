@@ -340,8 +340,7 @@ def test_post_requires_the_recorded_issue_before_validating(root, seed, capsys, 
 
 def test_post_refuses_an_unreadable_state_file_posting_nothing(root, seed, capsys, tmp_path):
     on_issue(seed)
-    state_json(root).parent.mkdir(parents=True, exist_ok=True)
-    state_json(root).write_text('{"phase": "spec", "issue": 7')
+    write(root, ".orchestrator/state.json", raw='{"phase": "spec", "issue": 7')
     before = snapshot(seed.store)
     path = write(tmp_path, "draft.md", raw=PLAN)
 
