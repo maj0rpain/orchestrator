@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.38
+
+`review known-items` in an autopilot flow now reads the flow issue's comments once per call, not once per handoff: the Handoff store gains `read_many`, one read of several handoffs, which `read` delegates to. The known-items file and every refusal are unchanged.
+
 ## 7.3.37
 
 The docs linter's compose rules now skip blank and comment lines in `docker/compose.yaml`, as YAML does. A blank line or a column-0 comment inside a `build.args` block no longer hides the args after it, so a later arg missing from `docker/.env.example` is flagged; a commented-out arg is no longer flagged; and a blank line or comment inside the autopilot service or its `environment` block no longer gives a false "does not pin ORCH_CLONE_DIR" or "does not mount the repo volume" line.
