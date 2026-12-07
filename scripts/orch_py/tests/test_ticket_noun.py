@@ -335,6 +335,7 @@ def test_publish_reads_no_listing_or_blockers_before_the_link(root, seed, capsys
 
 @pytest.mark.parametrize("operation, blocked, message", [
     ("adapter_issue_create", (), "gh could not create the ticket: HTTP 502: Bad Gateway"),
+    ("adapter_sub_issues", (), "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
     ("adapter_sub_issue_link", (),
      "gh could not link ticket #100 as a sub-issue of #50: HTTP 502: Bad Gateway"),
     ("adapter_blocker_add", ("--blocked-by", "99"),
