@@ -34,6 +34,8 @@ if tuple(sys.version_info[:2]) < (3, 9):
 import importlib  # noqa: E402 - after the version check, as every import here
 import os  # noqa: E402
 
+from orch.host import ANTIGRAVITY  # noqa: E402
+
 HOOKS = {
     "bash_guard": ("bash_guard", "main"),
     "grilling": ("grilling", "main"),
@@ -46,7 +48,7 @@ HOOKS = {
 
 # The hosts `--host` may name, after the hook name: those whose hooks file
 # names its host outright, Antigravity's root hooks.json.
-HOSTS = ("antigravity",)
+HOSTS = (ANTIGRAVITY,)
 
 
 def refuse(what, value):

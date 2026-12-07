@@ -91,6 +91,7 @@ from typing import Callable, List, Mapping, Optional, Tuple
 
 from orch.common import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 from orch.hooks import core
+from orch.host import ANTIGRAVITY, JUNIE
 
 # Seconds the guards keep re-reading the transcript for the paste before they
 # refuse. env's ORCH_PASTE_GUARD_WAIT, a whole number of seconds no larger,
@@ -190,8 +191,12 @@ def _json_escaped(text: str) -> bytes:
 def _last_view(text: str, pass_line) -> str:
     """The view.md the last arming pass line among <text>'s lines names, or
     "" when none does."""
-    views = [match.group(1) for match in map(pass_line.search, text.split("\n")) if match]
-    return views[-1] if views else ""
+    view = ""
+    for line in text.split("\n"):
+        match = pass_line.search(line)
+        if match:
+            view = match.group(1)
+    return view
 
 
 def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -285,7 +290,7 @@ def _applies(call) -> bool:
     """Whether agy's tool call <call> is a run_command whose CommandLine
     holds APPLY. Raises JqUnreadable on a call or args that is no object."""
     command = jq_field(jq_field(call, "args"), "CommandLine")
-    return jq_field(call, "name") == "run_command" and APPLY in core.jq_text_or_empty(command)
+    return jq_field(call, "name") == core.ANTIGRAVITY_SHELL_TOOL and APPLY in core.jq_text_or_empty(command)
 
 
 def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
@@ -422,12 +427,12 @@ def instruction(view: str) -> str:
             " `spec-review check` printed and saved in %s:\n\n%s" % (view, contents))
 
 
-def _check(payload: core.Payload, env: Mapping[str, str],
-           sleep: Callable[[float], None]) -> Optional[str]:
+def _check_host_transcript(payload: core.Payload, env: Mapping[str, str],
+                           sleep: Callable[[float], None]) -> Optional[str]:
     """check's answer on the transcript <payload> names, read as its host
     writes it: agy's transcript_full.jsonl on Antigravity, else Claude
     Code's."""
-    if payload.host == "antigravity":
+    if payload.host == ANTIGRAVITY:
         return check(transcript_full(payload.transcript), env, sleep, agy_scan)
     return check(payload.transcript, env, sleep)
 
@@ -439,9 +444,9 @@ def main(stdin_text: str, env: Mapping[str, str],
     not pasted."""
     payload = core.read_payload(stdin_text, env)
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
-    if payload.host == "junie" or payload.tool != core.ASK_TOOLS[payload.host]:
+    if payload.host == JUNIE or payload.tool != core.ASK_TOOLS[payload.host]:
         return core.Result()
-    view = _check(payload, env, sleep)
+    view = _check_host_transcript(payload, env, sleep)
     if view is None:
         return core.Result()
     return core.Result(out=core.deny(DENY_LEAD + instruction(view), payload.host))
@@ -454,7 +459,7 @@ def stop_main(stdin_text: str, env: Mapping[str, str],
     payload = core.read_payload(stdin_text, env)
     if _going_on(payload):
         return core.Result()
-    view = _check(payload, env, sleep)
+    view = _check_host_transcript(payload, env, sleep)
     if view is None:
         return core.Result()
     return core.Result(out=core.block(BLOCK_LEAD + instruction(view), payload.host))

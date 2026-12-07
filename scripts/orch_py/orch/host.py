@@ -15,6 +15,13 @@ from typing import Mapping
 
 from orch.common import die
 
+# The hosts the host module and the hooks branch on, each named once here: a
+# mistyped host is a NameError, never a silent fall-through to another host's
+# path.
+CLAUDE = "claude"
+JUNIE = "junie"
+ANTIGRAVITY = "antigravity"
+
 # Each flow command's fallback: the orch-flow section it routes to.
 FLOW_SECTIONS = {
     "start": "Starting a flow",
@@ -26,45 +33,45 @@ FLOW_SECTIONS = {
 
 
 def host_detect(env: Mapping[str, str]) -> str:
-    """"claude", "junie", "antigravity", or "" when no signal is present
+    """CLAUDE, JUNIE, ANTIGRAVITY, or "" when no signal is present
     (orch.sh run by hand in a terminal). ORCHESTRATOR_HOST names the host
     outright; Antigravity and Junie are checked before Claude, since a
     session started from a Claude Code terminal inherits CLAUDECODE."""
     if env.get("ORCHESTRATOR_HOST", ""):
         return env["ORCHESTRATOR_HOST"]
     if env.get("ANTIGRAVITY_AGENT", "") or env.get("ANTIGRAVITY_CONVERSATION_ID", ""):
-        return "antigravity"
+        return ANTIGRAVITY
     if env.get("JUNIE_EXTENSION_ROOT", "") or env.get("JUNIE_SHIM_PATH", ""):
-        return "junie"
+        return JUNIE
     if env.get("CLAUDECODE", "") == "1" or env.get("CLAUDE_PLUGIN_ROOT", ""):
-        return "claude"
+        return CLAUDE
     return ""
 
 
 def host_from_project_path(project_path: str) -> str:
-    """The payload host rule: "junie" for a non-empty project_path, which
-    Claude Code's payload never carries, and "claude" otherwise (no key, "",
+    """The payload host rule: JUNIE for a non-empty project_path, which
+    Claude Code's payload never carries, and CLAUDE otherwise (no key, "",
     null, an empty or unreadable payload, as the hook reader already read
     it). ORCHESTRATOR_HOST is ignored: a hook must behave identically
     whatever the shell exports, and a stray export in a user's profile must
     not disarm the edit guard."""
-    return "junie" if project_path else "claude"
+    return JUNIE if project_path else CLAUDE
 
 
 def hook_host(named_host: str, project_path: str) -> str:
-    """The host a hook serves: "antigravity" when <named_host>, the host
+    """The host a hook serves: ANTIGRAVITY when <named_host>, the host
     hook.py's `--host` named, is it - Antigravity's root hooks.json names its
     host outright, and its payload carries no project_path - else the payload
     rule, host_from_project_path, for Claude Code and Junie."""
-    if named_host == "antigravity":
-        return "antigravity"
+    if named_host == ANTIGRAVITY:
+        return ANTIGRAVITY
     return host_from_project_path(project_path)
 
 
 def plugin_cmd(env: Mapping[str, str], command: str, fallback: str) -> str:
     """The plugin command <command> as the host names it: the slash command
     alone on Claude Code, else with <fallback>, what to run in its place."""
-    if host_detect(env) == "claude":
+    if host_detect(env) == CLAUDE:
         return "/orchestrator:" + command
     return "/orchestrator:%s (or %s)" % (command, fallback)
 
@@ -91,11 +98,11 @@ def next_phase_cmd(env: Mapping[str, str]) -> str:
     (docs/host-capabilities.md, "Start a fresh session"); every other host
     gets flow_cmd's."""
     host = host_detect(env)
-    if host == "claude":
+    if host == CLAUDE:
         return "/clear, then " + flow_cmd(env, "next")
-    if host == "junie":
+    if host == JUNIE:
         return "/new, then ask for the next phase with /orch-flow"
-    if host == "antigravity":
+    if host == ANTIGRAVITY:
         return "/clear, then ask for the next phase with /orch-flow"
     return "a fresh session, then " + flow_cmd(env, "next")
 

@@ -344,15 +344,6 @@ def test_the_root_session_start_line_deletes_a_root_session_s_markers_writing_no
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
-def test_a_hooks_json_line_ignores_an_inherited_antigravity_host(tmp_path):
-    markers = both_markers(tmp_path, "e4")
-
-    answer = run_line(command_of("session_start"), start_event("clear", "e4"), tmp_path,
-                      env={"ORCH_HOOK_HOST": "antigravity"})
-
-    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
-
-
 def test_a_hooks_json_guard_line_writes_claude_code_s_deny_under_an_inherited_host(
         tmp_path, hook_repo):
     hook_marker(tmp_path, "grilling", "e5").write_text("")

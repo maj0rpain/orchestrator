@@ -434,6 +434,13 @@ def test_a_seeded_claim_is_freed_by_the_fake(seed, store):
     assert (seed.claim_held(5), seed.claim_held(6)) == (False, True)
 
 
+def test_a_claim_the_fake_cannot_remove_fails_the_claim_delete(store):
+    os.makedirs(os.path.join(str(store), "claims", "5"))
+
+    with pytest.raises(IsADirectoryError):
+        fake(store).claim_delete(5)
+
+
 def test_a_seeded_claim_is_laid_out_as_one_tsv_line(seed, store):
     seed.claim(5, host="thishost")
 
@@ -488,6 +495,13 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
          "url": "https://github.com/o/r/issues/4#issuecomment-2"},
     ]
     assert gh.pr_comments(9) == []
+
+
+def test_a_pr_seeded_as_number_zero_is_listed_with_the_open_prs(seed, store):
+    seed.pr(0, "open", "topic", "main")
+    seed.pr(4, "open", "topic", "main")
+
+    assert fake(store).prs_open("topic") == ["4\tfalse", "0\tfalse"]
 
 
 def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
