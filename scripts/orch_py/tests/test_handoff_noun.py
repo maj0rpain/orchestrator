@@ -338,6 +338,18 @@ def test_post_requires_the_recorded_issue_before_validating(root, seed, capsys, 
         root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (1, "", NO_ISSUE)
 
 
+def test_post_refuses_an_unreadable_state_file_posting_nothing(root, seed, capsys, tmp_path):
+    on_issue(seed)
+    write(root, ".orchestrator/state.json", raw='{"phase": "spec", "issue": 7')
+    before = snapshot(seed.store)
+    path = write(tmp_path, "draft.md", raw=PLAN)
+
+    assert died_of(capsys, lambda: orch_handoff(
+        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
+        1, "", "orch: %s\n" % STATE_UNREADABLE_MSG)
+    assert snapshot(seed.store) == before
+
+
 def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
         root, seed, capsys, tmp_path):
     flow_state(root, "spec", 7)
