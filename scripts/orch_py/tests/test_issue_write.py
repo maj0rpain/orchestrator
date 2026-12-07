@@ -713,6 +713,18 @@ def test_close_refuses_an_unreadable_comment_file_closing_nothing(
     assert snapshot(store) == before
 
 
+def test_close_refuses_a_comment_file_not_in_utf8_closing_nothing(orch, seed, store, tmp_path):
+    comment = tmp_path / "latin1.md"
+    comment.write_bytes(b"Done \xff\n")
+    seed.issue(83, "open")
+    before = snapshot(store)
+
+    assert orch("close", "83", "--completed", "--comment-file", str(comment)) == (
+        1, "", "orch: could not read comment file: %s\n" % comment
+    )
+    assert snapshot(store) == before
+
+
 @pytest.mark.parametrize(
     "args, message",
     [(["--completed"], "orch: gh could not close issue #83: HTTP 502: Bad Gateway"),

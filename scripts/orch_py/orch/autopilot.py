@@ -51,10 +51,10 @@ from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTupl
                     Tuple)
 
 from orch.agent import autopilot_setting_check, default_plugin_root
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, die, exit_status,
-                         file_write_atomic, is_positive_int, lines_of, plain_number, read_raw,
-                         read_text, rm_f, stderr_write, stdout_write, subshell, temp_text_file,
-                         trim, warn)
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, comment_text_or_die, die,
+                         exit_status, file_write_atomic, is_positive_int, lines_of,
+                         plain_number, read_raw, read_text, rm_f, stderr_write, stdout_write,
+                         subshell, temp_text_file, trim, warn)
 from orch.git import Git
 from orch.host import host_detect, plugin_cmd
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -635,13 +635,7 @@ def reply_verb(ap: Autopilot, issue: str, path: str) -> int:
 
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
-    if not os.path.isfile(path):
-        die("reply file not found: " + path)
-    reply = read_raw(path)
-    if reply is None:
-        die("could not read reply file: " + path)
-    if not trim(reply):
-        die("reply file is empty: " + path)
+    comment_text_or_die("reply", path)
     gh = ap.gh_of()
     standing_human_guard(gh, issue)
     entries = timeline_read_or_die(gh, issue)

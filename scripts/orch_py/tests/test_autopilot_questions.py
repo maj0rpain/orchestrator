@@ -666,3 +666,15 @@ def test_an_unreadable_reply_file_is_refused_before_the_standing_guard(
     assert (run_ap(seed, root, CLAUDE, "reply", "49", path), capsys.readouterr()) == (
         1, ("", "orch: could not read reply file: %s\n" % path))
     assert seed.settled() == before
+
+
+def test_a_reply_file_not_in_utf8_is_refused_before_the_standing_guard(
+        root, seed, capsys, tmp_path):
+    seed.issue(49, "open", "orch:spec")
+    path = tmp_path / "r.md"
+    path.write_bytes(b"1: Yes \xff\n")
+    before = seed.settled()
+
+    assert (run_ap(seed, root, CLAUDE, "reply", "49", str(path)), capsys.readouterr()) == (
+        1, ("", "orch: could not read reply file: %s\n" % path))
+    assert seed.settled() == before
