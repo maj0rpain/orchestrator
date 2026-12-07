@@ -162,7 +162,7 @@ def host_id(env: Mapping[str, str], main: str) -> str:
     override = env.get("ORCH_HOST_ID", "")
     if override:
         return override
-    digest = hashlib.sha256(os.path.realpath(main).encode()).hexdigest()
+    digest = hashlib.sha256(os.fsencode(os.path.realpath(main))).hexdigest()
     return "%s-%s" % (socket.gethostname(), digest[:CLONE_HASH_DIGITS])
 
 

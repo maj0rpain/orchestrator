@@ -10,6 +10,7 @@ autopilot.run in test_autopilot_questions.py, their marker refusals, partway
 failures and ask's temp body file here."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -319,6 +320,14 @@ def test_one_main_checkout_gives_one_claim_identity_through_a_symlink_too(tmp_pa
 
     assert host_id({}, str(tmp_path / "clone")) == host_id({}, str(tmp_path / "clone")) \
         == host_id({}, str(tmp_path / "link"))
+
+
+def test_a_main_checkout_path_with_non_utf8_bytes_hashes_its_raw_bytes():
+    # git's output is decoded with surrogateescape, so byte 0xff arrives as \udcff.
+    main = os.fsdecode(b"/nonexistent-\xff")
+    digest = hashlib.sha256(b"/nonexistent-\xff").hexdigest()
+
+    assert host_id({}, main) == socket.gethostname() + "-" + digest[:8]
 
 
 @pytest.mark.parametrize("env, host", [
