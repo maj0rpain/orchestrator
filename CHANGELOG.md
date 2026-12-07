@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.12
+
+Move copied hook-test setup into the tests' shared conftest, with no
+behaviour change: agy's five write tools are listed once there, independent
+of the guard's own list, for the hook-entry and guard tests; the two hook
+tests that made their TMPDIR read-only by hand use `read_only`; and a new
+`both_markers` seeder writes a session's grilling and planning markers at
+every site that seeded both, replacing the session-start tests' own
+`make_markers`.
+
 ## 7.3.11
 
 The paste guard hook reads more plainly: `_last_view` is a plain loop that keeps the last pass line's view.md, and the helper that picks the host's transcript and scanner is renamed `_check_host_transcript`, so it is no longer told from the public `check` by an underscore alone. The guard behaves as before.
