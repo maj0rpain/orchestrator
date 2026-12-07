@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.22
+
+Drop the gh fake test that listed PR #0 with the open PRs, which the zero-padded-PR open-listing test already asserts, and rename that test so its name also says it keeps PR #0.
+
 ## 7.3.21
 
 The gh fake reads the repo's label details from its store in one place: a
