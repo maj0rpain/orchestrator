@@ -281,7 +281,7 @@ def _lines(path: str) -> List[str]:
 def _stored_lines(path: str) -> List[str]:
     """The file's lines, as `cat` prints them and a capture reads them; none
     where it is absent."""
-    return real.lines_of((read_raw(path) or "").rstrip("\n"))
+    return real.lines_of(read_text(path) or "")
 
 
 def _countdown(path: str) -> bool:
