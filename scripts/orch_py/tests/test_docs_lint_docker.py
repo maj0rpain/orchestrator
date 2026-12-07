@@ -93,6 +93,33 @@ def test_build_args_missing_from_the_env_example_are_flagged_each_once_in_byte_o
         "docker/.env.example: does not name build arg " + name for name in ("B", "b_x")]
 
 
+@pytest.mark.parametrize("skipped", ["", "# grouped args"])
+def test_a_build_arg_after_a_blank_or_column_0_comment_line_in_args_is_flagged(
+        tmp_path, skipped):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS[:5], skipped, *COMPOSE_ARGS[5:])
+    write(tmp_path, "docker/.env.example", "# FOO=")
+
+    assert scan_build_args(str(tmp_path)) == ["docker/.env.example: does not name build arg BAR"]
+
+
+def test_a_commented_out_build_arg_indented_under_args_is_spared(tmp_path):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS[:5], "        # BAR: ${BAR:-}",
+          *COMPOSE_ARGS[6:])
+    write(tmp_path, "docker/.env.example", "# FOO=")
+
+    assert scan_build_args(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("skipped", ["", "# grouped args"])
+@pytest.mark.parametrize("sibling", ["      cache_from: ${CACHE}", "    image: ${CACHE}"])
+def test_a_key_at_or_above_args_depth_after_a_skipped_line_still_ends_the_block(
+        tmp_path, skipped, sibling):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS[:5], skipped, sibling)
+    write(tmp_path, "docker/.env.example", "# FOO=")
+
+    assert scan_build_args(str(tmp_path)) == []
+
+
 @pytest.mark.parametrize("missing", ["docker/.env.example", "docker/compose.yaml"])
 def test_a_missing_docker_file_is_the_only_line_flagged(tmp_path, missing):
     write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS)
@@ -279,6 +306,33 @@ def test_a_compose_file_with_no_pin_in_the_environment_is_flagged(
     clone_dir_root(tmp_path, monkeypatch, environment=environment)
 
     assert scan_clone_dir(str(tmp_path)) == [NO_PIN]
+
+
+@pytest.mark.parametrize("skipped", ["", "# the clone"])
+def test_a_blank_or_column_0_comment_line_in_the_environment_before_the_pin_is_spared(
+        tmp_path, monkeypatch, skipped):
+    clone_dir_root(tmp_path, monkeypatch, environment=(PIN[0], skipped, PIN[1]))
+
+    assert scan_clone_dir(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("comment", ["# the service's environment", "  # the service's environment"])
+def test_a_comment_in_the_autopilot_service_before_its_pin_and_mount_is_spared(
+        tmp_path, monkeypatch, comment):
+    clone_dir_root(tmp_path, monkeypatch, environment=(comment, *PIN))
+
+    assert scan_clone_dir(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("comment", ["# the next service", "  # the next service"])
+def test_a_comment_in_the_autopilot_service_then_a_pin_in_the_next_service_is_flagged(
+        tmp_path, monkeypatch, comment):
+    clone_dir_root(tmp_path, monkeypatch)
+    write(tmp_path, "docker/compose.yaml", "services:", "  autopilot:", "    env_file: .env",
+          comment, "  other:", *PIN, "    volumes:", "      - repo:/home/r")
+
+    assert scan_clone_dir(str(tmp_path)) == [
+        NO_PIN, "docker/compose.yaml: autopilot does not mount the repo volume"]
 
 
 def test_a_pin_in_another_service_is_flagged(tmp_path, monkeypatch):
