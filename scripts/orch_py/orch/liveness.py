@@ -368,9 +368,11 @@ def _held_record(hold: BinaryIO) -> str:
 
 def _watch_refusal(other: str) -> str:
     """The refusal of a watch while another runs, naming the pid the other
-    watch's record <other> names, or no pid when it names none."""
+    watch's record <other> names, or no pid when the record is empty or
+    malformed - anything but `<pid> <start-time>`, a torn or bare-pid record
+    included."""
     pid = record_pid(other)
-    if pid is None:
+    if pid is None or len(other.split()) != 2:
         return "another autopilot watch is already running in this clone"
     return "another autopilot watch (pid %d) is already running in this clone" % pid
 

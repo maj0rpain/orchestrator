@@ -839,8 +839,8 @@ def watch_verb(ap: Autopilot, every: int) -> int:
     from orch.liveness import watch_begin, watch_end, watch_pidfile
 
     gate(ap)
-    hold = watch_begin(watch_pidfile(ap.git), ap.env)
-    if hold is None:
+    pidfile_hold = watch_begin(watch_pidfile(ap.git), ap.env)
+    if pidfile_hold is None:
         return 1
     watch = Watch(ap)
     # Set once the first INT or TERM is taken, or the watch is ending:
@@ -861,14 +861,14 @@ def watch_verb(ap: Autopilot, every: int) -> int:
                      % (code, every))
             ap.sleep(every)
     except WatchStopped:
-        watch_end(hold)
+        watch_end(pidfile_hold)
         watch.stop_tick()
         return 0
     finally:
         stopping.append(0)
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
-        watch_end(hold)
+        watch_end(pidfile_hold)
 # --- the pause files read and extended --------------------------------------------
 
 

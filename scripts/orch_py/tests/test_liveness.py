@@ -2,9 +2,10 @@
 doctor already calls: the run and tick records, the hit file, the session log
 names and their prune, each under a tmp_path main checkout, and the watch
 pidfile's take and release under the watch lock (the watch verb's own cases
-are test_autopilot_watch.py's). Ported from the deleted bash liveness
-section. A live record names the pytest process; a gone one a child that has
-exited."""
+are test_autopilot_watch.py's). The record, hit file and session log cases
+were ported from the deleted bash liveness section; the watch lock's are new,
+as the bash took no lock. A live record names the pytest process; a gone one
+a child that has exited."""
 from __future__ import annotations
 
 import errno
@@ -12,14 +13,13 @@ import fcntl
 import os
 import re
 import resource
-import signal
 import subprocess
 import sys
 import time
 
 import pytest
 
-from conftest import PINNED_CLOCK
+from conftest import PINNED_CLOCK, kill_recorded
 from orch import liveness
 from orch.common import file_write
 
@@ -311,10 +311,12 @@ def test_a_second_take_while_the_first_is_held_is_refused_naming_its_pid(pidfile
     liveness.watch_end(held)
 
 
-def test_a_held_lock_whose_record_cannot_be_read_is_refused_with_no_pid(pidfile, capsys):
+@pytest.mark.parametrize("record", ["", "12", "12 34 56\n", "x 34\n"])
+def test_a_held_lock_whose_record_cannot_be_read_is_refused_with_no_pid(
+        pidfile, capsys, record):
     held = liveness.watch_begin(pidfile, ENV)
-    with open(pidfile, "w"):
-        pass
+    with open(pidfile, "w") as torn:
+        torn.write(record)
 
     assert refused(pidfile, capsys) == (
         1, "orch: another autopilot watch is already running in this clone\n")
@@ -416,7 +418,7 @@ def test_a_child_the_holder_started_never_holds_the_lock(pidfile):
     try:
         held = liveness.watch_begin(pidfile, ENV)
     finally:
-        os.kill(child, signal.SIGKILL)
+        kill_recorded(child)
 
     assert read(pidfile) == OWN_RECORD
     liveness.watch_end(held)
