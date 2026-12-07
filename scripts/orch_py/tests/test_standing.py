@@ -29,6 +29,9 @@ from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_o
                            standing_read, standing_reenter, standing_resume, standing_stop,
                            standing_sync_dropped, standing_sync_finish, standing_sync_request)
 
+# This machine's claim identity for the main checkout "/": sha256 of "/" starts 8a5edab2.
+ROOT_CLONE_ID = socket.gethostname() + "-8a5edab2"
+
 
 def test_the_phase_labels_among_labels_are_named_in_table_order_in_any_case():
     assert phase_labels_in(["orch:done", "bug", "ORCH:Spec", "orch:plan", "orch:running"]) \
@@ -299,8 +302,7 @@ def test_orch_host_id_set_is_the_claim_identity_whatever_the_main_checkout(tmp_p
 @pytest.mark.parametrize("env", [{}, {"ORCH_HOST_ID": ""}], ids=["unset", "empty"])
 def test_without_orch_host_id_the_claim_identity_is_the_hostname_and_the_main_checkout_s_hash(
         env):
-    # sha256 of "/" starts 8a5edab2.
-    assert host_id(env, "/") == socket.gethostname() + "-8a5edab2"
+    assert host_id(env, "/") == ROOT_CLONE_ID
 
 
 def test_two_main_checkouts_give_two_claim_identities_each_starting_with_the_hostname(tmp_path):
@@ -332,7 +334,7 @@ def test_a_main_checkout_path_with_non_utf8_bytes_hashes_its_raw_bytes():
 
 @pytest.mark.parametrize("env, host", [
     ({"ORCH_HOST_ID": "autopilot-abc123"}, "autopilot-abc123"),
-    ({"ORCH_HOST_ID": ""}, socket.gethostname() + "-8a5edab2"),
+    ({"ORCH_HOST_ID": ""}, ROOT_CLONE_ID),
 ], ids=["ORCH_HOST_ID", "the clone's identity when it is empty"])
 def test_a_claim_taken_records_the_claim_identity_the_phase_and_the_start(seed, env, host):
     assert standing_claim(fake(seed), "30", "spec", 1, env, "/", lambda: PINNED_CLOCK) == (0, "")
