@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.39
+
+`orch.sh issue next` now reads each candidate issue's parent and open-blocker count with one GitHub REST read instead of two, halving the gh runs and core-pool quota a parentless candidate costs. The Next issue it picks, its output, its exit codes and its blocked-by listing fallback are unchanged; a failed read now exits 2 with `orch: gh could not read the parent and blockers of issue #<n>: ...`.
+
 ## 7.3.38
 
 `review known-items` in an autopilot flow now reads the flow issue's comments once per call, not once per handoff: the Handoff store gains `read_many`, one read of several handoffs, which `read` delegates to. The known-items file and every refusal are unchanged.
