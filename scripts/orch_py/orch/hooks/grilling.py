@@ -59,11 +59,13 @@ from orch.triage_labels import TriageLabels
 
 # The plugin's own planning interview skill, named once.
 ORCH_INTERVIEW_SKILL = "orch-interview"
+# The third-party grilling skill the planning trigger watches for, named once.
+GRILLING_SKILL = "grilling"
 # The fixed prompt confirming Junie's plan screen submits to the main agent.
 PLAN_CONFIRMED = "Implement the suggested plan"
 # The planning entry points a Junie prompt may name, each under any scope.
-ENTRY_POINTS = ("grilling|grill-me|grill-with-docs|wayfinder|improve-codebase-architecture"
-                "|" + ORCH_INTERVIEW_SKILL)
+ENTRY_POINTS = "|".join((GRILLING_SKILL, "grill-me", "grill-with-docs", "wayfinder",
+                         "improve-codebase-architecture", ORCH_INTERVIEW_SKILL))
 
 
 def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
@@ -149,7 +151,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         plan_confirmed = payload.prompt == PLAN_CONFIRMED
         if not plan_confirmed and not TRIGGER.search(payload.prompt):
             return core.Result()
-    elif "grilling" not in payload.skill and ORCH_INTERVIEW_SKILL not in payload.skill:
+    elif GRILLING_SKILL not in payload.skill and ORCH_INTERVIEW_SKILL not in payload.skill:
         # grill-me and grill-with-docs route through grilling rather than
         # being it, so matching the substring catches them without
         # double-firing.
@@ -260,7 +262,7 @@ def _record_pending(payload: core.Payload, env: Mapping[str, str]) -> core.Resul
     path = core.tool_path(payload)
     if path == core.own_skill_file(env, ORCH_INTERVIEW_SKILL):
         held = ""
-    elif os.path.basename(path) == "SKILL.md" and "grilling" in os.path.basename(
+    elif os.path.basename(path) == "SKILL.md" and GRILLING_SKILL in os.path.basename(
             os.path.dirname(path)):
         held = CLOSING
     else:
@@ -347,9 +349,9 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
         next_redo = ("the **Next phase** and **Redo** sections of %s\n"
                      "    (this host has no plugin commands: read that file and follow the"
                      " section\n"
-                     "    the user picks)" % core.skill_file(env, "orch-flow"))
+                     "    the user picks)" % core.skill_file(env, core.ORCH_FLOW_SKILL))
     elif host == ANTIGRAVITY:
-        next_redo = "/orch-flow's **Next phase** and **Redo** sections"
+        next_redo = "/%s's **Next phase** and **Redo** sections" % core.ORCH_FLOW_SKILL
     else:
         next_redo = "/orchestrator:next or /orchestrator:redo"
 
