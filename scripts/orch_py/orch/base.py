@@ -24,12 +24,11 @@ loose.
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
-from orch.git import Git, GitFailure, git_failed
+from orch.git import Git, GitFailure, exit_on_failure
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 
@@ -231,9 +230,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     elif op == "clear":
         if rest:
             die("usage: orch.sh base clear")
-        failure = git.config_unset("local", "orchestrator.base")
-        if git_failed(failure):
-            sys.exit(failure.code)
+        exit_on_failure(git.config_unset("local", "orchestrator.base"))
     else:
         die("unknown base op: %s (want %s)" % (op or "<none>", OPS))
     base_note(git, lambda: default_branch(adapters).name)
@@ -291,8 +288,7 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
         failure = git.config_unset("local", "orchestrator.base")
     else:
         failure = git.config_set("local", "orchestrator.base", branch)
-    if git_failed(failure):
-        sys.exit(failure.code)
+    exit_on_failure(failure)
     base_note(git, lambda: found.name)
     if state["phase"] != "done":
         # The flow base fallback, over the run's one default-branch read.

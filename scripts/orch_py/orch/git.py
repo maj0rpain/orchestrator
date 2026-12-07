@@ -66,6 +66,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
                     Sequence, Set, Tuple, Union)
 
@@ -94,6 +95,13 @@ def git_failed(failure: Optional[GitFailure]) -> bool:
         return False
     stderr_write(failure.stderr)
     return True
+
+
+def exit_on_failure(failure: Optional[GitFailure]) -> None:
+    """Ends the run with git's status, its stderr printed, when <failure> is
+    a failure, as a failed command under bash's `set -e` does."""
+    if git_failed(failure):
+        sys.exit(failure.code)
 
 
 class FileDiff(NamedTuple):

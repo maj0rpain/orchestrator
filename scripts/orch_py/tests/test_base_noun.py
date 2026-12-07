@@ -198,7 +198,7 @@ def test_a_failed_config_write_ends_the_run_with_git_s_status_and_stderr(tmp_pat
     git.config_write_fails.add("local")
 
     assert orch(capsys, seed, git, "set", "uat") == (
-        255, "", "error: could not lock config file .git/config: File exists\n")
+        255, "", LOCK_REFUSAL)
     assert setting(git) == "<unset>"
 
 
