@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, orch_files
+from conftest import Opens, died_of, orch_files, state_json
 from orch.branch import branch_name_flow, branch_name_redo
 from orch.review_record import (redo_midway, review_flat_record_gone, review_record_terminal,
                                 review_retire, review_terminal_record, review_terminal_state)
@@ -116,6 +116,15 @@ def test_the_terminal_record_falls_back_to_the_retired_one_while_a_redo_is_half_
 
     assert review_terminal_record(str(root), "2") == \
         "%s/.orchestrator/review/pre-redo-1/iteration-02.md" % root
+
+
+def test_the_fallback_on_its_own_reads_its_state_in_one_read(tmp_path, monkeypatch):
+    root = checkout_of("pre-redo-fallback", tmp_path)
+    opens = Opens(monkeypatch, state_json(root))
+
+    assert review_terminal_record(str(root), "2") == \
+        "%s/.orchestrator/review/pre-redo-1/iteration-02.md" % root
+    assert opens.count == 1
 
 
 @pytest.mark.parametrize("i", ["0", "", "x", "-1"])
