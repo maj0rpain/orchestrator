@@ -5,9 +5,11 @@ run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages - except that a new bundle now reads every member before its
-stricter state and category checks, so of two failing members the later one's
-member check can be the error named.
+`orch:` messages, with two exceptions. A new bundle reads every member before
+its stricter state and category checks, so of two failing members the later
+one's member check can be the error named. And a new bundle reads no member's
+comments, so it prints none of that read's notices - the untrusted-authors
+count - and dies on none of its failures.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -268,7 +270,7 @@ class FindingTriage:
                       [BUNDLE_LABEL.name, self.triage_labels.label(state), category],
                       hint=UNTOUCHED)
         print(b)
-        self.bundle_members_close(str(b), members)
+        self.bundle_members_close(str(b), members, fresh=True)
         return 0
 
     @staticmethod
@@ -382,14 +384,16 @@ class FindingTriage:
         kept = comments.trusted(self.gh, "read issue #%s's comments" % m, m, hint=UNTOUCHED)
         return bundled_marker(b).search(comments.render(kept)) is not None
 
-    def bundle_members_close(self, b: str, members: List[str]) -> None:
-        """Closes each member into bundle #<b>, in order: unless a trusted
-        comment already holds `Bundled into #<b>`, posts that under the AI
-        disclaimer; closes it as a duplicate of <b>; reads its state back as
-        CLOSED. The first member that fails dies naming the bundle, what
-        failed, the members left open - not confirmed closed where the close
-        may have landed - that one and every one after it, and the --into
-        command that resumes."""
+    def bundle_members_close(self, b: str, members: List[str], *,
+                             fresh: bool = False) -> None:
+        """Closes each member into bundle #<b>, in order: posts `Bundled into
+        #<b>` under the AI disclaimer - unless, when the bundle was not just
+        created (not <fresh>), a trusted comment already holds it; closes it
+        as a duplicate of <b>; reads its state back as CLOSED. The first
+        member that fails dies naming the bundle, what failed, the members
+        left open - not confirmed closed where the close may have landed -
+        that one and every one after it, and the --into command that
+        resumes."""
         if not members:
             return  # every member was already closed into B
         with temp_text_file("Bundled into #%s\n" % b,
@@ -398,25 +402,32 @@ class FindingTriage:
                             mkstemp=self.mkstemp) as comment_file:
             marker = bundled_marker(b)
             for i, m in enumerate(members):
-                why, held = self.bundle_member_close(b, m, comment_file, marker)
+                why, held = self.bundle_member_close(b, m, comment_file, marker,
+                                                     fresh=fresh)
                 if why:
                     left = members[i:]
                     die("bundle #%s: %s - members %s: %s; resume with: orch.sh finding-triage"
                         " bundle --into %s %s"
                         % (b, why, held, " ".join("#" + n for n in left), b, " ".join(left)))
 
-    def bundle_member_close(self, b: str, m: str, comment_file: str,
-                            marker) -> Tuple[str, str]:
+    def bundle_member_close(self, b: str, m: str, comment_file: str, marker, *,
+                            fresh: bool = False) -> Tuple[str, str]:
         """Closes member #<m> into bundle #<b>: ("", "") when it read back
         closed, else what failed and whether the member is "left open" or
-        "not confirmed closed"."""
-        kept, reason = comments.trusted_read(self.gh, m)
-        if kept is None:
-            if reason:
-                return "gh could not read member #%s's comments: %s" % (m, reason), "left open"
-            return ("could not read member #%s's comments: its comments did not parse" % m,
-                    "left open")
-        if marker.search(comments.render(kept)) is None:
+        "not confirmed closed". Its trusted comments are read for <marker>
+        only when the bundle was not just created (not <fresh>): a bundle
+        made in this call cannot be named on any member yet."""
+        unmarked = True
+        if not fresh:
+            kept, reason = comments.trusted_read(self.gh, m)
+            if kept is None:
+                if reason:
+                    return ("gh could not read member #%s's comments: %s" % (m, reason),
+                            "left open")
+                return ("could not read member #%s's comments: its comments did not parse" % m,
+                        "left open")
+            unmarked = marker.search(comments.render(kept)) is None
+        if unmarked:
             try:
                 self.triage_comment_post(m, comment_file)
             except GhFailed as failed:

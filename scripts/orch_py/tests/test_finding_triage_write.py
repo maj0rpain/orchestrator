@@ -688,15 +688,18 @@ def test_a_failed_bundle_create_dies_touching_no_member(seed, new_bundle):
         assert seed.comments_of(m) == []
 
 
-def test_a_strangers_bundled_into_comment_is_not_read(seed, new_bundle):
+def test_a_new_bundle_closes_its_members_reading_none_of_their_comments(seed, new_bundle):
     triaged(seed, 71, "review:major", "ready-for-agent", "bug")
     triaged(seed, 73, "review:major", "ready-for-agent", "bug")
-    seed.comment(71, "rando", "2026-10-01T09:00:00Z", "Bundled into #72", "NONE")
+    seed.comment(71, "rando", "2026-10-01T09:00:00Z", "A stranger's note", "NONE")
+    seed.fail("adapter_issue_comments", GH_502)
     seed.next_issue(72)
 
-    assert new_bundle("ready-for-agent", "bug", "71", "73") == (
-        0, "72\n", "orch: ignored 1 comment(s) from untrusted authors on #71\n")
-    assert seed.comments_of(71) == ["Bundled into #72", bundled_into(72)]
+    assert new_bundle("ready-for-agent", "bug", "71", "73") == (0, "72\n", "")
+    assert seed.comments_of(71) == ["A stranger's note", bundled_into(72)]
+    assert seed.comments_of(73) == [bundled_into(72)]
+    for m in (71, 73):
+        assert closed_into(seed, m) == ("CLOSED", "duplicate", 72)
 
 
 def test_a_temp_file_for_the_bundle_comments_that_cannot_be_made_dies_after_the_create(
@@ -749,19 +752,12 @@ def unparsed_comments(seed):
      (lambda seed: seed.fail_after("adapter_issue_close", 1, GH_502), 41,
       "gh could not close member #32 as a duplicate: HTTP 502: Bad Gateway - --duplicate-of"
       " needs gh 2.102 or newer", "32 33", "not confirmed closed"),
-     (lambda seed: seed.fail("adapter_issue_comments", GH_502), 42,
-      "gh could not read member #31's comments: HTTP 502: Bad Gateway", "31 32 33",
-      "left open"),
-     (unparsed_comments, 49,
-      "could not read member #31's comments: its comments did not parse", "31 32 33",
-      "left open"),
      (lambda seed: seed.fail_after("adapter_issue_state", 1, GH_502), 43,
       "gh could not read member #32's state back: HTTP 502: Bad Gateway", "32 33",
       "not confirmed closed"),
      (CloseDoesNothing, 44, "member #31 did not read back as closed", "31 32 33",
       "not confirmed closed")],
-    ids=["comment", "silent-comment", "close", "comments-read", "comments-unparsed",
-         "state-read-back", "reads-back-open"],
+    ids=["comment", "silent-comment", "close", "state-read-back", "reads-back-open"],
 )
 def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the_job(
     orch, seed, new_bundle, fail, b, message, left, held
@@ -791,6 +787,38 @@ def test_a_member_failure_dies_with_the_command_that_resumes_and_it_finishes_the
     for m in (31, 32, 33):
         assert seed.comments_of(m) == [bundled_into(b)]
         assert closed_into(seed, m) == ("CLOSED", "duplicate", b)
+
+
+@pytest.mark.parametrize(
+    "fail, message",
+    [(lambda seed: seed.fail("adapter_issue_comments", GH_502),
+      "gh could not read member #31's comments: HTTP 502: Bad Gateway"),
+     (unparsed_comments, "could not read member #31's comments: its comments did not parse")],
+    ids=["comments-read", "comments-unparsed"],
+)
+def test_into_dies_on_an_open_members_comments_it_cannot_read_and_the_resume_finishes_the_job(
+    orch, seed, fail, message
+):
+    for m in (31, 32, 33):
+        triaged(seed, m, "review:major", "ready-for-agent", "bug")
+    seed.issue(42, "open", "finding-bundle", "ready-for-agent", "bug")
+    fail(seed)
+    resume = ("bundle", "--into", "42", "31", "32", "33")
+
+    assert orch(*resume) == (
+        1, "", "orch: bundle #42: %s - members left open: #31 #32 #33; resume with: orch.sh"
+               " finding-triage bundle --into 42 31 32 33\n" % message)
+    for m in (31, 32, 33):
+        assert state_and_reason(seed, m) == ("OPEN", None)
+        assert seed.comments_of(m) == []
+
+    seed.unfail()
+    bundle_before = issue_of(seed, 42)
+    assert orch(*resume) == (0, "", "")
+    assert issue_of(seed, 42) == bundle_before
+    for m in (31, 32, 33):
+        assert seed.comments_of(m) == [bundled_into(42)]
+        assert closed_into(seed, m) == ("CLOSED", "duplicate", 42)
 
 
 @pytest.fixture
@@ -829,6 +857,17 @@ def test_a_member_holding_bundled_into_b_open_is_closed_but_not_commented_again(
 
     assert orch("bundle", "--into", "63", "61") == (0, "", "")
     assert seed.comments_of(61) == [bundled_into(63)]
+    assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
+
+
+def test_into_does_not_read_a_strangers_bundled_into_comment_on_an_open_member(
+    orch, seed, open_bundle
+):
+    seed.comment(61, "rando", "2026-10-01T09:00:00Z", "Bundled into #63", "NONE")
+
+    assert orch("bundle", "--into", "63", "61") == (
+        0, "", "orch: ignored 1 comment(s) from untrusted authors on #61\n")
+    assert seed.comments_of(61) == ["Bundled into #63", bundled_into(63)]
     assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
 
 
