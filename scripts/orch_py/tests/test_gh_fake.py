@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import os
 import threading
-from pathlib import Path
 
 import pytest
 
@@ -29,7 +28,7 @@ def held(store, *parts):
     """The text of the store file at <parts>, "" where it is absent - read
     raw, as only the tests here of the layout or the writer's encoding do;
     every other test reads a field through FakeStore's readers."""
-    path = Path(store).joinpath(*(str(p) for p in parts))
+    path = store.joinpath(*(str(p) for p in parts))
     return path.read_bytes().decode() if path.is_file() else ""
 
 
