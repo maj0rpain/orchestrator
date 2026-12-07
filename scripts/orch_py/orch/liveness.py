@@ -72,11 +72,19 @@ def record_pid(record: str) -> Optional[int]:
 def record_alive(record: str, env: Mapping[str, str]) -> bool:
     """Whether the record's process is running with the recorded start
     time."""
+    parts = _record_parts(record)
+    return parts is not None and proc_start(parts[0], env) == parts[1]
+
+
+def _record_parts(record: str) -> Optional[Tuple[int, str]]:
+    """The pid and start time a well-formed record, `<pid> <start-time>`,
+    names; None for any other record - empty, torn, bare-pid or with extra
+    words."""
     words = record.split()
     pid = record_pid(record)
     if pid is None or len(words) != 2:
-        return False
-    return proc_start(pid, env) == words[1]
+        return None
+    return pid, words[1]
 
 
 def run_dir(main: str) -> str:
@@ -292,8 +300,8 @@ def watch_begin(pidfile: str, env: Mapping[str, str]) -> Optional[BinaryIO]:
     lock, and the kernel drops a dead holder's, so a record whose process is
     gone is replaced. Dies while another watch holds the lock, naming the
     pid its record names (no pid when the record cannot be read), or while
-    the record names a live process holding no lock (a watch from before the
-    lock), leaving its pidfile unchanged; dies "could not create <dir>" when
+    the record names a live process other than this one holding no lock (a
+    watch from before the lock), leaving its pidfile unchanged; dies "could not create <dir>" when
     the directory cannot be made, "could not lock <pidfile>" when the lock
     fails other than by being held, and "could not write <pidfile>" when the
     pidfile cannot be opened or its record written. None, with a warning
@@ -302,6 +310,8 @@ def watch_begin(pidfile: str, env: Mapping[str, str]) -> Optional[BinaryIO]:
     mkdir_p_or_die(directory, "could not create " + directory)
     hold = _watch_lock(pidfile)
     other = _held_record(hold)
+    # A record naming this process is one it left behind, a release that
+    # could not remove the pidfile: no other watch runs, so it is replaced.
     if record_alive(other, env) and record_pid(other) != os.getpid():
         hold.close()
         die(_watch_refusal(other))
@@ -371,10 +381,10 @@ def _watch_refusal(other: str) -> str:
     watch's record <other> names, or no pid when the record is empty or
     malformed - anything but `<pid> <start-time>`, a torn or bare-pid record
     included."""
-    pid = record_pid(other)
-    if pid is None or len(other.split()) != 2:
+    parts = _record_parts(other)
+    if parts is None:
         return "another autopilot watch is already running in this clone"
-    return "another autopilot watch (pid %d) is already running in this clone" % pid
+    return "another autopilot watch (pid %d) is already running in this clone" % parts[0]
 
 
 def watch_end(hold: BinaryIO) -> None:

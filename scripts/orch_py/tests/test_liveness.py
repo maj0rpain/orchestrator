@@ -342,12 +342,13 @@ def test_a_record_whose_process_is_gone_is_replaced(pidfile):
     liveness.watch_end(held)
 
 
-def test_a_second_release_of_one_handle_does_nothing(pidfile):
+def test_a_record_this_process_left_behind_is_replaced(pidfile):
+    file_write(pidfile, OWN_RECORD)
+
     held = liveness.watch_begin(pidfile, ENV)
 
+    assert read(pidfile) == OWN_RECORD
     liveness.watch_end(held)
-    liveness.watch_end(held)
-
     assert not os.path.exists(pidfile)
 
 
