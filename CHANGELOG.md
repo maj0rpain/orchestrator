@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.29
+
+The Bash hook's command walker now starts a comment at an unquoted `#` by bash's word-start rule: at the start of a line no backslash continuation joined, when the part is empty, or when its last character is a blank or one of `;&|()` that no backslash escape added. A comment line inside a trailing-`|` continuation (`ps aux |` newline `# avoid pgrep` newline `grep x`) and the same-line forms `|#`, `&#`, `(#` and `)#` are no longer read as code, so a pgrep word in such a comment no longer draws a poll deny, and a reader fed by a pipe across a comment line is no longer denied as reading stdin. A backslash continuation (`echo a\` newline `# pgrep`) and an escaped separator (`echo \;#x; pgrep y`) still keep the `#` in a word.
+
 ## 7.3.28
 
 The docker fake's test module drops its `# --- the fake's store ---` banner, which headed only the UTF-8 seeding test, so its layout agrees with its docstring: every test in the module is about the fake's store. No behaviour or test changes.
