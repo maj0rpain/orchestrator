@@ -541,9 +541,7 @@ def test_on_antigravity_a_subagent_s_first_prompt_naming_an_entry_point_sends_no
         hook_repo, agy_env):
     assert grilling.main(agy_prompt("/grill-me x", "sub", hook_repo, root="a17"), agy_env) == \
         ("", "", 0)
-    assert (armed(agy_env, "a17").exists(), armed(agy_env, "sub").exists(),
-            pending(agy_env, "a17").exists(), pending(agy_env, "sub").exists()) == \
-        (False, False, False, False)
+    assert os.listdir(agy_env["TMPDIR"]) == []
 
 
 def test_on_antigravity_the_message_names_agy_s_ask_tool_and_its_flow_commands(hook_repo,
