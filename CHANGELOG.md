@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.19
+
+The docs lint now reports a forbidden tool on a role-mapped agent's `tools:` flow list once, as `lists <tool>`, and no longer repeats it as agent sync's Antigravity translator refusal.
+
 ## 7.3.18
 
 Pay once for each agent-sync case in the agent noun's tests, with no
