@@ -349,6 +349,47 @@ def test_several_earlier_commits_and_no_evidence_give_none_from_one_evidence_rea
     assert seed.evidence_reads(7) == 1
 
 
+FORMS = pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["wait", "no-wait"])
+
+
+@FORMS
+def test_with_the_grace_spent_a_green_verdict_reads_no_evidence_of_ci(evidence_flow, seed,
+                                                                      capsys, argv):
+    seed.checks(7, "all", "green")
+
+    code = ci(evidence_flow, seed, *argv, env={"ORCH_CI_GRACE": "0"},
+              git=evidence_git(evidence_flow))
+
+    assert answered(capsys, code) == (0, "green\n", "")
+    assert seed.evidence_reads(7) == 0
+
+
+@FORMS
+def test_with_the_grace_spent_none_still_says_no_ci_signals_from_one_evidence_read(
+        evidence_flow, seed, capsys, argv):
+    seed.checks(7, "all", "none")
+
+    code = ci(evidence_flow, seed, *argv, env={"ORCH_CI_GRACE": "0"},
+              git=evidence_git(evidence_flow))
+
+    assert answered(capsys, code) == (0, NO_SIGNALS, "")
+    assert seed.evidence_reads(7) == 1
+
+
+def test_a_limit_met_reading_the_evidence_for_none_exits_75_storing_its_total(
+        evidence_flow, seed, capsys):
+    seed.checks(7, "all", "none")
+    seed.fail("adapter_branch_rules", SECONDARY)
+    clock = FakeClock()
+
+    code = ci(evidence_flow, seed, env={"ORCH_GH_LIMIT_WAIT": "30", "ORCH_CI_GRACE": "0",
+                                        "ORCH_WAIT_BLOCK": "5"},
+              clock=clock, git=evidence_git(evidence_flow))
+
+    assert answered(capsys, code) == (75, "", still("5"))
+    assert waits(evidence_flow) == [key_of("review ci 7 " + HEAD)]
+
+
 @pytest.mark.parametrize("signal, kept", [
     (lambda seed: seed.check_run("main"), True),
     (lambda seed: seed.status("main"), True),
