@@ -27,8 +27,10 @@ so a name invalid in UTF-8 is checked and named as it is.
 
 Findings go to stderr and the hook exits 2; every other case - and every
 unexpected failure - exits 0 with no output, and it never blocks a call. It
-reads its payload as JSON with the standard library, needing no jq. A pure
-port of the deleted bash hook.
+reads its payload as JSON with the standard library, needing no jq. A port of
+the deleted bash hook, save one difference: that hook judged each file a Bash
+call changed by the file's own repo root, where this one uses the checkout's
+root, so a file under a nested repo is judged by the outer checkout's coverage.
 """
 from __future__ import annotations
 
