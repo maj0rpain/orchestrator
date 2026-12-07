@@ -907,13 +907,7 @@ def github_paused(tick_run: "TickRun") -> bool:
     """Whether a GitHub pause holds under the run's main checkout at the
     run's clock, saying nothing but the warning of a pause it cut, bash
     autopilot_github_paused."""
-    return github_pause_shown(tick_run) is not None
-
-
-def github_pause_shown(tick_run: "TickRun") -> Optional[str]:
-    """The GitHub pause that holds under the run's main checkout, as
-    pause_held shows it - its reset, already cut to an hour on - or None."""
-    return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True)
+    return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True) is not None
 
 
 def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
@@ -921,7 +915,7 @@ def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
     has passed, else <wait> seconds; ORCH_GH_LIMIT_WAIT, the guard's test
     knob, replaces the wait either way."""
     ap = tick_run.ap
-    shown = github_pause_shown(tick_run)
+    shown = pause_held(github_pause_file(tick_run.main), ap.clock(), True)
     if shown is not None:
         # pause_held shows only a reset that reads, so the 0 is never used.
         wait = (iso_epoch(shown) or 0) - ap.clock()
