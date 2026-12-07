@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.17
+
+On Antigravity, the docs now say that only a root session's turn whose prompt
+names a planning entry point, such as `/grill-me`, gets the planning message,
+and that a subagent's model calls send nothing, as the hook already behaved:
+the Antigravity docs' Hooks section, how-it-works and the host-capabilities
+table no longer promise the message on a subagent's prompt. A new hook test
+pins that a subagent's first model call naming `/grill-me` sends no message
+and writes no planning marker.
+
 ## 7.3.16
 
 Lift the tests' name-to-text writer into one shared conftest helper,
