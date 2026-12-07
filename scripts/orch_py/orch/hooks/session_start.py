@@ -22,9 +22,9 @@ deletion all end in a silent exit 0.
 """
 from __future__ import annotations
 
-import os
 from typing import Mapping
 
+from orch.common import rm_f
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
 
@@ -34,10 +34,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     if not payload.session or not _starts_afresh(payload):
         return core.Result()
     for kind in (core.GRILLING, core.PLANNING):
-        try:
-            os.remove(core.marker_path(env, kind, payload.session))
-        except OSError:
-            pass
+        rm_f(core.marker_path(env, kind, payload.session))
     return core.Result()
 
 

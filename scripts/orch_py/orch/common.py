@@ -400,13 +400,21 @@ def rm_f_or_raise(path: str) -> None:
         pass
 
 
+def rm_rf_or_raise(path: str) -> None:
+    """rm -rf <path>: a link or a file removed, a directory with all it
+    holds; nothing there is no failure, but a path there that cannot be
+    removed raises its OSError - unlike rm_rf_or_die, which dies."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        rm_f_or_raise(path)
+
+
 def rm_f_or_die(path: str, unremoved: str) -> None:
     """rm -f <path>: nothing there is no failure; dies with <unremoved>
     when something there cannot be removed."""
     try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
+        rm_f_or_raise(path)
     except OSError:
         die(unremoved)
 
@@ -416,10 +424,7 @@ def rm_rf_or_die(path: str, unremoved: str) -> None:
     holds; nothing there is no failure. Dies with <unremoved> when it
     cannot."""
     try:
-        if os.path.isdir(path) and not os.path.islink(path):
-            shutil.rmtree(path)
-        elif os.path.lexists(path):
-            os.remove(path)
+        rm_rf_or_raise(path)
     except OSError:
         die(unremoved)
 

@@ -197,7 +197,6 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
-import shutil
 import socket
 import stat
 import time
@@ -205,7 +204,7 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 
 from orch import gh as real
 from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
-                         rm_f_or_raise, stderr_write)
+                         rm_f_or_raise, rm_rf_or_raise, stderr_write)
 from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
 from orch.git import Git
 
@@ -1232,7 +1231,7 @@ class FakeGh:
         self._unpinned("adapter_repo_clone", ["repo", "clone", repo, directory])
         shape = _first_line(_store_path(self.store, "clone"))
         if shape == "notadir":
-            shutil.rmtree(directory, ignore_errors=True)
+            rm_rf_or_raise(directory)
             file_write(directory, "notadir\n")
             return
         if shape in ("leftover", "stuck"):
@@ -1663,7 +1662,7 @@ class FakeStore:
     def issue(self, n: int, state: str, *labels: str) -> None:
         """Issue #n afresh, open or closed, carrying the labels named - no
         title, body or comments."""
-        shutil.rmtree(_issue_path(self.store, n), ignore_errors=True)
+        rm_rf_or_raise(_issue_path(self.store, n))
         _state_write(self.store, n, state.upper())
         self.labels(n, *labels)
 
@@ -1712,7 +1711,7 @@ class FakeStore:
     def pr(self, n: int, state: str, head: str, base: str) -> None:
         """PR #n afresh, open, closed or merged, from <head> into <base> - no
         body or comments, same-repo."""
-        shutil.rmtree(_pr_path(self.store, n), ignore_errors=True)
+        rm_rf_or_raise(_pr_path(self.store, n))
         _pr_state_write(self.store, n, state.upper())
         _pr_head_write(self.store, n, head)
         _pr_base_write(self.store, n, base)
@@ -2014,7 +2013,7 @@ class FakeStore:
         file_write(_store_path(self.store, "lag", operation + ".after"), "%d\n" % after)
 
     def unfail(self) -> None:
-        shutil.rmtree(_store_path(self.store, "fail"), ignore_errors=True)
+        rm_rf_or_raise(_store_path(self.store, "fail"))
 
     def ratelimit(self, stderr: str = "API rate limit exceeded for user ID 1.") -> None:
         """Every operation but the quota read fails with <stderr>."""
