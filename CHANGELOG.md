@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.43
+
+`review ci` now reads the repo's evidence of CI only when it needs the answer: while the grace remains, or once for a `none` verdict's detail line. Once the grace is spent, a call whose widened probe answers anything else skips the two git reads and, in a repo with no workflow files, the three GitHub reads it used to make on every call of a long wait. Every verdict, its wording and ADR-0032's grace rule are unchanged.
+
 ## 7.3.42
 
 `orch.sh finding-triage bundle` no longer reads each member's comments when it makes a new bundle: no member can carry the just-created bundle's `Bundled into #<bundle>` marker yet, so a new bundle of N members makes no comment reads instead of N. A member's comments that GitHub cannot read, or that do not parse, no longer stop a new bundle, and a new bundle no longer prints the `ignored <n> comment(s) from untrusted authors` notice. `bundle --into <B>` still reads each member's trusted comments and does not comment again on a member already carrying the marker.
