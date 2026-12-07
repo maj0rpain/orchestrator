@@ -884,14 +884,15 @@ def pause_held(path: str, now: float, capped: bool) -> Optional[str]:
     shown (the file's text); once it has passed, the file removed and None.
     A <capped> file - the GitHub one or an early pool's - more than an hour
     ahead is first rewritten to an hour on, the cut warned; a failed rewrite
-    still holds until the cut time, and the next read cuts again."""
+    still holds until the cut time, and the next read cuts again. The file
+    is read once."""
     if not os.path.isfile(path):
         return None
-    epoch = pause_epoch(path)
+    shown = read_text(path) or ""
+    epoch = iso_epoch(shown) or 0
     if epoch <= now:
         rm_f(path)
         return None
-    shown = read_text(path) or ""
     if capped:
         cut = github_reset_cap(epoch, now)
         if cut != epoch:
@@ -902,23 +903,28 @@ def pause_held(path: str, now: float, capped: bool) -> Optional[str]:
     return shown
 
 
-def github_paused(ap: Autopilot) -> bool:
-    """Whether a GitHub pause holds, saying nothing but the warning of a
-    pause it cut, bash autopilot_github_paused; never, where the main
-    checkout cannot be read."""
-    main = ap.git.main_checkout()
-    return main is not None and pause_held(github_pause_file(main), ap.clock(), True) is not None
+def github_paused(tick_run: "TickRun") -> bool:
+    """Whether a GitHub pause holds under the run's main checkout at the
+    run's clock, saying nothing but the warning of a pause it cut, bash
+    autopilot_github_paused."""
+    return github_pause_shown(tick_run) is not None
 
 
-def github_pause_wait(ap: Autopilot, wait: float = 0) -> None:
-    """Sleeps until a GitHub pause that holds has passed, else <wait>
-    seconds; ORCH_GH_LIMIT_WAIT, the guard's test knob, replaces the wait
-    either way."""
-    from orch.checkout import main_checkout_or_die
+def github_pause_shown(tick_run: "TickRun") -> Optional[str]:
+    """The GitHub pause that holds under the run's main checkout, as
+    pause_held shows it - its reset, already cut to an hour on - or None."""
+    return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True)
 
-    if github_paused(ap):
-        path = github_pause_file(main_checkout_or_die(ap.git))
-        wait = github_reset_cap(pause_epoch(path), ap.clock()) - ap.clock()
+
+def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
+    """Sleeps until a GitHub pause that holds under the run's main checkout
+    has passed, else <wait> seconds; ORCH_GH_LIMIT_WAIT, the guard's test
+    knob, replaces the wait either way."""
+    ap = tick_run.ap
+    shown = github_pause_shown(tick_run)
+    if shown is not None:
+        # pause_held shows only a reset that reads, so the 0 is never used.
+        wait = (iso_epoch(shown) or 0) - ap.clock()
     knob = ap.env.get("ORCH_GH_LIMIT_WAIT", "")
     try:
         wait = float(knob) if knob else wait
@@ -1040,16 +1046,17 @@ def labels_ensure(gh) -> None:
                 % (name, gh_reason(failed.stderr)))
 
 
-def stop_contained(ap: Autopilot, issue: str, tail: str, kind: str, phase: str,
+def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: str,
                    detail: str) -> bool:
     """The tick's one way to run a stop, bash autopilot_stop_contained: a
     single standing_stop attempt, a death inside it ending the stop and not
     the tick (the next tick is the retry). The stop's own failure line
     reaches stderr; when it fails, warns "could not stop issue #<issue> -
-    its claim stays held; <tail>" and is False."""
+    its claim stays held; <tail>" and is False. The stop's Chain is built on
+    the run's one gh adapter."""
     from orch.standing import Chain, standing_stop
 
-    chain = Chain(ap.gh_of(), issue)
+    chain = Chain(tick_run.gh, issue)
     if subshell(lambda: standing_stop(chain, kind, phase, detail)) == 0:
         return True
     warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
@@ -1098,10 +1105,10 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
         detail += "; log: " + log if log else "; no session log"
         tail = ("the next tick tries again; if the issue is gone for good, delete the claim ref"
                 " by hand: git push origin :" + claim_ref(int(claim.issue)))
-        if stop_contained(ap, claim.issue, tail, "failure", claim.phase, detail):
+        if stop_contained(tick_run, claim.issue, tail, "failure", claim.phase, detail):
             liveness.issue_forget(main, claim.issue)
             released += 1
-        elif github_paused(ap):
+        elif github_paused(tick_run):
             break
     return released
 
@@ -1496,14 +1503,14 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
-        if github_paused(tick_run.ap):
+        if github_paused(tick_run):
             try:
                 tick_run.gh.claim_delete(int(issue))
             except GhFailed:
                 warn("could not delete the claim ref on issue #%s; it stays held for stale"
                      " cleanup" % issue)
             return
-        stop_contained(tick_run.ap, issue, "%s: %s; a later tick's stale cleanup stops it"
+        stop_contained(tick_run, issue, "%s: %s; a later tick's stale cleanup stops it"
                        % (stop.kind, stop.text), stop.kind, phase, stop.text)
         return
     spawn_run(tick_run, issue)
@@ -1672,7 +1679,7 @@ def pickup_reason(err: str) -> str:
     return lines[picks[-1]]
 
 
-def stop_attempts(ap: Autopilot, issue: str, log: str, closing: str,
+def stop_attempts(tick_run: TickRun, issue: str, log: str, closing: str,
                   transition: Callable[..., None]) -> int:
     """The wrapper's stop chain: <transition>, given the issue's Chain, run
     up to AUTOPILOT_STOP_ATTEMPTS times, a death ending only the attempt;
@@ -1682,7 +1689,7 @@ def stop_attempts(ap: Autopilot, issue: str, log: str, closing: str,
     else 60, then 300 seconds (github_pause_wait). 0 when an attempt landed;
     when the last fails, 1, one backstop line written to <log> - the stop's
     kind, its first line and <closing>, the clause that ends it - for stale
-    cleanup to quote."""
+    cleanup to quote. Every Chain is built on the run's one gh adapter."""
     from orch.standing import Chain
 
     try:
@@ -1693,11 +1700,11 @@ def stop_attempts(ap: Autopilot, issue: str, log: str, closing: str,
     try:
         for attempt in range(1, AUTOPILOT_STOP_ATTEMPTS + 1):
             if attempt > 1:
-                github_pause_wait(ap, 60 if attempt == 2 else 300)
-            chain = Chain(ap.gh_of(), issue, state_file=record)
+                github_pause_wait(tick_run, 60 if attempt == 2 else 300)
+            chain = Chain(tick_run.gh, issue, state_file=record)
             if subshell(lambda: transition(chain)) == 0:
                 return 0
-        line = Chain(ap.gh_of(), issue, state_file=record).get("stop")
+        line = Chain(tick_run.gh, issue, state_file=record).get("stop")
     finally:
         rm_f(record)
     kind, _, first = (line or "stop\tno stop text was built").partition("\t")
@@ -1719,8 +1726,8 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
     claim = claim_of(claims or [], issue)
     phase = claim.phase if claim is not None and claim.phase else fallback
     log = liveness.log_path(tick_run.main, issue, phase, ap.clock)
-    github_pause_wait(ap)
-    stop_attempts(ap, issue, log, closing, standing_claim_release)
+    github_pause_wait(tick_run)
+    stop_attempts(tick_run, issue, log, closing, standing_claim_release)
 
 
 def review_budget_record(ap: Autopilot, side: str) -> None:
@@ -1835,16 +1842,16 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
         return 0
     if outcome == "limited":
         reset = epoch_iso(said.reset) if said.reset is not None else ""
-        return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
+        return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, reset, epoch_iso(limit), rc, log))
     if outcome == "github":
         shown = epoch_iso(gh_reset)
-        return stop_attempts(ap, issue, log, closing, lambda chain: standing_limit_stop(
+        return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, shown, shown, rc, log, "github"))
     detail = closing + "; "
     if said.reply:
         detail += "it ended on: *%s*; " % said.reply
-    return stop_attempts(ap, issue, log, closing, lambda chain: standing_stop(
+    return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_stop(
         chain, "failure", phase, detail + "log: " + log))
 
 
@@ -1894,7 +1901,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
     if standing is None:
         # A read that met a GitHub limit (a pause holds once it has failed)
         # runs no session and makes no stop: only the claim is released.
-        if github_paused(ap):
+        if github_paused(tick_run):
             claim_release_only(tick_run, issue, recorded,
                                "no session ran: the start-up read met a GitHub limit")
             return 0
@@ -1915,13 +1922,13 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
         # recorded, over any left by a loop before a redo.
         _, err, code = capture(lambda: review_budget_record(ap, side))
         if code:
-            if github_paused(ap):
+            if github_paused(tick_run):
                 claim_release_only(tick_run, issue, phase, "no session ran: the first-loop"
                                    " review's budget record met a GitHub limit")
                 return 0
             detail = ("could not record the plan's Budget as the review budget: "
                       + pickup_reason(err))
-            stop_attempts(ap, issue, log, "no session ran", lambda chain: standing_stop(
+            stop_attempts(tick_run, issue, log, "no session ran", lambda chain: standing_stop(
                 chain, "failure", "review", detail))
             return 0
         stderr_write(err)
