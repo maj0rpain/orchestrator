@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.26
+
+The agent-sync tests name the `non_opt_in_rows` loop local `env_param`, since it holds a `pytest.param`, so every remaining `env` in that section is an environment dict. No behaviour or test id changes.
+
 ## 7.3.25
 
 The common-module tests' permission-refusing stub, `refused`, is now defined
