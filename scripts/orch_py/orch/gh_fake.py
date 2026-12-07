@@ -42,7 +42,10 @@ and spell their paths inline: each is built under the store from a constant
 name, keyed at most by a branch, job or operation name and never by an issue
 or PR number, so no per-issue or per-PR field is spelt there.
 
-The store's layout (#280), the one statement of it:
+The store's layout (#280), the one statement of it. An issue, PR,
+sub-issue or claim listing reads only the entries named by a canonical
+number, the name int() writes back unchanged, so 007 is skipped and 0 is
+kept:
 
   labels           one label per line,
                    "<name><TAB><colour><TAB><description>";
@@ -313,6 +316,15 @@ def _numbered(directory: str) -> List[str]:
     except OSError:
         return []
     return sorted(names, key=lambda name: int(name) if plain_number(name) else 0)
+
+
+def _canonical_numbers(directory: str) -> List[int]:
+    """The numbers of the directory's entries named by a canonical number,
+    the one int() writes back as the same name (0 among them, 007 not), so
+    each number names its own entry - in ascending order; none where the
+    directory is absent."""
+    return [int(name) for name in _numbered(directory)
+            if plain_number(name) and str(int(name)) == name]
 
 
 def _store_path(store: str, *parts: object) -> str:
@@ -736,9 +748,8 @@ def _claims_path(store: str) -> str:
     return _store_path(store, "claims")
 
 
-def _claim_path(store: str, n: object) -> str:
-    """The path of issue #n's claim in the store at <store>; <n> a number,
-    or a claims directory entry's name."""
+def _claim_path(store: str, n: int) -> str:
+    """The path of issue #n's claim in the store at <store>."""
     return os.path.join(_claims_path(store), str(n))
 
 
@@ -892,13 +903,8 @@ class FakeGh:
     def _open_numbers(self) -> List[int]:
         """The open issues the store holds, pull requests left out, oldest
         first."""
-        numbers = []
-        for name in _numbered(_store_path(self.store, "issues")):
-            if not plain_number(name) or _pull(self.store, int(name)):
-                continue
-            if _state(self.store, int(name)) == "OPEN":
-                numbers.append(int(name))
-        return numbers
+        return [n for n in _canonical_numbers(_store_path(self.store, "issues"))
+                if not _pull(self.store, n) and _state(self.store, n) == "OPEN"]
 
     def _labelled_open(self, *labels: str, match: Callable[..., bool] = all) -> List[int]:
         """The open issues carrying every label - with <match> any, any of
@@ -917,8 +923,8 @@ class FakeGh:
         if seeded:
             n = real.number_of(seeded)
         else:
-            held = [int(name) for kind in ("issues", "prs")
-                    for name in _numbered(_store_path(self.store, kind)) if plain_number(name)]
+            held = [number for kind in ("issues", "prs")
+                    for number in _canonical_numbers(_store_path(self.store, kind))]
             n = max(held, default=0) + 1
         file_write(counter, "%d\n" % (n + 1))
         return n
@@ -1251,9 +1257,9 @@ class FakeGh:
     def issue_parent(self, n: int) -> Optional[int]:
         self._failing("adapter_issue_parent")
         self._known(n)
-        for parent in _numbered(_subs_path(self.store)):
-            if n in _sub_issues(self.store, int(parent)):
-                return int(parent)
+        for parent in _canonical_numbers(_subs_path(self.store)):
+            if n in _sub_issues(self.store, parent):
+                return parent
         return None
 
     def _open_count(self, n: int) -> int:
@@ -1341,14 +1347,8 @@ class FakeGh:
                 and (not base or _pr_base(self.store, n) == base)]
 
     def _prs(self, state: str) -> Iterator[int]:
-        """The numbers of the stored PRs in <state>, newest first - only the
-        entries named by a canonical number, the one int() writes back as the
-        same name (0 among them, 007 not), so each number names its own
-        directory."""
-        for name in reversed(_numbered(_store_path(self.store, "prs"))):
-            if not plain_number(name) or str(int(name)) != name:
-                continue
-            n = int(name)
+        """The numbers of the stored PRs in <state>, newest first."""
+        for n in reversed(_canonical_numbers(_store_path(self.store, "prs"))):
             if os.path.isdir(_pr_path(self.store, n)) and _pr_state(self.store, n) == state:
                 yield n
 
@@ -1614,8 +1614,8 @@ class FakeGh:
         tab-separated fields."""
         self._failing("adapter_claim_list")
         rows = []
-        for name in _numbered(_claims_path(self.store)):
-            for line in _lines(_claim_path(self.store, name)):
+        for n in _canonical_numbers(_claims_path(self.store)):
+            for line in _lines(_claim_path(self.store, n)):
                 fields = (line.split("\t") + [""] * 5)[:5]
                 rows.append(real.ClaimRow(*fields))
         return rows
@@ -1936,8 +1936,7 @@ class FakeStore:
 
     def pr_numbers(self) -> List[int]:
         """The numbers of the PRs the store holds, in numeric order."""
-        return [int(name) for name in _numbered(_store_path(self.store, "prs"))
-                if plain_number(name)]
+        return _canonical_numbers(_store_path(self.store, "prs"))
 
     def blockers_of(self, n: int) -> List[int]:
         """The issues #n is blocked by, in edge order; none where it lists

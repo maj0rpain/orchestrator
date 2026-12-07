@@ -703,6 +703,67 @@ def test_a_new_issue_with_no_next_number_seeded_takes_one_past_the_highest(seed,
     assert fake(store).issue_create("T", str(body), []) == 31
 
 
+# --- listings read only the entries named by a canonical number --------------
+
+
+def test_the_open_issue_listing_skips_a_zero_padded_issue_and_keeps_issue_zero(seed, store):
+    seed.issue(0, "open", "bug")
+    seed.issue(7, "open", "bug")
+    write(store, "issues/007/state", "OPEN")
+    write(store, "issues/007/labels", "bug")
+
+    assert [row.number for row in fake(store).issues_labelled_rows("bug")] == [0, 7]
+
+
+def test_the_parent_lookup_skips_padded_and_non_numeric_sub_issue_lists(seed, store):
+    for n in (0, 11, 12):
+        seed.issue(n, "open")
+    seed.sub_issue(0, 11)
+    write(store, "subs/007", "12")
+    write(store, "subs/notes", "12")
+    gh = fake(store)
+
+    assert (gh.issue_parent(11), gh.issue_parent(12)) == (0, None)
+
+
+def seed_open_prs_beside_a_padded_one(seed, store):
+    """Open PRs #0 and #7 from topic into main, and an open prs/007 entry
+    beside them on the same branches."""
+    seed.pr(0, "open", "topic", "main")
+    seed.pr(7, "open", "topic", "main")
+    write(store, "prs/007/state", "OPEN")
+    write(store, "prs/007/head", "topic")
+    write(store, "prs/007/base", "main")
+
+
+def test_the_store_pr_numbers_skip_a_zero_padded_pr_and_keep_pr_zero(seed, store):
+    seed_open_prs_beside_a_padded_one(seed, store)
+
+    assert seed.pr_numbers() == [0, 7]
+
+
+def test_the_open_pr_listing_answers_the_store_pr_numbers_newest_first(seed, store):
+    seed_open_prs_beside_a_padded_one(seed, store)
+
+    assert fake(store).prs_open("topic") == ["7\tfalse", "0\tfalse"]
+
+
+def test_the_claim_listing_skips_a_zero_padded_claim_and_keeps_claim_zero(seed, store):
+    seed.claim(0)
+    seed.claim(7)
+    write(store, "claims/007", "007\tother\t1\tspec\t2026-01-01T00:00:00Z")
+
+    assert [row.issue for row in fake(store).claim_list()] == ["0", "7"]
+
+
+def test_a_new_issue_with_no_next_number_seeded_counts_no_zero_padded_issue(seed, store, tmp_path):
+    seed.issue(7, "open")
+    write(store, "issues/0100/state", "OPEN")
+    body = write(tmp_path, "body.md", raw="")
+
+    assert fake(store).issue_create("T", str(body), []) == 8
+
+
 # --- failure files, under the adapter's operation names -----------------------
 
 
