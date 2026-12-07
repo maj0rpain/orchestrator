@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.20
+
+The hook modules now name the `grilling` and `orch-flow` skills once each, as
+they already named `orch-interview`: `GRILLING_SKILL` beside the interview
+skill's constant in the grilling hook, and `ORCH_FLOW_SKILL` in the hooks' core
+module, read by the grilling hook's next/redo lines and the edit guard's
+start-flow wording. The grilling hook's entry-point alternation is built with
+one `"|".join(...)`. No behaviour change: every hook prints exactly what it
+did.
+
 ## 7.3.19
 
 The docs lint now reports a forbidden tool on a role-mapped agent's `tools:` flow list once, as `lists <tool>`, and no longer repeats it as agent sync's Antigravity translator refusal.
