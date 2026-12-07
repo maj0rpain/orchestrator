@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.41
+
+Two flows that share a slug and are archived in the same second - by one `side-checkout prune` sweep, or by a rerun after a failed archive - now each get an archive directory of their own: the second takes `<stamp>-<slug>-2`, then `-3` and so on, claimed by an exclusive directory creation. Before, the second archive silently overwrote the first flow's `state.json`, or died half-moved on a directory both flows held, such as `spec-rounds`.
+
 ## 7.3.40
 
 The watcher's tick and the session wrapper (`autopilot run`) no longer start a `git worktree list` process each time they check for a GitHub limit pause - after a failed stale stop or pickup, at the start-up read and before each retry of a stop - but use the main checkout their verb already found, and read the GitHub limit file once per check. The stop paths reuse the verb's one gh adapter. The same pauses hold, the same waits are slept and the same stops land.
