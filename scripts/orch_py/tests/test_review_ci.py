@@ -78,7 +78,7 @@ def still(block):
 
 
 # The two forms of review ci a case runs in: waiting, and --no-wait.
-FORMS = pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["wait", "no-wait"])
+FORMS = pytest.mark.parametrize("argv", [(), ("--no-wait",)], ids=["waiting", "no-wait"])
 
 
 def pushed(git, head, age):
