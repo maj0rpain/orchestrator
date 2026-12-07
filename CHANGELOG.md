@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.44
+
+Finding triage's scan now looks up a finding's stand-in, the newest commit since the filing to touch its file, only when an outcome reads it: after an exact deleting-commit lookup for deleted lines fails, or when the lines cannot be followed past the file's end. Lines a commit touched, lines changed only elsewhere in the file, never-reached lines that can be followed, and deleted lines whose deleting commit is found no longer run that `git log`, so the scan runs one git command fewer for each such finding. Every finding's fate is unchanged.
+
 ## 7.3.43
 
 `review ci` now reads the repo's evidence of CI only when it needs the answer: while the grace remains, or once for a `none` verdict's detail line. Once the grace is spent, a call whose widened probe answers anything else skips the two git reads and, in a repo with no workflow files, the three GitHub reads it used to make on every call of a long wait. Every verdict, its wording and ADR-0032's grace rule are unchanged.
