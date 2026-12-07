@@ -72,6 +72,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
 from orch.triage_labels import TriageLabels
 from orch.trust import issue_check, trust_filter_prs, writer_text
 
+
 # --- the noun -------------------------------------------------------------------
 
 # The verbs, in the order the unknown-op refusal lists them.
@@ -692,6 +693,8 @@ def watch_verb(ap: Autopilot, every: int) -> int:
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
         liveness.watch_end(pidfile_hold)
+
+
 # --- the pause files read ------------------------------------------------------
 
 
