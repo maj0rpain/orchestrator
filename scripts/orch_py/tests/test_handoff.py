@@ -194,10 +194,10 @@ def test_the_file_read_many_answers_each_handoff_file_in_name_order(root):
 
 
 @pytest.mark.parametrize("there, missing", [
-    ("01-plan.md", "03-implement"), ("03-implement.md", "01-plan")])
+    (["01-plan.md"], "03-implement"), (["03-implement.md"], "01-plan"), ([], "03-implement")])
 def test_the_file_read_many_refuses_the_first_missing_file_as_read_does(root, capsys, there,
                                                                          missing):
-    directory = orch_files(root, "handoff", there)
+    directory = orch_files(root, "handoff", *there)
 
     assert died_of(capsys, lambda: handoff_store({}, str(root), no_gh).read_many(
         IMPLEMENT_THEN_PLAN, "before leaving the review phase")) == (
