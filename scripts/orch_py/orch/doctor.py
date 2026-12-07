@@ -1006,7 +1006,9 @@ def check_autopilot_claims(d: Doctor) -> None:
     claims, _ = claims_read(d.gh)
     if claims is None:
         return
-    now, me = int(time.time()), override if main is None else host_id(d.env, main)
+    # host_id needs the main checkout; without it only the override names this clone.
+    me = override if main is None else host_id(d.env, main)
+    now = int(time.time())
     for claim in claims:
         if claim.host == me:
             if main is None:

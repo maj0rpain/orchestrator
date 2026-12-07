@@ -117,7 +117,7 @@ def test_a_tick_under_a_cap_of_2_starts_the_two_oldest_and_the_third_waits(p):
     assert p.seed.claim_held(9) is False
 
 
-def test_claims_of_other_hosts_count_against_the_cap_and_a_lost_claim_skips_its_issue(p):
+def test_claims_of_other_claim_identities_count_against_the_cap_and_a_lost_claim_skips_its_issue(p):
     p.issue(7, "Issue 7")
     p.issue(8, "Issue 8")
     p.claim(7, host="otherhost")
@@ -240,7 +240,7 @@ def test_a_limited_issue_ranks_by_what_it_resumes(p):
     assert p.runs() == ["31", "32", "21"]
 
 
-def test_a_sync_request_lost_to_another_host_is_skipped_and_the_next_claimed(p):
+def test_a_sync_request_lost_to_another_watcher_is_skipped_and_the_next_claimed(p):
     rank_sides(p)
     p.set("cap", "6")
     p.claim(31, host="otherhost")

@@ -29,7 +29,7 @@ from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
-from orch.standing import REDO_PAIRS, label_entries
+from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
 
 NOW = 1780315200
@@ -495,8 +495,6 @@ def test_a_live_claim_and_another_claim_identity_s_claim_are_left_alone(t):
 
 def test_another_clone_s_claim_under_this_hostname_is_left_held_and_this_clone_s_stopped(
         t, tmp_path):
-    from orch.standing import host_id
-
     del t.env["ORCH_HOST_ID"]
     other_clone = tmp_path / "other-clone"
     other_clone.mkdir()

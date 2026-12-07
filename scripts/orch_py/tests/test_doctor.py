@@ -2672,7 +2672,7 @@ def claims_doctor(capsys, seed, tmp_path, git=None, **extra):
                        env=doctor_env(tmp_path, ORCH_HOST_ID=ME, **extra))
 
 
-def test_old_claims_of_other_hosts_and_dead_claims_of_this_one_warn_with_their_remedies(
+def test_old_claims_of_other_claim_identities_and_dead_claims_of_this_clone_warn_with_their_remedies(
         capsys, seed, tmp_path):
     healthy(seed)
     seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
@@ -2720,7 +2720,7 @@ def test_a_claim_whose_process_runs_adds_no_warning(capsys, seed, tmp_path):
     assert claim_lines(claims_doctor(capsys, seed, tmp_path)) == []
 
 
-def test_with_the_main_checkout_unreadable_only_other_hosts_claims_are_named(
+def test_with_the_main_checkout_unreadable_only_other_claim_identities_claims_are_named(
         capsys, seed, tmp_path):
     healthy(seed)
     seed.claim(9, host=ME)

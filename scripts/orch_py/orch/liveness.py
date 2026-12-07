@@ -1,6 +1,6 @@
 """The Liveness module, a concept module with no noun: whether the process
-behind a record - an autopilot flow's claim on this host, a watch - is still
-running.
+behind a record - an autopilot flow's claim held by this clone, a watch - is
+still running.
 
 It owns the main checkout's autopilot run/ layout (run/<issue>.pid, the run
 record; run/<issue>.tick, the tick's record; and run/<issue>.hit, the hit
