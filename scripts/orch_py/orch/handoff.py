@@ -21,10 +21,11 @@ The Handoff store is an adapter pair, picked once by handoff_store, the one
 place the choice is made: FileStore, the handoff directory's files, and in
 an autopilot session CommentStore, marked comments on the recorded issue,
 read once and copied to the scratch directory to be read as files. Both
-answer the same eight methods. Doctor's handoff check reads through ready,
+answer the same nine methods. Doctor's handoff check reads through ready,
 fetch_due, fetched and doctor_missing; the phase noun's advance through read,
-the dying read, and invalid, the invalid-handoff refusal; the review noun
-reads through read; `handoff path` and the spec-review noun's prompt, which
+the dying read, and invalid, the invalid-handoff refusal; the review noun's
+`review known-items` through read_many, the dying read of several handoffs,
+the issue's comments read once, which read delegates to; `handoff path` and the spec-review noun's prompt, which
 takes the plan handoff from it, through path; and the redo noun sets the
 stale handoffs aside through retire, which in the file store moves them into
 a labelled folder and in the comment store reads the issue's comments once,
@@ -484,14 +485,24 @@ class FileStore:
         return "handoff %s is missing - the phase that writes it has already run." % name
 
     def read(self, name: str, hint: str) -> str:
-        """The dying read, as bash's handoff_read was: the path of the
-        handoff file <name>, dying `handoff not found: <path> - write it
-        <hint>` on a missing file, <hint> naming the caller's situation."""
-        path, there = self.fetched(name)
-        if not there:
-            die("handoff not found: %s/%s.md%s"
-                % (handoff_dir(self.root), _stem(name), " - write it " + hint if hint else ""))
-        return path
+        """The dying read, as bash's handoff_read was: read_many of the
+        handoff file <name> alone, answering its path."""
+        return self.read_many([name], hint)[0]
+
+    def read_many(self, names: Sequence[str], hint: str) -> List[str]:
+        """The dying read of several handoffs: the paths of the handoff files
+        <names>, in name order, dying at the first missing one in that order
+        `handoff not found: <path> - write it <hint>`, <hint> naming the
+        caller's situation."""
+        paths = []
+        for name in names:
+            path, there = self.fetched(name)
+            if not there:
+                die("handoff not found: %s/%s.md%s"
+                    % (handoff_dir(self.root), _stem(name),
+                       " - write it " + hint if hint else ""))
+            paths.append(path)
+        return paths
 
     def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
         """Dies saying the handoff <name> is not valid, as bash
@@ -565,19 +576,29 @@ class CommentStore:
                 " already run." % (_stem(name), issue))
 
     def read(self, name: str, hint: str) -> str:
-        """The dying read, as bash's handoff_read was: requires the recorded
-        issue, reads its comments once and copies the live <name> one to
-        the scratch directory, answering the copy's path. A failed read dies
-        with gh's reason, a copy not written exits 1 after its line, and no
-        live comment dies `issue #<n> has no <stem> handoff comment - post
-        it with handoff post <hint>`."""
+        """The dying read, as bash's handoff_read was: read_many of the
+        handoff <name> alone, answering its copy's path."""
+        return self.read_many([name], hint)[0]
+
+    def read_many(self, names: Sequence[str], hint: str) -> List[str]:
+        """The dying read of several handoffs: requires the recorded issue,
+        clears the scratch copy of each of <names>, reads the issue's
+        comments once and copies each live one to the scratch directory in
+        name order, answering the copies' paths in that order. A failed read
+        dies with gh's reason before any copy, and at the first name in
+        order whose copy is not written it exits 1 after its line, or with
+        no live comment dies `issue #<n> has no <stem> handoff comment -
+        post it with handoff post <hint>`, copying no later name."""
         issue = self._issue()
-        path = "%s/%s" % (handoff_scratch_dir(self.root), name)
-        rm_f(path)
+        scratch = handoff_scratch_dir(self.root)
+        paths = ["%s/%s" % (scratch, name) for name in names]
+        for path in paths:
+            rm_f(path)
         entries = timeline_read_or_die(self.gh_of(), issue)
-        _comment_copy_or_die(handoff_comment_write(entries, _stem(name), path),
-                             path, issue, _stem(name), hint)
-        return path
+        for name, path in zip(names, paths):
+            _comment_copy_or_die(handoff_comment_write(entries, _stem(name), path),
+                                 path, issue, _stem(name), hint)
+        return paths
 
     def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
         """Dies saying the handoff <name> is not valid, as bash

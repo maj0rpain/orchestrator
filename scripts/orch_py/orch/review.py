@@ -940,8 +940,10 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
         die("not a loop boundary: %s (want the iteration read before the loop's first)"
             % boundary)
     store = handoff_store(call.env, call.root, call.gh_of)
-    implement = read_raw(store.read(handoff_file_for("review"), "")) or ""
-    plan = read_raw(store.read(handoff_file_for("spec"), "")) or ""
+    implement_path, plan_path = store.read_many(
+        [handoff_file_for("review"), handoff_file_for("spec")], "")
+    implement = read_raw(implement_path) or ""
+    plan = read_raw(plan_path) or ""
 
     deviations = section_entries_append(implement, "## Deviations")
     waiting = filed = ""
