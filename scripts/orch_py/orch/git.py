@@ -269,6 +269,7 @@ class Git:
         self.cwd = cwd
         self.env = None if env is None else dict(env)
         self._top_level: Optional[str] = None
+        self._top_dir: Optional[str] = None
 
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
@@ -302,9 +303,20 @@ class Git:
         return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     def _top(self) -> Optional[str]:
-        """The checkout's top level, read once: None outside a checkout."""
-        if self._top_level is None:
-            self._top_level = self.toplevel()
+        """The top level of the checkout the adapter runs in: None outside a
+        checkout. It is kept while that directory stays the same, which for an
+        adapter given a cwd is always; one with none follows the process's
+        directory, reading it again after a change of directory."""
+        here = self.cwd
+        if here is None:
+            try:
+                here = os.getcwd()
+            except FileNotFoundError:
+                # A deleted directory is in no checkout: answer as outside one,
+                # so the run there fails as git does and the caller reads None.
+                return None
+        if self._top_level is None or self._top_dir != here:
+            self._top_level, self._top_dir = self.toplevel(), here
         return self._top_level
 
     def _run_at_top(self, args: List[str]) -> "subprocess.CompletedProcess[bytes]":

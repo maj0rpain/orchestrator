@@ -80,6 +80,74 @@ def test_a_directory_in_no_repository_has_no_toplevel_at(tmp_path, name):
     assert FakeGit().toplevel_at(str(path)) is None
 
 
+# --- the top level follows the process's directory ---------------------------
+# Only the real adapter caches its top level, so these run against it alone.
+
+
+@pytest.fixture
+def side(tmp_path):
+    """A repository with one commit and a worktree S of it on its own branch:
+    the repository's root and S."""
+    main = tmp_path / "main"
+    git_repo(main)
+    committed(main, {"a.txt": "a\n"}, "first")
+    return main, worktree_add(main, tmp_path / "s", "-b", "s")
+
+
+def test_an_unpinned_adapter_reads_the_main_checkout_after_leaving_a_removed_worktree(
+        side, monkeypatch):
+    main, s = side
+    monkeypatch.chdir(s)
+    git = Git()
+    git.config_value("orchestrator.unset")
+    monkeypatch.chdir(main)
+    shutil.rmtree(s)
+
+    assert git.is_branch_name("main") is True
+
+
+@pytest.fixture
+def two_repos(tmp_path):
+    """Two repositories, only the second setting orchestrator.only to
+    "second": their roots."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    git_repo(first)
+    git_repo(second)
+    run_git(second, "config", "orchestrator.only", "second")
+    return first, second
+
+
+def test_an_unpinned_adapter_reads_the_config_of_the_repository_it_moved_to(
+        two_repos, monkeypatch):
+    first, second = two_repos
+    monkeypatch.chdir(first)
+    git = Git()
+    git.config_value("orchestrator.only")
+    monkeypatch.chdir(second)
+
+    assert git.config_value("orchestrator.only") == "second"
+
+
+def test_in_a_deleted_directory_the_top_level_reads_fail_without_raising(side, monkeypatch):
+    _, s = side
+    monkeypatch.chdir(s)
+    git = Git()
+    git.config_value("orchestrator.unset")
+    shutil.rmtree(s)
+
+    assert [git.config_value("orchestrator.only"), git.tree_state(),
+            git.text_hash("root /r\n")] == [None, None, None]
+
+
+def test_a_pinned_adapter_keeps_reading_its_own_repository_s_config(two_repos, monkeypatch):
+    first, second = two_repos
+    git = Git(cwd=str(second))
+    git.config_value("orchestrator.only")
+    monkeypatch.chdir(first)
+
+    assert git.config_value("orchestrator.only") == "second"
+
+
 # --- the drift line's operations ---------------------------------------------
 
 
