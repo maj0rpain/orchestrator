@@ -17,6 +17,7 @@ import pytest
 from conftest import (died_of, foreign_imports, git_repo, has_locale, needs_stdlib_module_names,
                       write)
 from orch import width
+from orch.git import Git
 
 ENTRY = Path(__file__).resolve().parents[2] / "dev" / "width.py"
 USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
@@ -233,6 +234,41 @@ def test_the_per_file_form_without_root_takes_coverage_from_the_file_s_own_repo(
 
     assert run_main(capsysbinary, str(repo / "docs/a.md"), "../notes/a.md", "../docs/a.md") == (
         0, past("docs/a.md", 1, 81) + "\n" + past("docs/a.md", 1, 81) + "\n", "")
+
+
+def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_once(
+        tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    for rel in ("docs/a.md", "docs/b.md", "skills/c.md", "../loose/docs/d.md",
+                "../loose/docs/e.md"):
+        write(repo, rel, wide_line("Some prose ", 81))
+    (tmp_path / "link").symlink_to(repo / "docs")
+    looked_up = []
+    toplevel_at = Git.toplevel_at
+
+    def counting(self, path):
+        looked_up.append(path)
+        return toplevel_at(self, path)
+
+    monkeypatch.setattr(Git, "toplevel_at", counting)
+    files = [repo / "docs/a.md", repo / "docs/b.md", repo / "skills/c.md",
+             tmp_path / "loose/docs/d.md", tmp_path / "link/a.md", tmp_path / "loose/docs/e.md"]
+
+    assert width.files_findings([str(file) for file in files]) == [
+        past(rel, 1, 81).encode() for rel in ("docs/a.md", "docs/b.md", "skills/c.md",
+                                              "docs/a.md")]
+    assert len(looked_up) == 3
+
+
+def test_the_per_file_form_with_a_root_looks_up_no_repo(tmp_path, monkeypatch):
+    write(tmp_path, "docs/a.md", wide_line("Some prose ", 81))
+    looked_up = []
+    monkeypatch.setattr(Git, "toplevel_at", lambda self, path: looked_up.append(path))
+
+    assert width.files_findings([str(tmp_path / "docs/a.md")], root=str(tmp_path)) == [
+        past("docs/a.md", 1, 81).encode()]
+    assert looked_up == []
 
 
 def test_the_per_file_form_skips_a_file_in_no_repo_a_missing_or_non_regular_file_and_one_outside_root(

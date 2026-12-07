@@ -46,12 +46,15 @@ class Checkouts(FakeGit):
     directory inside one of them is in that checkout, and its dirty files are
     those whose bytes differ from what commit() last recorded, each with the
     hash of its bytes - left out, as the adapter leaves them out, when it is
-    not a regular readable file or its name holds a newline. Counts the
-    dirty_file_hashes calls, and answers None to them while listing_fails."""
+    not a regular readable file or its name holds a newline. A directory in
+    two checkouts is in the one given first. Counts the toplevel_at and the
+    dirty_file_hashes calls, and answers None to the latter while
+    listing_fails."""
 
     def __init__(self, *roots):
         super().__init__()
         self.committed = {}
+        self.lookups = 0
         self.listings = 0
         self.listing_fails = False
         for root in roots:
@@ -78,6 +81,7 @@ class Checkouts(FakeGit):
             return None
 
     def toplevel_at(self, path):
+        self.lookups += 1
         for root in self.committed:
             if os.path.isdir(path) and (path == root or path.startswith(root + "/")):
                 return root
@@ -510,6 +514,34 @@ def test_pre_and_post_each_list_the_dirty_files_once(tmp_path, hook_env):
     assert git.listings == 1
     assert run(git, bash("PostToolUse", root), hook_env) == (0, "")
     assert git.listings == 2
+
+
+def test_post_looks_up_only_the_cwd_s_root_whatever_the_number_of_changed_files(
+        tmp_path, hook_env):
+    root = checkout(tmp_path)
+    git = Checkouts(root)
+
+    def widen_three():
+        for rel in ("docs/a.md", "docs/b.md", "scripts/c.sh"):
+            write(Path(root), rel, raw="# " + WIDE + "\n")
+
+    assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
+    widen_three()
+    before = git.lookups
+    assert run(git, bash("PostToolUse", root), hook_env) == (
+        2, past("docs/a.md", 1, 83) + past("docs/b.md", 1, 83) + past("scripts/c.sh", 1, 83))
+    assert git.lookups - before == 1
+
+
+def test_a_changed_file_under_a_repo_nested_in_the_checkout_is_judged_by_the_snapshot_s_root(
+        tmp_path, hook_env):
+    root = checkout(tmp_path)
+    inner = os.path.join(root, "docs", "inner")
+    os.makedirs(inner)
+    git = Checkouts(inner, root)
+
+    assert call(git, root, rewrite(root, "docs/inner/notes.md", doc(WIDE)), hook_env) == (
+        2, past("docs/inner/notes.md", 3))
 
 
 ODD_NAMES = ['"quote.md', "back\\slash.md", "sp ace.md", "ta\tb.md", "café.md",
