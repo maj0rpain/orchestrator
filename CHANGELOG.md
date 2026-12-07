@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.34
+
+`orch.sh side-checkout add` and the finished sweep it and `/orchestrator:finish` run no longer crash with a Python traceback when run from inside a finished side checkout that the sweep removes. The git adapter, when given no fixed working directory, kept the top level of the directory the process started in and ran every later top-level git read there, even after the process changed directory and that directory was deleted. It now reads the top level again after each change of directory, so the sweep's merged-PR close for each later finished checkout reads from the main checkout it entered. A top-level read made from a deleted directory now fails as it does outside a checkout instead of raising. An adapter pinned to a directory is unchanged.
+
 ## 7.3.33
 
 The docs linter's SKILL.md body-size rule (Antigravity CLI's 24000-byte load cap) now measures every `skills/*/SKILL.md` that is a file, whatever sorts first in byte order. An entry named `SKILL.md` that is not a file, such as a directory or a dangling symlink, is skipped and adds no line of its own; before, when such an entry sorted first, the rule returned nothing and an over-cap SKILL.md after it linted clean.
