@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.24
+
+The grilling hook's tests name the grilling SKILL.md path `GRILLING_SKILL_FILE`,
+and the host tests name the orch-flow SKILL.md path `ORCH_FLOW_SKILL_FILE`, so
+neither test constant shares its name with the code constant that holds the
+skill's name. No behaviour change: the same tests run and pass as before.
+
 ## 7.3.23
 
 The docker fake's seeder (`DockerStore`) no longer hides a failed removal: dropping a canned file it cannot remove now raises, as the gh fake's `FakeStore` already does, while dropping a file that is not there stays no failure.
