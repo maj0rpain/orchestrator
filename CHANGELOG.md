@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.14
+
+The gh fake's numbered listings - the open-issue listings, the sub-issue
+parent lookup, `FakeStore.pr_numbers`, `claim_list`, the next-number
+counter's unseeded fallback and the PR listings - now all read their
+directory through one helper that keeps only entries named by a canonical
+number, the name `int()` writes back unchanged. A seeded `007` entry is
+skipped everywhere instead of being read as entry `7`, `0` is still listed,
+and a non-numeric `subs/` entry no longer makes `issue_parent` raise.
+
 ## 7.3.13
 
 Removals that should tolerate only a missing path now do so through one
