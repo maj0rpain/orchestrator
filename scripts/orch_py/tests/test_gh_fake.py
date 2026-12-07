@@ -129,9 +129,30 @@ def test_a_parent_and_open_blockers_read_from_the_store_none_without_a_summary(s
     gh = fake(store)
 
     assert (gh.issue_parent(11), gh.issue_parent(12)) == (10, None)
-    assert (gh.issue_open_blockers(12), gh.issue_open_blockers(11)) == (1, None)
+    assert gh.issue_parent_open_blockers(11) == (10, None)
+    assert gh.issue_parent_open_blockers(12) == (None, 1)
     assert gh.blockers_states(12) == [(13, "CLOSED"), (14, "OPEN")]
     assert gh.blockers_states(11) == []
+
+
+def test_a_failing_parent_read_leaves_the_parent_and_blockers_read_answering(seed, store):
+    seed.issue(10, "open")
+    seed.issue(11, "open")
+    seed.sub_issue(10, 11)
+    seed.fail("adapter_issue_parent", "HTTP 502")
+
+    assert fake(store).issue_parent_open_blockers(11) == (10, 0)
+
+
+def test_a_parent_and_blockers_read_of_an_issue_the_store_lacks_fails_as_the_parent_read(store):
+    failures = []
+    for read in (lambda gh: gh.issue_parent(99), lambda gh: gh.issue_parent_open_blockers(99)):
+        with pytest.raises(GhFailed) as failed:
+            read(fake(store))
+        failures.append(failed.value.stderr)
+
+    assert failures[1] == failures[0]
+    assert "Could not resolve to an issue or pull request with the number of 99" in failures[1]
 
 
 def test_an_issue_listed_under_two_parents_answers_the_numerically_first(seed, store):
@@ -808,7 +829,7 @@ def test_offline_fails_every_operation_with_a_connection_error(seed, store):
     seed.offline()
 
     with pytest.raises(GhFailed) as failed:
-        fake(store).issue_open_blockers(5)
+        fake(store).issue_parent_open_blockers(5)
 
     assert failed.value.stderr == "dial tcp: lookup api.github.com: no such host\n"
 

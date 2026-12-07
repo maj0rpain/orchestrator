@@ -185,9 +185,10 @@ class Issue:
         the ready-for-agent role's label and no phase label, that is no
         sub-issue and has no open blocker. Prints nothing and exits 1 when
         none qualifies; a usage error, no repo or a failed read exits 2 with
-        nothing on stdout. The parent and blocker reads run for the label
-        test's survivors in listing order, stopping at the first that
-        qualifies; with no dependency summary, the blocked-by listing is read."""
+        nothing on stdout. Each of the label test's survivors, in listing
+        order, gets one read answering both its parent and its open-blocker
+        count, stopping at the first that qualifies; with no dependency
+        summary, the blocked-by listing is read."""
         if args:
             die("usage: orch.sh issue next", 2)
         if not self.gh.pin():
@@ -199,13 +200,13 @@ class Issue:
             if row.state != "OPEN" or standing.phase_labels_in(row.labels):
                 continue
             n = row.number
-            if gh_or_die("read the parent of issue #%d" % n,
-                         self.gh.issue_parent, n, code=2) is not None:
+            parent, open_count = gh_or_die("read the parent and blockers of issue #%d" % n,
+                                           self.gh.issue_parent_open_blockers, n, code=2)
+            if parent is not None:
                 continue
-            blockers_what = "read the blockers of issue #%d" % n
-            open_count = gh_or_die(blockers_what, self.gh.issue_open_blockers, n, code=2)
             if open_count is None:
-                states = gh_or_die(blockers_what, self.gh.blockers_states, n, code=2)
+                states = gh_or_die("read the blockers of issue #%d" % n,
+                                   self.gh.blockers_states, n, code=2)
                 open_count = sum(1 for _, state in states if state == "OPEN")
             if open_count == 0:
                 print("%d\t%s" % (n, row.title))

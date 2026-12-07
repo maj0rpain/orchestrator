@@ -167,8 +167,8 @@ kept:
                     none is set
   no_dependency_summary
                     issue numbers, one per line, whose dependency summary
-                    GitHub leaves off: adapter_issue_open_blockers answers
-                    nothing for them
+                    GitHub leaves off: adapter_issue_parent_open_blockers
+                    answers no blocker count for them
   user              the token owner read's answer (gh api user's JSON);
                     absent, {"login":"octo","id":4242}
   clone             the repo clone's canned failure, one word: leftover
@@ -1276,6 +1276,19 @@ class FakeGh:
 
     def issue_parent(self, n: int) -> Optional[int]:
         self._failing("adapter_issue_parent")
+        return self._parent_of(n)
+
+    def issue_parent_open_blockers(self, n: int) -> Tuple[Optional[int], Optional[int]]:
+        """The stored parent, and the count of stored blockers still open -
+        None where no_dependency_summary lists n."""
+        self._failing("adapter_issue_parent_open_blockers")
+        parent = self._parent_of(n)
+        if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
+            return parent, None
+        return parent, self._open_count(n)
+
+    def _parent_of(self, n: int) -> Optional[int]:
+        """The numerically first stored parent listing #n, or None."""
         self._known(n)
         for parent in _canonical_numbers(_subs_path(self.store)):
             if n in _sub_issues(self.store, parent):
@@ -1341,13 +1354,6 @@ class FakeGh:
         self._known(n)
         self._known(blocker)
         _lines_drop(_blocked_by_path(self.store, n), str(blocker))
-
-    def issue_open_blockers(self, n: int) -> Optional[int]:
-        self._failing("adapter_issue_open_blockers")
-        self._known(n)
-        if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
-            return None
-        return self._open_count(n)
 
     def blockers_states(self, n: int) -> List[Tuple[int, str]]:
         self._failing("adapter_blockers_states")
