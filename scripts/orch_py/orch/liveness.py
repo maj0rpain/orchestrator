@@ -10,17 +10,20 @@ start-time reader: field 22 of /proc/<pid>/stat under ORCH_PROC_DIR (default
 /proc) on a host with /proc, else `ps -o lstart=`, its words joined by `_`. A
 record is alive while its pid runs with the start time it records; a
 bare-pid or malformed one is stale. It owns too the watch pidfile, under the
-clone's git common directory, and the session log naming
+clone's git common directory, holding its watch's record and held by the
+watch lock - an exclusive flock on it, which its watch keeps for its whole
+life and only the holder of which removes it - and the session log naming
 (logs/<issue>-<phase>-<stamp>.log) and its retention: a session log last
 modified more than 14 days ago is deleted (logs_prune). A session writes the
 hit file only at the path the wrapper hands it.
 """
 from __future__ import annotations
 
+import fcntl
 import os
 import re
 import subprocess
-from typing import Callable, Mapping, Optional, Tuple
+from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
 from orch.autopilot import autopilot_dir
 from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write_atomic, mkdir_p_or_die,
@@ -282,28 +285,103 @@ def watch_pidfile(git) -> str:
     return clone_orchestrator_dir(git) + "/autopilot-watch.pid"
 
 
-def watch_begin(pidfile: str, env: Mapping[str, str]) -> bool:
-    """Writes this process's record to the watch pidfile <pidfile>, a
-    record whose process is gone replaced - bash liveness_watch_begin. Dies
-    while the record names a live watch, naming its pid, and when the
-    directory cannot be made; False, with a warning, when this process's
-    start time cannot be read."""
-    if os.path.isfile(pidfile):
-        other = read_raw(pidfile) or ""
-        if record_alive(other, env):
-            die("another autopilot watch (pid %s) is already running in this clone"
-                % other.split(" ", 1)[0])
+def watch_begin(pidfile: str, env: Mapping[str, str]) -> Optional[BinaryIO]:
+    """Takes the watch pidfile <pidfile> for this process: the handle, the
+    pidfile open and held by the watch lock, an exclusive flock kept until
+    watch_end, its record this process's. Exactly one process holds the
+    lock, and the kernel drops a dead holder's, so a record whose process is
+    gone is replaced. Dies while another watch holds the lock, naming the
+    pid its record names (no pid when the record cannot be read), or while
+    the record names a live process holding no lock (a watch from before the
+    lock), leaving its pidfile unchanged; dies "could not create <dir>" when
+    the directory cannot be made, "could not lock <pidfile>" when the lock
+    fails other than by being held, and "could not write <pidfile>" when the
+    pidfile cannot be opened or its record written. None, with a warning
+    and no pidfile, when this process's start time cannot be read."""
     directory = os.path.dirname(pidfile)
     mkdir_p_or_die(directory, "could not create " + directory)
+    hold = _watch_lock(pidfile)
+    other = _held_record(hold)
+    if record_alive(other, env) and record_pid(other) != os.getpid():
+        hold.close()
+        die(_watch_refusal(other))
     record = record_of(os.getpid(), env)
     if record is None:
         warn("could not read the start time of pid %d" % os.getpid())
-        return False
-    if not file_write_atomic(pidfile, record, make_directory=False):
+        watch_end(hold)
+        return None
+    data = record.encode("utf-8")
+    try:
+        hold.truncate(0)
+        whole = hold.write(data) == len(data)
+    except OSError:
+        whole = False
+    if not whole:
+        watch_end(hold)
         die("could not write " + pidfile)
-    return True
+    return hold
 
 
-def watch_end(pidfile: str) -> None:
-    """Removes the watch pidfile - bash liveness_watch_end."""
-    rm_f(pidfile)
+def _watch_lock(pidfile: str) -> BinaryIO:
+    """The watch pidfile <pidfile> opened - made when absent - and locked by
+    an exclusive, non-blocking flock, still the file at its path once
+    locked: one an exiting watch removed between the open and the lock is
+    closed, and the take tried again. Python opens it non-inheritable, so no
+    process the watch starts holds the lock, and unbuffered, so a record
+    write that fails leaves nothing for the close to write again. Dies as
+    watch_begin says."""
+    while True:
+        try:
+            hold = open(pidfile, "a+b", buffering=0)
+        except OSError:
+            die("could not write " + pidfile)
+        try:
+            fcntl.flock(hold.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            other = _held_record(hold)
+            hold.close()
+            die(_watch_refusal(other))
+        except OSError:
+            hold.close()
+            die("could not lock " + pidfile)
+        if _still_at(hold, pidfile):
+            return hold
+        hold.close()
+
+
+def _still_at(hold: BinaryIO, path: str) -> bool:
+    """Whether the open file <hold> is still the file at <path>."""
+    try:
+        return os.path.samestat(os.fstat(hold.fileno()), os.stat(path))
+    except OSError:
+        return False
+
+
+def _held_record(hold: BinaryIO) -> str:
+    """The record in the open pidfile <hold>; "" when it cannot be read."""
+    try:
+        hold.seek(0)
+        return hold.read().decode("utf-8", "surrogateescape")
+    except OSError:
+        return ""
+
+
+def _watch_refusal(other: str) -> str:
+    """The refusal of a watch while another runs, naming the pid the other
+    watch's record <other> names, or no pid when it names none."""
+    pid = record_pid(other)
+    if pid is None:
+        return "another autopilot watch is already running in this clone"
+    return "another autopilot watch (pid %d) is already running in this clone" % pid
+
+
+def watch_end(hold: BinaryIO) -> None:
+    """Releases the watch pidfile watch_begin took, by its handle <hold>:
+    removes the pidfile while the lock is still held, then drops the lock by
+    closing the file. Only the holder removes it, so an exiting watch never
+    removes a pidfile another watch holds; a second release of one handle
+    does nothing."""
+    if hold.closed:
+        return
+    rm_f(hold.name)
+    hold.close()

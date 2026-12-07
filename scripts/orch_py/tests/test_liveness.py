@@ -1,14 +1,20 @@
 """The Liveness module's writes, called directly beside its reads, which
 doctor already calls: the run and tick records, the hit file, the session log
-names and their prune, each under a tmp_path main checkout (the watch
-pidfile's cases are test_autopilot_watch.py's). Ported from the deleted bash
-liveness section. A live record names the pytest process; a gone one a child
-that has exited."""
+names and their prune, each under a tmp_path main checkout, and the watch
+pidfile's take and release under the watch lock (the watch verb's own cases
+are test_autopilot_watch.py's). Ported from the deleted bash liveness
+section. A live record names the pytest process; a gone one a child that has
+exited."""
 from __future__ import annotations
 
+import errno
+import fcntl
 import os
 import re
+import resource
+import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -261,3 +267,156 @@ def test_a_session_log_that_cannot_be_deleted_warns_and_the_rest_are_pruned(
     assert liveness.logs_prune(main, time.time()) is False
     assert capsys.readouterr().err == "orch: could not delete the old session log %s\n" % stuck
     assert os.listdir(logs(main)) == ["30-spec-20260101-000000.log"]
+
+
+# --- the watch pidfile -----------------------------------------------------------
+
+
+@pytest.fixture
+def pidfile(tmp_path):
+    """The watch pidfile, in a directory not yet made."""
+    return str(tmp_path / "orchestrator" / "autopilot-watch.pid")
+
+
+OWN_RECORD = liveness.record_of(os.getpid(), ENV)
+
+
+def test_a_released_handle_released_again_after_another_take_leaves_the_new_holder_s_pidfile(
+        pidfile):
+    first = liveness.watch_begin(pidfile, ENV)
+    liveness.watch_end(first)
+    second = liveness.watch_begin(pidfile, ENV)
+
+    liveness.watch_end(first)
+
+    assert read(pidfile) == OWN_RECORD
+    liveness.watch_end(second)
+    assert not os.path.exists(pidfile)
+
+
+def refused(pidfile, capsys):
+    """watch_begin's death on <pidfile>: its exit code and stderr."""
+    with pytest.raises(SystemExit) as died:
+        liveness.watch_begin(pidfile, ENV)
+    return died.value.code, capsys.readouterr().err
+
+
+def test_a_second_take_while_the_first_is_held_is_refused_naming_its_pid(pidfile, capsys):
+    held = liveness.watch_begin(pidfile, ENV)
+
+    assert refused(pidfile, capsys) == (
+        1, "orch: another autopilot watch (pid %d) is already running in this clone\n"
+        % os.getpid())
+    assert read(pidfile) == OWN_RECORD
+    liveness.watch_end(held)
+
+
+def test_a_held_lock_whose_record_cannot_be_read_is_refused_with_no_pid(pidfile, capsys):
+    held = liveness.watch_begin(pidfile, ENV)
+    with open(pidfile, "w"):
+        pass
+
+    assert refused(pidfile, capsys) == (
+        1, "orch: another autopilot watch is already running in this clone\n")
+    liveness.watch_end(held)
+
+
+def test_a_live_record_with_no_lock_held_is_refused_and_left_unchanged(pidfile, capsys):
+    parent = liveness.record_of(os.getppid(), ENV)
+    file_write(pidfile, parent)
+
+    assert refused(pidfile, capsys) == (
+        1, "orch: another autopilot watch (pid %d) is already running in this clone\n"
+        % os.getppid())
+    assert read(pidfile) == parent
+
+
+def test_a_record_whose_process_is_gone_is_replaced(pidfile):
+    file_write(pidfile, "%d 1\n" % dead_pid())
+
+    held = liveness.watch_begin(pidfile, ENV)
+
+    assert read(pidfile) == OWN_RECORD
+    liveness.watch_end(held)
+
+
+def test_a_second_release_of_one_handle_does_nothing(pidfile):
+    held = liveness.watch_begin(pidfile, ENV)
+
+    liveness.watch_end(held)
+    liveness.watch_end(held)
+
+    assert not os.path.exists(pidfile)
+
+
+def test_a_lock_failing_other_than_by_being_held_dies_leaving_no_record(
+        pidfile, capsys, monkeypatch):
+    def failing(fd, operation):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fcntl, "flock", failing)
+
+    assert refused(pidfile, capsys) == (1, "orch: could not lock %s\n" % pidfile)
+    assert read(pidfile) == ""
+
+
+def test_a_pidfile_removed_between_the_open_and_the_lock_ends_up_holding_this_record(
+        pidfile, capsys, monkeypatch):
+    lock = fcntl.flock
+    removals = [pidfile]
+
+    def removing_first(fd, operation):
+        while removals:
+            os.remove(removals.pop())
+        lock(fd, operation)
+
+    monkeypatch.setattr(fcntl, "flock", removing_first)
+    held = liveness.watch_begin(pidfile, ENV)
+
+    assert read(pidfile) == OWN_RECORD
+    assert refused(pidfile, capsys) == (
+        1, "orch: another autopilot watch (pid %d) is already running in this clone\n"
+        % os.getpid())
+    liveness.watch_end(held)
+
+
+def test_a_record_that_cannot_be_written_dies_leaving_no_pidfile(pidfile, capsys):
+    # A file size limit of 0 fails the record's write with EFBIG; Python
+    # ignores the SIGXFSZ that comes with it.
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, hard))
+    try:
+        death = refused(pidfile, capsys)
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+    assert death == (1, "orch: could not write %s\n" % pidfile)
+    assert not os.path.exists(pidfile)
+
+
+# A holder that takes the pidfile argv[2] with the orch package under argv[1],
+# starts a child that inherits every inheritable file, prints the child's pid
+# and exits without releasing, as a crash ends it.
+CRASHING_HOLDER = """
+import os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from orch import liveness
+held = liveness.watch_begin(sys.argv[2], {})
+child = subprocess.Popen(["sleep", "60"], close_fds=False, stdout=subprocess.DEVNULL)
+print(child.pid, flush=True)
+os._exit(0)
+"""
+
+
+def test_a_child_the_holder_started_never_holds_the_lock(pidfile):
+    package = os.path.dirname(os.path.dirname(os.path.abspath(liveness.__file__)))
+    holder = subprocess.run([sys.executable, "-c", CRASHING_HOLDER, package, pidfile],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
+    child = int(holder.stdout)
+    try:
+        held = liveness.watch_begin(pidfile, ENV)
+    finally:
+        os.kill(child, signal.SIGKILL)
+
+    assert read(pidfile) == OWN_RECORD
+    liveness.watch_end(held)
