@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.22
+
+Drop the gh fake test that listed PR #0 with the open PRs, which the zero-padded-PR open-listing test already asserts, and rename that test so its name also says it keeps PR #0.
+
+## 7.3.21
+
+The gh fake reads the repo's label details from its store in one place: a
+module-level `_repo_label_details` reader beside the labels file's path
+helper, which `FakeStore.repo_labels` answers through and `FakeGh.labels_detail`
+slices to its limit. No behaviour change: both answer exactly as before.
+
 ## 7.3.20
 
 The hook modules now name the `grilling` and `orch-flow` skills once each, as

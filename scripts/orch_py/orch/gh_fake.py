@@ -758,6 +758,12 @@ def _repo_labels_path(store: str) -> str:
     return _store_path(store, "labels")
 
 
+def _repo_label_details(store: str) -> List[Tuple[str, str, str]]:
+    """The repo's labels in the store at <store>, in the store's order, each
+    (name, colour, description); none where the store has no labels file."""
+    return real.parse_label_details("\n".join(_lines(_repo_labels_path(store))))
+
+
 def _claims_path(store: str) -> str:
     """The path of the claims directory in the store at <store>, one file
     per claimed issue."""
@@ -1192,8 +1198,7 @@ class FakeGh:
         """The stored labels, the first <limit> of them, each (name, colour,
         description); none where the store holds no labels."""
         self._failing("adapter_labels_detail")
-        lines = _lines(_repo_labels_path(self.store))[:limit]
-        return real.parse_label_details("\n".join(lines))
+        return _repo_label_details(self.store)[:limit]
 
     # --- repo operations ---
 
@@ -1959,7 +1964,7 @@ class FakeStore:
     def repo_labels(self) -> List[Tuple[str, str, str]]:
         """The repo's labels in the store's order, each (name, colour,
         description); none where the repo has none."""
-        return real.parse_label_details("\n".join(_lines(_repo_labels_path(self.store))))
+        return _repo_label_details(self.store)
 
     def comment_reads(self) -> int:
         """How many issue-comment reads the fake made."""
