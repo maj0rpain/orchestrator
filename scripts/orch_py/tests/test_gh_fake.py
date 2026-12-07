@@ -734,7 +734,7 @@ def test_the_store_pr_numbers_skip_a_zero_padded_pr_and_keep_pr_zero(seed, store
     assert seed.pr_numbers() == [0, 7]
 
 
-def test_the_open_pr_listing_keeps_pr_zero_and_skips_a_zero_padded_pr(seed, store):
+def test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero(seed, store):
     seed_open_prs_beside_a_padded_one(seed, store)
 
     assert fake(store).prs_open("topic") == ["7\tfalse", "0\tfalse"]
