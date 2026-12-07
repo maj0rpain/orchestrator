@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.31
+
+`orch.sh base clear` and `orch.sh base set <default branch>` now fail when git cannot remove the base setting, such as under a held `.git/config.lock`: the run exits with git's own status and prints git's own stderr, as a refused `base set <other branch>` already did, and prints no base note or flow note. Before, both printed the old base note and exited 0 while the old base branch stayed in effect. Clearing a setting that was never set still succeeds.
+
 ## 7.3.30
 
 The handoff check now fails closed on a flow state it cannot read: a `.orchestrator/state.json` that exists but is not exactly one JSON object (truncated JSON, trailing text, an array) requires `## Host fallbacks`, the same as a missing one, where it was taken to be a flow from before 1.0.0 that is exempt. Only a readable state with no `host_fallbacks` true stays exempt. So `autopilot start` in a checkout with an unreadable state refuses a plan with no `## Host fallbacks` and posts nothing, rather than posting a plan comment doctor later fails, and still posts one that carries the section; and the watcher's minimal plan for a hand-labelled issue carries `## Host fallbacks` even when the watcher's main checkout holds an unreadable state. `handoff validate`, `phase advance` and `handoff post` keep refusing an unreadable state as before.
