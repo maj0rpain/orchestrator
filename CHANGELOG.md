@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.13
+
+Removals that should tolerate only a missing path now do so through one
+helper. `orch.common` gains `rm_rf_or_raise`, the raising directory
+counterpart of `rm_f_or_raise`, and `rm_rf_or_die` is built on it. The gh
+fake's `FakeStore.issue`, `FakeStore.pr`, `FakeStore.unfail` and its
+"notadir" clone now raise when their path cannot be removed, where they
+silently left stale files behind. The five sites that wrote `rm_f_or_raise`'s
+body by hand (`rm_f_or_die`, `version_bump`'s delete, the old session log
+prune, and the grilling and quick-implementation hooks' marker removals) now
+call it, each keeping its own messages and exit status.
+
 ## 7.3.12
 
 Move copied hook-test setup into the tests' shared conftest, with no
