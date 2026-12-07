@@ -827,18 +827,20 @@ class Watch:
 
 def watch_verb(ap: Autopilot, every: int) -> int:
     """Repeats tick every <every> seconds until interrupted, bash
-    autopilot_watch, after the gate. Refuses while another watch of this
-    clone is alive, replaces a pidfile whose process is gone, reports a
-    failed tick on stderr and carries on. On INT or TERM it removes its
-    pidfile, TERMs the tick it waits on and waits for it, or cuts its sleep
-    short, and exits 0; on any other exit it removes its pidfile. Each tick
-    is a fresh orch.sh process, so a tick that dies takes nothing else with
-    it."""
+    autopilot_watch, after the gate. Holds the clone's watch pidfile by the
+    watch lock for its whole loop (liveness.watch_begin): refuses while
+    another watch of this clone holds it or is alive, replaces a pidfile
+    whose process is gone, reports a failed tick on stderr and carries on.
+    On INT or TERM it releases its pidfile, TERMs the tick it waits on and
+    waits for it, or cuts its sleep short, and exits 0; on any other exit it
+    releases its pidfile. Releasing removes only the pidfile this watch
+    holds, and a second release does nothing. Each tick is a fresh orch.sh
+    process, so a tick that dies takes nothing else with it."""
     from orch.liveness import watch_begin, watch_end, watch_pidfile
 
     gate(ap)
-    pidfile = watch_pidfile(ap.git)
-    if not watch_begin(pidfile, ap.env):
+    pidfile_hold = watch_begin(watch_pidfile(ap.git), ap.env)
+    if pidfile_hold is None:
         return 1
     watch = Watch(ap)
     # Set once the first INT or TERM is taken, or the watch is ending:
@@ -859,14 +861,14 @@ def watch_verb(ap: Autopilot, every: int) -> int:
                      % (code, every))
             ap.sleep(every)
     except WatchStopped:
-        watch_end(pidfile)
+        watch_end(pidfile_hold)
         watch.stop_tick()
         return 0
     finally:
         stopping.append(0)
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
-        watch_end(pidfile)
+        watch_end(pidfile_hold)
 # --- the pause files read and extended --------------------------------------------
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.36
+
+`orch.sh autopilot watch` now holds the clone's watch pidfile by a kernel
+lock for its whole life, so exactly one watch runs per clone even when two
+start together over a stale pidfile, and a watch that exits removes only a
+pidfile it holds - never the pidfile of a watch still running.
+
 ## 7.3.35
 
 An autopilot claim now records a claim identity scoped to the clone rather than the machine: `ORCH_HOST_ID` when set, as an autopilot container sets it, else the hostname plus the first 8 hex digits of the sha256 of the main checkout's real path. Two clones of one repo on one machine, each running `orch.sh autopilot watch`, no longer failure-stop and release each other's live claims, and `orch.sh doctor` in one no longer warns that the other's live claim has lost its process; each clone's own dead claims are still cleaned up by its tick and reported by its doctor. Doctor's warning about another identity's day-old claim now names the clone by its claim identity and the claim ref to delete. Upgrading: a claim taken under the bare hostname by a session that died before the upgrade, and never cleaned up, now reads as another identity's and holds a cap slot until released by hand with `git push origin :refs/orch/claims/<n>`; doctor names it once it is a day old.
