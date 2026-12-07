@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.9
+
+The hooks, the host module and the hook entry now name each host (`CLAUDE`, `JUNIE` and `ANTIGRAVITY` in `orch.host`), Antigravity's read and shell tools (`read_file` and `run_command`, in the hooks' shared core) and the `orch-interview` skill once each, and read those names at every site that spelled them, so a mistyped name fails loudly instead of quietly taking Claude Code's path. The Bash hook settles its host through the shared core's `payload_host`, the same rule the payload reader applies. No hook behaves differently on any host.
+
 ## 7.3.8
 
 The gh adapter's in-process fake (`orch.gh_fake`) now reaches every per-issue
