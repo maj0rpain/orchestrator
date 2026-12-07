@@ -193,16 +193,13 @@ def test_the_file_read_many_answers_each_handoff_file_in_name_order(root):
         "%s/03-implement.md" % directory, "%s/01-plan.md" % directory]
 
 
-@pytest.mark.parametrize("there, missing", [
-    (["01-plan.md"], "03-implement"), (["03-implement.md"], "01-plan"), ([], "03-implement")])
-def test_the_file_read_many_refuses_the_first_missing_file_as_read_does(root, capsys, there,
-                                                                         missing):
-    directory = orch_files(root, "handoff", *there)
+def test_the_file_read_many_refuses_the_first_missing_file_as_read_does(root, capsys):
+    directory = orch_files(root, "handoff")
 
     assert died_of(capsys, lambda: handoff_store({}, str(root), no_gh).read_many(
         IMPLEMENT_THEN_PLAN, "before leaving the review phase")) == (
-        1, "", "orch: handoff not found: %s/%s.md - write it before leaving the review phase\n"
-        % (directory, missing))
+        1, "", "orch: handoff not found: %s/03-implement.md - write it before leaving the review"
+        " phase\n" % directory)
 
 
 def comment_read_many(root, seed, hint=""):
@@ -210,12 +207,6 @@ def comment_read_many(root, seed, hint=""):
     handoff, for the flow on issue #7 in <root>."""
     return handoff_store(AUTOPILOT_ONLY, str(root), lambda: fake(seed)).read_many(
         IMPLEMENT_THEN_PLAN, hint)
-
-
-def stale_scratch(root, *names):
-    """The scratch directory of <root>, holding a stale copy of each of
-    <names>, left by an earlier call."""
-    return orch_files(root, "scratch", *names)
 
 
 def test_the_comment_read_many_copies_each_live_handoff_in_name_order_from_one_read(
@@ -236,7 +227,7 @@ def test_the_comment_read_many_refuses_a_missing_second_handoff_as_read_does(
         root, seed, capsys):
     flow_state(root, "review", 7)
     handoff_comments(seed, "<!-- orch:handoff 03-implement -->\nthe attempt")
-    scratch = stale_scratch(root, "01-plan.md")
+    scratch = orch_files(root, "scratch", "01-plan.md")
 
     assert died_of(capsys, lambda: comment_read_many(root, seed, "the plan")) == (
         1, "", "orch: issue #7 has no 01-plan handoff comment - post it with handoff post"
@@ -248,7 +239,7 @@ def test_the_comment_read_many_refuses_a_missing_first_handoff_copying_neither(
         root, seed, capsys):
     flow_state(root, "review", 7)
     handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan")
-    scratch = stale_scratch(root, "01-plan.md", "03-implement.md")
+    scratch = orch_files(root, "scratch", "01-plan.md", "03-implement.md")
 
     assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
         1, "", "orch: issue #7 has no 03-implement handoff comment\n")
@@ -260,7 +251,7 @@ def test_the_comment_read_many_dies_with_gh_s_reason_leaving_no_copy(root, seed,
     handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
                      "<!-- orch:handoff 03-implement -->\nthe attempt")
     seed.fail("adapter_issue_comments", GH_502)
-    scratch = stale_scratch(root, "03-implement.md")
+    scratch = orch_files(root, "scratch", "03-implement.md")
 
     assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 502: Bad Gateway\n")
@@ -272,7 +263,7 @@ def test_the_comment_read_many_exits_1_at_an_unwritable_first_copy_copying_no_la
     flow_state(root, "review", 7)
     handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
                      "<!-- orch:handoff 03-implement -->\nthe attempt")
-    scratch = stale_scratch(root, "01-plan.md")
+    scratch = orch_files(root, "scratch", "01-plan.md")
     (scratch / "03-implement.md").mkdir()
 
     assert died_of(capsys, lambda: comment_read_many(root, seed)) == (

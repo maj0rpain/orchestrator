@@ -204,7 +204,16 @@ def test_an_autopilot_flow_reads_its_handoffs_from_the_issue_s_comments(root, se
     assert path.read_text() == lines(
         "## Deviations", "- Kept the cache", "## Known items",
         "- Polling the PR - too slow - rejected alternative")
-    assert seed.comment_reads() == 1
+
+
+def test_an_autopilot_flow_reads_the_issue_s_comments_once_for_both_handoffs(root, seed,
+                                                                            commented):
+    path = root / "known.md"
+
+    assert orch_review(seed, root, "known-items", str(path), "0", env=AUTOPILOT) == 0
+    assert (seed.comment_reads(), path.read_text()) == (1, lines(
+        "## Deviations", "- Kept the cache", "## Known items",
+        "- Polling the PR - too slow - rejected alternative"))
 
 
 def test_an_autopilot_flow_whose_comments_cannot_be_read_writes_no_file(root, seed, commented,
