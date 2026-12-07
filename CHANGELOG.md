@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.15
+
+Write each of the gh fake's per-field store readers and path helpers in one
+shape, with no behaviour change: the "read a store file as `cat` prints it"
+helper is module-level and shared by the commits reader and the branch
+protection and rules reads; the mergeability, merge-time, creation-time and
+PR URL readers answer their own layout default; one path helper joins the
+checks cursor path; and the repo labels reader parses the labels file in
+`labels_detail`'s shape.
+
 ## 7.3.14
 
 The gh fake's numbered listings - the open-issue listings, the sub-issue
