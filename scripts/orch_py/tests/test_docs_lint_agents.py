@@ -343,18 +343,33 @@ def test_the_frontmatter_scan_refuses_a_role_mapped_agent_as_agent_sync_does(
         "agents/orch-reviewer-x.md: agent sync refuses its Antigravity copy: " + reason + WANT]
 
 
-def test_a_role_mapped_agent_whose_tools_line_is_no_flow_list_is_flagged_once(tmp_path):
-    agent_file(tmp_path, "orch-reviewer-x", "name: orch-reviewer-x", "tools: Read, Grep")
+def test_a_forbidden_tool_on_a_role_mapped_agent_is_flagged_once(tmp_path):
+    agent_file(tmp_path, "orch-reviewer-x", "name: orch-reviewer-x", "tools: [Read, Agent]")
+    agent_file(tmp_path, "orch-lens-x", "name: orch-lens-x",
+               "tools: [Read, Skill, AskUserQuestion]")
 
     assert scan_agent_frontmatter(str(tmp_path)) == [
-        "agents/orch-reviewer-x.md: tools: is not a YAML flow list"]
+        "agents/orch-lens-x.md: lists Skill", "agents/orch-lens-x.md: lists AskUserQuestion",
+        "agents/orch-reviewer-x.md: lists Agent"]
 
 
-def test_a_non_flow_tools_line_below_a_role_mapped_frontmatter_is_flagged_once(tmp_path):
+def test_a_forbidden_tool_on_the_fixer_still_gets_the_implementer_copy_check(tmp_path):
+    agent_file(tmp_path, "orch-implementer", "name: orch-implementer", "tools: [Read, Bash]")
+    agent_file(tmp_path, "orch-fixer", "name: orch-fixer", "tools: [Read, Agent]")
+
+    assert scan_agent_frontmatter(str(tmp_path)) == [
+        "agents/orch-fixer.md: lists Agent", "agents/orch-fixer.md: tools: is not the implementer's"]
+
+
+@pytest.mark.parametrize("lines", [
+    ("---", "name: orch-reviewer-x", "tools: Read, Grep", "---"),
     # The translator would also refuse it for having no tools: line in its
     # frontmatter; that refusal shows once the line is a flow list.
-    write(tmp_path, "agents/orch-reviewer-x.md",
-          "---", "name: orch-reviewer-x", "---", "tools: Read, Grep")
+    ("---", "name: orch-reviewer-x", "---", "tools: Read, Grep"),
+])
+def test_a_role_mapped_agent_whose_tools_line_is_no_flow_list_is_flagged_once(
+        tmp_path, lines):
+    write(tmp_path, "agents/orch-reviewer-x.md", *lines)
 
     assert scan_agent_frontmatter(str(tmp_path)) == [
         "agents/orch-reviewer-x.md: tools: is not a YAML flow list"]
