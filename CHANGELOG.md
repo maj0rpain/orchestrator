@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.40
+
+The watcher's tick and the session wrapper (`autopilot run`) no longer start a `git worktree list` process each time they check for a GitHub limit pause - after a failed stale stop or pickup, at the start-up read and before each retry of a stop - but use the main checkout their verb already found, and read the GitHub limit file once per check. The stop paths reuse the verb's one gh adapter. The same pauses hold, the same waits are slept and the same stops land.
+
+## 7.3.39
+
+`orch.sh issue next` now reads each candidate issue's parent and open-blocker count with one GitHub REST read instead of two, halving the gh runs and core-pool quota a parentless candidate costs. The Next issue it picks, its output, its exit codes and its blocked-by listing fallback are unchanged; a failed read now exits 2 with `orch: gh could not read the parent and blockers of issue #<n>: ...`.
+
+## 7.3.38
+
+`review known-items` in an autopilot flow now reads the flow issue's comments once per call, not once per handoff: the Handoff store gains `read_many`, one read of several handoffs, which `read` delegates to. The known-items file and every refusal are unchanged.
+
 ## 7.3.37
 
 The docs linter's compose rules now skip blank and comment lines in `docker/compose.yaml`, as YAML does. A blank line or a column-0 comment inside a `build.args` block no longer hides the args after it, so a later arg missing from `docker/.env.example` is flagged; a commented-out arg is no longer flagged; and a blank line or comment inside the autopilot service or its `environment` block no longer gives a false "does not pin ORCH_CLONE_DIR" or "does not mount the repo volume" line.

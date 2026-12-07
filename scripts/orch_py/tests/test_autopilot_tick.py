@@ -8,8 +8,9 @@ checkout under tmp_path, against the gh fake on a tmp_path store, at a
 fixed clock. Each case asserts what the tick leaves behind: its exit code
 and messages, the labels, comments, claims and issue states on the store,
 and the pause, stamp and log files under the main checkout. The
-github_paused cases call that helper directly, with no tick, and assert
-what it returns, prints and leaves in the GitHub pause file. Ported from the
+github_paused and github_pause_wait cases call those helpers directly on a
+TickRun, with no tick, and assert what they return or sleep, print and
+leave in the GitHub pause file. Ported from the
 bash autopilot sections that held them: autopilot tick and run, the usage
 limit, limited issues, the pause store, the label check, sync detection,
 the merged-PR close backstop, one read of the done issues, the GitHub limit
@@ -28,6 +29,7 @@ from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso, 
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
+from orch.git import FakeGit
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
@@ -181,21 +183,35 @@ class Ticker:
             proc_add(self.proc, LIVE_PID + n, START)
             self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
 
-    def tick(self, *argv, gh_class=None):
+    def tick(self, *argv, gh_class=None, pin_git=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
-        <gh_class> when given): its exit code."""
+        <gh_class> when given), its repo pin on <pin_git> when given, else
+        on the checkout's git adapter: its exit code."""
         fake_class = gh_class or ClaimListingCountingGh
-        self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
+        self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, pin_git or self.git),
                              sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
-    def github_paused(self):
-        """autopilot.github_paused, called directly on this checkout at
-        the fixed clock: whether a GitHub pause holds."""
+    def tick_run(self, sleep=None):
+        """A TickRun on this checkout as its main checkout, at the fixed
+        clock, its sleep <sleep> when given."""
         ap = autopilot.Autopilot(self.main, self.git, self.env, None, None, self.clock,
-                                 self.children)
-        return autopilot.github_paused(ap)
+                                 self.children, **({"sleep": sleep} if sleep else {}))
+        return autopilot.TickRun(ap, self.main, None)
+
+    def github_paused(self):
+        """autopilot.github_paused, called directly on a TickRun on this
+        checkout: whether a GitHub pause holds."""
+        return autopilot.github_paused(self.tick_run())
+
+    def github_pause_wait(self, wait=0):
+        """autopilot.github_pause_wait, called directly on a TickRun on this
+        checkout with ORCH_GH_LIMIT_WAIT unset: the seconds it slept."""
+        del self.env["ORCH_GH_LIMIT_WAIT"]
+        slept = []
+        autopilot.github_pause_wait(self.tick_run(slept.append), wait)
+        return slept
 
     def labels(self, n):
         return sorted(self.seed.labels_of(n))
@@ -287,13 +303,22 @@ def test_github_paused_with_no_github_pause_file_holds_nothing_and_says_nothing(
     assert capsys.readouterr() == ("", "")
 
 
-def test_github_paused_where_the_main_checkout_cannot_be_read_holds_nothing_and_says_nothing(
-        t, capsys):
+def test_github_pause_wait_on_a_pause_within_the_hour_sleeps_until_its_reset(t, capsys):
     t.pause("github-limit", NOW + 1800)
-    t.git.seed("main_checkout", answer=None)
 
-    assert t.github_paused() is False
+    assert t.github_pause_wait(60) == [1800]
     assert capsys.readouterr() == ("", "")
+
+
+def test_github_pause_wait_on_a_pause_over_an_hour_ahead_sleeps_an_hour_and_cuts_it(
+        t, capsys):
+    t.pause("github-limit", NOW + 7200)
+
+    assert t.github_pause_wait(60) == [3600]
+    assert capsys.readouterr() == (
+        "", "orch: the GitHub pause until %s is more than an hour away, which no GitHub limit"
+        " names; it is cut to %s\n" % (iso(NOW + 7200), iso(NOW + 3600)))
+    assert t.text("github-limit") == iso(NOW + 3600) + "\n"
 
 
 def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys):
@@ -599,6 +624,32 @@ def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, capsys):
     assert t.text("github-limit") is not None
     assert (t.seed.claim_held(6), t.labels(6)) == (True, ["orch:running", "orch:spec"])
     assert t.gh.done_reads == 0
+
+
+def test_a_stale_stop_that_meets_a_github_limit_finds_the_main_checkout_only_once(
+        t, monkeypatch, capsys):
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5)
+    t.seed.issue(6, "open", "orch:spec", "orch:running")
+    t.claim(6)
+    t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
+    # The gh adapter's own limit record finds the main checkout through its
+    # pin's git adapter: a FakeGit of its own, so it is not counted.
+    pin_git = FakeGit(remotes=t.git.remotes, toplevel=t.main)
+    pin_git.seed("main_checkout", answer=t.main)
+    lookups = []
+    main_checkout = t.git.main_checkout
+
+    def counted():
+        lookups.append(1)
+        return main_checkout()
+
+    monkeypatch.setattr(t.git, "main_checkout", counted)
+
+    assert t.tick(pin_git=pin_git) == 0
+    assert "issue #6" not in capsys.readouterr().err
+    assert t.text("github-limit") is not None
+    assert len(lookups) == 1
 
 
 def test_a_limited_issue_left_held_by_a_failed_limit_stop_ends_needs_human_not_limited(t):
