@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.30
+
+The handoff check now fails closed on a flow state it cannot read: a `.orchestrator/state.json` that exists but is not exactly one JSON object (truncated JSON, trailing text, an array) requires `## Host fallbacks`, the same as a missing one, where it was taken to be a flow from before 1.0.0 that is exempt. Only a readable state with no `host_fallbacks` true stays exempt. So `autopilot start` in a checkout with an unreadable state refuses a plan with no `## Host fallbacks` and posts nothing, rather than posting a plan comment doctor later fails, and still posts one that carries the section; and the watcher's minimal plan for a hand-labelled issue carries `## Host fallbacks` even when the watcher's main checkout holds an unreadable state. `handoff validate`, `phase advance` and `handoff post` keep refusing an unreadable state as before.
+
 ## 7.3.29
 
 The Bash hook's command walker now starts a comment at an unquoted `#` by bash's word-start rule: at the start of a line no backslash continuation joined, when the part is empty, or when its last character is a blank or one of `;&|()` that no backslash escape added. A comment line inside a trailing-`|` continuation (`ps aux |` newline `# avoid pgrep` newline `grep x`) and the same-line forms `|#`, `&#`, `(#` and `)#` are no longer read as code, so a pgrep word in such a comment no longer draws a poll deny, and a reader fed by a pipe across a comment line is no longer denied as reading stdin. A backslash continuation (`echo a\` newline `# pgrep`) and an escaped separator (`echo \;#x; pgrep y`) still keep the `#` in a word.
