@@ -16,6 +16,7 @@ import ast
 import builtins
 import calendar
 import contextlib
+import errno
 import io
 import json
 import locale
@@ -855,6 +856,19 @@ def archived(main, slug):
     """The directory <slug>'s flow is archived to under the archive of the
     main checkout at <main>, at archive_clock's time."""
     return main / ".orchestrator" / "archive" / ("%s-%s" % (ARCHIVE_STAMP, slug))
+
+
+def refuse_rename(monkeypatch, entry):
+    """os.rename made to fail, with EACCES and so with no cross-device copy
+    behind it, for <entry> alone, so that entry cannot move."""
+    real_rename = os.rename
+
+    def rename(src, dst, *args, **kwargs):
+        if os.fspath(src) == str(entry):
+            raise PermissionError(errno.EACCES, "Permission denied", src)
+        return real_rename(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "rename", rename)
 
 
 def linked_worktree(tmp_path, path, marker=None):
