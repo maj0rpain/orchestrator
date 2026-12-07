@@ -3,9 +3,9 @@ of its own because its concept is the walker (#2085).
 
 walk splits a command into parts - on `;`, `&&`, `||` and newlines, outside
 single and double quotes and outside heredoc bodies; an unquoted `#` at a word
-start (the part's start, or right after an unescaped blank or one of `;&|()`;
-the part, and so its last character, carries over a line continuation) ends
-its line - and calls a test with each part, its unquoted text (the part with
+start (a line's start that no backslash continuation joined, the part's
+start, or right after an unescaped blank or one of `;&|()`; the part, and so
+its last character, carries over a line continuation) ends its line - and calls a test with each part, its unquoted text (the part with
 every quoted span, quotes included, replaced by a space), its head and whether
 it starts inside an open compound command. The head is the part's
 text before its first unquoted single `|` (a `|&` counts as that `|`; the head
@@ -237,11 +237,13 @@ class _Walk:
         self.part += text
         self.unquoted += text
 
-    def comment_starts(self) -> bool:
-        """Whether an unquoted `#` read now starts a comment: the part is
-        empty, or its last character is in _COMMENT_AFTER and no backslash
-        escape added it."""
-        if not self.part:
+    def comment_starts(self, line_start: bool) -> bool:
+        """Whether an unquoted `#` read now starts a comment: it is at
+        <line_start> (a line's first character, on a line no backslash
+        continuation joined, since a newline ends a word), the part is empty,
+        or its last character is in _COMMENT_AFTER and no backslash escape
+        added it."""
+        if line_start or not self.part:
             return True
         escaped = self.escape_end == len(self.part)
         return self.part[-1] in _COMMENT_AFTER and not escaped
@@ -249,6 +251,9 @@ class _Walk:
     def run(self, command: str) -> bool:
         heredoc_end = None
         strip_tabs = False
+        # Whether the line before ended in a backslash continuation, which
+        # joins this line to it with no word break.
+        joined = False
         for line in command.split("\n"):
             if heredoc_end is not None:
                 if strip_tabs:
@@ -290,7 +295,7 @@ class _Walk:
                     i += 2
                     continue
                 elif c == "#":
-                    if self.comment_starts():
+                    if self.comment_starts(i == 0 and not joined):
                         break
                     self.add(c)
                 elif c == ";":
@@ -324,6 +329,7 @@ class _Walk:
                 else:
                     self.add(c)
                 i += 1
+            joined = continued
             if continued or (not self.quote and _PIPE_AT_END.search(self.part)):
                 continue
             if not self.quote:

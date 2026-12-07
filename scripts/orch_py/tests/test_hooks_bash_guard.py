@@ -161,7 +161,7 @@ def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command, mode):
     "python3 script.py", "cat <<EOF\ncat\nread x\nEOF", 'echo "a\ncat\nb"', 'echo "a; cat"',
     "git commit -m 'x && read'", "git status", "read x </dev/null", "echo a # ; cat",
     "cat file -n", "echo a \\\n  cat", "echo x |\n  cat", "git log |\n  read x",
-    "printf a |\n# c\ncat",
+    "printf a |\n# c\ncat", "printf a |\r\n# c\r\ncat",
     "cat >out file", "cat <<\\EOF\ncat\nEOF", "cat --help", "cat --version", "cat -n --help",
     "python3 -h", "python3 -V", "python3 --help", "python3 --version", "node -h", "node -v",
     "node --help", "node --version", "python3 -c 'print(1)'", "python3 -m json.tool f",
