@@ -249,9 +249,6 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     if diff is not None and not diff.differs:
         return Fate(UNCHANGED, "")
     rows = hunk_rows(diff.text) if diff is not None else []
-    # The newest commit since the filing that touched the file: the stand-in
-    # when the exact lookup fails.
-    file_commit = git.newest_file_commit(ref, filed_sha, path)
     # Off the ref's history, a difference no commit on it made is the filed
     # SHA's own commits, never on it: the finding's lines decide, not its file.
     off_ref = not git.is_ancestor(filed_sha, ref)
@@ -261,7 +258,12 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     deleted = deleted_in(rows, start, end)
     filed = _FiledLines(git, filed_sha, ref, path)
     if deleted and (not off_ref or filed.ever_held(deleted)):
-        return _settled(filed.deleting_commit(deleted) or file_commit)
+        # The newest commit since the filing that touched the file: the
+        # stand-in when the exact lookup fails.
+        return _settled(
+            filed.deleting_commit(deleted)
+            or git.newest_file_commit(ref, filed_sha, path)
+        )
     follow = []
     for lo, hi in range_segments(start, end, deleted):
         new_start, new_end = map_line(rows, lo), map_line(rows, hi)
@@ -273,7 +275,7 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     if touched is None:
         # A range starting past the file's end cannot be followed: the newest
         # commit touching the file stands in.
-        return _settled(file_commit)
+        return _settled(git.newest_file_commit(ref, filed_sha, path))
     if touched:
         return Fate(CHANGED, touched[0])
     if off_ref and lines_differ(rows, start, end):
