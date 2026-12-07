@@ -80,15 +80,6 @@ def plugin(tmp_path):
     return plugin_tree(tmp_path / "plugin", ".env", ".env.example")
 
 
-# --- the fake's store ------------------------------------------------------------
-
-
-def test_the_fake_s_store_writes_a_non_ascii_seed_as_utf_8(docker):
-    docker.engine("moteur-é")
-
-    assert (Path(docker.store) / "info").read_bytes() == b"moteur-\xc3\xa9\n"
-
-
 # --- arguments and the engine -------------------------------------------------
 
 

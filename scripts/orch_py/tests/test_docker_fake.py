@@ -1,6 +1,7 @@
 """The docker adapter's fake on its on-disk store: DockerStore, the seeder,
-drops a canned file that is not there without a word, and raises when one
-there cannot be removed, as the gh fake's FakeStore does."""
+writes its seeds as UTF-8, drops a canned file that is not there without a
+word, and raises when one there cannot be removed, as the gh fake's FakeStore
+does."""
 from __future__ import annotations
 
 import os
@@ -29,3 +30,12 @@ def test_info_fails_on_a_fresh_store_makes_docker_info_fail(tmp_path):
     DockerStore(str(tmp_path)).info_fails()
 
     assert FakeDocker(str(tmp_path)).engine({}) is None
+
+
+# --- the fake's store ------------------------------------------------------------
+
+
+def test_the_fake_s_store_writes_a_non_ascii_seed_as_utf_8(tmp_path):
+    DockerStore(str(tmp_path)).engine("moteur-é")
+
+    assert (tmp_path / "info").read_bytes() == b"moteur-\xc3\xa9\n"
