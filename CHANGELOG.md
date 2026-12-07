@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.33
+
+The docs linter's SKILL.md body-size rule (Antigravity CLI's 24000-byte load cap) now measures every `skills/*/SKILL.md` that is a file, whatever sorts first in byte order. An entry named `SKILL.md` that is not a file, such as a directory or a dangling symlink, is skipped and adds no line of its own; before, when such an entry sorted first, the rule returned nothing and an over-cap SKILL.md after it linted clean.
+
 ## 7.3.32
 
 `orch.sh issue close` and `orch.sh autopilot reply` now judge their comment or reply file by its text rather than its byte size. A file holding only whitespace (spaces, tabs, newlines, carriage returns, vertical tabs or form feeds) is refused with the verb's existing `comment file is empty: <path>` or `reply file is empty: <path>` message before any gh call, so an issue no longer closes without its closing comment, and a blank reply no longer lifts `needs-human`. An unreadable reply file, or a comment or reply file that is not UTF-8, is now refused with `could not read comment file: <path>` or `could not read reply file: <path>`, the reply file before the standing guard. A file with real text is sent exactly as before.
