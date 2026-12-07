@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.28
+
+The docker fake's test module drops its `# --- the fake's store ---` banner, which headed only the UTF-8 seeding test, so its layout agrees with its docstring: every test in the module is about the fake's store. No behaviour or test changes.
+
 ## 7.3.27
 
 Rename the gh fake test of the open-PR listing's zero padding to `test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero`, so its clause order matches its siblings: the skip clause first, the keep clause second.
