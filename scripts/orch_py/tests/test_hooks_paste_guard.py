@@ -942,114 +942,121 @@ def test_on_antigravity_an_armed_turn_end_is_refused_with_agy_s_continue(agy_arm
         "reason": paste_guard.BLOCK_LEAD + paste_guard.instruction(str(views["batch"]))}
 
 
-def agy_decision(leg, transcript_path):
-    """<leg>'s decision on agy's transcript at <transcript_path>, as decided
-    reads it."""
-    return decided(agy_ask(transcript_path) if leg == "ask" else agy_stop(transcript_path))[0]
+def agy_ask_decision(transcript_path):
+    """The ask leg's decision on agy's transcript at <transcript_path>, as
+    decided reads it."""
+    return decided(agy_ask(transcript_path))[0]
 
 
-# Each leg on Antigravity, and the decision it refuses with.
-AGY_LEGS = [pytest.param("ask", "deny", id="ask"), pytest.param("stop", "continue", id="stop")]
+def agy_stop_decision(transcript_path):
+    """The stop leg's decision on agy's transcript at <transcript_path>, as
+    decided reads it."""
+    return decided(agy_stop(transcript_path))[0]
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
-def test_on_antigravity_the_view_pasted_in_a_later_response_is_allowed(agy_armed, leg, refused):
+# Each leg's decision on Antigravity, and the decision it refuses with.
+AGY_LEGS = [pytest.param(agy_ask_decision, "deny", id="ask"),
+            pytest.param(agy_stop_decision, "continue", id="stop")]
+
+
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
+def test_on_antigravity_the_view_pasted_in_a_later_response_is_allowed(agy_armed, decide, refused):
     agy_armed.response("The batch:\n\n%s\n\nWhich way?" % BATCH_VIEW)
 
-    assert agy_decision(leg, agy_armed) == "allow"
+    assert decide(agy_armed) == "allow"
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_the_view_pasted_only_in_the_check_s_own_response_is_refused(
-        tmp_path, views, leg, refused):
+        tmp_path, views, decide, refused):
     t = AgyTranscript(tmp_path / "brain").response(BATCH_VIEW, [CHECK_COMMAND])
     t.result(checked(views["batch"]))
 
-    assert agy_decision(leg, t) == refused
+    assert decide(t) == refused
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
-def test_on_antigravity_a_later_spec_review_apply_disarms(agy_armed, leg, refused):
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
+def test_on_antigravity_a_later_spec_review_apply_disarms(agy_armed, decide, refused):
     agy_armed.response(commands=[APPLY_COMMAND]).result("applied")
 
-    assert agy_decision(leg, agy_armed) == "allow"
+    assert decide(agy_armed) == "allow"
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 @pytest.mark.parametrize("source, disarms", [("USER_EXPLICIT", True), ("SYSTEM", False)])
 def test_on_antigravity_a_later_human_message_disarms_and_no_other_input_does(
-        agy_armed, leg, refused, source, disarms):
+        agy_armed, decide, refused, source, disarms):
     agy_armed.human("2 is fine, apply the rest", source)
 
-    assert agy_decision(leg, agy_armed) == ("allow" if disarms else refused)
+    assert decide(agy_armed) == ("allow" if disarms else refused)
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_a_check_and_apply_in_one_run_command_leaves_it_disarmed(
-        tmp_path, views, leg, refused):
+        tmp_path, views, decide, refused):
     t = AgyTranscript(tmp_path / "brain").response(
         commands=["%s && %s" % (CHECK_COMMAND, APPLY_COMMAND)])
     t.result(checked(views["batch"]))
 
-    assert agy_decision(leg, t) == "allow"
+    assert decide(t) == "allow"
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_a_check_and_an_apply_as_two_calls_of_one_step_leave_it_armed(
-        tmp_path, views, leg, refused):
+        tmp_path, views, decide, refused):
     t = AgyTranscript(tmp_path / "brain").response(commands=[CHECK_COMMAND, APPLY_COMMAND])
     t.result(checked(views["batch"])).result("applied")
 
-    assert agy_decision(leg, t) == refused
+    assert decide(t) == refused
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_a_generic_step_past_its_step_s_last_call_answers_none_and_arms(
-        tmp_path, views, leg, refused):
+        tmp_path, views, decide, refused):
     t = AgyTranscript(tmp_path / "brain").response(commands=[APPLY_COMMAND])
     t.result("applied").result(checked(views["batch"]))
 
-    assert agy_decision(leg, t) == refused
+    assert decide(t) == refused
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 @pytest.mark.parametrize("shape", ["the-file", "its-directory", "a-sibling-file"])
 def test_on_antigravity_the_transcript_is_found_through_each_transcript_path_shape(
-        agy_armed, leg, refused, shape):
+        agy_armed, decide, refused, shape):
     given = {"the-file": agy_armed.path, "its-directory": agy_armed.path.parent,
              "a-sibling-file": agy_armed.path.parent / "transcript.jsonl"}[shape]
 
-    assert agy_decision(leg, given) == refused
+    assert decide(given) == refused
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 @pytest.mark.parametrize("given", ["", "none", "none/transcript_full.jsonl"],
                          ids=["no-path", "missing-directory", "missing-file"])
 def test_on_antigravity_no_transcript_path_or_a_missing_transcript_allows(
-        tmp_path, leg, refused, given):
-    assert agy_decision(leg, tmp_path / given if given else "") == "allow"
+        tmp_path, decide, refused, given):
+    assert decide(tmp_path / given if given else "") == "allow"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
-def test_on_antigravity_an_unreadable_transcript_allows(agy_armed, leg, refused):
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
+def test_on_antigravity_an_unreadable_transcript_allows(agy_armed, decide, refused):
     agy_armed.path.chmod(0)
 
-    assert agy_decision(leg, agy_armed) == "allow"
+    assert decide(agy_armed) == "allow"
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
-def test_on_antigravity_an_unarmed_transcript_allows(tmp_path, leg, refused):
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
+def test_on_antigravity_an_unarmed_transcript_allows(tmp_path, decide, refused):
     t = AgyTranscript(tmp_path / "brain").human("hi").response("Hello.", ["ls"]).result("a b")
 
-    assert agy_decision(leg, t) == "allow"
+    assert decide(t) == "allow"
 
 
-@pytest.mark.parametrize("leg, refused", AGY_LEGS)
-def test_on_antigravity_a_tool_call_that_is_no_object_allows(agy_armed, leg, refused):
+@pytest.mark.parametrize("decide, refused", AGY_LEGS)
+def test_on_antigravity_a_tool_call_that_is_no_object_allows(agy_armed, decide, refused):
     agy_armed.step("PLANNER_RESPONSE", "MODEL", "", tool_calls=["run_command"])
 
-    assert agy_decision(leg, agy_armed) == "allow"
+    assert decide(agy_armed) == "allow"
 
 
 @pytest.mark.parametrize("execution, continuation", [(1, False), (0, True)],
