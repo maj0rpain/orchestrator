@@ -519,6 +519,21 @@ def test_a_setting_write_failing_inside_the_loop_stops_the_start(container, caps
         1, ["orch: autopilot settings: cannot write orchestrator.autopilot.cap"], [])
 
 
+def test_a_setting_clear_failing_inside_the_loop_stops_the_start(container, capsys):
+    def lock_global(argv):
+        if argv == "autopilot settings":
+            (container.home / ".gitconfig.lock").mkdir()
+
+    start(container, capsys, ORCH_CAP="2")
+    container.orch.before = lock_global
+
+    started = start(container, capsys, ORCH_CAP="")
+
+    assert (started.code, orch_lines(started.err)[-1:], container.watched()[1:]) == (
+        1, ["orch: autopilot settings: cannot clear orchestrator.autopilot.cap"], [])
+    assert container.cfg("orchestrator.autopilot.cap") == "2"
+
+
 def parallel_show(container, capsys):
     """`parallel show` run in process in the clone, HOME the container's, on
     the real git config: its stdout."""

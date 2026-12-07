@@ -88,6 +88,17 @@ def test_clear_removes_the_setting_and_prints_the_base_it_falls_back_to(tmp_path
     assert setting(git) == "<unset>"
 
 
+LOCK_REFUSAL = "error: could not lock config file .git/config: File exists\n"
+
+
+def test_a_refused_clear_ends_the_run_with_git_s_status_and_stderr(tmp_path, seed, capsys):
+    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
+    git.config_write_fails.add("local")
+
+    assert orch(capsys, seed, git, "clear") == (255, "", LOCK_REFUSAL)
+    assert setting(git) == "uat"
+
+
 @pytest.mark.parametrize("op", ["show", "clear"])
 def test_show_and_clear_refuse_any_argument_with_their_usage_line(tmp_path, seed, capsys, op):
     git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
@@ -189,6 +200,18 @@ def test_a_failed_config_write_ends_the_run_with_git_s_status_and_stderr(tmp_pat
     assert orch(capsys, seed, git, "set", "uat") == (
         255, "", "error: could not lock config file .git/config: File exists\n")
     assert setting(git) == "<unset>"
+
+
+@pytest.mark.parametrize("flow_base", [None, "develop"], ids=["no-flow", "flow"])
+def test_a_refused_clear_by_setting_the_default_branch_ends_the_run_with_git_s_status_and_stderr(
+        tmp_path, seed, capsys, flow_base):
+    if flow_base:
+        hold_flow(tmp_path, slug="flowbase", phase="spec", base=flow_base)
+    git = on_origin(on_origin_head(checkout(tmp_path, orchestrator__base="uat")), "main")
+    git.config_write_fails.add("local")
+
+    assert orch(capsys, seed, git, "set", "main") == (255, "", LOCK_REFUSAL)
+    assert setting(git) == "uat"
 
 
 def counting(seed):

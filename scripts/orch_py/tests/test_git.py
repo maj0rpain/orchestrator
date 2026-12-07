@@ -1271,14 +1271,14 @@ def test_config_unset_removes_present_and_duplicate_keys_and_accepts_absent_keys
     )
 
     for git in (real, fake):
-        assert git.config_unset("local", "orchestrator.model.absent") is True
-        assert git.config_unset("global", "orchestrator.model.absent") is True
-        assert git.config_unset("local", "orchestrator.model.dup") is True
+        assert git.config_unset("local", "orchestrator.model.absent") is None
+        assert git.config_unset("global", "orchestrator.model.absent") is None
+        assert git.config_unset("local", "orchestrator.model.dup") is None
         assert git.config_regexp("local", r"^orchestrator\.") == {}
         assert git.config_regexp("global", r"^orchestrator\.") == {
             "orchestrator.model.dup": "global-val",
         }
-        assert git.config_unset("global", "orchestrator.model.dup") is True
+        assert git.config_unset("global", "orchestrator.model.dup") is None
         assert git.config_regexp("global", r"^orchestrator\.") == {}
 
 
@@ -1296,11 +1296,12 @@ def test_config_set_and_unset_fail_on_lock_errors_even_for_absent_keys(config_en
 
     try:
         for git in (real, fake):
-            failed = git.config_set(scope, "orchestrator.model.closer", "opus")
-            assert (failed.code, failed.stderr.startswith("error: could not lock config file ")) \
-                == (255, True)
-            assert git.config_unset(scope, "orchestrator.model.closer") is False
-            assert git.config_unset(scope, "orchestrator.model.absent") is False
+            for failed in (git.config_set(scope, "orchestrator.model.closer", "opus"),
+                           git.config_unset(scope, "orchestrator.model.closer"),
+                           git.config_unset(scope, "orchestrator.model.absent")):
+                assert (failed.code,
+                        failed.stderr.startswith("error: could not lock config file ")) \
+                    == (255, True)
             assert git.config_regexp(scope, r"^orchestrator\.") == {
                 "orchestrator.model.closer": "haiku",
             }
@@ -1316,7 +1317,8 @@ def test_fake_git_can_fail_a_single_scoped_key_write():
 
     assert fake.config_set("local", "orchestrator.model.implementer", "opus") is None
     assert fake.config_set("local", "orchestrator.effort.implementer", "high") is not None
-    assert fake.config_unset("local", "orchestrator.effort.implementer") is False
+    assert fake.config_unset("local", "orchestrator.effort.implementer") \
+        == (255, "error: could not lock config file .git/config: File exists\n")
     assert fake.config_regexp("local", r"^orchestrator\.") == {
         "orchestrator.model.implementer": "opus",
         "orchestrator.effort.implementer": "low",
