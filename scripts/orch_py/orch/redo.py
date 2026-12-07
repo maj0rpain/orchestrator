@@ -1,12 +1,13 @@
 """orch.sh's redo noun (ADR-0067): `redo review`, the full review ->
 implement step back, and `redo spec [--new-issue]`, the full implement ->
-spec one. Beside them the pieces both share: redo_midway, the predicate that
-says a redo is half-finished, which the review loop's terminal-state read
-(orch.review) shares too, the retire plan (redo_retire_plan), the attempt
-retire (redo_retire_attempt) and the closing write (redo_step_back). Each
-reaches the bash verbs it used to run - branch retire, ticket reset, review
-retire and ticket retire - through their Python copies in their concept
-modules, never through a bridge back into bash.
+spec one. Beside them the pieces both share: the retire plan
+(redo_retire_plan), the attempt retire (redo_retire_attempt) and the closing
+write (redo_step_back). The retire plan's half-finished-redo predicate,
+redo_midway, and the review record a redo review reads and retires are read
+from the review-record module (orch/review_record.py). Each reaches the bash
+verbs it used to run - branch retire, ticket reset, review retire and ticket
+retire - through their Python copies in their concept modules, never through
+a bridge back into bash.
 
 run(argv, root) takes the arguments after `redo`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die. It keeps the
@@ -32,6 +33,8 @@ from orch.git import Git
 from orch.handoff import handoff_file_retire, handoff_store, handoffs_written_from
 from orch.host import flow_cmd
 from orch.repo import RepoPin
+from orch.review_record import (redo_midway, review_budget_fallback, review_retire,
+                                review_terminal_record, review_terminal_state)
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
 from orch.ticket import ticket_reset, ticket_retire
 
@@ -39,23 +42,6 @@ OPS = "review|spec"
 
 # The reason both redos refuse while ticket worktrees are left.
 STRANDED = "a redo would strand their unmerged ticket work"
-
-
-def redo_midway(issue: str, slug: str, branch: str, redo_count: str) -> Optional[str]:
-    """<redo_count> while a redo is half-finished, else None; reads nothing -
-    the caller holds the Flow state's branch and redo_count. True between a
-    redo's branch retire and its closing write, which clears state.branch:
-    redo_count is above 0 and <branch> is exactly the -redo-<redo_count> name
-    of <issue> and <slug> (the exact name, so a slug that merely ends that way
-    does not match: #2550). The one test the retire plan below and the review
-    loop's terminal-state read both make, so they never disagree on whether a
-    redo is resuming."""
-    count = int_as_test_reads(redo_count)
-    if count is None or count <= 0:
-        return None
-    if branch != branch_name_redo(issue, slug, redo_count):
-        return None
-    return redo_count
 
 
 def redo_retire_plan(issue: str, slug: str, branch: str, redo_count: str) -> Tuple[str, bool]:
@@ -140,9 +126,6 @@ def _refuse_unstopped(word: str, detail: str, i: str, budget: str, root: str,
                       env: Mapping[str, str]) -> None:
     """Dies unless the terminal-state word <word> is stop, with today's
     message for each other word: only a loop that stopped is redone."""
-    # Imported on call, as in review: the review module imports this one.
-    from orch.review import review_terminal_record
-
     if word == "stop":
         return
     if word == "none":
@@ -176,9 +159,6 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     PR. flake_rerun_used is deliberately untouched: it is one per loop, and
     review begin resets it when the next loop starts. Prints the new redo
     number."""
-    # Imported on call: the review module imports this one for redo_midway.
-    from orch.review import review_budget_fallback, review_retire, review_terminal_state
-
     if args:
         die("usage: orch.sh redo review")
     state_file = flow_state_file(root)

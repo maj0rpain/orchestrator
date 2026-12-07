@@ -50,8 +50,8 @@ from orch.host import flow_cmd, host_detect
 from orch.liveness import issue_alive
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review import (ci_probe, review_budget_fallback, review_terminal_report,
-                         standards_resolve_source)
+from orch.review import ci_probe, standards_resolve_source
+from orch.review_record import review_budget_fallback, review_terminal_report
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
@@ -1184,9 +1184,10 @@ def check_flow_pr(d: Doctor) -> None:
 def check_flow_review_terminal(d: Doctor) -> None:
     """The proactive surface for the classification `redo review` refuses
     on: a human sees "this loop looks interrupted" before wondering why redo
-    won't run. The classification is the review module's, handed the
-    iteration and budget the probe read: a TerminalReport, read by field -
-    the word, its detail and, for malformed, the record path."""
+    won't run. The classification is the review-record module's
+    (orch.review_record), handed the iteration and budget the probe read: a
+    TerminalReport, read by field - the word, its detail and, for malformed,
+    the record path."""
     i, budget = d.flow["iteration"], d.flow["budget"]
     report = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
     if report is None:

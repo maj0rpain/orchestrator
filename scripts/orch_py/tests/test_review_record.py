@@ -1,29 +1,34 @@
-"""The review concept module's terminal-state read, pinned by the golden
-review records of tests/review_terminal/: each case directory holds an `args`
-file (the iteration and the budget), an optional state.json and review/ tree,
-copied into a checkout's .orchestrator/ before the read, and an `expected` file
-- the classification's lines, then `status <n>`, `<root>` standing for the
-checkout's root. The Python read must print exactly that (ADR-0067's golden
-files); they were bash review_terminal_state's answers while the bash review
-noun stood, and stay the pin now it is gone. Beside it, the pieces the read is
-built from: the record's terminal section, the flat-record-gone check, and
-the redo predicate and flow-branch names the fallback compares against; and
-review_retire's refusal of a redo number, over edge inputs - empty, signed,
-space-led - that test_review_noun.py's retire case does not give."""
+"""The review-record module's (orch.review_record) terminal-state read,
+pinned by the golden review records of tests/review_terminal/: each case
+directory holds an `args` file (the iteration and the budget), an optional
+state.json and review/ tree, copied into a checkout's .orchestrator/ before
+the read, and an `expected` file - the classification's lines, then
+`status <n>`, `<root>` standing for the checkout's root. The Python read must
+print exactly that (ADR-0067's golden files); they were bash
+review_terminal_state's answers while the bash review noun stood, and stay
+the pin now it is gone. Beside it, the pieces the read is built from: the
+record's terminal section, the flat-record-gone check, and the redo predicate
+and flow-branch names the fallback compares against; review_retire's refusal
+of a redo number, over edge inputs - empty, signed, space-led - that
+test_review_noun.py's retire case does not give; and the module's place in
+the import graph, which keeps the review and redo nouns from importing each
+other."""
 from __future__ import annotations
 
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from conftest import died_of, orch_files
 from orch.branch import branch_name_flow, branch_name_redo
-from orch.redo import redo_midway
-from orch.review import (review_flat_record_gone, review_record_terminal, review_retire,
-                         review_terminal_record, review_terminal_state)
+from orch.review_record import (redo_midway, review_flat_record_gone, review_record_terminal,
+                                review_retire, review_terminal_record, review_terminal_state)
 
-GOLDEN = Path(__file__).resolve().parent / "review_terminal"
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+GOLDEN = PACKAGE_ROOT / "tests" / "review_terminal"
 CASES = sorted(path.name for path in GOLDEN.iterdir() if path.is_dir())
 # The golden cases whose flat record is gone, as bash review_flat_record_gone
 # answered them while the bash review noun stood.
@@ -154,3 +159,30 @@ def test_a_retire_refuses_what_is_not_a_redo_number(tmp_path, capsys, n):
     assert died_of(capsys, lambda: review_retire(str(tmp_path), n)) == (
         1, "", "orch: not a redo number: %s\n" % n)
     assert (tmp_path / ".orchestrator" / "review" / "iteration-01.md").exists()
+
+
+# What importing each module, alone in a fresh interpreter, must leave
+# unloaded: the review-record module neither noun, status none of the nouns it
+# no longer reaches, and the review and redo nouns not each other, so the cycle
+# cannot come back unnoticed.
+NOT_LOADED = {
+    "orch.review_record": ["orch.redo", "orch.review"],
+    "orch.status": ["orch.phase", "orch.redo", "orch.review"],
+    "orch.review": ["orch.redo"],
+    "orch.redo": ["orch.review"],
+}
+
+
+@pytest.mark.parametrize("module", sorted(NOT_LOADED))
+def test_importing_a_module_leaves_the_review_and_redo_cycle_unloaded(module):
+    # A fresh interpreter: this pytest process has already imported them all.
+    script = ("import importlib, sys\n"
+              "sys.path.insert(0, sys.argv[1])\n"
+              "importlib.import_module(sys.argv[2])\n"
+              "print(' '.join(m for m in sys.argv[3:] if m in sys.modules))\n")
+
+    run = subprocess.run([sys.executable, "-c", script, str(PACKAGE_ROOT), module,
+                          *NOT_LOADED[module]],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+
+    assert (run.returncode, run.stdout, run.stderr) == (0, "\n", "")

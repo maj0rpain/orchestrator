@@ -16,7 +16,7 @@ import pytest
 from conftest import (AUTOPILOT, PINNED_CLOCK, SESSIONS, TICKET_PARENT, FakeClock, Opens,
                       answered, committed, hold_flow, orch_review, rebasing, record, run_git,
                       run_git_failing, state_json, worktree_add, write)
-from orch import review
+from orch import review, review_record
 from orch.common import exclude_orch_dirs
 from orch.git import Git
 
@@ -343,7 +343,7 @@ def test_the_fallback_on_its_own_reads_its_state_in_one_read(root, monkeypatch):
     retired.write_text("## Terminal state\nstop\n")
     opens = Opens(monkeypatch, state_json(root))
 
-    assert review.review_terminal_record(str(root), "1") == str(retired)
+    assert review_record.review_terminal_record(str(root), "1") == str(retired)
     assert opens.count == 1
 
 
