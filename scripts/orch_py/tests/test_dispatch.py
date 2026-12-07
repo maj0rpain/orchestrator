@@ -29,12 +29,12 @@ from conftest import (
     CLAUDE,
     GLOBAL_CONFIG,
     VERIFICATION_KNOBS,
+    both_markers,
     committed,
     flow_state,
     git_repo,
     gone,
     hold_flow,
-    hook_marker,
     origin_clone,
     path_without,
     run_git,
@@ -843,9 +843,7 @@ def py38_script_path(tmp_path):
 
 @pytest.mark.parametrize("hook", ["nope", "session_start"])
 def test_hook_py_below_python_3_9_exits_0_doing_nothing(tmp_path, hook):
-    markers = [hook_marker(tmp_path, kind, "old") for kind in ("grilling", "planning")]
-    for marker in markers:
-        marker.write_text("")
+    markers = both_markers(tmp_path, "old")
     run = subprocess.run(
         ["sh", "-c", 'python3 "$1" "$2"', "sh", str(SCRIPTS / "orch_py" / "hook.py"), hook],
         input=json.dumps({"session_id": "old", "source": "clear"}).encode(),

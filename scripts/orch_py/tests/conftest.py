@@ -425,6 +425,15 @@ def hook_marker(directory, kind, session):
     return Path(directory) / ("orchestrator-%s-%s" % (kind, session))
 
 
+def both_markers(directory, session):
+    """<session>'s grilling and planning markers written empty into
+    <directory>, the hook's TMPDIR: their Paths, in that order."""
+    markers = [hook_marker(directory, kind, session) for kind in ("grilling", "planning")]
+    for marker in markers:
+        marker.write_text("")
+    return markers
+
+
 @pytest.fixture
 def hook_repo(tmp_path):
     """A fresh git repository at tmp_path/repo, physical, as a hook resolves
@@ -494,6 +503,13 @@ def start_event(source, session, **more):
         fields["session_id"] = session
     fields.update(more)
     return json.dumps(fields)
+
+
+# agy's write and edit tools, the CLI's and the IDE's, spelled out here,
+# independent of guard.ANTIGRAVITY_WRITE_TOOLS, so a tool dropped from the
+# guard is caught.
+AGY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
+                   "multi_replace_file_content", "write_to_file")
 
 
 def agy_event(event, conversation, root=None, **more):
