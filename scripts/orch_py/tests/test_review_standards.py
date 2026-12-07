@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, answered, orch_review, write
+from conftest import AUTOPILOT, CLAUDE, answered, orch_review, write, write_files
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -164,8 +164,7 @@ def test_a_declaration_replaces_the_crawl_in_its_order_wrapped_whole_first_parag
 ], ids=["agents-after-claude", "claude-wins", "contributing", "coding-wins", "coding-silent",
         "claude-present-crawls", "under-a-heading"])
 def test_the_first_root_file_declaring_wins(root, docs, capsys, files, want, seed):
-    for name, text in files.items():
-        write(root, name, raw=text)
+    write_files(root, files)
 
     assert printed(seed, root, capsys) == want
 

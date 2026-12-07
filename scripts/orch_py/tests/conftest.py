@@ -292,6 +292,14 @@ def write(root, relative, *texts, raw=None):
     return path
 
 
+def write_files(root, files):
+    """Each of <files>, a name-to-text dict, written raw into <root>, a
+    Path, made as needed."""
+    root.mkdir(parents=True, exist_ok=True)
+    for name, text in files.items():
+        write(root, name, raw=text)
+
+
 def record(root, i, *texts, raw=None, under="", report=""):
     """Iteration <i>'s review record in <root>, holding <texts> or <raw> as
     write takes them, in the review directory or its <under> folder - or,

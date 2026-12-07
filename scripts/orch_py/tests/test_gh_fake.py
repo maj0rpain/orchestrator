@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import snapshot, until, writable_after, write
+from conftest import snapshot, until, writable_after, write_files
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
@@ -1103,7 +1103,7 @@ EARLIER = "b" * 40
 
 def test_the_review_reads_of_a_store_written_raw_answer_as_the_store_holds_them(store):
     # The store as its layout writes it, raw.
-    plant(store, {
+    write_files(store, {
         "prs/7/state": "OPEN\n", "prs/7/head": "topic\n", "prs/7/base": "main\n",
         "prs/8/state": "OPEN\n", "prs/8/head": "other\n", "prs/8/base": "next\n",
         "prs/9/state": "OPEN\n", "prs/9/head": "bare\n", "prs/9/base": "main\n",
@@ -1507,15 +1507,8 @@ def test_the_repo_labels_read_back_as_tuples_in_store_order_none_where_absent(se
     assert seed.repo_labels() == [("wip", "", ""), ("bug", "d73a4a", "Something is wrong")]
 
 
-def plant(store, files):
-    """Each of <files>, a layout path to its text, written raw into the
-    store."""
-    for name, text in files.items():
-        write(Path(store), name, raw=text)
-
-
 def test_the_settled_store_drops_the_fault_injection_and_read_side_bookkeeping(seed, store):
-    plant(store, {
+    write_files(store, {
         "fail/adapter_issue_close": "boom\n", "fail/adapter_issue_close.after": "1\n",
         "fail/adapter_issue_close.times": "2\n", "lag/adapter_issue_state": "1\n",
         "lag/adapter_issue_state.after": "1\n", "lag/adapter_issue_state.stale": "OPEN\n",
@@ -1531,13 +1524,13 @@ def test_the_settled_store_keeps_every_other_file_with_its_contents(seed, store)
     kept = {"gh_calls": "api user\n", "held": "42\n", "offline": "", "ratelimit": "limit\n",
             "noauth": "", "labels": "bug\t\t\n", "issues/5/state": "OPEN\n",
             "issues/5/comments/1/body": "Hi.\n", "claims/5": "5\th\t1\tspec\tt\n"}
-    plant(store, kept)
+    write_files(store, kept)
 
     assert seed.settled() == {name: text.encode() for name, text in kept.items()}
 
 
 def test_the_settled_store_skips_a_hold_fifo_without_blocking(seed, store):
-    plant(store, {"issues/5/state": "OPEN\n"})
+    write_files(store, {"issues/5/state": "OPEN\n"})
     (store / "hold").mkdir()
     os.mkfifo(str(store / "hold" / "adapter_label_upsert"))
     answers = []

@@ -12,7 +12,8 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot, write
+from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot,
+                      write, write_files)
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -384,13 +385,6 @@ def test_round_dir_prints_a_checkout_path_that_is_not_utf8_as_its_bytes(
 
     assert orch_spec(odd_root, seed, "round-dir", "1/2") == 0
     assert written() == os.fsencode(rounds_of(odd_root) / "1") + b"/\n"
-
-
-def write_files(directory, files):
-    """<files>, by name, written into <directory>, made as needed."""
-    directory.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        write(directory, name, raw=text)
 
 
 def test_round_dir_empties_a_populated_round_directory(root, seed):

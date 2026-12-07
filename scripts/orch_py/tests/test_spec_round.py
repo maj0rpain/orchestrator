@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from orch import spec
-from conftest import died_of
+from conftest import died_of, write_files
 
 GOLDEN = Path(__file__).resolve().parent / "spec_round"
 STATES = sorted(path.name for path in (GOLDEN / "states").iterdir())
@@ -165,9 +165,8 @@ def answer_files(tmp_path, monkeypatch):
     directory, beside its round directory `round`."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "round").mkdir()
-    for name, text in (("reasons.md", "1 no\n"), ("ticket reasons.md", "2 later\n"),
-                       ("hosts.md", "- none\n")):
-        (tmp_path / name).write_text(text)
+    write_files(tmp_path, {"reasons.md": "1 no\n", "ticket reasons.md": "2 later\n",
+                           "hosts.md": "- none\n"})
     return tmp_path
 
 
