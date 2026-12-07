@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.23
+
+The docker fake's seeder (`DockerStore`) no longer hides a failed removal: dropping a canned file it cannot remove now raises, as the gh fake's `FakeStore` already does, while dropping a file that is not there stays no failure.
+
 ## 7.3.22
 
 Drop the gh fake test that listed PR #0 with the open PRs, which the zero-padded-PR open-listing test already asserts, and rename that test so its name also says it keeps PR #0.
