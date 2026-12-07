@@ -278,6 +278,12 @@ def _lines(path: str) -> List[str]:
     return [line for line in file_lines(path) if line]
 
 
+def _stored_lines(path: str) -> List[str]:
+    """The file's lines, as `cat` prints them and a capture reads them; none
+    where it is absent."""
+    return real.lines_of((read_raw(path) or "").rstrip("\n"))
+
+
 def _countdown(path: str) -> bool:
     """True while the count the file holds is above zero, counting it down
     by one; False where it is absent or at zero."""
@@ -434,10 +440,11 @@ def _created_at_write(store: str, n: int, created_at: str) -> None:
     file_write(_issue_path(store, n, "created_at"), created_at + "\n")
 
 
-def _created_at(store: str, n: int) -> Optional[str]:
-    """Issue #n's creation time in the store at <store>; None where it is
-    absent."""
-    return read_text(_issue_path(store, n, "created_at"))
+def _created_at(store: str, n: int) -> str:
+    """Issue #n's creation time in the store at <store>; the epoch where it
+    is absent."""
+    created = read_text(_issue_path(store, n, "created_at"))
+    return EPOCH if created is None else created
 
 
 def _authorship_write(store: str, n: int, field: str, value: str) -> None:
@@ -578,8 +585,8 @@ def _commits_clear(store: str, n: int) -> None:
 def _commits(store: str, n: int) -> Optional[List[str]]:
     """PR #n's commit SHAs in the store at <store>, oldest first, as `cat`
     prints them and a capture reads them; None where none are stored."""
-    text = read_raw(_pr_path(store, n, "commits"))
-    return None if text is None else real.lines_of(text.rstrip("\n"))
+    path = _pr_path(store, n, "commits")
+    return None if read_raw(path) is None else _stored_lines(path)
 
 
 def _pr_url_write(store: str, n: int, url: str) -> None:
@@ -587,10 +594,11 @@ def _pr_url_write(store: str, n: int, url: str) -> None:
     file_write(_pr_path(store, n, "url"), url + "\n")
 
 
-def _pr_url(store: str, n: int) -> Optional[str]:
-    """PR #n's URL in the store at <store>, its url file's first line; None
-    where it is absent."""
-    return _first_line_or_none(_pr_path(store, n, "url"))
+def _pr_url(store: str, n: int) -> str:
+    """PR #n's URL in the store at <store>, its url file's first line;
+    https://github.com/o/r/pull/<n> where it is absent."""
+    url = _first_line_or_none(_pr_path(store, n, "url"))
+    return "https://github.com/o/r/pull/%d" % n if url is None else url
 
 
 def _diff_write(store: str, n: int, diff: str) -> None:
@@ -610,10 +618,10 @@ def _mergeable_write(store: str, n: int, mergeable: str) -> None:
     file_write(_pr_path(store, n, "mergeable"), mergeable + "\n")
 
 
-def _mergeable(store: str, n: int) -> Optional[str]:
-    """PR #n's mergeability in the store at <store>; None where it is
-    absent."""
-    return read_text(_pr_path(store, n, "mergeable"))
+def _mergeable(store: str, n: int) -> str:
+    """PR #n's mergeability in the store at <store>; UNKNOWN where it is
+    absent or empty."""
+    return read_text(_pr_path(store, n, "mergeable")) or "UNKNOWN"
 
 
 def _merged_at_write(store: str, n: int, merged_at: str) -> None:
@@ -621,10 +629,11 @@ def _merged_at_write(store: str, n: int, merged_at: str) -> None:
     file_write(_pr_path(store, n, "merged_at"), merged_at + "\n")
 
 
-def _merged_at(store: str, n: int) -> Optional[str]:
-    """PR #n's merge time in the store at <store>; None where it is
+def _merged_at(store: str, n: int) -> str:
+    """PR #n's merge time in the store at <store>; the epoch where it is
     absent."""
-    return read_text(_pr_path(store, n, "merged_at"))
+    merged_at = read_text(_pr_path(store, n, "merged_at"))
+    return EPOCH if merged_at is None else merged_at
 
 
 def _closing_write(store: str, n: int, closing: Sequence[int]) -> None:
@@ -688,8 +697,15 @@ def _checks_path(store: str, n: int) -> str:
 
 def _checks_script_path(store: str, n: int, scope: str) -> str:
     """The path of PR #n's checks script for <scope> in the store at
-    <store>; its cursor is this path plus .n."""
+    <store>."""
     return os.path.join(_checks_path(store, n), scope)
+
+
+def _checks_cursor_path(store: str, n: int, scope: str) -> str:
+    """The path of the cursor of PR #n's checks script for <scope> in the
+    store at <store>: the script's path plus .n, the count of its answers
+    read."""
+    return _checks_script_path(store, n, scope) + ".n"
 
 
 def _checks_reads_path(store: str, n: int) -> str:
@@ -978,8 +994,7 @@ class FakeGh:
         """The stored created_at; the epoch where unset."""
         self._failing("adapter_issue_created_at")
         self._known(n)
-        created = _created_at(self.store, n)
-        return EPOCH if created is None else created
+        return _created_at(self.store, n)
 
     def issue_state_labels(self, n: int) -> Tuple[str, List[str]]:
         self._failing("adapter_issue_state_labels")
@@ -1368,7 +1383,7 @@ class FakeGh:
         (UNKNOWN where unset), the flag as prs_open answers it."""
         self._failing("adapter_prs_open_mergeability")
         return ["\t".join([str(n), _pr_head(self.store, n) or "",
-                           _mergeable(self.store, n) or "UNKNOWN",
+                           _mergeable(self.store, n),
                            _cross_repository(self.store, n)])
                 for n in self._prs("OPEN")]
 
@@ -1393,7 +1408,6 @@ class FakeGh:
             if _pr_base(self.store, n) != base:
                 continue
             merged_at = _merged_at(self.store, n)
-            merged_at = EPOCH if merged_at is None else merged_at
             if merged_at < since:
                 continue
             rows.append("\t".join([str(n), _pr_head(self.store, n) or "", merged_at,
@@ -1449,9 +1463,7 @@ class FakeGh:
         stored - and the head SHA (_head_oid)."""
         self._failing("adapter_pr_url_head")
         self._pr_known(n)
-        url = _pr_url(self.store, n)
-        return ("https://github.com/o/r/pull/%d" % n if url is None else url,
-                _head_oid(self.store, n))
+        return _pr_url(self.store, n), _head_oid(self.store, n)
 
     def pr_state_draft(self, n: int) -> Tuple[str, bool]:
         self._failing("adapter_pr_state_draft")
@@ -1510,8 +1522,9 @@ class FakeGh:
         if not os.path.isfile(script):
             return Checks(reported=NO_CHECKS)
         answers = file_lines(script)
-        i = real.number_of(read_raw(script + ".n") or "") + 1
-        file_write(script + ".n", "%d\n" % i)
+        cursor = _checks_cursor_path(self.store, n, scope)
+        i = real.number_of(read_raw(cursor) or "") + 1
+        file_write(cursor, "%d\n" % i)
         answer = answers[i - 1] if i <= len(answers) else ""
         if not answer:
             answer = answers[-1] if answers else ""
@@ -1546,21 +1559,16 @@ class FakeGh:
 
     # --- CI-evidence operations ---
 
-    def _stored_lines(self, *parts: object) -> List[str]:
-        """The lines of the store file at <parts>, as `cat` prints them and a
-        capture reads them; none where it is absent."""
-        return real.lines_of((read_raw(_store_path(self.store, *parts)) or "").rstrip("\n"))
-
     def branch_required_checks(self, branch: str) -> List[str]:
         """The contexts stored under protection/<branch>; none for an
         unprotected branch."""
         self._failing("adapter_branch_required_checks")
-        return self._stored_lines("protection", branch)
+        return _stored_lines(_store_path(self.store, "protection", branch))
 
     def branch_rules(self, branch: str) -> List[str]:
         """The rule types stored under rules/<branch>; none for none."""
         self._failing("adapter_branch_rules")
-        return self._stored_lines("rules", branch)
+        return _stored_lines(_store_path(self.store, "rules", branch))
 
     def pr_commits_checked(self, n: int) -> real.CommitsChecked:
         """The base tip's answer, then each commit's: a ref has a check run
@@ -1806,9 +1814,9 @@ class FakeStore:
     def checks(self, n: int, scope: str, *answers: str) -> None:
         """PR #n's checks for <scope>, required or all, scripted: one answer
         a call, the last repeating."""
-        script = _checks_script_path(self.store, n, scope)
-        file_write(script, "".join(answer + "\n" for answer in answers))
-        rm_f_or_raise(script + ".n")
+        file_write(_checks_script_path(self.store, n, scope),
+                   "".join(answer + "\n" for answer in answers))
+        rm_f_or_raise(_checks_cursor_path(self.store, n, scope))
 
     def next_pr(self, n: int) -> None:
         file_write(_store_path(self.store, "next_pr"), "%d\n" % n)
@@ -1953,7 +1961,7 @@ class FakeStore:
     def repo_labels(self) -> List[Tuple[str, str, str]]:
         """The repo's labels in the store's order, each (name, colour,
         description); none where the repo has none."""
-        return real.parse_label_details(read_raw(_repo_labels_path(self.store)) or "")
+        return real.parse_label_details("\n".join(_lines(_repo_labels_path(self.store))))
 
     def comment_reads(self) -> int:
         """How many issue-comment reads the fake made."""
