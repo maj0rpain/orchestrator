@@ -24,7 +24,7 @@ from typing import Callable, Mapping, Optional, Tuple
 
 from orch.autopilot import autopilot_dir
 from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write_atomic, mkdir_p_or_die,
-                         plain_number, read_raw, read_text, rm_f, warn)
+                         plain_number, read_raw, read_text, rm_f, rm_f_or_raise, warn)
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -260,9 +260,7 @@ def logs_prune(main: str, now: float) -> bool:
             continue
         path = "%s/%s" % (folder, entry.name)
         try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
+            rm_f_or_raise(path)
         except OSError:
             warn("could not delete the old session log " + path)
             pruned = False

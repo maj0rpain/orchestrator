@@ -11,7 +11,7 @@ import pytest
 
 from conftest import died_of, files_under
 from orch.common import (capture, file_write, int_as_test_reads, move_files_aside, read_raw,
-                         require_clean_tree, subshell)
+                         require_clean_tree, rm_rf_or_raise, subshell)
 from orch.git import FakeGit, GitFailure
 
 
@@ -177,3 +177,67 @@ def test_file_write_raises_os_error_where_the_parent_is_a_file(tmp_path):
 
     with pytest.raises(OSError):
         file_write(str(tmp_path / "parent" / "file"), "text\n")
+
+
+# --- the raising removal --------------------------------------------------------
+
+
+def test_rm_rf_or_raise_takes_a_missing_path_as_no_failure(tmp_path):
+    rm_rf_or_raise(str(tmp_path / "missing"))
+
+    assert files_under(tmp_path) == []
+
+
+def test_rm_rf_or_raise_removes_a_file(tmp_path):
+    (tmp_path / "file").write_text("text")
+
+    rm_rf_or_raise(str(tmp_path / "file"))
+
+    assert not (tmp_path / "file").exists()
+
+
+def test_rm_rf_or_raise_removes_a_directory_with_all_it_holds(tmp_path):
+    (tmp_path / "tree" / "deeper").mkdir(parents=True)
+    (tmp_path / "tree" / "deeper" / "file").write_text("text")
+
+    rm_rf_or_raise(str(tmp_path / "tree"))
+
+    assert not (tmp_path / "tree").exists()
+
+
+def test_rm_rf_or_raise_removes_a_link_to_a_directory_and_keeps_its_target(tmp_path):
+    (tmp_path / "target").mkdir()
+    (tmp_path / "target" / "file").write_text("text")
+    (tmp_path / "link").symlink_to(tmp_path / "target")
+
+    rm_rf_or_raise(str(tmp_path / "link"))
+
+    assert files_under(tmp_path) == ["target/file"]
+
+
+def refused(*_, **__):
+    raise PermissionError(13, "Permission denied")
+
+
+@pytest.mark.parametrize("make, refusing", [
+    (lambda path: path.mkdir(), "shutil.rmtree"),
+    (lambda path: path.write_text("text"), "os.remove"),
+])
+def test_rm_rf_or_raise_raises_a_removal_that_fails(tmp_path, monkeypatch, make, refusing):
+    make(tmp_path / "path")
+    monkeypatch.setattr(refusing, refused)
+
+    with pytest.raises(PermissionError):
+        rm_rf_or_raise(str(tmp_path / "path"))
+
+
+def test_rm_rf_or_raise_raises_an_entry_vanishing_inside_a_directory_s_removal(tmp_path,
+                                                                               monkeypatch):
+    def vanished(*_, **__):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    (tmp_path / "tree").mkdir()
+    monkeypatch.setattr("shutil.rmtree", vanished)
+
+    with pytest.raises(FileNotFoundError):
+        rm_rf_or_raise(str(tmp_path / "tree"))

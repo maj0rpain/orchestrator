@@ -29,7 +29,8 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
+from orch.common import (SPACE, byte_lines, join_lines, read_bytes, rm_f_or_raise, stderr_write,
+                         stdout_write)
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
@@ -202,9 +203,7 @@ def removed(root: str, file: str) -> None:
     """rm -f <root>'s <file>: nothing there is no failure. Stops the run
     naming the file and the error when it cannot be removed."""
     try:
-        os.remove(os.path.join(root, file))
-    except FileNotFoundError:
-        pass
+        rm_f_or_raise(os.path.join(root, file))
     except OSError as error:
         raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
 

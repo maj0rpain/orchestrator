@@ -1577,3 +1577,40 @@ def test_an_emptied_quota_answers_no_pool_then_only_the_pools_seeded_after(seed,
     seed.quota("graphql", 7, 5000, 2100000000)
 
     assert (emptied, fake(store).limits.pools()) == ("", "graphql\t7\t5000\t2100000000\n")
+
+
+# --- a path the fake cannot clear -----------------------------------------------
+
+
+def issue_seeded_again(seed, store, tmp_path):
+    seed.issue(5, "open")
+    return lambda: seed.issue(5, "open")
+
+
+def pr_seeded_again(seed, store, tmp_path):
+    seed.pr(7, "open", "topic", "main")
+    return lambda: seed.pr(7, "open", "topic", "main")
+
+
+def failures_lifted(seed, store, tmp_path):
+    seed.fail("adapter_issue_body")
+    return seed.unfail
+
+
+def notadir_cloned_over_a_directory(seed, store, tmp_path):
+    seed.clone_fails("notadir")
+    (tmp_path / "clone").mkdir()
+    return lambda: unpinned(store, tmp_path).repo_clone("owner/name", str(tmp_path / "clone"))
+
+
+@pytest.mark.parametrize("clearing", [issue_seeded_again, pr_seeded_again, failures_lifted,
+                                      notadir_cloned_over_a_directory])
+def test_a_directory_the_fake_cannot_remove_raises(seed, store, tmp_path, monkeypatch, clearing):
+    def refused(*_, **__):
+        raise PermissionError(13, "Permission denied")
+
+    act = clearing(seed, store, tmp_path)
+    monkeypatch.setattr(os, "rmdir", refused)
+
+    with pytest.raises(PermissionError):
+        act()

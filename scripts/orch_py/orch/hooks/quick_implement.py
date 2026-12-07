@@ -23,9 +23,9 @@ its root session's guard.
 """
 from __future__ import annotations
 
-import os
 from typing import Mapping
 
+from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
 
@@ -42,9 +42,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         return core.Result()
     marker = core.marker_path(env, core.GRILLING, payload.session)
     try:
-        os.remove(marker)
-    except FileNotFoundError:
-        pass
+        rm_f_or_raise(marker)
     except OSError as error:
         # As the bash hook's `rm -f` under `set -e` did: the failure is the
         # hook's, a non-blocking error the host shows.

@@ -49,7 +49,7 @@ import os
 import re
 from typing import Mapping, Optional, Pattern
 
-from orch.common import SPACE_CLASS
+from orch.common import SPACE_CLASS, rm_f_or_raise
 from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
 from orch.git import Git
 from orch.hooks import core
@@ -293,9 +293,7 @@ def _remove_pending(pending: str, result: core.Result) -> core.Result:
     """<result> once the pending marker is deleted; a failed delete reported
     on its stderr, the exit status still <result>'s."""
     try:
-        os.remove(pending)
-    except FileNotFoundError:
-        pass
+        rm_f_or_raise(pending)
     except OSError as error:
         return result._replace(err=result.err + "orch: hook.py grilling: cannot remove %s: %s\n"
                                % (pending, error.strerror))
