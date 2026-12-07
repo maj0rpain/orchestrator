@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.10
+
+Make the hook tests cheaper and read one way, with no change to any hook: the
+inherited-host case is checked once, by the `hooks/hooks.json` guard-line test
+that asserts Claude Code's deny, and the `session_start`-line test that
+repeated it is dropped; the Antigravity paste-guard legs pass their deciding
+functions, `agy_ask_decision` and `agy_stop_decision`, as the Claude Code legs
+do, in place of a helper that branched on the leg's name; and the Antigravity
+edit guard's source-write test runs each write tool with `Path` only, with one
+separate test for `TargetFile`, 6 guard runs where there were 10.
+
 ## 7.3.9
 
 The hooks, the host module and the hook entry now name each host (`CLAUDE`, `JUNIE` and `ANTIGRAVITY` in `orch.host`), Antigravity's read and shell tools (`read_file` and `run_command`, in the hooks' shared core) and the `orch-interview` skill once each, and read those names at every site that spelled them, so a mistyped name fails loudly instead of quietly taking Claude Code's path. The Bash hook settles its host through the shared core's `payload_host`, the same rule the payload reader applies. No hook behaves differently on any host.
