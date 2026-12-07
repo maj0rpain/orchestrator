@@ -19,12 +19,12 @@ from typing import List, Mapping, Optional
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
+    comment_text_or_die,
     die,
     file_write_atomic,
     jq_tostring,
     list_join,
     plain_number,
-    read_text,
     state_word,
     temp_text_file,
     warn,
@@ -405,14 +405,7 @@ class Issue:
                 die("issue #%s cannot be a duplicate of itself" % n)
         if path is None:
             die("--comment-file is required (%s)" % usage)
-        if not os.path.isfile(path):
-            die("comment file not found: " + path)
-        if os.path.getsize(path) == 0:
-            die("comment file is empty: " + path)
-
-        comment = read_text(path)
-        if comment is None:
-            die("could not read comment file: " + path)
+        comment = comment_text_or_die("comment", path)
         if dup is not None:
             gh_or_die(
                 "close issue #" + n, self.gh.issue_close, int(n),

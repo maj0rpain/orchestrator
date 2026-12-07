@@ -621,22 +621,60 @@ def refusal_seeds(seed):
     ("45", "r", None, "orch: issue #45 has no question comment to reply to\n"),
     ("46", "missing", None, "orch: reply file not found: {file}\n"),
     ("46", "empty", None, "orch: reply file is empty: {file}\n"),
+    ("46", "newlines", None, "orch: reply file is empty: {file}\n"),
+    ("46", "blank", None, "orch: reply file is empty: {file}\n"),
     ("47", "r", lambda seed: seed.lag("adapter_issue_comments", 1, "not json"),
      "orch: could not read issue #47's comments\n"),
     ("47", "r", lambda seed: seed.fail("adapter_issue_comments", "HTTP 500 comments"),
      "orch: gh could not read the comments of issue #47: HTTP 500 comments\n"),
     ("x", "r", None, "orch: not an issue number: x\n"),
 ], ids=["no needs-human", "already replied", "no question", "a missing file", "an empty file",
-        "unparseable comments", "a failed comments read", "not a number"])
+        "a newline-only file", "a whitespace-only file", "unparseable comments",
+        "a failed comments read", "not a number"])
 def test_reply_refusals_post_nothing_and_keep_the_label(
         root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
-            "empty": text_file(tmp_path, "e.md", "")}[file]
+            "empty": text_file(tmp_path, "e.md", ""),
+            "newlines": text_file(tmp_path, "n.md", "\n\n"),
+            "blank": text_file(tmp_path, "b.md", " \t\n\n")}[file]
     before = seed.settled()
     if setup:
         setup(seed)
 
     assert (run_ap(seed, root, CLAUDE, "reply", issue, path), capsys.readouterr()) == (
         1, ("", message.format(file=path)))
+    assert seed.settled() == before
+
+
+def test_reply_posts_leading_spaces_and_trailing_newlines_as_written(root, seed, tmp_path):
+    questioned(seed, 48, "needs-human", "orch:spec")
+    reply = "  1: Yes, keep it\n\n"
+
+    assert run_ap(seed, root, CLAUDE, "reply", "48", text_file(tmp_path, "r.md", reply)) == 0
+    assert (seed.comments_of(48)[-1], seed.labels_of(48)) == (reply, ["orch:spec"])
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_reply_file_is_refused_before_the_standing_guard(
+        root, seed, capsys, tmp_path):
+    seed.issue(49, "open", "orch:spec")
+    path = text_file(tmp_path, "r.md", REPLY)
+    os.chmod(path, 0)
+    before = seed.settled()
+
+    assert (run_ap(seed, root, CLAUDE, "reply", "49", path), capsys.readouterr()) == (
+        1, ("", "orch: could not read reply file: %s\n" % path))
+    assert seed.settled() == before
+
+
+def test_a_reply_file_not_in_utf8_is_refused_before_the_standing_guard(
+        root, seed, capsys, tmp_path):
+    seed.issue(49, "open", "orch:spec")
+    path = tmp_path / "r.md"
+    path.write_bytes(b"1: Yes \xff\n")
+    before = seed.settled()
+
+    assert (run_ap(seed, root, CLAUDE, "reply", "49", str(path)), capsys.readouterr()) == (
+        1, ("", "orch: could not read reply file: %s\n" % path))
     assert seed.settled() == before
