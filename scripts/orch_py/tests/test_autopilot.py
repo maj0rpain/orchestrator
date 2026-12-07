@@ -16,7 +16,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, SESSIONS, died_of, flow_state, labels_doc, orch_autopilot,
-                      snapshot, write_labels_doc)
+                      snapshot, write, write_labels_doc)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -257,11 +257,14 @@ def test_active_exits_0_in_an_autopilot_session_alone_printing_nothing(
 # --- rounds and budget ---------------------------------------------------------
 
 
-def plan_text(block=None):
+def plan_text(block=None, host_fallbacks=True):
     """A complete plan handoff, every required section a placeholder - Host
-    fallbacks among them, which a checkout with no flow state requires - with
-    the `## Autopilot` block's body <block> when one is given."""
-    sections = next(row[3] for row in PHASE_TABLE if row[1] == "01-plan.md") + ("Host fallbacks",)
+    fallbacks among them unless <host_fallbacks> is false, which a checkout
+    with no flow state requires - with the `## Autopilot` block's body
+    <block> when one is given."""
+    sections = next(row[3] for row in PHASE_TABLE if row[1] == "01-plan.md")
+    if host_fallbacks:
+        sections += ("Host fallbacks",)
     text = "".join("## %s\nPlaceholder for %s.\n\n" % (s, s) for s in sections)
     return text if block is None else text + "## Autopilot\n\n%s\n" % block
 
@@ -422,6 +425,33 @@ def test_start_refuses_a_plan_with_no_autopilot_block_posting_nothing(
         1, ("", "FAIL  missing section: ## Autopilot\n"
                 "orch: plan %s is not valid - nothing posted\n" % bad))
     assert snapshot(store) == before
+
+
+@SESSIONS
+def test_start_in_a_checkout_with_an_unreadable_state_refuses_a_plan_with_no_host_fallbacks(
+        root, seed, store, capsys, env, tmp_path):
+    seed.issue(9, "open", "ready-for-agent")
+    write(root, ".orchestrator/state.json", raw='{"slug":"other","host_fallbacks":fal')
+    bad = tmp_path / "bad.md"
+    bad.write_text(plan_text("Rounds: 4\nBudget: 5", host_fallbacks=False))
+    before = snapshot(store)
+
+    assert (orch_autopilot(seed, checkout(root), env, "start", "9", str(bad)),
+            capsys.readouterr()) == (
+        1, ("", "FAIL  missing section: ## Host fallbacks\n"
+                "orch: plan %s is not valid - nothing posted\n" % bad))
+    assert snapshot(store) == before
+
+
+@SESSIONS
+def test_start_in_a_checkout_with_an_unreadable_state_posts_a_plan_with_host_fallbacks(
+        root, seed, capsys, env, plan):
+    seed.issue(9, "open", "ready-for-agent")
+    write(root, ".orchestrator/state.json", raw='{"slug":"other","host_fallbacks":fal')
+
+    assert orch_autopilot(seed, checkout(root), env, "start", "9", str(plan)) == 0
+    assert seed.comments_of(9) == [PLAN_MARKER + plan.read_text()]
+    assert seed.labels_of(9) == ["ready-for-agent", "orch:spec"]
 
 
 @SESSIONS

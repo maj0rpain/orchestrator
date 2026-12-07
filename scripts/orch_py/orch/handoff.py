@@ -182,14 +182,14 @@ def handoff_file_for(phase: str) -> str:
 
 
 def host_fallbacks_required(state_file: str) -> bool:
-    """Whether a handoff must carry `## Host fallbacks`: with no state file
-    at <state_file> there is no older flow to spare, and a flow started
-    before 1.0.0, its state with no host_fallbacks true, keeps validating
-    without it, as bash's host_fallbacks_required did."""
-    if not os.path.isfile(state_file):
-        return True
+    """Whether a handoff must carry `## Host fallbacks`: required unless the
+    state file at <state_file> reads and holds no host_fallbacks true. A
+    missing state file has no older flow to spare, and one that cannot be
+    read - not exactly one JSON object - is never guessed to be one: both
+    require the section. Only a readable state from before 1.0.0, with no
+    host_fallbacks true, keeps validating without it."""
     state = flow_state_get_many(state_file, ("host_fallbacks",))
-    return state is not None and state["host_fallbacks"] == "true"
+    return state is None or state["host_fallbacks"] == "true"
 
 
 def _required_sections(name: str, state_file: str) -> Optional[List[str]]:

@@ -1,6 +1,7 @@
 """Handoff validation, through the golden handoffs of tests/handoff_report/:
 each case directory holds one handoff, named as the handoff it is, an
-optional state.json (none means no flow, so `## Host fallbacks` is required)
+optional state.json (none means no flow, and one that cannot be read means
+no older flow to spare: either way `## Host fallbacks` is required)
 and an `expected` file - the report's lines, then `status <n>`, as the
 deleted bash handoff_report printed them (ADR-0067's golden files).
 handoff_report must print exactly that. A case named autopilot-* is a plan
@@ -91,6 +92,13 @@ def test_a_scratch_file_is_checked_as_the_handoff_it_is_named_for(tmp_path):
 
 def test_the_required_sections_are_the_phase_table_s_then_host_fallbacks(tmp_path):
     assert handoff_required("02-spec.md", str(tmp_path / "state.json")) == [
+        "## Spec issue", "## Host fallbacks"]
+
+
+@pytest.mark.parametrize("case", [case for case in CASES
+                                  if case.startswith("host-fallbacks-unreadable-")])
+def test_an_unreadable_state_requires_host_fallbacks(case):
+    assert handoff_required("02-spec.md", str(GOLDEN / case / "state.json")) == [
         "## Spec issue", "## Host fallbacks"]
 
 
