@@ -94,7 +94,7 @@ def side(tmp_path):
     return main, worktree_add(main, tmp_path / "s", "-b", "s")
 
 
-def test_an_unpinned_adapter_reads_the_main_checkout_after_leaving_a_removed_worktree(
+def test_an_unpinned_adapter_answers_without_raising_after_leaving_a_removed_worktree(
         side, monkeypatch):
     main, s = side
     monkeypatch.chdir(s)
