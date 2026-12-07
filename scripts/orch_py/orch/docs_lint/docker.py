@@ -76,14 +76,23 @@ def indent(line: str) -> int:
     return len(line) - len(line.lstrip(" "))
 
 
+def structural(line: str) -> bool:
+    """Whether a compose file's <line> is YAML structure: false for a blank
+    line and a comment line, which YAML allows anywhere. The one test both
+    compose readers skip lines by."""
+    text = trim(line)
+    return bool(text) and not text.startswith("#")
+
+
 def compose_block(lines: List[str], key: str) -> List[str]:
-    """The lines indented under every `<key>:` line of a compose file's
-    <lines>. The one reader both the build-arg and clone-directory rules
+    """The structural lines indented under every `<key>:` line of a compose
+    file's <lines>, up to the next structural line at that depth or
+    shallower. The one reader both the build-arg and clone-directory rules
     use."""
     opener = re.compile(" *" + re.escape(key) + ":")
     found: List[str] = []
     depth = None
-    for line in lines:
+    for line in filter(structural, lines):
         if opener.match(line):
             depth = indent(line)
         elif depth is not None:
@@ -159,11 +168,12 @@ def scan_autopilot_env(root: str) -> List[str]:
 
 
 def autopilot_service(lines: List[str]) -> List[str]:
-    """The lines of a compose file's <lines> under each `  autopilot:` line,
-    up to the next line indented two spaces or none."""
+    """The structural lines of a compose file's <lines> under each
+    `  autopilot:` line, up to the next structural line indented two spaces
+    or none."""
     found: List[str] = []
     inside = False
-    for line in lines:
+    for line in filter(structural, lines):
         if line.startswith("  autopilot:"):
             inside = True
         elif inside and _SERVICE_END.match(line):
