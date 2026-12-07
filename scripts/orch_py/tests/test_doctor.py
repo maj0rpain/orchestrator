@@ -16,7 +16,7 @@ import pytest
 
 from conftest import (GH_502, SideCheckouts, died_of, exclude_orchestrator, git_repo, hold_flow,
                       labels_doc, linked_worktree, outcome, record, run_git, sha_of, write,
-                      write_labels_doc)
+                      write_files, write_labels_doc)
 from orch import cli, doctor
 from orch.autopilot import epoch_iso
 from orch.gh_fake import FakeGh
@@ -858,8 +858,7 @@ def line_of(run, prefix):
 ])
 def test_the_standards_check_names_the_declaration_or_the_crawl(
         capsys, seed, tmp_path, files, line):
-    for name, text in files.items():
-        write(tmp_path, name, raw=text)
+    write_files(tmp_path, files)
 
     run = orch_doctor(capsys, seed, tmp_path, "--env")
 
@@ -1097,8 +1096,7 @@ def verification(capsys, seed, tmp_path, files, *tools):
     """The verification lines' report, every line from the Ticket
     verification's to the agent settings check's first, with <files> written
     to the checkout and <tools> stubs on PATH beside git and gh."""
-    for name, text in files.items():
-        write(tmp_path, name, raw=text)
+    write_files(tmp_path, files)
     run = orch_doctor(capsys, seed, tmp_path, "--env",
                       env=doctor_env(tmp_path, *(TOOLS + tools)))
     group = repo_config(run).split("\n")

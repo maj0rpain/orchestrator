@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, git_repo, lint_section, write, write_staged
+from conftest import answered, git_repo, lint_section, write, write_files, write_staged
 from orch import docs_lint
 from orch.docs_lint.names import (scan_builtin_command_names, scan_old_glossary_names,
                                   scan_old_names, scan_orch_names, scan_skill_names)
@@ -21,8 +21,7 @@ def tracked(root, files, untracked=()):
     <untracked> files (path: text) beside them: its path, a str."""
     git_repo(root)
     write_staged(root, files)
-    for path, text in untracked:
-        write(root, path, raw=text)
+    write_files(root, dict(untracked))
     return str(root)
 
 

@@ -17,7 +17,7 @@ from orch.filed_finding import FILED_CATEGORY_NAMES
 from orch.git import FakeGit
 from conftest import (
     AUDIT_FIXTURES, AUDIT_USAGE, GH_502, edit, fake, labels_doc, orch_audit, snapshot,
-    write_labels_doc,
+    write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -387,8 +387,7 @@ def batch(tmp_path, seed):
     path.mkdir()
     for name in ("area-1.md", "area-2.md"):
         shutil.copy(str(AUDIT_FIXTURES / "full" / name), str(path / name))
-    for name, text in (("record", "kind code\ncommit %s\n" % RECORDED), ("ranked.md", RANKED)):
-        (path / name).write_text(text)
+    write_files(path, {"record": "kind code\ncommit %s\n" % RECORDED, "ranked.md": RANKED})
     seed.label("needs-triage", "000000", "The repo's own")
     seed.next_issue(40)
     return path
