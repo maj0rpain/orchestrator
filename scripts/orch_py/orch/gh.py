@@ -1500,11 +1500,10 @@ class Gh:
             ["api", "repos/{owner}/{repo}/issues/%d" % n,
              "--jq", '(.parent_issue_url // ""), (.issue_dependencies_summary.blocked_by // "")']
         )
-        if answer.endswith("\n"):
-            answer = answer[:-1]
-        lines = answer.split("\n")
+        printed = _strip_one_newline(answer)
+        lines = printed.split("\n")
         if len(lines) != 2:
-            raise GhFailed("gh api printed an issue read that is not two lines: " + answer)
+            raise GhFailed("gh api printed an issue read that is not two lines: " + printed)
         url, count = lines
         parent = parent_number(url)
         if not count:
