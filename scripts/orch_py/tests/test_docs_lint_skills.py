@@ -214,6 +214,14 @@ def test_a_skill_md_body_over_24000_bytes_is_flagged_with_its_byte_count(tmp_pat
         "skills/utf8/SKILL.md: body is 24002 bytes, over 24000"]
 
 
+def test_a_skill_md_that_is_no_file_sorting_first_still_lets_every_body_be_sized(tmp_path):
+    (tmp_path / "skills/a-new/SKILL.md").mkdir(parents=True)
+    write(tmp_path, "skills/over/SKILL.md", raw="---\nname: over\n---\n%s\n" % B24000)
+
+    assert scan_skill_body_size(str(tmp_path)) == [
+        "skills/over/SKILL.md: body is 24001 bytes, over 24000"]
+
+
 def test_a_root_with_no_skill_md_has_no_body_to_size(tmp_path):
     assert scan_skill_body_size(str(tmp_path)) == []
 

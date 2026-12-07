@@ -17,8 +17,7 @@ from typing import List, Sequence, Tuple
 from orch import glossary
 from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
-                                     skill_description, skill_entry_files, skill_top_files,
-                                     sorted_glob)
+                                     skill_description, skill_entry_files, skill_top_files)
 from orch.docs_lint.phrases import Site, scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
@@ -247,11 +246,8 @@ def frontmatter_bytes(data: bytes) -> int:
 # and are not capped.
 def scan_skill_body_size(root: str) -> List[str]:
     """One line per SKILL.md whose body is over 24000 bytes."""
-    paths = sorted_glob(root, "skills/*/SKILL.md")
-    if not paths or not os.path.isfile(paths[0]):
-        return []
     found: List[str] = []
-    for path in paths:
+    for path in skill_entry_files(root):
         data = read_bytes(path)
         size = max(len(data) - frontmatter_bytes(data), 0)
         if size > 24000:
