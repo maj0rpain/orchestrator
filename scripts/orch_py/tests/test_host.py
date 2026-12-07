@@ -9,7 +9,7 @@ from orch import host
 from orch.common import file_lines
 from orch.docs_lint.markdown import md_section
 
-ORCH_FLOW_SKILL = Path(__file__).resolve().parents[3] / "skills" / "orch-flow" / "SKILL.md"
+ORCH_FLOW_SKILL_FILE = Path(__file__).resolve().parents[3] / "skills" / "orch-flow" / "SKILL.md"
 
 
 @pytest.mark.parametrize("env, expected", [
@@ -56,7 +56,7 @@ def test_flow_cmd(env, expected):
 
 
 def test_every_flow_section_is_a_heading_of_orch_flow():
-    lines = file_lines(str(ORCH_FLOW_SKILL))
+    lines = file_lines(str(ORCH_FLOW_SKILL_FILE))
     missing = [section for section in host.FLOW_SECTIONS.values()
                if md_section(lines, "## " + section) is None]
     assert missing == []

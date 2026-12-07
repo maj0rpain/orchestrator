@@ -410,7 +410,7 @@ def test_a_payload_that_is_no_object_fails_open(hook_env, text):
 # pending (the planning marker kind) for the next root PreInvocation to send.
 
 AGY_NEXT_REDO = "/orch-flow's **Next phase** and **Redo** sections"
-GRILLING_SKILL = "/opt/skills/mattpocock-skills/grilling/SKILL.md"
+GRILLING_SKILL_FILE = "/opt/skills/mattpocock-skills/grilling/SKILL.md"
 
 
 def agy_context(payload, env):
@@ -468,13 +468,13 @@ def test_on_antigravity_the_message_is_sent_once_per_session(hook_repo, agy_env)
     agy_context(agy_prompt("/grill-me x", "a4", hook_repo), agy_env)
 
     assert grilling.main(agy_prompt("/grill-me again", "a4", hook_repo), agy_env) == ("", "", 0)
-    assert grilling.main(agy_read(GRILLING_SKILL, "a4", hook_repo), agy_env) == ("", "", 0)
+    assert grilling.main(agy_read(GRILLING_SKILL_FILE, "a4", hook_repo), agy_env) == ("", "", 0)
     assert not pending(agy_env, "a4").exists()
 
 
 @pytest.mark.parametrize("path, held", [
     (CLOSING_SKILL, ""),
-    (GRILLING_SKILL, "closing"),
+    (GRILLING_SKILL_FILE, "closing"),
 ], ids=["orch-interview", "grilling"])
 def test_on_antigravity_a_planning_skill_read_records_planning_pending(hook_repo, agy_env, path,
                                                                        held):
@@ -497,7 +497,7 @@ def test_on_antigravity_a_read_of_the_plugin_s_orch_interview_through_a_symlink_
     ("/other/checkout/skills/orch-interview/SKILL.md", "read_file"),
     ("/opt/skills/tdd/SKILL.md", "read_file"),
     ("/opt/skills/grilling/notes.md", "read_file"),
-    (GRILLING_SKILL, "write_file"),
+    (GRILLING_SKILL_FILE, "write_file"),
 ], ids=["another-checkout-s-orch-interview", "another-skill", "no-skill-file", "no-read"])
 def test_on_antigravity_any_other_tool_call_records_nothing(hook_repo, agy_env, path, tool):
     assert grilling.main(agy_read(path, "a7", hook_repo, tool=tool), agy_env) == ("", "", 0)
@@ -506,7 +506,7 @@ def test_on_antigravity_any_other_tool_call_records_nothing(hook_repo, agy_env, 
 
 @pytest.mark.parametrize("path, pointed", [
     (CLOSING_SKILL, False),
-    (GRILLING_SKILL, True),
+    (GRILLING_SKILL_FILE, True),
 ], ids=["orch-interview", "grilling"])
 def test_on_antigravity_the_next_root_call_sends_a_pending_message_once(hook_repo, agy_env, path,
                                                                        pointed):
@@ -522,7 +522,7 @@ def test_on_antigravity_the_next_root_call_sends_a_pending_message_once(hook_rep
 
 def test_on_antigravity_a_subagent_s_read_records_planning_pending_for_its_root(hook_repo,
                                                                                agy_env):
-    grilling.main(agy_read(GRILLING_SKILL, "sub", hook_repo, root="a9"), agy_env)
+    grilling.main(agy_read(GRILLING_SKILL_FILE, "sub", hook_repo, root="a9"), agy_env)
 
     assert (pending(agy_env, "a9").read_text(), pending(agy_env, "sub").exists()) == \
         ("closing", False)
@@ -530,7 +530,7 @@ def test_on_antigravity_a_subagent_s_read_records_planning_pending_for_its_root(
 
 def test_on_antigravity_a_subagent_s_model_call_neither_sends_nor_deletes_a_pending_message(
         hook_repo, agy_env):
-    grilling.main(agy_read(GRILLING_SKILL, "a10", hook_repo), agy_env)
+    grilling.main(agy_read(GRILLING_SKILL_FILE, "a10", hook_repo), agy_env)
 
     assert grilling.main(agy_prompt("", "sub", hook_repo, root="a10"), agy_env) == ("", "", 0)
     assert (pending(agy_env, "a10").exists(), armed(agy_env, "a10").exists()) == (True, False)
@@ -567,7 +567,7 @@ def test_on_antigravity_a_pending_marker_beside_the_grilling_marker_is_deleted_u
 
 def test_on_antigravity_a_failed_pending_write_sends_nothing_and_exits_0(hook_repo, agy_env):
     with read_only(agy_env["TMPDIR"]):
-        out, _, status = grilling.main(agy_read(GRILLING_SKILL, "a13", hook_repo), agy_env)
+        out, _, status = grilling.main(agy_read(GRILLING_SKILL_FILE, "a13", hook_repo), agy_env)
 
     assert (out, status, pending(agy_env, "a13").exists()) == ("", 0, False)
 
