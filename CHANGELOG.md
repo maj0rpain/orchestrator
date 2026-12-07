@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.27
+
+Rename the gh fake test of the open-PR listing's zero padding to `test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero`, so its clause order matches its siblings: the skip clause first, the keep clause second.
+
 ## 7.3.26
 
 The agent-sync tests name the `non_opt_in_rows` loop local `env_param`, since it holds a `pytest.param`, so every remaining `env` in that section is an environment dict. No behaviour or test id changes.
