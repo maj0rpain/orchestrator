@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.11
+
+The paste guard hook reads more plainly: `_last_view` is a plain loop that keeps the last pass line's view.md, and the helper that picks the host's transcript and scanner is renamed `_check_host_transcript`, so it is no longer told from the public `check` by an underscore alone. The guard behaves as before.
+
 ## 7.3.10
 
 Make the hook tests cheaper and read one way, with no change to any hook: the
