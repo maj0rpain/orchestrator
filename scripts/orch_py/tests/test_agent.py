@@ -1974,9 +1974,9 @@ def non_opt_in_rows():
     """Pair NON_OPT_IN_KEYS with JUNIE_FIRST_ENVS in turn, cycling the shorter."""
     rows = []
     for i in range(max(len(NON_OPT_IN_KEYS), len(JUNIE_FIRST_ENVS))):
-        env = JUNIE_FIRST_ENVS[i % len(JUNIE_FIRST_ENVS)]
+        env_param = JUNIE_FIRST_ENVS[i % len(JUNIE_FIRST_ENVS)]
         scope, key, key_id = NON_OPT_IN_KEYS[i % len(NON_OPT_IN_KEYS)]
-        rows.append(pytest.param(env.values[0], scope, key, id="%s-%s" % (env.id, key_id)))
+        rows.append(pytest.param(env_param.values[0], scope, key, id="%s-%s" % (env_param.id, key_id)))
     return rows
 
 
