@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.42
+
+`orch.sh finding-triage bundle` no longer reads each member's comments when it makes a new bundle: no member can carry the just-created bundle's `Bundled into #<bundle>` marker yet, so a new bundle of N members makes no comment reads instead of N. A member's comments that GitHub cannot read, or that do not parse, no longer stop a new bundle, and a new bundle no longer prints the `ignored <n> comment(s) from untrusted authors` notice. `bundle --into <B>` still reads each member's trusted comments and does not comment again on a member already carrying the marker.
+
 ## 7.3.41
 
 Two flows that share a slug and are archived in the same second - by one `side-checkout prune` sweep, or by a rerun after a failed archive - now each get an archive directory of their own: the second takes `<stamp>-<slug>-2`, then `-3` and so on, claimed by an exclusive directory creation. Before, the second archive silently overwrote the first flow's `state.json`, or died half-moved on a directory both flows held, such as `spec-rounds`.
