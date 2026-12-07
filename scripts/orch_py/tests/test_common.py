@@ -215,15 +215,14 @@ def test_rm_rf_or_raise_removes_a_link_to_a_directory_and_keeps_its_target(tmp_p
     assert files_under(tmp_path) == ["target/file"]
 
 
-def refused(*_, **__):
-    raise PermissionError(13, "Permission denied")
-
-
 @pytest.mark.parametrize("make, refusing", [
     (lambda path: path.mkdir(), "shutil.rmtree"),
     (lambda path: path.write_text("text"), "os.remove"),
 ])
 def test_rm_rf_or_raise_raises_a_removal_that_fails(tmp_path, monkeypatch, make, refusing):
+    def refused(*_, **__):
+        raise PermissionError(13, "Permission denied")
+
     make(tmp_path / "path")
     monkeypatch.setattr(refusing, refused)
 
