@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.32
+
+`orch.sh issue close` and `orch.sh autopilot reply` now judge their comment or reply file by its text rather than its byte size. A file holding only whitespace (spaces, tabs, newlines, carriage returns, vertical tabs or form feeds) is refused with the verb's existing `comment file is empty: <path>` or `reply file is empty: <path>` message before any gh call, so an issue no longer closes without its closing comment, and a blank reply no longer lifts `needs-human`. An unreadable reply file, or a comment or reply file that is not UTF-8, is now refused with `could not read comment file: <path>` or `could not read reply file: <path>`, the reply file before the standing guard. A file with real text is sent exactly as before.
+
 ## 7.3.31
 
 `orch.sh base clear` and `orch.sh base set <default branch>` now fail when git cannot remove the base setting, such as under a held `.git/config.lock`: the run exits with git's own status and prints git's own stderr, as a refused `base set <other branch>` already did, and prints no base note or flow note. Before, both printed the old base note and exited 0 while the old base branch stayed in effect. Clearing a setting that was never set still succeeds.
