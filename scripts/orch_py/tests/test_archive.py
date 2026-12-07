@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, died_of, done_flow,
-                      run_git, side_checkout, worktree_add)
+                      refuse_rename, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.git import FakeGit, Git
 
@@ -92,9 +92,8 @@ def test_a_refused_removal_keeps_the_side_checkout_warns_and_exits_0(
 def test_a_side_checkout_whose_move_fails_is_kept_and_archive_dies(main, monkeypatch, capsys):
     sc = side_checkout(main, "alpha")
     done_flow(sc, "second")
-    (archived(main, "second") / "handoff").mkdir(parents=True)
-    (archived(main, "second") / "handoff" / "kept.md").write_text("kept\n")
     orch = sc / ".orchestrator"
+    refuse_rename(monkeypatch, orch / "handoff")
 
     assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
         "orch: could not move %s/handoff into %s - moved there: nothing; left in place:"

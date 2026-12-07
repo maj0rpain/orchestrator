@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.3.44
+
+Finding triage's scan now looks up a finding's stand-in, the newest commit since the filing to touch its file, only when an outcome reads it: after an exact deleting-commit lookup for deleted lines fails, or when the lines cannot be followed past the file's end. Lines a commit touched, lines changed only elsewhere in the file, never-reached lines that can be followed, and deleted lines whose deleting commit is found no longer run that `git log`, so the scan runs one git command fewer for each such finding. Every finding's fate is unchanged.
+
+## 7.3.43
+
+`review ci` now reads the repo's evidence of CI only when it needs the answer: while the grace remains, or once for a `none` verdict's detail line. Once the grace is spent, a call whose widened probe answers anything else skips the two git reads and, in a repo with no workflow files, the three GitHub reads it used to make on every call of a long wait. Every verdict, its wording and ADR-0032's grace rule are unchanged.
+
+## 7.3.42
+
+`orch.sh finding-triage bundle` no longer reads each member's comments when it makes a new bundle: no member can carry the just-created bundle's `Bundled into #<bundle>` marker yet, so a new bundle of N members makes no comment reads instead of N. A member's comments that GitHub cannot read, or that do not parse, no longer stop a new bundle, and a new bundle no longer prints the `ignored <n> comment(s) from untrusted authors` notice. `bundle --into <B>` still reads each member's trusted comments and does not comment again on a member already carrying the marker.
+
+## 7.3.41
+
+Two flows that share a slug and are archived in the same second - by one `side-checkout prune` sweep, or by a rerun after a failed archive - now each get an archive directory of their own: the second takes `<stamp>-<slug>-2`, then `-3` and so on, claimed by an exclusive directory creation. Before, the second archive silently overwrote the first flow's `state.json`, or died half-moved on a directory both flows held, such as `spec-rounds`.
+
 ## 7.3.40
 
 The watcher's tick and the session wrapper (`autopilot run`) no longer start a `git worktree list` process each time they check for a GitHub limit pause - after a failed stale stop or pickup, at the start-up read and before each retry of a stop - but use the main checkout their verb already found, and read the GitHub limit file once per check. The stop paths reuse the verb's one gh adapter. The same pauses hold, the same waits are slept and the same stops land.

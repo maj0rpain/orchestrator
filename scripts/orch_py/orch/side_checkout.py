@@ -327,12 +327,35 @@ def _move_into(entry: str, dest: str) -> bool:
     return True
 
 
+def _make_archive_dir(base: str) -> str:
+    """Makes <base>, a flow's archive directory, its parent made if missing,
+    or - when the name is already taken - <base>-2, then -3 and so on: the
+    first name nothing else holds, each taken by an exclusive mkdir, so no
+    two archives ever share a directory. Gives the directory made. A failure
+    other than a taken name dies naming the directory tried; one making the
+    parent names <base>."""
+    unmade = "could not create the archive directory %s - nothing was archived"
+    mkdir_p_or_die(os.path.dirname(base), unmade % base)
+    dest, suffix = base, 1
+    while True:
+        try:
+            os.mkdir(dest)
+            return dest
+        except FileExistsError:
+            suffix += 1
+            dest = "%s-%d" % (base, suffix)
+        except OSError:
+            die(unmade % dest)
+
+
 def archive_flow(git, root: str, home: str, here_root: str,
                  clock: Callable[[], float] = time.time) -> str:
-    """Moves the flow in the checkout at <root> into a directory under
-    <home>'s .orchestrator/archive/, named for <clock>'s stamp and the
-    flow's slug, and gives that directory - relative to <here_root>, the
-    checkout the command runs in, when inside it, else in full. <home> is
+    """Moves the flow in the checkout at <root> into a directory of its own
+    under <home>'s .orchestrator/archive/, named <stamp>-<slug> for
+    <clock>'s stamp and the flow's slug - or, when that name is already
+    taken, <stamp>-<slug>-2, then -3 and so on (see _make_archive_dir) - and
+    gives the directory made, relative to <here_root>, the checkout the
+    command runs in, when inside it, else in full. <home> is
     the caller's: a side checkout's flow goes to the main checkout's
     archive; any other checkout archives in place (see archive_root).
 
@@ -350,8 +373,8 @@ def archive_flow(git, root: str, home: str, here_root: str,
     # give.
     state = flow_state_get_many(state_file, ("slug",))
     slug = state["slug"] if state is not None else "unreadable"
-    dest = os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug)
-    mkdir_p_or_die(dest, "could not create the archive directory %s - nothing was archived" % dest)
+    dest = _make_archive_dir(
+        os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
     try:
         names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
     except OSError:

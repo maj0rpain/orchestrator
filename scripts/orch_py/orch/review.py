@@ -371,8 +371,9 @@ def no_ci_evidence(gh, git, head: str, base: str, pr: int) -> bool:
     commit status on an earlier commit of the PR; and one on the base tip.
     False on the first signal present or unreadable: a false "has CI" costs
     a minute of grace, a false "no CI" marks a PR ready over checks nobody
-    verified. Recomputed on every call, so a workflow the PR itself adds is
-    always seen."""
+    verified. Recomputed on every call that needs it (while the grace
+    remains, or for a `none` verdict's detail line), so a workflow the PR
+    itself adds is always seen."""
     if not head or not base:
         return False
     # A head this clone has never fetched is unreadable, not empty.
@@ -411,8 +412,8 @@ class _CiCall:
     <given> whether it was given on the command line, and, once read, the
     PR's head SHA ("" when the read failed), head branch and base branch,
     how long before the wait's first call the head was pushed (push_age, 0
-    when unknown) and whether the repo shows no evidence of CI anywhere
-    (no_ci)."""
+    when unknown). Whether the repo shows no evidence of CI anywhere is read
+    lazily, by no_ci(), only when the call needs it."""
 
     def __init__(self, gh, git, pr: str, given: bool, grace: str) -> None:
         self.gh = gh
@@ -424,7 +425,7 @@ class _CiCall:
         self.head = self.head_ref = self.base = ""
         self.unread: Optional[str] = None
         self.push_age = 0
-        self.no_ci = False
+        self._no_ci: Optional[bool] = None
 
     def refs_read(self) -> None:
         """The PR's refs read; a failed read leaves the head "" and gh's
@@ -446,16 +447,23 @@ class _CiCall:
 
     def context(self, start: int) -> None:
         """push_age from the head's push before <start>, the wait's first
-        call, and no_ci. With no evidence of CI anywhere, there is nothing
-        for the grace to wait on; it replaces only the wait - the unfiltered
-        probe still runs, so a check already reported on the head gives its
-        verdict as before."""
+        call. The evidence of CI is not read here but lazily, by no_ci()."""
         if not self.head:
             return
         pushed = ci_push_time(self.git, self.head, self.head_ref)
         if pushed is not None and pushed < start:
             self.push_age = start - pushed
-        self.no_ci = no_ci_evidence(self.gh, self.git, self.head, self.base, self.n)
+
+    def no_ci(self) -> bool:
+        """Whether the repo shows no evidence of CI anywhere (no_ci_evidence),
+        read on first use and kept for the rest of this call only, so each
+        new call reads it afresh. With no evidence of CI anywhere, there is
+        nothing for the grace to wait on; it replaces only the wait - the
+        unfiltered probe still runs, so a check already reported on the head
+        gives its verdict as before."""
+        if self._no_ci is None:
+            self._no_ci = no_ci_evidence(self.gh, self.git, self.head, self.base, self.n)
+        return self._no_ci
 
     def probe(self, elapsed: float) -> Tuple[List[str], bool]:
         """One probe of the PR's checks: its lines, and whether it answered
@@ -465,11 +473,17 @@ class _CiCall:
         not registered yet", so the grace is spent waiting on the required
         set, and only once it is spent or skipped does the read widen to
         every check (ci_counted). Widening sooner is how an unrelated green
-        check gets mistaken for a required one that never arrived."""
-        if not self.no_ci and self.push_age + elapsed < float(self.grace):
+        check gets mistaken for a required one that never arrived. The
+        evidence of CI is read only while the grace remains, or for a widened
+        `none`, whose detail line needs it - here rather than in deliver, so
+        every gh read of a waiting pass comes before its rate-limit check."""
+        if self.push_age + elapsed < float(self.grace) and not self.no_ci():
             lines = ci_probe(self.gh, self.n, "required")
             return lines, lines[0] == "none"
-        return ci_counted_probe(self.gh, self.n), False
+        lines = ci_counted_probe(self.gh, self.n)
+        if lines[0] == "none":
+            self.no_ci()
+        return lines, False
 
     def deliver(self, lines: List[str]) -> Optional[int]:
         """Prints a terminal verdict's <lines> and returns its status; None,
@@ -480,8 +494,9 @@ class _CiCall:
         if verdict == "none":
             # Only reachable with the grace spent or skipped: the detail line
             # says which, here rather than in ci_probe, so doctor's lines are
-            # unchanged.
-            if self.no_ci:
+            # unchanged. probe has already read the evidence for a `none`,
+            # so no_ci() answers from that read with no new one.
+            if self.no_ci():
                 detail = NO_CI_SIGNALS % (self.base, self.base)
             else:
                 detail = "nothing reported before the %ss grace ran out" % self.grace
@@ -556,8 +571,6 @@ def review_ci_wait(call: _CiCall, root: str, env: Mapping[str, str],
     call.gh.limits.wait = total
     elapsed = total.taken()
     call.context(int(total.start))
-    if call.head and not total.limited_check():
-        return still_running(block)
     while True:
         lines, grace_none = call.probe(elapsed)
         if not total.limited_check():
