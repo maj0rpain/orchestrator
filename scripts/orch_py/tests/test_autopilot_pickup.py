@@ -152,6 +152,20 @@ def test_a_claim_create_failing_for_another_reason_stops_the_tick_naming_it(p, c
     assert p.children.calls == []
 
 
+def test_a_pickup_s_claim_records_this_clone_s_claim_identity_not_the_bare_hostname(p):
+    import socket
+
+    from orch.standing import claim_of, host_id
+
+    del p.env["ORCH_HOST_ID"]
+    p.issue(7, "Issue 7")
+
+    assert p.tick() == 0
+    host = claim_of(p.gh.claim_list(), 7).host
+    assert host == host_id({}, p.main)
+    assert host != socket.gethostname()
+
+
 def test_a_claimed_issue_gets_a_tick_record_of_the_tick_s_process(p):
     p.issue(7, "Issue 7")
 

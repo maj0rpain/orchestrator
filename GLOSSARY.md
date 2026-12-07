@@ -165,6 +165,13 @@ request, in that flow's side checkout, within the repo's cap and its sync slots.
 A watcher's exclusive hold on one issue's next phase or sync request - a ref on
 origin that only one watcher can create. _Avoid_: lock (unqualified).
 
+**Claim identity**:
+The owner a claim records, by which a watcher tells its own claims from
+others' - one per clone (an autopilot container's, kept in its repo volume,
+belongs to the one clone there), so two clones on one machine never take each
+other's claims for their own.
+_Avoid_: host (for the owner).
+
 **Phase label**:
 The `orch:` label on an issue that records an autopilot flow's phase.
 

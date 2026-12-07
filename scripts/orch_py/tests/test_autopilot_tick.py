@@ -470,7 +470,7 @@ def test_a_failed_claims_read_fails_the_tick_naming_it(t, capsys):
         "orch: could not list the claims on origin: HTTP 502 claims\n")
 
 
-def test_a_stale_claim_of_this_host_is_a_failure_stop_that_releases_it(t):
+def test_a_stale_claim_of_this_clone_is_a_failure_stop_that_releases_it(t):
     t.seed.issue(5, "open", "ready-for-agent", "orch:spec", "orch:running")
     t.claim(5)
 
@@ -482,7 +482,7 @@ def test_a_stale_claim_of_this_host_is_a_failure_stop_that_releases_it(t):
             ) in t.seed.comments_of(5)[-1]
 
 
-def test_a_live_claim_and_another_host_s_claim_are_left_alone(t):
+def test_a_live_claim_and_another_claim_identity_s_claim_are_left_alone(t):
     t.seed.issue(5, "open", "orch:spec", "orch:running")
     t.claim(5, live=True)
     t.seed.issue(6, "open", "orch:spec", "orch:running")
@@ -491,6 +491,24 @@ def test_a_live_claim_and_another_host_s_claim_are_left_alone(t):
     assert t.tick() == 0
     assert (t.seed.claim_held(5), t.seed.claim_held(6)) == (True, True)
     assert t.labels(5) == t.labels(6) == ["orch:running", "orch:spec"]
+
+
+def test_another_clone_s_claim_under_this_hostname_is_left_held_and_this_clone_s_stopped(
+        t, tmp_path):
+    from orch.standing import host_id
+
+    del t.env["ORCH_HOST_ID"]
+    other_clone = tmp_path / "other-clone"
+    other_clone.mkdir()
+    t.seed.issue(5, "open", "orch:spec", "orch:running")
+    t.claim(5, host=host_id({}, str(other_clone)))
+    t.seed.issue(6, "open", "orch:spec", "orch:running")
+    t.claim(6, host=host_id({}, t.main))
+
+    assert t.tick() == 0
+    assert (t.seed.claim_held(5), t.labels(5)) == (True, ["orch:running", "orch:spec"])
+    assert t.seed.comments_of(5) == []
+    assert (t.seed.claim_held(6), t.labels(6)) == (False, ["needs-human", "orch:spec"])
 
 
 def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_line(t):
@@ -621,7 +639,7 @@ def test_a_pool_under_the_reserve_records_its_capped_early_pause_and_pauses_the_
     assert "usage limit" not in out + err
     assert (t.text("github-early-graphql"), t.text("github-early-core"), t.text("limit")) == (
         iso(NOW + 3600) + "\n", None, None)
-    # the early pause still cleans this host's stale claims, from one read
+    # the early pause still cleans this clone's stale claims, from one read
     assert (t.labels(5), t.gh.claim_reads) == (["needs-human", "orch:spec"], 1)
     # and skips housekeeping
     assert t.text("housekeeping") is None

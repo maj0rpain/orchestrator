@@ -1870,9 +1870,10 @@ class FakeStore:
 
     def claim(self, n: int, host: Optional[str] = None, pid: int = 1,
               started: str = "2026-01-01T00:00:00Z", phase: str = "spec") -> None:
-        """A claim on issue #n, held by <host> (this host when None) with
-        <pid>, from <started> at <phase> - by default pid 1, a start long
-        past and the spec phase."""
+        """A claim on issue #n, held by <host> (the bare hostname when None,
+        another claim identity than any clone's) with <pid>, from <started>
+        at <phase> - by default pid 1, a start long past and the spec
+        phase."""
         file_write(_claim_path(self.store, n), "%d\t%s\t%d\t%s\t%s\n" % (
             n, socket.gethostname() if host is None else host, pid, phase, started))
 

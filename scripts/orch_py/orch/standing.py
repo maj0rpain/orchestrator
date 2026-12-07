@@ -40,6 +40,7 @@ run hands none.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import socket
 import sys
@@ -147,11 +148,22 @@ def redo_rule() -> str:
         "from %s to %s" % (recorded, labelled) for labelled, recorded, _ in REDO_PAIRS)
 
 
-def host_id(env: Mapping[str, str]) -> str:
-    """The identity a claim records as its host - bash standing_host_id:
+# How many hex digits of the main checkout's hash a claim identity carries.
+CLONE_HASH_DIGITS = 8
+
+
+def host_id(env: Mapping[str, str], main: str) -> str:
+    """This clone's claim identity, the owner a claim records:
     ORCH_HOST_ID when set and non-empty (the container entrypoint sets it,
-    kept in the repo volume across recreates), else the hostname."""
-    return env.get("ORCH_HOST_ID", "") or socket.gethostname()
+    kept in the repo volume across recreates), else the hostname, a dash
+    and the first 8 hex digits of the sha256 of <main>'s real path - <main>
+    the main checkout, under which this clone's run records live. Derived,
+    never stored."""
+    override = env.get("ORCH_HOST_ID", "")
+    if override:
+        return override
+    digest = hashlib.sha256(os.path.realpath(main).encode()).hexdigest()
+    return "%s-%s" % (socket.gethostname(), digest[:CLONE_HASH_DIGITS])
 
 
 # --- the read -------------------------------------------------------------------
@@ -267,13 +279,14 @@ def claim_of(claims: Sequence[ClaimRow], issue) -> Optional[ClaimRow]:
     return next((claim for claim in claims if claim.issue == str(issue)), None)
 
 
-def standing_claim(gh, issue, phase: str, pid: int, env: Mapping[str, str],
+def standing_claim(gh, issue, phase: str, pid: int, env: Mapping[str, str], main: str,
                    clock: Callable[[], float] = time.time) -> Tuple[int, str]:
     """Creates the claim on issue <issue> at <phase> for <pid>, recording
-    this host's id and the time <clock> reads - bash standing_claim: (0,
-    "") taken, (2, "") a lost race, (1, the reason) any other failure."""
+    the claim identity of the clone whose main checkout is <main> and the
+    time <clock> reads - bash standing_claim: (0, "") taken, (2, "") a lost
+    race, (1, the reason) any other failure."""
     try:
-        taken = gh.claim_create(int(issue), phase, pid, host_id(env), now(clock))
+        taken = gh.claim_create(int(issue), phase, pid, host_id(env, main), now(clock))
     except GhFailed as failed:
         return 1, gh_reason(failed.stderr)
     return (0, "") if taken else (2, "")
