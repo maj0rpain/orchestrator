@@ -654,6 +654,13 @@ def test_close_duplicate_of_closes_as_a_duplicate_of_the_other(orch, seed, close
      (["83", "--completed", "--comment-file", "/nonexistent/comment.md"],
       "comment file not found: /nonexistent/comment.md"),
      (["83", "--completed", "--comment-file", "{empty}"], "comment file is empty: {empty}"),
+     (["83", "--completed", "--comment-file", "{newlines}"],
+      "comment file is empty: {newlines}"),
+     (["83", "--completed", "--comment-file", "{blank}"], "comment file is empty: {blank}"),
+     (["83", "--duplicate-of", "82", "--comment-file", "{newlines}"],
+      "comment file is empty: {newlines}"),
+     (["83", "--duplicate-of", "82", "--comment-file", "{blank}"],
+      "comment file is empty: {blank}"),
      (["83", "--completed", "--reason", "x", "--comment-file", "{c}"],
       "unknown option: --reason (%s)" % CLOSE_USAGE),
      (["83", "--comment-file", "{c}", "--duplicate-of"],
@@ -662,22 +669,34 @@ def test_close_duplicate_of_closes_as_a_duplicate_of_the_other(orch, seed, close
      (["83", "84", "--completed", "--comment-file", "{c}"], CLOSE_USAGE)],
     ids=["not-a-number", "no-issue", "duplicate-not-a-number", "duplicate-empty",
          "duplicate-of-itself", "neither", "both", "no-comment-file", "comment-file-missing",
-         "comment-file-empty", "unknown-option", "duplicate-no-value", "comment-file-no-value",
-         "second-issue"],
+         "comment-file-empty", "comment-file-newlines", "comment-file-blank",
+         "duplicate-comment-file-newlines", "duplicate-comment-file-blank", "unknown-option",
+         "duplicate-no-value", "comment-file-no-value", "second-issue"],
 )
 def test_close_refuses_bad_input_closing_nothing(
     orch, seed, store, tmp_path, close_comment, args, message
 ):
-    empty = tmp_path / "empty.md"
-    empty.write_text("")
+    paths = {"c": close_comment}
+    for name, text in (("empty", ""), ("newlines", "\n\n"), ("blank", " \t\n\n")):
+        paths[name] = tmp_path / (name + ".md")
+        paths[name].write_text(text)
+    seed.issue(82, "open")
     seed.issue(83, "open")
     before = snapshot(store)
-    paths = {"c": close_comment, "empty": empty}
 
     assert orch("close", *(a.format(**paths) for a in args)) == (
         1, "", "orch: " + message.format(**paths) + "\n"
     )
     assert snapshot(store) == before
+
+
+def test_close_sends_leading_spaces_and_drops_only_the_trailing_newlines(orch, seed, tmp_path):
+    comment = tmp_path / "indented.md"
+    comment.write_text("  Done by #854.\n\n")
+    seed.issue(84, "open")
+
+    assert orch("close", "84", "--completed", "--comment-file", str(comment)) == (0, "", "")
+    assert (seed.state_of(84), seed.comments_of(84)) == ("CLOSED", ["  Done by #854."])
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")

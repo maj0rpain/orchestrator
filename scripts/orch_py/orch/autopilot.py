@@ -637,7 +637,10 @@ def reply_verb(ap: Autopilot, issue: str, path: str) -> int:
         die("not an issue number: " + issue)
     if not os.path.isfile(path):
         die("reply file not found: " + path)
-    if not os.path.getsize(path):
+    reply = read_raw(path)
+    if reply is None:
+        die("could not read reply file: " + path)
+    if not trim(reply):
         die("reply file is empty: " + path)
     gh = ap.gh_of()
     standing_human_guard(gh, issue)
