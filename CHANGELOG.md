@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.8
+
+The gh adapter's in-process fake (`orch.gh_fake`) now reaches every per-issue
+and per-PR store field, and its edge, claim and repo-label files, through one
+module-level helper per field, shared by `FakeGh` and `FakeStore`. The PR
+listings reach each PR by store and number alone. The None-when-absent readers
+are renamed `_first_line_or_none`, `_state_or_none` and `_pr_state_or_none`. The
+module docstring records why the fake's top-level knob, log and failure files
+are exempt.
+
 ## 7.3.7
 
 The read-only audit skills (`orch-audit-docs`, `orch-audit-code`, `orch-audit-tests`) now give the full reason they run no `agent sync`: it would write agent copies into the checkout, `.junie/agents/` for Junie and `.agents/agents/` for Antigravity, where they named only `.junie/agents/` before.
