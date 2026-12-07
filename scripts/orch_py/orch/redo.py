@@ -29,8 +29,9 @@ from orch.flow_state import (flow_state_file, phase_write, recorded_number, requ
                              require_value, state_write_many)
 from orch.gh import adapter_of, gh_or_die
 from orch.git import Git
-from orch.handoff import handoff_file_retire, handoff_store, handoffs_written_from
+from orch.handoff import handoff_file_retire, handoff_store
 from orch.host import flow_cmd
+from orch.phases import handoffs_written_from
 from orch.repo import RepoPin
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
 from orch.ticket import ticket_reset, ticket_retire

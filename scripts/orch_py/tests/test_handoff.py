@@ -1,6 +1,5 @@
-"""The handoffs a phase has due and those a step back makes stale, the
-retire a redo sets the stale ones aside with, and the read of several
-handoffs review known-items makes, in each Handoff store."""
+"""The retire a redo sets the stale handoffs aside with, and the read of
+several handoffs review known-items makes, in each Handoff store."""
 from __future__ import annotations
 
 import tempfile
@@ -9,21 +8,7 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files,
                       unwritable_temp_file)
-from orch.handoff import handoff_store, handoffs_due, handoffs_written_from
-
-
-def test_the_handoffs_due_at_a_phase_are_those_of_every_row_up_to_it():
-    assert handoffs_due("spec") == ["01-plan.md"]
-    assert handoffs_due("review") == ["01-plan.md", "02-spec.md", "03-implement.md"]
-    assert handoffs_due("plan") == []
-
-
-def test_the_handoffs_a_step_back_makes_stale_are_those_its_phase_or_a_later_one_wrote():
-    assert handoffs_written_from("plan") == ["01-plan.md", "02-spec.md", "03-implement.md"]
-    assert handoffs_written_from("spec") == ["02-spec.md", "03-implement.md"]
-    assert handoffs_written_from("implement") == ["03-implement.md"]
-    assert handoffs_written_from("review") == []
-    assert handoffs_written_from("done") == []
+from orch.handoff import handoff_store
 
 
 def no_gh():

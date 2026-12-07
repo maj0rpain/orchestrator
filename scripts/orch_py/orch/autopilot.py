@@ -57,6 +57,7 @@ from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, comment_text_
                          subshell, temp_text_file, trim, warn)
 from orch.git import Git
 from orch.host import host_detect, plugin_cmd
+from orch.phases import PHASES
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.triage_labels import TriageLabels
 
@@ -518,8 +519,6 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
 def phase_arg(phase: str, code: int = 1) -> None:
     """Dies, exit <code>, unless <phase> is a phase a question can be asked
     in - one flow phase, never done - bash autopilot_phase_arg."""
-    from orch.handoff import PHASES
-
     if phase not in PHASES:
         die("not a flow phase: %s (want %s)" % (phase, "|".join(PHASES)), code)
     if phase == "done":
@@ -1244,7 +1243,6 @@ def rank(phase: str) -> int:
     bash autopilot_rank: a sync request 0, then the phases in reverse order
     of the phase table (review 1, implement 2, spec 3), the phase furthest
     along first. done is not picked up and has no rank of its own."""
-    from orch.handoff import PHASES
     from orch.standing import STANDING_SYNC_PHASE
 
     if phase == STANDING_SYNC_PHASE:
@@ -1261,7 +1259,6 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
     session phase word) by rank, then oldest first. Dies when the listing
     fails."""
     from orch.gh import GhFailed, any_labels_phrase, gh_reason
-    from orch.handoff import PHASES
     from orch.standing import STANDING_SYNC_LABEL, phase_label, standing_of
 
     labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
