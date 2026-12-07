@@ -20,18 +20,6 @@ messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. The
 orch.sh children it starts: the watch's fresh `orch.sh
 autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
 and a run's `verification stop`.
-
-The autopilot concept every noun reads - whether this is an autopilot
-session, the autopilot directory, the UTC timestamps and the Limit pause
-files - lives in orch.autopilot_session, the plan's `## Autopilot` block
-report in orch.handoff and the session log append in orch.session_log; the
-pause readers here, each bound to a run, call them.
-
-The gh, handoff, flow-state, standing, trust, filed-finding, liveness,
-side-checkout, checkout, PR, branch and issue-timeline modules the verbs
-call are imported inside them: each imports this module's concept part at
-its own import, or imports a module that does, so importing them here at
-the top would be a cycle; the session-log module is imported with them.
 """
 from __future__ import annotations
 
@@ -44,28 +32,46 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set,
-                    Tuple)
+from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
+from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, github_early_file,
                                     github_pause_file, github_reset_cap, iso_epoch, pause_extend,
                                     pause_held, pause_put, usage_pause_file)
+from orch.branch import branch_name_flow
+from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (capture, comment_text_or_die, die, exit_status, file_write_atomic,
                          is_positive_int, lines_of, plain_number, read_raw, read_text, rm_f,
                          stderr_write, stdout_write, subshell, temp_text_file, warn)
+from orch.filed_finding import finding_untriaged
+from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
+                             require_state_exists, state_write_many)
+from orch.gh import (GhFailed, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
+                     gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
+from orch.handoff import (PHASES, autopilot_block_values, handoff_check, handoff_comment_missing,
+                          handoff_comment_post, handoff_required)
 from orch.host import host_detect, plugin_cmd
+from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
+                                 timeline_question, timeline_read_or_die, timeline_reentered,
+                                 timeline_replied, timeline_stop, timeline_url)
+from orch.liveness import watch_begin, watch_end, watch_pidfile
+from orch.pr import OpenPr, close_missed_issues, open_prs_parse, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
-from orch.session_log import log_append
+from orch.session_log import log_append, session_log_read
+from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
+                                side_checkout_for_issue, side_checkout_free_slug)
+from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_SYNC_PHASE, Chain,
+                           Standing, claim_of, claims_read, claims_read_or_die, host_id,
+                           label_entries, phase_label, phase_labels_in, redo_phase, redo_rule,
+                           standing_ask, standing_begin, standing_claim, standing_claim_release,
+                           standing_human_guard, standing_limit_stop, standing_of, standing_read,
+                           standing_read_or_die, standing_reenter, standing_resume,
+                           standing_start, standing_stop, standing_sync_dropped,
+                           standing_sync_finish, standing_sync_request)
 from orch.triage_labels import TriageLabels
-
-if TYPE_CHECKING:
-    # orch.gh imports this module at its own import, and orch.standing
-    # through it, so only the checker reads them here; each function
-    # imports what it runs.
-    from orch.gh import Pool
-    from orch.standing import Standing
+from orch.trust import issue_check, trust_filter_prs, writer_text
 
 # --- the noun -------------------------------------------------------------------
 
@@ -269,11 +275,6 @@ def plan_number(ap: Autopilot, root: str, key: str) -> int:
     integer, bash autopilot_plan_value. Dies when no issue is recorded, when
     the comments cannot be read, when the issue has no plan comment, and when
     its block holds no one valid <key> line."""
-    # Imported here: these modules read this one at their own import.
-    from orch.flow_state import flow_state_file, require_issue
-    from orch.handoff import autopilot_block_values, handoff_comment_missing
-    from orch.issue_timeline import timeline_body, timeline_handoff, timeline_read_or_die
-
     issue = require_issue(flow_state_file(root), ap.env)["issue"]
     entries = timeline_read_or_die(ap.gh_of(), issue)
     index = timeline_handoff(entries, "01-plan")
@@ -296,9 +297,6 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
     """`autopilot start <issue> <plan-file>`: the Standing module's start,
     the ready label the repo's own, the plan checked against this
     checkout's flow state."""
-    from orch.flow_state import flow_state_file
-    from orch.standing import standing_start
-
     ready = TriageLabels(lambda: ap.root).label("ready-for-agent")
     standing_start(ap.gh_of(), issue, plan_file, ready, flow_state_file(ap.root), ap.env)
     return 0
@@ -312,11 +310,6 @@ def verdict(gh, triage, n: int, row: Optional[Tuple[str, List[str]]] = None) -> 
     with no listed <row>, its state and labels - can be `missing`, on gh's
     not-found reason. <triage> names the repo's triage labels. Writes
     nothing; dies on any other failed read."""
-    from orch.filed_finding import finding_untriaged
-    from orch.gh import GhFailed, gh_issue_not_found, gh_or_die, gh_reason, label_listed
-    from orch.standing import phase_labels_in
-    from orch.trust import issue_check
-
     if row is None:
         try:
             row = gh.issue_state_labels(n)
@@ -359,8 +352,6 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
     rows give each verdict its state and labels, --limit keeping the first
     k eligible lines. Every read comes before the first line is printed, so
     a failed read leaves no partial list. It writes nothing."""
-    from orch.gh import gh_or_die
-
     gh = ap.gh_of()
     triage = TriageLabels(lambda: ap.root)
     rows: Mapping[int, Tuple[str, List[str]]] = {}
@@ -386,8 +377,6 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
 def phase_arg(phase: str, code: int = 1) -> None:
     """Dies, exit <code>, unless <phase> is a phase a question can be asked
     in - one flow phase, never done - bash autopilot_phase_arg."""
-    from orch.handoff import PHASES
-
     if phase not in PHASES:
         die("not a flow phase: %s (want %s)" % (phase, "|".join(PHASES)), code)
     if phase == "done":
@@ -408,8 +397,6 @@ def file_text(what: str, path: str) -> str:
 def flow_issue(ap: Autopilot, code: int = 1) -> str:
     """The flow's recorded issue, read in one state read; dies, exit
     <code>, as require_issue does."""
-    from orch.flow_state import flow_state_file, require_issue
-
     return require_issue(flow_state_file(ap.root), ap.env, code=code)["issue"]
 
 
@@ -422,8 +409,6 @@ def ask_verb(ap: Autopilot, phase: str, path: str) -> int:
     """`autopilot ask <phase> <file>`: <file> posted as <phase>'s question
     comment on the flow's issue, the handle @mentioned, needs-human added,
     the claim released."""
-    from orch.standing import Chain, standing_ask
-
     phase_arg(phase)
     text = file_text("question", path)
     issue = flow_issue(ap)
@@ -437,8 +422,6 @@ def reenter_verb(ap: Autopilot, phase: str, path: str) -> int:
     review loop whose stop asks nothing - <file> posted as a re-entry
     comment, the claim released; the third in a row asks instead. Only the
     review phase re-enters, refused before any write."""
-    from orch.standing import Chain, standing_reenter
-
     if phase != "review":
         die("only the review phase re-enters automatically, got: " + phase)
     text = file_text("re-entry", path)
@@ -454,9 +437,6 @@ def answer_verb(ap: Autopilot, phase: str, path: str) -> int:
     the phase was re-entered automatically since - the caller re-asks, or
     carries on - and 2 on any other failure, so a failed read is never taken
     for no reply."""
-    from orch.issue_timeline import (timeline_answers, timeline_body, timeline_question,
-                                     timeline_read_or_die, timeline_reentered, timeline_replied)
-
     phase_arg(phase, 2)
     issue = flow_issue(ap, 2)
     gh = ap.gh_of()
@@ -480,9 +460,6 @@ def answer_verb(ap: Autopilot, phase: str, path: str) -> int:
 def resume_verb(ap: Autopilot, issue: str) -> int:
     """`autopilot resume <issue>`: needs-human removed from an open issue
     carrying it, and nothing else."""
-    from orch.gh import gh_die
-    from orch.standing import STANDING_HUMAN_LABEL, standing_human_guard, standing_resume
-
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
     gh = ap.gh_of()
@@ -497,10 +474,6 @@ def reply_verb(ap: Autopilot, issue: str, path: str) -> int:
     """`autopilot reply <issue> <file>`: <file> posted as a comment on the
     issue, then needs-human removed - refused unless the label is still on
     and no reply follows the issue's newest question comment."""
-    from orch.gh import gh_or_die
-    from orch.issue_timeline import timeline_question, timeline_read_or_die, timeline_replied
-    from orch.standing import STANDING_HUMAN_LABEL, standing_human_guard, standing_resume
-
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
     comment_text_or_die("reply", path)
@@ -525,10 +498,6 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
     `orch: ` message, for an issue that is closed, not at orch:done or
     already carrying orch:sync. It reads the issue's labels alone, and no
     side checkout."""
-    from orch.gh import gh_die
-    from orch.standing import (STANDING_SYNC_LABEL, phase_label, standing_read_or_die,
-                               standing_sync_request)
-
     if not is_positive_int(issue):
         die("not an issue number: " + issue)
     gh = ap.gh_of()
@@ -552,8 +521,6 @@ def sync_verb(ap: Autopilot, issue: str) -> int:
 
 def sync_finish_verb(ap: Autopilot) -> int:
     """`autopilot sync-finish`: orch:sync removed, the claim released."""
-    from orch.standing import Chain, standing_sync_finish
-
     standing_sync_finish(Chain(ap.gh_of(), flow_issue(ap)))
     return 0
 
@@ -564,8 +531,6 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     the comment's what-happens-next wording; the merge is pushed, so a bad
     value never kills the stop: its refusal is the warning, and the stop
     takes false."""
-    from orch.standing import Chain, standing_sync_dropped
-
     text = file_text("dropped-intents", path)
     issue = flow_issue(ap)
     try:
@@ -579,8 +544,6 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
 def sync_fail_verb(ap: Autopilot, reason: str) -> int:
     """`autopilot sync-fail <reason>`: the failure stop of the sync,
     orch:sync kept."""
-    from orch.standing import STANDING_SYNC_PHASE, Chain, standing_stop
-
     if not reason:
         die("a sync failure needs a reason")
     standing_stop(Chain(ap.gh_of(), flow_issue(ap)), "failure", STANDING_SYNC_PHASE, reason)
@@ -595,11 +558,6 @@ def questions_verb(ap: Autopilot) -> int:
     kind is about. The newer of the issue's newest question comment and its
     latest stop decides the kind. One line saying so when nothing is listed;
     every read comes first, so a failed one dies printing nothing."""
-    from orch.gh import gh_or_die
-    from orch.issue_timeline import (timeline_question, timeline_read_or_die,
-                                     timeline_replied, timeline_stop, timeline_url)
-    from orch.standing import STANDING_HUMAN_LABEL, STANDING_SYNC_PHASE, standing_of
-
     gh = ap.gh_of()
     rows = gh_or_die("list the %s issues" % STANDING_HUMAN_LABEL, gh.issues_labelled_rows,
                      STANDING_HUMAN_LABEL)
@@ -704,8 +662,6 @@ def watch_verb(ap: Autopilot, every: int) -> int:
     releases its pidfile. Releasing removes only the pidfile this watch
     holds, and a second release does nothing. Each tick is a fresh orch.sh
     process, so a tick that dies takes nothing else with it."""
-    from orch.liveness import watch_begin, watch_end, watch_pidfile
-
     gate(ap)
     pidfile_hold = watch_begin(watch_pidfile(ap.git), ap.env)
     if pidfile_hold is None:
@@ -830,9 +786,6 @@ def labels_ensure(gh) -> None:
     names and colours compared case-insensitively, descriptions exactly -
     so with nothing drifted it writes nothing. A failed read or upsert dies,
     stopping the tick."""
-    from orch.gh import GhFailed, gh_reason
-    from orch.standing import label_entries
-
     try:
         have = gh.labels_detail(1000)
     except GhFailed as failed:
@@ -856,8 +809,6 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
     reaches stderr; when it fails, warns "could not stop issue #<issue> -
     its claim stays held; <tail>" and is False. The stop's Chain is built on
     the run's one gh adapter."""
-    from orch.standing import Chain, standing_stop
-
     chain = Chain(tick_run.gh, issue)
     if subshell(lambda: standing_stop(chain, kind, phase, detail)) == 0:
         return True
@@ -883,10 +834,6 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
     later tick, and a GitHub pause holding after it ends the cleanup early.
     Other claim identities' claims - another clone's or another machine's -
     are never touched. The number of claims it released."""
-    from orch import liveness
-    from orch.gh import claim_ref
-    from orch.standing import host_id
-
     ap, main = tick_run.ap, tick_run.main
     me = host_id(ap.env, main)
     released = 0
@@ -922,9 +869,6 @@ def done_read(gh) -> List[Tuple[str, Standing]]:
     OPEN and still at orch:done, oldest first, <standing> the Standing its
     row gives. A failed listing warns once and gives none; it does not stop
     the tick."""
-    from orch.gh import GhFailed, gh_reason
-    from orch.standing import phase_label, standing_of
-
     label = phase_label("done")
     try:
         rows = gh.issues_labelled_rows(label)
@@ -950,8 +894,6 @@ def close_missed(tick_run: TickRun,
     there are none. The table less every issue it closed. A failed close
     keeps just that issue, and a failed read - or a death in the close -
     the whole table, after its warning: the tick never stops on it."""
-    from orch.pr import close_missed_issues
-
     issues = [issue for issue, standing in table if not standing.running]
     closed: Set[str] = set()
     if issues:
@@ -973,12 +915,6 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     `orch/<issue>-`) is CONFLICTING. An issue with no such PR is skipped
     silently, one with several warned about; a failed read or write warns
     and skips that issue only."""
-    from orch.branch import branch_name_flow
-    from orch.gh import GhFailed, Unparsed, gh_reason
-    from orch.pr import OpenPr, open_prs_parse, prs_by_prefix
-    from orch.standing import STANDING_SYNC_LABEL, standing_sync_request
-    from orch.trust import trust_filter_prs
-
     if not table:
         return
     prs: List[OpenPr] = []
@@ -1028,9 +964,6 @@ def housekeeping(tick_run: TickRun) -> None:
     skipped. The session logs are pruned, a failure warned and never
     failing the step; then the finished sweep /orchestrator:finish runs, its
     report on stderr, a failed sweep warned and never failing the step."""
-    from orch import liveness
-    from orch.side_checkout import SideCheckoutRun, finished_sweep
-
     ap, main = tick_run.ap, tick_run.main
     stamp = autopilot_dir(main) + "/housekeeping"
     now = int(ap.clock())
@@ -1052,9 +985,6 @@ def rank(phase: str) -> int:
     bash autopilot_rank: a sync request 0, then the phases in reverse order
     of the phase table (review 1, implement 2, spec 3), the phase furthest
     along first. done is not picked up and has no rank of its own."""
-    from orch.handoff import PHASES
-    from orch.standing import STANDING_SYNC_PHASE
-
     if phase == STANDING_SYNC_PHASE:
         return 0
     live = [p for p in PHASES if p != "done"]
@@ -1068,10 +998,6 @@ def flow_ranked(gh) -> List[Tuple[str, str]]:
     per-issue read, the unpickable dropped and the rest ranked - (issue,
     session phase word) by rank, then oldest first. Dies when the listing
     fails."""
-    from orch.gh import GhFailed, any_labels_phrase, gh_reason
-    from orch.handoff import PHASES
-    from orch.standing import STANDING_SYNC_LABEL, phase_label, standing_of
-
     labels = [phase_label(p) for p in PHASES if p != "done"] + [STANDING_SYNC_LABEL]
     try:
         rows = gh.issues_any_labelled_rows(*labels)
@@ -1145,9 +1071,6 @@ def minimal_plan(ap: Autopilot) -> str:
     """The plan a hand-labelled issue gets, bash autopilot_minimal_plan: the
     repo's Rounds and Budget, a Decision saying the issue is reviewed as it
     stands, and None elsewhere."""
-    from orch.flow_state import flow_state_file
-    from orch.handoff import handoff_required
-
     rounds = ap.setting("rounds")[0]
     budget = ap.setting("budget")[0]
     text = ""
@@ -1162,10 +1085,6 @@ def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
     comment, bash autopilot_post_minimal_plan. Dies, the reason on stderr,
     where the comments cannot be read, the plan does not validate or its
     post fails."""
-    from orch.flow_state import flow_state_file
-    from orch.handoff import handoff_check, handoff_comment_post
-    from orch.issue_timeline import timeline_handoff, timeline_read_or_die
-
     ap, gh = tick_run.ap, tick_run.gh
     entries = timeline_read_or_die(gh, issue)
     if timeline_handoff(entries, "01-plan") is not None:
@@ -1187,9 +1106,6 @@ def pickup_trust(gh, issue: str) -> None:
     so it runs before every phase: an untrusted issue is a refusal naming
     the writer and what they last wrote; a failed read is a failure naming
     the read - it fails closed."""
-    from orch.gh import GhFailed, gh_reason
-    from orch.trust import issue_check, writer_text
-
     try:
         untrusted = issue_check(gh, int(issue))
     except GhFailed as failed:
@@ -1204,9 +1120,6 @@ def pickup_side_add(tick_run: TickRun, issue: str) -> str:
     title read, then side-checkout add under the first free name of its
     short slug (side_checkout_free_slug), add's report passed on to stderr.
     Its path."""
-    from orch.gh import GhFailed, gh_reason
-    from orch.side_checkout import SideCheckoutRun, side_checkout_add, side_checkout_free_slug
-
     detail = "step side-checkout add failed"
     try:
         title, _ = tick_run.gh.issue_title_labels(int(issue))
@@ -1228,12 +1141,6 @@ def pickup_steps(tick_run: TickRun, issue: str, phase: str, limited: bool) -> No
     begin. A sync request adds no side checkout, runs no init, posts no plan
     comment and runs no redo, and wants its side checkout at done. The
     first step that fails or refuses raises PickupStop."""
-    from orch.checkout import checkout_has_flow
-    from orch.flow_state import flow_state_file, flow_state_get_many
-    from orch.side_checkout import side_checkout_for_issue
-    from orch.standing import (STANDING_SYNC_PHASE, phase_label, redo_phase, redo_rule,
-                               standing_begin)
-
     ap, gh = tick_run.ap, tick_run.gh
     sync = phase == STANDING_SYNC_PHASE
     pickup_trust(gh, issue)
@@ -1300,8 +1207,6 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     failed - only deletes the claim ref (no stop, no label, nothing
     counted); if that fails the claim stays held for stale cleanup. Past
     every step, the run starts."""
-    from orch.gh import GhFailed
-
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
@@ -1340,11 +1245,6 @@ def tick_verb(ap: Autopilot) -> int:
     read, or a claim create that fails for a reason other than a lost race,
     stops the tick, naming it. The tick ends after stale cleanup, after
     housekeeping and after any pickup that leave a GitHub pause holding."""
-    from orch import liveness
-    from orch.checkout import main_checkout_or_die
-    from orch.standing import (STANDING_SYNC_PHASE, claims_read_or_die, standing_claim,
-                               standing_read)
-
     gate(ap)
     # Exported to every child; the gh adapter's limit handling
     # reads it to record a GitHub limit the tick meets.
@@ -1459,8 +1359,6 @@ def mode_require(ap: Autopilot) -> str:
 def recorded_of(side: str, key: str) -> str:
     """<key>'s value in the flow state of the side checkout <side>; dies
     when it cannot be read - bash autopilot_read_die."""
-    from orch.flow_state import flow_state_file, flow_state_get_many
-
     values = flow_state_get_many(flow_state_file(side), [key])
     if values is None:
         die("could not read the recorded %s of %s - state.json cannot be read" % (key, side))
@@ -1492,8 +1390,6 @@ def stop_attempts(tick_run: TickRun, issue: str, log: str, closing: str,
     when the last fails, 1, one backstop line written to <log> - the stop's
     kind, its first line and <closing>, the clause that ends it - for stale
     cleanup to quote. Every Chain is built on the run's one gh adapter."""
-    from orch.standing import Chain
-
     try:
         handle, record = tempfile.mkstemp()
         os.close(handle)
@@ -1520,9 +1416,6 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
     It waits out the GitHub pause, then releases the claim through
     stop_attempts with <closing> ending its backstop line; the chain's
     failure is ignored."""
-    from orch import liveness
-    from orch.standing import claim_of, claims_read, standing_claim_release
-
     ap = tick_run.ap
     claims, _ = claims_read(tick_run.gh)
     claim = claim_of(claims or [], issue)
@@ -1537,8 +1430,6 @@ def review_budget_record(ap: Autopilot, side: str) -> None:
     budget: the plan read for that checkout's issue, as `autopilot budget`
     run there reads it, then written with `state set budget`'s refusals.
     Dies with the step's own reason."""
-    from orch.flow_state import flow_state_file, require_state_exists, state_write_many
-
     budget = plan_number(ap, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)
@@ -1548,8 +1439,6 @@ def review_budget_record(ap: Autopilot, side: str) -> None:
 def pools_read(gh) -> List[Pool]:
     """GitHub's core and graphql pools as Pool records - the one quiet
     read, never retried nor handled; none when it fails or is empty."""
-    from orch.gh import GhFailed, pools_parse
-
     try:
         answer = gh.limits.pools()
     except GhFailed:
@@ -1608,11 +1497,6 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     pause. Every stop goes through stop_attempts: 1 when the chain gives up,
     the claim held. Dies, before any write, when the claims cannot be
     read."""
-    from orch import liveness
-    from orch.session_log import session_log_read
-    from orch.standing import (claim_of, claims_read_or_die, standing_limit_stop,
-                               standing_stop)
-
     ap, main = tick_run.ap, tick_run.main
     claim = claim_of(claims_read_or_die(tick_run.gh), issue)
     held = claim is not None and (mine is None or claim == mine)
@@ -1665,10 +1549,6 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     verification runs, writes the GitHub usage line and hands over to
     session_end. A start-up read, or a first-loop review's budget record,
     that met a GitHub limit only releases the claim."""
-    from orch import liveness
-    from orch.checkout import main_checkout_or_die
-    from orch.side_checkout import side_checkout_for_issue
-
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     mode = mode_require(ap)
@@ -1694,10 +1574,6 @@ def run_verb(ap: Autopilot, issue: str) -> int:
 
 def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: str) -> int:
     """run_verb's part under the run record."""
-    from orch import liveness
-    from orch.gh import gh_die
-    from orch.standing import claim_of, claims_read_or_die, standing_read, standing_stop
-
     ap, main, gh = tick_run.ap, tick_run.main, tick_run.gh
     standing, reason = standing_read(gh, int(issue))
     if standing is None:
@@ -1812,8 +1688,6 @@ def run(
     cli.main resolved: the real adapters, the process's environment, the
     system clock and its sleep, and subprocess.Popen as the process starter
     unless a test hands in others."""
-    from orch.gh import adapter_of
-
     env = os.environ if env is None else env
     git = Git() if git is None else git
     pin = RepoPin(env, git)
