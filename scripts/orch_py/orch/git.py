@@ -66,6 +66,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
                     Sequence, Set, Tuple, Union)
 
@@ -94,6 +95,13 @@ def git_failed(failure: Optional[GitFailure]) -> bool:
         return False
     stderr_write(failure.stderr)
     return True
+
+
+def exit_on_failure(failure: Optional[GitFailure]) -> None:
+    """Ends the run with git's status, its stderr printed, when <failure> is
+    a failure, as a failed command under bash's `set -e` does."""
+    if git_failed(failure):
+        sys.exit(failure.code)
 
 
 class FileDiff(NamedTuple):
@@ -200,6 +208,8 @@ _FULL_SHA = re.compile(r"[0-9a-f]{40}")
 # numbers.
 _BLAME_HEADER = re.compile(r"(%s) [0-9]" % _FULL_SHA.pattern)
 _CONFIG_SCOPES = ("local", "global")
+# `git config --unset-all`'s exit status when the key was not set.
+_CONFIG_KEY_NOT_SET = 5
 
 
 def _check_config_scope(scope: str) -> None:
@@ -1086,13 +1096,15 @@ class Git:
         _check_config_scope(scope)
         return self._failure(["config", "--" + scope, "--", key, value])
 
-    def config_unset(self, scope: str, key: str) -> bool:
-        """Removes every value of <key> at <scope> ('local' or 'global'):
-        True on exit 0 or exit 5 (key not set), False on any other failure
-        such as a lock or write error."""
+    def config_unset(self, scope: str, key: str) -> Optional[GitFailure]:
+        """Removes every value of <key> at <scope> ('local' or 'global'), in
+        config_set's shape: None on exit 0 or exit 5 (key not set), else
+        git's status and stderr, such as a lock or write error's."""
         _check_config_scope(scope)
-        code = self._run(["config", "--" + scope, "--unset-all", "--", key]).returncode
-        return code in (0, 5)
+        failure = self._failure(["config", "--" + scope, "--unset-all", "--", key])
+        if failure is not None and failure.code == _CONFIG_KEY_NOT_SET:
+            return None
+        return failure
 
 
 class FakeGit:
@@ -1106,8 +1118,8 @@ class FakeGit:
     git config entries (dict or sequence of (key, value|None) pairs, None
     for a valueless key); <config_write_fails> names scopes ('local',
     'global') or (scope, key) pairs whose config_set and config_unset calls
-    fail, as a locked config file does, config_set answering git's lock
-    refusal; <branches> maps each local branch's name to the full ref it
+    fail, as a locked config file does, both answering git's lock refusal;
+    <branches> maps each local branch's name to the full ref it
     tracks, None for none:
     branch_rename moves an entry as git moves a branch and its upstream,
     branch_create adds one tracking nothing, checkout_new_branch adds one
@@ -1462,8 +1474,7 @@ class FakeGit:
     def config_set(self, scope: str, key: str, value: str) -> Optional[GitFailure]:
         _check_config_scope(scope)
         if self._config_write_blocked(scope, key):
-            return GitFailure(255, "error: could not lock config file %s: File exists\n"
-                              % _FAKE_CONFIG_FILES[scope])
+            return _fake_lock_refusal(scope)
         entries = self._config[scope]
         matches = [i for i, (k, _) in enumerate(entries) if k == key]
         if len(matches) > 1:
@@ -1474,16 +1485,23 @@ class FakeGit:
             entries.append((key, value))
         return None
 
-    def config_unset(self, scope: str, key: str) -> bool:
+    def config_unset(self, scope: str, key: str) -> Optional[GitFailure]:
         _check_config_scope(scope)
         if self._config_write_blocked(scope, key):
-            return False
+            return _fake_lock_refusal(scope)
         self._config[scope] = [(k, v) for k, v in self._config[scope] if k != key]
-        return True
+        return None
 
 
 # The config file FakeGit's blocked write names in git's lock refusal, per scope.
 _FAKE_CONFIG_FILES = {"local": ".git/config", "global": "~/.gitconfig"}
+
+
+def _fake_lock_refusal(scope: str) -> GitFailure:
+    """What git answers a config write or removal at <scope> while the
+    scope's config file is locked: status 255 and its lock refusal."""
+    return GitFailure(255, "error: could not lock config file %s: File exists\n"
+                      % _FAKE_CONFIG_FILES[scope])
 
 # What FakeGit's seeded answers give for a call nothing was seeded for, told
 # apart from a seeded None.

@@ -362,7 +362,7 @@ class ConfigCache:
         """Drops the cache and removes <key> at <scope>; dies naming key and
         scope on any failure other than key-not-set."""
         self.drop()
-        if not self.git.config_unset(scope, key):
+        if self.git.config_unset(scope, key) is not None:
             die("cannot clear %s at %s scope" % (key, scope))
 
     def write(self, scope: str, key: str, value: str) -> None:

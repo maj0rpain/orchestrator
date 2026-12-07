@@ -237,7 +237,7 @@ def _shadows_removed(clone: Git) -> None:
     if shadows is None:
         die("autopilot settings: cannot read the local keys that would shadow .env")
     for key, value in shadows:
-        if not clone.config_unset("local", key):
+        if clone.config_unset("local", key) is not None:
             die("autopilot settings: cannot remove local " + key)
         warn("removed local %s (%s) - docker/.env is the one source of truth"
              % (key, value.strip(IFS)))
@@ -247,7 +247,7 @@ def _global_from_env(clone: Git, key: str, value: str) -> None:
     """The global <key> written with <value>, or cleared where <value> is
     empty: .env is the one source of truth. A failure dies with its line."""
     if not value:
-        if not clone.config_unset("global", key):
+        if clone.config_unset("global", key) is not None:
             die("autopilot settings: cannot clear " + key)
     elif git_failed(clone.config_set("global", key, value)):
         die("autopilot settings: cannot write " + key)

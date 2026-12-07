@@ -24,12 +24,11 @@ loose.
 from __future__ import annotations
 
 import os
-import sys
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
-from orch.git import Git, GitFailure, git_failed
+from orch.git import Git, GitFailure, exit_on_failure
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 
@@ -231,7 +230,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     elif op == "clear":
         if rest:
             die("usage: orch.sh base clear")
-        git.config_unset("local", "orchestrator.base")
+        exit_on_failure(git.config_unset("local", "orchestrator.base"))
     else:
         die("unknown base op: %s (want %s)" % (op or "<none>", OPS))
     base_note(git, lambda: default_branch(adapters).name)
@@ -259,8 +258,9 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     fallback, a guess rather than the default's name. It prints the base
     note, then, beside an active flow whose own base differs from the base
     now in effect, says the flow keeps it: the setting reaches only flows
-    started after it. An existing state file is read once, before origin is
-    asked, which doubles as its readability check. The default branch is
+    started after it. A write or unset git refuses ends the run with git's
+    status and stderr, before either note. An existing state file is read
+    once, before origin is asked, which doubles as its readability check. The default branch is
     read at most once, through the lookup's adapters <adapters>."""
     from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
     branch, flow = "", False
@@ -285,11 +285,10 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     require_on_origin(git, branch)
     found = default_branch(adapters)
     if branch == found.name and found.source != FALLBACK:
-        git.config_unset("local", "orchestrator.base")
+        failure = git.config_unset("local", "orchestrator.base")
     else:
         failure = git.config_set("local", "orchestrator.base", branch)
-        if git_failed(failure):
-            sys.exit(failure.code)
+    exit_on_failure(failure)
     base_note(git, lambda: found.name)
     if state["phase"] != "done":
         # The flow base fallback, over the run's one default-branch read.

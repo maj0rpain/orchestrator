@@ -16,7 +16,6 @@ bash body gone.
 from __future__ import annotations
 
 import os
-import sys
 from typing import List, Mapping, NamedTuple, Optional
 
 from orch.base import (LookupAdapters, base_branch_into, branch_base_get, branch_base_sha_get,
@@ -28,7 +27,7 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
 from orch.common import die, plain_number, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
-from orch.git import Git, GitFailure, git_failed
+from orch.git import Git, GitFailure, exit_on_failure, git_failed
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -174,7 +173,7 @@ def branch_retire(git, old: str, new: str) -> None:
         die("branch %s does not exist" % old)
     elif old_ok:
         upstream = git.branch_upstream(old)
-        _exit_on(git.branch_rename(old, new))
+        exit_on_failure(git.branch_rename(old, new))
     else:
         # <old> is already gone and <new> already exists: a previous call
         # renamed locally (issue #63). That state is also what a completed
@@ -201,7 +200,7 @@ def branch_retire(git, old: str, new: str) -> None:
             # An undo git refuses ends the run as bash's `set -e` did, before
             # the line below.
             if not resumed:
-                _exit_on(git.branch_rename(new, old))
+                exit_on_failure(git.branch_rename(new, old))
             die("could not push %s to origin: %s" % (new, why))
         why = git.remote_delete("origin", "refs/heads/" + old)
         if why is not None:
@@ -220,13 +219,6 @@ def branch_retire(git, old: str, new: str) -> None:
         die("could not record %s - %s is retired; %s to record it"
             % (branch_retired_key(new), new, rerun))
     stdout_write(new + "\n")
-
-
-def _exit_on(failed: Optional[GitFailure]) -> None:
-    """Ends the run with git's status, its stderr printed, when <failed> is
-    a failure, as a failed command under bash's `set -e` does."""
-    if git_failed(failed):
-        sys.exit(failed.code)
 
 
 # The remedy for a base origin says is gone, when the caller names none:
@@ -380,7 +372,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     fork_new_branch(git, name, start)
     sha = git.resolve_commit("HEAD") or ""
     state_write_many(state_file, [("branch", name, True), ("base_sha", sha, True)])
-    _exit_on(record_branch_base(git, name, base, sha))
+    exit_on_failure(record_branch_base(git, name, base, sha))
     stdout_write(name + "\n")
     return 0
 
@@ -403,7 +395,7 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
     fork_new_branch(git, name, new_branch_start(git, name, base))
-    _exit_on(record_branch_base(git, name, base, git.resolve_commit("HEAD") or ""))
+    exit_on_failure(record_branch_base(git, name, base, git.resolve_commit("HEAD") or ""))
     stdout_write(name + "\n")
     return 0
 
@@ -510,7 +502,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
                 " finish; nothing was synced" % (branch, base))
     else:
         tip = _merged_base_tip(git, root, branch, base)
-    _exit_on(branch_base_sha_set(git, branch, tip))
+    exit_on_failure(branch_base_sha_set(git, branch, tip))
     if held:
         state_write_many(state_file, [("base_sha", tip, True)])
     # Its own upstream only: a branch made before branch create and branch off
