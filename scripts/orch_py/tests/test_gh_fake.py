@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from conftest import snapshot, until, writable_after, write_files
+from conftest import snapshot, until, writable_after, write, write_files
 from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
