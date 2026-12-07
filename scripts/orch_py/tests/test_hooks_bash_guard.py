@@ -102,6 +102,7 @@ def test_a_pgrep_poll_is_denied_under_every_mode(mode):
     "while pgrep x; do sleep 5; done", "true|pgrep x", "/usr/bin/pgrep x",
     "/usr/local/bin/pkill x", "grep -n pgrep file", "echo a\npgrep x", "pgrep",
     "while a; do\n  pgrep x\ndone < file", "{ echo a; pgrep x; } < file",
+    "echo a\\\n# pgrep", "echo \\;#x; pgrep y",
 ], ids=shown)
 def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -127,6 +128,8 @@ def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
 @pytest.mark.parametrize("command", [
     'grep "pgrep -f" file', "cat <<EOF\npgrep x\nEOF", "ls -l", "killall x", "bash -c 'pgrep x'",
     '[ -n "$(pgrep -f x)" ]', '[ -n "`pgrep -f x`" ]', "sleep 5 # pgrep",
+    "ps aux |\n# pgrep\ngrep x", "ls|# pgrep", "true &# pgrep", "(# pgrep\ntrue)",
+    "(true)# pgrep",
 ], ids=shown)
 def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     assert guard(command) == ("", "", 0)
@@ -158,6 +161,7 @@ def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command, mode):
     "python3 script.py", "cat <<EOF\ncat\nread x\nEOF", 'echo "a\ncat\nb"', 'echo "a; cat"',
     "git commit -m 'x && read'", "git status", "read x </dev/null", "echo a # ; cat",
     "cat file -n", "echo a \\\n  cat", "echo x |\n  cat", "git log |\n  read x",
+    "printf a |\n# c\ncat",
     "cat >out file", "cat <<\\EOF\ncat\nEOF", "cat --help", "cat --version", "cat -n --help",
     "python3 -h", "python3 -V", "python3 --help", "python3 --version", "node -h", "node -v",
     "node --help", "node --version", "python3 -c 'print(1)'", "python3 -m json.tool f",
