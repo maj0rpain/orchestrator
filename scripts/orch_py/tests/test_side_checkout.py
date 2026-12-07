@@ -11,8 +11,8 @@ import os
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, committed, died_of,
-                      done_flow, fake, hold_flow, origin_clone, refuse_rename, run_git,
-                      side_checkout, worktree_add)
+                      done_flow, fake, files_under, hold_flow, origin_clone, refuse_rename,
+                      run_git, side_checkout, worktree_add)
 from orch.git import Git
 from orch.side_checkout import (
     SideCheckoutRun,
@@ -38,11 +38,16 @@ def tear_down(main, path, policy, here=None):
         Git(cwd=str(main)), str(path), str(main), here, policy, str(main), archive_clock)
 
 
+def archive_into_main(main, root):
+    """archive_flow on the flow in the checkout at <root>, into the main
+    checkout <main>'s archive, shown from <main>: the directory it gives."""
+    return archive_flow(Git(cwd=str(main)), str(root), str(main), str(main), archive_clock)
+
+
 def archive_in_place(main, capsys):
     """archive_flow on the main checkout <main>'s flow, archived in place and
     shown from <main>, which must die: its (exit code, stdout, stderr)."""
-    return died_of(capsys, lambda: archive_flow(
-        Git(cwd=str(main)), str(main), str(main), str(main), archive_clock))
+    return died_of(capsys, lambda: archive_into_main(main, main))
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -87,12 +92,6 @@ def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys)
     assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
-def archive_into_main(main, root):
-    """archive_flow on the flow in the checkout at <root>, into the main
-    checkout <main>'s archive, shown from <main>: the directory it gives."""
-    return archive_flow(Git(cwd=str(main)), str(root), str(main), str(main), archive_clock)
-
-
 def test_two_same_second_archives_of_one_slug_get_a_directory_each(main):
     sc = side_checkout(main, "alpha")
     hold_flow(main, slug="first", phase="done", issue=1)
@@ -115,13 +114,9 @@ def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_on
     (main / ".orchestrator" / "spec-rounds" / "round-1" / "mine.md").write_text("mine\n")
 
     archive_into_main(main, main)
-    assert ([str(p.relative_to(archived(main, "first-2")))
-             for p in sorted(archived(main, "first-2").rglob("*"))],
-            [str(p.relative_to(archived(main, "first")))
-             for p in sorted(archived(main, "first").rglob("*"))]) == (
-        ["handoff", "handoff/spec.md", "spec-rounds", "spec-rounds/round-1",
-         "spec-rounds/round-1/mine.md", "state.json"],
-        ["spec-rounds", "spec-rounds/round-1", "spec-rounds/round-1/kept.md"])
+    assert (files_under(archived(main, "first-2")), files_under(archived(main, "first"))) == (
+        ["handoff/spec.md", "spec-rounds/round-1/mine.md", "state.json"],
+        ["spec-rounds/round-1/kept.md"])
 
 
 def test_a_taken_name_whose_next_cannot_be_made_dies_naming_it_archiving_nothing(
