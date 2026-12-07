@@ -3,9 +3,11 @@ of its own because its concept is the walker (#2085).
 
 walk splits a command into parts - on `;`, `&&`, `||` and newlines, outside
 single and double quotes and outside heredoc bodies; an unquoted `#` at a word
-start ends its line - and calls a test with each part, its unquoted text (the
-part with every quoted span, quotes included, replaced by a space), its head
-and whether it starts inside an open compound command. The head is the part's
+start (a line's start that no backslash continuation joined, the part's
+start, or right after an unescaped blank or one of `;&|()`; the part, and so
+its last character, carries over a line continuation) ends its line - and calls a test with each part, its unquoted text (the part with
+every quoted span, quotes included, replaced by a space), its head and whether
+it starts inside an open compound command. The head is the part's
 text before its first unquoted single `|` (a `|&` counts as that `|`; the head
 holds neither), or the whole part when it holds none, also across a
 trailing-`|` line continuation.
@@ -18,7 +20,10 @@ an unquoted `(` or `)` anywhere. A rare input it mis-reads (a `)` inside a
 parameter expansion) errs either way. An accepted false negative: a command
 substitution or array literal spread over several lines keeps its inner lines
 inside an open `(`, so a reader on them is not judged (`x=$(` newline `cat`
-newline `)`).
+newline `)`). Another: a `#` right after a command substitution's `)`
+(`echo $(date)#tag; pgrep x`) is read as a comment, though bash keeps it in the
+word; the walker does not tell that `)` from a subshell's, and orch.shell_code's
+scanner reads it the same way.
 
 A heredoc delimiter follows bash's word rule (the whole shell word after `<<`
 or `<<-`, quotes removed), and a `<<` inside arithmetic - while the depth
@@ -42,6 +47,10 @@ MAX_COMMAND = 8192
 
 # bash's [[:blank:]].
 BLANK = " \t"
+
+# The characters before an unquoted `#` that make it start a comment: bash's
+# word start, the same set as orch.shell_code's _COMMENT_AFTER.
+_COMMENT_AFTER = BLANK + ";&|()"
 
 # A test: (part, unquoted text, head, inside) to True, which ends the walk.
 Test = Callable[[str, str, str, bool], bool]
@@ -192,15 +201,17 @@ class _Compounds:
 
 
 class _Walk:
-    """One walk's state: the part being read, its unquoted text and head, the
-    arithmetic depth and the open compounds carried across parts, and the
-    quote and heredoc being read."""
+    """One walk's state: the part being read, its unquoted text and head,
+    where the part's last backslash escape ended, the arithmetic depth and the
+    open compounds carried across parts, and the quote and heredoc being
+    read."""
 
     def __init__(self, test: Test):
         self.test = test
         self.part = ""
         self.unquoted = ""
         self.head = None
+        self.escape_end = None
         self.arith = 0
         self.compounds = _Compounds()
         self.quote = ""
@@ -218,6 +229,7 @@ class _Walk:
         hit = self.test(self.part, self.unquoted, head, inside)
         self.arith = max(0, self.arith + arith_count(self.unquoted))
         self.part = self.unquoted = ""
+        self.escape_end = None
         return hit
 
     def add(self, text: str) -> None:
@@ -225,9 +237,23 @@ class _Walk:
         self.part += text
         self.unquoted += text
 
+    def comment_starts(self, line_start: bool) -> bool:
+        """Whether an unquoted `#` read now starts a comment: it is at
+        <line_start> (a line's first character, on a line no backslash
+        continuation joined, since a newline ends a word), the part is empty,
+        or its last character is in _COMMENT_AFTER and no backslash escape
+        added it."""
+        if line_start or not self.part:
+            return True
+        escaped = self.escape_end == len(self.part)
+        return self.part[-1] in _COMMENT_AFTER and not escaped
+
     def run(self, command: str) -> bool:
         heredoc_end = None
         strip_tabs = False
+        # Whether the line before ended in a backslash continuation, which
+        # joins this line to it with no word break.
+        joined = False
         for line in command.split("\n"):
             if heredoc_end is not None:
                 if strip_tabs:
@@ -265,10 +291,11 @@ class _Walk:
                         i += 2
                         continue
                     self.add(line[i:i + 2])
+                    self.escape_end = len(self.part)
                     i += 2
                     continue
                 elif c == "#":
-                    if not self.part or self.part[-1] in SPACE:
+                    if self.comment_starts(i == 0 and not joined):
                         break
                     self.add(c)
                 elif c == ";":
@@ -302,6 +329,7 @@ class _Walk:
                 else:
                     self.add(c)
                 i += 1
+            joined = continued
             if continued or (not self.quote and _PIPE_AT_END.search(self.part)):
                 continue
             if not self.quote:
