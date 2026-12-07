@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.35
+
+An autopilot claim now records a claim identity scoped to the clone rather than the machine: `ORCH_HOST_ID` when set, as an autopilot container sets it, else the hostname plus the first 8 hex digits of the sha256 of the main checkout's real path. Two clones of one repo on one machine, each running `orch.sh autopilot watch`, no longer failure-stop and release each other's live claims, and `orch.sh doctor` in one no longer warns that the other's live claim has lost its process; each clone's own dead claims are still cleaned up by its tick and reported by its doctor. Doctor's warning about another identity's day-old claim now names the clone by its claim identity and the claim ref to delete. Upgrading: a claim taken under the bare hostname by a session that died before the upgrade, and never cleaned up, now reads as another identity's and holds a cap slot until released by hand with `git push origin :refs/orch/claims/<n>`; doctor names it once it is a day old.
+
 ## 7.3.34
 
 `orch.sh side-checkout add` and the finished sweep it and `/orchestrator:finish` run no longer crash with a Python traceback when run from inside a finished side checkout that the sweep removes. The git adapter, when given no fixed working directory, kept the top level of the directory the process started in and ran every later top-level git read there, even after the process changed directory and that directory was deleted. It now reads the top level again after each change of directory, so the sweep's merged-PR close for each later finished checkout reads from the main checkout it entered. A top-level read made from a deleted directory now fails as it does outside a checkout instead of raising. An adapter pinned to a directory is unchanged.
