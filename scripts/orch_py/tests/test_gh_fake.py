@@ -496,13 +496,6 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     assert gh.pr_comments(9) == []
 
 
-def test_a_pr_seeded_as_number_zero_is_listed_with_the_open_prs(seed, store):
-    seed.pr(0, "open", "topic", "main")
-    seed.pr(4, "open", "topic", "main")
-
-    assert fake(store).prs_open("topic") == ["4\tfalse", "0\tfalse"]
-
-
 def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
     seed.pr(4, "merged", "topic", "main")
     seed.pr(9, "merged", "topic", "main")
@@ -741,7 +734,7 @@ def test_the_store_pr_numbers_skip_a_zero_padded_pr_and_keep_pr_zero(seed, store
     assert seed.pr_numbers() == [0, 7]
 
 
-def test_the_open_pr_listing_answers_the_store_pr_numbers_newest_first(seed, store):
+def test_the_open_pr_listing_keeps_pr_zero_and_skips_a_zero_padded_pr(seed, store):
     seed_open_prs_beside_a_padded_one(seed, store)
 
     assert fake(store).prs_open("topic") == ["7\tfalse", "0\tfalse"]
