@@ -339,3 +339,42 @@ def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, 
     git = Failing(history[0], *names)
 
     assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
+
+
+class NoStandIn:
+    """The real adapter <git>, its stand-in lookup failing the test: an
+    outcome that never reads the stand-in must not look it up."""
+
+    def __init__(self, git):
+        self._git = git
+
+    def newest_file_commit(self, *args):
+        pytest.fail(
+            "the stand-in was looked up: newest_file_commit%r" % (args,))
+
+    def __getattr__(self, name):
+        return getattr(self._git, name)
+
+
+# Outcomes that never read the stand-in: lines a commit touched, a file
+# changed only elsewhere, lines that never reached the ref, and deleted lines
+# whose exact deleting commit is found - "deleted, then the file edited"
+# told apart from the stand-in, later_edit, by its Fate alone.
+NO_STAND_IN = (
+    "lines changed",
+    "changed elsewhere in the file",
+    "never-reached",
+    "lines deleted whole",
+    "deleted, then the file edited",
+)
+
+
+@pytest.mark.parametrize("case", NO_STAND_IN)
+def test_an_outcome_that_never_reads_the_stand_in_never_looks_it_up(
+        history, case):
+    filed, path, start, end, answer = CASES[case]
+    git = NoStandIn(history[0])
+
+    answered = ask(history, filed, path, start, end, git=git)
+
+    assert answered == expected(history, answer)
