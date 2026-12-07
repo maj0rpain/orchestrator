@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import socket
 import subprocess
 import time
 from pathlib import Path
@@ -2671,7 +2672,7 @@ def claims_doctor(capsys, seed, tmp_path, git=None, **extra):
                        env=doctor_env(tmp_path, ORCH_HOST_ID=ME, **extra))
 
 
-def test_old_claims_of_other_hosts_and_dead_claims_of_this_one_warn_with_their_remedies(
+def test_old_claims_of_other_claim_identities_and_dead_claims_of_this_clone_warn_with_their_remedies(
         capsys, seed, tmp_path):
     healthy(seed)
     seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
@@ -2688,21 +2689,24 @@ def test_old_claims_of_other_hosts_and_dead_claims_of_this_one_warn_with_their_r
     assert claim_lines(run) == [
         "warn  issue #7 has been claimed by otherhost (pid 5, phase spec) since"
         " 2020-01-01T00:00:00Z - more than a day.",
-        INDENT + "if that session is gone, run orch.sh autopilot tick on otherhost",
-        "warn  issue #9 is claimed by this host (phase spec), but its process is gone (no"
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is otherhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/7",
+        "warn  issue #9 is claimed by this clone (phase spec), but its process is gone (no"
         " record).",
         INDENT + "orch.sh autopilot tick",
-        "warn  issue #10 is claimed by this host (phase review), but its process is gone (pid"
+        "warn  issue #10 is claimed by this clone (phase review), but its process is gone (pid"
         " 999999999).",
         INDENT + "orch.sh autopilot tick",
-        "warn  issue #11 is claimed by this host (phase spec), but its process is gone (pid"
+        "warn  issue #11 is claimed by this clone (phase spec), but its process is gone (pid"
         " 999999998).",
         INDENT + "orch.sh autopilot tick",
         "warn  issue #12 has been claimed by thirdhost (pid 6, phase spec) since"
         " 2020-01-01T00:00:00Z - more than a day.",
-        INDENT + "if that session is gone, run orch.sh autopilot tick on thirdhost",
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is thirdhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/12",
     ]
-    assert "refs/orch/claims" not in run.out
     assert run.code == 0
 
 
@@ -2716,7 +2720,7 @@ def test_a_claim_whose_process_runs_adds_no_warning(capsys, seed, tmp_path):
     assert claim_lines(claims_doctor(capsys, seed, tmp_path)) == []
 
 
-def test_with_the_main_checkout_unreadable_only_other_hosts_claims_are_named(
+def test_with_the_main_checkout_unreadable_only_other_claim_identities_claims_are_named(
         capsys, seed, tmp_path):
     healthy(seed)
     seed.claim(9, host=ME)
@@ -2730,23 +2734,37 @@ def test_with_the_main_checkout_unreadable_only_other_hosts_claims_are_named(
 
 
 @pytest.mark.parametrize("extra", [{}, {"ORCH_HOST_ID": ""}])
-def test_without_orch_host_id_or_with_it_empty_this_host_is_its_hostname(
+def test_without_orch_host_id_only_this_clone_s_claim_is_judged_by_its_process(
         capsys, seed, tmp_path, extra):
-    import socket
+    from orch.standing import host_id
 
     healthy(seed)
-    seed.claim(9)
-    seed.claim(6, host=ME, started="2020-01-01T00:00:00Z")
+    other_clone = tmp_path / "other-clone"
+    other_clone.mkdir()
+    seed.claim(9, host=host_id({}, str(tmp_path)))
+    seed.claim(8, host=host_id({}, str(other_clone)), started=epoch_iso(int(time.time())))
+    seed.claim(6, started="2020-01-01T00:00:00Z")
     env = doctor_env(tmp_path, **extra)
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=claims_git(tmp_path), env=env)
 
-    assert socket.gethostname() != ME
     assert [line for line in claim_lines(run) if not line.startswith(INDENT)] == [
         "warn  issue #6 has been claimed by %s (pid 1, phase spec) since 2020-01-01T00:00:00Z -"
-        " more than a day." % ME,
-        "warn  issue #9 is claimed by this host (phase spec), but its process is gone (no"
+        " more than a day." % socket.gethostname(),
+        "warn  issue #9 is claimed by this clone (phase spec), but its process is gone (no"
         " record)."]
+
+
+def test_without_orch_host_id_or_a_main_checkout_no_claim_is_checked(capsys, seed, tmp_path):
+    healthy(seed)
+    seed.claim(9, started="2020-01-01T00:00:00Z")
+    seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=checkout_git(tmp_path),
+                      env=doctor_env(tmp_path))
+
+    assert claim_lines(run) == []
+    assert run.code == 0
 
 
 def test_claims_origin_cannot_list_are_not_reported(capsys, seed, tmp_path):
@@ -2965,7 +2983,9 @@ def test_the_repo_config_group_ends_on_agents_side_checkouts_claims_and_side_flo
         *finished_warn(tmp_path, "dfin"),
         "warn  issue #9 has been claimed by otherhost (pid 5, phase spec) since"
         " 2020-01-01T00:00:00Z - more than a day.",
-        INDENT + "if that session is gone, run orch.sh autopilot tick on otherhost",
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is otherhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/9",
         "warn  issue #7 is labelled orch:implement, but its side checkout 7-side-flow last moved"
         " to phase spec.",
         INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement",

@@ -117,7 +117,7 @@ def test_a_tick_under_a_cap_of_2_starts_the_two_oldest_and_the_third_waits(p):
     assert p.seed.claim_held(9) is False
 
 
-def test_claims_of_other_hosts_count_against_the_cap_and_a_lost_claim_skips_its_issue(p):
+def test_claims_of_other_claim_identities_count_against_the_cap_and_a_lost_claim_skips_its_issue(p):
     p.issue(7, "Issue 7")
     p.issue(8, "Issue 8")
     p.claim(7, host="otherhost")
@@ -150,6 +150,20 @@ def test_a_claim_create_failing_for_another_reason_stops_the_tick_naming_it(p, c
     assert capsys.readouterr().err.endswith(
         "orch: could not claim issue #7: HTTP 500 pushing the ref - the tick stops\n")
     assert p.children.calls == []
+
+
+def test_a_pickup_s_claim_records_this_clone_s_claim_identity_not_the_bare_hostname(p):
+    import socket
+
+    from orch.standing import claim_of, host_id
+
+    del p.env["ORCH_HOST_ID"]
+    p.issue(7, "Issue 7")
+
+    assert p.tick() == 0
+    host = claim_of(p.gh.claim_list(), 7).host
+    assert host == host_id({}, p.main)
+    assert host != socket.gethostname()
 
 
 def test_a_claimed_issue_gets_a_tick_record_of_the_tick_s_process(p):
@@ -226,7 +240,7 @@ def test_a_limited_issue_ranks_by_what_it_resumes(p):
     assert p.runs() == ["31", "32", "21"]
 
 
-def test_a_sync_request_lost_to_another_host_is_skipped_and_the_next_claimed(p):
+def test_a_sync_request_lost_to_another_watcher_is_skipped_and_the_next_claimed(p):
     rank_sides(p)
     p.set("cap", "6")
     p.claim(31, host="otherhost")

@@ -42,7 +42,7 @@ from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, e
                          fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
-from orch.gh import GhFailed, adapter_of, gh_reason, label_listed
+from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
 from orch.git import Git
 from orch.handoff import (PHASES, Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store, handoffs_due, phases_from)
@@ -989,19 +989,26 @@ def check_side_checkouts_finished(d: Doctor) -> None:
             d.warn("side checkout %s could not be checked: %s" % (name, verdict.reason))
 
 
-# How long another host's claim is held before doctor names it.
+# How long another claim identity's claim is held before doctor names it.
 CLAIM_DAY = 86400
 
 
 def check_autopilot_claims(d: Doctor) -> None:
-    """Claims: this host's whose process is gone (asked of the Liveness
-    module), and other hosts' held for more than a day (the watcher never
-    touches those). Silent where origin cannot be read, and for this host's
-    claims where the main checkout cannot be resolved."""
+    """Claims: this clone's whose process is gone (asked of the Liveness
+    module), and other claim identities' held for more than a day (the
+    watcher never touches those). Silent where origin cannot be read, and
+    for this clone's claims where the main checkout cannot be resolved;
+    with neither the main checkout nor ORCH_HOST_ID, this clone's claim
+    identity cannot be formed, so no claim is checked."""
+    main, override = d.git.main_checkout(), d.env.get("ORCH_HOST_ID", "")
+    if main is None and not override:
+        return
     claims, _ = claims_read(d.gh)
     if claims is None:
         return
-    now, me, main = int(time.time()), host_id(d.env), d.git.main_checkout()
+    # host_id needs the main checkout; without it only the override names this clone.
+    me = override if main is None else host_id(d.env, main)
+    now = int(time.time())
     for claim in claims:
         if claim.host == me:
             if main is None:
@@ -1009,7 +1016,7 @@ def check_autopilot_claims(d: Doctor) -> None:
             alive, pid = issue_alive(main, claim.issue, d.env)
             if alive:
                 continue
-            d.warn("issue #%s is claimed by this host (phase %s), but its process is gone (%s)."
+            d.warn("issue #%s is claimed by this clone (phase %s), but its process is gone (%s)."
                    % (claim.issue, claim.phase, "pid " + pid if pid else "no record"))
             d.remedy("orch.sh autopilot tick")
             continue
@@ -1018,7 +1025,9 @@ def check_autopilot_claims(d: Doctor) -> None:
             continue
         d.warn("issue #%s has been claimed by %s (pid %s, phase %s) since %s - more than a day."
                % (claim.issue, claim.host, claim.pid, claim.phase, claim.started))
-        d.remedy("if that session is gone, run orch.sh autopilot tick on " + claim.host)
+        d.remedy("if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+                 " identity is %s; if no clone holds that identity any more, delete the claim"
+                 " ref: git push origin :%s" % (claim.host, claim_ref(int(claim.issue))))
 
 
 def check_autopilot_side_flows(d: Doctor) -> None:

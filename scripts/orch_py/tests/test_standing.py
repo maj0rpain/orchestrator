@@ -10,6 +10,7 @@ autopilot.run in test_autopilot_questions.py, their marker refusals, partway
 failures and ask's temp body file here."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import socket
@@ -20,13 +21,16 @@ from conftest import (PINNED_CLOCK, died_of, fake, hold_flow, marker_of, snapsho
                       unwritable_temp_file)
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
-from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die,
+from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
                            label_entries, phase_labels_in, phase_labels_text, phase_text,
                            redo_phase, redo_rule, standing_ask, standing_begin,
                            standing_claim, standing_claim_release, standing_finish,
                            standing_human_guard, standing_limit_stop, standing_of,
                            standing_read, standing_reenter, standing_resume, standing_stop,
                            standing_sync_dropped, standing_sync_finish, standing_sync_request)
+
+# This machine's claim identity for the main checkout "/": sha256 of "/" starts 8a5edab2.
+ROOT_CLONE_ID = socket.gethostname() + "-8a5edab2"
 
 
 def test_the_phase_labels_among_labels_are_named_in_table_order_in_any_case():
@@ -289,12 +293,51 @@ def test_a_failed_claims_read_dies_or_hands_back_the_reason_quietly(seed, capsys
         1, "", "orch: could not list the claims on origin: boom\n")
 
 
+def test_orch_host_id_set_is_the_claim_identity_whatever_the_main_checkout(tmp_path):
+    env = {"ORCH_HOST_ID": "autopilot-abc123"}
+
+    assert host_id(env, "/") == host_id(env, str(tmp_path)) == "autopilot-abc123"
+
+
+@pytest.mark.parametrize("env", [{}, {"ORCH_HOST_ID": ""}], ids=["unset", "empty"])
+def test_without_orch_host_id_the_claim_identity_is_the_hostname_and_the_main_checkout_s_hash(
+        env):
+    assert host_id(env, "/") == ROOT_CLONE_ID
+
+
+def test_two_main_checkouts_give_two_claim_identities_each_starting_with_the_hostname(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+
+    one, other = host_id({}, str(tmp_path / "a")), host_id({}, str(tmp_path / "b"))
+
+    assert one != other
+    assert one.startswith(socket.gethostname() + "-")
+    assert other.startswith(socket.gethostname() + "-")
+
+
+def test_one_main_checkout_gives_one_claim_identity_through_a_symlink_too(tmp_path):
+    (tmp_path / "clone").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "clone")
+
+    assert host_id({}, str(tmp_path / "clone")) == host_id({}, str(tmp_path / "clone")) \
+        == host_id({}, str(tmp_path / "link"))
+
+
+def test_a_main_checkout_path_with_non_utf8_bytes_hashes_its_raw_bytes():
+    # git's output is decoded with surrogateescape, so byte 0xff arrives as \udcff.
+    main = os.fsdecode(b"/nonexistent-\xff")
+    digest = hashlib.sha256(b"/nonexistent-\xff").hexdigest()
+
+    assert host_id({}, main) == socket.gethostname() + "-" + digest[:8]
+
+
 @pytest.mark.parametrize("env, host", [
     ({"ORCH_HOST_ID": "autopilot-abc123"}, "autopilot-abc123"),
-    ({"ORCH_HOST_ID": ""}, socket.gethostname()),
-], ids=["ORCH_HOST_ID", "the hostname when it is empty"])
-def test_a_claim_taken_records_the_host_id_the_phase_and_the_start(seed, env, host):
-    assert standing_claim(fake(seed), "30", "spec", 1, env, lambda: PINNED_CLOCK) == (0, "")
+    ({"ORCH_HOST_ID": ""}, ROOT_CLONE_ID),
+], ids=["ORCH_HOST_ID", "the clone's identity when it is empty"])
+def test_a_claim_taken_records_the_claim_identity_the_phase_and_the_start(seed, env, host):
+    assert standing_claim(fake(seed), "30", "spec", 1, env, "/", lambda: PINNED_CLOCK) == (0, "")
     assert claim_of(claims_read_or_die(fake(seed)), 30) == ClaimRow(
         "30", host, "1", "spec", "2026-01-02T03:04:05Z")
 
@@ -302,9 +345,9 @@ def test_a_claim_taken_records_the_host_id_the_phase_and_the_start(seed, env, ho
 def test_a_claim_on_a_held_issue_loses_the_race_and_any_other_failure_names_the_reason(seed):
     seed.claim(30)
 
-    assert standing_claim(fake(seed), "30", "review", 2, {}) == (2, "")
+    assert standing_claim(fake(seed), "30", "review", 2, {}, "/") == (2, "")
     seed.fail("adapter_claim_create", "HTTP 500")
-    assert standing_claim(fake(seed), "32", "spec", 1, {}) == (1, "HTTP 500")
+    assert standing_claim(fake(seed), "32", "spec", 1, {}, "/") == (1, "HTTP 500")
 
 
 # --- the single writes ------------------------------------------------------------

@@ -1064,19 +1064,20 @@ def backstop_line(log: str) -> str:
 
 def cleanup_stale(tick_run: TickRun, claims) -> int:
     """Stale claims released, bash autopilot_cleanup_stale: every claim of
-    <claims> - the tick's one read - held by this host whose process is
-    gone (liveness's to name) is a failure stop, quoting its session log's
-    backstop line when it has one, and both of the issue's records go with
-    the claim. A stop that cannot land is contained: the claim and the
-    records stay held for a later tick, and a GitHub pause holding after it
-    ends the cleanup early. Other hosts' claims are never touched. The
-    number of claims it released."""
+    <claims> - the tick's one read - held by this clone (its claim
+    identity, standing.host_id) whose process is gone (liveness's to name)
+    is a failure stop, quoting its session log's backstop line when it has
+    one, and both of the issue's records go with the claim. A stop that
+    cannot land is contained: the claim and the records stay held for a
+    later tick, and a GitHub pause holding after it ends the cleanup early.
+    Other claim identities' claims - another clone's or another machine's -
+    are never touched. The number of claims it released."""
     from orch import liveness
     from orch.gh import claim_ref
     from orch.standing import host_id
 
     ap, main = tick_run.ap, tick_run.main
-    me = host_id(ap.env)
+    me = host_id(ap.env, main)
     released = 0
     for claim in claims:
         if claim.host != me:
@@ -1586,7 +1587,7 @@ def tick_verb(ap: Autopilot) -> int:
             die("could not read issue #%s: %s" % (issue, reason))
         if not standing.pickable() or standing.session_phase() != phase:
             continue
-        code, reason = standing_claim(gh, issue, phase, pid, ap.env, ap.clock)
+        code, reason = standing_claim(gh, issue, phase, pid, ap.env, main, ap.clock)
         if code == 2:
             continue
         if code:
