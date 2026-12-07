@@ -236,9 +236,10 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     """Each way an agent is off the rule: its name: line is not its file's
     name, it declares no tools: line, the line is no YAML flow list, it lists
     a forbidden tool, agent sync's Antigravity translator refuses a
-    role-mapped agent whose tools: line is a flow list, with its reason, the
-    fixer's or the closer's is not the implementer's, or an auditor's is not
-    exactly Read, Grep, Glob, Write. Each but the translator reads the file's
+    role-mapped agent whose tools: line is a flow list naming no forbidden
+    tool, with its reason, the fixer's or the closer's is not the
+    implementer's, or an auditor's is not exactly Read, Grep, Glob, Write.
+    Each but the translator reads the file's
     first name: and tools: lines; the translator runs only on a tools: line
     that is a flow list naming no forbidden tool."""
     found: List[str] = []
