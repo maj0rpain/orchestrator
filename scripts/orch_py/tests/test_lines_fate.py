@@ -358,8 +358,8 @@ class NoStandIn:
 
 # Outcomes that never read the stand-in: lines a commit touched, a file
 # changed only elsewhere, lines that never reached the ref, and deleted lines
-# whose exact deleting commit is found - the last told apart from the
-# stand-in, later_edit, by its Fate alone.
+# whose exact deleting commit is found - "deleted, then the file edited"
+# told apart from the stand-in, later_edit, by its Fate alone.
 NO_STAND_IN = (
     "lines changed",
     "changed elsewhere in the file",
