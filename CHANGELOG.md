@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.18
+
+Pay once for each agent-sync case in the agent noun's tests, with no
+behaviour change: the plan-level test of an untranslatable agent's tools-line
+part is dropped, since doctor's untranslatable-agent test already asserts that
+part through its remedy; and the bare-sync ignores-keys test builds its rows
+from its key list and `JUNIE_FIRST_ENVS` in turn, cycling the shorter, so an
+environment or key added to either list gets a row on its own.
+
 ## 7.3.17
 
 On Antigravity, the docs now say that only a root session's turn whose prompt
