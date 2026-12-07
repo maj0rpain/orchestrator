@@ -35,7 +35,7 @@ from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequenc
                     Union)
 
 from orch import agent, glossary
-from orch.autopilot import autopilot_active, iso_epoch
+from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,

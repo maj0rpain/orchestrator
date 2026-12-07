@@ -47,7 +47,7 @@ import os
 import shlex
 from typing import Callable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, copy_or_die, die, mkdir_p_or_die, plain_number,
                          plain_positive_number, read_raw, read_words, rm_f_or_die,
                          rm_rf_or_die, stdout_write, text_file_append, text_file_write)

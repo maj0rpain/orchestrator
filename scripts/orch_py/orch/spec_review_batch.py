@@ -36,7 +36,7 @@ import os
 import re
 from typing import Callable, Dict, List, NoReturn, Optional, Tuple
 
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
                          plain_positive_number, read_raw, read_words, trim, warn,
                          without_cr)

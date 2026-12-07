@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import List, Mapping, NamedTuple, Optional
 
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import plain_number, warn
 from orch.gh import GhFailed, Unparsed, gh_reason
 

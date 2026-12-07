@@ -44,7 +44,7 @@ from typing import (
     TypeVar,
 )
 
-from orch.autopilot import epoch_iso, github_limit_record
+from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import (JqUnreadable, die, jq_alternative, jq_field, jq_tostring, lines_of,
                          message_line, plain_number, warn)
 from orch.git import Git
@@ -677,7 +677,7 @@ class Limits:
     nor handled.
 
     run makes the GitHub limit record of a limit given up on itself
-    (orch.autopilot's github_limit_record: in an autopilot process the
+    (orch.autopilot_session's github_limit_record: in an autopilot process the
     GitHub limit pause under the main checkout <main_checkout> answers, and
     a session's hit file), then builds the limit line with limit_line from
     the reset and the failed-write clauses that record returns: the reset
