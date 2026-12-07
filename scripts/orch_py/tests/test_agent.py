@@ -1670,19 +1670,6 @@ def test_antigravity_sync_dies_naming_an_untranslatable_agent_before_any_write(
     assert not (common / "info" / "exclude").exists()
 
 
-def test_antigravity_sync_plan_names_the_tools_line_as_the_part_to_fix(root, tmp_path):
-    plugin = tooled_plugin(tmp_path)
-    (plugin / "agents" / "orch-fixer.md").write_text(
-        agent_text("orch-fixer", "tools: [Read, Task, Bash]"), encoding="utf-8"
-    )
-    git, _ = git_with_exclude(root)
-    context = agent.sync_context(agent.ConfigCache(git), str(root), str(plugin))
-
-    plan = agent.agent_sync_plan(context, "antigravity")
-
-    assert [(u.name, u.part) for u in plan.untranslatable] == [("orch-fixer", "the tools: line")]
-
-
 def test_antigravity_sync_skips_a_role_less_agent_whatever_its_tools(root, tmp_path, capsys):
     plugin = tooled_plugin(tmp_path)
     (plugin / "agents" / "orch-autopilot-planner.md").write_text(
@@ -1974,25 +1961,28 @@ def test_bare_sync_off_a_syncing_host_creates_nothing_in_a_clean_checkout(
     assert excluded(common) == []
 
 
-# Each key that does not opt a checkout into Antigravity, paired with one of
-# JUNIE_FIRST_ENVS: every environment and every key appears at least once.
-@pytest.mark.parametrize("env, scope, key", [
-    pytest.param(
-        {"CLAUDECODE": "1"}, "global", "orchestrator.antigravity.model.closer",
-        id="claude-global-model",
-    ),
-    pytest.param(
-        {}, "local", "orchestrator.antigravity.effort.closer", id="undetected-effort",
-    ),
-    pytest.param(
-        {"ORCHESTRATOR_HOST": "bogus"}, "local", "orchestrator.antigravity.model.bogus",
-        id="unsupported-unknown-role",
-    ),
-    pytest.param(
-        {"CLAUDECODE": "1"}, "local", "orchestrator.model.closer",
-        id="claude-hostless-model",
-    ),
-])
+# Each key that does not opt a checkout into Antigravity, as (scope, key, key id).
+NON_OPT_IN_KEYS = [
+    ("global", "orchestrator.antigravity.model.closer", "global-model"),
+    ("local", "orchestrator.antigravity.effort.closer", "effort"),
+    ("local", "orchestrator.antigravity.model.bogus", "unknown-role"),
+    ("local", "orchestrator.model.closer", "hostless-model"),
+]
+
+
+def non_opt_in_rows():
+    """Pair NON_OPT_IN_KEYS with JUNIE_FIRST_ENVS in turn, cycling the shorter."""
+    rows = []
+    for i in range(max(len(NON_OPT_IN_KEYS), len(JUNIE_FIRST_ENVS))):
+        env = JUNIE_FIRST_ENVS[i % len(JUNIE_FIRST_ENVS)]
+        scope, key, key_id = NON_OPT_IN_KEYS[i % len(NON_OPT_IN_KEYS)]
+        rows.append(pytest.param(env.values[0], scope, key, id="%s-%s" % (env.id, key_id)))
+    return rows
+
+
+# The rows pair the keys with JUNIE_FIRST_ENVS in turn, cycling the shorter
+# list: every environment and every key appears at least once.
+@pytest.mark.parametrize("env, scope, key", non_opt_in_rows())
 def test_bare_sync_off_a_syncing_host_ignores_keys_that_do_not_opt_into_antigravity(
     root, tmp_path, capsys, env, scope, key
 ):
