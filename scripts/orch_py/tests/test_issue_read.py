@@ -214,8 +214,7 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
 
 @pytest.mark.parametrize("operation, message", [
     ("adapter_issues_titled_rows", "list the open issues labelled ready-for-agent"),
-    ("adapter_issue_parent", "read the parent of issue #140"),
-    ("adapter_issue_open_blockers", "read the blockers of issue #140"),
+    ("adapter_issue_parent_open_blockers", "read the parent and blockers of issue #140"),
 ])
 def test_a_failed_next_read_exits_2_with_nothing_on_stdout(seed, capsys, operation, message):
     titled(seed, 140, "Only", "open", "ready-for-agent")
@@ -225,6 +224,18 @@ def test_a_failed_next_read_exits_2_with_nothing_on_stdout(seed, capsys, operati
     assert capsys.readouterr() == (
         "", "orch: gh could not %s: HTTP 502: Bad Gateway\n" % message
     )
+
+
+def test_next_reads_parent_and_blockers_together_so_a_failing_parent_read_is_never_made(
+        seed, capsys):
+    titled(seed, 141, "Sub", "open", "ready-for-agent")
+    titled(seed, 142, "Picked", "open", "ready-for-agent")
+    titled(seed, 143, "The parent", "open", "needs-triage")
+    seed.sub_issue(143, 141)
+    seed.fail("adapter_issue_parent", GH_502)
+
+    assert orch_issue(seed, "next") == 0
+    assert capsys.readouterr() == ("142\tPicked\n", "")
 
 
 def test_a_failed_blocked_by_listing_exits_2(seed, capsys):

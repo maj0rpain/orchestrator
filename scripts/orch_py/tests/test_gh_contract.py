@@ -437,18 +437,35 @@ def test_a_parent_url_with_no_issue_number_fails(fixture_gh):
     )
 
 
-def open_blockers_argv(number):
+def parent_open_blockers_argv(number):
     return ["api", "repos/{owner}/{repo}/issues/%d" % number,
-            "--jq", '.issue_dependencies_summary.blocked_by // ""']
+            "--jq", '(.parent_issue_url // ""), (.issue_dependencies_summary.blocked_by // "")']
 
 
-def test_issue_open_blockers_is_the_summary_count_or_none(fixture_gh):
-    fixture_gh.reply(open_blockers_argv(5), "2\n")
-    fixture_gh.reply(open_blockers_argv(6), "\n")
+def test_one_issue_read_answers_its_parent_and_open_blocker_count(fixture_gh):
+    fixture_gh.reply(parent_open_blockers_argv(5), "https://api.github.com/repos/o/r/issues/12\n2\n")
+    fixture_gh.reply(parent_open_blockers_argv(6), "\n\n")
+    fixture_gh.reply(parent_open_blockers_argv(7), "\n0\n")
     gh = real_gh(fixture_gh)
 
-    assert gh.issue_open_blockers(5) == 2
-    assert gh.issue_open_blockers(6) is None
+    assert gh.issue_parent_open_blockers(5) == (12, 2)
+    assert gh.issue_parent_open_blockers(6) == (None, None)
+    assert gh.issue_parent_open_blockers(7) == (None, 0)
+
+
+@pytest.mark.parametrize("answer, message", [
+    ("https://api.github.com/repos/o/r/issues/\n1\n",
+     "gh api printed a parent URL with no issue number: https://api.github.com/repos/o/r/issues/"),
+    ("\nmany\n", "gh answered a blocker count that is not a number: many"),
+    ("12\n", "gh api printed an issue read that is not two lines: 12"),
+    ("\n1\n\n", "gh api printed an issue read that is not two lines: \n1\n"),
+])
+def test_a_malformed_parent_and_blockers_read_fails_naming_the_answer(fixture_gh, answer, message):
+    fixture_gh.reply(parent_open_blockers_argv(5), answer)
+
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh).issue_parent_open_blockers(5)
+    assert failed.value.stderr == message
 
 
 BLOCKERS_STATES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",

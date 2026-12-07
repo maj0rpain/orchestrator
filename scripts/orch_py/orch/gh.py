@@ -462,6 +462,17 @@ def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
     return found
 
 
+def parent_number(url: str) -> Optional[int]:
+    """The issue number at the end of an issue's parent_issue_url, or None
+    for an empty one; GhFailed naming a URL with no issue number."""
+    if not url:
+        return None
+    number = url.rsplit("/", 1)[-1]
+    if not plain_number(number):
+        raise GhFailed("gh api printed a parent URL with no issue number: " + url)
+    return int(number)
+
+
 def parse_comments(text: str) -> List[dict]:
     """The comments list of gh's `--json comments` object; Unparsed when the
     answer is no such object."""
@@ -1479,12 +1490,27 @@ class Gh:
             ["api", "repos/{owner}/{repo}/issues/%d" % n,
              "--jq", ".parent_issue_url // empty"]
         ).rstrip("\n")
-        if not url:
-            return None
-        number = url.rsplit("/", 1)[-1]
-        if not plain_number(number):
-            raise GhFailed("gh api printed a parent URL with no issue number: " + url)
-        return int(number)
+        return parent_number(url)
+
+    def issue_parent_open_blockers(self, n: int) -> Tuple[Optional[int], Optional[int]]:
+        """Issue #n's parent number, or None, and the count of its blockers
+        still open from its dependency summary - None where GitHub leaves
+        the summary off, never a stand-in zero - in one read of the issue."""
+        answer = self._gh(
+            ["api", "repos/{owner}/{repo}/issues/%d" % n,
+             "--jq", '(.parent_issue_url // ""), (.issue_dependencies_summary.blocked_by // "")']
+        )
+        printed = _strip_one_newline(answer)
+        lines = printed.split("\n")
+        if len(lines) != 2:
+            raise GhFailed("gh api printed an issue read that is not two lines: " + printed)
+        url, count = lines
+        parent = parent_number(url)
+        if not count:
+            return parent, None
+        if not plain_number(count):
+            raise GhFailed("gh answered a blocker count that is not a number: " + count)
+        return parent, int(count)
 
     def sub_issues(self, parent: int) -> List[SubIssue]:
         """Every sub-issue of the parent, open or closed, in the order GitHub
@@ -1532,20 +1558,6 @@ class Gh:
         blocker_id = self._issue_api_id(blocker)
         self._gh(["api", "--method", "DELETE",
                   "repos/{owner}/{repo}/issues/%d/dependencies/blocked_by/%s" % (n, blocker_id)])
-
-    def issue_open_blockers(self, n: int) -> Optional[int]:
-        """The count of #n's blockers still open, from its dependency
-        summary; None where GitHub leaves the summary off - never a stand-in
-        zero."""
-        count = self._gh(
-            ["api", "repos/{owner}/{repo}/issues/%d" % n,
-             "--jq", '.issue_dependencies_summary.blocked_by // ""']
-        ).strip("\n")
-        if not count:
-            return None
-        if not plain_number(count):
-            raise GhFailed("gh answered a blocker count that is not a number: " + count)
-        return int(count)
 
     def blockers_states(self, n: int) -> List[Tuple[int, str]]:
         """The issues #n is blocked by, in GitHub's order, each with OPEN or
