@@ -56,7 +56,6 @@ from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
-from orch.liveness import watch_begin, watch_end, watch_pidfile
 from orch.pr import OpenPr, close_missed_issues, open_prs_parse, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
@@ -663,7 +662,7 @@ def watch_verb(ap: Autopilot, every: int) -> int:
     holds, and a second release does nothing. Each tick is a fresh orch.sh
     process, so a tick that dies takes nothing else with it."""
     gate(ap)
-    pidfile_hold = watch_begin(watch_pidfile(ap.git), ap.env)
+    pidfile_hold = liveness.watch_begin(liveness.watch_pidfile(ap.git), ap.env)
     if pidfile_hold is None:
         return 1
     watch = Watch(ap)
@@ -685,14 +684,14 @@ def watch_verb(ap: Autopilot, every: int) -> int:
                      % (code, every))
             ap.sleep(every)
     except WatchStopped:
-        watch_end(pidfile_hold)
+        liveness.watch_end(pidfile_hold)
         watch.stop_tick()
         return 0
     finally:
         stopping.append(0)
         for signum, handler in handlers.items():
             signal.signal(signum, handler)
-        watch_end(pidfile_hold)
+        liveness.watch_end(pidfile_hold)
 # --- the pause files read ------------------------------------------------------
 
 
