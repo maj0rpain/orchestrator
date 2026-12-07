@@ -391,6 +391,15 @@ def rm_f(path: str) -> None:
         pass
 
 
+def rm_f_or_raise(path: str) -> None:
+    """rm -f <path>: nothing there is no failure, but an entry there that
+    cannot be removed raises its OSError - unlike rm_f, which hides that."""
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def rm_f_or_die(path: str, unremoved: str) -> None:
     """rm -f <path>: nothing there is no failure; dies with <unremoved>
     when something there cannot be removed."""
