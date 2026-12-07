@@ -249,6 +249,17 @@ def test_a_pidfile_directory_that_cannot_be_made_dies_naming_it(
     assert starter.starts == []
 
 
+def test_a_pidfile_that_cannot_be_opened_dies_naming_it(
+        root, seed, common, env, pidfile, capsys):
+    pidfile.mkdir(parents=True)
+    starter = Starter()
+
+    code = watch(seed, checkout(root, common), env, starter, Sleep())
+
+    assert (code, capsys.readouterr()) == (1, ("", "orch: could not write %s\n" % pidfile))
+    assert (starter.starts, pidfile.is_dir()) == ([], True)
+
+
 def test_with_no_git_common_directory_the_watch_dies(root, seed, env, capsys):
     starter = Starter()
 
