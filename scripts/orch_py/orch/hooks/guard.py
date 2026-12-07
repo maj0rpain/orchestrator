@@ -26,6 +26,7 @@ from typing import Mapping, Optional
 
 from orch.hooks import core
 from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
+from orch.host import ANTIGRAVITY
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, planning_allowlist_text,
                                      planning_allowlisted, planning_excluded, planning_record)
 
@@ -82,7 +83,7 @@ ANTIGRAVITY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
 
 def _start_flow(host: str) -> str:
     """How a deny on <host> tells the model to start a flow."""
-    if host == "antigravity":
+    if host == ANTIGRAVITY:
         return "run /orch-flow"
     return "call the Skill tool with \"orchestrator:orch-flow\""
 
@@ -92,8 +93,9 @@ def _lift(host: str, env: Mapping[str, str]) -> str:
     Antigravity, a read_file of this plugin's own orch-quick-implement
     SKILL.md, by its absolute path; elsewhere the Skill call. Junie has
     neither, since the guard does not arm there - ADR-0025."""
-    if host == "antigravity":
-        return "read %s with the read_file tool." % core.skill_file(env, QUICK_IMPLEMENT)
+    if host == ANTIGRAVITY:
+        return "read %s with the %s tool." % (core.skill_file(env, QUICK_IMPLEMENT),
+                                              core.ANTIGRAVITY_READ_TOOL)
     return "call the Skill tool with \"orchestrator:%s\"." % QUICK_IMPLEMENT
 
 
@@ -119,7 +121,7 @@ def _source_reason(rel: str, host: str, env: Mapping[str, str]) -> str:
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     payload = core.read_payload(stdin_text, env)
     host = payload.host
-    if host == "antigravity" and payload.tool not in ANTIGRAVITY_WRITE_TOOLS:
+    if host == ANTIGRAVITY and payload.tool not in ANTIGRAVITY_WRITE_TOOLS:
         return core.Result()
     # Only sessions the grilling hook has marked as planning are guarded. A
     # payload with no session_id is never guarded. On Junie the grilling hook

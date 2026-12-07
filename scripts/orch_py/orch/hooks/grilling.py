@@ -53,14 +53,17 @@ from orch.common import SPACE_CLASS
 from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
 from orch.git import Git
 from orch.hooks import core
+from orch.host import ANTIGRAVITY, JUNIE
 from orch.planning_allowlist import planning_allowlist_text, planning_records_text
 from orch.triage_labels import TriageLabels
 
+# The plugin's own planning interview skill, named once.
+ORCH_INTERVIEW_SKILL = "orch-interview"
 # The fixed prompt confirming Junie's plan screen submits to the main agent.
 PLAN_CONFIRMED = "Implement the suggested plan"
 # The planning entry points a Junie prompt may name, each under any scope.
 ENTRY_POINTS = ("grilling|grill-me|grill-with-docs|wayfinder|improve-codebase-architecture"
-                "|orch-interview")
+                "|" + ORCH_INTERVIEW_SKILL)
 
 
 def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
@@ -78,7 +81,7 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
 
 
 TRIGGER = entry_pattern(ENTRY_POINTS, "orchestrator:interview")
-ORCH_INTERVIEW = entry_pattern("orch-interview")
+ORCH_INTERVIEW = entry_pattern(ORCH_INTERVIEW_SKILL)
 
 
 class Flow:
@@ -135,10 +138,10 @@ def _flow_branches(flow: Flow, next_redo: str) -> str:
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     payload = core.read_payload(stdin_text, env)
-    if payload.host == "antigravity":
+    if payload.host == ANTIGRAVITY:
         return _antigravity(payload, env)
     event = payload.event or "PostToolUse"
-    junie = payload.host == "junie"
+    junie = payload.host == JUNIE
     plan_confirmed = False
     if event == "UserPromptSubmit":
         if not junie:
@@ -146,7 +149,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         plan_confirmed = payload.prompt == PLAN_CONFIRMED
         if not plan_confirmed and not TRIGGER.search(payload.prompt):
             return core.Result()
-    elif "grilling" not in payload.skill and "orch-interview" not in payload.skill:
+    elif "grilling" not in payload.skill and ORCH_INTERVIEW_SKILL not in payload.skill:
         # grill-me and grill-with-docs route through grilling rather than
         # being it, so matching the substring catches them without
         # double-firing.
@@ -181,7 +184,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     elif event == "UserPromptSubmit":
         point_to_closing = not ORCH_INTERVIEW.search(payload.prompt)
     else:
-        point_to_closing = "orch-interview" not in payload.skill
+        point_to_closing = ORCH_INTERVIEW_SKILL not in payload.skill
     text = _message(payload.host, env, root, point_to_closing, plan_confirmed)
 
     # The marker means the message was delivered: written only now, the
@@ -252,10 +255,10 @@ def _record_pending(payload: core.Payload, env: Mapping[str, str]) -> core.Resul
     holding CLOSING for the latter. Another checkout's orch-interview is no
     trigger (ADR-0023). Nothing is recorded once the message was sent, and a
     failed write, reported on stderr, sends nothing and exits 0."""
-    if payload.tool != "read_file" or not payload.session:
+    if payload.tool != core.ANTIGRAVITY_READ_TOOL or not payload.session:
         return core.Result()
     path = core.tool_path(payload)
-    if path == core.own_skill_file(env, "orch-interview"):
+    if path == core.own_skill_file(env, ORCH_INTERVIEW_SKILL):
         held = ""
     elif os.path.basename(path) == "SKILL.md" and "grilling" in os.path.basename(
             os.path.dirname(path)):
@@ -339,13 +342,13 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     flow = Flow(root)
     labels = TriageLabels(lambda: root)
     plugin_root = core.plugin_root(env)
-    closing_skill = core.skill_file(env, "orch-interview")
-    if host == "junie":
+    closing_skill = core.skill_file(env, ORCH_INTERVIEW_SKILL)
+    if host == JUNIE:
         next_redo = ("the **Next phase** and **Redo** sections of %s\n"
                      "    (this host has no plugin commands: read that file and follow the"
                      " section\n"
                      "    the user picks)" % core.skill_file(env, "orch-flow"))
-    elif host == "antigravity":
+    elif host == ANTIGRAVITY:
         next_redo = "/orch-flow's **Next phase** and **Redo** sections"
     else:
         next_redo = "/orchestrator:next or /orchestrator:redo"
@@ -357,7 +360,7 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
                         "  $ORCH there being %s/scripts/orch.sh." % (closing_skill, plugin_root))
     else:
         closing_line = ("- The rules for closing this planning are in the `## Closing` section"
-                        " of the orch-interview skill.")
+                        " of the %s skill." % ORCH_INTERVIEW_SKILL)
 
     flow_branches = _flow_branches(flow, next_redo) if flow.active else ""
     confirm_lead = ("Only in the second case above (planning about anything else): before you"

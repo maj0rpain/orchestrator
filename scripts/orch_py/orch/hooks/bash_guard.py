@@ -52,6 +52,7 @@ from typing import Mapping
 
 from orch.common import SPACE
 from orch.hooks import bash_walk, core
+from orch.host import ANTIGRAVITY
 
 # The line a bypassPermissions rewrite puts before the command.
 STDIN_CLOSE = "exec </dev/null\n"
@@ -240,7 +241,7 @@ def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Res
     past agy's own permission check."""
     command = payload.tool_args.get("CommandLine")
     in_scope = payload.subagent or env.get("ORCH_AUTOPILOT") == "1"
-    if payload.tool != "run_command" or not isinstance(command, str) or not in_scope:
+    if payload.tool != core.ANTIGRAVITY_SHELL_TOOL or not isinstance(command, str) or not in_scope:
         return core.Result()
     reason = _deny_reason(command, readers_wanted=True)
     return core.Result(out=core.deny(reason, payload.host) if reason else "")
@@ -248,9 +249,10 @@ def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Res
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     # The host is settled before any parse, so a Claude Code or Junie call
-    # parses its payload once, in _scoped_command: hook.py's `--host` alone
-    # names Antigravity, as core.read_payload's hook_host reads it.
-    if env.get(core.HOST_KEY) == "antigravity":
+    # parses its payload once, in _scoped_command: core.payload_host, the
+    # rule core.read_payload applies, read here with no project path, since
+    # hook.py's `--host` alone names Antigravity.
+    if core.payload_host(env) == ANTIGRAVITY:
         return _antigravity_main(core.read_payload(stdin_text, env), env)
     scoped = _scoped_command(stdin_text, env)
     if scoped is None:

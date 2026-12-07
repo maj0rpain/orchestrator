@@ -27,13 +27,14 @@ import os
 from typing import Mapping
 
 from orch.hooks import core
+from orch.host import ANTIGRAVITY
 
 SKILL = "orch-quick-implement"
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     payload = core.read_payload(stdin_text, env)
-    if payload.host == "antigravity":
+    if payload.host == ANTIGRAVITY:
         lifts = _antigravity_lifts(payload, env)
     else:
         lifts = payload.skill == SKILL or payload.skill.endswith(":" + SKILL)
@@ -58,7 +59,7 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
     copy lifts nothing (ADR-0023); or a PreInvocation whose lastUserInput
     names /orch-quick-implement as its own word."""
     if payload.event == "PostToolUse":
-        return payload.tool == "read_file" and \
+        return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
         # Imported only here: the grilling hook's grammar, one for every
