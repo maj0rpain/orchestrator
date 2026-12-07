@@ -84,8 +84,8 @@ ANTIGRAVITY_WRITE_TOOLS = ("write_file", "edit_file", "replace_file_content",
 def _start_flow(host: str) -> str:
     """How a deny on <host> tells the model to start a flow."""
     if host == ANTIGRAVITY:
-        return "run /orch-flow"
-    return "call the Skill tool with \"orchestrator:orch-flow\""
+        return "run /%s" % core.ORCH_FLOW_SKILL
+    return "call the Skill tool with \"orchestrator:%s\"" % core.ORCH_FLOW_SKILL
 
 
 def _lift(host: str, env: Mapping[str, str]) -> str:

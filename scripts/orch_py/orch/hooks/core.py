@@ -384,6 +384,10 @@ def plugin_root(env: Mapping[str, str]) -> str:
     return normalize_path(entry + "/../../..")
 
 
+# The plugin's orch-flow skill, named once for every hook that points at it.
+ORCH_FLOW_SKILL = "orch-flow"
+
+
 def skill_file(env: Mapping[str, str], skill: str) -> str:
     """This plugin's own skills/<skill>/SKILL.md under plugin_root, the
     logical path a hook names to the model. The one spelling of the skill
