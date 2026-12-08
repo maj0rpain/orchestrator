@@ -1873,14 +1873,10 @@ def test_a_limit_given_up_on_dies_carrying_the_limit_message(fixture_gh, capsys)
 
 
 def claim_template_repositories(base):
-    """A bare origin at <base>/origin.git and a clone of it at <base>/clone,
-    git's background maintenance off in both, so none is still writing in a
-    template while a test copies it: the clone's path."""
-    origin, root = base / "origin.git", base / "clone"
-    origin_clone(origin, root)
-    for repository in (origin, root):
-        run_git(repository, "config", "maintenance.auto", "false")
-        run_git(repository, "config", "gc.auto", "0")
+    """A bare origin at <base>/origin.git and a clone of it at <base>/clone:
+    the clone's path."""
+    root = base / "clone"
+    origin_clone(base / "origin.git", root)
     return root
 
 
@@ -1905,9 +1901,8 @@ def claimed(claimed_template, tmp_path):
 
 def origin_gone(origin):
     """Moves the bare repository at <origin> aside, so its URL no longer
-    resolves: one rename, never a delete, since the pushes into it may have
-    started git's background maintenance there, and a delete racing that
-    maintenance fails on the files it removes."""
+    resolves: one rename, never a delete, since a rename is safe however git
+    is configured, with its background maintenance on or off."""
     os.rename(str(origin), "%s.gone" % origin)
 
 

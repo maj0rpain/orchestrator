@@ -14,8 +14,8 @@ from typing import NamedTuple
 import pytest
 
 from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_orchestrator, fake,
-                      git_identity, git_of, hold_flow, origin_main_clone, outcome, record_base,
-                      run_git, state_json, tip)
+                      git_identity, git_of, hold_flow, maintenance_off, origin_main_clone, outcome,
+                      record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git
 
@@ -58,6 +58,7 @@ def repo_template(tmp_path_factory):
               base_sha=branched)
     committed(root, {"work.txt": "work\n"}, "work on the branch")
     run_git(base, "clone", "-q", str(origin), str(pusher))
+    maintenance_off(pusher)
     git_identity(pusher)
     return base
 
