@@ -1431,8 +1431,9 @@ class FakeGh:
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
         first, as MergedPr records - the stored merged_at (the epoch where
-        unset), the stored closing numbers, the flag as prs_open reads
-        it."""
+        unset), the stored closing numbers as _closing reads them (an empty
+        line skipped, Unparsed on one that is not a plain number), the flag
+        as prs_open reads it."""
         self._failing("adapter_prs_merged_closing")
         rows = []
         for n in self._prs("MERGED"):
