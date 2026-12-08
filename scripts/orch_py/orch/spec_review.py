@@ -212,12 +212,12 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
         die("cannot resolve the directory: " + given)
     directory = os.path.realpath(directory)
     this_round = spec_round.Round(directory)
-    spec_body = this_round.path("spec.md")
-    comments = this_round.path("comments.md")
-    if not os.path.isfile(spec_body):
-        die("no spec body: %s does not exist - fetch it first" % spec_body)
-    if not os.path.isfile(comments):
-        die("no comments file: %s does not exist - fetch it first" % comments)
+    spec_file = this_round.path("spec.md")
+    comments_file = this_round.path("comments.md")
+    if not os.path.isfile(spec_file):
+        die("no spec body: %s does not exist - fetch it first" % spec_file)
+    if not os.path.isfile(comments_file):
+        die("no comments file: %s does not exist - fetch it first" % comments_file)
     plan = ""
     if lens == "fidelity":
         rounds = spec_round.rounds_dir(root)
@@ -225,7 +225,7 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
             die("the Fidelity lens runs only in a flow's spec review: %s is not under %s/"
                 % (directory, rounds))
         plan = plan_handoff(gh_of(), env, root)
-    lines = ["Spec body: " + spec_body, "Comments: " + comments]
+    lines = ["Spec body: " + spec_file, "Comments: " + comments_file]
     if lens == "consistency":
         lines += [prompt_line("Glossary", this_round.path("glossary.md")),
                   prompt_line("ADR directory", root + "/docs/adr/")]
