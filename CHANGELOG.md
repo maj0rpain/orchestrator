@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.96
+
+The ticket-linking step behind `ticket publish` and `breakdown publish` now takes its `fresh` flag as a required keyword, so every caller says whether its ticket is fresh or resumed, and writes the skip-the-pre-reads decision as one branch. A resumed ticket now makes both its pre-reads - the parent's sub-issue listing, then its blockers when it wants any - before any write, so a failed blockers read leaves no half-written sub-issue link behind.
+
 ## 7.3.95
 
 The spec review's round directory code is tidied with no change to any output: `Round.state()` now answers a `RoundState` enum member whose value is the printed word, compared as a member by `spec round` and by `spec-review apply`'s `--resume` check and unrunnable-round refusal; round k's carry and the `spec-review prompt` build every round-directory path through `Round.path`; two locals no longer share a name with a `Round` method; and the apply machinery's docstrings say only the complete and stranded refusals' messages are new since the bash cutover.
