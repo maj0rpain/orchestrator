@@ -264,7 +264,7 @@ def bound(root, issue, seed=None):
     """A comment store for the checkout at <root>, bound to <issue>, reading
     <seed>'s store through the gh fake - reaching no gh with no <seed>."""
     gh_of = (lambda: fake(seed)) if seed else no_gh
-    return handoff_store(AUTOPILOT_ONLY, str(root), gh_of, issue_of=lambda: issue)
+    return handoff_store(AUTOPILOT_ONLY, str(root), gh_of, issue=issue)
 
 
 def test_a_comment_store_bound_to_an_issue_retires_on_it_with_no_flow_state(root, seed):
