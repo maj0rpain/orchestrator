@@ -149,6 +149,40 @@ def _headings(lines: List[str]) -> Counter:
     return Counter(line for line in lines if line.startswith("## "))
 
 
+def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str,
+               gh) -> List[str]:
+    """The fragment checks on the diff's <changes> under changelog.d/, as
+    (status, path): no fragment the merge-base holds is modified or deleted,
+    nor changelog.d/.gitkeep changed; and, unless <no_bump> is non-empty,
+    exactly one fragment is added, well named, well formed and named for no
+    sub-issue (its parent looked up through <gh>)."""
+    found = []
+    added = []
+    for status, path in changes:
+        if path == FRAGMENTS + "/" + KEEP:
+            if status != "A":
+                found.append("%s: %s; version-bump.py keeps it" % (path, _changed(status)))
+        elif status == "A":
+            added.append(path)
+        else:
+            found.append("%s: an existing fragment is %s" % (path, _changed(status)))
+    if no_bump:
+        return found
+    if not added:
+        found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
+                     " changelog.d/<issue>.md")
+    elif len(added) > 1:
+        found.append("%s/: %d changelog fragments added, not one: %s" % (
+            FRAGMENTS, len(added), " ".join(added)))
+    elif not (os.path.dirname(added[0]) == FRAGMENTS
+              and FRAGMENT_NAME.fullmatch(os.path.basename(added[0]))):
+        found.append(added[0] + ": not named <issue>.md, <issue> all digits")
+    else:
+        found += _well_formed(git, root, added[0])
+        found += _parent_named(added[0], gh)
+    return found
+
+
 def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str]:
     """The repo at <root>'s HEAD, against its merge-base with <base>. Unless
     <no_bump> is non-empty, it adds exactly one file under changelog.d/, named
@@ -162,34 +196,20 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     own. A path absent at a revision reads as empty; a manifest, CHANGELOG.md
     or the fragment git cannot show at HEAD or the merge-base is flagged as
     unreadable, and the check that reads it is skipped, never run on empty
-    content - the fragment's parent lookup still runs."""
+    content - the fragment's parent lookup still runs. A changelog.d/ git
+    cannot diff against the merge-base is flagged, and the fragment checks
+    are skipped, never run on an empty diff; the manifest and CHANGELOG.md
+    checks still run."""
     git = Git(cwd=root)
     merge_base = git.merge_base(base, "HEAD")
     if merge_base is None:
         return ["CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
-    found = []
-    added = []
-    for status, path in git.name_status(merge_base, "HEAD", FRAGMENTS + "/") or []:
-        if path == FRAGMENTS + "/" + KEEP:
-            if status != "A":
-                found.append("%s: %s; version-bump.py keeps it" % (path, _changed(status)))
-        elif status == "A":
-            added.append(path)
-        else:
-            found.append("%s: an existing fragment is %s" % (path, _changed(status)))
-    if not no_bump:
-        if not added:
-            found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
-                         " changelog.d/<issue>.md")
-        elif len(added) > 1:
-            found.append("%s/: %d changelog fragments added, not one: %s" % (
-                FRAGMENTS, len(added), " ".join(added)))
-        elif not (os.path.dirname(added[0]) == FRAGMENTS
-                  and FRAGMENT_NAME.fullmatch(os.path.basename(added[0]))):
-            found.append(added[0] + ": not named <issue>.md, <issue> all digits")
-        else:
-            found += _well_formed(git, root, added[0])
-            found += _parent_named(added[0], gh)
+    changes = git.name_status(merge_base, "HEAD", FRAGMENTS + "/")
+    if changes is None:
+        found = [FRAGMENTS + "/: git could not diff it against the merge-base, so its fragments"
+                 " are unchecked"]
+    else:
+        found = _fragments(git, root, changes, no_bump, gh)
     unread, old, new = _versions(git, root, merge_base, PLUGIN_JSON)
     if unread:
         found += unread

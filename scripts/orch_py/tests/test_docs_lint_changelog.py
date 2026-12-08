@@ -421,6 +421,21 @@ def test_an_unreadable_fragment_named_for_a_sub_issue_reports_both(
         " never a ticket"]
 
 
+@pytest.mark.parametrize("no_bump", ["", "1"], ids=["a fragment required", "no version bump"])
+def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
+        well_named, gh, monkeypatch, no_bump):
+    text = (well_named / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
+                                                             "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
+    commit(well_named, {MANIFESTS[0]: manifest("4.5.7"), "CHANGELOG.md": text})
+    monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
+
+    assert fragments(well_named, gh, no_bump=no_bump) == [
+        "changelog.d/: git could not diff it against the merge-base, so its fragments are"
+        " unchecked",
+        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
+        "CHANGELOG.md: ## 4.5.7 added; the version-bump Action adds the entry on merge"]
+
+
 def test_a_changelog_deleted_by_the_pr_reads_as_no_lines(repo, gh):
     commit(repo, dict({"CHANGELOG.md": None}, **fragment("12.md", "bump: patch", "", "A fix.")))
 
