@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.63
+
+A quick implementation rerun after a ticket breakdown that failed partway now finishes it: the quick-implement skill's step 3 reads `breakdown state` first, as the flow's spec phase does, and on `partial` publishes the rest of the saved draft rather than working a partial ticket frontier. On `complete` it still reads `ticket exists` for a published or collapsed breakdown, and, when a retire died before removing the save point, stops and names `ticket retire` as the repair. Step 2 now says truthfully what a rerun does after the spec review retired the breakdown and the new one failed.
+
 ## 7.3.62
 
 Eight of `ticket reclaim`'s guard cases, and its detached-checkout and unreadable-state refusals, now run on FakeGit through the ticket noun's entry, each asserting its exact exit code, stdout and stderr, instead of building a real repository and a ticket worktree only to watch reclaim refuse. Two guard cases, one per arm of the guard, stay on real git to prove a refusal discards nothing. This saves about 0.4 s per suite run. No behaviour change.
