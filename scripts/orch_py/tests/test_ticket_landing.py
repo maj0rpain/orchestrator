@@ -7,8 +7,10 @@ real git state: close's merged refusal (#1146), --unmerged and the
 no-worktree case; merge's refusals of a worktree that is there before
 anything moves, a clean merge, a conflict's exit 3 with both branches at
 their prior tips, a rebase failing any other way and a fast-forward failing
-after a clean rebase; and reclaim's guard (ADR-0054) and each leftover's
-case. Their argument and usage refusals, and merge's no-worktree refusal,
+after a clean rebase; and reclaim's guard (ADR-0054) in two cases, one per
+arm, proving a refusal discards nothing, and each leftover's case. Their
+argument and usage refusals, merge's no-worktree refusal, and reclaim's
+other guard cases, detached-checkout refusal and unreadable-state refusal
 run on FakeGit in test_ticket_noun.py. One case per verb - close of a
 merge-landed ticket and the clean merge - runs once more with
 ORCH_AUTOPILOT=1, asserting the plain run's stdout, stderr and exit."""
@@ -22,7 +24,7 @@ import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET7, TICKET_PARENT, added, committed,
                       conflicting, died_of, fake, has_branch, hold_flow, lock_ref, mid_rebase,
-                      orch_tw, rebasing, run_git, state_json, tip, write, wt_path)
+                      orch_tw, rebasing, run_git, tip, write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.git import Git, GitFailure
@@ -768,20 +770,9 @@ DONE = dict(ACTIVE, phase="done")
 @pytest.mark.parametrize("state, branch, message", [
     (ACTIVE, ("stray", False),
      "the current branch stray is not the flow's branch %s" % TICKET_PARENT),
-    (dict(ACTIVE, issue=91), None, "on %s, #90 is not the flow's issue #91" % TICKET_PARENT),
-    ({"phase": "implement", "branch": TICKET_PARENT}, None,
-     "on %s, the active flow records no issue yet" % TICKET_PARENT),
-    ({"phase": "implement"}, None, "on %s, the active flow records no branch yet" % TICKET_PARENT),
-    ({"phase": "implement", "issue": SPEC}, None,
-     "on %s, the active flow records no branch yet" % TICKET_PARENT),
     (DONE, None,
      "no active flow, and %s is not a quick implementation's branch for #90" % TICKET_PARENT),
-    (DONE, ("quick/91-other", True), "is not a quick implementation's branch for #90"),
-    (DONE, ("quick/90-thing", False), "is not a quick implementation's branch for #90"),
-    (DONE, ("quick/090-padded", True), "is not a quick implementation's branch for #90"),
-    (DONE, ("quick/90-", True), "is not a quick implementation's branch for #90"),
-], ids=["another-branch", "another-issue", "no-issue", "neither", "no-branch", "no-flow",
-        "quick-for-another", "quick-no-base", "quick-padded", "quick-empty-slug"])
+], ids=["another-branch", "no-flow"])
 def test_the_guard_refuses_any_branch_but_the_run_s_own_discarding_nothing(ticket_repo, seed,
                                                                            capsys, state, branch,
                                                                            message):
@@ -811,20 +802,3 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
     assert run_git(ticket_repo, "status", "--porcelain") == ""
     assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (False, "OPEN")
 
-
-def test_a_state_file_that_cannot_be_read_is_refused_discarding_nothing(ticket_repo, seed, capsys):
-    reclaim_setup(ticket_repo, seed, capsys, 1)
-    state_json(ticket_repo).write_text('{"phase":')
-
-    assert died_of(capsys, lambda: reclaim(seed)) == (
-        1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
-    assert has_worktree(ticket_repo, 7)
-
-
-def test_reclaim_refuses_a_detached_checkout(ticket_repo, seed, capsys):
-    reclaim_setup(ticket_repo, seed, capsys, 1)
-    run_git(ticket_repo, "checkout", "-q", "--detach")
-
-    assert died_of(capsys, lambda: reclaim(seed)) == (
-        1, "", "orch: the current checkout is on no branch - nothing to reclaim onto\n")
-    assert has_worktree(ticket_repo, 7)
