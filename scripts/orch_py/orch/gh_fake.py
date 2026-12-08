@@ -663,7 +663,7 @@ def _closing(store: str, n: int) -> Tuple[int, ...]:
     at <store>; none where it is absent. An empty stored line is skipped,
     as the adapter's parser skips an empty item, and Unparsed is raised on
     any other line that is not a plain number, as the parser refuses it."""
-    lines = [line for line in file_lines(_pr_path(store, n, "closing")) if line]
+    lines = _lines(_pr_path(store, n, "closing"))
     for line in lines:
         if not plain_number(line):
             raise Unparsed("PR #%d's stored closing issue is %r" % (n, line))
