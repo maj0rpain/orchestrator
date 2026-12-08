@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.70
+
+The autopilot container's two clone-mismatch tests, one asserting the refusal line and one asserting the clone is kept, are merged into one test that makes both sets of assertions on a single start, so the suite sets up and starts that reused clone once. No behaviour changes.
+
 ## 7.3.69
 
 The docs linter's agent-frontmatter rule now holds every auditor to exactly `tools: [Read, Grep, Glob, Write]`, picking auditors by the auditor role's `orch-*-auditor` name shape in `orch.agent` instead of a hand-kept list of two names. The doc auditor, which the list left out, is now checked, and any future auditor is checked with no edit to the rule.
