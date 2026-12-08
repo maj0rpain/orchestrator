@@ -17,7 +17,8 @@ import os
 import re
 from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, read_bytes, read_raw
+from orch.common import (SPACE, SPACE_CLASS, fenced, file_lines, lines_of, read_bytes,
+                         read_raw)
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
@@ -91,12 +92,13 @@ def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
 
 def md_section_first_block(lines: List[str], heading: str) -> List[str]:
     """The lines of the first fenced code block in md_section's <heading>
-    section, each with its leading whitespace stripped, so an indented block
-    reads the same as a flush one; none when the section has no fence or the
-    heading is absent."""
+    section, as common's fenced rule reads fences, each with its leading
+    whitespace stripped, so an indented block reads the same as a flush one;
+    none when the section has no fence or the heading is absent."""
+    section = md_section(lines, heading) or []
     block: Optional[List[str]] = None
-    for line in md_section(lines, heading) or []:
-        if line.lstrip(SPACE).startswith("```"):
+    for line, state in zip(section, fenced(section)):
+        if state == 2:
             if block is not None:
                 break
             block = []

@@ -571,3 +571,77 @@ def test_an_unescaped_at_line_inside_a_block_is_refused_with_the_hint(root, caps
     d = escaped_dir(root, block)
 
     assert_refused(root, capsys, d, refused(err))
+
+
+# --- zero-padded issue numbers (#4956) ----------------------------------------------
+
+PADDED_TICKETS = """@@ recommend apply
+@@ item 1 ticket 012 apply
+@@ summary #12 builds alpha prime
+@@ anchor
+Build alpha.
+@@ replace
+Build alpha prime.
+@@ end
+"""
+
+PADDED_VIEW = """## The ticket items
+
+### Item 1 - #12
+
+**Recommendation:** apply
+
+**Current**
+
+```
+Build alpha.
+```
+
+**Proposed**
+
+```
+Build alpha prime.
+```
+
+### Closed tickets
+
+None
+
+**Recommended answer:** apply
+"""
+
+
+def test_a_zero_padded_ticket_item_means_the_ticket_and_reads_its_copy(root, capsys):
+    d = tickets_dir(root, tickets=PADDED_TICKETS)
+    (d / "ticket-12.md").write_text(T20)
+
+    assert_passes(root, capsys, d, PADDED_VIEW, passes(1, 1) + nudge(d))
+
+
+@pytest.mark.parametrize("edge", ["block 012 by 12", "unblock 12 by 0012"])
+def test_a_zero_padded_edge_on_its_own_ticket_is_refused_as_a_self_block(root, capsys, edge):
+    d = tickets_dir(root, tickets="@@ recommend apply\n@@ item 1 %s apply\n" % edge)
+
+    assert_refused(root, capsys, d, refused(
+        "tickets.md line 2: @@ item 1: a ticket never blocks itself"))
+
+
+UNBLOCK_VIEW = """## The ticket items
+
+### Item 1 - unblock #21 by #5
+
+**Recommendation:** apply
+
+### Closed tickets
+
+None
+
+**Recommended answer:** apply
+"""
+
+
+def test_an_unblock_by_a_zero_padded_blocker_matches_its_listed_number(root, capsys):
+    d = tickets_dir(root, tickets="@@ recommend apply\n@@ item 1 unblock 21 by 05 apply\n")
+    (d / "ticket-21.md").write_text(T21.replace("- #20", "- #5"))
+
+    assert_passes(root, capsys, d, UNBLOCK_VIEW, passes(1, 0) + nudge(d))
