@@ -133,7 +133,8 @@ def test_with_nothing_to_merge_it_records_origin_s_tip_and_makes_no_commit(repo,
         before, main_tip, main_tip)
 
 
-def test_origin_s_base_tip_is_merged_never_the_local_base_and_never_rebased(repo, seed, capsys):
+def test_origin_s_base_tip_is_merged_never_the_local_base_never_rebased_never_pushed(
+        repo, seed, capsys):
     local_main, before = tip(repo.root, "main"), commit_of(repo.root)
     new_tip = advance(repo, "other.txt", "from main\n")
 
@@ -141,12 +142,6 @@ def test_origin_s_base_tip_is_merged_never_the_local_base_and_never_rebased(repo
     assert (commit_of(repo.root, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == (before, new_tip)
     assert tip(repo.root, "main") == local_main
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (new_tip, new_tip)
-
-
-def test_a_branch_with_no_upstream_is_never_pushed(repo, seed, capsys):
-    advance(repo, "other.txt", "from main\n")
-
-    assert sync(capsys, repo, seed)[0] == 0
     assert origin_tip(repo, FLOW) == ""
 
 
