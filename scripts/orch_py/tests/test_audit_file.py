@@ -334,20 +334,14 @@ def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
                            % (finding, line, phrase, audit.ALONE))
 
 
-def test_the_report_a_span_and_a_fence_are_no_reference(seed, root, finding, parts):
-    finding.write_text("The report says `finding 4`.\n```\nthis report\n```\n")
-
-    assert orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed)) == 0
-    assert seed.title_of(1) == "T"
-
-
-@pytest.mark.parametrize("fence", [
-    "````\n```\nfinding 1\n````\n",
-    "~~~\nthis report\n~~~\n",
-], ids=["four-backticks-holding-three", "tildes"])
-def test_a_reference_inside_a_longer_or_tilde_fence_is_no_reference(
-        seed, root, finding, parts, fence):
-    finding.write_text("Quoted:\n" + fence)
+@pytest.mark.parametrize("text", [
+    "The report says `finding 4`.\n```\nthis report\n```\n",
+    "Quoted:\n````\n```\nfinding 1\n````\n",
+    "Quoted:\n~~~\nthis report\n~~~\n",
+], ids=["a-span-and-a-fence", "four-backticks-holding-three", "tildes"])
+def test_the_report_in_a_span_or_a_fence_is_no_reference(
+        seed, root, finding, parts, text):
+    finding.write_text(text)
 
     assert orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed)) == 0
     assert seed.title_of(1) == "T"

@@ -765,8 +765,8 @@ LIST_OPEN = '<ul class="list-disc ml-6">\n'
 def _fence_tag(opener: str) -> str:
     """The tag of the fence <opener> opens: the line past its indent and its
     run of backticks or tildes, trimmed."""
-    run = opener.lstrip(" ")
-    return trim(run.lstrip(run[:1]))
+    unindented = opener.lstrip(" ")
+    return trim(unindented.lstrip(unindented[:1]))
 
 
 def md_render(text: str) -> str:
