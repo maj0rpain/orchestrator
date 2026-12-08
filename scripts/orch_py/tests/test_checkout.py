@@ -36,6 +36,7 @@ from orch.checkout import (
     checkout_gitdir_into,
     checkouts,
     checkouts_or_die,
+    current_branch_or_die,
     discard_flow_branch_work,
     discard_work_in,
     merge_in_progress,
@@ -384,6 +385,21 @@ def test_a_dirty_tree_in_the_adapter_s_checkout_leaves_root_free(beside):
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) is None
 
 
+def test_the_current_branch_is_read_at_the_path_given_not_the_adapter_s(beside):
+    main, _, git = beside
+
+    assert current_branch_or_die(git, path=str(main)) == "orch/1-feature"
+
+
+def test_a_detached_head_at_the_path_dies_while_the_adapter_s_checkout_is_on_a_branch(
+        beside, capsys):
+    main, _, git = beside
+    run_git(main, "checkout", "-q", "--detach")
+
+    assert died_of(capsys, lambda: current_branch_or_die(git, path=str(main))) == (
+        1, "", "orch: not on a branch (detached HEAD)\n")
+
+
 # --- the branch reads -----------------------------------------------------------------
 
 
@@ -596,13 +612,15 @@ def test_the_flow_branch_discard_dies_when_it_cannot_tell_the_main_checkout(main
         % main)
 
 
-@pytest.mark.parametrize("dirty, expected", [
-    ("root", ["stray.py"]),
-    ("adapter", []),
-], ids=["only-root-dirty", "only-the-adapter-s-checkout-dirty"])
-def test_the_work_to_discard_is_read_at_root_not_in_the_adapter_s_checkout(
-        beside, dirty, expected):
-    main, wt, git = beside
-    ((main if dirty == "root" else wt) / "stray.py").write_text("x\n")
+def test_the_work_to_discard_is_read_at_root_not_in_the_adapter_s_checkout(beside):
+    main, _, git = beside
+    (main / "stray.py").write_text("x\n")
 
-    assert work_to_discard(git, str(main)) == (False, False, expected)
+    assert work_to_discard(git, str(main)) == (False, False, ["stray.py"])
+
+
+def test_a_dirty_adapter_s_checkout_leaves_root_nothing_to_discard(beside):
+    main, wt, git = beside
+    (wt / "stray.py").write_text("x\n")
+
+    assert work_to_discard(git, str(main)) == (False, False, [])

@@ -16,7 +16,8 @@ ticket subagents of one breakdown can build at once without sharing a
 working tree (ADR-0036). Each lives at .orchestrator/worktrees/t<n> under the
 current checkout's top level - inside the session's project directory, so an
 implementer's edits draw no permission prompt - kept out of git status by
-the clone's exclude file. Its ticket branch, <current-branch>--t<n>, records
+the clone's exclude file. Its ticket branch, <parent>--t<n>, forked from
+the tip of <parent>, the branch checked out in that checkout, records
 the branch it was forked from under
 branch.<ticket branch>.orchestrator-ticket-parent.
 
@@ -32,8 +33,9 @@ import sys
 from typing import List, NamedTuple, Tuple
 
 from orch.branch import branch_name_ticket, forked_from_branch, forked_from_set
-from orch.checkout import (current_branch_or_die, discard_work_in, rebase_in_progress,
-                           ticket_worktrees_dir, ticket_worktrees_under, worktree_list_or_die)
+from orch.checkout import (checkout_branch, current_branch_or_die, discard_work_in,
+                           rebase_in_progress, ticket_worktrees_dir, ticket_worktrees_under,
+                           worktree_list_or_die)
 from orch.common import (die, exclude_orch_dirs, lines_print, plain_positive_number,
                          require_clean_tree, stdout_write, warn)
 from orch.git import Git, git_failed
@@ -55,7 +57,7 @@ class TicketFacts(NamedTuple):
       worktree    the worktree state: WORKTREE, GONE, OCCUPIED or NONE
       wt_branch   the branch checked out in the ticket worktree; "" during
                   a rebase and in every state but WORKTREE
-      parent      this checkout's current branch; "" on a detached HEAD
+      parent      the branch checked out at root; "" on a detached HEAD
       own_branch  the ticket's own branch <parent>--t<n>; "" when parent is
                   ""
       own_exists  whether own_branch exists"""
@@ -98,7 +100,7 @@ def ticket_facts(git, root: str, n: str) -> TicketFacts:
         wt_branch = (entry.branch or "") if entry is not None else ""
     elif entry is not None:
         state = OCCUPIED if os.path.lexists(path) else GONE
-    parent = git.current_branch() or ""
+    parent = checkout_branch(git, root) or ""
     own_branch = branch_name_ticket(parent, n) if parent else ""
     own_exists = bool(own_branch) and git.branch_exists(own_branch)
     return TicketFacts(n, root, path, state, wt_branch, parent, own_branch, own_exists)
@@ -118,10 +120,11 @@ def ticket_facts_require_wt_branch(facts: TicketFacts) -> None:
 
 
 def ticket_facts_require_parent(git, facts: TicketFacts) -> None:
-    """Dies unless this checkout is on a branch, through
-    current_branch_or_die so that message keeps its one home."""
+    """Dies unless the checkout at <root> - the root in <facts> - is on a
+    branch, through current_branch_or_die so that message keeps its one
+    home."""
     if not facts.parent:
-        current_branch_or_die(git)
+        current_branch_or_die(git, path=facts.root)
 
 
 def ticket_branch_merged(git, branch: str) -> bool:
@@ -146,11 +149,12 @@ def ticket_branch_merged_or_die(git, branch: str, what: str) -> None:
 
 
 def add(args: List[str], git, root: str) -> None:
-    """Forks <current-branch>--t<n> from the current branch's tip, records
-    the forked-from branch on it, checks it out at
-    .orchestrator/worktrees/t<n> and prints the path. The exclude entry is
-    written before the branch exists; anything failing after that takes the
-    worktree and the branch back out before dying."""
+    """Forks <parent>--t<n> from the tip of <parent>, the branch checked out
+    at <root> - named in full, so a tag of its name is never taken for it -
+    records the forked-from branch on it, checks it out at
+    .orchestrator/worktrees/t<n> under <root> and prints the path. The
+    exclude entry is written before the branch exists; anything failing
+    after that takes the worktree and the branch back out before dying."""
     if len(args) != 1:
         die("usage: orch.sh ticket-worktree add <n>")
     n = ticket_worktree_number(args[0])
@@ -162,7 +166,7 @@ def add(args: List[str], git, root: str) -> None:
     if facts.own_exists:
         die("branch %s already exists" % own_branch)
     exclude_orch_dirs(git)
-    if git_failed(git.branch_create(own_branch, "HEAD")):
+    if git_failed(git.branch_create(own_branch, "refs/heads/" + facts.parent)):
         die("could not create branch %s" % own_branch)
     if git_failed(git.worktree_add(path, own_branch)) \
             or git_failed(forked_from_set(git, own_branch, facts.parent)):
