@@ -26,9 +26,6 @@ from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGM
 
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
-# changelog.d/ as the diff's pathspec and the findings name it, and its .gitkeep's path.
-_FRAGMENTS_DIR = FRAGMENTS + "/"
-_KEEP_PATH = _FRAGMENTS_DIR + KEEP
 
 
 def version_field(lines: List[str]) -> str:
@@ -137,8 +134,8 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
         return ["CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
     found = []
     added = []
-    for status, path in git.name_status(merge_base, "HEAD", _FRAGMENTS_DIR) or []:
-        if path == _KEEP_PATH:
+    for status, path in git.name_status(merge_base, "HEAD", FRAGMENTS + "/") or []:
+        if path == FRAGMENTS + "/" + KEEP:
             if status != "A":
                 found.append("%s: %s; version-bump.py keeps it" % (path, _changed(status)))
         elif status == "A":
@@ -147,11 +144,11 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
             found.append("%s: an existing fragment is %s" % (path, _changed(status)))
     if not no_bump:
         if not added:
-            found.append(_FRAGMENTS_DIR + ": no changelog fragment added; add one,"
+            found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
                          " changelog.d/<issue>.md")
         elif len(added) > 1:
-            found.append("%s: %d changelog fragments added, not one: %s" % (
-                _FRAGMENTS_DIR, len(added), " ".join(added)))
+            found.append("%s/: %d changelog fragments added, not one: %s" % (
+                FRAGMENTS, len(added), " ".join(added)))
         elif not (os.path.dirname(added[0]) == FRAGMENTS
                   and FRAGMENT_NAME.fullmatch(os.path.basename(added[0]))):
             found.append(added[0] + ": not named <issue>.md, <issue> all digits")
