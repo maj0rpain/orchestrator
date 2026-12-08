@@ -3,7 +3,8 @@ hooks/hooks.json and Antigravity's root hooks.json, end to end: each command
 line is read from its file and run in a subprocess as its host runs it,
 through `sh -c` - a hooks/hooks.json line with CLAUDE_PLUGIN_ROOT set to this
 checkout's root, a root hooks.json line from that root with PLUGIN_ROOT set to
-it."""
+it. The argument refusals, which return before stdin is read or any hook
+imported, are asserted in-process through the entry's `main`."""
 from __future__ import annotations
 
 import json
@@ -19,7 +20,7 @@ from conftest import (AGY_WRITE_TOOLS, agy_event, agy_read, agy_tool_call, ask_p
                       bash_event, both_markers, edit_event, foreign_imports, hook_marker,
                       needs_stdlib_module_names, path_without, prompt_event, skill_event,
                       start_event, stop_payload)
-from hook import HOOKS
+from hook import HOOKS, main as hook_main
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
@@ -205,13 +206,12 @@ def test_each_hooks_json_command_runs_with_its_script_at_mode_644(
     assert (err, status) == ("", 0)
 
 
-def run_entry(tmp_path, *argv):
-    """hook.py <argv> run on this interpreter, stdin empty: its stdout,
-    stderr and exit status."""
-    run = subprocess.run([sys.executable, str(HOOK_PY), *argv], stdin=subprocess.DEVNULL,
-                         cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"), timeout=30)
-    return run.stdout.decode(), run.stderr.decode(), run.returncode
+def run_main(capsys, *argv):
+    """hook.py's main called in-process with the script's path, then <argv>:
+    the captured stdout, the captured stderr and the status main returns."""
+    status = hook_main([str(HOOK_PY), *argv])
+    out, err = capsys.readouterr()
+    return out, err, status
 
 
 @pytest.mark.parametrize("argv, named", [
@@ -220,8 +220,8 @@ def run_entry(tmp_path, *argv):
     (("orch",), " orch"),
     (("core",), " core"),
 ], ids=["no-argument", "unknown", "package-name", "core-module"])
-def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(tmp_path, argv, named):
-    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown hook%s\n" % named, 1)
+def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(capsys, argv, named):
+    assert run_main(capsys, *argv) == ("", "orch: hook.py: unknown hook%s\n" % named, 1)
 
 
 def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
@@ -244,8 +244,8 @@ def test_the_entry_and_the_hook_package_import_only_the_standard_library_and_orc
     (("session_start", "--host", "claude"), " claude"),
     (("session_start", "--host"), ""),
 ], ids=["unknown", "claude", "no-value"])
-def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(tmp_path, argv, named):
-    assert run_entry(tmp_path, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
+def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(capsys, argv, named):
+    assert run_main(capsys, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
 
 
 @pytest.mark.parametrize("words, payload, session", [
@@ -263,8 +263,8 @@ def test_a_word_after_the_hook_name_other_than_host_is_ignored_and_the_hook_runs
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
-def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(tmp_path):
-    assert run_entry(tmp_path, "--host", "antigravity", "session_start") == \
+def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(capsys):
+    assert run_main(capsys, "--host", "antigravity", "session_start") == \
         ("", "orch: hook.py: unknown hook --host\n", 1)
 
 
