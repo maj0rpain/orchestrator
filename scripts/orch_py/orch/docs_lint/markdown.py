@@ -17,8 +17,8 @@ import os
 import re
 from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import (SPACE, SPACE_CLASS, fenced, file_lines, frontmatter_end, lines_of,
-                         read_bytes, read_raw)
+from orch.common import (FENCE_DELIMITER, SPACE, SPACE_CLASS, fenced, file_lines, frontmatter_end,
+                         lines_of, read_bytes, read_raw)
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
@@ -98,7 +98,7 @@ def md_section_first_block(lines: List[str], heading: str) -> List[str]:
     section = md_section(lines, heading) or []
     block: Optional[List[str]] = None
     for line, state in zip(section, fenced(section)):
-        if state == 2:
+        if state == FENCE_DELIMITER:
             if block is not None:
                 break
             block = []
@@ -235,7 +235,9 @@ def skill_body(path: str) -> List[str]:
     cannot be read."""
     lines = file_lines(path)
     end = frontmatter_end(lines)
-    return lines if end == 0 else lines[end + 1:]
+    closes = 0 < end < len(lines)
+    head = end + 1 if closes else end
+    return lines[head:]
 
 
 def files_present(root: str, paths: Iterable[str]) -> Tuple[List[str], List[str]]:

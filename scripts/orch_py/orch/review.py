@@ -38,9 +38,9 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.common import (SPACE, SPACE_CLASS, canonical_number, die, fenced, file_lines,
-                         int_as_test_reads, lines_of, lines_print, list_join, plain_number,
-                         read_raw, rm_f_or_die, stdout_write, trim, warn)
+from orch.common import (FENCE_DELIMITER, IN_FENCE, SPACE, SPACE_CLASS, canonical_number, die,
+                         fenced, file_lines, int_as_test_reads, lines_of, lines_print, list_join,
+                         plain_number, read_raw, rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
@@ -458,9 +458,9 @@ def standards_paragraphs(root: str, relative: str) -> List[Tuple[bool, str]]:
 
     rows = [line[:-1] if line.endswith("\r") else line for line in lines_of(text or "")]
     for line, fence in zip(rows, fenced(rows)):
-        if fence == 2 or (fence == 1 and not trim(line)):
+        if fence == FENCE_DELIMITER or (fence == IN_FENCE and not trim(line)):
             flush()
-        elif fence == 1:
+        elif fence == IN_FENCE:
             kind = True
             joined.append(line)
         elif standards_is_heading(line):

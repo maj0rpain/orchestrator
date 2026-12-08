@@ -40,12 +40,15 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (
+    FENCE_DELIMITER,
+    IN_FENCE,
     ORCH_DIR_NAME,
     SPACE_CLASS,
     canonical_number,
     die,
     dir_stamp,
     exclude_orch_dirs,
+    fence_info,
     fenced,
     file_lines,
     file_write_atomic,
@@ -426,20 +429,20 @@ def ref_find(text: str) -> Optional[Tuple[str, int]]:
     written and the 1-based line it starts on; None when there is none."""
     para = ""
     starts: List[int] = []
-    lines: List[int] = []
-    text_lines = text.split("\n") + [""]
-    for number, (line, state) in enumerate(zip(text_lines, fenced(text_lines)), 1):
-        if state == 1:
+    numbers: List[int] = []
+    lines = text.split("\n") + [""]
+    for number, (line, state) in enumerate(zip(lines, fenced(lines)), 1):
+        if state == IN_FENCE:
             continue
-        if state == 2 or not trim(line):
+        if state == FENCE_DELIMITER or not trim(line):
             if para:
-                found = _para_reference(para, starts, lines)
+                found = _para_reference(para, starts, numbers)
                 if found:
                     return found
-                para, starts, lines = "", [], []
+                para, starts, numbers = "", [], []
             continue
         starts.append(len(para) + 1 if para else 0)
-        lines.append(number)
+        numbers.append(number)
         para += (" " if para else "") + line
     return None
 
@@ -456,7 +459,7 @@ def _spans(text: str) -> Tuple[List[Tuple[str, str]], str]:
     return spans, rest
 
 
-def _para_reference(para: str, starts: List[int], lines: List[int]) -> Optional[Tuple[str, int]]:
+def _para_reference(para: str, starts: List[int], numbers: List[int]) -> Optional[Tuple[str, int]]:
     """ref_find's look at one paragraph: each inline span, which may wrap,
     blanked to as many spaces, and the ASCII letters lowered."""
     spans, rest = _spans(para)
@@ -471,7 +474,7 @@ def _para_reference(para: str, starts: List[int], lines: List[int]) -> Optional[
     # ${low%%"${BASH_REMATCH[0]}"*} takes it, which may be before the match.
     pos = low.find(match.group(0)) + len(match.group(1))
     at = 0
-    for start, number in zip(starts, lines):
+    for start, number in zip(starts, numbers):
         if start > pos:
             break
         at = number
@@ -762,20 +765,13 @@ def _field_heading(text: str) -> str:
 LIST_OPEN = '<ul class="list-disc ml-6">\n'
 
 
-def _fence_tag(opener: str) -> str:
-    """The tag of the fence <opener> opens: the line past its indent and its
-    run of backticks or tildes, trimmed."""
-    unindented = opener.lstrip(" ")
-    return trim(unindented.lstrip(unindented[:1]))
-
-
 def md_render(text: str) -> str:
     """<text> as HTML, in the one small markup set: every character escaped;
     a blank line ends a paragraph; a fenced block is preformatted code, a
     fenced block tagged mermaid a Mermaid diagram, one left open plain code;
     an inline backtick span is code. Fenced blocks follow common's fence rule
-    (fenced); a fence's tag is its opening line past its indent and its run
-    of backticks or tildes, trimmed."""
+    (fenced), and a fence's tag is its opener's info string by that rule
+    (fence_info)."""
     out = []
     fence = False
     tag = ""
@@ -783,20 +779,20 @@ def md_render(text: str) -> str:
     code: List[str] = []
     lines = text.split("\n")
     for line, state in zip(lines, fenced(lines)):
-        if state == 1:
+        if state == IN_FENCE:
             code.append(line)
-        elif state == 2 and fence:
+        elif state == FENCE_DELIMITER and fence:
             if tag == "mermaid":
                 out.append('<pre class="mermaid">%s</pre>\n' % esc("\n".join(code)))
             else:
                 out.append(_code("\n".join(code)))
             fence, code = False, []
-        elif state == 2 or not trim(line):
+        elif state == FENCE_DELIMITER or not trim(line):
             if para:
                 out.append(_para("\n".join(para)))
                 para = []
-            if state == 2:
-                tag, fence = _fence_tag(line), True
+            if state == FENCE_DELIMITER:
+                tag, fence = fence_info(line), True
         else:
             para.append(line)
     if para:

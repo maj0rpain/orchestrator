@@ -310,36 +310,66 @@ def _run_of(text: str, char: str) -> int:
     return len(text) - len(text.lstrip(char)) if char else 0
 
 
+# fenced's states for a line inside a fence and for a fence delimiter line;
+# a line outside every fence is 0.
+IN_FENCE = 1
+FENCE_DELIMITER = 2
+
+
+def _fence_measure(line: str) -> Tuple[str, str, int]:
+    """One line as common's fence rule measures it: the line with its CR and
+    trailing blanks dropped and at most three spaces of indent stripped, its
+    first character, and how long that character's leading run is."""
+    text = line.rstrip(" \t\r")
+    indent = _run_of(text, " ")
+    if indent <= 3:
+        text = text[indent:]
+    char = text[:1]
+    return text, char, _run_of(text, char)
+
+
+def _opens(char: str, run: int) -> bool:
+    """Whether a measured line of first character <char> and leading run
+    <run> is shaped as a fence opener: a run of at least three backticks or
+    tildes."""
+    return char in ("`", "~") and run >= 3
+
+
 def fenced(lines: Iterable[str]) -> List[int]:
     """The one markdown code-fence rule, as bash's FENCE_AWK was, over
-    <lines> in order: for each, 2 for a fence delimiter line (opening or
-    closing), 1 for a line inside a fence and 0 otherwise. A fence opens on a
-    line whose first non-space character, after at most three spaces of
-    indent, starts a run of at least three backticks or tildes; it closes
-    only on a line that, with the same indent allowance, is a bare run of the
-    same character at least as long. Each line's CR and trailing blanks are ignored."""
+    <lines> in order: for each, FENCE_DELIMITER (2) for a fence delimiter line
+    (opening or closing), IN_FENCE (1) for a line inside a fence and 0
+    otherwise. A fence opens on a line whose first non-space character, after
+    at most three spaces of indent, starts a run of at least three backticks
+    or tildes; it closes only on a line that, with the same indent allowance,
+    is a bare run of the same character at least as long. Each line's CR and
+    trailing blanks are ignored."""
     states = []
     fence_char = ""
     fence_len = 0
     for line in lines:
-        text = line.rstrip(" \t\r")
-        indent = _run_of(text, " ")
-        if indent <= 3:
-            text = text[indent:]
-        char = text[:1]
-        run = _run_of(text, char)
+        text, char, run = _fence_measure(line)
         if fence_char:
             if char == fence_char and run >= fence_len and run == len(text):
                 fence_char = ""
-                states.append(2)
+                states.append(FENCE_DELIMITER)
             else:
-                states.append(1)
-        elif char in ("`", "~") and run >= 3:
+                states.append(IN_FENCE)
+        elif _opens(char, run):
             fence_char, fence_len = char, run
-            states.append(2)
+            states.append(FENCE_DELIMITER)
         else:
             states.append(0)
     return states
+
+
+def fence_info(line: str) -> str:
+    """The info string of the fence opener <line>, by common's fence rule:
+    the text after its run of backticks or tildes, trimmed, so "" for a bare
+    run; "" for a line not shaped as an opener. It reads the line alone, so
+    pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
+    text, char, run = _fence_measure(line)
+    return trim(text[run:]) if _opens(char, run) else ""
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:

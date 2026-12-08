@@ -224,13 +224,21 @@ def test_report_shows_an_area_count_with_leading_zeros_as_decimal(tmp_path, caps
     assert '<dt class="font-semibold">Areas</dt><dd class="col-span-3">3</dd>' in out.read_text()
 
 
-def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_path, capsys):
-    # The first source repeats Note: and has no Location:; the ranked block
-    # restates Note:, and only the second source has locations.
+def bare_run(tmp_path, ranked):
+    """A bare code audit run under <tmp_path>: its record, at a 40-digit
+    commit, and its ranked.md holding <ranked>. The run's path."""
     run = tmp_path / "run"
     run.mkdir()
     (run / "record").write_text("kind code\ncommit " + "0123456789" * 4 + "\n")
-    (run / "ranked.md").write_text(
+    (run / "ranked.md").write_text(ranked)
+    return run
+
+
+def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_path, capsys):
+    # The first source repeats Note: and has no Location:; the ranked block
+    # restates Note:, and only the second source has locations.
+    run = bare_run(
+        tmp_path,
         "@@ scope s\n@@ areas 1\n@@ top 1\nWhy.\n@@ finding 1\nFrom: area-1:1, area-1:2\n"
         "Title: Two notes\nCategory: bug\nNote: restated\n")
     (run / "area-1.md").write_text(
@@ -267,10 +275,8 @@ MERMAID = '<pre class="mermaid">%s</pre>\n'
         "indented-three", "indented-three-mermaid"])
 def test_report_renders_a_longer_tilde_or_indented_fence_as_one_block(tmp_path, capsys,
                                                                        note, html):
-    run = tmp_path / "run"
-    run.mkdir()
-    (run / "record").write_text("kind code\ncommit " + "0123456789" * 4 + "\n")
-    (run / "ranked.md").write_text(
+    run = bare_run(
+        tmp_path,
         "@@ scope s\n@@ areas 1\n@@ note Fenced\n" + note
         + "@@ top 1\nWhy.\n@@ finding 1\nTitle: T\nCategory: bug\nLocation: z.sh:1\n")
     out = tmp_path / "report.html"
