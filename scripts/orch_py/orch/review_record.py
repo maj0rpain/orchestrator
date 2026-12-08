@@ -11,7 +11,8 @@ pre-redo-<n>/ (review_terminal_record), whether the flat record is gone
 (review_flat_record_gone), and the classification itself
 (review_terminal_state), messages included; and `review
 retire <n>`'s move of the iteration records aside into pre-redo-<n>/
-(review_retire), which a redo review makes. tests/test_review_record.py pins
+(review_retire), which a redo review makes, its <n> read in canonical form
+(canonical_number) where bash kept it as written. tests/test_review_record.py pins
 this classification by the golden review records of tests/review_terminal/,
 bash's answers while the bash noun stood, and tests/test_review_noun.py reads
 them through `review terminal`.
@@ -30,8 +31,9 @@ import os
 from typing import List, Mapping, NamedTuple, Optional, Tuple
 
 from orch.branch import branch_name_redo
-from orch.common import (ORCH_DIR_NAME, capture, die, int_as_test_reads, is_positive_int,
-                         mkdir_p_or_die, move_files_aside, plain_number, read_raw, trim)
+from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, int_as_test_reads,
+                         is_positive_int, mkdir_p_or_die, move_files_aside, plain_number,
+                         read_raw, trim)
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.handoff import section_body
 
@@ -188,6 +190,7 @@ def review_retire(root: str, n: str) -> str:
     number. It reads no state: the caller requires the flow."""
     if not plain_number(n):
         die("not a redo number: %s" % n)
+    n = canonical_number(n)
     directory = review_dir(root)
     dest = "%s/pre-redo-%s" % (directory, n)
     mkdir_p_or_die(directory, "cannot create the review directory %s" % directory)

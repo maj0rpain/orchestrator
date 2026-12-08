@@ -204,7 +204,8 @@ def test_report_takes_a_reference_split_spanned_or_fenced(tmp_path, capsys, full
 def test_report_reads_a_top_number_with_leading_zeros_as_decimal(tmp_path, capsys, full_run):
     # Bash's range check read `@@ top 010` as 10 but its title lookup as octal
     # 8; the ruling on #3985 keeps the decimal reading, as #3979 did for
-    # Overlaps:, so 010 names finding 10.
+    # Overlaps:, so 010 names finding 10 - and the page shows it as 10, so
+    # its link lands on the finding-10 anchor (#4757).
     edit(full_run / "ranked.md", "@@ top 1\n", "@@ top 010\n")
     with open(str(full_run / "ranked.md"), "a") as f:
         for n in range(4, 11):
@@ -213,7 +214,14 @@ def test_report_reads_a_top_number_with_leading_zeros_as_decimal(tmp_path, capsy
     out = tmp_path / "report.html"
     assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(full_run), str(out)) == 0
     top = out.read_text().split('<section id="top"', 1)[1].split("</section>", 1)[0]
-    assert 'href="#finding-010">Finding 010: Finding number 10</a>' in top
+    assert 'href="#finding-10">Finding 10: Finding number 10</a>' in top
+
+
+def test_report_shows_an_area_count_with_leading_zeros_as_decimal(tmp_path, capsys, full_run):
+    edit(full_run / "ranked.md", "@@ areas 2\n", "@@ areas 03\n")
+    out = tmp_path / "report.html"
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(full_run), str(out)) == 0
+    assert '<dt class="font-semibold">Areas</dt><dd class="col-span-3">3</dd>' in out.read_text()
 
 
 def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_path, capsys):

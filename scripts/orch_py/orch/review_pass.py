@@ -37,8 +37,8 @@ from typing import List, Mapping, Optional
 from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
 from orch import comments
-from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, mkdir_p_or_die, plain_number,
-                         read_raw)
+from orch.common import (ORCH_DIR_NAME, canonical_number, die, exclude_orch_dirs, mkdir_p_or_die,
+                         plain_number, read_raw)
 from orch.flow_state import (
     STATE_UNREADABLE_MSG,
     StateUnreadable,
@@ -108,6 +108,7 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
     issue = argv[0]
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
+    issue = canonical_number(issue)
     git = adapters.git
     branch = current_branch_or_die(git)
     if branch == recorded_base_into(adapters, branch):

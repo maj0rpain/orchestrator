@@ -171,6 +171,27 @@ def test_a_report_bash_saved_reads_back_through_show(root, seed, capsysbinary):
     assert capsysbinary.readouterr() == (BASH_REPORT.read_bytes(), b"")
 
 
+def test_a_zero_padded_save_writes_the_ticket_s_own_report(root, seed, capsys, tmp_path):
+    seed.offline()
+    report = tmp_path / "report.md"
+    report.write_text("Ticket: #12\n")
+
+    assert orch_ticket(root, seed, "report", "save", "012", str(report)) == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert sorted(p.name for p in saved_report(root, 12).parent.iterdir()) == ["12.md"]
+
+
+def test_a_zero_padded_show_prints_the_ticket_s_own_report(root, seed, capsys):
+    seed.offline()
+    saved_report(root, 12).parent.mkdir(parents=True)
+    saved_report(root, 12).write_text("Ticket: #12\n")
+
+    assert orch_ticket(root, seed, "report", "show", "012") == 0
+
+    assert capsys.readouterr() == ("Ticket: #12\n", "")
+
+
 def test_show_with_no_report_saved_dies(root, seed, capsys):
     seed.offline()
 
@@ -592,6 +613,30 @@ def test_retire_ignores_a_stranger_s_copy_of_the_retire_comment(root, seed, caps
     assert seed.comments_of(700) == [message, message + "\n"]
 
 
+def test_a_zero_padded_retire_retires_the_issue_s_own_breakdown(root, seed, capsys):
+    message = ("This ticket was retired: its spec, #12, changed and will be broken down into"
+               " tickets again.")
+    seed.issue(12, "open")
+    seed.body(12, "# Spec\n\n## Ticket\n\nBuild it.\n")
+    seed.issue(120, "open")
+    seed.issue(121, "closed")
+    seed.comment(121, "fake-gh", "2026-01-01T00:00:00Z", message)
+    for n in (120, 121):
+        seed.sub_issue(12, n)
+    (root / ".orchestrator" / "breakdown" / "12").mkdir(parents=True)
+    (root / ".orchestrator" / "breakdown" / "12" / "order").write_text("1\n")
+    saved_report(root, 12).parent.mkdir(parents=True)
+    saved_report(root, 12).write_text("R\n")
+
+    assert orch_ticket(root, seed, "retire", "012") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert (seed.comments_of(120), seed.comments_of(121)) == ([message], [message])
+    assert seed.sub_issues_of(12) == [] and seed.body_of(12) == "# Spec\n"
+    assert sorted(p.relative_to(root / ".orchestrator").as_posix()
+                  for p in (root / ".orchestrator").rglob("*")) == ["breakdown", "reports"]
+
+
 # --- ticket reset -----------------------------------------------------------------------
 
 
@@ -609,6 +654,21 @@ def test_reset_through_the_noun_reopens_the_closed_and_drops_their_reports(root,
     assert capsys.readouterr() == ("", "")
     assert [seed.state_of(n) for n in (600, 601, 602)] == ["OPEN"] * 3
     assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == ["602.md"]
+
+
+def test_a_zero_padded_reset_drops_the_issue_s_own_report(root, seed, capsys):
+    seed.issue(12, "open")
+    seed.issue(120, "closed")
+    seed.sub_issue(12, 120)
+    saved_report(root, 12).parent.mkdir(parents=True)
+    for n in (12, 120):
+        saved_report(root, n).write_text("R\n")
+
+    assert orch_ticket(root, seed, "reset", "012") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert seed.state_of(120) == "OPEN"
+    assert list(saved_report(root, 12).parent.iterdir()) == []
 
 
 # --- usage lines ------------------------------------------------------------------------

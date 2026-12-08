@@ -253,6 +253,16 @@ def test_publish_opens_into_the_base_recorded_for_its_branch_with_a_refs_line(
     assert seed.pr_body_of(23) == "Refs #16\n\n" + COMPLETE_BODY
 
 
+def test_publish_of_a_zero_padded_issue_closes_the_issue_github_numbers(
+        tmp_path, root, github, seed, capsys):
+    git = checkout_git(root, QUICK_BRANCH)
+
+    assert publish(tmp_path, github, git, issue="016") == 0
+
+    assert capsys.readouterr() == ("23\n", "")
+    assert seed.pr_body_of(23) == "Closes #16\n\n" + COMPLETE_BODY
+
+
 @SESSIONS
 def test_publish_draft_opens_a_draft_recorded_on_the_branch(tmp_path, root, github, seed,
                                                             capsys, env):

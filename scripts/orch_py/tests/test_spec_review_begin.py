@@ -112,6 +112,18 @@ def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_step(
     assert state_json(root).read_bytes() == before
 
 
+def test_a_zero_padded_issue_is_the_flow_s_issue_and_refused(root, capsys):
+    flow_state(root, "implement", 14)
+    seed_review(root)
+
+    assert begin(root, "014") == 1
+
+    assert capsys.readouterr() == (
+        "", "orch: " + HOLDS["implement"] % COMMANDS[("implement", False)] + "\n")
+    assert (review_dir(root) / "spec.md").read_text() == "stale\n"
+    assert not review_dir(root, "014").exists()
+
+
 def test_a_flow_at_a_phase_outside_the_flow_s_phases_is_refused_pointing_at_doctor(root, capsys):
     flow_state(root, "bogus", 14)
     seed_review(root)

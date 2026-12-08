@@ -260,6 +260,14 @@ def test_pr_keeps_only_the_findings_filed_from_that_pr(seed, capsys):
     assert capsys.readouterr().out == "7\t8\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
 
 
+def test_a_zero_padded_pr_lists_that_prs_findings(seed, capsys):
+    finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
+    finding(seed, 7, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD, pr="12")
+
+    assert scan(seed, "--pr", "012") == 0
+    assert capsys.readouterr().out == "7\t12\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
+
+
 def test_all_lists_every_open_filed_finding_with_its_triage_state(seed, capsys):
     finding(seed, 20, ["review:nit"], "`src/other.sh:2` at " + HEAD)
     finding(seed, 21, ["review:major", "ready-for-human", "bug", "needs-info"],
@@ -293,11 +301,11 @@ def test_an_explicit_finding_is_scanned_alone(seed, capsys):
     assert capsys.readouterr().out == "2\t7\tsrc/app.sh:3\tunchanged\t-\tneeds-triage\n"
 
 
-def test_an_explicit_finding_is_printed_as_given_leading_zeros_kept(seed, capsys):
+def test_an_explicit_finding_is_printed_canonically_leading_zeros_dropped(seed, capsys):
     finding(seed, 5, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
 
     assert scan(seed, "05") == 0
-    assert capsys.readouterr().out == "05\t7\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
+    assert capsys.readouterr().out == "5\t7\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
 
 
 @pytest.mark.parametrize("argv", [["--all", "8"], ["8", "--all"]])

@@ -5,11 +5,13 @@ run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with two exceptions. A new bundle reads every member before
+`orch:` messages, with three exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
-one's member check can be the error named. And a new bundle reads no member's
+one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
-count - and dies on none of its failures.
+count - and dies on none of its failures. And every issue and PR number given
+as an argument is read in canonical form (canonical_number), so `scan 05`
+prints the finding as 5, where bash printed 05.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -28,7 +30,7 @@ import tempfile
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
-from orch.common import die, plain_number, read_raw, temp_text_file
+from orch.common import canonical_number, die, plain_number, read_raw, temp_text_file
 from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
@@ -134,8 +136,8 @@ class FindingTriage:
         triage = self.triage_labels.label("needs-triage")
         # A listed finding is read by its listing, labels and body together;
         # an explicit one by its single read, where it is checked. Each is
-        # keyed by its number as it prints: an explicit one as given, leading
-        # zeros kept, as the bash noun printed it.
+        # keyed by its number as it prints: an explicit one canonicalized by
+        # scan_args, leading zeros dropped, so it prints as GitHub's number.
         found: Dict[str, Tuple[List[str], str]] = {}
         if issue:
             labels, body = open_issue_read(
@@ -539,10 +541,10 @@ def bundle_args(
     args: List[str],
 ) -> Tuple[Optional[str], str, str, str, str, List[str]]:
     """bundle's title (None when not given), body file, state, category,
-    --into bundle and members, each "" when not given. Dies with the usage
-    on an option with no value, on no member, on a member or bundle that is
-    not a plain number, or on --into given with any option of the new
-    form."""
+    --into bundle and members, each "" when not given, the numbers in
+    canonical form. Dies with the usage on an option with no value, on no
+    member, on a member or bundle that is not a plain number, or on --into
+    given with any option of the new form."""
     values: Dict[str, str] = {}
     title: Optional[str] = None
     members: List[str] = []
@@ -562,10 +564,13 @@ def bundle_args(
         i += 1
     if not members or not all(plain_number(m) for m in members):
         die(BUNDLE_USAGE)
+    members = [canonical_number(m) for m in members]
     path, state, category, into = (values.get(flag, "") for flag in (
         "--body-file", "--state", "--category", "--into"))
     if into and (not plain_number(into) or title is not None or path or state or category):
         die(BUNDLE_USAGE)
+    if into:
+        into = canonical_number(into)
     return title, path, state, category, into, members
 
 
@@ -577,8 +582,9 @@ def bundled_marker(b: str):
 
 def scan_args(args: List[str]) -> Tuple[bool, str, str]:
     """scan's arguments: whether --all is given, the explicit issue and the
-    --pr filter, each "" when not given. Dies with the usage on any other
-    shape, or on an issue or a PR that is not a plain number."""
+    --pr filter, each "" when not given, the numbers in canonical form.
+    Dies with the usage on any other shape, or on an issue or a PR that is
+    not a plain number."""
     every, pr_filter, rest = False, "", []
     i = 0
     while i < len(args):
@@ -600,6 +606,10 @@ def scan_args(args: List[str]) -> Tuple[bool, str, str]:
     issue = rest[0] if rest else ""
     if (issue or pr_filter) and not plain_number(issue + pr_filter):
         die(SCAN_USAGE)
+    if issue:
+        issue = canonical_number(issue)
+    if pr_filter:
+        pr_filter = canonical_number(pr_filter)
     return every, issue, pr_filter
 
 

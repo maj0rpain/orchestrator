@@ -21,7 +21,9 @@ on, and returns the exit code; every error dies through orch.common.die, with
 bash's messages and in bash's order of guards and side effects, in a plain and
 an autopilot session. Each verb reads its flow state once. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
-bash.
+bash. One departure: `review retire <n>` and `review ci <pr>` read their
+number in canonical form (canonical_number), so the messages and paths naming
+it give it without leading zeros, where bash kept them as written.
 
 The verbs `begin`, `path`, `terminal`, `resume` and `retire` read the
 review-record module (orch/review_record.py): the review loop's
@@ -36,9 +38,9 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.common import (SPACE, SPACE_CLASS, die, fenced, file_lines, int_as_test_reads,
-                         lines_of, lines_print, list_join, plain_number, read_raw, rm_f_or_die,
-                         stdout_write, trim, warn)
+from orch.common import (SPACE, SPACE_CLASS, canonical_number, die, fenced, file_lines,
+                         int_as_test_reads, lines_of, lines_print, list_join, plain_number,
+                         read_raw, rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
@@ -258,7 +260,7 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     if pr_arg is not None and not plain_number(pr_arg):
         die("not a PR number: %s" % pr_arg, 2)
     if pr_arg is not None:
-        pr = pr_arg
+        pr = canonical_number(pr_arg)
     else:
         pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 2)["pr"]
         require_value("pr", pr, 2)
