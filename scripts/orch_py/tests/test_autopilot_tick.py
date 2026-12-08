@@ -192,11 +192,14 @@ class Ticker:
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
-    def tick_run(self, sleep=lambda _: None, env=None):
+    def tick_run(self, sleep=lambda _: None):
         """A TickRun on this checkout as its main checkout, at the fixed
-        clock, its sleep <sleep>, its Autopilot on <env> (the checkout's env
-        when none is given)."""
-        env = self.env if env is None else env
+        clock, its sleep <sleep>, its Autopilot on the checkout's env."""
+        return self.tick_run_on(self.env, sleep)
+
+    def tick_run_on(self, env, sleep):
+        """A TickRun on this checkout as its main checkout, at the fixed
+        clock, its sleep <sleep>, its Autopilot on <env>."""
         ap = autopilot.Autopilot(self.main, self.git, env, None, None, self.clock,
                                  self.children, sleep)
         return autopilot.TickRun(ap, self.main, None)
@@ -213,7 +216,7 @@ class Ticker:
         env = dict(self.env)
         env.pop("ORCH_GH_LIMIT_WAIT")
         slept = []
-        autopilot.github_pause_wait(self.tick_run(slept.append, env), wait)
+        autopilot.github_pause_wait(self.tick_run_on(env, slept.append), wait)
         return slept
 
     def labels(self, n):

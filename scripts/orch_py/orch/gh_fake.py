@@ -813,9 +813,11 @@ def _comments(n: int, directory: str) -> List[dict]:
 class FakeGh:
     """The fake operations on the store at <store>. <env> holds the knobs
     the rate-limit handling and the listing read; <pin>, when given, answers
-    pin() as the real adapter's does and its git adapter the main checkout an
-    autopilot process's limit record is written under, else the repo is
-    taken as resolved and the main checkout as unreadable."""
+    pin() as the real adapter's does, else the repo is taken as resolved.
+    The limit record's main checkout defaults to the pin's git adapter's
+    answer, or with no pin to unreadable; a tick or a run replaces that
+    default with its own resolved main checkout through
+    orch.autopilot.tick_run_of."""
 
     def __init__(
         self,
