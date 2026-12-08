@@ -30,7 +30,6 @@ from orch.common import (
     mkdir_p_or_die,
     read_raw,
     rm_f_or_die,
-    stdout_write,
     text_file_write,
     warn,
 )
