@@ -1,9 +1,9 @@
 """Contract tests of the real gh adapter (ADR-0033): each gh operation run
 against a fixture gh on PATH that answers by exact argv, proving the argv it
 hands gh, how it reads the answer, the repo pin and its remedy, the rate-limit
-handling and the `gh could not <action>` death. The claim list and the claim
-delete, the two git-backed operations, run instead against a real bare origin
-under tmp_path."""
+handling and the `gh could not <action>` death. The claim list, the claim
+create and the claim delete, the three git-backed operations, run instead
+against a real bare origin under tmp_path."""
 from __future__ import annotations
 
 import json
@@ -14,10 +14,11 @@ import pytest
 from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
                      parse_user, pools_parse)
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
-from conftest import GITHUB_LIMIT_LINE, died_of, git_identity, origin_clone, run_git
+from conftest import (GITHUB_LIMIT_LINE, copied_origin, died_of, git_identity, origin_clone,
+                      repository_overrides_cleared, run_git)
 
 FORK = "https://github.com/fork/widgets.git"
 BODY = ["issue", "view", "5", "--json", "body", "--jq", ".body"]
@@ -1871,15 +1872,36 @@ def test_a_limit_given_up_on_dies_carrying_the_limit_message(fixture_gh, capsys)
 # --- the claim delete ------------------------------------------------------------
 
 
+def claim_template_repositories(base):
+    """A bare origin at <base>/origin.git and a clone of it at <base>/clone,
+    git's background maintenance off in both, so none is still writing in a
+    template while a test copies it: the clone's path."""
+    origin, root = base / "origin.git", base / "clone"
+    origin_clone(origin, root)
+    for repository in (origin, root):
+        run_git(repository, "config", "maintenance.auto", "false")
+        run_git(repository, "config", "gc.auto", "0")
+    return root
+
+
+@pytest.fixture(scope="module")
+def claimed_template(tmp_path_factory):
+    """The claimed fixture's repositories, built once for the module: their
+    directory."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("claimed")
+        root = claim_template_repositories(base)
+        run_git(root, "commit", "-q", "--allow-empty", "-m", "claim")
+        run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/5")
+    return base
+
+
 @pytest.fixture
-def claimed(tmp_path):
+def claimed(claimed_template, tmp_path):
     """A clone of a bare origin under tmp_path, origin holding a claim on #5:
     (origin's path, the real adapter on the clone)."""
-    origin, root = tmp_path / "origin.git", tmp_path / "clone"
-    git = origin_clone(origin, root)
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "claim")
-    run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/5")
-    return origin, Gh(RepoPin({}, git), {})
+    origin = copied_origin(claimed_template, tmp_path, "clone")
+    return origin, Gh(RepoPin({}, Git(cwd=str(tmp_path / "clone"))), {})
 
 
 def origin_gone(origin):
@@ -1929,17 +1951,27 @@ def claim_pushed(root, n, host, pid, phase, started):
     run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/%d" % n)
 
 
+@pytest.fixture(scope="module")
+def claims_template(tmp_path_factory):
+    """The claims fixture's repositories, built once for the module: their
+    directory."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("claims")
+        root = claim_template_repositories(base)
+        claim_pushed(root, 12, "thirdhost", 7, "review", "2020-01-01T00:00:00Z")
+        claim_pushed(root, 5, "otherhost", 5, "spec", "2021-01-01T00:00:00Z")
+        claim_pushed(root, 9, "myhost", 1, "implement", "2022-01-01T00:00:00Z")
+    return base
+
+
 @pytest.fixture
-def claims(tmp_path):
+def claims(claims_template, tmp_path):
     """A clone of a bare origin under tmp_path, origin holding claims on
     #12, #5 and #9, made in that order: (origin's path, the clone's path,
     the real adapter on the clone)."""
-    origin, root = tmp_path / "origin.git", tmp_path / "clone"
-    git = origin_clone(origin, root)
-    claim_pushed(root, 12, "thirdhost", 7, "review", "2020-01-01T00:00:00Z")
-    claim_pushed(root, 5, "otherhost", 5, "spec", "2021-01-01T00:00:00Z")
-    claim_pushed(root, 9, "myhost", 1, "implement", "2022-01-01T00:00:00Z")
-    return origin, root, Gh(RepoPin({}, git), {})
+    origin = copied_origin(claims_template, tmp_path, "clone")
+    root = tmp_path / "clone"
+    return origin, root, Gh(RepoPin({}, Git(cwd=str(root))), {})
 
 
 def test_the_claim_list_reads_each_claim_s_message_in_issue_order(claims):

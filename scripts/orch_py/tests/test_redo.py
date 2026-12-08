@@ -8,8 +8,8 @@ ticket reopen. `redo spec`: each refusal in its guard order, a clean redo and
 --new-issue, the markers moved aside, the breakdown retire (#334) and the
 implement-attempt retire (#1910). Both redos per handoff mode (#1820), the
 single closing write and its failure, the single state read, a resumed
-rerun after a death at each step, and a recorded issue or PR that is no
-number reaching gh as it is."""
+rerun after a death at one of four steps, and a recorded issue or PR that
+is no number reaching gh as it is."""
 from __future__ import annotations
 
 import json
@@ -922,10 +922,10 @@ def test_redo_spec_opens_the_state_file_once_before_its_last_refusal(
     assert opens.count == 1
 
 
-# --- a resumed rerun after a death at each step -------------------------------
-# redo review's steps in order - the handoff retire, the PR close, the branch
-# retire's push, the ticket reopen, the review records' move - each made to
-# die once; the rerun then finishes the redo as a clean one would.
+# --- a resumed rerun after a death at one of four steps -----------------------
+# Four of redo review's steps in order - the PR close, the branch retire's
+# push, the ticket reopen, the review records' move - each made to die once;
+# the rerun then finishes the redo as a clean one would.
 
 def _taken_review_folder(root, seed, git):
     record(root, 5, "taken", under="pre-redo-1")

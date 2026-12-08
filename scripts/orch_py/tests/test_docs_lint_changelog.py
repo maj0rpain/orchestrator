@@ -4,9 +4,12 @@ git repos, its parent lookup faked with FakeGh. Each test asserts only what a
 rule returns."""
 from __future__ import annotations
 
+import shutil
+
 import pytest
 
-from conftest import answered, committed, git_repo, lines, lint_section, run_git, write
+from conftest import (answered, committed, git_repo, lines, lint_section,
+                      repository_overrides_cleared, run_git, write)
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -93,18 +96,28 @@ def test_an_entry_holding_only_a_deeper_heading_is_not_empty(tmp_path):
 BUMPED_BY_HAND = "; the version-bump Action bumps it on merge"
 
 
-@pytest.fixture
-def repo(tmp_path):
+@pytest.fixture(scope="module")
+def template(tmp_path_factory):
     """A git repo whose main branch holds both manifests at 4.5.6, a
     CHANGELOG topped by ## 4.5.6, and one fragment not yet bumped,
-    changelog.d/7.md; checked out on a pr branch made from main."""
+    changelog.d/7.md; checked out on a pr branch made from main. Built once
+    per module, for repo to copy: its root."""
+    root = tmp_path_factory.mktemp("changelog") / "repo"
+    with repository_overrides_cleared():
+        git_repo(root)
+        run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+        changelog_root(root, "4.5.6", "# Changelog", "", "## 4.5.6", "", "Old.", "", "## 4.5.5",
+                       "", "Older.")
+        committed(root, {"changelog.d/7.md": "bump: patch\n\nMerged, not yet bumped.\n"}, "main")
+        run_git(root, "checkout", "-qb", "pr")
+    return root
+
+
+@pytest.fixture
+def repo(tmp_path, template):
+    """A copy of <template> of this test's own, to change: its root."""
     root = tmp_path / "repo"
-    git_repo(root)
-    run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-    changelog_root(root, "4.5.6", "# Changelog", "", "## 4.5.6", "", "Old.", "", "## 4.5.5", "",
-                   "Older.")
-    committed(root, {"changelog.d/7.md": "bump: patch\n\nMerged, not yet bumped.\n"}, "main")
-    run_git(root, "checkout", "-qb", "pr")
+    shutil.copytree(str(template), str(root), symlinks=True)
     return root
 
 

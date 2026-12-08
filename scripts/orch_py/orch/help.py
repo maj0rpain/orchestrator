@@ -376,14 +376,15 @@ orch.sh - deterministic operations for the orchestrator flow
   issue comment <n> <file>    post <file> as a comment on issue <n>,
                               recording no state
   issue comments <n> <file> [--with-spec-review]
-                              write every comment on issue <n> to <file>, in
-                              order, each opened by a line
+                              write every trusted comment on issue <n> to
+                              <file>, in order, each opened by a line
                               <!-- comment @<login> <createdAt> --> - recording
-                              no state; a comment whose body opens with the
-                              ## Spec review heading is left out; no comments
-                              is an empty file; with --with-spec-review,
-                              comments opening with the ## Spec review
-                              heading are kept
+                              no state; comments from other authors are
+                              dropped with an orch: line on stderr; a comment
+                              whose body opens with the ## Spec review heading
+                              is left out; no comments is an empty file; with
+                              --with-spec-review, comments opening with the
+                              ## Spec review heading are kept
   issue triage <n> [--override]
                               move open issue <n> to ready-for-agent, removing
                               its other triage labels, verify by reading the
@@ -462,12 +463,14 @@ orch.sh - deterministic operations for the orchestrator flow
                               the branch has no open PR, 2 when GitHub
                               cannot be read, the post fails, or the call
                               is wrong (no file, detached HEAD)
-  pr comments <file>          write every comment on the current branch's
-                              open PR to <file>, as issue comments does -
-                              recording no state; no comments is an empty
-                              file. Exits 1 writing nothing when the branch
-                              has no open PR, 2 when GitHub cannot be read
-                              or the call is wrong
+  pr comments <file>          write every trusted comment on the current
+                              branch's open PR to <file>, as issue comments
+                              does - recording no state; comments from other
+                              authors are dropped with an orch: line on
+                              stderr; no comments is an empty file. Exits 1
+                              writing nothing when the branch has no open PR,
+                              2 when GitHub cannot be read or the call is
+                              wrong
   pr read <issue> <file>      write the body of the open PR whose issue line
                               is `Closes #<issue>` or `Refs #<issue>`, a
                               `---` line, then its diff, to <file> -
@@ -792,8 +795,10 @@ orch.sh - deterministic operations for the orchestrator flow
   spec fetch <file>           write the spec issue's body to <file>
   spec update <file>          replace the spec issue's body with <file>
   spec comment <file>         post <file> as a comment on the spec issue
-  spec comments <file>        write every comment on the spec issue to
-                              <file>, as issue comments does
+  spec comments <file>        write every trusted comment on the spec issue
+                              to <file>, as issue comments does; comments
+                              from other authors are dropped with an orch:
+                              line on stderr
                               all four act on the active flow's issue,
                               refusing once the flow is done; for any other
                               issue use issue <op> <n> <file>
@@ -951,10 +956,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               block/unblock, then the body, then any ticket
                               retire, then the comment, then the changelog
                               appended to <dir>/settled.md, then, last, an
-                              empty <dir>/round-complete. The issue is state's,
-                              through spec update/comment, or --issue's,
-                              through issue update/comment, never reading
-                              state.json. Each GitHub write lands in
+                              empty <dir>/round-complete. The issue is state's
+                              (read once from state.json, refusing a done
+                              flow) or --issue's (state.json never read);
+                              either way the body and comment go through
+                              issue update/comment. Each GitHub write lands in
                               <dir>/applied.log; a failed one dies naming those
                               landed. A completed round is refused, and so is
                               an applied.log that no saved answer resumes
