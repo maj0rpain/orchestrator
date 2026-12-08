@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.66
+
+The help-listing and help-spelling tests now run in-process instead of through `orch.sh`, with no behaviour change.
+
 ## 7.3.65
 
 The autopilot container's ten read-only default-start checks now share one start: one test makes the default start through the entrypoint's `main` and asserts every check on what it left, instead of ten tests each paying for the same start. Every case stays asserted at the same seam. No behaviour change.
