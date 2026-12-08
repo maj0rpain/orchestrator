@@ -50,9 +50,9 @@ import time
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import spec_review_apply, spec_round
-from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
-                         read_raw, require_poll_knobs, rm_f_or_die, stdout_write, text_file_write,
-                         warn)
+from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, lines_print,
+                         plain_number, read_raw, require_poll_knobs, rm_f_or_die, stdout_write,
+                         text_file_write, warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
 from orch.git import Git
@@ -235,7 +235,7 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
         lines.append("Plan handoff: " + plan)
     lines += [prompt_line("Settled", spec_round.Round(directory).path(spec_round.ROUND_SETTLED)),
               "Findings file: %s/lens-%s.md" % (directory, lens)]
-    stdout_write("".join(line + "\n" for line in lines))
+    lines_print(lines)
     return 0
 
 

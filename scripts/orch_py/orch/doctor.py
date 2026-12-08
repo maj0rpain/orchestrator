@@ -38,6 +38,7 @@ from orch import agent, glossary
 from orch.autopilot import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
+from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
                          fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
@@ -50,7 +51,7 @@ from orch.host import flow_cmd, host_detect
 from orch.liveness import issue_alive
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review import ci_probe, standards_resolve_source
+from orch.review import standards_resolve_source
 from orch.review_record import review_budget_fallback, review_terminal_report
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
@@ -1236,7 +1237,7 @@ def check_flow_review_budget(d: Doctor) -> None:
 
 def check_flow_review_ci(d: Doctor) -> None:
     """The loop requires CI green before it marks the PR ready, so the
-    review module's ci_probe over the required checks is the loop's read of
+    CI module's ci_probe over the required checks is the loop's read of
     exactly this, asked once: a snapshot, never the live loop's grace."""
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
@@ -1297,16 +1298,16 @@ def check_flow_handoffs(d: Doctor) -> None:
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)
-    store = handoff_store(d.env, d.root, lambda: d.gh)
+    store = handoff_store(d.env, d.root, lambda: d.gh, issue_of=lambda: issue)
     if due:
-        ready, finding = store.ready(issue)
+        ready, finding = store.ready()
         if ready == Readiness.NOT_READY:
             d.fail(finding)
             d.remedy(flow_cmd(d.env, "abort"))
             return
         if ready == Readiness.READY_IF_GH and not d.gh_gate():
             return
-        fetched, reason = store.fetch_due(phase, issue)
+        fetched, reason = store.fetch_due(phase)
         if fetched == Fetch.COPY_UNWRITTEN:
             d.fail("could not write the copies of issue #%s's handoff comments to %s"
                    % (issue, handoff_scratch_dir(d.root)))
@@ -1319,7 +1320,7 @@ def check_flow_handoffs(d: Doctor) -> None:
     for name in due:
         path, present = store.fetched(name)
         if not present:
-            d.fail(store.doctor_missing(name, issue))
+            d.fail(store.doctor_missing(name))
             d.remedy(flow_cmd(d.env, "redo"))
             continue
         lines, _ = handoff_report(path, state_file, d.env, name)
