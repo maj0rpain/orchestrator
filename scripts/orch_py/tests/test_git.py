@@ -713,6 +713,26 @@ def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
     assert fails_alike(git, "config_value", "orchestrator.unset") is None
 
 
+def test_a_padded_config_value_reads_back_trimmed_from_a_real_repo_and_the_fake(config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.route", "  worktree  ")
+    fake = FakeGit(local_config={"orchestrator.route": "  worktree  "})
+
+    assert [git.config_value("orchestrator.route") for git in (real, fake)] == [
+        "worktree", "worktree"]
+
+
+def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_fake(
+        config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--global", "orchestrator.parallel", "2")
+    run_git(root, "config", "--local", "orchestrator.parallel", "5")
+    fake = FakeGit(local_config={"orchestrator.parallel": "5"},
+                   global_config={"orchestrator.parallel": "2"})
+
+    assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
+
+
 def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, tmp_path):
     wt = worktree_add(worked, tmp_path / "wt", "-b", "side")
 
