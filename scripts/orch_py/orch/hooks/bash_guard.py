@@ -50,6 +50,7 @@ import json
 import re
 from typing import Mapping
 
+from orch.autopilot_session import autopilot_active
 from orch.common import SPACE
 from orch.hooks import bash_walk, core
 from orch.host import ANTIGRAVITY
@@ -211,7 +212,7 @@ def _scoped_command(stdin_text: str, env: Mapping[str, str]):
     if not isinstance(command, str):
         return None
     agent = data.get("agent_type")
-    if env.get("ORCH_AUTOPILOT") != "1" and not (
+    if not autopilot_active(env) and not (
             isinstance(agent, str) and agent.startswith(AGENT_PREFIXES)):
         return None
     return data, command
@@ -240,7 +241,7 @@ def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Res
     one decision that carries a rewritten command, also approves the call
     past agy's own permission check."""
     command = payload.tool_args.get("CommandLine")
-    in_scope = payload.subagent or env.get("ORCH_AUTOPILOT") == "1"
+    in_scope = payload.subagent or autopilot_active(env)
     if payload.tool != core.ANTIGRAVITY_SHELL_TOOL or not isinstance(command, str) or not in_scope:
         return core.Result()
     reason = _deny_reason(command, readers_wanted=True)

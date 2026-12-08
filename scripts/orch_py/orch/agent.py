@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -30,7 +29,6 @@ from orch.common import (
     mkdir_p_or_die,
     read_raw,
     rm_f_or_die,
-    stdout_write,
     text_file_write,
     warn,
 )
@@ -400,8 +398,8 @@ def _show(args: List[str], cache: ConfigCache) -> int:
     lines: List[str] = []
     for host, spec in HOST_SPECS.items():
         for role in AGENT_ROLES:
-            lines.append("%s%s %s\n" % (spec.line_prefix, role, agent_role_values(cache, host, role, "")))
-    stdout_write("".join(lines))
+            lines.append("%s%s %s" % (spec.line_prefix, role, agent_role_values(cache, host, role, "")))
+    lines_print(lines)
     return 0
 
 
@@ -413,11 +411,10 @@ def _get(args: List[str], cache: ConfigCache) -> int:
     else:
         die(usage)
     agent_require_role(role)
-    lines = [
-        "%s %s\n" % (kind, agent_effective(cache, kind, role, host))
+    lines_print([
+        "%s %s" % (kind, agent_effective(cache, kind, role, host))
         for kind in HOST_SPECS[host].kinds
-    ]
-    sys.stdout.write("".join(lines))
+    ])
     return 0
 
 
@@ -510,13 +507,13 @@ def _definition(args: List[str], cache: ConfigCache, plugin_root: str) -> int:
     if description is None:
         die("agent %s has no one-line description" % name)
     model = agent_effective(cache, "model", role, DEFINITION_HOST)
-    sys.stdout.write(
-        "name %s-defined\n"
-        "description %s\n"
-        "model %s\n"
+    lines_print([
+        "name %s-defined" % name,
+        "description %s" % description,
+        "model %s" % model,
         "system-prompt You are %s. Read %s and follow its body as your brief;"
-        " ignore its frontmatter.\n" % (name, description, model, name, path)
-    )
+        " ignore its frontmatter." % (name, path),
+    ])
     return 0
 
 

@@ -235,11 +235,13 @@ def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: s
         stdout_write("FAIL  handoff not found: %s\n" % path)
         return 2
     lines, status = handoff_report(path, state_file, env, name, autopilot)
+    shown = []
     for line in lines:
         if line.startswith("ok ") and show_ok == "ok":
-            stdout_write("ok    %s\n" % line[3:])
+            shown.append("ok    %s" % line[3:])
         elif line.startswith("FAIL "):
-            stdout_write("FAIL  %s\n" % line[5:])
+            shown.append("FAIL  %s" % line[5:])
+    lines_print(shown)
     return status
 
 

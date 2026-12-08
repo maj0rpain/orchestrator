@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.81
+
+Ten stdout sites that print a list of lines after every read is done now go through the common module's `lines_print`: `agent show`, `agent get` and `agent definition` (so the agent noun no longer calls `sys.stdout.write`), `handoff check`'s verdict lines, autopilot's candidates report and questions rows, breakdown publish's ticket numbers, `ticket next`, `ticket list` and the ticket-worktree listing. Every command's output is byte-identical; no behaviour change.
+
+## 7.3.80
+
+Finding triage's scan asks git whether a finding's filed SHA is an ancestor of the ref only when the Lines fate outcome reads the answer, and at most once per finding: lines a commit touched, a range past the file's end and a file changed only elsewhere no longer start an unread `git merge-base --is-ancestor` process. Every finding's Lines fate is unchanged.
+
 ## 7.3.79
 
 Fix four stale doc passages: CONTRIBUTING's Layout now names the test

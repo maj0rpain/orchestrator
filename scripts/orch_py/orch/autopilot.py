@@ -370,8 +370,8 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
         answer = verdict(gh, triage, n, rows.get(n))
         if answer.startswith("eligible"):
             eligible += 1
-        report.append("%d %s\n" % (n, answer))
-    stdout_write("".join(report))
+        report.append("%d %s" % (n, answer))
+    lines_print(report)
     return 0
 
 
@@ -590,7 +590,7 @@ def questions_verb(ap: Autopilot) -> int:
     if not lines:
         stdout_write("nothing pending: no open %s issue of an autopilot flow\n"
                      % STANDING_HUMAN_LABEL)
-    stdout_write("".join("%d\t%s\t%s\t%s\n" % line for line in lines))
+    lines_print(["%d\t%s\t%s\t%s" % line for line in lines])
     return 0
 
 

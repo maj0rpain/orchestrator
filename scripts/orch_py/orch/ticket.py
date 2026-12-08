@@ -53,9 +53,9 @@ from orch.branch import branch_issue_of, branch_kind, discard_own_branch_work, f
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_write_atomic,
-                         lines_of, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
-                         require_clean_tree, rm_f_or_die, rm_rf_or_die, state_word, stdout_write,
-                         subshell, temp_text_file, without_cr)
+                         lines_of, lines_print, mkdir_p_or_die, nonempty_file, plain_number,
+                         read_raw, require_clean_tree, rm_f_or_die, rm_rf_or_die, state_word,
+                         stdout_write, subshell, temp_text_file, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
@@ -546,8 +546,8 @@ def ticket_next(args: List[str], gh_of, _root: str) -> None:
     sub-issue GitHub gave no dependency summary for is never read as
     unblocked."""
     parent = _one_arg(args, "usage: orch.sh ticket next <parent>")
-    stdout_write("".join("%d\n" % row.number for row in ticket_sub_issues(gh_of(), parent)
-                         if row.state == "OPEN" and row.open_blockers == 0))
+    lines_print(["%d" % row.number for row in ticket_sub_issues(gh_of(), parent)
+                 if row.state == "OPEN" and row.open_blockers == 0])
 
 
 def ticket_list(args: List[str], gh_of, _root: str) -> None:
@@ -556,8 +556,8 @@ def ticket_list(args: List[str], gh_of, _root: str) -> None:
     a spec review finds the tickets its accepted edits touch without calling
     a sub-issue endpoint."""
     parent = _one_arg(args, "usage: orch.sh ticket list <parent>")
-    stdout_write("".join("%d %s\n" % (row.number, state_word(row.state))
-                         for row in ticket_sub_issues(gh_of(), parent)))
+    lines_print(["%d %s" % (row.number, state_word(row.state))
+                 for row in ticket_sub_issues(gh_of(), parent)])
 
 
 def ticket_parent(args: List[str], gh_of, _root: str) -> None:
