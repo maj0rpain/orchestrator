@@ -133,8 +133,27 @@ prints `spec`.
    **`complete`** means the issue already has a whole ticket breakdown - as for
    a blueprint adopted at init, one a step-0c rewrite kept, or one published
    in full; a default `redo spec` retires the breakdown first, so it never
-   reaches this answer. Skip the breakdown and ask nothing: step 4's spec
-   review may already have reconciled the breakdown with the edits it applied.
+   reaches this answer. When a save point is present, `breakdown state`
+   answers it from that save point without reading GitHub, so first check
+   that the breakdown is still there, as quick implementation's step 3 does:
+   run `bash "$ORCH" ticket exists <spec issue>`.
+   - **Exit 0** (it prints `sub-issues` or `collapsed`): skip the breakdown
+     and ask nothing: step 4's spec review may already have reconciled the
+     breakdown with the edits it applied. The word is not kept: the
+     implement phase's step 3 runs `ticket exists` itself.
+   - **Exit 1**: stop, leaving the state where it is. Say that the save
+     point records a published breakdown the spec issue no longer has - a
+     retire that died before removing it - and that
+     `bash "$ORCH" ticket retire <spec issue>` finishes that retire, after
+     which a rerun of the spec phase breaks the issue down again. Never
+     treat it as `none`: `breakdown publish` would resume the stale saved
+     draft and create nothing.
+   - **Any other exit**: GitHub could not be read, or the command was
+     misused. Stop, leaving the state where it is, say what blocked, and
+     offer `/orchestrator:abort`.
+
+   In an autopilot flow these stops ask nothing, as the **Exit 2** stop
+   below does.
 
    **`partial`** means a breakdown was approved and saved but not fully
    published: run `bash "$ORCH" breakdown publish <spec issue> <saved draft>`

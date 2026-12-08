@@ -300,7 +300,11 @@ so the global config it writes is the test's own.
   the calls back. `orch.docker.adapter` picks the fake whenever
   `ORCH_DOCKER_FAKE_STORE` is set, so a test that runs a script as a process
   reaches it too; the module's docstring lists the canned files.
-- In `conftest.py`: `clean_env`, autouse, clears the variables that would
+- In `conftest.py`: `repository_overrides_unset`, session-scoped and
+  autouse, clears git's repository overrides (`REPOSITORY_OVERRIDES`) for the
+  whole session, before any fixture is set up, in each xdist worker too, so no
+  fixture or test builds its repository in the caller's;
+  `clean_env`, autouse, clears the variables that would
   change what a test resolves, sets `GIT_TERMINAL_PROMPT=0` so git never
   blocks prompting on a PTY, and puts the real-gh guard first on `PATH`,
   failing a test that reaches gh; `fixture_gh` is a fixture gh answering by
