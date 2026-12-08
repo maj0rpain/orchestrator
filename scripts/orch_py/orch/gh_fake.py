@@ -105,11 +105,13 @@ adapter's parser refuses PR #0 there:
   next_pr           the number the next opened PR takes; absent, one past
                     the highest issue or PR number the store holds
   subs/<parent>     the parent's sub-issues, one number per line, in the
-                    order they were linked. Every read of it raises GhFailed
-                    on a line that is not a plain number
+                    order they were linked. The sub-issue listings and the
+                    parent lookups skip an empty line and raise GhFailed on
+                    one that is not a plain number
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
-                    order the edges were added. Every read of it raises
-                    GhFailed on a line that is not a plain number
+                    order the edges were added. The blocker listings and the
+                    open-blocker counts skip an empty line and raise GhFailed
+                    on one that is not a plain number
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
                     (every file under fail/ and lag/ is fault injection a

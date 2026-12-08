@@ -573,8 +573,8 @@ def test_a_stored_empty_closing_line_is_skipped(seed, store):
 
 
 def seed_parent_of_blocked(seed, store, *blockers):
-    """Issue #4 under parent #9, blocked by #5 and #7, its blocked_by/4 holding
-    <blockers>, one a line, as given."""
+    """Issues #4, #5, #7 and #9, #4 a sub-issue of #9, its blocked_by/4
+    holding <blockers>, one a line, as given."""
     for n in (4, 5, 7, 9):
         seed.issue(n, "open")
     seed.sub_issue(9, 4)
