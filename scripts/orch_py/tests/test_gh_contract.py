@@ -12,7 +12,7 @@ import os
 import pytest
 
 from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
-                     MergedPrHead, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
+                     MergedPr, MergedPrHead, OpenPr, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
                      parse_user, pools_parse)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -1226,8 +1226,28 @@ def test_prs_open_mergeability_lists_every_open_pr_s_head_and_mergeability_unfil
     fixture_gh.reply(open_mergeability_argv("7"), "")
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
-        "12\torch/3-x\tCONFLICTING\ttrue", "4\torch/5-y\tUNKNOWN\tfalse"]
+        OpenPr(12, "orch/3-x", "CONFLICTING", True), OpenPr(4, "orch/5-y", "UNKNOWN", False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_mergeability() == []
+
+
+def test_an_open_mergeability_line_reads_a_missing_field_as_empty_and_drops_one_too_many(
+        fixture_gh):
+    fixture_gh.reply(open_mergeability_argv(), "12\ttrue\n\n4\torch/5-y\tfalse\n"
+                                               "6\torch/7-z\tMERGEABLE\textra\tfalse\n")
+
+    assert real_gh(fixture_gh).prs_open_mergeability() == [
+        OpenPr(12, "", "", True), OpenPr(4, "orch/5-y", "", False),
+        OpenPr(6, "orch/7-z", "MERGEABLE", False)]
+
+
+@pytest.mark.parametrize("line", ["12", "\t\t\t", "x12\torch/3-x\tMERGEABLE\tfalse",
+                                  "12\torch/3-x\tMERGEABLE\tmaybe",
+                                  "12\torch/3-x\tMERGEABLE\tfalse\textra"])
+def test_an_open_mergeability_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(open_mergeability_argv(), "4\torch/5-y\tUNKNOWN\tfalse\n%s\n" % line)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_open_mergeability()
 
 
 MERGED_CLOSING_JQ = ('.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergedAt)\\t'
@@ -1235,18 +1255,48 @@ MERGED_CLOSING_JQ = ('.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergedAt)\\t'
                      '\\(.isCrossRepository)"')
 
 
-def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
-    argv = ["pr", "list", "--base", "main", "--state", "merged",
-            "--search", "merged:>=2026-03-01T00:00:00Z sort:created-desc", "--limit", "1000",
-            "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
-            "--jq", MERGED_CLOSING_JQ]
-    fixture_gh.reply(argv, "9\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse\n"
-                           "8\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue\n")
+MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
+MERGED_CLOSING_ARGV = ["pr", "list", "--base", "main", "--state", "merged",
+                       "--search", "merged:>=%s sort:created-desc" % MERGED_CLOSING_SINCE,
+                       "--limit", "1000",
+                       "--json",
+                       "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
+                       "--jq", MERGED_CLOSING_JQ]
 
-    assert real_gh(fixture_gh).prs_merged_closing("main", "2026-03-01T00:00:00Z") == [
-        "9\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse",
-        "8\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue",
+
+def merged_closing(fixture_gh, answer):
+    """prs_merged_closing into main since MERGED_CLOSING_SINCE, gh
+    answering <answer>."""
+    fixture_gh.reply(MERGED_CLOSING_ARGV, answer)
+    return real_gh(fixture_gh).prs_merged_closing("main", MERGED_CLOSING_SINCE)
+
+
+def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
+    assert merged_closing(fixture_gh, "9\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse\n"
+                                      "8\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue\n") == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False),
+        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
     ]
+
+
+def test_a_merged_closing_line_reads_a_missing_field_as_empty_and_drops_one_too_many(
+        fixture_gh):
+    assert merged_closing(fixture_gh, "9\torch/5-x\tfalse\n\n"
+                                      "8\tquick/6-y\t2026-03-01T00:00:00Z\t5,,7,\textra\ttrue\n"
+                                      ) == [
+        MergedPr(9, "orch/5-x", "", (), False),
+        MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (5, 7), True),
+    ]
+
+
+@pytest.mark.parametrize("line", [
+    "9", "\t\t\t\t", "x9\torch/5-x\t2026-03-02T00:00:00Z\t5\tfalse",
+    "9\torch/5-x\t2026-03-02T00:00:00Z\t5\tmaybe", "9\torch/5-x\t2026-03-02T00:00:00Z\t5,x\tfalse",
+    "9\torch/5-x\t2026-03-02T00:00:00Z\t5\tfalse\textra",
+], ids=["short", "tabs", "number", "flag", "closing", "too-many"])
+def test_a_merged_closing_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    with pytest.raises(Unparsed):
+        merged_closing(fixture_gh, "8\tquick/6-y\t2026-03-01T00:00:00Z\t\tfalse\n%s\n" % line)
 
 
 def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fixture_gh):

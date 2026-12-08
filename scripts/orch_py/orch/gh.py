@@ -135,6 +135,32 @@ class MergedPrHead(NamedTuple):
     cross_repository: bool
 
 
+class OpenPr(NamedTuple):
+    """One PR of the open PRs with their mergeability: its number, its head
+    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN, ""
+    where gh's line gave none - and whether it comes from a fork
+    (isCrossRepository)."""
+
+    number: int
+    head: str
+    mergeable: str
+    cross_repository: bool
+
+
+class MergedPr(NamedTuple):
+    """One PR of the merged PRs with their closing issues: its number, its
+    head branch, its merge time (a UTC timestamp), its closing issues - the
+    numbers of its closingIssuesReferences, empty for none - and whether it
+    comes from a fork (isCrossRepository). A field gh's line gave none of
+    is ""."""
+
+    number: int
+    head: str
+    merged_at: str
+    closing: Tuple[int, ...]
+    cross_repository: bool
+
+
 # The GraphQL query behind pr_commits_checked, as the bash adapter had it: one
 # line, so a logged argv stays one line. A rollup's contexts are the commit's check runs
 # and commit statuses together; null where it has none.
@@ -493,6 +519,35 @@ def parse_merged_pr_heads(text: str) -> List[MergedPrHead]:
         if line:
             number, (head_oid,), cross = _pr_line(line, 1)
             rows.append(MergedPrHead(number, head_oid, cross))
+    return rows
+
+
+def parse_open_prs(text: str) -> List[OpenPr]:
+    """prs_open_mergeability's `<number><TAB><head branch><TAB><mergeable>
+    <TAB><flag>` lines as OpenPr records, an empty line skipped; Unparsed on
+    a line that does not parse (_pr_line)."""
+    rows = []
+    for line in _captured_lines(text):
+        if line:
+            number, (head, mergeable), cross = _pr_line(line, 2)
+            rows.append(OpenPr(number, head, mergeable, cross))
+    return rows
+
+
+def parse_merged_prs(text: str) -> List[MergedPr]:
+    """prs_merged_closing's `<number><TAB><head branch><TAB><mergedAt><TAB>
+    <closing issues><TAB><flag>` lines as MergedPr records, the closing
+    issues comma-separated, an empty one skipped, an empty line skipped.
+    Unparsed on a line that does not parse (_pr_line) or a closing issue
+    that is not a plain number."""
+    rows = []
+    for line in _captured_lines(text):
+        if line:
+            number, (head, merged_at, closing), cross = _pr_line(line, 3)
+            issues = [issue for issue in closing.split(",") if issue]
+            if not all(plain_number(issue) for issue in issues):
+                raise Unparsed("gh answered a PR line that does not parse: " + line)
+            rows.append(MergedPr(number, head, merged_at, tuple(map(int, issues)), cross))
     return rows
 
 
@@ -1209,13 +1264,14 @@ class Gh:
              "--jq", '.[] | "\\(.number)\\t\\(.body | @json)\\t\\(.isCrossRepository)"']
         ))
 
-    def prs_open_mergeability(self) -> List[str]:
-        """Every open PR, newest first and cut at the issue-list limit, one
-        line each as gh prints it, `<number><TAB><head branch><TAB>
-        <mergeable><TAB><flag>` - mergeable gh's MERGEABLE, CONFLICTING or
-        UNKNOWN, the flag isCrossRepository - unfiltered: trust_filter_prs
-        drops the fork PRs. Sync detection's one read a tick (#2325)."""
-        return _captured_lines(self._gh(
+    def prs_open_mergeability(self) -> List[OpenPr]:
+        """Every open PR, newest first and cut at the issue-list limit, as
+        OpenPr records read from gh's `<number><TAB><head branch><TAB>
+        <mergeable><TAB><flag>` lines - mergeable gh's MERGEABLE, CONFLICTING
+        or UNKNOWN, the flag isCrossRepository (parse_open_prs, Unparsed on a
+        line that does not parse) - unfiltered: trust_filter_prs drops the
+        fork PRs. Sync detection's one read a tick (#2325)."""
+        return parse_open_prs(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefName,mergeable,isCrossRepository",
              "--jq", '.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergeable)'
@@ -1237,15 +1293,16 @@ class Gh:
              "--jq", '.[] | "\\(.number)\\t\\(.headRefOid)\\t\\(.isCrossRepository)"']
         ))
 
-    def prs_merged_closing(self, base: str, since: str) -> List[str]:
+    def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
-        <since>, newest created first and cut at the issue-list limit, one
-        line each as gh prints it, `<number><TAB><head branch><TAB><mergedAt>
-        <TAB><closing issues><TAB><flag>` - the closing issues the numbers of
-        its closingIssuesReferences, comma-separated, empty for none -
-        unfiltered: trust_filter_prs drops the fork PRs. The merged-PR
-        backstop's one read (#2478), bounded by <since> (#3061)."""
-        return _captured_lines(self._gh(
+        <since>, newest created first and cut at the issue-list limit, as
+        MergedPr records read from gh's `<number><TAB><head branch><TAB>
+        <mergedAt><TAB><closing issues><TAB><flag>` lines - the closing
+        issues the numbers of its closingIssuesReferences, comma-separated,
+        empty for none (parse_merged_prs, Unparsed on a line that does not
+        parse) - unfiltered: trust_filter_prs drops the fork PRs. The
+        merged-PR backstop's one read (#2478), bounded by <since> (#3061)."""
+        return parse_merged_prs(self._gh(
             ["pr", "list", "--base", base, "--state", "merged",
              "--search", "merged:>=%s sort:created-desc" % since,
              "--limit", str(issue_list_limit(self.env)),

@@ -10,8 +10,8 @@ import threading
 import pytest
 
 from conftest import snapshot, until, writable_after, write, write_files
-from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPrHead,
-                     StateRow, SubIssue, Unparsed, adapter)
+from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
+                     MergedPrHead, OpenPr, StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -534,7 +534,9 @@ def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
 @pytest.mark.parametrize("state, read", [
     ("open", lambda gh: gh.prs_open("topic")),
     ("merged", lambda gh: gh.prs_merged("topic", "main")),
-], ids=["open", "merged"])
+    ("open", lambda gh: gh.prs_open_mergeability()),
+    ("merged", lambda gh: gh.prs_merged_closing("main", "1970-01-01T00:00:00Z")),
+], ids=["open", "merged", "open-mergeability", "merged-closing"])
 def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, state, read):
     seed.pr(4, state, "topic", "main")
     seed.pr_cross(4, "maybe")
@@ -1031,8 +1033,8 @@ def test_the_pr_listings_of_a_seeded_store_read_as_gh_lists_them(seed, store):
 
     assert gh.prs_open_bodies() == ['9\t""\ttrue', '4\t"Refs #3\\r\\n\\nBody\\t\\"q\\""\tfalse']
     assert gh.prs_merged_closing("main", "2026-03-01T00:00:00Z") == [
-        "11\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue",
-        "10\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse"]
+        MergedPr(11, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
+        MergedPr(10, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False)]
     assert gh.prs_merged_bodies("main") == "Refs #8\n\nCloses #5\n"
 
 
@@ -1049,8 +1051,8 @@ def test_the_label_details_and_open_mergeability_of_a_seeded_store(seed, store):
 
     one = [("Bug", "d73a4a", "Something is wrong")]
     assert (gh.labels_detail(1), gh.labels_detail(1000)) == (one, one + [("bare", "ededed", "")])
-    assert gh.prs_open_mergeability() == ["9\tfork\tUNKNOWN\ttrue",
-                                          "4\torch/3-x\tCONFLICTING\tfalse"]
+    assert gh.prs_open_mergeability() == [OpenPr(9, "fork", "UNKNOWN", True),
+                                          OpenPr(4, "orch/3-x", "CONFLICTING", False)]
     assert (held(store, "labels"), held(store, "prs", 4, "mergeable")) == (
         "Bug\td73a4a\tSomething is wrong\nbare\tededed\t\n", "CONFLICTING\n")
 

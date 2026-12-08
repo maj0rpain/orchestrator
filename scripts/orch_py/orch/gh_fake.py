@@ -211,7 +211,7 @@ from orch import gh as real
 from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
                          rm_f_or_raise, rm_rf_or_raise, stderr_write)
 from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
-                     MergedPrHead, StateRow, Unparsed)
+                     MergedPr, MergedPrHead, OpenPr, StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
@@ -656,10 +656,10 @@ def _closing_write(store: str, n: int, closing: Sequence[int]) -> None:
     file_write(_pr_path(store, n, "closing"), "".join("%d\n" % i for i in closing))
 
 
-def _closing(store: str, n: int) -> List[str]:
+def _closing(store: str, n: int) -> Tuple[int, ...]:
     """The issue numbers PR #n's closingIssuesReferences lists in the store
-    at <store>, as stored; none where it is absent."""
-    return file_lines(_pr_path(store, n, "closing"))
+    at <store>; none where it is absent."""
+    return tuple(int(issue) for issue in file_lines(_pr_path(store, n, "closing")))
 
 
 def _cross_repository_write(store: str, n: int, flag: str) -> None:
@@ -1401,14 +1401,13 @@ class FakeGh:
                                _cross_repository(self.store, n))
                 for n in self._prs("OPEN")]
 
-    def prs_open_mergeability(self) -> List[str]:
-        """Every open PR, newest first, each `<number><TAB><head><TAB>
-        <mergeable><TAB><flag>`, the mergeable the stored mergeable file
-        (UNKNOWN where unset), the flag as stored (_cross_repository)."""
+    def prs_open_mergeability(self) -> List[OpenPr]:
+        """Every open PR, newest first, as OpenPr records, the mergeable the
+        stored mergeable file (UNKNOWN where unset), the flag as prs_open
+        reads it."""
         self._failing("adapter_prs_open_mergeability")
-        return ["\t".join([str(n), _pr_head(self.store, n) or "",
-                           _mergeable(self.store, n),
-                           _cross_repository(self.store, n)])
+        return [OpenPr(n, _pr_head(self.store, n) or "", _mergeable(self.store, n),
+                       _cross_repository_flag(self.store, n))
                 for n in self._prs("OPEN")]
 
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
@@ -1421,12 +1420,11 @@ class FakeGh:
                 if _pr_head(self.store, n) == head
                 and _pr_base(self.store, n) == base]
 
-    def prs_merged_closing(self, base: str, since: str) -> List[str]:
+    def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
-        first, each `<number><TAB><head><TAB><mergedAt><TAB><closing><TAB>
-        <flag>` - the stored merged_at (the epoch where unset), the stored
-        closing numbers comma-joined, the flag as stored
-        (_cross_repository)."""
+        first, as MergedPr records - the stored merged_at (the epoch where
+        unset), the stored closing numbers, the flag as prs_open reads
+        it."""
         self._failing("adapter_prs_merged_closing")
         rows = []
         for n in self._prs("MERGED"):
@@ -1435,9 +1433,8 @@ class FakeGh:
             merged_at = _merged_at(self.store, n)
             if merged_at < since:
                 continue
-            rows.append("\t".join([str(n), _pr_head(self.store, n) or "", merged_at,
-                                   ",".join(_closing(self.store, n)),
-                                   _cross_repository(self.store, n)]))
+            rows.append(MergedPr(n, _pr_head(self.store, n) or "", merged_at,
+                                 _closing(self.store, n), _cross_repository_flag(self.store, n)))
         return rows
 
     def prs_merged_bodies(self, base: str) -> str:
