@@ -1299,7 +1299,7 @@ def check_flow_handoffs(d: Doctor) -> None:
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)
-    store = handoff_store(d.env, d.root, lambda: d.gh, issue_of=lambda: issue)
+    store = handoff_store(d.env, d.root, lambda: d.gh, issue=issue)
     if due:
         ready, finding = store.ready()
         if ready == Readiness.NOT_READY:

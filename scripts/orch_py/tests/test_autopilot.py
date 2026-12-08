@@ -20,7 +20,7 @@ from conftest import (CLAUDE, GH_502, SESSIONS, died_of, flow_state, labels_doc,
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
-from orch.phases import PHASE_TABLE
+from orch.phases import handoff_sections
 
 ORIGIN = "https://github.com/o/r.git"
 VERBS = ("show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask|answer|reenter"
@@ -262,7 +262,7 @@ def plan_text(block=None, host_fallbacks=True):
     fallbacks among them unless <host_fallbacks> is false, which a checkout
     with no flow state requires - with the `## Autopilot` block's body
     <block> when one is given."""
-    sections = next(row.sections for row in PHASE_TABLE if row.handoff == "01-plan.md")
+    sections = handoff_sections("01-plan.md")
     if host_fallbacks:
         sections += ("Host fallbacks",)
     text = "".join("## %s\nPlaceholder for %s.\n\n" % (s, s) for s in sections)
