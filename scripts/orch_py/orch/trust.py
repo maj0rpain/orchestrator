@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot import autopilot_active
-from orch.common import plain_number, warn
-from orch.gh import GhFailed, Unparsed, gh_reason
+from orch.common import warn
+from orch.gh import GhFailed, gh_reason
 
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
@@ -36,39 +36,16 @@ def filter_comments(n: str, comments: List[dict]) -> List[dict]:
 
 
 def trust_filter_prs(subject: str, prs: Sequence[PrRecord]) -> List[PrRecord]:
-    """An adapter's PR records without the fork PRs (cross_repository
+    """The gh adapter's PR records - ListedPr, OpenPrBody, OpenPr,
+    MergedPrHead or MergedPr - without the fork PRs (cross_repository
     true), in order. <subject> is the branch or `#<issue>` the PRs were
     looked up for: when it dropped any, one `orch: ignored N PR(s) from
-    forks for <subject>` line. A listing not yet moved to records hands
-    its lines instead, which _trust_filter_lines reads."""
-    if any(isinstance(pr, str) for pr in prs):
-        return _trust_filter_lines(subject, prs)
+    forks for <subject>` line."""
     kept = [pr for pr in prs if not pr.cross_repository]
-    _warn_forks(subject, len(prs) - len(kept))
-    return kept
-
-
-def _trust_filter_lines(subject: str, lines: Sequence[str]) -> List[str]:
-    """An adapter's PR lines, each `<number>[<TAB><field>...]<TAB><flag>`,
-    as the same lines without the flag and without the fork PRs (flag
-    `true`), in order; empty lines are skipped. The fork PRs dropped are
-    reported as trust_filter_prs reports them. Unparsed, saying nothing,
-    when a line's first field is no PR number or its last is neither `true`
-    nor `false`."""
-    rows = [line.split("\t") for line in lines if line]
-    for fields in rows:
-        if not plain_number(fields[0]) or len(fields) < 2 or fields[-1] not in ("true", "false"):
-            raise Unparsed("a PR line that does not parse")
-    kept = ["\t".join(fields[:-1]) for fields in rows if fields[-1] == "false"]
-    _warn_forks(subject, len(rows) - len(kept))
-    return kept
-
-
-def _warn_forks(subject: str, dropped: int) -> None:
-    """The fork-PR filter's one line, when it dropped any PR for
-    <subject>."""
+    dropped = len(prs) - len(kept)
     if dropped:
         warn("ignored %d PR(s) from forks for %s" % (dropped, subject))
+    return kept
 
 
 class Untrusted(NamedTuple):

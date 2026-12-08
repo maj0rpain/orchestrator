@@ -43,7 +43,6 @@ orch/review.py's ci_ready_gate.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
@@ -56,8 +55,8 @@ from orch.autopilot import iso_epoch
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
-from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, jq_tostring,
-                         lines_of, plain_number, read_raw, stdout_write, temp_text_file, warn)
+from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
+                         plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
@@ -753,25 +752,12 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def listed_body(encoded: str) -> str:
-    """A PR body as the open-PR listing carries it, a JSON string, decoded
-    as `jq -r .` decodes it under a `$(...)` capture: every trailing newline
-    dropped. A body that decodes to an array or object is written as jq's
-    tostring writes it, compact on one line, where `jq -r` would pretty-print
-    it: GitHub answers neither here. Unparsed when it is no JSON."""
-    try:
-        value = json.loads(encoded)
-    except ValueError:
-        raise Unparsed("a body that is no JSON") from None
-    return jq_tostring(value).rstrip("\n")
-
-
 def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     """`pr read <issue> <file>`: writes the body of the open PR whose body
     opens with the issue line `Closes #<issue>` or `Refs #<issue>` (the
     newest, where several do), a `---` line, then its diff, to <file>. One
-    listing carries every body; only the winner's diff is read apart. Every
-    listed line must read, whichever issue its body names. A fork PR is
+    listing carries every body; only the winner's diff is read apart. The
+    whole listing must parse, whichever issue each body names. A fork PR is
     ignored, with one stderr line, as the Trust module's PR filter words
     it."""
     if len(args) != 2:
@@ -781,33 +767,18 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         die("not an issue number: " + issue_text)
     # The number without its leading zeros: 012 is issue 12, never octal.
     issue = int(issue_text)
-    unread = "the open PRs for issue #%d could not be read" % issue
-    lines = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies)
-    named: List[str] = []
-    bodies: Dict[int, str] = {}
+    try:
+        prs = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies)
+    except Unparsed:
+        die("the open PRs for issue #%d could not be read" % issue)
     wanted = ("Closes #%d" % issue, "Refs #%d" % issue)
-    for line in lines:
-        # As bash's `IFS=$'\t' read -r pr enc flag` splits it: a run of tabs
-        # is one separator, the last field takes the rest.
-        fields = re.split(r"\t+", line.strip("\t"), maxsplit=2) + ["", ""]
-        number, encoded, flag = fields[:3]
-        if not number:
-            continue
-        if not is_positive_int(number) or flag not in ("true", "false"):
-            die(unread)
-        try:
-            body = listed_body(encoded)
-        except Unparsed:
-            die(unread)
-        if first_line(body) in wanted:
-            named.append("%d\t%s" % (int(number), flag))
-            bodies[int(number)] = body
+    named = [pr for pr in prs if first_line(pr.body) in wanted]
     kept = trust_filter_prs("#%d" % issue, named)
     if not kept:
         die("no open PR closes or refers to issue #%d" % issue)
-    found = int(kept[0])
-    diff = gh_or_die("read the diff of PR #%d" % found, cmd.gh().pr_diff, found)
-    text = (bodies[found] + "\n\n---\n" + diff).rstrip("\n") + "\n"
+    found = kept[0]
+    diff = gh_or_die("read the diff of PR #%d" % found.number, cmd.gh().pr_diff, found.number)
+    text = (found.body + "\n\n---\n" + diff).rstrip("\n") + "\n"
     if not file_write_atomic(path, text):
         die("could not write " + path)
     return None

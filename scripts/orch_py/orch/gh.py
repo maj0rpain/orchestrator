@@ -45,8 +45,8 @@ from typing import (
 )
 
 from orch.autopilot import epoch_iso, github_limit_record
-from orch.common import (JqUnreadable, die, jq_alternative, jq_field, jq_tostring, lines_of,
-                         message_line, plain_number, warn)
+from orch.common import (JqUnreadable, die, is_positive_int, jq_alternative, jq_field,
+                         jq_tostring, lines_of, message_line, plain_number, warn)
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -122,6 +122,16 @@ class ListedPr(NamedTuple):
     comes from a fork (isCrossRepository)."""
 
     number: int
+    cross_repository: bool
+
+
+class OpenPrBody(NamedTuple):
+    """One PR of the open PRs with their bodies: its number, its body -
+    every trailing newline dropped - and whether it comes from a fork
+    (isCrossRepository)."""
+
+    number: int
+    body: str
     cross_repository: bool
 
 
@@ -507,6 +517,33 @@ def parse_listed_prs(text: str) -> List[ListedPr]:
         if line:
             number, _, cross = _pr_line(line, 0)
             rows.append(ListedPr(number, cross))
+    return rows
+
+
+def parse_open_pr_bodies(text: str) -> List[OpenPrBody]:
+    """prs_open_bodies' `<number><TAB><body><TAB><flag>` lines as
+    OpenPrBody records, split as bash's `IFS=$'\t' read -r` split them: a
+    run of tabs one separator, the flag taking the rest of the line, and a
+    line with no number skipped. The body, a JSON string, is decoded as
+    `jq -r .` decodes it under a `$(...)` capture, every trailing newline
+    dropped; one that decodes to an array or object is written as jq's
+    tostring writes it, compact on one line: GitHub answers neither here.
+    Unparsed on a number that is not a positive integer, a flag neither
+    `true` nor `false` - a line with a field beyond its three among them -
+    or a body that is not JSON."""
+    rows = []
+    for line in _captured_lines(text):
+        fields = re.split(r"\t+", line.strip("\t"), maxsplit=2) + ["", ""]
+        number, encoded, flag = fields[:3]
+        if not number:
+            continue
+        if not is_positive_int(number) or flag not in ("true", "false"):
+            raise Unparsed("gh answered a PR line that does not parse: " + line)
+        try:
+            body = jq_tostring(json.loads(encoded)).rstrip("\n")
+        except ValueError:
+            raise Unparsed("gh answered a PR body that is not JSON: " + line) from None
+        rows.append(OpenPrBody(int(number), body, flag == "true"))
     return rows
 
 
@@ -1252,13 +1289,14 @@ class Gh:
                     "--jq", '.[] | "\\(.number)\\t\\(.isCrossRepository)"']
         ))
 
-    def prs_open_bodies(self) -> List[str]:
-        """Every open PR, newest first and cut at the issue-list limit, one
-        line each as gh prints it, `<number><TAB><body><TAB><flag>` - the
-        body a JSON string (jq's @json), so a multi-line body stays on its
-        line, the flag isCrossRepository - unfiltered: the caller decodes the
-        body, and trust_filter_prs drops the fork PRs."""
-        return _captured_lines(self._gh(
+    def prs_open_bodies(self) -> List[OpenPrBody]:
+        """Every open PR, newest first and cut at the issue-list limit, as
+        OpenPrBody records read from gh's `<number><TAB><body><TAB><flag>`
+        lines - the body a JSON string (jq's @json), so a multi-line body
+        stays on its line, the flag isCrossRepository (parse_open_pr_bodies,
+        Unparsed on a line that does not parse) - unfiltered:
+        trust_filter_prs drops the fork PRs. pr read's one listing."""
+        return parse_open_pr_bodies(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,body,isCrossRepository",
              "--jq", '.[] | "\\(.number)\\t\\(.body | @json)\\t\\(.isCrossRepository)"']

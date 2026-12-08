@@ -45,7 +45,8 @@ or PR number, so no per-issue or per-PR field is spelt there.
 The store's layout (#280), the one statement of it. An issue, PR,
 sub-issue or claim listing reads only the entries named by a canonical
 number, the name int() writes back unchanged, so 007 is skipped and 0 is
-kept:
+kept - the open PRs with their bodies then raise Unparsed, as the adapter's
+parser refuses PR #0 there:
 
   labels           one label per line,
                    "<name><TAB><colour><TAB><description>";
@@ -97,9 +98,8 @@ kept:
                     the PR's k-th comment, its files as an issue comment's
   prs/<n>/cross_repository
                     true when the PR comes from a fork; absent, false. The
-                    PR listings answering records read it as a bool and
-                    raise Unparsed on a flag neither true nor false; the
-                    others answer it as stored
+                    PR listings read it as a bool and raise Unparsed on a
+                    flag neither true nor false
   next_pr           the number the next opened PR takes; absent, one past
                     the highest issue or PR number the store holds
   subs/<parent>     the parent's sub-issues, one number per line, in the
@@ -200,7 +200,6 @@ kept:
 from __future__ import annotations
 
 import fnmatch
-import json
 import os
 import socket
 import stat
@@ -211,7 +210,7 @@ from orch import gh as real
 from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
                          rm_f_or_raise, rm_rf_or_raise, stderr_write)
 from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, StateRow, Unparsed)
+                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
@@ -667,18 +666,13 @@ def _cross_repository_write(store: str, n: int, flag: str) -> None:
     file_write(_pr_path(store, n, "cross_repository"), flag + "\n")
 
 
-def _cross_repository(store: str, n: int) -> str:
-    """PR #n's cross-repository flag in the store at <store>, as stored;
-    false where it is absent."""
-    cross = read_text(_pr_path(store, n, "cross_repository"))
-    return "false" if cross is None else cross
-
-
 def _cross_repository_flag(store: str, n: int) -> bool:
     """PR #n's cross-repository flag in the store at <store> as a bool,
     false where it is absent. Unparsed where it is stored as neither `true`
     nor `false`, as the adapter's parser refuses such a flag."""
-    cross = _cross_repository(store, n)
+    cross = read_text(_pr_path(store, n, "cross_repository"))
+    if cross is None:
+        return False
     if cross not in ("true", "false"):
         raise Unparsed("PR #%d's stored cross_repository flag is %r" % (n, cross))
     return cross == "true"
@@ -1391,15 +1385,20 @@ class FakeGh:
             if os.path.isdir(_pr_path(self.store, n)) and _pr_state(self.store, n) == state:
                 yield n
 
-    def prs_open_bodies(self) -> List[str]:
-        """Every open PR, newest first, each `<number><TAB><body><TAB><flag>`,
-        the stored body JSON-encoded as jq -Rs encodes it (an empty string
-        where unset), the flag the stored cross_repository file as stored
-        (_cross_repository)."""
+    def prs_open_bodies(self) -> List[OpenPrBody]:
+        """Every open PR, newest first, as OpenPrBody records - the stored
+        body with every trailing newline dropped, as the adapter's parser
+        drops them (empty where unset), the flag as prs_open reads it.
+        Unparsed when it holds an open PR #0, as the adapter's parser
+        refuses a number that is not a positive integer."""
         self._failing("adapter_prs_open_bodies")
-        return ["%d\t%s\t%s" % (n, json.dumps(_pr_body(self.store, n) or "", ensure_ascii=False),
-                               _cross_repository(self.store, n))
-                for n in self._prs("OPEN")]
+        rows = []
+        for n in self._prs("OPEN"):
+            if n == 0:
+                raise Unparsed("the open PRs with their bodies hold PR #0")
+            rows.append(OpenPrBody(n, (_pr_body(self.store, n) or "").rstrip("\n"),
+                                   _cross_repository_flag(self.store, n)))
+        return rows
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the

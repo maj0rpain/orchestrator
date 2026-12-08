@@ -12,7 +12,7 @@ import os
 import pytest
 
 from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
+                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
                      parse_user, pools_parse)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -1203,13 +1203,52 @@ def open_bodies_argv(limit="1000"):
             "--jq", '.[] | "\\(.number)\\t\\(.body | @json)\\t\\(.isCrossRepository)"']
 
 
-def test_prs_open_bodies_lists_every_open_pr_its_body_json_encoded_unfiltered(fixture_gh):
-    fixture_gh.reply(open_bodies_argv(), '12\t"Refs #3\\r\\n\\nBody"\ttrue\n4\t""\tfalse\n')
+def open_bodies(fixture_gh, answer):
+    """prs_open_bodies, gh answering <answer>."""
+    fixture_gh.reply(open_bodies_argv(), answer)
+    return real_gh(fixture_gh).prs_open_bodies()
+
+
+def test_prs_open_bodies_lists_every_open_pr_its_body_decoded_unfiltered(fixture_gh):
     fixture_gh.reply(open_bodies_argv("7"), "")
 
-    assert real_gh(fixture_gh).prs_open_bodies() == ['12\t"Refs #3\\r\\n\\nBody"\ttrue',
-                                                     '4\t""\tfalse']
+    assert open_bodies(fixture_gh, '12\t"Refs #3\\r\\n\\nBody\\n\\n"\ttrue\n4\t""\tfalse\n') == [
+        OpenPrBody(12, "Refs #3\r\n\nBody", True), OpenPrBody(4, "", False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_bodies() == []
+
+
+def test_an_open_bodies_number_with_leading_zeros_reads_as_its_integer(fixture_gh):
+    answer = '09\t"Refs #14"\tfalse\n010\t"Ten."\tfalse\n8\t"Eight."\tfalse\n'
+
+    assert open_bodies(fixture_gh, answer) == [
+        OpenPrBody(9, "Refs #14", False), OpenPrBody(10, "Ten.", False),
+        OpenPrBody(8, "Eight.", False)]
+
+
+@pytest.mark.parametrize("encoded, body", [
+    ('["Refs #12","\u00fc"]', '["Refs #12","\u00fc"]'),
+    ('{"body":"Refs #12"}', '{"body":"Refs #12"}'),
+    ("null", "null"),
+    ("4.5", "4.5"),
+], ids=["array", "object", "null", "number"])
+def test_an_open_bodies_body_that_is_no_string_reads_as_jq_s_compact_text(fixture_gh, encoded,
+                                                                         body):
+    assert open_bodies(fixture_gh, "57\t%s\tfalse\n" % encoded) == [OpenPrBody(57, body, False)]
+
+
+def test_an_open_bodies_line_splits_on_a_run_of_tabs_skipping_a_line_with_no_number(fixture_gh):
+    assert open_bodies(fixture_gh, '\t12\t\t"Refs #3"\t\ttrue\n\n\t\t\n4\t""\tfalse\n') == [
+        OpenPrBody(12, "Refs #3", True), OpenPrBody(4, "", False)]
+
+
+@pytest.mark.parametrize("line", [
+    "12", '12\t"x"', '12\t"x"\t', "x12\t\"x\"\tfalse", '0\t"x"\tfalse', '00\t"x"\tfalse',
+    '12\t"x"\tmaybe', "12\tnot json\tfalse", '12\t"x"\tfalse\textra',
+], ids=["number-only", "short", "short-tab", "number", "zero", "zeros", "flag", "json",
+        "too-many"])
+def test_an_open_bodies_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    with pytest.raises(Unparsed):
+        open_bodies(fixture_gh, '4\t""\tfalse\n%s\n' % line)
 
 
 def open_mergeability_argv(limit="1000"):

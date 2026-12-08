@@ -11,7 +11,7 @@ import pytest
 
 from conftest import snapshot, until, writable_after, write, write_files
 from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
-                     MergedPrHead, OpenPr, StateRow, SubIssue, Unparsed, adapter)
+                     MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -536,7 +536,8 @@ def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
     ("merged", lambda gh: gh.prs_merged("topic", "main")),
     ("open", lambda gh: gh.prs_open_mergeability()),
     ("merged", lambda gh: gh.prs_merged_closing("main", "1970-01-01T00:00:00Z")),
-], ids=["open", "merged", "open-mergeability", "merged-closing"])
+    ("open", lambda gh: gh.prs_open_bodies()),
+], ids=["open", "merged", "open-mergeability", "merged-closing", "open-bodies"])
 def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, state, read):
     seed.pr(4, state, "topic", "main")
     seed.pr_cross(4, "maybe")
@@ -774,6 +775,13 @@ def test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero(seed, stor
     seed_open_prs_beside_a_padded_one(seed, store)
 
     assert fake(store).prs_open("topic") == [ListedPr(7, False), ListedPr(0, False)]
+
+
+def test_the_open_bodies_listing_holding_pr_zero_is_unparsed(seed, store):
+    seed_open_prs_beside_a_padded_one(seed, store)
+
+    with pytest.raises(Unparsed):
+        fake(store).prs_open_bodies()
 
 
 def test_the_merged_pr_listing_keeps_pr_zero(seed, store):
@@ -1015,7 +1023,7 @@ def test_the_pr_reads_of_a_seeded_store_read_as_gh_answers_them(seed, store):
 
 def test_the_pr_listings_of_a_seeded_store_read_as_gh_lists_them(seed, store):
     seed.pr(4, "open", "topic", "main")
-    seed.pr_body(4, 'Refs #3\r\n\nBody\t"q"')
+    seed.pr_body(4, 'Refs #3\r\n\nBody\t"q"\n\n')
     seed.pr(9, "open", "fork", "main")
     seed.pr_cross(9)
     seed.pr(6, "closed", "old", "main")
@@ -1031,7 +1039,8 @@ def test_the_pr_listings_of_a_seeded_store_read_as_gh_lists_them(seed, store):
     seed.pr(13, "merged", "orch/9-w", "next")
     gh = fake(store)
 
-    assert gh.prs_open_bodies() == ['9\t""\ttrue', '4\t"Refs #3\\r\\n\\nBody\\t\\"q\\""\tfalse']
+    assert gh.prs_open_bodies() == [OpenPrBody(9, "", True),
+                                    OpenPrBody(4, 'Refs #3\r\n\nBody\t"q"', False)]
     assert gh.prs_merged_closing("main", "2026-03-01T00:00:00Z") == [
         MergedPr(11, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
         MergedPr(10, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False)]
