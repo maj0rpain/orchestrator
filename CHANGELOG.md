@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.52
+
+The repo's dev width hook no longer asks git for each changed file's repo root
+after a Bash call: every `.md` or `.sh` file the call changed is checked against
+the checkout root it already holds, so a call that touches many files starts no
+extra git process per file. A tracked file under a directory later made into its
+own repo with `git init` is now judged by the outer checkout's coverage. The
+width rule's per-file form without `--root` looks up each directory's repo root
+once per run rather than once per file.
+
 ## 7.3.51
 
 The autopilot concept that other modules read when they load - whether this is an autopilot session, the autopilot directory, the UTC stamps, every Limit pause file and the GitHub limit record - now lives in its own concept module, `orch.autopilot_session`. The plan's `## Autopilot` block report moved into `orch.handoff`, and the session log append moved into `orch.session_log`. Importing gh, liveness, trust, checkout, pr, phase, spec, spec review, doctor or handoff no longer loads the 2000-line autopilot noun, and the noun now imports its collaborators at module top, with no function-local imports and no `TYPE_CHECKING` block. Every command's output, exit codes, messages and pause files are unchanged.
