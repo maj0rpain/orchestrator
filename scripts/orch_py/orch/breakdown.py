@@ -18,13 +18,18 @@ It is parsed in memory by a copy of the awk parser the bash noun had, gone
 since the noun's cutover, with its messages and line numbers. Positions are
 text, in their canonical form (canonical_number) from the moment they are
 read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike.
+The save point's numbers file positions are read in canonical form too, when
+they are plain numbers, so a record an older version wrote as 01 is found for
+position 1; a position field that is not a plain number is kept as written and
+matches no draft position.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
 and `orch:` messages: publish dies with 1, state with 2, an unknown op with
 1. The one departure is those canonical positions, and the parent number read
 the same way: where bash kept them as written, a draft with `@@ blocked-by 01`
-against `@@ ticket 1` now publishes, and one with `@@ ticket 1` and
-`@@ ticket 01` dies as a position that appears twice.
+against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
+`@@ ticket 01` dies as a position that appears twice, and a resume finds a
+numbers record `01 <n> created` for position 1 and prints <n> once.
 """
 from __future__ import annotations
 
@@ -166,14 +171,22 @@ def breakdown_order(tickets: List[DraftTicket]) -> Tuple[List[str], Dict[str, Li
     return order, blockers
 
 
+def _recorded_position(field: str) -> str:
+    """A numbers line's position field in canonical form when it is a plain
+    number, so a record an older version wrote as 01 is position 1; any other
+    field as written, which matches no draft position."""
+    return canonical_number(field) if plain_number(field) else field
+
+
 def breakdown_number(numbers: str, k: str) -> Tuple[str, str]:
     """The number and status of the last line for position <k> in the
-    numbers file, both "" when there is none or the file is missing. Read
-    afresh at each call: a ticket's publish appends to it mid-loop."""
+    numbers file, both "" when there is none or the file is missing, each
+    line's position read by _recorded_position. Read afresh at each call: a
+    ticket's publish appends to it mid-loop."""
     found = ("", "")
     for line in file_lines(numbers):
         position, n, status = read_words(line, 3)
-        if position == k:
+        if _recorded_position(position) == k:
             found = (n, status)
     return found
 
@@ -196,11 +209,13 @@ def _save_draft(text: str, directory: str, saved: str) -> None:
 def _first_numbers(numbers: str) -> List[str]:
     """The first number recorded for each position, in the order the
     positions first appear in the numbers file, as bash's
-    `awk '!seen[$1]++ { print $2 }'` prints them."""
+    `awk '!seen[$1]++ { print $2 }'` prints them, each line's position read
+    by _recorded_position, so 01 and 1 are one position."""
     seen = set()
     out = []
     for line in file_lines(numbers):
-        position, n, _ = read_words(line, 3)
+        field, n, _ = read_words(line, 3)
+        position = _recorded_position(field)
         if position not in seen:
             seen.add(position)
             out.append(n)
