@@ -440,18 +440,13 @@ def test_only_the_version_line_is_edited_other_lines_with_the_old_version_untouc
 
 # --- a write or delete that fails after the checks --------------------------------
 
-def denied(*args, **kwargs):
-    """Fails as a file the run may not touch fails: EACCES."""
-    raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
-
-
 def failing_write(monkeypatch, path):
     """Makes opening <path> for a write fail, every other open the real one."""
     real_open = builtins.open
 
     def opened(file, mode="r", *args, **kwargs):
         if os.fspath(file) == str(path) and "w" in mode:
-            denied()
+            raise PermissionError(errno.EACCES, "Permission denied", file)
         return real_open(file, mode, *args, **kwargs)
     monkeypatch.setattr(builtins, "open", opened)
 
