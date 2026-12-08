@@ -185,8 +185,8 @@ def breakdown_number(numbers: str, k: str) -> Tuple[str, str]:
     ticket's publish appends to it mid-loop."""
     found = ("", "")
     for line in file_lines(numbers):
-        position, n, status = read_words(line, 3)
-        if _recorded_position(position) == k:
+        field, n, status = read_words(line, 3)
+        if _recorded_position(field) == k:
             found = (n, status)
     return found
 
