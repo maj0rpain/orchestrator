@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.48
+
+The busy-checkout and discard checks now read every fact of the checkout they judge - its branch, its working tree, a merge or rebase in progress - at the checkout's own root, whatever checkout of the same repository the git adapter runs in. The planning-allowlist scan takes the checkout's root, and the git adapter's top-level dirty-path read is replaced by one run in the checkout it names. Every current caller already judged the checkout its git adapter runs in, so no behaviour changes.
+
 ## 7.3.47
 
 The Handoff store is bound to the flow's issue once, when `handoff_store`
