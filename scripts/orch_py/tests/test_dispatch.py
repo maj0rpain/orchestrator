@@ -1,16 +1,19 @@
 """orch.sh end to end, run through a real bash and python3: its python3
-check, and its handoff of every argument to the orch package, run as `python3
--m orch` would be, through the entry script orch_entry.py (ADR-0067) - the
-exit status passed through, the PATH python3 with site-packages disabled, a
-caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
-colon, a symlinked install, help's text and the deaths outside a checkout. Each
-noun's own behaviour is asserted in-process in its own test module, and
-test_entry_point.py routes every noun; the few checks here that need a real
-process ride on a noun: a real git history, two streams interleaved, a live
-run stopped, SIGPIPE. The other Python entry scripts' below-3.9 refusals run
-here too. Each orch.sh run is against a fake store seeded in the layout
-orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in a
-checkout under tmp_path but for the deaths outside a checkout."""
+refusal, `orch.sh doctor`'s and `orch.sh health`'s among them (naming the
+install, for a python3 missing or older than 3.9), and its handoff of every
+argument to the orch package, run as `python3 -m orch` would be, through the
+entry script orch_entry.py (ADR-0067) - the exit status passed through, the
+PATH python3 with site-packages disabled, a caller's directory shadowing
+nothing, PYTHONPATH and a plugin root holding a colon, a symlinked install,
+help's text and the deaths outside a checkout. Each noun's own behaviour is
+asserted in-process in its own test module, and test_entry_point.py routes
+every noun; the few checks here that need a real process ride on a noun: a
+real git history, two streams interleaved, a live run stopped, SIGPIPE. The
+other Python entry scripts - hook.py, autopilot_container.py and
+autopilot-up.py - are run here directly under a python3 older than 3.9, for
+what each does there. Each orch.sh run is against a fake store seeded in the
+layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in
+a checkout under tmp_path but for the deaths outside a checkout."""
 from __future__ import annotations
 
 import json
@@ -48,6 +51,16 @@ def repo(tmp_path):
     root = tmp_path / "repo"
     git_repo(root, "https://github.com/acme/widgets.git")
     return root
+
+
+@pytest.fixture(scope="module")
+def no_python3_path(tmp_path_factory, real_gh_guard):
+    """The test PATH with no python3 on it, built once for the module: its
+    commands depend only on the process PATH, and no test writes into its
+    link directories. It is built before clean_env runs, so the real-gh
+    guard's bin is put first here, as clean_env puts it on every test's."""
+    return "%s%s%s" % (real_gh_guard / "bin", os.pathsep,
+                       path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
 
 
 def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=(), joined=False):
@@ -88,13 +101,14 @@ def test_issue_ready_exits_2_when_github_cannot_answer(tmp_path, repo, seed):
         "", "orch: gh could not read issue #12: HTTP 502: Bad Gateway\n", 2)
 
 
-def test_a_converted_verb_dies_before_doing_anything_without_python3(tmp_path, repo, seed):
+def test_a_converted_verb_dies_before_doing_anything_without_python3(
+        tmp_path, repo, seed, no_python3_path):
     seed.issue(12, "open")
     note = tmp_path / "note.md"
     note.write_text("A note.\n")
 
     answer = orch_sh(tmp_path, repo, seed, "issue", "comment", "12", str(note),
-                     path=path_without(tmp_path, "python3"))
+                     path=no_python3_path)
 
     assert answer == ("", "orch: orch.sh issue needs python3 3.9 or newer (found none)"
                           " - run orch.sh doctor\n", 1)
@@ -146,12 +160,6 @@ OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh 
 GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 
 
-def test_help_names_no_suite_cost(tmp_path, repo, seed):
-    out, _, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert code == 0 and "suite-cost" not in out
-
-
 @pytest.fixture
 def outside(tmp_path):
     """A directory in no repository, tmp_path/outside: its real path."""
@@ -184,15 +192,16 @@ def test_an_oldpwd_in_no_checkout_gives_the_generic_remedy(tmp_path, outside, se
 
 @pytest.mark.parametrize("argv, named", [((), "help"), (("bogus",), "bogus")],
                          ids=["no-noun", "unknown-noun"])
-def test_without_python3_a_run_is_refused_naming_its_noun(tmp_path, repo, seed, argv, named):
-    assert orch_sh(tmp_path, repo, seed, *argv, path=path_without(tmp_path, "python3")) == (
+def test_without_python3_a_run_is_refused_naming_its_noun(
+        tmp_path, repo, seed, no_python3_path, argv, named):
+    assert orch_sh(tmp_path, repo, seed, *argv, path=no_python3_path) == (
         "", "orch: orch.sh %s needs python3 3.9 or newer (found none) - run orch.sh doctor\n"
         % named, 1)
 
 
 def test_without_python3_a_run_outside_a_checkout_gets_the_python3_refusal(
-        tmp_path, outside, seed):
-    assert orch_sh(tmp_path, outside, seed, "status", path=path_without(tmp_path, "python3")) == (
+        tmp_path, outside, seed, no_python3_path):
+    assert orch_sh(tmp_path, outside, seed, "status", path=no_python3_path) == (
         "", "orch: orch.sh status needs python3 3.9 or newer (found none) - run orch.sh doctor\n",
         1)
 
@@ -290,66 +299,6 @@ def test_verification_stop_stops_a_live_run_through_the_dispatch(tmp_path, repo,
             pass
 
 
-def test_help_lists_both_verification_verbs_and_no_runner_entry_point(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-    lines = [line for line in out.splitlines() if "verification" in line]
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[:2] for line in lines if line.startswith("  verification ")] == [
-        ["verification", "run"], ["verification", "stop"]]
-    assert "ORCH_WAIT_BLOCK" in out
-    for name in ("orch.verification", "runner_main", "__main__", "RUNNER_BOOTSTRAP"):
-        assert name not in out
-
-
-# --- review-pass -------------------------------------------------------------
-
-
-def test_help_lists_both_review_pass_verbs(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[:3] for line in out.splitlines()
-            if line.startswith("  review-pass ")] == [
-        ["review-pass", "begin", "<issue>"], ["review-pass", "known-items", "<issue>"]]
-
-
-# --- spec-review -------------------------------------------------------------
-
-
-def test_help_lists_all_five_spec_review_verbs(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[1] for line in out.splitlines()
-            if line.startswith("  spec-review ")] == [
-        "begin", "check", "wait", "prompt", "apply", "apply"]
-
-
-# --- spec --------------------------------------------------------------------
-
-
-def test_help_lists_every_spec_verb(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[1] for line in out.splitlines() if line.startswith("  spec ")] == [
-        "fetch", "update", "comment", "comments", "pause", "pause", "round-dir", "round"]
-
-
-# --- parallel and route ------------------------------------------------------
-
-
-def test_help_lists_parallel_show_beside_base_and_route_show(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-    lines = out.splitlines()
-    after_base_clear = next(i for i, line in enumerate(lines) if line.startswith("  base clear"))
-
-    assert (err, code) == ("", 0)
-    assert any(line.startswith("  parallel show ") for line in lines[after_base_clear:][:4])
-    assert any(line.startswith("  route show ") for line in lines)
-
-
 # --- glossary -----------------------------------------------------------------
 
 # Two entries, the second with an avoided alias.
@@ -369,17 +318,6 @@ def test_glossary_show_warns_of_a_missing_term_after_the_entries_it_found(
     assert answer == (FLOW_ENTRY + "\n" + ROUND_ENTRY
                       + "orch: no glossary entry for 'Nonesuch'\n"
                       "orch: no glossary entry for 'Other'\n", "", 1)
-
-
-def test_help_lists_the_glossary_verbs_and_the_entry_grammar(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert "glossary terms" in out
-    assert "glossary show <term>..." in out
-    assert "glossary match <file>..." in out
-    assert "optionally after a - or * bullet" in out
-    assert "no entries is an error" in out
 
 
 # --- agent --------------------------------------------------------------------
@@ -475,16 +413,6 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
 HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
 
 
-@pytest.mark.parametrize("argv", [("help",), ("-h",), ("--help",), ()],
-                         ids=["help", "-h", "--help", "bare"])
-def test_every_help_spelling_prints_the_golden_text_through_the_python_noun(
-        tmp_path, repo, seed, argv):
-    out, err, code = orch_sh(tmp_path, repo, seed, *argv, path=python3_shim(tmp_path))
-
-    assert (out.encode("utf-8"), err, code) == (HELP_GOLDEN.read_bytes(), "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
 # --- side-checkout -----------------------------------------------------------
 
 
@@ -512,12 +440,12 @@ INSTALL_PYTHON3 = "install it: brew install python3, or your platform's package 
 
 
 @pytest.mark.parametrize("path_of, found", [
-    (lambda tmp_path: path_without(tmp_path, "python3"), "none"),
-    (py38_script_path, "3.8.10"),
+    (lambda tmp_path, no_python3_path: no_python3_path, "none"),
+    (lambda tmp_path, no_python3_path: py38_script_path(tmp_path), "3.8.10"),
 ], ids=["missing", "below-3.9"])
 def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
-        tmp_path, repo, seed, path_of, found):
-    path = path_of(tmp_path)
+        tmp_path, repo, seed, no_python3_path, path_of, found):
+    path = path_of(tmp_path, no_python3_path)
 
     answers = [orch_sh(tmp_path, repo, seed, noun, path=path) for noun in ("doctor", "health")]
 

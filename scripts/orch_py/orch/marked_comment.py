@@ -1,7 +1,8 @@
 """The Marked comment module, holding what the issue, review-pass and
-spec-review nouns and the handoff module's comment retire use: the first line
-a marked comment opens with (marked_comment_write, every kind - the spec
-review's changelog heading, and the retired handoff marker a redo posts);
+spec-review nouns, the autopilot standing chain (orch.standing) and the
+handoff module's comment post and comment retire use: the first line a marked
+comment opens with (marked_comment_write, every kind - the spec review's
+changelog heading, and the retired handoff marker a redo posts);
 recognising the spec review's changelogs, comments whose first line is the
 `## Spec review` heading, to drop them; the texts of the spec rulings,
 comments whose first line begins `Spec ruling:`, that a review pass reads; and every comment's

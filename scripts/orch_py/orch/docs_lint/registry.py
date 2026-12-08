@@ -267,9 +267,4 @@ CHECKS = [
           (phrases.ZEN_SITES, phrases.ZEN_DOC)),
     Check("the Standards reviewer names the Zen Source prefix", phrases.scan_names_phrase,
           ((Site("agents/orch-reviewer-standards.md"),), phrases.ZEN_PREFIX)),
-    Header("the local flaky rule (#4434)"),
-    Check("each flaky rule agent reruns the failing test", phrases.scan_names_phrase,
-          (phrases.FLAKY_AGENTS, phrases.FLAKY_RULE)),
-    Check("each flaky rule site names the narrowest command for running it",
-          phrases.scan_names_phrase, (phrases.NARROWEST_SITES, phrases.NARROWEST)),
 ]

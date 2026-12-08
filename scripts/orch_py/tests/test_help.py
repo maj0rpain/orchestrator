@@ -91,3 +91,62 @@ def test_an_entry_naming_handoffs_names_them_by_role(capsys, entry):
 
     assert re.findall(r"[0-9]{2}-[a-z-]+\.md", text) == []
     assert "orch.sh handoff path" in text
+
+
+def test_help_names_no_suite_cost(capsys):
+    out = help_text(capsys)
+
+    assert "suite-cost" not in out
+
+
+def test_help_lists_both_verification_verbs_and_no_runner_entry_point(capsys):
+    out = help_text(capsys)
+    lines = [line for line in out.splitlines() if "verification" in line]
+
+    assert [line.split()[:2] for line in lines if line.startswith("  verification ")] == [
+        ["verification", "run"], ["verification", "stop"]]
+    assert "ORCH_WAIT_BLOCK" in out
+    for name in ("orch.verification", "runner_main", "__main__", "RUNNER_BOOTSTRAP"):
+        assert name not in out
+
+
+def test_help_lists_both_review_pass_verbs(capsys):
+    out = help_text(capsys)
+
+    assert [line.split()[:3] for line in out.splitlines()
+            if line.startswith("  review-pass ")] == [
+        ["review-pass", "begin", "<issue>"], ["review-pass", "known-items", "<issue>"]]
+
+
+def test_help_lists_all_five_spec_review_verbs(capsys):
+    out = help_text(capsys)
+
+    assert [line.split()[1] for line in out.splitlines()
+            if line.startswith("  spec-review ")] == [
+        "begin", "check", "wait", "prompt", "apply", "apply"]
+
+
+def test_help_lists_every_spec_verb(capsys):
+    out = help_text(capsys)
+
+    assert [line.split()[1] for line in out.splitlines() if line.startswith("  spec ")] == [
+        "fetch", "update", "comment", "comments", "pause", "pause", "round-dir", "round"]
+
+
+def test_help_lists_parallel_show_beside_base_and_route_show(capsys):
+    out = help_text(capsys)
+    lines = out.splitlines()
+    after_base_clear = next(i for i, line in enumerate(lines) if line.startswith("  base clear"))
+
+    assert any(line.startswith("  parallel show ") for line in lines[after_base_clear:][:4])
+    assert any(line.startswith("  route show ") for line in lines)
+
+
+def test_help_lists_the_glossary_verbs_and_the_entry_grammar(capsys):
+    out = help_text(capsys)
+
+    assert "glossary terms" in out
+    assert "glossary show <term>..." in out
+    assert "glossary match <file>..." in out
+    assert "optionally after a - or * bullet" in out
+    assert "no entries is an error" in out

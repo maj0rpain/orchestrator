@@ -162,8 +162,10 @@ until review.>
 # Handoff: <slug>
 
 ## PR
-<URL and number. Draft. `pr open` writes the `Closes #<issue>` line itself -
-the body file passed to it should not add a closing keyword of its own.>
+<URL and number. Draft. `pr open` writes the issue line itself, `Closes
+#<issue>` into the default branch and `Refs #<issue>` into any other base
+(ADR-0015) - the body file passed to it should not add a closing keyword of
+its own.>
 
 ## Spec issue
 <URL and number - the Spec axis diffs against it>

@@ -3,7 +3,7 @@ ticket-worktree refusal, busy-checkout refusal and discard sequence, against
 real repositories under pytest's temporary directories - most built per test,
 the read-only ones built once for this file: git's worktree semantics are
 git's, so no fake models them - FakeGit stands in only for a git step that
-fails.
+fails, or to prove a git read is never made.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
 ticket-worktree module's, verbatim."""

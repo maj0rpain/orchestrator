@@ -31,7 +31,8 @@ exiting non-zero on the last two:
   in the head, no required checks on the base branch, and no check or status
   on an earlier PR commit or the base tip - and its detail line says which.
 - **failing** - a required check failed, and the detail lines name which.
-  Required means required by the branch protection of the PR's base branch. If
+  Required means **Required check**: the checks the base branch's protection
+  names, or, where it names none, every check on the PR's head commit. If
   it looks flaky rather than caused by the change, the loop has **one** flake
   rerun: `bash "$ORCH" state get flake_rerun_used` reads `true` once it is spent
   and `false` while it is not. Spend it with `bash "$ORCH" review rerun <pr>`,

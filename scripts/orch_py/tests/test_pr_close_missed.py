@@ -169,7 +169,8 @@ def test_a_tick_closes_exactly_the_issues_whose_merged_pr_should_have(github, ca
     merged(github, 56, HOUR_AGO, head="orch/560-other")
     merged(github, 57, HOUR_AGO, n=157, head="orch/57-a")
     merged(github, 57, MINUTE_AGO, n=257, head="orch/57-b")
-    # #52 carries orch:running, so the tick does not hand it over.
+    # #52 stands for an issue carrying orch:running: the tick would not hand
+    # it over, so it is left out of the list.
 
     closed = tick(github, "50", "51", "53", "54", "55", "56", "57")
 
@@ -192,7 +193,8 @@ def test_a_fork_pr_is_not_the_issues_pr(github, capsys):
 
 
 def test_a_tick_handed_no_issue_reads_nothing(github, capsys):
-    # Every done issue carries orch:running, so the tick hands over none.
+    # Every done issue stands for one carrying orch:running: the tick would
+    # hand over none, so the list is empty.
     merged(github, 50, HOUR_AGO)
     github.fail("adapter_issue_created_at", GH_502)
     github.fail("adapter_prs_merged_closing", GH_502)
@@ -204,8 +206,9 @@ def test_a_tick_handed_no_issue_reads_nothing(github, capsys):
 
 
 def test_the_one_read_is_bounded_by_the_first_issue_handed_over(github, capsys):
-    # #85 is running and the oldest, so the tick does not hand it over;
-    # #86's creation bounds the read, so #87's
+    # #85, the oldest, stands for an issue carrying orch:running: the tick
+    # would not hand it over, so it is left out of the list; #86's creation
+    # bounds the read, so #87's
     # PR, merged after #85 was created but before #86 was, is never read,
     # while #86's, merged before #87 was created, is.
     merged(github, 85, HOUR_AGO)

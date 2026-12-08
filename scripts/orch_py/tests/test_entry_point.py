@@ -143,8 +143,10 @@ def test_every_routed_noun_reaches_its_own_module(tmp_path, monkeypatch, capsys,
     assert outcome(capsys, lambda: main([noun, *argv])) == expected
 
 
-def test_a_run_with_no_noun_prints_help(capsys):
-    assert cli.main([], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
+@pytest.mark.parametrize("argv", [[], ["help"], ["-h"], ["--help"]],
+                         ids=["bare", "help", "-h", "--help"])
+def test_every_help_spelling_prints_help(capsys, argv):
+    assert cli.main(argv, git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert capsys.readouterr() == (HELP, "")
 
 
