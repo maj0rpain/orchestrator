@@ -57,7 +57,9 @@ def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(
     git = FakeGit(toplevel=str(tmp_path), local_config=local,
                   branches=dict.fromkeys(b for b in (base, on) + tuple(branches) if b))
     git.seed("current_branch", answer=on)
-    git.seed("dirty_paths", answer=dirty if isinstance(dirty, str) else list(dirty))
+    git.seed("branch_at", str(tmp_path), answer=on)
+    git.seed("dirty_paths_at", str(tmp_path),
+             answer=dirty if isinstance(dirty, str) else list(dirty))
     git.seed("fetch_branch", base, answer=fetched)
     git.seed("resolve_commit", "refs/remotes/origin/" + base, answer=ORIGIN_TIP)
     git.seed("resolve_commit", "refs/heads/" + base, answer=LOCAL_TIP)
@@ -333,7 +335,6 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git = forking(tmp_path, base=base or "main", on=on, **forked)
     root = str(tmp_path)
     git.checkouts[root] = root
-    git.seed("branch_at", root, answer=on)
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
     for step in ("merge_abort_at", "reset_hard_at", "clean_at"):
