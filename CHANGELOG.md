@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.78
+
+Eight refusal tests that read no git state no longer build a real git repository first: `branch sync`'s usage errors, `branch base-sha`'s argument-before-detached-HEAD case, `side-checkout`'s refusals on an unreadable checkout list, its remove usage before that read and its unknown-op refusal, and `ticket-worktree list`'s refusal of an unreadable checkout list now run through each noun's `run` on a FakeGit, keeping every exit code, stdout and verbatim stderr, and saving about 0.3 s of suite CPU (estimated). No behaviour change.
+
 ## 7.3.77
 
 The autopilot container's shadowed-start tests make one shadowed start instead of six: the six read-only checks of a start on a reused clone holding stale local keys are one test asserting every observation they made on a single start, saving about 0.35 s of suite CPU. The hooked check of the local keys left at each global agent write keeps its own start. No behaviour change.
