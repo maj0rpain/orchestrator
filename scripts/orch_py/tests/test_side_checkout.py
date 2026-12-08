@@ -101,7 +101,8 @@ def test_two_same_second_archives_of_one_slug_get_a_directory_each(main):
     archive_into_main(main, main)
     assert archive_into_main(main, sc) == ".orchestrator/archive/%s-first-2" % ARCHIVE_STAMP
     assert ((archived(main, "first") / "state.json").read_text(),
-            (archived_clash(main, "first", 2) / "state.json").read_text()) == (main_state, side_state)
+            (archived_clash(main, "first", 2) / "state.json").read_text()) == (
+        main_state, side_state)
 
 
 def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_one(main):
@@ -113,7 +114,8 @@ def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_on
     (main / ".orchestrator" / "spec-rounds" / "round-1" / "mine.md").write_text("mine\n")
 
     archive_into_main(main, main)
-    assert (files_under(archived_clash(main, "first", 2)), files_under(archived(main, "first"))) == (
+    assert (files_under(archived_clash(main, "first", 2)),
+            files_under(archived(main, "first"))) == (
         ["handoff/spec.md", "spec-rounds/round-1/mine.md", "state.json"],
         ["spec-rounds/round-1/kept.md"])
 
