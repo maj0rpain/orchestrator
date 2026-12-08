@@ -49,9 +49,9 @@ import time
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import spec, spec_review_apply
-from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
-                         read_raw, require_poll_knobs, rm_f_or_die, stdout_write, text_file_write,
-                         warn)
+from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
+                         plain_number, read_raw, require_poll_knobs, rm_f_or_die, stdout_write,
+                         text_file_write, warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
 from orch.git import Git
@@ -642,6 +642,9 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     issue = options.issue
     if issue and not plain_number(issue):
         die("--issue must be a plain issue number, got: " + issue)
+    if issue:
+        # Written back: apply_answer reads options.issue again.
+        options.issue = issue = canonical_number(issue)
     ticket_answer = options.ticket_answer
     if ticket_answer not in ("", "recommended", "all", "none", "retire") and re.search(
             r"[^0-9, ]", ticket_answer):
