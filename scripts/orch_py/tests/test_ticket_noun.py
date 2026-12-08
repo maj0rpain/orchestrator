@@ -11,10 +11,10 @@ entry, where test_ticket.py's function-level cases do not already reach
 them, and the landing verbs' refusals that read no real git state: the
 argument and usage refusals of `close` (leaving the issue open), `merge` and
 `reclaim`, merge's no-worktree refusal, on a FakeGit listing no worktrees,
-and reclaim's guard (ADR-0054), detached-checkout refusal and
-unreadable-state refusal, on a FakeGit answering the current branch. The
-landing verbs' other cases, and two of reclaim's guard cases proving a
-refusal discards nothing, run in a real repository, in
+and reclaim's guard (ADR-0054) and unreadable-state refusal on a FakeGit
+answering the current branch, and its detached-checkout refusal on one
+answering none. The landing verbs' other cases, and two of reclaim's guard
+cases proving a refusal discards nothing, run in a real repository, in
 test_ticket_landing.py."""
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET_PARENT, died_of, fake,
-                      hold_flow, no_worktrees, snapshot, write, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, SESSIONS,
+                      TICKET_PARENT, died_of, fake, hold_flow, no_worktrees, snapshot, write, wt_path)
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -742,7 +742,7 @@ def test_reclaim_refuses_bad_arguments(root, seed, capsys, argv, err):
     assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", *argv)) == (1, "", err)
 
 
-def on_branch(root, branch, base=False):
+def fake_on_branch(root, branch, base=False):
     """A FakeGit checkout at <root> on <branch>, recording a base for it when
     <base>."""
     based = [("branch.%s.orchestrator-base" % branch, "main")] if base else None
@@ -751,14 +751,12 @@ def on_branch(root, branch, base=False):
     return git
 
 
-RECLAIMING = {"phase": "implement", "branch": TICKET_PARENT, "issue": 90}
-RECLAIMED = dict(RECLAIMING, phase="done")
 NOT_QUICK = ("no active flow, and %s is not a quick implementation's branch for #90"
              " (quick/90-<slug>, made by branch off)")
 
 
 @pytest.mark.parametrize("state, branch, base, message", [
-    (dict(RECLAIMING, issue=91), TICKET_PARENT, False,
+    (dict(RECLAIM_ACTIVE, issue=91), TICKET_PARENT, False,
      "on %s, #90 is not the flow's issue #91" % TICKET_PARENT),
     ({"phase": "implement", "branch": TICKET_PARENT}, TICKET_PARENT, False,
      "on %s, the active flow records no issue yet" % TICKET_PARENT),
@@ -766,10 +764,10 @@ NOT_QUICK = ("no active flow, and %s is not a quick implementation's branch for 
      "on %s, the active flow records no branch yet" % TICKET_PARENT),
     ({"phase": "implement", "issue": 90}, TICKET_PARENT, False,
      "on %s, the active flow records no branch yet" % TICKET_PARENT),
-    (RECLAIMED, "quick/91-other", True, NOT_QUICK % "quick/91-other"),
-    (RECLAIMED, "quick/90-thing", False, NOT_QUICK % "quick/90-thing"),
-    (RECLAIMED, "quick/090-padded", True, NOT_QUICK % "quick/090-padded"),
-    (RECLAIMED, "quick/90-", True, NOT_QUICK % "quick/90-"),
+    (RECLAIM_DONE, "quick/91-other", True, NOT_QUICK % "quick/91-other"),
+    (RECLAIM_DONE, "quick/90-thing", False, NOT_QUICK % "quick/90-thing"),
+    (RECLAIM_DONE, "quick/090-padded", True, NOT_QUICK % "quick/090-padded"),
+    (RECLAIM_DONE, "quick/90-", True, NOT_QUICK % "quick/90-"),
 ], ids=["another-issue", "no-issue", "neither", "no-branch", "quick-for-another", "quick-no-base",
         "quick-padded", "quick-empty-slug"])
 def test_reclaim_s_guard_refuses_any_branch_but_the_run_s_own(root, seed, capsys, state, branch,
@@ -777,12 +775,14 @@ def test_reclaim_s_guard_refuses_any_branch_but_the_run_s_own(root, seed, capsys
     hold_flow(root, **state)
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90", env=AUTOPILOT,
-                                               git=on_branch(root, branch, base))) == (
+                                               git=fake_on_branch(root, branch, base))) == (
         1, "", "orch: ticket reclaim: %s - nothing was discarded\n" % message)
 
 
 def test_reclaim_refuses_a_detached_checkout(root, seed, capsys):
-    assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90")) == (
+    # An unseeded branch_at answers None, which is a detached checkout.
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90",
+                                               git=FakeGit(toplevel=str(root)))) == (
         1, "", "orch: the current checkout is on no branch - nothing to reclaim onto\n")
 
 
@@ -790,7 +790,7 @@ def test_reclaim_refuses_a_state_file_that_cannot_be_read(root, seed, capsys):
     write(root, ".orchestrator/state.json", raw='{"phase":')
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90",
-                                               git=on_branch(root, TICKET_PARENT))) == (
+                                               git=fake_on_branch(root, TICKET_PARENT))) == (
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
 
 

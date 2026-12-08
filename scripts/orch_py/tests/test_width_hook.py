@@ -523,12 +523,9 @@ def test_post_looks_up_only_the_cwd_s_root_whatever_the_number_of_changed_files(
     root = checkout(tmp_path)
     git = Checkouts(root)
 
-    def widen_three():
-        for rel in ("docs/a.md", "docs/b.md", "scripts/c.sh"):
-            write(Path(root), rel, raw="# " + WIDE + "\n")
-
     assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
-    widen_three()
+    for rel in ("docs/a.md", "docs/b.md", "scripts/c.sh"):
+        write(Path(root), rel, raw="# " + WIDE + "\n")
     before = git.lookups
     assert run(git, bash("PostToolUse", root), hook_env) == (
         2, past("docs/a.md", 1, 83) + past("docs/b.md", 1, 83) + past("scripts/c.sh", 1, 83))

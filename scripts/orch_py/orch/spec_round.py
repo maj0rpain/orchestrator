@@ -35,6 +35,7 @@ Standard library only, Python 3.9+ (ADR-0067).
 """
 from __future__ import annotations
 
+import enum
 import glob
 import os
 import shlex
@@ -73,6 +74,17 @@ ROUND_CARRIED = ("map-implementability.md", ROUND_SETTLED)
 # carries it; a standalone review reads the lens setting once, in one
 # session.
 ROUND_LENS_SETTING = "agent-lens"
+
+
+class RoundState(enum.Enum):
+    """Where a round stands, as Round.state answers it: each member's value
+    is the word that names the state where it is printed."""
+
+    APPLYING = "applying"
+    WAITING = "waiting"
+    COMPLETE = "complete"
+    STRANDED = "stranded"
+    OPEN = "open"
 
 
 def label_changelog(issue: str) -> str:
@@ -161,25 +173,25 @@ class Round:
         builder of a round-file path, the messages that name one included."""
         return "%s/%s" % (self.directory, name)
 
-    def state(self) -> str:
-        """`applying` while the directory holds the saved apply answer, else
-        `waiting` while it holds fundamental.md and applied.log is empty or
-        missing, else `complete` while it holds the round-complete file - a
-        directory there is no marker Round.complete writes - else
-        `stranded` while applied.log is non-empty - writes landed that no
-        saved answer resumes and no complete tail closed, judged by size
-        alone so an unreadable log counts - else `open`. A missing directory
-        is open."""
+    def state(self) -> RoundState:
+        """RoundState.APPLYING while the directory holds the saved apply
+        answer, else RoundState.WAITING while it holds fundamental.md and
+        applied.log is empty or missing, else RoundState.COMPLETE while it
+        holds the round-complete file - a directory there is no marker
+        Round.complete writes - else RoundState.STRANDED while applied.log is
+        non-empty - writes landed that no saved answer resumes and no
+        complete tail closed, judged by size alone so an unreadable log
+        counts - else RoundState.OPEN. A missing directory is open."""
         if os.path.exists(self.path(ROUND_APPLY_ANSWER)):
-            return "applying"
-        logged = nonempty_file(self.path(ROUND_APPLIED_LOG))
-        if self.held() and not logged:
-            return "waiting"
+            return RoundState.APPLYING
+        has_writes = nonempty_file(self.path(ROUND_APPLIED_LOG))
+        if self.held() and not has_writes:
+            return RoundState.WAITING
         if os.path.isfile(self.path(ROUND_COMPLETE)):
-            return "complete"
-        if logged:
-            return "stranded"
-        return "open"
+            return RoundState.COMPLETE
+        if has_writes:
+            return RoundState.STRANDED
+        return RoundState.OPEN
 
     def held(self) -> bool:
         """Whether the directory holds fundamental.md, the items an autopilot
@@ -248,12 +260,12 @@ class Round:
         run again: <log> appended to settled.md unless it already ends with
         it, then fundamental.md removed, round-complete written, the saved
         answer cleared. Its messages name the writes applied.log records."""
-        landed = self.landed()
+        landed_text = self.landed()
         settled = self.path(ROUND_SETTLED)
         if not os.path.isfile(settled) or not _ends_with(settled, log):
             text_file_append(settled, log, "could not append the changelog to %s - every GitHub"
-                             " write landed: %s" % (settled, landed))
-        appended = "every GitHub write landed and settled.md is appended: " + landed
+                             " write landed: %s" % (settled, landed_text))
+        appended = "every GitHub write landed and settled.md is appended: " + landed_text
         fundamental = self.path(ROUND_FUNDAMENTAL)
         rm_f_or_die(fundamental, "could not remove %s - %s" % (fundamental, appended))
         marker = self.path(ROUND_COMPLETE)
@@ -374,9 +386,10 @@ def carry_into(rounds: str, k: int) -> None:
     file, each when it exists; dies naming the file when a copy fails. A
     copy, not a carry in place: every round keeps its own directory for the
     final session to read its changelog from."""
-    previous = "%s/%d" % (rounds, k - 1)
+    previous = Round("%s/%d" % (rounds, k - 1))
+    current = Round("%s/%d" % (rounds, k))
     for name in (ROUND_LENS_SETTING,) + ROUND_CARRIED:
-        source = "%s/%s" % (previous, name)
+        source = previous.path(name)
         if os.path.isfile(source):
-            copy_or_die(source, "%s/%d/%s" % (rounds, k, name),
-                        "cannot copy round %d's %s into %s/%d" % (k - 1, name, rounds, k))
+            copy_or_die(source, current.path(name),
+                        "cannot copy round %d's %s into %s" % (k - 1, name, current.directory))

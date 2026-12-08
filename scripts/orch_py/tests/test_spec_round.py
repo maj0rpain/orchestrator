@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from orch import spec_round
-from orch.spec_round import Round
+from orch.spec_round import Round, RoundState
 from conftest import died_of, snapshot, write_files
 
 GOLDEN = Path(__file__).resolve().parent / "spec_round"
@@ -48,7 +48,7 @@ def lines(name):
 def test_each_golden_round_directory_reads_as_its_expected_state(name):
     directory = GOLDEN / "states" / name
 
-    assert Round(str(directory)).state() == (directory / "expected").read_text().strip()
+    assert Round(str(directory)).state().value == (directory / "expected").read_text().strip()
 
 
 def test_the_golden_states_cover_every_state_and_its_precedence():
@@ -57,7 +57,7 @@ def test_the_golden_states_cover_every_state_and_its_precedence():
 
 
 def test_a_missing_round_directory_is_open(tmp_path):
-    assert Round(str(tmp_path / "nowhere")).state() == "open"
+    assert Round(str(tmp_path / "nowhere")).state() == RoundState.OPEN
 
 
 def test_a_round_holding_fundamental_md_is_held_whatever_its_state():
@@ -70,13 +70,13 @@ def test_a_dangling_symlink_at_a_round_file_is_no_round_file_as_bash_s_test_e_re
         tmp_path, name):
     os.symlink(str(tmp_path / "nowhere"), str(tmp_path / name))
 
-    assert Round(str(tmp_path)).state() == "open"
+    assert Round(str(tmp_path)).state() == RoundState.OPEN
 
 
 def test_a_directory_at_round_complete_is_no_complete_marker(tmp_path):
     (tmp_path / "round-complete").mkdir()
 
-    assert Round(str(tmp_path)).state() == "open"
+    assert Round(str(tmp_path)).state() == RoundState.OPEN
 
 
 def test_a_round_whose_fundamental_md_is_a_dangling_symlink_is_not_held(tmp_path):
@@ -91,7 +91,7 @@ def test_hold_leaves_the_waiting_golden_s_files(tmp_path):
     Round(str(tmp_path)).hold(blocks)
 
     assert snapshot(tmp_path) == golden_files("waiting")
-    assert Round(str(tmp_path)).state() == "waiting"
+    assert Round(str(tmp_path)).state() == RoundState.WAITING
 
 
 def test_hold_writes_the_blocks_byte_for_byte_with_their_trailing_blank_line(tmp_path):
@@ -119,7 +119,7 @@ def test_complete_leaves_the_complete_golden_s_files(tmp_path):
     Round(str(tmp_path)).complete(CHANGELOG)
 
     assert snapshot(tmp_path) == golden_files("complete")
-    assert Round(str(tmp_path)).state() == "complete"
+    assert Round(str(tmp_path)).state() == RoundState.COMPLETE
 
 
 def test_complete_run_again_appends_the_changelog_once(tmp_path):

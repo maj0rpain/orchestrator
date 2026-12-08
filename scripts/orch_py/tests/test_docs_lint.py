@@ -181,10 +181,10 @@ def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tm
     git_repo(tmp_path / "other")
 
     assert entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD",
-                     GIT_DIR=str(tmp_path / "other" / ".git"))[:2] == (
+                     GIT_DIR=str(tmp_path / "other" / ".git")) == (
         1, "  FAIL the PR adds one changelog fragment and bumps nothing by hand\n"
            "     changelog.d/: no changelog fragment added; add one, changelog.d/<issue>.md\n"
-           "\n0 passed, 1 failed\n")
+           "\n0 passed, 1 failed\n", "")
 
 
 def test_base_rules_with_no_base_prints_the_skip_and_a_summary_alone(copy, entry_tmp):
