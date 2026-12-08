@@ -143,8 +143,8 @@ modules (`orch/filed_finding.py`, `orch/liveness.py`, `orch/session_log.py`,
 `orch/marked_comment.py`, `orch/autopilot_session.py`) - are Python modules
 only. The hooks are Python too:
 `scripts/orch_py/hook.py` runs the `orch.hooks` package, which reads the Flow
-state, triage-label, planning allowlist and host modules the nouns read, each
-the one definition, with no bash copy.
+state, triage-label, planning allowlist, Autopilot session and host modules the
+nouns read, each the one definition, with no bash copy.
 
 **Line width** is 80 columns: no covered line is longer than 80. It covers
 every `*.md` under `skills/`, `agents/`, `commands/` and `docs/`, the root
