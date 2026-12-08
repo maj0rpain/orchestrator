@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET7, TICKET_PARENT, added, committed,
-                      conflicting, died_of, fake, has_branch, hold_flow, lock_ref, mid_rebase,
-                      orch_tw, rebasing, run_git, tip, write, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, SESSIONS, TICKET7,
+                      TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
+                      hold_flow, lock_ref, mid_rebase, orch_tw, rebasing, run_git, tip, write,
+                      wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.git import Git, GitFailure
@@ -763,14 +764,10 @@ def on_branch(repo, name, base=True):
         run_git(repo, "config", "branch.%s.orchestrator-base" % name, "main")
 
 
-ACTIVE = {"phase": "implement", "branch": TICKET_PARENT, "issue": SPEC}
-DONE = dict(ACTIVE, phase="done")
-
-
 @pytest.mark.parametrize("state, branch, message", [
-    (ACTIVE, ("stray", False),
+    (RECLAIM_ACTIVE, ("stray", False),
      "the current branch stray is not the flow's branch %s" % TICKET_PARENT),
-    (DONE, None,
+    (RECLAIM_DONE, None,
      "no active flow, and %s is not a quick implementation's branch for #90" % TICKET_PARENT),
 ], ids=["another-branch", "no-flow"])
 def test_the_guard_refuses_any_branch_but_the_run_s_own_discarding_nothing(ticket_repo, seed,
@@ -794,7 +791,7 @@ def test_the_guard_refuses_any_branch_but_the_run_s_own_discarding_nothing(ticke
 def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, capsys, name):
     reclaim_setup(ticket_repo, seed, capsys, 1)
     (ticket_repo / "README.md").write_text("# repo\nhand\n")
-    hold_flow(ticket_repo, **DONE)
+    hold_flow(ticket_repo, **RECLAIM_DONE)
     on_branch(ticket_repo, name)
 
     assert reclaim(seed, env=AUTOPILOT) == 0
