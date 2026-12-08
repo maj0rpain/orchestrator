@@ -1,5 +1,7 @@
-"""The git adapter's operations, each run against a real repository in
-tmp_path and against the fake, giving the same answers."""
+"""The git adapter's operations, each run against a real repository under
+pytest's temporary directories - most built per test, the read-only ones and
+the templates built once for this file - and against the fake, giving the
+same answers."""
 from __future__ import annotations
 
 import os
