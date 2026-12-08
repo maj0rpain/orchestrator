@@ -162,15 +162,16 @@ def own_copy(tmp_path, copy):
 
 @pytest.fixture
 def entry_tmp(tmp_path):
-    """The entry run's TMPDIR, an empty directory."""
+    """An empty directory for the entry run's TMPDIR, isolating the run."""
     path = tmp_path / "entry-tmp"
     path.mkdir()
     return path
 
 
 def entry_env(entry_tmp, **more):
-    """The environment an entry run gets: this process's, TMPDIR its own,
-    quiet off and neither fragment switch set, then <more>."""
+    """The environment an entry run gets: this process's, quiet off and
+    neither fragment switch set, TMPDIR <entry_tmp> as plain isolation for
+    the run, then <more>."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP")}
     return dict(env, TMPDIR=str(entry_tmp), **more)

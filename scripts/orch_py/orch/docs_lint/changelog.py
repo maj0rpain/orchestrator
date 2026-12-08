@@ -21,12 +21,14 @@ from orch.docs_lint.checks import Check, Run, nothing
 from orch.docs_lint.markdown import md_section
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
-from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENTS, KEEP, PLUGIN_JSON,
-                               fragment_problem)
+from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGMENTS, KEEP,
+                               PLUGIN_JSON, fragment_problem)
 
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
-_FRAGMENT_NAME = re.compile(r"changelog\.d/[0-9]+\.md")
+# changelog.d/ as the diff's pathspec and the findings name it, and its .gitkeep's path.
+_FRAGMENTS_DIR = FRAGMENTS + "/"
+_KEEP_PATH = _FRAGMENTS_DIR + KEEP
 
 
 def version_field(lines: List[str]) -> str:
@@ -79,10 +81,12 @@ def _shown(git: Git, root: str, spec: str) -> List[str]:
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
     """The version-bump module's problem with the fragment <added>, as shown
-    at HEAD (empty when git cannot show it): `<added>: <problem>`, or no line
-    when it is well formed."""
+    at HEAD: `<added>: <problem>`, or no line when it is well formed; when
+    git cannot show it, the finding that it could not be read."""
     shown = git.show_at(root, "HEAD:" + added)
-    problem = fragment_problem(shown if isinstance(shown, bytes) else b"")
+    if isinstance(shown, GitFailure):
+        return ["%s: could not be read at HEAD (git show), so its form is unchecked" % added]
+    problem = fragment_problem(shown)
     if problem is None:
         return []
     return ["%s: %s" % (added, problem.decode("utf-8", "surrogateescape"))]
@@ -135,8 +139,8 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
         return ["CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
     found = []
     added = []
-    for status, path in git.name_status(merge_base, "HEAD", FRAGMENTS + "/") or []:
-        if path == FRAGMENTS + "/" + KEEP:
+    for status, path in git.name_status(merge_base, "HEAD", _FRAGMENTS_DIR) or []:
+        if path == _KEEP_PATH:
             if status != "A":
                 found.append("%s: %s; version-bump.py keeps it" % (path, _changed(status)))
         elif status == "A":
@@ -145,12 +149,13 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
             found.append("%s: an existing fragment is %s" % (path, _changed(status)))
     if not no_bump:
         if not added:
-            found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
+            found.append(_FRAGMENTS_DIR + ": no changelog fragment added; add one,"
                          " changelog.d/<issue>.md")
         elif len(added) > 1:
-            found.append("%s/: %d changelog fragments added, not one: %s" % (
-                FRAGMENTS, len(added), " ".join(added)))
-        elif not _FRAGMENT_NAME.fullmatch(added[0]):
+            found.append("%s: %d changelog fragments added, not one: %s" % (
+                _FRAGMENTS_DIR, len(added), " ".join(added)))
+        elif not (os.path.dirname(added[0]) == FRAGMENTS
+                  and FRAGMENT_NAME.fullmatch(os.path.basename(added[0]))):
             found.append(added[0] + ": not named <issue>.md, <issue> all digits")
         else:
             found += _well_formed(git, root, added[0])

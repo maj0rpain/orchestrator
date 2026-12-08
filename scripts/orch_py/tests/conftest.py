@@ -1084,9 +1084,10 @@ def lint_section(*headers, of=None):
 
 @pytest.fixture
 def lint_env(tmp_path, monkeypatch):
-    """The environment a docs linter run reads: TMPDIR its own empty
-    directory, tmp_path/tmp, which it returns; quiet off; and neither
-    fragment switch, CHANGELOG_BASE or NO_VERSION_BUMP, set."""
+    """The environment of a docs linter run: quiet off and neither fragment
+    switch, CHANGELOG_BASE or NO_VERSION_BUMP, set; and, as plain isolation
+    for the run, TMPDIR its own empty directory, tmp_path/tmp, which it
+    returns."""
     path = tmp_path / "tmp"
     path.mkdir()
     monkeypatch.setenv("TMPDIR", str(path))

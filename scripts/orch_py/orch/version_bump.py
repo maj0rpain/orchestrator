@@ -95,16 +95,11 @@ def heading_of(data: bytes) -> Optional[Tuple[int, bytes]]:
     return None
 
 
-def first_line(data: bytes) -> bytes:
-    """A fragment's first line, up to its first newline."""
-    return data.split(b"\n", 1)[0]
-
-
 def fragment_problem(data: bytes) -> Optional[bytes]:
     """What is wrong with the fragment <data>, a changelog fragment's bytes:
     its first line no bump: line, its prose empty, or a heading line in it,
     checked in that order. None when it is well formed."""
-    if first_line(data) not in LEVELS:
+    if data.split(b"\n", 1)[0] not in LEVELS:
         return BAD_FIRST_LINE
     if not prose_of(data):
         return b"it has no prose after its bump: line"
@@ -148,7 +143,7 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
         problem = fragment_problem(data)
         if problem is not None:
             raise Stopped(file, problem)
-        max_level = max(max_level, LEVELS[first_line(data)])
+        max_level = max(max_level, LEVELS[data.split(b"\n", 1)[0]])
         proses.append(prose_of(data))
     return max_level, proses
 
