@@ -133,10 +133,10 @@ prints `spec`.
    **`complete`** means the issue already has a whole ticket breakdown - as for
    a blueprint adopted at init, one a step-0c rewrite kept, or one published
    in full; a default `redo spec` retires the breakdown first, so it never
-   reaches this answer. `breakdown state` answers it from the save point
-   without reading GitHub, so first check that the breakdown is still there,
-   as quick implementation's step 3 does: run
-   `bash "$ORCH" ticket exists <spec issue>`.
+   reaches this answer. When a save point is present, `breakdown state`
+   answers it from that save point without reading GitHub, so first check
+   that the breakdown is still there, as quick implementation's step 3 does:
+   run `bash "$ORCH" ticket exists <spec issue>`.
    - **Exit 0** (it prints `sub-issues` or `collapsed`): skip the breakdown
      and ask nothing: step 4's spec review may already have reconciled the
      breakdown with the edits it applied. The word is not kept: the
