@@ -211,10 +211,13 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
     if not os.access(directory, os.X_OK):
         die("cannot resolve the directory: " + given)
     directory = os.path.realpath(directory)
-    if not os.path.isfile(directory + "/spec.md"):
-        die("no spec body: %s/spec.md does not exist - fetch it first" % directory)
-    if not os.path.isfile(directory + "/comments.md"):
-        die("no comments file: %s/comments.md does not exist - fetch it first" % directory)
+    this_round = spec_round.Round(directory)
+    spec_body = this_round.path("spec.md")
+    comments = this_round.path("comments.md")
+    if not os.path.isfile(spec_body):
+        die("no spec body: %s does not exist - fetch it first" % spec_body)
+    if not os.path.isfile(comments):
+        die("no comments file: %s does not exist - fetch it first" % comments)
     plan = ""
     if lens == "fidelity":
         rounds = spec_round.rounds_dir(root)
@@ -222,20 +225,20 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
             die("the Fidelity lens runs only in a flow's spec review: %s is not under %s/"
                 % (directory, rounds))
         plan = plan_handoff(gh_of(), env, root)
-    lines = ["Spec body: %s/spec.md" % directory, "Comments: %s/comments.md" % directory]
+    lines = ["Spec body: " + spec_body, "Comments: " + comments]
     if lens == "consistency":
-        lines += [prompt_line("Glossary", directory + "/glossary.md"),
+        lines += [prompt_line("Glossary", this_round.path("glossary.md")),
                   prompt_line("ADR directory", root + "/docs/adr/")]
     elif lens == "testability":
         lines.append("Repo root: " + root)
     elif lens == "implementability":
         lines += ["Repo root: " + root,
-                  prompt_line("Previous map", directory + "/map-implementability.md"),
-                  "Map file: %s/map-implementability.md" % directory]
+                  prompt_line("Previous map", this_round.path("map-implementability.md")),
+                  "Map file: " + this_round.path("map-implementability.md")]
     else:
         lines.append("Plan handoff: " + plan)
-    lines += [prompt_line("Settled", spec_round.Round(directory).path(spec_round.ROUND_SETTLED)),
-              "Findings file: %s/lens-%s.md" % (directory, lens)]
+    lines += [prompt_line("Settled", this_round.path(spec_round.ROUND_SETTLED)),
+              "Findings file: " + this_round.path("lens-%s.md" % lens)]
     lines_print(lines)
     return 0
 
