@@ -19,6 +19,7 @@ from typing import List, Mapping, Optional
 
 from orch import audit, comments, marked_comment, standing, trust
 from orch.common import (
+    canonical_number,
     comment_text_or_die,
     die,
     file_write_atomic,
@@ -395,6 +396,7 @@ class Issue:
         if not n:
             die(usage)
         require_issue_number(n, usage)
+        n = canonical_number(n)
         if completed and dup is not None:
             die("give one of --completed or --duplicate-of, not both (%s)" % usage)
         if not completed and dup is None:
@@ -402,6 +404,7 @@ class Issue:
         if dup is not None:
             if not plain_number(dup):
                 die("--duplicate-of must be a plain issue number, got: %s (%s)" % (dup, usage))
+            dup = canonical_number(dup)
             if dup == n:
                 die("issue #%s cannot be a duplicate of itself" % n)
         if path is None:

@@ -123,6 +123,18 @@ def plain_number(text: str) -> bool:
     return text.isdigit() and text.isascii()
 
 
+def canonical_number(text: str) -> str:
+    """The canonical form of <text>, a plain number: the same digits without
+    leading zeros, "0" kept as "0". It never dies and never validates - call
+    it only on text plain_number accepted.
+
+    A number given as an argument, or read from an agent-written file, is
+    compared as text with numbers from GitHub, flow state or an earlier run,
+    which never carry leading zeros; so a caller replaces it with this form
+    right after its plain_number guard, and "012" means issue 12."""
+    return text.lstrip("0") or "0"
+
+
 # bash's [:space:], the ASCII whitespace set: the characters trim drops.
 SPACE = " \t\n\r\v\f"
 # SPACE as one regex character class.
