@@ -707,6 +707,10 @@ SESSIONS = pytest.mark.parametrize("env", [CLAUDE, AUTOPILOT], ids=["plain", "au
 TICKET_PARENT = "orch/5-feature"
 # Ticket #7's branch, forked from TICKET_PARENT.
 TICKET7 = TICKET_PARENT + "--t7"
+# A flow active in implement on TICKET_PARENT for spec issue #90, as reclaim reads it.
+RECLAIM_ACTIVE = {"phase": "implement", "branch": TICKET_PARENT, "issue": 90}
+# The same flow at done, no longer active.
+RECLAIM_DONE = dict(RECLAIM_ACTIVE, phase="done")
 
 
 @pytest.fixture(scope="session")
