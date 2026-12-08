@@ -15,7 +15,7 @@ import os
 import time
 from typing import Callable, List, Mapping, Optional
 
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
 from orch.gh import adapter_of

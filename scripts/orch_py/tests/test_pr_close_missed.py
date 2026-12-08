@@ -10,46 +10,44 @@ import pytest
 
 from conftest import GH_502, GITHUB_ORIGIN, died_of, fake
 from orch import pr
-from orch.gh import GhFailed
+from orch.gh import GhFailed, MergedPr, parse_merged_prs
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 
-TAB = "\t"
 
-
-def line(*fields):
-    """A merged-PR line as the backstop's read gives it, fields tab-joined."""
-    return TAB.join(fields)
+def merge(number, merged_at, *closing):
+    """A same-repository MergedPr from branch h, as the adapter answers it:
+    PR #<number> merged at <merged_at>, closing <closing>."""
+    return MergedPr(number, "h", merged_at, closing, False)
 
 
 # --- the newest-merge pick (#3074) ----------------------------------------------------
 
 
-def picked(lines):
-    """The newest merge among merged-PR <lines>, parsed as the backstop's
-    read parses them: its PR number, merge time and closing issues."""
-    newest = pr.newest_merge(pr.merged_prs_parse(lines))
+def picked(prs):
+    """The newest merge among the merged PRs <prs>: its PR number, merge
+    time and closing issues."""
+    newest = pr.newest_merge(prs)
     return newest.number, newest.merged_at, newest.closing
 
 
-def test_the_newest_merge_is_the_line_with_the_latest_timestamp():
-    lines = [line("1", "h", "2025-01-01T00:00:00Z", "a"),
-             line("2", "h", "2025-03-01T00:00:00Z", "b"),
-             line("3", "h", "2025-02-01T00:00:00Z", "c")]
+def test_the_newest_merge_is_the_pr_with_the_latest_timestamp():
+    prs = [merge(1, "2025-01-01T00:00:00Z", 11),
+           merge(2, "2025-03-01T00:00:00Z", 12),
+           merge(3, "2025-02-01T00:00:00Z", 13)]
 
-    assert picked(lines) == ("2", "2025-03-01T00:00:00Z", ("b",))
-
-
-def test_of_equal_merge_timestamps_the_earlier_line_is_the_newest():
-    lines = [line("4", "h", "2025-03-01T00:00:00Z", "a"),
-             line("2", "h", "2025-03-01T00:00:00Z", "b")]
-
-    assert picked(lines) == ("4", "2025-03-01T00:00:00Z", ("a",))
+    assert picked(prs) == (2, "2025-03-01T00:00:00Z", (12,))
 
 
-def test_a_blank_line_and_a_line_with_no_timestamp_are_never_the_newest():
-    assert pr.newest_merge(pr.merged_prs_parse(
-        ["", line("5", "h"), line("6", "h", "", "x"), ""])) is None
+def test_of_equal_merge_timestamps_the_earlier_pr_is_the_newest():
+    prs = [merge(4, "2025-03-01T00:00:00Z", 11),
+           merge(2, "2025-03-01T00:00:00Z", 12)]
+
+    assert picked(prs) == (4, "2025-03-01T00:00:00Z", (11,))
+
+
+def test_a_pr_with_no_timestamp_is_never_the_newest():
+    assert pr.newest_merge([merge(5, ""), merge(6, "", 7)]) is None
 
 
 # --- pr_close_missed's four statuses --------------------------------------------------
@@ -66,14 +64,14 @@ def close_missed(seed, issue, merged_at, closing):
     """pr_close_missed on issue <issue> and its PR #(100+issue) merged into
     main at <merged_at>, its closing issues the numbers <closing>, at NOW:
     its status."""
-    return pr.pr_close_missed(fake(seed), str(issue), str(100 + issue), merged_at, closing,
+    return pr.pr_close_missed(fake(seed), str(issue), merge(100 + issue, merged_at, *closing),
                               "main", NOW)
 
 
 def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_comment(seed, capsys):
     seed.issue(50, "open", "orch:done")
 
-    assert close_missed(seed, 50, HOUR_AGO, ("12", "50")) == 0
+    assert close_missed(seed, 50, HOUR_AGO, (12, 50)) == 0
 
     assert capsys.readouterr() == ("", "")
     assert (seed.state_of(50), seed.reason_of(50)) == ("CLOSED", "completed")
@@ -81,7 +79,7 @@ def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_commen
     assert seed.labels_of(50) == ["orch:done"]
 
 
-@pytest.mark.parametrize("closing", [(), ("5",), ("500", "150"), ("5", "0")],
+@pytest.mark.parametrize("closing", [(), (5,), (500, 150), (5, 0)],
                          ids=["none", "other", "longer", "part"])
 def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, closing):
     seed.issue(50, "open")
@@ -95,7 +93,7 @@ def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, clos
 def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
     seed.issue(50, "open")
 
-    assert close_missed(seed, 50, "yesterday", ("50",)) == 1
+    assert close_missed(seed, 50, "yesterday", (50,)) == 1
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(50) == "OPEN"
@@ -104,21 +102,21 @@ def test_a_merge_timestamp_that_does_not_read_is_a_silent_skip(seed, capsys):
 def test_a_merge_inside_the_grace_period_leaves_the_issue_open_for_the_caller_to_warn(seed, capsys):
     seed.issue(50, "open")
 
-    assert close_missed(seed, 50, MINUTE_AGO, ("50",)) == 3
+    assert close_missed(seed, 50, MINUTE_AGO, (50,)) == 3
     # A second short of five minutes is still inside it.
-    assert close_missed(seed, 50, "2026-06-01T11:55:01Z", ("50",)) == 3
+    assert close_missed(seed, 50, "2026-06-01T11:55:01Z", (50,)) == 3
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(50) == "OPEN"
     # Five minutes to the second is past it.
-    assert close_missed(seed, 50, "2026-06-01T11:55:00Z", ("50",)) == 0
+    assert close_missed(seed, 50, "2026-06-01T11:55:00Z", (50,)) == 0
 
 
 def test_a_failed_close_warns_naming_the_issue_and_the_pr(seed, capsys):
     seed.issue(50, "open")
     seed.fail("adapter_issue_close", GH_502)
 
-    assert close_missed(seed, 50, HOUR_AGO, ("50",)) == 2
+    assert close_missed(seed, 50, HOUR_AGO, (50,)) == 2
 
     assert capsys.readouterr() == (
         "", "orch: could not close issue #50 after PR #150 merged: HTTP 502: Bad Gateway\n")
@@ -248,6 +246,29 @@ def test_a_malformed_merged_pr_line_closes_nothing_with_its_warning(github, caps
     assert (closed, capsys.readouterr().err) == (
         set(), "orch: the merged PRs could not be read: a malformed line - no merged-PR"
                        " close this tick\n")
+
+
+class ClosingNotANumber(FakeGh):
+    """The gh fake, its merged-PR read answering gh's line for PR #150, from
+    orch/50-widget, whose closing issues hold one that is not a number, as
+    the adapter's parser reads it."""
+
+    def __init__(self, seed):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+
+    def prs_merged_closing(self, base, since):
+        return parse_merged_prs("150\torch/50-widget\t%s\t50,x\tfalse\n" % HOUR_AGO)
+
+
+def test_a_merged_pr_line_with_a_closing_issue_not_a_number_closes_nothing(github, capsys):
+    merged(github, 50, HOUR_AGO)
+
+    closed = tick(github, "50", gh=ClosingNotANumber(github))
+
+    assert (closed, capsys.readouterr().err) == (
+        set(), "orch: the merged PRs could not be read: a malformed line - no merged-PR"
+                       " close this tick\n")
+    assert github.state_of(50) == "OPEN"
 
 
 class CloseFailing(FakeGh):

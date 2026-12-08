@@ -1,12 +1,14 @@
 """The Trust module's comment filter, by the comment's author association,
 pinned on orch/trust.py's filter_comments - which associations it keeps,
 which it drops, a lower-case and an empty association among them, and its
-one message."""
+one message - and its fork-PR filter, trust_filter_prs, on the gh adapter's
+PR records."""
 from __future__ import annotations
 
 import pytest
 
 from orch import trust
+from orch.gh import ListedPr, MergedPrHead
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 UNTRUSTED = ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", "NONE",
@@ -37,3 +39,21 @@ def test_the_dropped_ones_are_reported_once_naming_the_issue_as_given(capsys):
 
     assert capsys.readouterr() == (
         "", "orch: ignored 7 comment(s) from untrusted authors on #09\n")
+
+
+def test_the_fork_pr_records_are_dropped_and_reported_once_naming_the_subject(capsys):
+    prs = [MergedPrHead(12, "abc123", True), MergedPrHead(9, "def456", False),
+           MergedPrHead(4, "", True), MergedPrHead(0, "fed654", False)]
+
+    kept = trust.trust_filter_prs("topic", prs)
+
+    assert (kept, capsys.readouterr()) == (
+        [MergedPrHead(9, "def456", False), MergedPrHead(0, "fed654", False)],
+        ("", "orch: ignored 2 PR(s) from forks for topic\n"))
+
+
+def test_records_with_no_fork_pr_are_kept_in_order_saying_nothing(capsys):
+    prs = [ListedPr(12, False), ListedPr(4, False)]
+
+    assert (trust.trust_filter_prs("#7", prs), capsys.readouterr()) == (prs, ("", ""))
+

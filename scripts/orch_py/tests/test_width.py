@@ -17,6 +17,7 @@ import pytest
 from conftest import (died_of, foreign_imports, git_repo, has_locale, needs_stdlib_module_names,
                       write)
 from orch import width
+from orch.git import Git
 
 ENTRY = Path(__file__).resolve().parents[2] / "dev" / "width.py"
 USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
@@ -135,15 +136,13 @@ def test_a_rule_that_is_not_line_one_opens_no_frontmatter(tmp_path):
     assert scan(tmp_path) == [past("docs/a.md", 3, 90)]
 
 
-CODE, INDENTED, PROSE = object(), object(), object()
+CODE, PROSE = object(), object()
 
 
 def fence_case(root, name, *lines):
-    """docs/<name>.md holding <lines>, CODE, INDENTED and PROSE standing for
-    an over-long code line, one indented five spaces and an over-long prose
-    line."""
-    stand_ins = {CODE: wide_line("some code ", 90), INDENTED: wide_line("     some code ", 90),
-                 PROSE: wide_line("Some prose ", 81)}
+    """docs/<name>.md holding <lines>, CODE and PROSE standing for an
+    over-long code line and an over-long prose line."""
+    stand_ins = {CODE: wide_line("some code ", 90), PROSE: wide_line("Some prose ", 81)}
     write(root, "docs/%s.md" % name, *(stand_ins.get(line, line) for line in lines))
 
 
@@ -155,7 +154,7 @@ def fence_case(root, name, *lines):
     ("trail4", ("````", "```", CODE, "````   ", PROSE), 5),
     ("crclose", ("```", CODE, "```\r", PROSE), 4),
     ("longclose", ("```", CODE, "````", PROSE), 4),
-    ("deep", ("     ```", INDENTED, "     ````", PROSE), 4),
+    ("deep", ("   ```", CODE, "   ````", PROSE), 4),
 ], ids=["a four-backtick fence holding three-backtick lines",
         "a four-backtick fence with an odd number of inner fences",
         "a fence holding a run followed by an info string",
@@ -163,12 +162,42 @@ def fence_case(root, name, *lines):
         "a closer with trailing spaces",
         "a closer ending in a CR",
         "a fence closed by a longer run",
-        "a fence opened five spaces deep, closed by a longer run"])
+        "a fence opened three spaces deep, closed by a longer run"])
 def test_a_fence_keeps_its_code_exempt_and_closes_only_on_its_own_closer(
         tmp_path, name, lines, prose_line):
     fence_case(tmp_path, name, *lines)
 
     assert scan(tmp_path) == [past("docs/%s.md" % name, prose_line, 81)]
+
+
+@pytest.mark.parametrize("opener", ["    ```", "\t```"],
+                         ids=["indented four spaces", "indented by a tab"])
+def test_a_fence_like_line_indented_past_three_spaces_opens_no_fence(tmp_path, opener):
+    fence_case(tmp_path, "a", opener, PROSE)
+
+    assert scan(tmp_path) == [past("docs/a.md", 2, 81)]
+
+
+def test_a_closer_like_line_indented_four_spaces_leaves_its_fence_open(tmp_path):
+    fence_case(tmp_path, "a", "```", "    ```", CODE, "```", PROSE)
+
+    assert scan(tmp_path) == [past("docs/a.md", 5, 81)]
+
+
+def test_a_fence_like_line_inside_frontmatter_opens_no_fence(tmp_path):
+    fence_case(tmp_path, "a", "---", "```", "---", PROSE)
+
+    assert scan(tmp_path) == [past("docs/a.md", 4, 81)]
+
+
+def test_a_markdown_file_holding_bytes_invalid_in_utf_8_keeps_its_fence_exemption(tmp_path):
+    code, prose = b"some code \xff", b"Some prose \xff"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.md").write_bytes(b"```\n" + code + b"x" * (90 - len(code))
+                                              + b"\n```\n" + prose + b"x" * (81 - len(prose))
+                                              + b"\n")
+
+    assert scan(tmp_path) == [past("docs/a.md", 4, 81)]
 
 
 def test_an_80_character_line_of_multi_byte_characters_is_one_column_each(tmp_path):
@@ -233,6 +262,41 @@ def test_the_per_file_form_without_root_takes_coverage_from_the_file_s_own_repo(
 
     assert run_main(capsysbinary, str(repo / "docs/a.md"), "../notes/a.md", "../docs/a.md") == (
         0, past("docs/a.md", 1, 81) + "\n" + past("docs/a.md", 1, 81) + "\n", "")
+
+
+def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_once(
+        tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    for rel in ("docs/a.md", "docs/b.md", "skills/c.md", "../loose/docs/d.md",
+                "../loose/docs/e.md"):
+        write(repo, rel, wide_line("Some prose ", 81))
+    (tmp_path / "link").symlink_to(repo / "docs")
+    looked_up = []
+    toplevel_at = Git.toplevel_at
+
+    def counting(self, path):
+        looked_up.append(path)
+        return toplevel_at(self, path)
+
+    monkeypatch.setattr(Git, "toplevel_at", counting)
+    files = [repo / "docs/a.md", repo / "docs/b.md", repo / "skills/c.md",
+             tmp_path / "loose/docs/d.md", tmp_path / "link/a.md", tmp_path / "loose/docs/e.md"]
+
+    assert width.files_findings([str(file) for file in files]) == [
+        past(rel, 1, 81).encode() for rel in ("docs/a.md", "docs/b.md", "skills/c.md",
+                                              "docs/a.md")]
+    assert len(looked_up) == 3
+
+
+def test_the_per_file_form_with_a_root_looks_up_no_repo(tmp_path, monkeypatch):
+    write(tmp_path, "docs/a.md", wide_line("Some prose ", 81))
+    looked_up = []
+    monkeypatch.setattr(Git, "toplevel_at", lambda self, path: looked_up.append(path))
+
+    assert width.files_findings([str(tmp_path / "docs/a.md")], root=str(tmp_path)) == [
+        past("docs/a.md", 1, 81).encode()]
+    assert looked_up == []
 
 
 def test_the_per_file_form_skips_a_file_in_no_repo_a_missing_or_non_regular_file_and_one_outside_root(
