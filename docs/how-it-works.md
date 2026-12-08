@@ -624,8 +624,9 @@ tick there with exit 0.
 | `orch.sh autopilot resume <issue>` | Remove `needs-human` from the issue, nothing else. |
 | `orch.sh autopilot sync <issue>` | Add `orch:sync` to an `orch:done` issue, asking the next tick to sync its PR with the base branch. |
 
-The rest (`active`, `rounds`, `budget`, `run`, `ask`, `answer`, `sync-finish`,
-`sync-dropped`, `sync-fail`) are called by the sessions themselves.
+The rest (`active`, `rounds`, `budget`, `run`, `ask`, `answer`, `reenter`,
+`sync-finish`, `sync-dropped`, `sync-fail`) are called by the sessions
+themselves.
 
 ## Hosts
 
@@ -739,9 +740,9 @@ changes them in place: an edit to one is denied with a redirect, and the
 exact wording goes into the plan instead, so the spec carries it verbatim
 and it lands with the change it describes (ADR-0022). This holds even when
 `domain-modeling` or `improve-codebase-architecture` asks to update them
-inline. A third
-`PostToolUse` hook on the same `Skill` matcher lifts the guard for a quick
-implementation: it deletes the session's marker file when
+inline. A second `PostToolUse` hook (`hook.py quick_implement`) on the
+same `Skill` matcher lifts the guard for a quick implementation: it deletes
+the session's marker file when
 `orchestrator:orch-quick-implement` fires, without the edit guard itself
 changing. The guard arms on Claude Code and on Antigravity. On Antigravity
 it covers `agy`'s write and edit tools, guards the root session's subagents
