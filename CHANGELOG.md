@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.100
+
+Four stale passages now say what the code does. CONTRIBUTING's Develop and Layout sections and the side-checkout noun test module's docstring name only the four side-checkout refusals that run on `FakeGit`, leaving list's and issue's usage refusals and remove's exactly-one-slug refusal on real repositories. CONTRIBUTING's `FakeGit` bullet says the real-repository side runs in `tmp_path`, or in a module-scoped `tmp_path_factory` directory for a repository its tests only read. The doctor's closed-issue comment says `pr open` writes `Closes #<issue>` into the default branch and `Refs #<issue>` into any other base. `orch.common`'s docstring names the entry point's version check as the one `orch: ` message that does not go through die or warn.
+
+The ticket worktree code now reads the checkout's branch at the root it is given, never where the git adapter runs: `ticket_facts`'s parent branch, `ticket_facts_require_parent`'s detached-HEAD refusal (through `current_branch_or_die`'s new keyword-only `path`) and `ticket-worktree add`'s fork point, which is now `refs/heads/<parent>` rather than `HEAD`, so a tag named like the parent is never taken for it. Every current caller's root is the adapter's own checkout, so nothing changes for them. `dirty_paths_at`'s loop variable is renamed `dirty_path`, and the `work_to_discard` tree-swap test is two plain named tests, shaped like `checkout_busy`'s.
+
 ## 7.3.99
 
 The docs linter's changelog fragment rule now tells a file absent at a revision apart from one git could not show. A plugin manifest, `CHANGELOG.md` or the added fragment that git cannot show at HEAD or the merge-base is reported as `<path>: git could not show it at <HEAD|the merge-base>, so <what> is unchecked`, and the check that reads it is skipped, so it no longer reports a made-up version change, every heading as added, a malformed first line, or a silent pass. The version-bump module's `checked_fragments` notes that `fragment_problem` has vetted the first line it looks up in `LEVELS`.
