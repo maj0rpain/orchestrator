@@ -10,7 +10,7 @@ This file is in syntax every python3 compiles - no annotations, f-strings or
 `from __future__` imports - and imports the package's other modules only after
 the check, so an older Python dies with the check's message, never a syntax
 error. For the same reason its message is written here by hand rather than
-through orch.common's die, the one such line in the package.
+through orch.common's die, the one such line among the nouns.
 """
 import sys
 

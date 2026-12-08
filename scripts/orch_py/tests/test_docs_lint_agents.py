@@ -296,10 +296,17 @@ def test_the_frontmatter_scan_holds_each_auditor_to_exactly_its_list(tmp_path):
                "tools: [Read, Grep, Glob]")
     agent_file(tmp_path, "orch-test-auditor", "name: orch-test-auditor",
                "tools: [Read, Grep, Glob, Write, Edit]")
+    agent_file(tmp_path, "orch-doc-auditor", "name: orch-doc-auditor",
+               "tools: [Read, Grep, Glob, Write, Bash]")
+    # An auditor no real agent names: held to the list by its role alone.
+    agent_file(tmp_path, "orch-x-auditor", "name: orch-x-auditor",
+               "tools: [Read, Grep, Glob, Write, Bash]")
 
     assert scan_agent_frontmatter(str(tmp_path)) == [
         "agents/orch-code-auditor.md: " + AUDITOR_TOOLS,
-        "agents/orch-test-auditor.md: " + AUDITOR_TOOLS]
+        "agents/orch-doc-auditor.md: " + AUDITOR_TOOLS,
+        "agents/orch-test-auditor.md: " + AUDITOR_TOOLS,
+        "agents/orch-x-auditor.md: " + AUDITOR_TOOLS]
 
 
 def test_the_frontmatter_scan_flags_each_forbidden_tool_and_an_unnamed_agent(tmp_path):

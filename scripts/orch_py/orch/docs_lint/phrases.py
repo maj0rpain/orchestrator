@@ -5,8 +5,8 @@ settings sync step, the six Bash-running agents' Stdin sections (#2003), the
 long-command and re-callable sites (#1986, ADR-0065), CI looked at without
 waiting (#3179), the autopilot docs (#1497, #1502), the PR-writing standard's
 sites (#1389), the turn-final reply's sites and glossary term (#1562), the
-interview's issue labels, the step f sites' branch verification (#3545), the
-Zen of Python doc's readers (#4524) and the local flaky rule (#4434).
+interview's issue labels, the step f sites' branch verification (#3545) and
+the Zen of Python doc's readers (#4524).
 A site is a Site: a file under the plugin root, and the heading of the one
 section of it to read, or none to read the whole file."""
 from __future__ import annotations
@@ -84,19 +84,6 @@ ZEN_SITES = (Site("agents/orch-reviewer-standards.md"), Site("agents/orch-implem
              Site("agents/orch-fixer.md"), Site("agents/orch-code-auditor.md"),
              Site("skills/orch-audit-code/SKILL.md"))
 ZEN_PREFIX = "zen of python | possible"
-
-# The agents that state the local flaky rule rerun the failing test, by the
-# narrowest command the repo's instructions give for running it - never a
-# section or a framework's command - as does the fixer's CI-found rerun (#4434).
-# The fixer names the narrowest command twice, so each of its sites is its own
-# section: one cannot stand in for the other.
-FLAKY_AGENTS = (Site("agents/orch-implementer.md"), Site("agents/orch-fixer.md"),
-                Site("agents/orch-resolver.md"))
-FLAKY_RULE = "flaky only after the failing test was rerun"
-NARROWEST_SITES = (Site("agents/orch-implementer.md"), Site("agents/orch-fixer.md", "## Steps"),
-                   Site("agents/orch-resolver.md"),
-                   Site("agents/orch-fixer.md", "## A CI-found failure"))
-NARROWEST = "the narrowest command the repo's instructions give for running it"
 
 
 def scan_names_phrase(root: str, sites: Sequence[Site], phrase: str) -> List[str]:
