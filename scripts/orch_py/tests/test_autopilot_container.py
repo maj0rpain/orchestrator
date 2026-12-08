@@ -229,12 +229,6 @@ def test_the_api_key_alone_is_accepted(container, capsys):
 # --- 2. the credential helper ----------------------------------------------------
 
 
-def test_gh_is_set_up_as_git_s_credential_helper_first(container, capsys):
-    start(container, capsys)
-
-    assert container.seed.gh_calls()[0] == "auth setup-git"
-
-
 def test_a_failing_credential_helper_setup_refuses_before_orch_runs(container, capsys):
     container.seed.fail("adapter_auth_setup_git", "")
 
@@ -245,13 +239,6 @@ def test_a_failing_credential_helper_setup_refuses_before_orch_runs(container, c
 
 
 # --- 3. the commit identity ------------------------------------------------------
-
-
-def test_the_identity_falls_back_on_the_token_owner(container, capsys):
-    start(container, capsys)
-
-    assert (container.cfg("user.name"), container.cfg("user.email")) == (
-        "octo", "4242+octo@users.noreply.github.com")
 
 
 def test_both_identity_variables_override_and_skip_the_token_owner_read(container, capsys):
@@ -318,13 +305,6 @@ def reused(container, origin=None):
     """The clone directory as a reused clone: a repository with <origin> as
     its origin when one is given."""
     git_repo(container.clone, origin)
-
-
-def test_a_first_start_clones_the_repo_into_the_clone_directory(container, capsys):
-    start(container, capsys)
-
-    assert clones(container) == ["repo clone %s %s" % (REPO, container.clone)]
-    assert (container.clone / ".git").is_dir()
 
 
 def test_a_second_start_reuses_the_clone(container, capsys):
@@ -468,19 +448,6 @@ def test_each_setting_variable_given_is_written(container, capsys):
         "github-reserve": "0"}
 
 
-def test_the_setting_names_come_from_autopilot_settings(container, capsys):
-    start(container, capsys)
-
-    assert "autopilot settings" in container.argvs()
-
-
-def test_an_unset_variable_leaves_its_setting_unset_on_a_first_start(container, capsys):
-    start(container, capsys)
-
-    assert [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS] == \
-        [None] * len(SETTINGS)
-
-
 @pytest.mark.parametrize("cleared", ["", None], ids=["empty", "unset"])
 def test_a_variable_emptied_or_unset_on_a_later_start_clears_its_setting(
         container, capsys, cleared):
@@ -601,28 +568,6 @@ def test_a_role_variable_reaches_the_role_s_global_agent_setting(container, caps
     start(container, capsys, ORCH_MODEL_IMPLEMENTER="opus")
 
     assert container.cfg("orchestrator.model.implementer") == "opus"
-
-
-def test_the_role_list_comes_from_agent_roles(container, capsys):
-    start(container, capsys)
-
-    assert "agent roles" in container.argvs()
-
-
-def test_every_orch_call_runs_in_the_clone(container, capsys):
-    start(container, capsys)
-
-    assert {call.cwd for call in container.calls()} == {str(container.clone)}
-
-
-def test_autopilot_show_validates_in_the_clone_its_output_on_stderr_before_the_watcher(
-        container, capsys):
-    started = start(container, capsys)
-
-    names = [type(event).__name__ + ":" + getattr(event, "argv", "") for event in container.events]
-    assert names[-2:] == ["OrchCall:autopilot show", "Watched:"]
-    assert ("orchestrator.autopilot.permission-mode bypassPermissions (global)" in started.err,
-            started.out) == (True, "")
 
 
 @pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show", "agent roles",
@@ -792,21 +737,6 @@ def host_id_file(container):
     return container.clone / ".orchestrator" / "autopilot" / "host-id"
 
 
-def test_the_watcher_is_execed_in_the_clone_once(container, capsys):
-    start(container, capsys)
-
-    assert [(w.command, w.directory) for w in container.watched()] == [
-        (["bash", str(container.stub), "autopilot", "watch"], str(container.clone))]
-
-
-def test_a_first_start_writes_a_host_id_the_watcher_gets_as_orch_host_id(container, capsys):
-    start(container, capsys)
-
-    host_id = host_id_file(container).read_text()
-    assert re.fullmatch(r"autopilot-[0-9a-f]{12}\n", host_id)
-    assert container.watched()[0].host_id == host_id.rstrip("\n")
-
-
 def test_a_later_start_reuses_the_host_id(container, capsys):
     start(container, capsys)
     first = host_id_file(container).read_text()
@@ -865,6 +795,55 @@ def test_a_start_leaves_the_caller_s_directory_and_environment_as_it_found_them(
     start(container, capsys, ORCH_MODEL_IMPLEMENTER="opus")
 
     assert (os.getcwd(), dict(os.environ)) == (here, environ)
+
+
+# --- a default start, read once ---------------------------------------------------
+# Every block below only reads what the one start left behind: keep each one
+# read-only, so the blocks after it see that start unchanged.
+
+
+def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_watcher_in_the_clone(
+        container, capsys):
+    started = start(container, capsys)
+
+    # gh is set up as git's credential helper first
+    assert container.seed.gh_calls()[0] == "auth setup-git"
+
+    # the identity falls back on the token owner
+    assert (container.cfg("user.name"), container.cfg("user.email")) == (
+        "octo", "4242+octo@users.noreply.github.com")
+
+    # a first start clones the repo into the clone directory
+    assert clones(container) == ["repo clone %s %s" % (REPO, container.clone)]
+    assert (container.clone / ".git").is_dir()
+
+    # the setting names come from autopilot settings
+    assert "autopilot settings" in container.argvs()
+
+    # an unset variable leaves its setting unset on a first start
+    assert [container.cfg("orchestrator.autopilot." + name) for name in SETTINGS] == \
+        [None] * len(SETTINGS)
+
+    # the role list comes from agent roles
+    assert "agent roles" in container.argvs()
+
+    # every orch call runs in the clone
+    assert {call.cwd for call in container.calls()} == {str(container.clone)}
+
+    # autopilot show validates in the clone, its output on stderr, before the watcher
+    names = [type(event).__name__ + ":" + getattr(event, "argv", "") for event in container.events]
+    assert names[-2:] == ["OrchCall:autopilot show", "Watched:"]
+    assert ("orchestrator.autopilot.permission-mode bypassPermissions (global)" in started.err,
+            started.out) == (True, "")
+
+    # the watcher is exec'd in the clone once
+    assert [(w.command, w.directory) for w in container.watched()] == [
+        (["bash", str(container.stub), "autopilot", "watch"], str(container.clone))]
+
+    # a first start writes a host id the watcher gets as ORCH_HOST_ID
+    host_id = host_id_file(container).read_text()
+    assert re.fullmatch(r"autopilot-[0-9a-f]{12}\n", host_id)
+    assert container.watched()[0].host_id == host_id.rstrip("\n")
 
 
 # --- the entry script and the image --------------------------------------------
