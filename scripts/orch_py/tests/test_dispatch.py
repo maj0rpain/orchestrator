@@ -51,11 +51,13 @@ def repo(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def no_python3_path(tmp_path_factory):
+def no_python3_path(tmp_path_factory, real_gh_guard):
     """The test PATH with no python3 on it, built once for the module: its
     commands depend only on the process PATH, and no test writes into its
-    link directories."""
-    return path_without(tmp_path_factory.mktemp("no-python3"), "python3")
+    link directories. It is built before clean_env runs, so the real-gh
+    guard's bin is put first here, as clean_env puts it on every test's."""
+    return "%s%s%s" % (real_gh_guard / "bin", os.pathsep,
+                       path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
 
 
 def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=(), joined=False):
