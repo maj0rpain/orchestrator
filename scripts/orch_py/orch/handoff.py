@@ -21,21 +21,27 @@ The Handoff store is an adapter pair, picked once by handoff_store, the one
 place the choice is made: FileStore, the handoff directory's files, and in
 an autopilot session CommentStore, marked comments on the recorded issue,
 read once and copied to the scratch directory to be read as files. Both
-answer the same nine methods. Doctor's handoff check reads through ready,
-fetch_due, fetched and doctor_missing; the phase noun's advance through read,
-the dying read, and invalid, the invalid-handoff refusal; the review noun's
-`review known-items` through read_many, the dying read of several handoffs,
-the issue's comments read once, which read delegates to; `handoff path` and the spec-review noun's prompt, which
-takes the plan handoff from it, through path; and the redo noun sets the
-stale handoffs aside through retire, which in the file store moves them into
-a labelled folder and in the comment store reads the issue's comments once,
-then posts a retired marked comment per live handoff, dying with the names
-already posted. Readiness, Fetch and Copy are the answers' enums, each its
-own type, so one set's answer never equals another's.
+answer the same nine methods, and none takes the flow's issue: it is bound
+once, when handoff_store makes the store - the issue a caller already holds,
+else recorded_issue's read of the flow state, made at most once and only
+when a method first needs it. The file store never reads it. Doctor's
+handoff check reads through ready, fetch_due, fetched and doctor_missing;
+the phase noun's advance through read, the dying read, and invalid, the
+invalid-handoff refusal; the review noun's `review known-items` through
+read_many, the dying read of several handoffs, the issue's comments read
+once, which read delegates to; `handoff path` and the spec-review noun's
+prompt, which takes the plan handoff from it, through path; and the redo
+noun sets the stale handoffs aside through retire, which in the file store
+moves them into a labelled folder and in the comment store reads the
+issue's comments once, then posts a retired marked comment per live
+handoff, dying with the names already posted. Readiness, Fetch and Copy
+are the answers' enums, each its own type, so one set's answer never equals
+another's.
 """
 from __future__ import annotations
 
 import enum
+import functools
 import os
 import tempfile
 from contextlib import contextmanager
@@ -47,7 +53,7 @@ from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of
                          move_files_aside, read_raw, rm_f, stdout_write, temp_text_file, trim,
                          warn)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
-                             require_issue, require_state_readable)
+                             require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
 from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
@@ -462,12 +468,12 @@ class FileStore:
     def __init__(self, root: str) -> None:
         self.root = root
 
-    def ready(self, issue: str) -> Tuple[Readiness, str]:
+    def ready(self) -> Tuple[Readiness, str]:
         """Doctor's readiness check: (READY, ""), for the file adapter needs
-        nothing, whatever the flow's recorded <issue>."""
+        nothing - not even the flow's issue."""
         return Readiness.READY, ""
 
-    def fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
+    def fetch_due(self, phase: str) -> Tuple[Fetch, str]:
         """The handoffs due at <phase> are already in the handoff directory:
         nothing to fetch, (FETCHED, "")."""
         return Fetch.FETCHED, ""
@@ -479,7 +485,7 @@ class FileStore:
         path = "%s/%s" % (handoff_dir(self.root), name)
         return path, os.path.isfile(path)
 
-    def doctor_missing(self, name: str, issue: str) -> str:
+    def doctor_missing(self, name: str) -> str:
         """Doctor's finding for the handoff file <name> missing, naming the
         file."""
         return "handoff %s is missing - the phase that writes it has already run." % name
@@ -504,7 +510,7 @@ class FileStore:
             paths.append(path)
         return paths
 
-    def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
+    def invalid(self, name: str, hint: str) -> NoReturn:
         """Dies saying the handoff <name> is not valid, as bash
         handoff_invalid was: naming the file in the handoff directory, with
         a fix to make, ending `, <hint>`."""
@@ -534,31 +540,40 @@ class CommentStore:
     marked comments on the flow's recorded issue, read once and copied to
     the scratch directory of the checkout at <root> to be read as files,
     through the gh adapter <gh_of> makes, made only when one is read or
-    posted. <env> is the session's environment the recorded issue is
-    required in."""
+    posted. <issue_of> answers the flow's issue, the one the store is bound
+    to."""
 
-    def __init__(self, root: str, env: Mapping[str, str], gh_of: Callable[[], object]) -> None:
+    def __init__(self, root: str, gh_of: Callable[[], object],
+                 issue_of: Callable[[], str]) -> None:
         self.root = root
-        self.env = env
         self.gh_of = gh_of
+        self.issue_of = issue_of
 
     def _issue(self) -> str:
-        """The flow's recorded issue; dies with none recorded."""
-        return require_issue(flow_state_file(self.root), self.env)["issue"]
+        """The bound issue; dies with today's no-issue message when it is
+        empty."""
+        issue = self.issue_of()
+        require_value("issue", issue)
+        return issue
 
-    def ready(self, issue: str) -> Tuple[Readiness, str]:
-        """Doctor's readiness check, for the flow's recorded <issue>:
-        (NOT_READY, its finding) with none recorded, else (READY_IF_GH,
-        "")."""
-        if not issue:
+    def ready(self) -> Tuple[Readiness, str]:
+        """Doctor's readiness check, for the bound issue: (NOT_READY, its
+        finding) when it is empty, else (READY_IF_GH, "")."""
+        if not self.issue_of():
             return Readiness.NOT_READY, ("autopilot session, but no issue is recorded - the"
                                          " handoff comments cannot be read.")
         return Readiness.READY_IF_GH, ""
 
-    def fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
+    def fetch_due(self, phase: str) -> Tuple[Fetch, str]:
         """Fetches every handoff due at <phase> to the scratch directory,
-        reading the recorded <issue>'s comments once, as
-        handoff_comment_fetch_due answers. Never dies."""
+        reading the bound issue's comments once, as _fetch_due answers. It
+        takes the bound issue unchecked, as ready does, and never dies."""
+        return self._fetch_due(phase, self.issue_of())
+
+    def _fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
+        """Fetches every handoff due at <phase> to the scratch directory,
+        reading <issue>'s comments once, as handoff_comment_fetch_due
+        answers."""
         return handoff_comment_fetch_due(self.gh_of(), issue, phase,
                                          handoff_scratch_dir(self.root))
 
@@ -569,11 +584,11 @@ class CommentStore:
         path = "%s/%s" % (handoff_scratch_dir(self.root), name)
         return path, os.path.isfile(path)
 
-    def doctor_missing(self, name: str, issue: str) -> str:
+    def doctor_missing(self, name: str) -> str:
         """Doctor's finding for the handoff file <name> missing, naming its
-        comment missing on issue #<issue>, the flow's recorded issue."""
+        comment missing on the bound issue."""
         return ("handoff %s comment is missing on issue #%s - the phase that writes it has"
-                " already run." % (_stem(name), issue))
+                " already run." % (_stem(name), self.issue_of()))
 
     def read(self, name: str, hint: str) -> str:
         """The dying read, as bash's handoff_read was: read_many of the
@@ -581,7 +596,7 @@ class CommentStore:
         return self.read_many([name], hint)[0]
 
     def read_many(self, names: Sequence[str], hint: str) -> List[str]:
-        """The dying read of several handoffs: requires the recorded issue,
+        """The dying read of several handoffs: requires the bound issue,
         clears the scratch copy of each of <names>, reads the issue's
         comments once and copies each live one to the scratch directory in
         name order, answering the copies' paths in that order. A failed read
@@ -600,18 +615,17 @@ class CommentStore:
                                  path, issue, _stem(name), hint)
         return paths
 
-    def invalid(self, name: str, hint: str, issue: str) -> NoReturn:
+    def invalid(self, name: str, hint: str) -> NoReturn:
         """Dies saying the handoff <name> is not valid, as bash
-        handoff_invalid was: naming the comment on issue #<issue>, the
-        flow's issue the caller holds, with a fix to post, ending
-        `, <hint>`."""
+        handoff_invalid was: requires the bound issue, then names the
+        comment on it, with a fix to post, ending `, <hint>`."""
         die("the %s comment on issue #%s is not valid - post a fixed one%s"
-            % (_stem(name), issue, ", " + hint if hint else ""))
+            % (_stem(name), self._issue(), ", " + hint if hint else ""))
 
     def path(self, phase: str,
              show: Callable[[str], None] = _show_nothing) -> Tuple[str, bool]:
         """The scratch path of the handoff <phase> consumes, and True: it
-        requires the recorded issue and fetches every handoff due at <phase>
+        requires the bound issue and fetches every handoff due at <phase>
         with one read of its comments - dying on a failed read with gh's
         reason, and exiting 1 alone after a copy not written, both before
         <show> is handed the path - then dies naming the issue's missing
@@ -619,7 +633,7 @@ class CommentStore:
         that consumes none."""
         handoff = handoff_file_for(phase)
         issue = self._issue()
-        status, reason = self.fetch_due(phase, issue)
+        status, reason = self._fetch_due(phase, issue)
         if status == Fetch.COMMENTS_UNREAD:
             timeline_die(issue, reason)
         if status == Fetch.COPY_UNWRITTEN:
@@ -633,7 +647,7 @@ class CommentStore:
     def retire(self, label: str, names: Sequence[str],
                mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp) -> None:
         """Sets the handoffs <names> aside, as a redo does, ignoring the
-        <label>: requires the recorded issue - with no handoff named too -
+        <label>: requires the bound issue - with no handoff named too -
         then retires each handoff on it (_handoff_comment_retire), making
         the gh adapter only when one is named, handing it <mkstemp>, the
         maker of each retired comment's temp body file."""
@@ -642,15 +656,28 @@ class CommentStore:
             _handoff_comment_retire(self.gh_of(), issue, names, mkstemp)
 
 
-def handoff_store(env: Mapping[str, str], root: str,
-                  gh_of: Callable[[], object]) -> Union[FileStore, CommentStore]:
+def recorded_issue(root: str, env: Mapping[str, str]) -> str:
+    """The flow's recorded issue in the checkout at <root>, the require_issue
+    read of its flow state under <env>: dies with no state, an unreadable
+    one, or no issue recorded."""
+    return require_issue(flow_state_file(root), env)["issue"]
+
+
+def handoff_store(env: Mapping[str, str], root: str, gh_of: Callable[[], object],
+                  issue_of: Optional[Callable[[], str]] = None
+                  ) -> Union[FileStore, CommentStore]:
     """The Handoff store this session's handoffs live in, for the checkout
     at <root>, the one place the choice is made: the CommentStore in an
-    autopilot session, reading through the gh adapter <gh_of> makes, and
-    the FileStore otherwise."""
-    if autopilot_active(env):
-        return CommentStore(root, env, gh_of)
-    return FileStore(root)
+    autopilot session, reading through the gh adapter <gh_of> makes and
+    bound to the flow's issue <issue_of> answers, and the FileStore
+    otherwise, which needs no issue. A caller holding no issue leaves
+    <issue_of> out: the store then reads recorded_issue at its first need of
+    it, once. Making a store reads nothing."""
+    if not autopilot_active(env):
+        return FileStore(root)
+    if issue_of is None:
+        issue_of = functools.cache(lambda: recorded_issue(root, env))
+    return CommentStore(root, gh_of, issue_of)
 
 
 # The handoff noun's verbs, as its unknown-op refusal lists them.
