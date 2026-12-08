@@ -546,6 +546,38 @@ def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, stat
         read(fake(store))
 
 
+def test_a_stored_closing_issue_with_a_leading_zero_reads_as_its_number(seed, store):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "05")
+
+    assert fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z") == [
+        MergedPr(4, "topic", "1970-01-01T00:00:00Z", (5,), False)]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("+5", "PR #4's stored closing issue is '+5'"),
+    (" 5", "PR #4's stored closing issue is ' 5'"),
+    ("x", "PR #4's stored closing issue is 'x'"),
+], ids=["signed", "spaced", "word"])
+def test_a_stored_closing_issue_that_is_not_a_plain_number_is_unparsed(seed, store, line,
+                                                                        message):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "5", line)
+
+    with pytest.raises(Unparsed) as refused:
+        fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z")
+
+    assert str(refused.value) == message
+
+
+def test_a_stored_empty_closing_line_is_skipped(seed, store):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "5", "", "7")
+
+    assert fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z") == [
+        MergedPr(4, "topic", "1970-01-01T00:00:00Z", (5, 7), False)]
+
+
 def test_a_pr_number_the_store_does_not_hold_fails_as_gh_does(store):
     for read in (lambda gh: gh.pr_body(9), lambda gh: gh.pr_comments(9)):
         with pytest.raises(GhFailed) as failed:

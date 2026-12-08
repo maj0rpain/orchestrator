@@ -48,13 +48,13 @@ from orch.common import (canonical_number, capture, comment_text_or_die, die, ex
                          read_raw, read_text, rm_f, stderr_write, stdout_write, subshell,
                          temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
-from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
-                             require_state_exists, state_write_many)
+from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
+                             state_write_many)
 from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
                      gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
-                          handoff_comment_post, handoff_required)
+                          handoff_comment_post, handoff_required, recorded_issue)
 from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
@@ -280,7 +280,7 @@ def plan_number(ap: Autopilot, gh, root: str, key: str) -> int:
     when no issue is recorded, when the comments cannot be read, when the
     issue has no plan comment, and when its block holds no one valid <key>
     line."""
-    issue = require_issue(flow_state_file(root), ap.env)["issue"]
+    issue = recorded_issue(root, ap.env)
     entries = timeline_read_or_die(gh, issue)
     index = timeline_handoff(entries, "01-plan")
     if index is None:
@@ -400,9 +400,10 @@ def file_text(what: str, path: str) -> str:
 
 
 def flow_issue(ap: Autopilot, code: int = 1) -> str:
-    """The flow's recorded issue, read in one state read; dies, exit
-    <code>, as require_issue does."""
-    return require_issue(flow_state_file(ap.root), ap.env, code=code)["issue"]
+    """The Autopilot's adapter to recorded_issue: the flow's recorded issue
+    in the checkout at its root, read in one state read; dies, exit <code>,
+    as recorded_issue does."""
+    return recorded_issue(ap.root, ap.env, code)
 
 
 def handle_of(ap: Autopilot) -> str:

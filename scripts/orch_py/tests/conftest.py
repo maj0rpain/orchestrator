@@ -1166,7 +1166,8 @@ def unmakeable_wait_folder(root):
 def issue_bound(monkeypatch):
     """The Handoff store's default issue read (orch.handoff.recorded_issue)
     made one that fails: a noun passes under it only when it binds the issue
-    it read itself."""
+    it read itself. handoff post and handoff fetch read the issue through it
+    too, so no test of theirs carries this fixture."""
 
     def unread(root, env):
         raise AssertionError("the Handoff store read the flow's issue its caller holds")

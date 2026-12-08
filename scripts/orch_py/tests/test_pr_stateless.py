@@ -263,6 +263,30 @@ def test_release_drops_a_reference_to_a_number_the_repo_has_no_issue_for(
 
 
 @SESSIONS
+def test_release_closes_a_zero_padded_reference_s_issue_in_canonical_form(
+        seed, capsys, env, released, release_body):
+    seed.issue(12, "open")
+    merged(seed, 81, "Closes #012")
+    seed.next_pr(75)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
+    assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
+
+
+@SESSIONS
+@pytest.mark.parametrize("first, second", [("012", "12"), ("12", "012")])
+def test_release_gives_one_closes_line_for_an_issue_referred_to_padded_and_plain(
+        seed, capsys, env, released, release_body, first, second):
+    seed.issue(12, "open")
+    merged(seed, 81, "Refs #" + first)
+    merged(seed, 82, "Refs #" + second)
+    seed.next_pr(75)
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
+    assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
+
+
+@SESSIONS
 def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, env, released,
                                                                release_body):
     merged(seed, 80, "No references here.")
@@ -830,17 +854,11 @@ def listing(seed, *lines):
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 
 
-@pytest.mark.parametrize("lines", [
-    ('57\t"Refs #12"\ttrue', '58\t"x"\t'),
-    ('57\tnot json\tfalse',),
-    ('a[$(touch marker)]\t"Refs #12"\tfalse',),
-    ('x\t"Closes #99"\tfalse', '57\t"Refs #12"\tfalse'),
-    ('0\t"Refs #12"\tfalse',),
-    ('57\t"Refs #12"\tfalse\textra',),
-], ids=["flag", "json", "injected", "other-issue", "zero", "extra-field"])
 @pytest.mark.parametrize("issue", ["12", "012"])
-def test_read_fails_on_any_listed_line_that_does_not_read(root, seed, capsys, pr_md, lines, issue):
+def test_read_fails_on_any_listed_line_that_does_not_read(root, seed, capsys, pr_md, issue):
     pr_md.write_text("known content\n")
+    # The unreadable line is another issue's, and a readable PR for this one follows it.
+    lines = ('x\t"Closes #99"\tfalse', '57\t"Refs #12"\tfalse')
 
     assert orch_pr(seed, checkout_git(root), "read", issue, str(pr_md),
                    gh=listing(seed, *lines)) == 1

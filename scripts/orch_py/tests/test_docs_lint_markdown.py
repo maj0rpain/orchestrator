@@ -49,6 +49,29 @@ def test_md_section_first_block_gives_the_first_fenced_block_its_indent_stripped
         "Base SHA: <base SHA>", "Iteration: <NN>"]
 
 
+def test_md_section_first_block_of_a_four_backtick_fence_keeps_a_three_backtick_line_inside(
+        tmp_path):
+    lines = file_lines(str(write(tmp_path, "doc.md", "## Brief", "", "````markdown", "Quoted:",
+                                 "```", "inner", "```", "````", "", "```", "Second.", "```")))
+
+    assert md_section_first_block(lines, "## Brief") == ["Quoted:", "```", "inner", "```"]
+
+
+def test_md_section_first_block_reads_a_tilde_fence_as_a_block(tmp_path):
+    lines = file_lines(str(write(tmp_path, "doc.md", "## Brief", "", "~~~", "Tilde.", "~~~",
+                                 "", "```", "Second.", "```")))
+
+    assert md_section_first_block(lines, "## Brief") == ["Tilde."]
+
+
+def test_md_section_first_block_of_a_section_whose_only_fence_is_indented_four_spaces_is_empty(
+        tmp_path):
+    lines = file_lines(str(write(tmp_path, "doc.md", "## Brief", "", "    ```", "    Code.",
+                                 "    ```")))
+
+    assert md_section_first_block(lines, "## Brief") == []
+
+
 def test_md_section_first_block_of_a_section_with_no_fence_or_no_heading_is_empty(doc):
     assert (md_section_first_block(doc, "## Brief"),
             md_section_first_block(doc, "## Missing")) == ([], [])

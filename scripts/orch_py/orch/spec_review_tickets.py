@@ -14,6 +14,13 @@ BlockReader), through the parser base the batch parser shares
 (#2547). A structure violation stops; a content violation - an item lacking
 its summary or its edit - is collected under check (Violations).
 
+A departure from bash: the issue numbers in tickets.md - an `@@ item`'s
+ticket number, its `by` number and an `@@ closed` number - are read in
+canonical form (orch/common.py's canonical_number) right after their
+plain-number guard, so `012` means ticket #12 in the breakdown check, the
+`## Blocked by` test, the ticket-<t>.md copy path and the never-blocks-itself
+check. The `@@ item <n>` positions are kept as written.
+
 The offline checks read no GitHub: every text item's anchor is visited
 against the copy apply would edit - ticket-<t>.fetched.md once an apply run
 has taken it, else ticket-<t>.md, or the round's body for a `## Ticket`
@@ -31,8 +38,8 @@ from __future__ import annotations
 import os
 from typing import Callable, Dict, List, Optional
 
-from orch.common import (die, is_at_line, lines_of, plain_number, plain_positive_number,
-                         read_raw, read_words, trim, without_cr)
+from orch.common import (canonical_number, die, is_at_line, lines_of, plain_number,
+                         plain_positive_number, read_raw, read_words, trim, without_cr)
 from orch.spec_review_batch import (Block, Edit, Edited, Violations, _BlockParser,
                                     answer_tokens, at_line, decline_reason, one_line)
 from orch.ticket import blocked_by_section_numbers, ticket_listing_state, ticket_sub_issues
@@ -168,13 +175,17 @@ class _TicketsParser(_BlockParser):
             if not plain_number(b):
                 self.stop(lineno, "@@ item %s %s wants <t> by <b>, each a plain issue number"
                           % (n, kind))
-            if t == b:
-                self.stop(lineno, "@@ item %s: a ticket never blocks itself" % n)
+            b = canonical_number(b)
         else:
             self.stop(lineno, "item %s wants ticket <t>, section, block <t> by <b> or unblock"
                       " <t> by <b>" % n)
-        if kind != "section" and not plain_number(t):
-            self.stop(lineno, "@@ item %s %s wants a plain issue number, got '%s'" % (n, kind, t))
+        if kind != "section":
+            if not plain_number(t):
+                self.stop(lineno, "@@ item %s %s wants a plain issue number, got '%s'"
+                          % (n, kind, t))
+            t = canonical_number(t)
+        if kind in ("block", "unblock") and t == b:
+            self.stop(lineno, "@@ item %s: a ticket never blocks itself" % n)
         if rec == "apply":
             if arg:
                 self.stop(lineno, "@@ item %s ... apply takes nothing after it" % n)
@@ -210,6 +221,7 @@ class _TicketsParser(_BlockParser):
         t, what = read_words(args, 2)
         if not plain_number(t):
             self.stop(lineno, "@@ closed wants <t> <what changed>, t a plain issue number")
+        t = canonical_number(t)
         if not what:
             self.stop(lineno, "@@ closed %s needs what changed" % t)
         self.tickets.closed.append(Closed(t, what, lineno))

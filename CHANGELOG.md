@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.89
+
+The docs lint's first-block reader and the audit noun's field split, report-numbering check and report renderer now judge code fences by common's `fenced`, as the width check does: a four-backtick fence holding a three-backtick line, and a tilde fence, are read as one fence everywhere, and a four-backtick or tilde `mermaid` fence still renders as a diagram. The audit noun's `FENCE` constant is gone.
+
+## 7.3.88
+
+Zero-padded numbers in agent-written or human-written text are now read in canonical form, so `012` means issue 12. A spec review's `tickets.md` reads its ticket, `by` and `@@ closed` numbers in canonical form: a `012` ticket item is applied to ticket #12 from `ticket-12.md`, a `block 012 by 12` item is refused as a self-block, and `by 05` matches a listed `#5`. `pr release` gives each issue a merged PR body refers to as `Closes #<n>` in canonical form, once, so `Closes #012` closes issue 12. A resumed breakdown publish reads its save point's `numbers` positions in canonical form, so a record an older version wrote as `01` is found for draft position `1` and that ticket is not created a second time. The gh test fake decides a canonical number with `canonical_number`, and the finding-triage and ticket module docstrings name exactly the verbs that canonicalize their number arguments.
+
 ## 7.3.87
 
 The test fixtures turn git's background maintenance off in every repository `origin_clone` makes, and in the branch-sync tests' pusher clone, so no origin-and-clone template is still being repacked while a test copies it. `ticket_repo` now copies its template through the shared `copied_origin` helper, gaining its index refresh, and `origin_gone`'s docstring gives the reason its rename still holds.

@@ -15,7 +15,7 @@ from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 
 
-def merge(number, merged_at, *closing):
+def merged_pr(number, merged_at, *closing):
     """A same-repository MergedPr from branch h, as the adapter answers it:
     PR #<number> merged at <merged_at>, closing <closing>."""
     return MergedPr(number, "h", merged_at, closing, False)
@@ -32,22 +32,22 @@ def picked(prs):
 
 
 def test_the_newest_merge_is_the_pr_with_the_latest_timestamp():
-    prs = [merge(1, "2025-01-01T00:00:00Z", 11),
-           merge(2, "2025-03-01T00:00:00Z", 12),
-           merge(3, "2025-02-01T00:00:00Z", 13)]
+    prs = [merged_pr(1, "2025-01-01T00:00:00Z", 11),
+           merged_pr(2, "2025-03-01T00:00:00Z", 12),
+           merged_pr(3, "2025-02-01T00:00:00Z", 13)]
 
     assert picked(prs) == (2, "2025-03-01T00:00:00Z", (12,))
 
 
 def test_of_equal_merge_timestamps_the_earlier_pr_is_the_newest():
-    prs = [merge(4, "2025-03-01T00:00:00Z", 11),
-           merge(2, "2025-03-01T00:00:00Z", 12)]
+    prs = [merged_pr(4, "2025-03-01T00:00:00Z", 11),
+           merged_pr(2, "2025-03-01T00:00:00Z", 12)]
 
     assert picked(prs) == (4, "2025-03-01T00:00:00Z", (11,))
 
 
 def test_a_pr_with_no_timestamp_is_never_the_newest():
-    assert pr.newest_merge([merge(5, ""), merge(6, "", 7)]) is None
+    assert pr.newest_merge([merged_pr(5, ""), merged_pr(6, "", 7)]) is None
 
 
 # --- pr_close_missed's four statuses --------------------------------------------------
@@ -64,7 +64,7 @@ def close_missed(seed, issue, merged_at, closing):
     """pr_close_missed on issue <issue> and its PR #(100+issue) merged into
     main at <merged_at>, its closing issues the numbers <closing>, at NOW:
     its status."""
-    return pr.pr_close_missed(fake(seed), str(issue), merge(100 + issue, merged_at, *closing),
+    return pr.pr_close_missed(fake(seed), str(issue), merged_pr(100 + issue, merged_at, *closing),
                               "main", NOW)
 
 
