@@ -306,7 +306,7 @@ class FindingTriage:
         self.bundle_open_check(into)
         pending = self.bundle_members_read(
             members, done=lambda m: self.bundle_member_done(into, m))
-        self.bundle_members_close(into, [m for m, _ in pending])
+        self.bundle_members_close(into, [m for m, _ in pending], fresh=False)
         return 0
 
     def bundle_open_check(self, into: str) -> None:
@@ -393,7 +393,7 @@ class FindingTriage:
         return bundled_marker(b).search(comments.render(kept)) is not None
 
     def bundle_members_close(self, b: str, members: List[str], *,
-                             fresh: bool = False) -> None:
+                             fresh: bool) -> None:
         """Closes each member into bundle #<b>, in order: posts `Bundled into
         #<b>` under the AI disclaimer - unless, when the bundle was not just
         created (not <fresh>), a trusted comment already holds it; closes it
@@ -419,23 +419,18 @@ class FindingTriage:
                         % (b, why, held, " ".join("#" + n for n in left), b, " ".join(left)))
 
     def bundle_member_close(self, b: str, m: str, comment_file: str, marker, *,
-                            fresh: bool = False) -> Tuple[str, str]:
+                            fresh: bool) -> Tuple[str, str]:
         """Closes member #<m> into bundle #<b>: ("", "") when it read back
         closed, else what failed and whether the member is "left open" or
         "not confirmed closed". Its trusted comments are read for <marker>
         only when the bundle was not just created (not <fresh>): a bundle
         made in this call cannot be named on any member yet."""
-        unmarked = True
+        marked = False
         if not fresh:
-            kept, reason = comments.trusted_read(self.gh, m)
-            if kept is None:
-                if reason:
-                    return ("gh could not read member #%s's comments: %s" % (m, reason),
-                            "left open")
-                return ("could not read member #%s's comments: its comments did not parse" % m,
-                        "left open")
-            unmarked = marker.search(comments.render(kept)) is None
-        if unmarked:
+            marked, why = self.bundle_member_marked(m, marker)
+            if why:
+                return (why, "left open")
+        if not marked:
             try:
                 self.triage_comment_post(m, comment_file)
             except GhFailed as failed:
@@ -455,6 +450,17 @@ class FindingTriage:
         if closed != "CLOSED":
             return "member #%s did not read back as closed" % m, unconfirmed
         return "", ""
+
+    def bundle_member_marked(self, m: str, marker) -> Tuple[bool, str]:
+        """Whether a trusted comment on member #<m> matches <marker>, and ""
+        - never dying: when its comments cannot be read, False and why, in
+        gh's words where gh gave a reason."""
+        kept, reason = comments.trusted_read(self.gh, m)
+        if kept is not None:
+            return marker.search(comments.render(kept)) is not None, ""
+        if reason:
+            return False, "gh could not read member #%s's comments: %s" % (m, reason)
+        return False, "could not read member #%s's comments: its comments did not parse" % m
 
     # --- the triage comment ---
 
