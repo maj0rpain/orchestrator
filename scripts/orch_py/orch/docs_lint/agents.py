@@ -246,6 +246,7 @@ def scan_agent_frontmatter(root: str) -> List[str]:
     implementer = first_line(file_lines(root + "/agents/orch-implementer.md"), "tools:") or ""
     for path in agent_files(root):
         agent_name = os.path.basename(path)[:-len(".md")]
+        role = agent.agent_role_of(agent_name)
         where = "agents/%s.md: " % agent_name
         lines = file_lines(path)
         name = name_line(path)
@@ -262,14 +263,14 @@ def scan_agent_frontmatter(root: str) -> List[str]:
         words = _WORD_BREAK.split(listed.translate(UNLISTED).replace(",", " "))
         forbidden = [tool for tool in words if tool in FORBIDDEN_TOOLS]
         found.extend(where + "lists " + tool for tool in forbidden)
-        if flow_list and not forbidden and agent.agent_role_of(agent_name) is not None:
+        if flow_list and not forbidden and role is not None:
             try:
                 agent.antigravity_copy_content("\n".join(lines), "inherit")
             except agent.UntranslatableAgentError as refusal:
                 found.append(where + "agent sync refuses its Antigravity copy: %s" % refusal)
         if agent_name in IMPLEMENTER_COPIES and tools != implementer:
             found.append(where + "tools: is not the implementer's")
-        if agent.agent_role_of(agent_name) == "auditor" and tools != AUDITOR_TOOLS:
+        if role == "auditor" and tools != AUDITOR_TOOLS:
             found.append(where + "tools: is not exactly Read, Grep, Glob, Write")
     return found
 
