@@ -19,9 +19,10 @@ one it is part of the body.
 
 The phase table, the one statement of the flow's phases' order and of what
 each one consumes, and its queries live in orch/phases.py; this module reads
-a row's handoff and sections from it for the required sections, the handoff
-name check and handoff_file_for, and the handoffs due from it
-(handoffs_due) for the comment store's fetch of them.
+a handoff's sections from it by the handoff's name (handoff_sections) for
+the required sections, a row's handoff for the handoff name check and
+handoff_file_for, and the handoffs due from it (handoffs_due) for the comment
+store's fetch of them.
 
 The Handoff store is an adapter pair, picked once by handoff_store, the one
 place the choice is made: FileStore, the handoff directory's files, and in
@@ -65,7 +66,7 @@ from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
 from orch.marked_comment import marked_comment_write
-from orch.phases import PHASE_TABLE, handoffs_due, phase_handoff
+from orch.phases import PHASE_TABLE, handoff_sections, handoffs_due, phase_handoff
 from orch.repo import RepoPin
 
 # The text under the marker of the comment that retires a handoff.
@@ -169,13 +170,13 @@ def _required_sections(name: str, state_file: str) -> Optional[List[str]]:
     """The headings the handoff file <name> must hold - its phase table
     row's sections, then `## Host fallbacks` where host_fallbacks_required -
     or None when no row consumes <name>."""
-    for row in PHASE_TABLE:
-        if row.handoff and row.handoff == name:
-            required = ["## " + section for section in row.sections]
-            if host_fallbacks_required(state_file):
-                required.append("## Host fallbacks")
-            return required
-    return None
+    sections = handoff_sections(name)
+    if sections is None:
+        return None
+    required = ["## " + section for section in sections]
+    if host_fallbacks_required(state_file):
+        required.append("## Host fallbacks")
+    return required
 
 
 def handoff_required(name: str, state_file: str) -> List[str]:

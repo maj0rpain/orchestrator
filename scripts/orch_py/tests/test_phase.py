@@ -19,7 +19,7 @@ from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, PINNED_CLOCK, died_of, 
                       hold_flow, snapshot, state_json, write)
 from orch import phase
 from orch.git import FakeGit
-from orch.phases import PHASE_TABLE
+from orch.phases import handoff_sections
 
 
 def finish(root, seed, next_phase, reason, issue, env=None):
@@ -122,7 +122,7 @@ def complete(path):
     """Writes a valid handoff to <path>: every section its phase table row
     requires, then `## Host fallbacks`, each with a placeholder body. Its
     path."""
-    sections = next(row.sections for row in PHASE_TABLE if row.handoff == path.name)
+    sections = handoff_sections(path.name)
     text = "".join("## %s\nPlaceholder for %s.\n\n" % (s, s) for s in sections + ("Host fallbacks",))
     return write(path.parent, path.name, raw=text)
 
