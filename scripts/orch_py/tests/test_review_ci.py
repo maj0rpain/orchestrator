@@ -603,12 +603,18 @@ NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orch
            " first.\n")
 
 
+# Each knob only the wait reads, by row id: (knobs, refusal message).
+WAIT_ONLY_KNOBS = {
+    "timeout": ({"ORCH_CI_TIMEOUT": "oops"}, "ORCH_CI_TIMEOUT is not a number: oops"),
+    "interval": ({"ORCH_CI_INTERVAL": "0"}, "ORCH_CI_INTERVAL must be greater than zero: 0"),
+    "block": ({"ORCH_WAIT_BLOCK": "0"}, "ORCH_WAIT_BLOCK must be greater than zero: 0"),
+}
+
+
 @pytest.mark.parametrize("knobs, message", [
     ({"ORCH_CI_GRACE": "oops"}, "ORCH_CI_GRACE is not a number: oops"),
-    ({"ORCH_CI_TIMEOUT": "oops"}, "ORCH_CI_TIMEOUT is not a number: oops"),
-    ({"ORCH_CI_INTERVAL": "0"}, "ORCH_CI_INTERVAL must be greater than zero: 0"),
-    ({"ORCH_WAIT_BLOCK": "0"}, "ORCH_WAIT_BLOCK must be greater than zero: 0"),
-], ids=["grace", "timeout", "interval", "block"])
+    *WAIT_ONLY_KNOBS.values(),
+], ids=["grace", *WAIT_ONLY_KNOBS])
 def test_a_knob_the_wait_cannot_read_is_refused_at_exit_2(flow, seed, capsys, knobs, message):
     seed.checks(7, "all", "green")
 
@@ -621,9 +627,8 @@ def test_a_grace_that_is_no_number_is_refused_under_no_wait(flow, seed, capsys):
         2, "", "orch: ORCH_CI_GRACE is not a number: oops\n")
 
 
-@pytest.mark.parametrize("knobs", [
-    {"ORCH_CI_TIMEOUT": "oops"}, {"ORCH_CI_INTERVAL": "0"}, {"ORCH_WAIT_BLOCK": "0"},
-], ids=["timeout", "interval", "block"])
+@pytest.mark.parametrize("knobs", [knobs for knobs, _ in WAIT_ONLY_KNOBS.values()],
+                         ids=list(WAIT_ONLY_KNOBS))
 def test_a_knob_only_the_wait_reads_does_not_refuse_a_no_wait_call(flow, seed, capsys, knobs):
     seed.checks(7, "all", "green")
 
