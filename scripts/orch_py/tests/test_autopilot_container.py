@@ -333,7 +333,8 @@ def test_an_empty_clone_directory_is_cloned_into(container, capsys):
     assert (start(container, capsys).code, len(clones(container))) == (0, 1)
 
 
-def test_a_clone_of_another_repo_is_refused_with_exactly_the_mismatch_line(container, capsys):
+def test_a_clone_of_another_repo_is_refused_with_the_mismatch_line_and_kept_untouched(
+        container, capsys):
     reused(container, "https://github.com/owner/old-repo.git")
 
     started = start(container, capsys, REPO="owner/new-repo")
@@ -341,13 +342,6 @@ def test_a_clone_of_another_repo_is_refused_with_exactly_the_mismatch_line(conta
     assert (started.code, started.err) == (
         1, "orch: clone: %s is a clone of owner/old-repo, not REPO=owner/new-repo; %s\n"
         % (container.clone, CLONE_FIX))
-
-
-def test_a_clone_of_another_repo_is_kept_and_nothing_else_runs(container, capsys):
-    reused(container, "https://github.com/owner/old-repo.git")
-
-    start(container, capsys, REPO="owner/new-repo")
-
     assert (clones(container), container.argvs(), container.watched()) == (
         [], ["repo show --name"], [])
     assert not (container.clone / ".orchestrator" / "autopilot" / "host-id").exists()
