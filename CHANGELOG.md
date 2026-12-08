@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.74
+
+The changelog-rule tests of the docs linter build their git repository once per module and give each test its own copy, in place of building it from scratch for every test, so they run faster. No behaviour change.
+
 ## 7.3.73
 
 Cut the dispatch tests' setup cost, with no behaviour change: the five test
