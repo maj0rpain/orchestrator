@@ -30,7 +30,7 @@ import re
 import sys
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import die, lines_of, read_raw, stderr_write, stdout_write, warn
+from orch.common import die, lines_of, lines_print, read_raw, stderr_write, stdout_write, warn
 
 # The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"
@@ -202,7 +202,7 @@ def terms(glossary: str) -> List[str]:
 def _terms(args: List[str], glossary: str) -> int:
     if args:
         die("usage: orch.sh glossary terms", 2)
-    stdout_write("".join(term + "\n" for term in terms(glossary)))
+    lines_print(terms(glossary))
     return 0
 
 

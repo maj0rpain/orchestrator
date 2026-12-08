@@ -44,8 +44,8 @@ from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Seque
 
 from orch.autopilot import autopilot_active, autopilot_block_report
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of,
-                         move_files_aside, read_raw, rm_f, stdout_write, temp_text_file, trim,
-                         warn)
+                         lines_print, move_files_aside, read_raw, rm_f, stdout_write,
+                         temp_text_file, trim, warn)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable)
 from orch.gh import GhFailed, adapter_of, gh_reason
@@ -754,8 +754,8 @@ def section_verb(argv: List[str]) -> int:
     if filled:
         # An inner blank line prints empty, whatever whitespace it held, as
         # bash's awk trim printed it.
-        stdout_write("".join((line if trim(line) else "") + "\n"
-                             for line in body[filled[0]:filled[-1] + 1]))
+        lines_print([line if trim(line) else ""
+                     for line in body[filled[0]:filled[-1] + 1]])
     return 0
 
 
