@@ -276,13 +276,13 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
         return Verdict(NOT_FINISHED, "no branch"), ""
     base = recorded_base_of(git, branch, default)
     try:
-        merged = gh.prs_merged(branch, base)
+        listed = gh.prs_merged(branch, base)
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     except Unparsed:
         return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
                        % (branch, base)), branch
-    prs = trust_filter_prs(branch, merged)
+    prs = trust_filter_prs(branch, listed)
     if not prs:
         return Verdict(NOT_FINISHED, "no merged PR from %s into %s" % (branch, base)), branch
     return tip_covered(git, branch, [(str(pr.number), pr.head_oid) for pr in prs]), branch
