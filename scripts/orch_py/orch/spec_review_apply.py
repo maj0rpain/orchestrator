@@ -247,10 +247,11 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     # The changelog comment landed: only the local tail is left.
     if resume and this_round.logged(label_changelog(issue)):
         round_file_required(directory, "changelog.md")
-        settled_log = read_raw(this_round.path("changelog.md"))
+        changelog_file = this_round.path("changelog.md")
+        settled_log = read_raw(changelog_file)
         if settled_log is None:
             die("could not read %s - every GitHub write landed: %s"
-                % (this_round.path("changelog.md"), this_round.landed()))
+                % (changelog_file, this_round.landed()))
         this_round.complete(settled_log.replace("\x00", "").rstrip("\n"))
         return 0
     round_file_required(directory, "spec.md")
@@ -310,12 +311,13 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             this_round.clear_answer()
             stdout_write(kind + "\n")
             return 3
-        if not os.path.isfile(this_round.path("tickets.md")):
+        tickets_file = this_round.path("tickets.md")
+        if not os.path.isfile(tickets_file):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"
                 % directory)
-        tickets_text = read_raw(this_round.path("tickets.md"))
+        tickets_text = read_raw(tickets_file)
         if tickets_text is None:
-            die("could not read %s" % this_round.path("tickets.md"))
+            die("could not read %s" % tickets_file)
         ticket_items = tickets_parse(tickets_text, Violations(collect=False))
         taken = tickets_answer(ticket_items, ticket_answer)
         ticket_reasons = reasons_read(
