@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.91
+
+`review ci`'s call object no longer couples its probe to its delivery: the probe now adds a widened `none`'s detail line itself, so every gh read of a wait pass is made in the probe and delivery only prints. The call reads the grace, timeout and interval in one place and keeps its environment, so the wait no longer takes the environment a second time. The method that sets the push age is renamed `push_age_read`. The `review ci` tests move the rate-limit case for the evidence read into the rate-limit section and keep the evidence-signal tests in one run. A new test pins that a bad timeout, interval or `ORCH_WAIT_BLOCK` never refuses `review ci --no-wait`. `review ci`'s output, exit codes and stored totals are unchanged.
+
+The entry-point and dispatch test modules are tidied, with no behaviour change. The entry-point tests name the routed-name list once, as `ROUTED_NAMES`, for the below-3.9 refusal, routing and outside-a-checkout tables; the routing table runs its 33 rows in one module-scoped scratch repository instead of a `git init` per row; its row helper and doctor row are renamed `bogus_row` and `DOCTOR_BOGUS_ROW`; and the empty-first-argument help cases join the help-spelling test as two more rows. The dispatch tests keep their golden-help path beside `SCRIPTS` and drop the empty `help` section header.
+
 ## 7.3.90
 
 The phase table answers a handoff's required sections by its file name (`handoff_sections`), and the handoff validation and the autopilot and phase tests read them from it. Every read of the flow's recorded issue through `require_issue` alone, `handoff post`, `handoff fetch`, the autopilot noun's plan-number read and its `flow_issue`, now goes through `recorded_issue`, which passes the exit code on. `handoff_store` takes the issue as a plain optional value, and the comment store has one `fetch_due`. Four tests that repeated their neighbours' setup fold into them under the `issue_bound` fixture, and the file store's no-flow-state test keeps only its readiness. No command's output, message or exit code changes.
