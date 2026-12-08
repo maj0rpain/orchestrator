@@ -45,10 +45,11 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_numb
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
 from orch.git import Git
-from orch.handoff import (PHASES, Fetch, Readiness, handoff_report, handoff_scratch_dir,
-                          handoff_store, handoffs_due, phases_from)
+from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
+                          handoff_store)
 from orch.host import flow_cmd, host_detect
 from orch.liveness import issue_alive
+from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
 from orch.review import standards_resolve_source

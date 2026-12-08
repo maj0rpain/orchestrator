@@ -68,6 +68,14 @@ def test_list_from_a_side_checkout_prints_the_same(capsys, monkeypatch, main):
         0, "alpha %s branch alpha quick #5\n" % alpha, "")
 
 
+def test_list_shows_a_zero_padded_marker_s_issue_canonically(capsys, monkeypatch, main):
+    alpha = side_checkout(main, "alpha")
+    mark_side(alpha, "012\n")
+
+    assert orch(capsys, monkeypatch, main, "list") == (
+        0, "alpha %s branch alpha quick #12\n" % alpha, "")
+
+
 @pytest.mark.parametrize("content", ["", "4x\n", "41\n42\n", "41\0"],
                          ids=["empty", "not-plain", "multi-line", "nul"])
 def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, main, content):
@@ -106,6 +114,13 @@ def test_issue_prints_the_issue_the_side_checkout_s_marker_records(
     mark_side(alpha, content)
 
     assert orch(capsys, monkeypatch, alpha, "issue") == (0, printed, "")
+
+
+def test_issue_prints_a_zero_padded_marker_s_issue_canonically(capsys, monkeypatch, main):
+    alpha = side_checkout(main, "alpha")
+    mark_side(alpha, "012\n")
+
+    assert orch(capsys, monkeypatch, alpha, "issue") == (0, "12\n", "")
 
 
 def test_issue_from_a_folder_inside_the_side_checkout_prints_it_too(capsys, monkeypatch, main):

@@ -1,8 +1,8 @@
 """The primitives no concept owns: the `orch: ` message lines, the hint an
 unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
 @@ grammars read each line with, the plain-number tests every verb checks its
-issue numbers with - any plain number, and one with no leading zero - the
-decimal-number tests and the poll-knob check a waiting verb reads its knobs
+issue numbers with - any plain number, and one with no leading zero - a
+plain number's canonical form, without its leading zeros, the decimal-number tests and the poll-knob check a waiting verb reads its knobs
 with, the ASCII whitespace set bash's [:space:] names (SPACE) and its
 regex character class (SPACE_CLASS), the whitespace trim over it, the word
 split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
@@ -128,6 +128,18 @@ def plain_number(text: str) -> bool:
     """Whether <text> is a plain number: one or more ASCII digits and nothing
     else."""
     return text.isdigit() and text.isascii()
+
+
+def canonical_number(text: str) -> str:
+    """The canonical form of <text>, a plain number: the same digits without
+    leading zeros, "0" kept as "0". It never dies and never validates - call
+    it only on text plain_number accepted.
+
+    A number given as an argument, or read from an agent-written file, is
+    compared as text with numbers from GitHub, flow state or an earlier run,
+    which never carry leading zeros; so a caller replaces it with this form
+    right after its plain_number guard, and "012" means issue 12."""
+    return text.lstrip("0") or "0"
 
 
 # bash's [:space:], the ASCII whitespace set: the characters trim drops.

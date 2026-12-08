@@ -16,8 +16,10 @@ stale cleanup, the done read, the merged-PR close through the pr module
 in-process, the hourly housekeeping, sync detection, and ranking and Pickup
 within the Cap and the Sync slots, each run started detached as `orch.sh
 autopilot run <issue>` - with the bash noun's stdout, exit codes and `orch:`
-messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. The
-orch.sh children it starts: the watch's fresh `orch.sh
+messages, in a plain and an autopilot (ORCH_AUTOPILOT=1) session. One
+departure: `autopilot run <issue>` reads its issue in canonical form
+(canonical_number), so the messages and paths naming it give it without
+leading zeros, where bash kept them as written. The orch.sh children it starts: the watch's fresh `orch.sh
 autopilot tick` per tick, a tick's init and redo in a side checkout, its runs,
 and a run's `verification stop`.
 """
@@ -41,21 +43,23 @@ from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, 
                                     pause_held, pause_put, usage_pause_file)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (capture, comment_text_or_die, die, exit_status, file_write_atomic,
-                         is_positive_int, lines_of, lines_print, plain_number, read_raw, read_text,
-                         rm_f, stderr_write, stdout_write, subshell, temp_text_file, warn)
+from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
+                         file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
+                         read_raw, read_text, rm_f, stderr_write, stdout_write, subshell,
+                         temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
                              require_state_exists, state_write_many)
 from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
                      gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
-from orch.handoff import (PHASES, autopilot_block_values, handoff_check, handoff_comment_missing,
+from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required)
 from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
+from orch.phases import PHASES
 from orch.pr import close_missed_issues, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
@@ -182,12 +186,12 @@ class Autopilot:
             if not plain_number(value) or int(value) > 99:
                 die("%s is %s - it must be an integer from 0 to 99 (git config %s <n>)"
                     % (key, value, key))
-            value = str(int(value))
+            value = canonical_number(value)
         else:
             if not is_positive_int(value):
                 die("%s is %s - it must be a positive integer (git config %s <n>)"
                     % (key, value, key))
-            value = str(int(value))
+            value = canonical_number(value)
         return value, source
 
 
@@ -1550,6 +1554,7 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     that met a GitHub limit only releases the claim."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
+    issue = canonical_number(issue)
     mode = mode_require(ap)
     main = main_checkout_or_die(ap.git)
     side = side_checkout_for_issue(ap.git, issue)

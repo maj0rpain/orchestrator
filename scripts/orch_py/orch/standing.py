@@ -16,8 +16,8 @@ was ported from; label_verdict, standing_pause, standing_finish and
 standing_move_label had no bash copy left before standing.sh went.
 
 A phase label, `orch:<phase>`, records an autopilot flow's phase on its
-issue. PHASES is the flow's phases in order, read from the handoff module
-(orch/handoff.py's PHASES, its phase table's first column). Labels are
+issue. PHASES is the flow's phases in order, read from the phases module
+(orch/phases.py's PHASES, its phase table's first column). Labels are
 matched as GitHub matches them, in any casing (label_listed), so a label
 the repo holds in its own casing is found and removed.
 
@@ -52,10 +52,11 @@ from orch.common import (die, plain_number, read_raw, stdout_write, temp_text_fi
                          text_file_append)
 from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_die, gh_reason, label_listed
-from orch.handoff import PHASES, handoff_check, handoff_comment_post_url
+from orch.handoff import handoff_check, handoff_comment_post_url
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
 from orch.marked_comment import marked_comment_write
+from orch.phases import PHASES
 
 # The label an autopilot flow's issue carries while a session holds its claim.
 STANDING_RUNNING_LABEL = "orch:running"

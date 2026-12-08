@@ -668,6 +668,13 @@ def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):
     assert marker.read_text() == "123\n"
 
 
+def test_add_with_a_zero_padded_issue_writes_it_canonically_into_the_marker(capsys, adding):
+    path, marker = adding.addable("quick-one")
+
+    assert add(capsys, adding, "quick-one", "--issue", "012")[:2] == (0, path + "\n")
+    assert marker.read_text() == "12\n"
+
+
 def test_add_forks_from_the_base_branch_in_effect(capsys, tmp_path, seed):
     configured = Adding(tmp_path, seed, local_config={"orchestrator.base": "uat"})
     path, _ = configured.addable("on-uat", base="uat")
@@ -823,6 +830,12 @@ def test_the_side_checkout_for_an_issue_is_the_one_whose_marker_records_it(clone
     seven = clone.add("seven", "quick/7-seven", marker="7\n")
 
     assert side_checkout.side_checkout_for_issue(clone.git, "7") == seven
+
+
+def test_a_marker_an_older_version_wrote_zero_padded_records_the_issue(clone):
+    twelve = clone.add("twelve", "quick/12-twelve", marker="012\n")
+
+    assert side_checkout.side_checkout_for_issue(clone.git, "12") == twelve
 
 
 def test_no_side_checkout_records_an_absent_issue(clone):

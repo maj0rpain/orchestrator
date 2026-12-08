@@ -20,7 +20,7 @@ check would need a mode to pick between them - the case coding-standards
 section 1 keeps as duplication.
 
 The single phase table #306 asked for now exists in the Python port as
-`orch.handoff`'s `PHASE_TABLE`; this record does not decline it.
+`orch.phases`' `PHASE_TABLE`; this record does not decline it.
 
 ## Prior requests
 

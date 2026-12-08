@@ -12,7 +12,10 @@ there, with its messages and its order of steps.
 run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op.
+dies with bash's "unknown pr op" refusal, naming every op. One departure:
+pr publish reads its issue in canonical form (canonical_number), so the
+messages naming it give it without leading zeros, where bash kept them as
+written.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind
@@ -56,8 +59,9 @@ from orch.base import LookupAdapters, base_branch_into, default_branch, recorded
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
-from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
-                         plain_number, read_raw, stdout_write, temp_text_file, warn)
+from orch.common import (canonical_number, die, fenced, file_write_atomic, first_line,
+                         is_positive_int, lines_of, plain_number, read_raw, stdout_write,
+                         temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
@@ -587,6 +591,7 @@ def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:
         die("body file not found: " + body_file)
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
+    issue = canonical_number(issue)
     branch = current_branch_or_die(cmd.git)
     base = recorded_base_into(cmd.adapters, branch)
     pr_body_check(body_file, PR_BODY_HEADINGS)
