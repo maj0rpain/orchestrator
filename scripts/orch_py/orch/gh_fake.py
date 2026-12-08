@@ -208,8 +208,8 @@ import time
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
-                         rm_f_or_raise, rm_rf_or_raise, stderr_write)
+from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
+                         read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write)
 from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
@@ -329,11 +329,11 @@ def _numbered(directory: str) -> List[str]:
 
 def _canonical_numbers(directory: str) -> List[int]:
     """The numbers of the directory's entries named by a canonical number,
-    the one int() writes back as the same name (0 among them, 007 not), so
-    each number names its own entry - in ascending order; none where the
+    a plain number that is its own canonical_number (0 among them, 007 not),
+    so each number names its own entry - in ascending order; none where the
     directory is absent."""
     return [int(name) for name in _numbered(directory)
-            if plain_number(name) and str(int(name)) == name]
+            if plain_number(name) and canonical_number(name) == name]
 
 
 def _store_path(store: str, *parts: object) -> str:

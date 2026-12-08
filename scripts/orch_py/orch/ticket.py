@@ -12,9 +12,11 @@ advance makes before it leaves implement, require_no_open_tickets, which
 the pr noun's `pr open` and `pr publish` call too. orch.sh hands the noun
 to the package, and the bash ticket module is gone: each helper keeps the
 name it had there, with its messages and its order of steps, and no bash
-code calls into it. One departure: a number argument is read in canonical form
-(canonical_number), so the messages and paths naming it give it without
-leading zeros, where bash kept them as written.
+code calls into it. One departure: close, report, reset, retire and reclaim
+read their number argument in canonical form (canonical_number), so the
+messages and paths naming it give it without leading zeros, where bash kept
+them as written; parent, block, unblock, exists and publish keep it as
+written.
 
 run(argv, root) takes the arguments after `ticket`, as orch.sh hands them on,
 and returns the exit code; every error dies through orch.common.die. Its verbs
