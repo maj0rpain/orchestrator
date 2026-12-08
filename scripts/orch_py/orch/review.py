@@ -270,7 +270,7 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     ci_call = CiCall(gh, call.git, pr, pr_arg is not None, call.env)
     if nowait:
         return ci_once(ci_call, call.clock)
-    return ci_wait(ci_call, call.root, call.env, call.clock, call.sleep)
+    return ci_wait(ci_call, call.root, call.clock, call.sleep)
 
 
 # --- review file ----------------------------------------------------------------
