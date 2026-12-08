@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.56
+
+`finding-triage scan` fetches each source PR's head ref at most once per scan.
+A later finding of a PR already fetched in the same scan, whose filed SHA the
+clone still lacks, makes no fetch and no second resolve, whether the first
+fetch succeeded or failed, and is reported `unknown` with the same detail as
+before. A later scan fetches again. The scan's output is unchanged.
+
 ## 7.3.55
 
 The docs linter's line-width rule now judges markdown code fences by common's fence rule instead of its own tracker. A fence opens and closes only after at most three spaces of indent, so a fence-like line indented four or more spaces or by a tab is prose, and the over-long lines after it are no longer silently spared from the 80-column check. A fence-like line in frontmatter still opens no fence, and no doc in the repo changes verdict.
