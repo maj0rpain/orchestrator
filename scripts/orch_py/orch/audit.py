@@ -46,6 +46,7 @@ from orch.common import (
     die,
     dir_stamp,
     exclude_orch_dirs,
+    fenced,
     file_lines,
     file_write_atomic,
     mkdir_p_or_die,
@@ -291,7 +292,6 @@ def drift_line(body: str, git) -> Optional[str]:
 # file holds together and returns the run, dying with an orch: message naming
 # what is wrong and its line, before anything is written.
 
-FENCE = "```"
 # The remedy every refusal of a reference to a report's numbering ends on.
 ALONE = ("a finding must read alone, so name no other finding by number and never"
          " this report")
@@ -375,22 +375,18 @@ def fields_split(text: str, first: int) -> List[Tuple[str, str, int]]:
     """A block's fields, as (label, value, line) triples, the block's first
     line being <first>. A field opens on a line outside a fenced block that
     starts with a label - a capital letter, then letters, spaces or / - and a
-    colon, and runs to the next field; values are trimmed. Text before the
-    first field is dropped."""
+    colon, and runs to the next field; values are trimmed. Fenced blocks
+    follow common's fence rule (fenced): a fence's delimiter line or a line
+    inside it never opens a field, and joins the open field's value. Text
+    before the first field is dropped."""
     fields: List[List] = []
-    fence = False
-    line_number = first
-    for line in text.split("\n"):
-        match = None if fence or line.startswith(FENCE) else _FIELD.fullmatch(line)
-        if line.startswith(FENCE):
-            fence = not fence
-            if fields:
-                fields[-1][1] += "\n" + line
-        elif match:
+    lines = text.split("\n")
+    for line_number, (line, state) in enumerate(zip(lines, fenced(lines)), first):
+        match = None if state else _FIELD.fullmatch(line)
+        if match:
             fields.append([match.group(1), match.group(2), line_number])
         elif fields:
             fields[-1][1] += "\n" + line
-        line_number += 1
     return [(label, trim(value), at) for label, value, at in fields]
 
 
@@ -423,24 +419,24 @@ def ref_find(text: str) -> Optional[Tuple[str, int]]:
     """A reference to a report's numbering in <text>, outside inline
     backtick spans and fenced blocks and without regard to letter case:
     finding, findings, candidate or candidates followed by a number (an
-    optional # before it), or "this report". A paragraph's lines read as one,
-    so a reference split by a line wrap is found too. The phrase as written
-    and the 1-based line it starts on; None when there is none."""
-    fence = False
+    optional # before it), or "this report". Fenced blocks follow common's
+    fence rule (fenced): a fence's delimiter line ends a paragraph, as a blank
+    line does, and the lines inside it are skipped. A paragraph's lines read
+    as one, so a reference split by a line wrap is found too. The phrase as
+    written and the 1-based line it starts on; None when there is none."""
     para = ""
     starts: List[int] = []
     lines: List[int] = []
-    for number, line in enumerate(text.split("\n") + [""], 1):
-        if line.startswith(FENCE) or not trim(line):
+    text_lines = text.split("\n") + [""]
+    for number, (line, state) in enumerate(zip(text_lines, fenced(text_lines)), 1):
+        if state == 1:
+            continue
+        if state == 2 or not trim(line):
             if para:
                 found = _para_reference(para, starts, lines)
                 if found:
                     return found
                 para, starts, lines = "", [], []
-            if line.startswith(FENCE):
-                fence = not fence
-            continue
-        if fence:
             continue
         starts.append(len(para) + 1 if para else 0)
         lines.append(number)
@@ -766,32 +762,41 @@ def _field_heading(text: str) -> str:
 LIST_OPEN = '<ul class="list-disc ml-6">\n'
 
 
+def _fence_tag(opener: str) -> str:
+    """The tag of the fence <opener> opens: the line past its indent and its
+    run of backticks or tildes, trimmed."""
+    unindented = opener.lstrip(" ")
+    return trim(unindented.lstrip(unindented[:1]))
+
+
 def md_render(text: str) -> str:
     """<text> as HTML, in the one small markup set: every character escaped;
     a blank line ends a paragraph; a fenced block is preformatted code, a
     fenced block tagged mermaid a Mermaid diagram, one left open plain code;
-    an inline backtick span is code."""
+    an inline backtick span is code. Fenced blocks follow common's fence rule
+    (fenced); a fence's tag is its opening line past its indent and its run
+    of backticks or tildes, trimmed."""
     out = []
     fence = False
     tag = ""
     para: List[str] = []
     code: List[str] = []
-    for line in text.split("\n"):
-        if fence:
-            if line.startswith(FENCE):
-                if tag == "mermaid":
-                    out.append('<pre class="mermaid">%s</pre>\n' % esc("\n".join(code)))
-                else:
-                    out.append(_code("\n".join(code)))
-                fence, code = False, []
+    lines = text.split("\n")
+    for line, state in zip(lines, fenced(lines)):
+        if state == 1:
+            code.append(line)
+        elif state == 2 and fence:
+            if tag == "mermaid":
+                out.append('<pre class="mermaid">%s</pre>\n' % esc("\n".join(code)))
             else:
-                code.append(line)
-        elif line.startswith(FENCE) or not trim(line):
+                out.append(_code("\n".join(code)))
+            fence, code = False, []
+        elif state == 2 or not trim(line):
             if para:
                 out.append(_para("\n".join(para)))
                 para = []
-            if line.startswith(FENCE):
-                tag, fence = trim(line[len(FENCE):]), True
+            if state == 2:
+                tag, fence = _fence_tag(line), True
         else:
             para.append(line)
     if para:

@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot
+from conftest import (SideCheckouts, hold_flow, iso, main_checkout_lookups, marker_of,
+                      orch_autopilot)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -463,6 +464,30 @@ def test_a_first_loop_review_run_records_the_plan_s_budget_and_starts_its_sessio
     assert len(w.starter.sessions()) == 1
 
 
+def test_a_first_loop_review_run_makes_one_gh_adapter(budgeted, monkeypatch):
+    w = budgeted
+    w.state(phase="review", iteration=0, budget=4)
+    w.seed.labels(7, "ready-for-agent", "orch:review", "orch:running")
+    made = []
+    adapter_of = autopilot.adapter_of
+
+    def counting_adapter_of(*args, **kwargs):
+        gh_of = adapter_of(*args, **kwargs)
+
+        def counted():
+            made.append(1)
+            return gh_of()
+
+        return counted
+
+    monkeypatch.setattr(autopilot, "adapter_of", counting_adapter_of)
+
+    w.run()
+
+    assert budget_of(w) == 6
+    assert len(made) == 1
+
+
 def test_an_unreadable_plan_budget_stops_the_issue_with_the_reader_s_own_cause(budgeted):
     w = budgeted
     w.seed.comment(7, "alice", "2026-01-01T00:00:01Z",
@@ -479,11 +504,14 @@ def test_an_unreadable_plan_budget_stops_the_issue_with_the_reader_s_own_cause(b
     assert budget_of(w) == 4
 
 
-def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgeted):
+def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgeted, monkeypatch):
     w = budgeted
     w.state(phase="review", iteration=0, budget=4)
     before = w.seed.comments_of(7)
     w.seed.fail_times("adapter_issue_comments", 2, API_LIMIT)
+    # The gh fake's pin shares the run's git adapter, so the lookups its
+    # limit record would make are counted with run_verb's.
+    lookups = main_checkout_lookups(monkeypatch, w.git)
 
     assert w.run() == 0
     assert w.seed.claim_held(7) is False
@@ -491,6 +519,7 @@ def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgete
     assert "needs-human" not in w.labels()
     assert w.starter.calls == []
     assert w.github_limit() is not None
+    assert len(lookups) == 1
 
 
 def test_a_budget_limit_whose_release_fails_every_attempt_writes_a_backstop(budgeted):

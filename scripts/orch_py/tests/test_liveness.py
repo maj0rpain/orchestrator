@@ -19,7 +19,7 @@ import time
 
 import pytest
 
-from conftest import PINNED_CLOCK, kill_recorded
+from conftest import PINNED_CLOCK, kill_recorded, refuse
 from orch import liveness
 from orch.common import file_write
 
@@ -255,14 +255,7 @@ def test_a_session_log_that_cannot_be_deleted_warns_and_the_rest_are_pruned(
     gone = os.path.join(logs(main), "31-spec-20260101-000000.log")
     aged(stuck, 20)
     aged(gone, 20)
-    remove = os.remove
-
-    def refusing(path, *args, **kwargs):
-        if path == stuck:
-            raise PermissionError(13, "Permission denied")
-        remove(path, *args, **kwargs)
-
-    monkeypatch.setattr(liveness.os, "remove", refusing)
+    refuse(monkeypatch, "remove", stuck)
 
     assert liveness.logs_prune(main, time.time()) is False
     assert capsys.readouterr().err == "orch: could not delete the old session log %s\n" % stuck

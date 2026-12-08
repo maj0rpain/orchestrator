@@ -3,7 +3,8 @@ each one consumes, and its pure queries: a phase's row (phase_row), the
 handoff it consumes and that handoff's writer (phase_handoff, phase_writer),
 the phase after it (phase_next), the phases from it (phases_from), the
 handoffs a flow at it has written (handoffs_due) and those a step back to it
-makes stale (handoffs_written_from), which the redo noun retires.
+makes stale (handoffs_written_from), which the redo noun retires; and a
+handoff's required sections by its file name (handoff_sections).
 
 A leaf module: it imports nothing from the orch package, so any module -
 flow state, the handoff module, Standing, the autopilot noun - imports it at
@@ -41,6 +42,15 @@ def phase_row(phase: str) -> Optional[PhaseRow]:
     for row in PHASE_TABLE:
         if row.phase == phase:
             return row
+    return None
+
+
+def handoff_sections(name: str) -> Optional[Tuple[str, ...]]:
+    """The sections of the row whose handoff is the file <name>; None when no
+    row consumes it - the empty name included, done's handoff being none."""
+    for row in PHASE_TABLE:
+        if row.handoff and row.handoff == name:
+            return row.sections
     return None
 
 

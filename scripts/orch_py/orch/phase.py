@@ -69,7 +69,7 @@ def advance(args: List[str], root: str, gh_of, env: Mapping[str, str],
     if next_phase is None:
         die("not a flow phase: '%s' - run orch.sh doctor --flow" % current)
     name = handoff_file_for(next_phase)
-    store = handoff_store(env, root, gh_of, issue_of=lambda: issue)
+    store = handoff_store(env, root, gh_of, issue=issue)
     path = store.read(name, "before leaving the %s phase" % current)
     if handoff_check(path, state_file, env, "", name) != 0:
         store.invalid(name, "then run phase advance again; the flow stays at " + current)

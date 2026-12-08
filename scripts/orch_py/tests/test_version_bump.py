@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of, foreign_imports, has_locale, needs_stdlib_module_names
+from conftest import died_of, foreign_imports, has_locale, needs_stdlib_module_names, refuse
 from orch import version_bump
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -456,17 +456,6 @@ def failing_write(monkeypatch, path):
     monkeypatch.setattr(builtins, "open", opened)
 
 
-def failing_remove(monkeypatch, path):
-    """Makes removing <path> fail, every other removal the real one."""
-    real_remove = os.remove
-
-    def remove(file, *args, **kwargs):
-        if os.fspath(file) == str(path):
-            denied()
-        return real_remove(file, *args, **kwargs)
-    monkeypatch.setattr(os, "remove", remove)
-
-
 def test_a_changelog_write_that_fails_stops_at_once_the_manifests_left_written(
         tmp_path, capsysbinary, monkeypatch):
     root = checkout(tmp_path)
@@ -487,7 +476,7 @@ def test_a_fragment_delete_that_fails_stops_at_once_naming_it(
     root = checkout(tmp_path)
     fragment(root, "11.md", "bump: patch", "", "Kept.")
     fragment(root, "12.md", "bump: patch", "", "Deleted.")
-    failing_remove(monkeypatch, root / "changelog.d" / "11.md")
+    refuse(monkeypatch, "remove", root / "changelog.d" / "11.md")
 
     assert bump(root, capsysbinary) == (
         1, b"", b"version-bump: changelog.d/11.md: Permission denied\n")

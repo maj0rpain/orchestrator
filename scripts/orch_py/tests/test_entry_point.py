@@ -22,6 +22,8 @@ from orch.__main__ import main
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 # The file orch.sh execs: `python3 orch_entry.py <noun> ...`.
 ENTRY_SCRIPT = PACKAGE_ROOT / "orch_entry.py"
+# Every name the package entry routes: the converted nouns and health.
+ROUTED_NAMES = sorted(set(cli.NOUNS) | {"health"})
 
 
 def test_a_python_below_3_9_dies_before_doing_anything(monkeypatch, capsys):
@@ -34,7 +36,7 @@ def test_a_python_below_3_9_dies_before_doing_anything(monkeypatch, capsys):
     )
 
 
-@pytest.mark.parametrize("noun", sorted(set(cli.NOUNS) | {"health"}))
+@pytest.mark.parametrize("noun", ROUTED_NAMES)
 def test_a_python_below_3_9_is_refused_naming_every_converted_noun(monkeypatch, capsys, noun):
     monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
     remedy = ("install it: brew install python3, or your platform's package manager"
@@ -64,12 +66,12 @@ def test_an_unknown_noun_is_an_unknown_command(capsys, argv):
     )
 
 
-def unknown(line):
+def bogus_row(line):
     """The table's rule: `--bogus`, dying exit 1 with the noun's own <line>."""
     return ["--bogus"], (1, "", "orch: %s\n" % line)
 
 
-DOCTOR_FLAG = unknown("unknown doctor flag: --bogus (want --env or --flow)")
+DOCTOR_BOGUS_ROW = bogus_row("unknown doctor flag: --bogus (want --env or --flow)")
 
 # Each routed name, its arguments, and the (exit code, stdout, stderr) only
 # its own module gives them in a checkout holding no flow. archive is the one
@@ -77,82 +79,88 @@ DOCTOR_FLAG = unknown("unknown doctor flag: --bogus (want --env or --flow)")
 # death every flow-needing noun shares, so its row proves it routes to a
 # module that needs a flow, not to archive's own.
 ROUTES = {
-    "agent": unknown("unknown agent op: --bogus (want set|show|clear|get|definition|sync|roles)"),
+    "agent": bogus_row(
+        "unknown agent op: --bogus (want set|show|clear|get|definition|sync|roles)"),
     "archive": (["stray"], (1, "", "orch: no active flow (.orchestrator/state.json not found)."
                                    " Run /orchestrator:start first.\n")),
-    "audit": unknown(
+    "audit": bogus_row(
         "usage: orch.sh audit begin <code|docs|tests>\n"
         "   or: orch.sh audit report <dir> <out.html>\n"
         "   or: orch.sh audit file --run <dir> <numbers>\n"
         "   or: orch.sh audit file <title> --category <bug|enhancement|documentation>"
         " --finding-file <f> --location <<file>:<line>|<file>:<start>-<end>> [--location ...]"),
-    "autopilot": unknown(
+    "autopilot": bogus_row(
         "unknown autopilot op: --bogus (want show|settings|active|rounds|budget|start|candidates"
         "|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped"
         "|sync-fail)"),
-    "base": unknown("unknown base op: --bogus (want set|show|clear)"),
-    "branch": unknown("unknown branch op: --bogus (want create|off|busy|base-sha|sync|retire)"),
-    "breakdown": unknown("unknown breakdown op: --bogus (want publish|state)"),
-    "default-branch": unknown("usage: orch.sh default-branch [--sha]"),
-    "doctor": DOCTOR_FLAG,
-    "finding-triage": unknown("usage: orch.sh finding-triage <scan|apply|bundle> ..."),
+    "base": bogus_row("unknown base op: --bogus (want set|show|clear)"),
+    "branch": bogus_row("unknown branch op: --bogus (want create|off|busy|base-sha|sync|retire)"),
+    "breakdown": bogus_row("unknown breakdown op: --bogus (want publish|state)"),
+    "default-branch": bogus_row("usage: orch.sh default-branch [--sha]"),
+    "doctor": DOCTOR_BOGUS_ROW,
+    "finding-triage": bogus_row("usage: orch.sh finding-triage <scan|apply|bundle> ..."),
     "glossary": (["--bogus"], (
         2, "", "orch: unknown glossary op: --bogus (want terms|show|match)\n")),
-    "handoff": unknown("unknown handoff op: --bogus (want path|post|fetch|validate|section)"),
-    "health": DOCTOR_FLAG,
+    "handoff": bogus_row("unknown handoff op: --bogus (want path|post|fetch|validate|section)"),
+    "health": DOCTOR_BOGUS_ROW,
     "help": (["--bogus"], (0, HELP, "")),
     "init": ([], (1, "", "orch: usage: orch.sh init <slug> [--issue N]\n")),
-    "issue": unknown("unknown issue op: --bogus (want fetch|update|comment|comments|publish"
-                     "|triage|ready|next|labels|close)"),
-    "parallel": unknown("unknown parallel op: --bogus (want show)"),
-    "phase": unknown("unknown phase op: --bogus (want advance|boundary)"),
-    "pr": unknown("unknown pr op: --bogus (want open|publish|release|comment|comments|fetch"
-                  "|read|update|draft|ready)"),
-    "redo": unknown("unknown redo op: --bogus (want review|spec)"),
-    "repo": unknown("unknown repo op: --bogus (want show)"),
-    "review": unknown("unknown review op: --bogus (want begin|path|file|known-items|standards"
-                      "|ci|ci-log|rerun|ready|terminal|resume|retire)"),
-    "review-pass": unknown("unknown review-pass op: --bogus (want begin|known-items)"),
-    "route": unknown("unknown route op: --bogus (want show)"),
-    "side-checkout": unknown(
+    "issue": bogus_row("unknown issue op: --bogus (want fetch|update|comment|comments|publish"
+                       "|triage|ready|next|labels|close)"),
+    "parallel": bogus_row("unknown parallel op: --bogus (want show)"),
+    "phase": bogus_row("unknown phase op: --bogus (want advance|boundary)"),
+    "pr": bogus_row("unknown pr op: --bogus (want open|publish|release|comment|comments|fetch"
+                    "|read|update|draft|ready)"),
+    "redo": bogus_row("unknown redo op: --bogus (want review|spec)"),
+    "repo": bogus_row("unknown repo op: --bogus (want show)"),
+    "review": bogus_row("unknown review op: --bogus (want begin|path|file|known-items|standards"
+                        "|ci|ci-log|rerun|ready|terminal|resume|retire)"),
+    "review-pass": bogus_row("unknown review-pass op: --bogus (want begin|known-items)"),
+    "route": bogus_row("unknown route op: --bogus (want show)"),
+    "side-checkout": bogus_row(
         "unknown side-checkout op: --bogus (want add|list|remove|prune|issue)"),
     "slug": ([], (1, "", "orch: usage: orch.sh slug <text>\n")),
     "spec": (["round", "x"], (2, "", "orch: usage: orch.sh spec round\n")),
-    "spec-review": unknown(
+    "spec-review": bogus_row(
         "unknown spec-review op: --bogus (want begin|check|apply|wait|prompt)"),
-    "state": unknown("unknown state op: --bogus (want get|set)"),
+    "state": bogus_row("unknown state op: --bogus (want get|set)"),
     "status": (["stray"], (
         0, "No active flow. Run /orchestrator:start from an approved plan.\n", "")),
-    "ticket": unknown("unknown ticket op: --bogus (want publish|next|list|close|reset|parent"
-                      "|exists|retire|report|block|unblock|merge|reclaim)"),
-    "ticket-worktree": unknown("unknown ticket-worktree op: --bogus (want add|list|remove)"),
-    "verification": unknown("usage: orch.sh verification run <command> | stop <checkout>"),
+    "ticket": bogus_row("unknown ticket op: --bogus (want publish|next|list|close|reset|parent"
+                        "|exists|retire|report|block|unblock|merge|reclaim)"),
+    "ticket-worktree": bogus_row("unknown ticket-worktree op: --bogus (want add|list|remove)"),
+    "verification": bogus_row("usage: orch.sh verification run <command> | stop <checkout>"),
 }
 
 
-@pytest.mark.parametrize("noun", sorted(set(cli.NOUNS) | {"health"}))
-def test_every_routed_noun_reaches_its_own_module(tmp_path, monkeypatch, capsys, noun):
+@pytest.fixture(scope="module")
+def flow_less_checkout(tmp_path_factory):
+    """A scratch repository holding no flow, built once for the module: its
+    path. No routing row writes into it."""
+    root = tmp_path_factory.mktemp("flow-less")
+    git_repo(root)
+    return root
+
+
+@pytest.mark.parametrize("noun", ROUTED_NAMES)
+def test_every_routed_noun_reaches_its_own_module(flow_less_checkout, monkeypatch, capsys,
+                                                  noun):
     """Run in a scratch repository, so no flow in the real checkout changes
     what a noun prints, on Claude Code, the host whose commands the lines
     name."""
-    git_repo(tmp_path)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(flow_less_checkout)
     monkeypatch.setenv("ORCHESTRATOR_HOST", "claude")
     argv, expected = ROUTES[noun]
 
     assert outcome(capsys, lambda: main([noun, *argv])) == expected
 
 
-@pytest.mark.parametrize("argv", [[], ["help"], ["-h"], ["--help"]],
-                         ids=["bare", "help", "-h", "--help"])
+@pytest.mark.parametrize("argv", [
+    [], ["help"], ["-h"], ["--help"],
+    # bash's ${1:-help} ran help for an empty first argument too.
+    [""], ["", "status"],
+], ids=["bare", "help", "-h", "--help", "empty-alone", "empty-with-arguments"])
 def test_every_help_spelling_prints_help(capsys, argv):
-    assert cli.main(argv, git=FakeGit(toplevel="/the/checkout"), env={}) == 0
-    assert capsys.readouterr() == (HELP, "")
-
-
-@pytest.mark.parametrize("argv", [[""], ["", "status"]], ids=["alone", "with-arguments"])
-def test_a_run_whose_first_argument_is_empty_prints_help(capsys, argv):
-    """bash's ${1:-help} ran help for an empty first argument too."""
     assert cli.main(argv, git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert capsys.readouterr() == (HELP, "")
 
@@ -166,7 +174,7 @@ def test_a_python_below_3_9_refuses_a_run_naming_no_noun_as_help(monkeypatch, ca
         " - run orch.sh doctor\n")
 
 
-OUTSIDE_A_CHECKOUT = [(noun,) for noun in sorted(set(cli.NOUNS) | {"health"})] + [
+OUTSIDE_A_CHECKOUT = [(noun,) for noun in ROUTED_NAMES] + [
     ("slug", "Some Text"), ("no-such-noun",), ()]
 
 

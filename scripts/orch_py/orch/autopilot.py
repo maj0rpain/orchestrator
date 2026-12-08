@@ -48,13 +48,13 @@ from orch.common import (canonical_number, capture, comment_text_or_die, die, ex
                          read_raw, read_text, rm_f, stderr_write, stdout_write, subshell,
                          temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
-from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
-                             require_state_exists, state_write_many)
+from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
+                             state_write_many)
 from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
                      gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
-                          handoff_comment_post, handoff_required)
+                          handoff_comment_post, handoff_required, recorded_issue)
 from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
@@ -273,14 +273,15 @@ def active_verb(ap: Autopilot) -> int:
     return 0 if autopilot_active(ap.env) else 1
 
 
-def plan_number(ap: Autopilot, root: str, key: str) -> int:
+def plan_number(ap: Autopilot, gh, root: str, key: str) -> int:
     """The <key> line of the `## Autopilot` block of the newest plan comment
-    of the issue the flow in the checkout at <root> records, a plain
-    integer, bash autopilot_plan_value. Dies when no issue is recorded, when
-    the comments cannot be read, when the issue has no plan comment, and when
-    its block holds no one valid <key> line."""
-    issue = require_issue(flow_state_file(root), ap.env)["issue"]
-    entries = timeline_read_or_die(ap.gh_of(), issue)
+    of the issue the flow in the checkout at <root> records, read through
+    the gh adapter <gh>, a plain integer, bash autopilot_plan_value. Dies
+    when no issue is recorded, when the comments cannot be read, when the
+    issue has no plan comment, and when its block holds no one valid <key>
+    line."""
+    issue = recorded_issue(root, ap.env)
+    entries = timeline_read_or_die(gh, issue)
     index = timeline_handoff(entries, "01-plan")
     if index is None:
         handoff_comment_missing(issue, "01-plan")
@@ -293,7 +294,7 @@ def plan_number(ap: Autopilot, root: str, key: str) -> int:
 def plan_value(ap: Autopilot, key: str) -> int:
     """`autopilot rounds` and `autopilot budget`: this checkout's flow's
     plan_number for <key>, printed."""
-    stdout_write("%d\n" % plan_number(ap, ap.root, key))
+    stdout_write("%d\n" % plan_number(ap, ap.gh_of(), ap.root, key))
     return 0
 
 
@@ -399,9 +400,10 @@ def file_text(what: str, path: str) -> str:
 
 
 def flow_issue(ap: Autopilot, code: int = 1) -> str:
-    """The flow's recorded issue, read in one state read; dies, exit
-    <code>, as require_issue does."""
-    return require_issue(flow_state_file(ap.root), ap.env, code=code)["issue"]
+    """The Autopilot's adapter to recorded_issue: the flow's recorded issue
+    in the checkout at its root, read in one state read; dies, exit <code>,
+    as recorded_issue does."""
+    return recorded_issue(ap.root, ap.env, code)
 
 
 def handle_of(ap: Autopilot) -> str:
@@ -732,11 +734,22 @@ def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
 class TickRun(NamedTuple):
     """What the tick and run helpers share: the run's Autopilot <ap>, the
     main checkout <main> its verb resolved, and the gh adapter <gh> from one
-    ap.gh_of() call - made once by tick_verb and once by run_verb."""
+    ap.gh_of() call - made by tick_run_of, which tick_verb and run_verb each
+    call once, with the adapter's GitHub limit record on <main>."""
 
     ap: Autopilot
     main: str
     gh: Any
+
+
+def tick_run_of(ap: Autopilot, main: str) -> TickRun:
+    """The TickRun of a tick or a run on the main checkout <main> its verb
+    resolved: the one gh adapter, its limit record answered <main>, so a
+    GitHub limit it meets starts no git process. Making the adapter makes
+    no GitHub call."""
+    gh = ap.gh_of()
+    gh.limits.main_checkout = lambda: main
+    return TickRun(ap, main, gh)
 
 
 def pause_until(tick_run: TickRun, kind: str = "") -> bool:
@@ -1262,7 +1275,7 @@ def tick_verb(ap: Autopilot) -> int:
         die("could not enter the main checkout " + main)
     # Making the adapter makes no GitHub call: while the pause below holds,
     # the tick still makes none.
-    tick_run = TickRun(ap, main, ap.gh_of())
+    tick_run = tick_run_of(ap, main)
     gh = tick_run.gh
     if pause_until(tick_run, "github"):
         return 0
@@ -1428,12 +1441,12 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
     stop_attempts(tick_run, issue, log, closing, standing_claim_release)
 
 
-def review_budget_record(ap: Autopilot, side: str) -> None:
+def review_budget_record(ap: Autopilot, gh, side: str) -> None:
     """Records the plan's Budget as the side checkout <side>'s review
-    budget: the plan read for that checkout's issue, as `autopilot budget`
-    run there reads it, then written with `state set budget`'s refusals.
-    Dies with the step's own reason."""
-    budget = plan_number(ap, side, "Budget")
+    budget: the plan read through the gh adapter <gh> for that checkout's
+    issue, as `autopilot budget` run there reads it, then written with
+    `state set budget`'s refusals. Dies with the step's own reason."""
+    budget = plan_number(ap, gh, side, "Budget")
     state_file = flow_state_file(side)
     require_state_exists(state_file, ap.env)
     state_write_many(state_file, [("budget", str(budget))], ap.clock)
@@ -1569,7 +1582,7 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     # cleanup sees a live session throughout.
     if not liveness.run_begin(main, issue, pid, ap.env):
         return 1
-    tick_run = TickRun(ap, main, ap.gh_of())
+    tick_run = tick_run_of(ap, main)
     try:
         return run_session(tick_run, side, issue, recorded, mode)
     finally:
@@ -1602,7 +1615,7 @@ def run_session(tick_run: TickRun, side: str, issue: str, recorded: str, mode: s
     if phase == "review" and recorded_of(side, "iteration") == "0":
         # A first-loop review session is not asked its budget: the plan's is
         # recorded, over any left by a loop before a redo.
-        _, err, code = capture(lambda: review_budget_record(ap, side))
+        _, err, code = capture(lambda: review_budget_record(ap, gh, side))
         if code:
             if github_paused(tick_run):
                 claim_release_only(tick_run, issue, phase, "no session ran: the first-loop"
