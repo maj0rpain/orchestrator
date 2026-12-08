@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.73
+
+Cut the dispatch tests' setup cost, with no behaviour change: the five test
+cases that run `orch.sh` without python3 share one module-scoped PATH with no
+python3 on it, in place of each building its own directory of symlinks.
+
 ## 7.3.72
 
 The verification noun's tests now copy a one-commit repository built once per test module instead of building a fresh one for every test, which cuts their setup CPU time. No behaviour change.
