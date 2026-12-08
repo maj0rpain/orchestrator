@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.105
+
+The `autopilot up` tests match docker calls on their argv alone, so a word in the checkout path no longer mis-filters them.
+
 ## 7.3.104
 
 `orch.sh spec-review prompt` names its spec.md and comments.md path locals `spec_file` and `comments_file`, as it names `map_file`, so none reads as the file's text. `orch.sh spec-review apply`'s answer run builds every round-file path - changelog.md, spec.md, spec.fetched.md, tickets.md and each ticket file and its fetched copy, the messages that name them included - through its round's `Round.path`, never a hand join beside it. Every printed line, message, round file and GitHub write keeps its bytes.
