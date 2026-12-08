@@ -750,16 +750,24 @@ def _blocked_by_path(store: str, n: int) -> str:
     return _store_path(store, "blocked_by", n)
 
 
+def _stored_numbers(path: str, n: int, what: str) -> List[int]:
+    """The numbers issue #n's list at <path> holds, one a line, in stored
+    order; none where the file is unreadable. An empty line is skipped, and
+    GhFailed, naming the line as #n's stored <what>, is raised on any other
+    line that is not a plain number."""
+    lines = _lines(path)
+    for line in lines:
+        if not plain_number(line):
+            raise GhFailed("issue #%d's stored %s is %r" % (n, what, line))
+    return [int(line) for line in lines]
+
+
 def _blockers(store: str, n: int) -> List[int]:
     """The issues #n is blocked by in the store at <store>, in edge order;
     none where it lists none. An empty stored line is skipped, and GhFailed
     is raised on any other line that is not a plain number, as the adapter's
     parsers refuse it."""
-    lines = _lines(_blocked_by_path(store, n))
-    for line in lines:
-        if not plain_number(line):
-            raise GhFailed("issue #%d's stored blocker is %r" % (n, line))
-    return [int(line) for line in lines]
+    return _stored_numbers(_blocked_by_path(store, n), n, "blocker")
 
 
 def _subs_path(store: str) -> str:
@@ -778,11 +786,7 @@ def _sub_issues(store: str, parent: int) -> List[int]:
     none where it lists none. An empty stored line is skipped, and GhFailed
     is raised on any other line that is not a plain number, as the adapter's
     parser refuses it."""
-    lines = _lines(_sub_issues_path(store, parent))
-    for line in lines:
-        if not plain_number(line):
-            raise GhFailed("issue #%d's stored sub-issue is %r" % (parent, line))
-    return [int(line) for line in lines]
+    return _stored_numbers(_sub_issues_path(store, parent), parent, "sub-issue")
 
 
 def _repo_labels_path(store: str) -> str:
