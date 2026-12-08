@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (CLAUDE, TICKET_PARENT, added, committed, died_of, fake, git_repo,
-                      hold_flow, record_base, run_git, wt_path)
+                      hold_flow, outcome, record_base, run_git, wt_path)
 from orch import cli, ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeStore
@@ -54,10 +54,90 @@ def test_python_3_9_passes_the_check(monkeypatch, capsys):
     assert code == 1
 
 
-def test_an_unknown_noun_is_an_unknown_command(capsys):
-    assert died_of(capsys, lambda: main(["no-such-noun", "verb"])) == (
-        1, "", "orch: unknown command: no-such-noun (run 'orch.sh help')\n"
+@pytest.mark.parametrize("argv", [["no-such-noun", "verb"], ["mp-skill", "to-spec"],
+                                  ["suite-cost", "run", "--", "true"]],
+                         ids=["no-such-noun", "mp-skill", "suite-cost"])
+def test_an_unknown_noun_is_an_unknown_command(capsys, argv):
+    """mp-skill and suite-cost were removed: they stay unknown commands."""
+    assert died_of(capsys, lambda: main(argv)) == (
+        1, "", "orch: unknown command: %s (run 'orch.sh help')\n" % argv[0]
     )
+
+
+def unknown(line):
+    """The table's rule: `--bogus`, dying exit 1 with the noun's own <line>."""
+    return ["--bogus"], (1, "", "orch: %s\n" % line)
+
+
+DOCTOR_FLAG = unknown("unknown doctor flag: --bogus (want --env or --flow)")
+
+# Each routed name, its arguments, and the (exit code, stdout, stderr) only
+# its own module gives them in a checkout holding no flow.
+ROUTES = {
+    "agent": unknown("unknown agent op: --bogus (want set|show|clear|get|definition|sync|roles)"),
+    "archive": (["stray"], (1, "", "orch: no active flow (.orchestrator/state.json not found)."
+                                   " Run /orchestrator:start first.\n")),
+    "audit": unknown(
+        "usage: orch.sh audit begin <code|docs|tests>\n"
+        "   or: orch.sh audit report <dir> <out.html>\n"
+        "   or: orch.sh audit file --run <dir> <numbers>\n"
+        "   or: orch.sh audit file <title> --category <bug|enhancement|documentation>"
+        " --finding-file <f> --location <<file>:<line>|<file>:<start>-<end>> [--location ...]"),
+    "autopilot": unknown(
+        "unknown autopilot op: --bogus (want show|settings|active|rounds|budget|start|candidates"
+        "|tick|watch|run|ask|answer|reenter|questions|reply|resume|sync|sync-finish|sync-dropped"
+        "|sync-fail)"),
+    "base": unknown("unknown base op: --bogus (want set|show|clear)"),
+    "branch": unknown("unknown branch op: --bogus (want create|off|busy|base-sha|sync|retire)"),
+    "breakdown": unknown("unknown breakdown op: --bogus (want publish|state)"),
+    "default-branch": unknown("usage: orch.sh default-branch [--sha]"),
+    "doctor": DOCTOR_FLAG,
+    "finding-triage": unknown("usage: orch.sh finding-triage <scan|apply|bundle> ..."),
+    "glossary": (["--bogus"], (
+        2, "", "orch: unknown glossary op: --bogus (want terms|show|match)\n")),
+    "handoff": unknown("unknown handoff op: --bogus (want path|post|fetch|validate|section)"),
+    "health": DOCTOR_FLAG,
+    "help": (["--bogus"], (0, HELP, "")),
+    "init": ([], (1, "", "orch: usage: orch.sh init <slug> [--issue N]\n")),
+    "issue": unknown("unknown issue op: --bogus (want fetch|update|comment|comments|publish"
+                     "|triage|ready|next|labels|close)"),
+    "parallel": unknown("unknown parallel op: --bogus (want show)"),
+    "phase": unknown("unknown phase op: --bogus (want advance|boundary)"),
+    "pr": unknown("unknown pr op: --bogus (want open|publish|release|comment|comments|fetch"
+                  "|read|update|draft|ready)"),
+    "redo": unknown("unknown redo op: --bogus (want review|spec)"),
+    "repo": unknown("unknown repo op: --bogus (want show)"),
+    "review": unknown("unknown review op: --bogus (want begin|path|file|known-items|standards"
+                      "|ci|ci-log|rerun|ready|terminal|resume|retire)"),
+    "review-pass": unknown("unknown review-pass op: --bogus (want begin|known-items)"),
+    "route": unknown("unknown route op: --bogus (want show)"),
+    "side-checkout": unknown(
+        "unknown side-checkout op: --bogus (want add|list|remove|prune|issue)"),
+    "slug": ([], (1, "", "orch: usage: orch.sh slug <text>\n")),
+    "spec": (["round", "x"], (2, "", "orch: usage: orch.sh spec round\n")),
+    "spec-review": unknown(
+        "unknown spec-review op: --bogus (want begin|check|apply|wait|prompt)"),
+    "state": unknown("unknown state op: --bogus (want get|set)"),
+    "status": (["stray"], (
+        0, "No active flow. Run /orchestrator:start from an approved plan.\n", "")),
+    "ticket": unknown("unknown ticket op: --bogus (want publish|next|list|close|reset|parent"
+                      "|exists|retire|report|block|unblock|merge|reclaim)"),
+    "ticket-worktree": unknown("unknown ticket-worktree op: --bogus (want add|list|remove)"),
+    "verification": unknown("usage: orch.sh verification run <command> | stop <checkout>"),
+}
+
+
+@pytest.mark.parametrize("noun", sorted(set(cli.NOUNS) | {"health"}))
+def test_every_routed_noun_reaches_its_own_module(tmp_path, monkeypatch, capsys, noun):
+    """Run in a scratch repository, so no flow in the real checkout changes
+    what a noun prints, on Claude Code, the host whose commands the lines
+    name."""
+    git_repo(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("ORCHESTRATOR_HOST", "claude")
+    argv, expected = ROUTES[noun]
+
+    assert outcome(capsys, lambda: main([noun, *argv])) == expected
 
 
 def test_a_run_with_no_noun_prints_help(capsys):
@@ -201,11 +281,6 @@ def test_a_long_state_get_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tm
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
 
 
-def test_the_phase_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["phase", "wipe"]))[2] == \
-        "orch: unknown phase op: wipe (want advance|boundary)\n"
-
-
 def test_redo_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, monkeypatch):
     """redo review prints the new redo number, as bash's printf did, so a
     closed pipe ends it silently too - once the redo itself is done."""
@@ -229,16 +304,6 @@ def test_redo_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, monk
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
     assert run_git(root, "branch", "--show-current") == "orch/21-redo-redo-1"
-
-
-def test_the_redo_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["redo", "wipe"]))[2] == \
-        "orch: unknown redo op: wipe (want review|spec)\n"
-
-
-def test_the_state_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["state", "wipe"]))[2] == \
-        "orch: unknown state op: wipe (want get|set)\n"
 
 
 def spec_with_ticket(seed):
@@ -375,11 +440,6 @@ def test_autopilot_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path)
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
 
 
-def test_the_autopilot_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["autopilot", "run"]))[2] == \
-        "orch: usage: orch.sh autopilot run <issue>\n"
-
-
 def test_branch_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     """`orch.sh branch base-sha | head` ended silently as bash's printf did:
     so does the branch noun."""
@@ -391,11 +451,6 @@ def test_branch_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     run = into_a_closed_pipe(tmp_path, "branch", "base-sha")
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_the_branch_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["branch", "base-sha", "extra"])) == (
-        1, "", "orch: usage: orch.sh branch base-sha\n")
 
 
 @pytest.mark.parametrize("call, origin", [
@@ -425,21 +480,6 @@ def test_base_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
 
 
-def test_the_repo_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["repo", "bogus"])) == (
-        1, "", "orch: unknown repo op: bogus (want show)\n")
-
-
-def test_the_default_branch_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["default-branch", "extra"])) == (
-        1, "", "orch: usage: orch.sh default-branch [--sha]\n")
-
-
-def test_the_base_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["base", "show", "extra"])) == (
-        1, "", "orch: usage: orch.sh base show\n")
-
-
 def test_a_noun_converted_earlier_keeps_its_flush_failure_on_a_closed_pipe(tmp_path):
     """A noun converted before init, slug, status, archive and help ends a
     closed stdout pipe as it always did: Python's failed flush at exit,
@@ -449,19 +489,3 @@ def test_a_noun_converted_earlier_keeps_its_flush_failure_on_a_closed_pipe(tmp_p
     run = into_a_closed_pipe(tmp_path, "route", "show")
 
     assert (run.returncode, "BrokenPipeError" in run.stderr) == (120, True)
-
-
-def test_the_issue_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["issue", "labels"])) == (
-        1, "", "orch: usage: orch.sh issue labels <n>...\n")
-
-
-def test_the_finding_triage_noun_is_converted(capsys):
-    assert died_of(capsys, lambda: main(["finding-triage", "scan", "--all", "--all"])) == (
-        1, "", "orch: usage: orch.sh finding-triage scan [--all] [<issue> | --pr <n>]\n")
-
-
-def test_the_spec_review_noun_is_routed_to_its_module(capsys):
-    assert died_of(capsys, lambda: main(["spec-review", "wipe"])) == (
-        1, "", "orch: unknown spec-review op: wipe (want begin|check|apply|wait|prompt)\n")
-
