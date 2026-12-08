@@ -39,7 +39,7 @@ state; 1 only when the branch has no open PR; 2 for everything else, a
 refusal included. A branch an active flow holds is refused: its PR changes
 state only through the review loop (review ready and its Ready conditions).
 pr ready makes one look at the PR's counted checks first, through
-orch/review.py's ci_ready_gate.
+the CI module's ci_ready_gate (orch/ci.py).
 """
 from __future__ import annotations
 
@@ -55,6 +55,7 @@ from orch.autopilot import iso_epoch
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
+from orch.ci import ci_ready_gate
 from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
                          plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
@@ -64,7 +65,6 @@ from orch.gh import (GhFailed, MergedPr, OpenPr, Unparsed, adapter_of, gh_or_die
                      label_listed)
 from orch.git import Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
-from orch.review import ci_ready_gate
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 

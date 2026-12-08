@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.47
+
+The Handoff store is bound to the flow's issue once, when `handoff_store`
+makes it: phase advance, redo review, redo spec and doctor's handoff check
+bind the issue their entry read already took, and the other callers' store
+reads the recorded issue at most once. No store method takes the issue, and
+the file store never reads it. No message, doctor line or exit code changes.
+
+## 7.3.46
+
+The CI gate, the CI probe and the `review ci` wait now live in their own module, `orch/ci.py`, instead of inside the review noun. `orch.sh pr ...` and `orch.sh review-pass ...` no longer load the review noun and the modules only it brings in. Every command's output, exit codes and messages are unchanged.
+
 ## 7.3.45
 
 A spec review's round directory now has one owner, `orch/spec_round.py`, whose `Round` decides a round's state in one place, `applied.log` included. `spec-review apply` rerun on a completed round now says the round is complete and to run the next round, instead of claiming a write failed. A round whose `applied.log` records landed writes that no saved answer resumes and no `round-complete` closes is refused as stranded, with a message telling you to start the round over in a fresh round directory. `spec round` prints `<k> <n>` for such a round, where a held one printed `<k> <n> waiting`. The spec noun's imports of the issue noun and the Standing chain now sit at the top of its module.
