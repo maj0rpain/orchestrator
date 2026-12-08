@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.61
+
+The dispatch tests no longer re-run each noun's behaviour through `orch.sh`: they keep only the end-to-end checks of `orch.sh`'s python3 check and its handoff of every argument to the package, saving about 3.4 s of suite CPU. An in-process routing table in the entry-point tests now runs the package's entry `main` for every noun `cli.main` routes, plus `health`, and checks each noun's own line; the removed nouns `mp-skill` and `suite-cost` are proven unknown commands in-process, and the git adapter's tests read a padded config value back trimmed and a local value over a global one against a real repository. No behaviour change.
+
 ## 7.3.60
 
 The git-backed branch-noun, branch-sync and git-adapter tests now copy repositories built once per module, with no behaviour change.
