@@ -14,15 +14,17 @@ repo is skipped). With --root and no files, it scans every covered file under
 Covered: every *.md under skills/, agents/, commands/ and docs/, the root
 README.md, CONTRIBUTING.md, GLOSSARY.md and CLAUDE.md, and the whole-line
 comments of every *.sh under scripts/ outside heredoc bodies and open quotes
-(orch.shell_code's top-level flag). Frontmatter, fenced code (a fence closes
-only on a bare run of its opener's character at least as long as the opener),
-table rows, lines with a URL, "# shellcheck" directives and one-token lines
-are exempt. Columns count characters, so a multi-byte character is one column.
+(orch.shell_code's top-level flag). Frontmatter, fenced code, table rows,
+lines with a URL, "# shellcheck" directives and one-token lines are exempt.
+Columns count characters, so a multi-byte character is one column.
 
-A pure port of the deleted bash rule, byte for byte: files are read as bytes and
-split on newlines alone as awk splits them, every pattern matched on bytes with
-[[:space:]] the C locale's class, and columns are the line's bytes less its
-UTF-8 continuation bytes, the awk's LC_ALL=C count. A repo-development tool,
+Fenced code is judged by common's fence rule, orch.common's fenced, over the
+lines after the frontmatter, each line decoded as UTF-8 with surrogateescape
+for that call alone. Every other check is a port of the deleted bash rule,
+byte for byte: files are read as bytes and split on newlines alone as awk
+splits them, every pattern matched on bytes with [[:space:]] the C locale's
+class, and columns are the line's bytes less its UTF-8 continuation bytes, the
+awk's LC_ALL=C count. A repo-development tool,
 not an orch.sh noun. It exits 0 with or without findings; a bad argument
 prints the usage line and exits 2.
 """
@@ -35,7 +37,8 @@ import re
 import stat
 from typing import Dict, List, Optional, Sequence, Union
 
-from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
+from orch.common import (SPACE, byte_lines, fenced, join_lines, read_bytes, stderr_write,
+                         stdout_write)
 from orch.git import Git
 from orch.shell_code import top_level
 
@@ -57,7 +60,6 @@ _LEADING = re.compile(b"^[" + _SPACE + b"]+")
 _TRAILING = re.compile(b"[" + _SPACE + b"]+$")
 _SPACE_IN = re.compile(b"[" + _SPACE + b"]")
 _SHELLCHECK = re.compile(b"^#[" + _SPACE + b"]*shellcheck")
-_FENCE = re.compile(b"^(```+|~~~+)")
 _URL = re.compile(b"https?://")
 _HEADING_MARKS = re.compile(b"^#+[" + _SPACE + b"]*")
 _LIST_MARKER = re.compile(b"^([-*+]|[0-9]+[.)])[" + _SPACE + b"]+")
@@ -78,15 +80,35 @@ def _one_token(stripped: bytes) -> bool:
     return not _SPACE_IN.search(bare)
 
 
+def _frontmatter_length(lines: Sequence[bytes]) -> int:
+    """How many of a markdown file's <lines> its frontmatter takes: from a
+    "---" line 1 through the next "---" line, every line when none closes
+    it, and none without a "---" line 1."""
+    if not lines or lines[0] != b"---":
+        return 0
+    for index in range(1, len(lines)):
+        if lines[index] == b"---":
+            return index + 1
+    return len(lines)
+
+
+def _markdown_spared(lines: Sequence[bytes]) -> List[bool]:
+    """For each of a markdown file's <lines>, whether it is frontmatter or
+    fenced code: a fence delimiter or a line inside one, by common's fence
+    rule over the lines after the frontmatter."""
+    head = _frontmatter_length(lines)
+    body = [line.decode("utf-8", "surrogateescape") for line in lines[head:]]
+    return [True] * head + [state != 0 for state in fenced(body)]
+
+
 def line_findings(name: bytes, data: bytes) -> List[bytes]:
     """The findings of one file named <name> holding <data>, each line
-    without its newline, as the bash rule's awk program judged them."""
+    without its newline, as the bash rule's awk program judged them, its
+    fenced code as common's fence rule judges it."""
     lines = byte_lines(data)
     is_shell = name.endswith(b".sh")
     tops = top_level(lines) if is_shell else []
-    in_frontmatter = False
-    fence = b""
-    fence_length = 0
+    spared = [] if is_shell else _markdown_spared(lines)
     findings: List[bytes] = []
     for number, line in enumerate(lines, 1):
         stripped = _LEADING.sub(b"", line, count=1)
@@ -97,23 +119,8 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
                 continue
             if _SHELLCHECK.match(stripped):
                 continue
-        else:
-            if number == 1 and line == b"---":
-                in_frontmatter = True
-                continue
-            if in_frontmatter:
-                if line == b"---":
-                    in_frontmatter = False
-                continue
-            if fence:
-                closer = _TRAILING.sub(b"", stripped, count=1)
-                if closer and closer.strip(fence) == b"" and len(closer) >= fence_length:
-                    fence = b""
-                continue
-            opener = _FENCE.match(stripped)
-            if opener:
-                fence, fence_length = stripped[:1], opener.end()
-                continue
+        elif spared[number - 1]:
+            continue
         if stripped.startswith(b"|") or _URL.search(line):
             continue
         if _one_token(stripped):
