@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.71
+
+Four verification tests that block on a run that can never finish now wait no longer than their cases need: the re-attach case and the two pidless-record cases block for 0.05 s instead of 0.2 s, and the ceiling case for a command ignoring TERM runs under a 0.1 s grace instead of the shared 0.3 s, saving about 0.8 s of suite wall time. Every case asserts what it did before. No behaviour change.
+
 ## 7.3.70
 
 The autopilot container's two clone-mismatch tests, one asserting the refusal line and one asserting the clone is kept, are merged into one test that makes both sets of assertions on a single start, so the suite sets up and starts that reused clone once. No behaviour changes.
