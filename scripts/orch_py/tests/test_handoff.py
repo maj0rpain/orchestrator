@@ -16,6 +16,9 @@ def no_gh():
     raise AssertionError("the file adapter reaches no gh")
 
 
+# The file retire tests run with no flow state: the file store needs none.
+
+
 def test_the_file_retire_moves_each_named_handoff_there_into_its_label_s_folder(root):
     directory = orch_files(root, "handoff", "01-plan.md", "02-spec.md")
 
@@ -172,6 +175,9 @@ def test_the_comment_retire_with_no_handoff_named_reads_no_comment(root):
 IMPLEMENT_THEN_PLAN = ["03-implement.md", "01-plan.md"]
 
 
+# The file read_many tests run with no flow state: the file store needs none.
+
+
 def test_the_file_read_many_answers_each_handoff_file_in_name_order(root):
     directory = orch_files(root, "handoff", "01-plan.md", "03-implement.md")
 
@@ -325,13 +331,5 @@ def test_a_comment_store_bound_to_an_empty_issue_dies_naming_no_issue_recorded(
     assert died_of(capsys, lambda: call(bound(root, ""))) == (1, "", NO_ISSUE)
 
 
-def test_the_file_store_needs_no_flow_state_to_read_and_retire_its_handoffs(root):
-    directory = orch_files(root, "handoff", "01-plan.md", "03-implement.md")
-    store = handoff_store({}, str(root), no_gh)
-
-    assert store.ready() == (Readiness.READY, "")
-    assert store.read("01-plan.md", "") == "%s/01-plan.md" % directory
-    assert store.read_many(IMPLEMENT_THEN_PLAN, "") == [
-        "%s/03-implement.md" % directory, "%s/01-plan.md" % directory]
-    store.retire("pre-redo-1", ["03-implement.md"])
-    assert (directory / "pre-redo-1" / "03-implement.md").is_file()
+def test_the_file_store_is_ready_with_no_flow_state(root):
+    assert handoff_store({}, str(root), no_gh).ready() == (Readiness.READY, "")

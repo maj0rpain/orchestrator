@@ -2066,19 +2066,8 @@ def test_an_autopilot_flow_s_handoffs_are_its_posted_comments(capsys, seed, tmp_
     assert run.code == 0
 
 
-def test_an_autopilot_flow_s_handoff_check_binds_the_issue_doctor_read(
+def test_a_handoff_comment_missing_fails_naming_the_issue(
         capsys, seed, tmp_path, issue_bound):
-    autopilot_flow(seed, tmp_path, posted=("02-spec",))
-
-    run = autopilot_doctor(capsys, seed, tmp_path)
-
-    assert handoff_lines(run) == [
-        "FAIL  handoff 01-plan comment is missing on issue #7 - the phase that writes it has"
-        " already run.",
-        "ok    handoff 02-spec.md complete"]
-
-
-def test_a_handoff_comment_missing_fails_naming_the_issue(capsys, seed, tmp_path):
     autopilot_flow(seed, tmp_path, posted=("02-spec",))
 
     run = autopilot_doctor(capsys, seed, tmp_path)
