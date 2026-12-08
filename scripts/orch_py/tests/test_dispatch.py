@@ -8,9 +8,9 @@ noun's own behaviour is asserted in-process in its own test module, and
 test_entry_point.py routes every noun; the few checks here that need a real
 process ride on a noun: a real git history, two streams interleaved, a live
 run stopped, SIGPIPE. The other Python entry scripts' below-3.9 refusals run
-here too. Each run is in a checkout under tmp_path, against a fake store
-seeded in the layout orch.gh_fake's module docstring states, with
-ORCH_GH_FAKE_STORE set."""
+here too. Each orch.sh run is against a fake store seeded in the layout
+orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in a
+checkout under tmp_path but for the deaths outside a checkout."""
 from __future__ import annotations
 
 import json
