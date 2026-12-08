@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
-from typing import List, Optional
+from typing import List, Optional, Tuple, Union
 
 from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
@@ -67,21 +67,53 @@ def scan_changelog(root: str) -> List[str]:
     return found
 
 
-def _shown(git: Git, root: str, spec: str) -> List[str]:
-    """The lines of <spec> (<rev>:<path>) in the repo at <root>; none when
-    git cannot show it."""
-    shown = git.show_at(root, spec)
-    if isinstance(shown, GitFailure):
-        return []
+def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, str]:
+    """The bytes of <path> at <rev> (HEAD or the merge-base) in the repo at
+    <root>; no bytes when `ls-tree` lists no <path> at <rev>. Else, when git
+    cannot show it - <rev> names no tree git can read, or <path> is listed but
+    not shown - the failed-read finding, saying that <what> is unchecked."""
+    shown = git.show_at(root, "%s:%s" % (rev, path))
+    if not isinstance(shown, GitFailure):
+        return shown
+    if git.tree_names(rev, path) == []:
+        return b""
+    where = "HEAD" if rev == "HEAD" else "the merge-base"
+    return "%s: git could not show it at %s, so %s is unchecked" % (path, where, what)
+
+
+def _shown(git: Git, root: str, rev: str, path: str, what: str) -> Union[List[str], str]:
+    """The lines of <path> at <rev> in the repo at <root>, none when <path>
+    is absent at <rev>; or, when git cannot show it, the failed-read finding
+    saying that <what> is unchecked, so the caller skips its check."""
+    shown = _read(git, root, rev, path, what)
+    if isinstance(shown, str):
+        return shown
     return lines_of(shown.decode("utf-8", "surrogateescape"))
+
+
+def _unread(*shown: Union[List[str], str]) -> List[str]:
+    """The failed-read findings among the reads <shown> of _shown."""
+    return [read for read in shown if isinstance(read, str)]
+
+
+def _versions(git: Git, root: str, merge_base: str,
+              path: str) -> Tuple[List[str], Optional[str], Optional[str]]:
+    """The plugin manifest <path>'s failed-read findings, then its version at
+    <merge_base> and at HEAD, each "" when it has none and None when git
+    cannot show it."""
+    shown = [_shown(git, root, rev, path, "its version") for rev in (merge_base, "HEAD")]
+    old, new = (None if isinstance(read, str) else version_field(read) for read in shown)
+    return _unread(*shown), old, new
 
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
     """The version-bump module's problem with the fragment <added>, as shown
-    at HEAD (empty when git cannot show it): `<added>: <problem>`, or no line
-    when it is well formed."""
-    shown = git.show_at(root, "HEAD:" + added)
-    problem = fragment_problem(shown if isinstance(shown, bytes) else b"")
+    at HEAD: `<added>: <problem>`, or no line when it is well formed. When git
+    cannot show it, the failed-read finding instead, and no judgement."""
+    shown = _read(git, root, "HEAD", added, "the fragment")
+    if isinstance(shown, str):
+        return [shown]
+    problem = fragment_problem(shown)
     if problem is None:
         return []
     return ["%s: %s" % (added, problem.decode("utf-8", "surrogateescape"))]
@@ -127,7 +159,10 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     version is unchanged, CHANGELOG.md gains no ## heading, and no fragment
     the merge-base holds is modified or deleted. changelog.d/.gitkeep is not a
     fragment: adding it counts for nothing, and changing it is flagged on its
-    own."""
+    own. A path absent at a revision reads as empty; a manifest, CHANGELOG.md
+    or the fragment git cannot show at HEAD or the merge-base is flagged as
+    unreadable, and the check that reads it is skipped, never run on empty
+    content - the fragment's parent lookup still runs."""
     git = Git(cwd=root)
     merge_base = git.merge_base(base, "HEAD")
     if merge_base is None:
@@ -155,21 +190,28 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
         else:
             found += _well_formed(git, root, added[0])
             found += _parent_named(added[0], gh)
-    old = version_field(_shown(git, root, "%s:%s" % (merge_base, PLUGIN_JSON)))
-    new = version_field(_shown(git, root, "HEAD:" + PLUGIN_JSON))
-    if old != new:
+    unread, old, new = _versions(git, root, merge_base, PLUGIN_JSON)
+    if unread:
+        found += unread
+    elif old != new:
         found.append("%s: version changed from %s to %s; the version-bump Action bumps it on"
                      " merge" % (PLUGIN_JSON, old, new))
-    other_old = version_field(_shown(git, root, "%s:%s" % (merge_base, ANTIGRAVITY_JSON)))
-    other_new = version_field(_shown(git, root, "HEAD:" + ANTIGRAVITY_JSON))
-    if other_old and other_old != other_new:
+    other_unread, other_old, other_new = _versions(git, root, merge_base, ANTIGRAVITY_JSON)
+    if other_unread:
+        found += other_unread
+    elif other_old and other_old != other_new:
         found.append("%s: version changed from %s to %s; the version-bump Action bumps it on"
                      " merge" % (ANTIGRAVITY_JSON, other_old, other_new))
-    elif not other_old and other_new and other_new != old:
+    # old is None when plugin.json's merge-base read failed, flagged above.
+    elif not other_old and other_new and old is not None and other_new != old:
         found.append("%s: initial version %s does not match %s (%s)" % (
             ANTIGRAVITY_JSON, other_new, PLUGIN_JSON, old))
-    gained = _headings(_shown(git, root, "HEAD:" + CHANGELOG)) - _headings(
-        _shown(git, root, "%s:%s" % (merge_base, CHANGELOG)))
+    new_log, old_log = (_shown(git, root, rev, CHANGELOG, "its headings")
+                        for rev in ("HEAD", merge_base))
+    log_unread = _unread(new_log, old_log)
+    if log_unread:
+        return found + log_unread
+    gained = _headings(new_log) - _headings(old_log)
     for heading in sorted(gained.elements(), key=lambda h: h.encode("utf-8", "surrogateescape")):
         found.append("%s: %s added; the version-bump Action adds the entry on merge" % (
             CHANGELOG, heading))
