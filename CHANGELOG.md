@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.76
+
+The branch-sync tests drop the "a branch with no upstream is never pushed" test, which repeated the plain-sync scenario of the "origin's base tip is merged" test: that test now also asserts that the flow branch never reached origin, so the suite runs one fewer sync fixture with no loss of coverage.
+
 ## 7.3.75
 
 The hook entry's argument-refusal tests - an unknown or missing hook, an
