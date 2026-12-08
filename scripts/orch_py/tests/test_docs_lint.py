@@ -44,11 +44,12 @@ def test_each_finding_is_a_fail_line_its_finding_indented_five_spaces_and_the_ru
 
 def test_orch_test_quiet_hides_the_ok_lines_alone(tmp_path, lint_env, capsys, monkeypatch):
     monkeypatch.setenv("ORCH_TEST_QUIET", "1")
-    checks = [Header("a section"), Check("the stub passes", finding()),
+    checks = [Title("the linter"), Header("a section"), Check("the stub passes", finding()),
               Check("the stub fails", finding("a.md: bad"))]
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), checks)) == (
-        1, "\na section\n  FAIL the stub fails\n     a.md: bad\n\n1 passed, 1 failed\n", "")
+        1, "the linter\n\na section\n  FAIL the stub fails\n     a.md: bad\n\n1 passed, 1 failed\n",
+        "")
 
 
 def test_each_rule_is_called_with_the_root_and_its_check_s_arguments(tmp_path, lint_env, capsys):
@@ -238,15 +239,6 @@ def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
 def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
     assert entry_run(copy, entry_tmp, "--base-rulez") == (
         2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
-
-
-def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summary(
-        copy, entry_tmp):
-    code, out, err = entry_run(copy, entry_tmp, ORCH_TEST_QUIET="1")
-
-    assert (code, err, "  ok " in out) == (0, "", False)
-    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
-    assert out.endswith(" passed, 0 failed\n")
 
 
 def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_git(
