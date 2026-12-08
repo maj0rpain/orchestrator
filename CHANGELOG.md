@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.92
+
+The side-checkout archive tests name an archive's clash directory through a new conftest helper, `archived_clash(main, slug, n)`, rather than as the archive of a `<slug>-2` flow; and every test that makes one `os` call fail for one path - the archive move refusals, the side-checkout clash-directory `mkdir`, version-bump's fragment delete and liveness's session-log delete - now uses one conftest helper, `refuse(monkeypatch, name, entry)`, which replaces `refuse_rename` and the inline copies. No test's expected output changes.
+
 ## 7.3.91
 
 `review ci`'s call object no longer couples its probe to its delivery: the probe now adds a widened `none`'s detail line itself, so every gh read of a wait pass is made in the probe and delivery only prints. The call reads the grace, timeout and interval in one place and keeps its environment, so the wait no longer takes the environment a second time. The method that sets the push age is renamed `push_age_read`. The `review ci` tests move the rate-limit case for the evidence read into the rate-limit section and keep the evidence-signal tests in one run. A new test pins that a bad timeout, interval or `ORCH_WAIT_BLOCK` never refuses `review ci --no-wait`. `review ci`'s output, exit codes and stored totals are unchanged.
