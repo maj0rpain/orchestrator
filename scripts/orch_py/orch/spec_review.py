@@ -36,8 +36,9 @@ validates the round's tickets.md the same way (orch/spec_review_tickets.py),
 reading no GitHub; with @@ none-affected it removes any earlier view.md and
 saves none. apply applies a round's answer and publishes it: its arguments
 are parsed and checked here, and the machinery it calls - the answer, the
-edits, the changelog, the saved answer and --resume, and the GitHub writes -
-is orch/spec_review_apply.py's.
+edits, the changelog, --resume and the order of the GitHub writes - is
+orch/spec_review_apply.py's, each made through orch/spec_round.py's Round,
+which saves the answer and records each write in applied.log.
 """
 from __future__ import annotations
 

@@ -19,7 +19,7 @@ import pytest
 
 from orch import spec_round
 from orch.spec_round import Round
-from conftest import died_of, write_files
+from conftest import died_of, snapshot, write_files
 
 GOLDEN = Path(__file__).resolve().parent / "spec_round"
 STATES = sorted(path.name for path in (GOLDEN / "states").iterdir())
@@ -33,10 +33,6 @@ def golden_files(name):
     directory = GOLDEN / "states" / name
     return {path.name: path.read_bytes() for path in directory.iterdir()
             if path.name != "expected"}
-
-
-def files_of(directory):
-    return {path.name: path.read_bytes() for path in Path(directory).iterdir()}
 
 
 def lines(name):
@@ -92,7 +88,7 @@ def test_hold_leaves_the_waiting_golden_s_files(tmp_path):
 
     Round(str(tmp_path)).hold(blocks)
 
-    assert files_of(tmp_path) == golden_files("waiting")
+    assert snapshot(tmp_path) == golden_files("waiting")
     assert Round(str(tmp_path)).state() == "waiting"
 
 
@@ -120,7 +116,7 @@ def test_complete_leaves_the_complete_golden_s_files(tmp_path):
 
     Round(str(tmp_path)).complete(CHANGELOG)
 
-    assert files_of(tmp_path) == golden_files("complete")
+    assert snapshot(tmp_path) == golden_files("complete")
     assert Round(str(tmp_path)).state() == "complete"
 
 
@@ -130,7 +126,7 @@ def test_complete_run_again_appends_the_changelog_once(tmp_path):
 
     Round(str(tmp_path)).complete(CHANGELOG)
 
-    assert files_of(tmp_path) == golden_files("complete")
+    assert snapshot(tmp_path) == golden_files("complete")
 
 
 def test_complete_appends_after_an_earlier_round_s_changelog(tmp_path):
@@ -176,7 +172,7 @@ def test_answer_clear_removes_the_answer_and_every_file_copy(tmp_path):
 
     Round(str(tmp_path)).clear_answer()
 
-    assert sorted(files_of(tmp_path)) == ["fundamental.md"]
+    assert sorted(snapshot(tmp_path)) == ["fundamental.md"]
 
 
 def test_answer_clear_that_fails_names_the_writes_its_applied_log_records(tmp_path, capsys):
@@ -278,10 +274,6 @@ def test_answer_load_refuses_a_missing_unbalanced_or_unreadable_answer(tmp_path,
     assert (code, err) == (1, "orch: %s/apply-answer is unreadable - rerun the round\n" % tmp_path)
 
 
-def test_the_saved_answer_s_file_name_is_apply_answer():
-    assert spec_round.ROUND_APPLY_ANSWER == "apply-answer"
-
-
 # --- the rounds directory, the reset and the round count -------------------------------
 
 
@@ -323,7 +315,7 @@ def test_dir_reset_with_carry_keeps_only_the_map_and_the_settled_file(tmp_path):
 
     spec_round.dir_reset(str(tmp_path / "14"), carry=True)
 
-    assert files_of(tmp_path / "14") == {"map-implementability.md": b"map\n",
+    assert snapshot(tmp_path / "14") == {"map-implementability.md": b"map\n",
                                          "settled.md": b"settled\n"}
 
 

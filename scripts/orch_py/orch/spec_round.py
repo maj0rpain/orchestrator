@@ -164,12 +164,12 @@ class Round:
         saved answer resumes and no complete tail closed, judged by size
         alone so an unreadable log counts - else `open`. A missing directory
         is open."""
-        if os.path.exists(os.path.join(self.directory, ROUND_APPLY_ANSWER)):
+        if os.path.exists(self._path(ROUND_APPLY_ANSWER)):
             return "applying"
-        logged = nonempty_file(os.path.join(self.directory, ROUND_APPLIED_LOG))
+        logged = nonempty_file(self._path(ROUND_APPLIED_LOG))
         if self.held() and not logged:
             return "waiting"
-        if os.path.isfile(os.path.join(self.directory, ROUND_COMPLETE)):
+        if os.path.isfile(self._path(ROUND_COMPLETE)):
             return "complete"
         if logged:
             return "stranded"
@@ -179,7 +179,7 @@ class Round:
         """Whether the directory holds fundamental.md, the items an autopilot
         round held back - apart from the state, as a resumed apply of a held
         round is `applying` and held at once."""
-        return os.path.exists(os.path.join(self.directory, ROUND_FUNDAMENTAL))
+        return os.path.exists(self._path(ROUND_FUNDAMENTAL))
 
     def save_answer(self, file_options: Sequence[str], args: Sequence[str]) -> None:
         """apply's answer arguments <args> saved to apply-answer, one
@@ -222,8 +222,8 @@ class Round:
         """The saved answer and its file copies removed, at the end of the
         run that no resume continues; dies naming the writes applied.log
         records when one is left."""
-        paths = [os.path.join(self.directory, ROUND_APPLY_ANSWER)]
-        paths += sorted(glob.glob(os.path.join(glob.escape(self.directory), "apply-*.copy")))
+        paths = [self._path(ROUND_APPLY_ANSWER)]
+        paths += sorted(glob.glob(glob.escape(self._path("apply-")) + "*.copy"))
         removed = [_remove(path) for path in paths]
         if not all(removed):
             die("could not remove %s - every GitHub write landed: %s"
@@ -285,11 +285,10 @@ class Round:
             return
         _, err, code = capture(call)
         if code != 0:
-            die("could not write %s: %s - already landed: %s; %s/changelog.md is kept, and the"
-                " review stops here" % (label, err_line(err), self.landed(), self.directory))
-        text_file_append(self._path(ROUND_APPLIED_LOG), label,
-                         "%s landed, but %s/applied.log could not record it"
-                         % (label, self.directory))
+            die("could not write %s: %s - already landed: %s; %s is kept, and the review stops"
+                " here" % (label, err_line(err), self.landed(), self._path("changelog.md")))
+        log = self._path(ROUND_APPLIED_LOG)
+        text_file_append(log, label, "%s landed, but %s could not record it" % (label, log))
 
 
 def rounds_dir(root: str) -> str:
