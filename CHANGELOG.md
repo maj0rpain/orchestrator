@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.93
+
+The watcher's tick and `autopilot run` each make exactly one gh adapter, the one their `TickRun` holds, and a GitHub limit that adapter meets starts no git process: both verbs build their `TickRun` through `tick_run_of`, which points the adapter's limit record at the main checkout the verb already resolved. A first-loop review's budget record now reads the plan through the run's adapter instead of making a second one; `autopilot rounds` and `autopilot budget` are unchanged. The autopilot tick tests' helpers take a plain no-op sleep and leave the fixture's env untouched, and the main-checkout lookup count is folded into the stale-stop GitHub limit case.
+
 ## 7.3.92
 
 The side-checkout archive tests name an archive's clash directory through a new conftest helper, `archived_clash(main, slug, n)`, rather than as the archive of a `<slug>-2` flow; and every test that makes one `os` call fail for one path - the archive move refusals, the side-checkout clash-directory `mkdir`, version-bump's fragment delete and liveness's session-log delete - now uses one conftest helper, `refuse(monkeypatch, name, entry)`, which replaces `refuse_rename` and the inline copies. No test's expected output changes.
