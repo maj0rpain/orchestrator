@@ -162,9 +162,9 @@ def test_fresh_builds_with_pull_and_no_cache_then_still_ups(tmp_path, up):
     plugin_tree(tmp_path / "plugin", ".env")
 
     _, _, _, calls = up("--fresh")
+    argvs = [call.split(" | ")[0] for call in calls]
 
-    assert [argv for argv in (call.split(" | ")[0] for call in calls)
-            if " build" in argv or " up " in argv] == [
+    assert [argv for argv in argvs if " build" in argv or " up " in argv] == [
         "compose --env-file .env build --pull --no-cache",
         "compose --env-file .env up -d --build"]
 
@@ -328,8 +328,9 @@ def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docke
 
 def test_fresh_force_builds_then_recreates(up, side):
     _, _, _, calls = up("--fresh", "--force")
+    argvs = [call.split(" | ")[0] for call in calls]
 
-    assert [argv.split(" side ", 1)[1] for argv in (call.split(" | ")[0] for call in calls)
+    assert [argv.split(" side ", 1)[1] for argv in argvs
             if " build" in argv or " up " in argv] == [
         "build --pull --no-cache", "up -d --build --force-recreate"]
 
