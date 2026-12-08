@@ -419,6 +419,12 @@ def test_autopilot_advance_moves_the_label_records_the_phase_releases_the_claim_
     assert seed.claim_held(7) is False
 
 
+def test_autopilot_advance_binds_the_issue_its_entry_read_took(
+        root, seed, capsys, posted_spec, issue_bound):
+    assert autopilot_advance(root, seed) == 0
+    assert state_of(root) == "implement"
+
+
 def assert_unmoved(root, seed):
     assert state_of(root) == "spec"
     assert seed.labels_of(7) == ["ready-for-agent", "orch:spec", "orch:running"]
@@ -434,7 +440,7 @@ def test_autopilot_advance_with_no_posted_handoff_dies_naming_the_comment(
 
 
 def test_autopilot_advance_with_an_invalid_posted_handoff_dies_naming_the_comment(
-        root, seed, capsys, autopilot_spec):
+        root, seed, capsys, autopilot_spec, issue_bound):
     spec_comment(seed, "## Decisions\n")
 
     assert died_of(capsys, lambda: autopilot_advance(root, seed))[2] == (

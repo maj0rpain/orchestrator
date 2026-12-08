@@ -1296,16 +1296,16 @@ def check_flow_handoffs(d: Doctor) -> None:
     phase, issue = d.flow["phase"], d.flow["issue"]
     # A phase the table does not hold is due nothing, so the check skips it.
     due = handoffs_due(phase)
-    store = handoff_store(d.env, d.root, lambda: d.gh)
+    store = handoff_store(d.env, d.root, lambda: d.gh, issue_of=lambda: issue)
     if due:
-        ready, finding = store.ready(issue)
+        ready, finding = store.ready()
         if ready == Readiness.NOT_READY:
             d.fail(finding)
             d.remedy(flow_cmd(d.env, "abort"))
             return
         if ready == Readiness.READY_IF_GH and not d.gh_gate():
             return
-        fetched, reason = store.fetch_due(phase, issue)
+        fetched, reason = store.fetch_due(phase)
         if fetched == Fetch.COPY_UNWRITTEN:
             d.fail("could not write the copies of issue #%s's handoff comments to %s"
                    % (issue, handoff_scratch_dir(d.root)))
@@ -1318,7 +1318,7 @@ def check_flow_handoffs(d: Doctor) -> None:
     for name in due:
         path, present = store.fetched(name)
         if not present:
-            d.fail(store.doctor_missing(name, issue))
+            d.fail(store.doctor_missing(name))
             d.remedy(flow_cmd(d.env, "redo"))
             continue
         lines, _ = handoff_report(path, state_file, d.env, name)
