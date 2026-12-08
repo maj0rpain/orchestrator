@@ -17,7 +17,7 @@ from __future__ import annotations
 import os
 from typing import List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import ORCH_DIR_NAME, die, list_join, plain_positive_number, read_raw
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.git import Worktree

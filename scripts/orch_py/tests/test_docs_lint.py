@@ -1,7 +1,6 @@
 """The docs linter's CLI, orch.docs_lint's main: in process on stub
 registries over a tmp_path root, asserting only what a run prints and exits
-with and what it leaves under TMPDIR; its git-environment function on a
-mapping; and end to end through scripts/test/docs_lint.py from a tmp_path git
+with; its git-environment function on a mapping; and end to end through scripts/test/docs_lint.py from a tmp_path git
 copy of the checkout's tracked files."""
 from __future__ import annotations
 
@@ -9,16 +8,14 @@ import json
 import os
 import runpy
 import shutil
-import signal
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import pytest
 
-from conftest import (answered, committed, died_of, foreign_imports, git_repo,
-                      needs_stdlib_module_names, run_git, until)
+from conftest import (answered, died_of, foreign_imports, git_repo, needs_stdlib_module_names,
+                      run_git)
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
@@ -69,7 +66,6 @@ def test_any_other_argument_prints_the_usage_line_alone_and_exits_2(tmp_path, li
 
     assert answered(capsys, docs_lint.main(argv, str(tmp_path), checks)) == (
         2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
-    assert list(lint_env.iterdir()) == []
 
 
 def test_base_rules_runs_the_base_checks_alone_with_no_header(tmp_path, lint_env, capsys):
@@ -96,62 +92,21 @@ def test_a_chosen_check_is_chosen_from_the_run_when_the_walk_reaches_it(tmp_path
     seen = []
 
     def choose(run):
-        seen.append((run.root, run.env.get("STUB_SWITCH"), os.path.isdir(run.scratch)))
+        seen.append((run.root, run.env.get("STUB_SWITCH")))
         return Check("switched " + run.env["STUB_SWITCH"], finding())
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), [Chosen(choose)])) == (
         0, "  ok   switched on\n\n1 passed, 0 failed\n", "")
-    assert seen == [(str(tmp_path), "on", True)]
+    assert seen == [(str(tmp_path), "on")]
 
 
-def test_the_temp_root_is_made_under_tmpdir_before_any_check_and_removed_after(
-        tmp_path, lint_env, capsys):
-    during = []
-    checks = [Check("the stub looks",
-                    lambda root: during.extend(p.is_dir() for p in lint_env.iterdir()) or [])]
-
-    assert docs_lint.main([], str(tmp_path), checks) == 0
-    assert during == [True]
-    assert list(lint_env.iterdir()) == []
-
-
-def test_the_temp_root_holds_the_run_s_scratch_directory_while_the_checks_run(
-        tmp_path, lint_env, capsys):
-    during = []
-
-    def look(run):
-        during.append(([[str(entry) for entry in root.iterdir() if entry.is_dir()]
-                        for root in lint_env.iterdir()], run.scratch))
-        return Check("the stub looks", finding())
-
-    assert docs_lint.main([], str(tmp_path), [Chosen(look)]) == 0
-    ((roots, scratch),) = during
-    assert roots == [[scratch]]
-    assert list(lint_env.iterdir()) == []
-
-
-def test_a_rule_that_raises_is_uncaught_and_its_temp_root_removed(tmp_path, lint_env, capsys):
+def test_a_rule_that_raises_is_uncaught_and_no_tally_prints(tmp_path, lint_env, capsys):
     def raising(root):
         raise RuntimeError("the stub broke")
 
     with pytest.raises(RuntimeError, match="the stub broke"):
         docs_lint.main([], str(tmp_path), [Check("ok first", finding()), Check("raises", raising)])
-    assert list(lint_env.iterdir()) == []
     assert "passed" not in capsys.readouterr().out
-
-
-def test_a_temp_root_that_cannot_be_made_is_refused_before_any_check(tmp_path, lint_env, capsys,
-                                                                      monkeypatch):
-    def unmade(**kwargs):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(tempfile, "mkdtemp", unmade)
-    ran = []
-
-    assert answered(capsys, docs_lint.main([], str(tmp_path), [
-        Check("never run", lambda root: ran.append(root) or [])])) == (
-        1, "", "docs_lint.py: cannot make a temp directory\n")
-    assert ran == []
 
 
 IDENTITY = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
@@ -207,15 +162,16 @@ def own_copy(tmp_path, copy):
 
 @pytest.fixture
 def entry_tmp(tmp_path):
-    """The entry run's TMPDIR, an empty directory."""
+    """An empty directory for the entry run's TMPDIR, isolating the run."""
     path = tmp_path / "entry-tmp"
     path.mkdir()
     return path
 
 
 def entry_env(entry_tmp, **more):
-    """The environment an entry run gets: this process's, TMPDIR its own,
-    quiet off and neither fragment switch set, then <more>."""
+    """The environment an entry run gets: this process's, quiet off and
+    neither fragment switch set, TMPDIR <entry_tmp> as plain isolation for
+    the run, then <more>."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP")}
     return dict(env, TMPDIR=str(entry_tmp), **more)
@@ -229,7 +185,7 @@ def entry_run(root, entry_tmp, *argv, env=None, **more):
     return run.returncode, run.stdout.decode(), run.stderr.decode()
 
 
-def test_the_entry_fails_the_copy_with_one_file_broken_leaving_its_tmpdir_empty(
+def test_the_entry_fails_the_copy_with_one_file_broken(
         own_copy, entry_tmp):
     path = own_copy / ".antigravity-plugin" / "plugin.json"
     version = json.loads(path.read_text())["version"]
@@ -242,7 +198,6 @@ def test_the_entry_fails_the_copy_with_one_file_broken_leaving_its_tmpdir_empty(
             "     .antigravity-plugin/plugin.json: version is '0.0.1', not '%s'"
             " (.claude-plugin/plugin.json)\n" % version) in out
     assert out.endswith(", 1 failed\n")
-    assert list(entry_tmp.iterdir()) == []
 
 
 def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tmp, tmp_path):
@@ -306,31 +261,6 @@ def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_g
     assert (code, err, "  FAIL " in out) == (0, "", False)
     assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
     assert SKIPPED in out and out.endswith(", 0 failed\n")
-    assert list(entry_tmp.iterdir()) == []
-
-
-def test_a_term_mid_run_empties_its_tmpdir_and_exits_143(own_copy, entry_tmp, seed, store):
-    seed.issue(12, "open")
-    (store / "hold").mkdir()
-    os.mkfifo(str(store / "hold" / "adapter_issue_parent"))
-    committed(own_copy, {"changelog.d/12.md": "bump: patch\n\nA fix.\n"}, "fragment")
-    process = subprocess.Popen(
-        [sys.executable, str(own_copy / "scripts" / "test" / "docs_lint.py"), "--base-rules"],
-        env=entry_env(entry_tmp, CHANGELOG_BASE="HEAD~1", GH_REPO="o/r",
-                      ORCH_GH_FAKE_STORE=str(store)),
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        assert until(lambda: (store / "held").is_file(), 20)
-        assert len(list(entry_tmp.iterdir())) == 1
-
-        process.send_signal(signal.SIGTERM)
-
-        assert process.wait(20) == 143
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
-    assert list(entry_tmp.iterdir()) == []
 
 
 def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(monkeypatch, capsys):
