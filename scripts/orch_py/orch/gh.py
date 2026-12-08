@@ -5,7 +5,8 @@ adapter or the store-backed fake.
 Every GitHub call goes through an operation named for what its callers need.
 Each owns gh's flags and --jq expressions and answers in Python values; a gh
 failure raises GhFailed carrying gh's stderr, and an answer that does not
-parse as the operation's JSON raises Unparsed. A caller dies through gh_or_die
+parse as the operation's JSON, or a PR listing's line that does not parse,
+raises Unparsed. A caller dies through gh_or_die
 or gh_die, or reacts another way through gh_reason. The CI-evidence reads take
 gh api's whole answer, as the bash review noun did while it stood, and read
 it here the way its jq expression did, so an error body GitHub answers with
