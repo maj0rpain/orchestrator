@@ -71,7 +71,7 @@ def logged(docker):
 def has(calls, text):
     """Whether a call's argv holds <text>: its cwd and env file are left out,
     so a word in a directory's name never matches."""
-    return any(text in call.partition(" | ")[0] for call in calls)
+    return any(text in call.split(" | ")[0] for call in calls)
 
 
 @pytest.fixture
@@ -163,7 +163,8 @@ def test_fresh_builds_with_pull_and_no_cache_then_still_ups(tmp_path, up):
 
     _, _, _, calls = up("--fresh")
 
-    assert [call.split(" | ")[0] for call in calls if " build" in call or " up " in call] == [
+    assert [argv for argv in (call.split(" | ")[0] for call in calls)
+            if " build" in argv or " up " in argv] == [
         "compose --env-file .env build --pull --no-cache",
         "compose --env-file .env up -d --build"]
 
@@ -328,8 +329,8 @@ def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docke
 def test_fresh_force_builds_then_recreates(up, side):
     _, _, _, calls = up("--fresh", "--force")
 
-    assert [call.split(" | ")[0].split(" side ", 1)[1] for call in calls
-            if " build" in call or " up " in call] == [
+    assert [argv.split(" side ", 1)[1] for argv in (call.split(" | ")[0] for call in calls)
+            if " build" in argv or " up " in argv] == [
         "build --pull --no-cache", "up -d --build --force-recreate"]
 
 
@@ -549,8 +550,9 @@ def test_fresh_looks_the_images_up_before_the_build_and_removes_the_old_one(up, 
 
     order = []
     for call in calls:
+        argv = call.split(" | ")[0]
         step = next((word for word in ("image inspect", "build --pull --no-cache",
-                                       "up -d --build", "image rm") if word in call), None)
+                                       "up -d --build", "image rm") if word in argv), None)
         if step and (not order or order[-1] != step):
             order.append(step)
     assert order == ["image inspect", "build --pull --no-cache", "up -d --build",
