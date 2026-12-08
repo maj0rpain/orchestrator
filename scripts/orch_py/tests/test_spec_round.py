@@ -2,7 +2,9 @@
 round directories of spec_round/ (ADR-0067) and its saved-answer lines, and
 against round directories under tmp_path, checked by the files they leave,
 their `orch:` messages and their exits, as bash's spec_round_* functions
-answered.
+answered - save the `stranded` state and the rule that only a regular
+round-complete file marks a round complete, both new since the bash cutover
+(#4751).
 
 spec_round/states/<name>/ each hold the round files of one state and an
 `expected` file naming it; spec_round/answer/ holds the arguments apply

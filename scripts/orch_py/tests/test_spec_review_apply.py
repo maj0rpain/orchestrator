@@ -6,7 +6,9 @@ round-complete marker, the autopilot hold and its reply, the saved answer
 and --resume, flow mode and standalone mode. Each call is checked by its exit
 code, its `orch:` lines, the files it leaves in the round directory and what
 reached the store; the cases, messages and changelogs are the ones the bash
-spec-review apply sections pinned. The ticket step is test_spec_review_apply_tickets.py's."""
+spec-review apply sections pinned, save the complete and stranded refusals,
+new since the bash cutover (#4751). The ticket step is
+test_spec_review_apply_tickets.py's."""
 from __future__ import annotations
 
 import os

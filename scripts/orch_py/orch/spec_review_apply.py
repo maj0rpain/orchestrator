@@ -5,7 +5,9 @@ orch/spec_review.py's. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks.
+messages, exit codes and order of checks - save two refusals new since the
+bash cutover (#4751): a rerun on a complete round, and on a stranded one
+whose writes landed with no saved answer to resume them.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
