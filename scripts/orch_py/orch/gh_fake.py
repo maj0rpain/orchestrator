@@ -44,9 +44,9 @@ or PR number, so no per-issue or per-PR field is spelt there.
 
 The store's layout (#280), the one statement of it. An issue, PR,
 sub-issue or claim listing reads only the entries named by a canonical
-number, the name int() writes back unchanged, so 007 is skipped and 0 is
-kept - the open PRs with their bodies then raise Unparsed, as the adapter's
-parser refuses PR #0 there:
+number, a plain number that is its own canonical_number, so 007 is skipped
+and 0 is kept - the open PRs with their bodies then raise Unparsed, as the
+adapter's parser refuses PR #0 there:
 
   labels           one label per line,
                    "<name><TAB><colour><TAB><description>";
@@ -105,9 +105,13 @@ parser refuses PR #0 there:
   next_pr           the number the next opened PR takes; absent, one past
                     the highest issue or PR number the store holds
   subs/<parent>     the parent's sub-issues, one number per line, in the
-                    order they were linked
+                    order they were linked. The sub-issue listings and the
+                    parent lookups skip an empty line and raise GhFailed on
+                    one that is not a plain number
   blocked_by/<n>    the issues #n is blocked by, one number per line, in the
-                    order the edges were added
+                    order the edges were added. The blocker listings and the
+                    open-blocker counts skip an empty line and raise GhFailed
+                    on one that is not a plain number
   fail/<operation>  present, every call of that operation fails, non-zero,
                     with the file's contents as gh's stderr
                     (every file under fail/ and lag/ is fault injection a
@@ -746,10 +750,24 @@ def _blocked_by_path(store: str, n: int) -> str:
     return _store_path(store, "blocked_by", n)
 
 
+def _stored_numbers(path: str, n: int, what: str) -> List[int]:
+    """The numbers issue #n's list at <path> holds, one a line, in stored
+    order; none where the file is unreadable. An empty line is skipped, and
+    GhFailed, naming the line as #n's stored <what>, is raised on any other
+    line that is not a plain number."""
+    lines = _lines(path)
+    for line in lines:
+        if not plain_number(line):
+            raise GhFailed("issue #%d's stored %s is %r" % (n, what, line))
+    return [int(line) for line in lines]
+
+
 def _blockers(store: str, n: int) -> List[int]:
     """The issues #n is blocked by in the store at <store>, in edge order;
-    none where it lists none."""
-    return [int(line) for line in _lines(_blocked_by_path(store, n)) if plain_number(line)]
+    none where it lists none. An empty stored line is skipped, and GhFailed
+    is raised on any other line that is not a plain number, as the adapter's
+    parsers refuse it."""
+    return _stored_numbers(_blocked_by_path(store, n), n, "blocker")
 
 
 def _subs_path(store: str) -> str:
@@ -765,8 +783,10 @@ def _sub_issues_path(store: str, parent: int) -> str:
 
 def _sub_issues(store: str, parent: int) -> List[int]:
     """The sub-issues of #parent in the store at <store>, in link order;
-    none where it lists none."""
-    return [int(line) for line in _lines(_sub_issues_path(store, parent)) if plain_number(line)]
+    none where it lists none. An empty stored line is skipped, and GhFailed
+    is raised on any other line that is not a plain number, as the adapter's
+    parser refuses it."""
+    return _stored_numbers(_sub_issues_path(store, parent), parent, "sub-issue")
 
 
 def _repo_labels_path(store: str) -> str:
