@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.79
+
+Fix four stale doc passages: CONTRIBUTING's Layout now names the test
+auditor among the fresh agents and lists the agent noun's `definition` verb,
+and How it works names the autopilot `reenter` verb and counts the
+quick-implementation `PostToolUse` hook as the second, not the third.
+
 ## 7.3.78
 
 Eight refusal tests that read no git state no longer build a real git repository first: `branch sync`'s usage errors, `branch base-sha`'s argument-before-detached-HEAD case, `side-checkout`'s refusals on an unreadable checkout list, its remove usage before that read and its unknown-op refusal, and `ticket-worktree list`'s refusal of an unreadable checkout list now run through each noun's `run` on a FakeGit, keeping every exit code, stdout and verbatim stderr, and saving about 0.3 s of suite CPU (estimated). No behaviour change.
