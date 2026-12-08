@@ -42,7 +42,7 @@ def exclude_count(root, line):
 
 
 def test_add_forks_the_ticket_branch_records_its_parent_and_prints_the_path(ticket_repo, capsys):
-    tip = run_git(ticket_repo, "rev-parse", "HEAD")
+    forked_from = tip(ticket_repo, TICKET_PARENT)
 
     assert orch_tw("add", "7") == 0
 
@@ -50,7 +50,7 @@ def test_add_forks_the_ticket_branch_records_its_parent_and_prints_the_path(tick
     assert capsys.readouterr() == (path + "\n", "")
     assert run_git(path, "rev-parse", "--show-toplevel") == path
     assert run_git(path, "branch", "--show-current") == TICKET7
-    assert run_git(ticket_repo, "rev-parse", TICKET7) == tip
+    assert tip(ticket_repo, TICKET7) == forked_from
     assert run_git(ticket_repo, "config", "--get",
                    "branch.orch/5-feature--t7.orchestrator-ticket-parent") == TICKET_PARENT
     assert run_git(ticket_repo, "branch", "--show-current") == TICKET_PARENT
@@ -362,31 +362,31 @@ def test_remove_refuses_a_dirty_worktree_never_forcing_it(ticket_repo, capsys, f
 
 def test_remove_refuses_an_unmerged_branch_and_unmerged_discards_it(ticket_repo, capsys):
     wt = added(capsys)
-    tip = worked(wt)
+    work = worked(wt)
 
     assert died_of(capsys, lambda: orch_tw("remove", "7")) == (
         1, "", "orch: branch %s is not merged into %s - merge it first, or pass --unmerged to"
                " discard it\n" % (TICKET7, TICKET_PARENT))
-    assert os.path.exists(wt) and run_git(ticket_repo, "rev-parse", TICKET7) == tip
+    assert os.path.exists(wt) and tip(ticket_repo, TICKET7) == work
     assert orch_tw("remove", "7", "--unmerged") == 0
     assert not os.path.exists(wt) and not has_branch(ticket_repo, TICKET7)
 
 
 def test_remove_refuses_a_branch_that_records_no_forked_from_branch(ticket_repo, capsys):
     wt = added(capsys)
-    tip = worked(wt)
+    work = worked(wt)
     run_git(ticket_repo, "config", "--unset", "branch.%s.orchestrator-ticket-parent" % TICKET7)
 
     assert died_of(capsys, lambda: orch_tw("remove", "7")) == (
         1, "", "orch: branch %s records no forked-from branch - pass --unmerged to discard it\n"
         % TICKET7)
-    assert os.path.exists(wt) and run_git(ticket_repo, "rev-parse", TICKET7) == tip
+    assert os.path.exists(wt) and tip(ticket_repo, TICKET7) == work
 
 
 def test_unmerged_aborts_a_rebase_left_in_progress_before_its_dirty_refusal(ticket_repo, capsys):
     wt = added(capsys)
     mid_rebase(ticket_repo, wt)
-    tip = run_git(ticket_repo, "rev-parse", TICKET7)
+    before = tip(ticket_repo, TICKET7)
     Path(wt, "untracked.txt").write_text("leftover\n")
 
     code, out, err = died_of(capsys, lambda: teardown_of(ticket_repo, unmerged=True))
@@ -394,7 +394,7 @@ def test_unmerged_aborts_a_rebase_left_in_progress_before_its_dirty_refusal(tick
     assert (code, out) == (1, "") and "orch: ticket worktree %s is dirty" % wt in err
     assert not rebasing(wt)
     assert (run_git(wt, "rev-parse", "HEAD"), run_git(wt, "branch", "--show-current")) == (
-        tip, TICKET7)
+        before, TICKET7)
     assert os.path.exists(wt)
 
 
