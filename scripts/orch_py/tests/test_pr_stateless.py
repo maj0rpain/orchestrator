@@ -15,9 +15,9 @@ import pytest
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, SESSIONS, CountingGh, UnparsedPrComments,
                       orch_pr, snapshot)
 from orch.common import read_raw
+from orch.gh import parse_open_pr_bodies
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
-from orch.pr import listed_body
 from orch.repo import REPO_REMEDY, RepoPin
 
 OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
@@ -820,11 +820,12 @@ def test_read_refuses_bad_arguments_before_any_read(root, seed, capsys, argv, li
 
 def listing(seed, *lines):
     """The gh fake on <seed>'s store, answering the open PRs with their
-    bodies as <lines>, as gh would print them."""
+    bodies as the adapter reads gh printing <lines>: OpenPrBody records, or
+    Unparsed where a line would not parse."""
 
     class Listed(FakeGh):
         def prs_open_bodies(self):
-            return list(lines)
+            return parse_open_pr_bodies("".join(line + "\n" for line in lines))
 
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 
@@ -847,35 +848,14 @@ def test_read_fails_on_any_listed_line_that_does_not_read(root, seed, capsys, pr
     assert pr_md.read_text() == "known content\n"
 
 
-@pytest.mark.parametrize("lines, issue, text", [
-    (('09\t"Refs #14"\tfalse',), "14", "Refs #14\n\n---\ndiff --git a/i b/i\n+nine\n"),
-    (('08\t"Refs #14"\tfalse',), "14", "Refs #14\n\n---\ndiff --git a/e b/e\n+eight\n"),
-    (('010\t"Refs #14\\n\\nTen."\tfalse', '8\t"Refs #14\\n\\nEight."\tfalse'), "14",
-     "Refs #14\n\nTen.\n\n---\ndiff --git a/t b/t\n+ten\n"),
-    (('60\t"Closes #12\\n\\nTwelve."\tfalse',), "012",
-     "Closes #12\n\nTwelve.\n\n---\ndiff --git a/z b/z\n+twelve\n"),
-], ids=["09", "08", "010-beside-8", "issue-012"])
-def test_read_takes_leading_zeros_as_the_number_without_them(root, seed, capsys, pr_md, lines,
-                                                             issue, text):
-    for n, diff in ((8, "e b/e\n+eight"), (9, "i b/i\n+nine"), (10, "t b/t\n+ten"),
-                    (60, "z b/z\n+twelve")):
-        seed.pr(n, "open", "orch/%d-lz" % n, "main")
-        seed.pr_diff(n, "diff --git a/%s\n" % diff)
+def test_read_of_issue_012_takes_the_pr_naming_issue_12(root, seed, capsys, pr_md):
+    seed.pr(60, "open", "orch/12-lz", "main")
+    seed.pr_body(60, "Closes #12\n\nTwelve.")
+    seed.pr_diff(60, "diff --git a/z b/z\n+twelve\n")
 
-    assert orch_pr(seed, checkout_git(root), "read", issue, str(pr_md),
-                   gh=listing(seed, *lines)) == 0
+    assert orch_pr(seed, checkout_git(root), "read", "012", str(pr_md)) == 0
     assert capsys.readouterr() == ("", "")
-    assert pr_md.read_text() == text
-
-
-@pytest.mark.parametrize("encoded, body", [
-    ('["Refs #12","ü"]', '["Refs #12","ü"]'),
-    ('{"body":"Refs #12"}', '{"body":"Refs #12"}'),
-    ("null", "null"),
-    ("4.5", "4.5"),
-], ids=["array", "object", "null", "number"])
-def test_a_listed_body_that_is_no_string_reads_as_jq_s_compact_text(encoded, body):
-    assert listed_body(encoded) == body
+    assert pr_md.read_text() == "Closes #12\n\nTwelve.\n\n---\ndiff --git a/z b/z\n+twelve\n"
 
 
 def test_read_of_012_with_no_pr_naming_issue_12_names_issue_12(root, seed, capsys, pr_md):

@@ -1158,16 +1158,16 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
     done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
     itself). When the table is not empty, reads the repo's open PRs once,
-    fork PRs dropped, as OpenPr records, then files a sync request on every issue in it whose
-    Standing has running, sync and human all false - it carries none of
-    orch:running, orch:sync and needs-human - and whose one open
-    same-repository PR (head branch
-    `orch/<issue>-`) is CONFLICTING. An issue with no such PR is skipped
+    fork PRs dropped, as the adapter's OpenPr records, then files a sync
+    request on every issue in it whose Standing has running, sync and human
+    all false - it carries none of orch:running, orch:sync and needs-human -
+    and whose one open same-repository PR (head branch `orch/<issue>-`) is
+    CONFLICTING. An issue with no such PR is skipped
     silently, one with several warned about; a failed read or write warns
     and skips that issue only."""
     from orch.branch import branch_name_flow
-    from orch.gh import GhFailed, Unparsed, gh_reason
-    from orch.pr import OpenPr, open_prs_parse, prs_by_prefix
+    from orch.gh import GhFailed, OpenPr, Unparsed, gh_reason
+    from orch.pr import prs_by_prefix
     from orch.standing import STANDING_SYNC_LABEL, standing_sync_request
     from orch.trust import trust_filter_prs
 
@@ -1176,14 +1176,11 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     prs: List[OpenPr] = []
     reason = ""
     try:
-        raw = gh.prs_open_mergeability()
+        prs = trust_filter_prs("the open PRs", gh.prs_open_mergeability())
     except GhFailed as failed:
         reason = gh_reason(failed.stderr)
-    else:
-        try:
-            prs = open_prs_parse(trust_filter_prs("the open PRs", raw))
-        except Unparsed:
-            reason = "the open PRs could not be read: a malformed line"
+    except Unparsed:
+        reason = "the open PRs could not be read: a malformed line"
     for issue, standing in table:
         if standing.running or standing.sync or standing.human:
             continue
