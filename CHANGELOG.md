@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.3.98
+
+Finding triage's per-member bundle close reads in the order it runs: one flat guard calls a new `bundle_member_marked` helper that reads the member's trusted comments and finds the `Bundled into #<bundle>` marker, and the `fresh` flag is now a required keyword on both the member close loop and the per-member close, so `--into`'s resume names the mode it closes members under. The scan tests' line helper is renamed `unreachable_line`, and the no-head PR is the named constant `NO_HEAD_PR`. No behaviour changes.
+
+## 7.3.97
+
+The ticket reclaim tests read more clearly: the ticket noun tests' FakeGit helper is renamed `fake_on_branch`, the active and done reclaim flow states are shared from conftest as `RECLAIM_ACTIVE` and `RECLAIM_DONE`, the noun module's docstring says the detached-checkout refusal runs on a FakeGit answering no branch, and that test passes its detached FakeGit explicitly. No behaviour changes.
+
+## 7.3.96
+
+The ticket-linking step behind `ticket publish` and `breakdown publish` now takes its `fresh` flag as a required keyword, so every caller says whether its ticket is fresh or resumed, and writes the skip-the-pre-reads decision as one branch. A resumed ticket now makes both its pre-reads - the parent's sub-issue listing, then its blockers when it wants any - before any write, so a failed blockers read leaves no half-written sub-issue link behind.
+
+## 7.3.95
+
+The spec review's round directory code is tidied with no change to any output: `Round.state()` now answers a `RoundState` enum member whose value is the printed word, compared as a member by `spec round` and by `spec-review apply`'s `--resume` check and unrunnable-round refusal; round k's carry and the `spec-review prompt` build every round-directory path through `Round.path`; two locals no longer share a name with a `Round` method; and the apply machinery's docstrings say only the complete and stranded refusals' messages are new since the bash cutover.
+
 ## 7.3.94
 
 Where a markdown file's frontmatter ends now has one definition, `orch.common`'s `frontmatter_end`, which both the 80-column width rule and agent translation call: the width rule decodes a markdown file's lines once with surrogateescape and judges its frontmatter and fenced code on them. The width rule's per-call repo-root memo is a nested `functools.cache` function, and its tests write their loose files under the test's temporary directory, share one `looked_up` recorder fixture, build their padded byte lines with `ljust` and widen the hook test's files inline after Pre. Nothing the rule flags or spares changes.
