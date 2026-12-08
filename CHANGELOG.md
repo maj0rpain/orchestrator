@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.94
+
+Where a markdown file's frontmatter ends now has one definition, `orch.common`'s `frontmatter_end`, which both the 80-column width rule and agent translation call: the width rule decodes a markdown file's lines once with surrogateescape and judges its frontmatter and fenced code on them. The width rule's per-call repo-root memo is a nested `functools.cache` function, and its tests write their loose files under the test's temporary directory, share one `looked_up` recorder fixture, build their padded byte lines with `ljust` and widen the hook test's files inline after Pre. Nothing the rule flags or spares changes.
+
 ## 7.3.93
 
 The watcher's tick and `autopilot run` each make exactly one gh adapter, the one their `TickRun` holds, and a GitHub limit that adapter meets starts no git process: both verbs build their `TickRun` through `tick_run_of`, which points the adapter's limit record at the main checkout the verb already resolved. A first-loop review's budget record now reads the plan through the run's adapter instead of making a second one; `autopilot rounds` and `autopilot budget` are unchanged. The autopilot tick tests' helpers take a plain no-op sleep and leave the fixture's env untouched, and the main-checkout lookup count is folded into the stale-stop GitHub limit case.

@@ -11,7 +11,9 @@ newline (lines_print), the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
 bytes its print writes them back as, the
-markdown code-fence rule, the temporary file a comment is handed to gh from, the words a list and
+markdown code-fence rule and where a markdown file's frontmatter ends
+(frontmatter_end), the temporary file a comment is handed to gh from, the
+words a list and
 a state read as in a line, the orchestrator's directory name, the UTC stamp
 a run directory is named with, the git exclude writer, the copy bash's cp
 makes, the directory bash's mkdir -p makes, the removals bash's rm -f and
@@ -337,6 +339,15 @@ def fenced(lines: Iterable[str]) -> List[int]:
         else:
             states.append(0)
     return states
+
+
+def frontmatter_end(lines: Sequence[str]) -> int:
+    """Where the frontmatter of a markdown file of <lines> ends: the index of
+    the "---" line closing it, len(lines) when none closes it, and 0 when
+    line 1 is not "---", so the file has none."""
+    if not lines or lines[0] != "---":
+        return 0
+    return next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
 
 
 def file_lines(path: str) -> List[str]:
