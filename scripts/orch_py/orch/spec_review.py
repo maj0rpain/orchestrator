@@ -97,6 +97,7 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     issue = argv[0]
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
+    issue = canonical_number(issue)
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("phase", "issue"))

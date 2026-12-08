@@ -373,6 +373,16 @@ def test_retire_moves_every_record_and_its_reports_into_the_redo_s_folder(root, 
                                   "pre-redo-2/iteration-03-spec.md", "pre-redo-2/iteration-03.md"]
 
 
+def test_retire_of_a_zero_padded_redo_moves_the_records_into_the_plain_number_s_folder(
+        root, capsys, seed):
+    flow(root)
+    records(root, "iteration-01.md")
+
+    assert orch_review(seed, root, "retire", "02") == 0
+    assert capsys.readouterr() == ("%s/pre-redo-2\n" % review_dir(root), "")
+    assert review_files(root) == ["pre-redo-2/iteration-01.md"]
+
+
 def test_retire_with_nothing_to_move_prints_the_folder_and_makes_none(root, capsys, seed):
     flow(root)
 

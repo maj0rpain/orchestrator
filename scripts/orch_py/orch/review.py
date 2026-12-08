@@ -62,10 +62,10 @@ import re
 import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
-from orch.common import (ORCH_DIR_NAME, SPACE, SPACE_CLASS, capture, die, fenced, file_lines,
-                         int_as_test_reads, is_number, is_positive_int, lines_of, list_join,
-                         mkdir_p_or_die, move_files_aside, plain_number, read_raw,
-                         require_poll_knobs, rm_f_or_die, stdout_write, trim, warn)
+from orch.common import (ORCH_DIR_NAME, SPACE, SPACE_CLASS, canonical_number, capture, die,
+                         fenced, file_lines, int_as_test_reads, is_number, is_positive_int,
+                         lines_of, list_join, mkdir_p_or_die, move_files_aside, plain_number,
+                         read_raw, require_poll_knobs, rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
@@ -224,6 +224,7 @@ def review_retire(root: str, n: str) -> str:
     number. It reads no state: the caller requires the flow."""
     if not plain_number(n):
         die("not a redo number: %s" % n)
+    n = canonical_number(n)
     directory = review_dir(root)
     dest = "%s/pre-redo-%s" % (directory, n)
     mkdir_p_or_die(directory, "cannot create the review directory %s" % directory)
@@ -830,7 +831,7 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     if pr_arg is not None and not plain_number(pr_arg):
         die("not a PR number: %s" % pr_arg, 2)
     if pr_arg is not None:
-        pr = pr_arg
+        pr = canonical_number(pr_arg)
     else:
         pr = require_state_read(flow_state_file(call.root), call.env, ["pr"], 2)["pr"]
         require_value("pr", pr, 2)

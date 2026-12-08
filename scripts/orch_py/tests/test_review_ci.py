@@ -697,6 +697,16 @@ def test_a_waiting_call_by_pr_number_stores_its_total_under_the_flow_form_s_key(
     assert snapshot(wait_dir(by_pr)) == before
 
 
+def test_a_zero_padded_pr_number_stores_its_total_under_the_plain_number_s_key(by_pr, seed,
+                                                                             capsys):
+    seed.checks(7, "all", "pending")
+
+    code = ci(by_pr, seed, "007", env=dict(BY_PR, ORCH_CI_INTERVAL="1"))
+
+    assert answered(capsys, code) == (75, "", still("0.4"))
+    assert waits(by_pr) == [key_of("review ci 7 " + HEAD)]
+
+
 @SESSIONS
 @pytest.mark.parametrize("argv", [("99", "--no-wait"), ("99",)], ids=["no-wait", "waiting"])
 def test_a_pr_given_by_number_that_cannot_be_read_is_unreachable(by_pr, seed, capsys, env, argv):

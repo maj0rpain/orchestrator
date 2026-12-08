@@ -28,10 +28,10 @@ from orch.branch import branch_issue_of
 from orch.checkout import (checkout_branch, checkout_gitdir_into, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, refuse_ticket_worktrees)
-from orch.common import (ORCH_DIR_NAME, capture, die, dir_stamp, err_line, exclude_orch_dirs,
-                         file_write_atomic, first_line, mkdir_p_or_die, normalize_slug, plain_number,
-                         read_text, require_clean_tree, state_word, stdout_write, subshell,
-                         tree_status, warn)
+from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
+                         exclude_orch_dirs, file_write_atomic, first_line, mkdir_p_or_die,
+                         normalize_slug, plain_number, read_text, require_clean_tree, state_word,
+                         stdout_write, subshell, tree_status, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
 from orch.git import Git, git_failed
@@ -82,8 +82,9 @@ def side_checkout_marker(git, path: str) -> Optional[str]:
 
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
-    """The issue the ownership marker of the worktree at <path> records;
-    None when it carries no marker, or
+    """The issue the ownership marker of the worktree at <path> records, in
+    canonical form, so a marker an older version wrote zero-padded still
+    names the issue GitHub numbers; None when it carries no marker, or
     the marker's content - the whole file, trailing newlines dropped, judged
     as one value - is no plain issue number (a marker of more than one line
     or holding a NUL byte included). For a readable git pointer it starts no
@@ -94,7 +95,7 @@ def side_checkout_marker_issue(git, path: str) -> Optional[str]:
     value = read_text(marker)
     if value is None:
         return None
-    return value if plain_number(value) else None
+    return canonical_number(value) if plain_number(value) else None
 
 
 def side_checkouts_dir(main_root: str) -> str:
@@ -692,6 +693,7 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
             die(ADD_USAGE)
         if not plain_number(issue):
             die("--issue wants a plain issue number, got: " + issue)
+        issue = canonical_number(issue)
         rest = rest[2:]
     slug = normalize_slug(slug)
     git = side_run.git
