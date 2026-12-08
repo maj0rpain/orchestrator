@@ -233,7 +233,7 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
                   "Map file: %s/map-implementability.md" % directory]
     else:
         lines.append("Plan handoff: " + plan)
-    lines += [prompt_line("Settled", directory + "/settled.md"),
+    lines += [prompt_line("Settled", spec_round.Round(directory).path(spec_round.ROUND_SETTLED)),
               "Findings file: %s/lens-%s.md" % (directory, lens)]
     stdout_write("".join(line + "\n" for line in lines))
     return 0

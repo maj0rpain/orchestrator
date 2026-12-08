@@ -10,8 +10,12 @@ rounds directory, the reset with its carry, the in-flow check, the entries
 removal, the round count's parse, round 1's sweep, round k's carry and the
 two applied.log labels - are module functions and constants. The spec noun
 (orch/spec.py) and the spec-review noun and its apply machinery
-(orch/spec_review.py, orch/spec_review_apply.py) reach the round directory
-through here alone.
+(orch/spec_review.py, orch/spec_review_apply.py) reach the files this module
+owns - the saved answer, fundamental.md, round-complete, settled.md and
+applied.log - through here alone, and leave to it the reset and the carry of
+what a round hands the next. The files a round's sessions write and read
+besides - spec.md, changelog.md, the lens files and the code map among them -
+stay their own.
 
 Every function keeps bash's messages and the order of its local steps. The
 golden round directories of tests/spec_round/ hold each state's files, read
@@ -152,7 +156,9 @@ class Round:
     def __init__(self, directory: str) -> None:
         self.directory = directory
 
-    def _path(self, name: str) -> str:
+    def path(self, name: str) -> str:
+        """The round file <name>'s path, `<directory>/<name>`: the one
+        builder of a round-file path, the messages that name one included."""
         return "%s/%s" % (self.directory, name)
 
     def state(self) -> str:
@@ -164,12 +170,12 @@ class Round:
         saved answer resumes and no complete tail closed, judged by size
         alone so an unreadable log counts - else `open`. A missing directory
         is open."""
-        if os.path.exists(self._path(ROUND_APPLY_ANSWER)):
+        if os.path.exists(self.path(ROUND_APPLY_ANSWER)):
             return "applying"
-        logged = nonempty_file(self._path(ROUND_APPLIED_LOG))
+        logged = nonempty_file(self.path(ROUND_APPLIED_LOG))
         if self.held() and not logged:
             return "waiting"
-        if os.path.isfile(self._path(ROUND_COMPLETE)):
+        if os.path.isfile(self.path(ROUND_COMPLETE)):
             return "complete"
         if logged:
             return "stranded"
@@ -179,7 +185,7 @@ class Round:
         """Whether the directory holds fundamental.md, the items an autopilot
         round held back - apart from the state, as a resumed apply of a held
         round is `applying` and held at once."""
-        return os.path.exists(self._path(ROUND_FUNDAMENTAL))
+        return os.path.exists(self.path(ROUND_FUNDAMENTAL))
 
     def save_answer(self, file_options: Sequence[str], args: Sequence[str]) -> None:
         """apply's answer arguments <args> saved to apply-answer, one
@@ -191,7 +197,7 @@ class Round:
         file_option = ""
         for arg in args:
             if file_option:
-                copy = self._path("apply-%s.copy" % (
+                copy = self.path("apply-%s.copy" % (
                     file_option[2:] if file_option.startswith("--") else file_option))
                 copy_or_die(arg, copy,
                             "could not copy %s to %s - nothing written to GitHub" % (arg, copy))
@@ -202,13 +208,13 @@ class Round:
             if arg in file_options:
                 file_option = arg
         line = "".join(shlex.quote(word) + " " for word in saved) + "\n"
-        path = self._path(ROUND_APPLY_ANSWER)
+        path = self.path(ROUND_APPLY_ANSWER)
         text_file_write(path, line, "could not write %s - nothing written to GitHub" % path)
 
     def load_answer(self) -> List[str]:
         """The saved answer's arguments; dies when the file is unreadable, or
         holds a line shlex.split cannot read as bash would."""
-        path = self._path(ROUND_APPLY_ANSWER)
+        path = self.path(ROUND_APPLY_ANSWER)
         unreadable = "%s is unreadable - rerun the round" % path
         text = read_raw(path) if not os.path.isdir(path) else None
         if text is None or _ansi_c_quoted(text):
@@ -222,19 +228,19 @@ class Round:
         """The saved answer and its file copies removed, at the end of the
         run that no resume continues; dies naming the writes applied.log
         records when one is left."""
-        paths = [self._path(ROUND_APPLY_ANSWER)]
-        paths += sorted(glob.glob(glob.escape(self._path("apply-")) + "*.copy"))
+        paths = [self.path(ROUND_APPLY_ANSWER)]
+        paths += sorted(glob.glob(glob.escape(self.path("apply-")) + "*.copy"))
         removed = [_remove(path) for path in paths]
         if not all(removed):
             die("could not remove %s - every GitHub write landed: %s"
-                % (self._path(ROUND_APPLY_ANSWER), self.landed()))
+                % (self.path(ROUND_APPLY_ANSWER), self.landed()))
 
     def hold(self, blocks: str) -> None:
         """The end of an autopilot round's first run - the held-back
         fundamental items' <blocks> written, byte for byte, to
         fundamental.md: the round's save point, which the state reads as
         waiting."""
-        path = self._path(ROUND_FUNDAMENTAL)
+        path = self.path(ROUND_FUNDAMENTAL)
         text_file_write(path, blocks, "could not write %s - nothing written to GitHub" % path)
 
     def complete(self, log: str) -> None:
@@ -243,14 +249,14 @@ class Round:
         it, then fundamental.md removed, round-complete written, the saved
         answer cleared. Its messages name the writes applied.log records."""
         landed = self.landed()
-        settled = self._path(ROUND_SETTLED)
+        settled = self.path(ROUND_SETTLED)
         if not os.path.isfile(settled) or not _ends_with(settled, log):
             text_file_append(settled, log, "could not append the changelog to %s - every GitHub"
                              " write landed: %s" % (settled, landed))
         appended = "every GitHub write landed and settled.md is appended: " + landed
-        fundamental = self._path(ROUND_FUNDAMENTAL)
+        fundamental = self.path(ROUND_FUNDAMENTAL)
         rm_f_or_die(fundamental, "could not remove %s - %s" % (fundamental, appended))
-        marker = self._path(ROUND_COMPLETE)
+        marker = self.path(ROUND_COMPLETE)
         text_file_write(marker, "", "could not write %s - %s" % (marker, appended))
         self.clear_answer()
 
@@ -258,7 +264,7 @@ class Round:
         """Whether applied.log records <label>, as a line of its own; not
         when there is no applied.log. Dies naming the log when it exists but
         cannot be read, so no write is made a second time."""
-        log = self._path(ROUND_APPLIED_LOG)
+        log = self.path(ROUND_APPLIED_LOG)
         text = read_raw(log)
         if text is None and os.path.exists(log):
             die("could not read " + log)
@@ -269,7 +275,7 @@ class Round:
         when none landed - each line a newline ends. An applied.log that
         exists but cannot be read gives `unknown (could not read <log>)`:
         this text only words another death, so it never dies itself."""
-        log = self._path(ROUND_APPLIED_LOG)
+        log = self.path(ROUND_APPLIED_LOG)
         text = read_raw(log)
         if text is None and os.path.exists(log):
             return "unknown (could not read %s)" % log
@@ -286,8 +292,8 @@ class Round:
         _, err, code = capture(call)
         if code != 0:
             die("could not write %s: %s - already landed: %s; %s is kept, and the review stops"
-                " here" % (label, err_line(err), self.landed(), self._path("changelog.md")))
-        log = self._path(ROUND_APPLIED_LOG)
+                " here" % (label, err_line(err), self.landed(), self.path("changelog.md")))
+        log = self.path(ROUND_APPLIED_LOG)
         text_file_append(log, label, "%s landed, but %s could not record it" % (label, log))
 
 
