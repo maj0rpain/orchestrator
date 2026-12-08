@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -508,13 +507,13 @@ def _definition(args: List[str], cache: ConfigCache, plugin_root: str) -> int:
     if description is None:
         die("agent %s has no one-line description" % name)
     model = agent_effective(cache, "model", role, DEFINITION_HOST)
-    sys.stdout.write(
-        "name %s-defined\n"
-        "description %s\n"
-        "model %s\n"
+    lines_print([
+        "name %s-defined" % name,
+        "description %s" % description,
+        "model %s" % model,
         "system-prompt You are %s. Read %s and follow its body as your brief;"
-        " ignore its frontmatter.\n" % (name, description, model, name, path)
-    )
+        " ignore its frontmatter." % (name, path),
+    ])
     return 0
 
 
