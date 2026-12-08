@@ -695,7 +695,7 @@ def watch_verb(ap: Autopilot, every: int) -> int:
         liveness.watch_end(pidfile_hold)
 
 
-# --- the pause files read ------------------------------------------------------
+# --- the pause files read -------------------------------------------------------
 
 
 def github_paused(tick_run: "TickRun") -> bool:
