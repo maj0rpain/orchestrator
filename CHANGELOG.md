@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.45
+
+A spec review's round directory now has one owner, `orch/spec_round.py`, whose `Round` decides a round's state in one place, `applied.log` included. `spec-review apply` rerun on a completed round now says the round is complete and to run the next round, instead of claiming a write failed. A round whose `applied.log` records landed writes that no saved answer resumes and no `round-complete` closes is refused as stranded, with a message telling you to start the round over in a fresh round directory. `spec round` prints `<k> <n>` for such a round, where a held one printed `<k> <n> waiting`. The spec noun's imports of the issue noun and the Standing chain now sit at the top of its module.
+
 ## 7.3.44
 
 Finding triage's scan now looks up a finding's stand-in, the newest commit since the filing to touch its file, only when an outcome reads it: after an exact deleting-commit lookup for deleted lines fails, or when the lines cannot be followed past the file's end. Lines a commit touched, lines changed only elsewhere in the file, never-reached lines that can be followed, and deleted lines whose deleting commit is found no longer run that `git log`, so the scan runs one git command fewer for each such finding. Every finding's fate is unchanged.
