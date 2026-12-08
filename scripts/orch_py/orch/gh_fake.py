@@ -83,7 +83,9 @@ parser refuses PR #0 there:
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
   prs/<n>/closing   the issue numbers the PR's closingIssuesReferences lists,
-                    one per line; absent, none
+                    one per line; absent, none. The merged-PR listing skips
+                    an empty line and raises Unparsed on one that is not a
+                    plain number
   prs/<n>/draft     present, the PR is a draft
   prs/<n>/labels    the PR's label names, one per line
   pr_label_drops    label names, one per line, a PR create never stores -
@@ -650,16 +652,22 @@ def _merged_at(store: str, n: int) -> str:
     return EPOCH if merged_at is None else merged_at
 
 
-def _closing_write(store: str, n: int, closing: Sequence[int]) -> None:
+def _closing_write(store: str, n: int, lines: Sequence[str]) -> None:
     """The issues PR #n's closingIssuesReferences lists in the store at
-    <store>: exactly <closing>, one a line."""
-    file_write(_pr_path(store, n, "closing"), "".join("%d\n" % i for i in closing))
+    <store>: exactly <lines>, as given, one a line."""
+    file_write(_pr_path(store, n, "closing"), "".join(line + "\n" for line in lines))
 
 
 def _closing(store: str, n: int) -> Tuple[int, ...]:
     """The issue numbers PR #n's closingIssuesReferences lists in the store
-    at <store>; none where it is absent."""
-    return tuple(int(issue) for issue in file_lines(_pr_path(store, n, "closing")))
+    at <store>; none where it is absent. An empty stored line is skipped,
+    as the adapter's parser skips an empty item, and Unparsed is raised on
+    any other line that is not a plain number, as the parser refuses it."""
+    lines = [line for line in file_lines(_pr_path(store, n, "closing")) if line]
+    for line in lines:
+        if not plain_number(line):
+            raise Unparsed("PR #%d's stored closing issue is %r" % (n, line))
+    return tuple(int(line) for line in lines)
 
 
 def _cross_repository_write(store: str, n: int, flag: str) -> None:
@@ -1827,7 +1835,12 @@ class FakeStore:
         """PR #n merged at the UTC timestamp <merged_at>, its
         closingIssuesReferences the issues given."""
         _merged_at_write(self.store, n, merged_at)
-        _closing_write(self.store, n, closing)
+        _closing_write(self.store, n, ["%d" % issue for issue in closing])
+
+    def pr_closing(self, n: int, *lines: str) -> None:
+        """PR #n's closingIssuesReferences lines, stored as given, one per
+        line."""
+        _closing_write(self.store, n, lines)
 
     def issue_created(self, n: int, created_at: str) -> None:
         """Issue #n created at the UTC timestamp <created_at>."""
