@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.59
+
+The phase table and its pure queries move out of the handoff module into a new leaf module, `orch.phases`, which imports nothing from the `orch` package. Its rows are a `PhaseRow` named tuple read by field, and a new `phase_row` lookup returns a phase's row. Flow state and the autopilot noun now import the phase list at the top of their modules, dropping the function-local imports that dodged an import cycle. Every command's output, message and exit code is unchanged.
+
 ## 7.3.58
 
 An issue, PR, ticket or redo number written with leading zeros now means the same number as without them, everywhere `orch.sh` used it as text. A new `canonical_number` in `orch.common` drops the zeros right after each site's own `plain_number` check. So `issue close 12 --duplicate-of 012` dies as a self-duplicate before any gh call. `pr publish 012` writes `Closes #12`. `ticket close 012` runs the branch-merged guard on `t12`. `breakdown publish 012` resumes from issue 12's save point. `spec-review begin 012` and `review-pass begin 012` see the flow that holds issue 12. `side-checkout add --issue 012` writes marker `12`, and a marker an older version wrote as `012` is read as `12`. The commands this also covers are finding-triage's `scan` and `bundle`, the ticket report, reset, retire and reclaim commands, `spec-review apply --issue`, `breakdown state`, `review ci`, `review retire`, an audit report's `@@ top` and `@@ areas`, and a ticket draft's `@@ ticket` and `@@ blocked-by` positions. Inputs accepted before are still accepted.
