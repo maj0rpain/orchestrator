@@ -26,6 +26,7 @@ from conftest import (
     run_git,
     run_git_failing,
     ticket_t5,
+    tip,
     worktree_add,
 )
 from orch.checkout import (
@@ -473,7 +474,7 @@ def test_a_merge_in_progress_is_seen_in_its_own_checkout_only(stuck):
 def test_the_discard_sequence_aborts_a_rebase_then_resets_and_cleans(stuck):
     main, wt = stuck
     git = Git(cwd=str(main))
-    before = run_git(main, "rev-parse", TICKET)
+    before = tip(main, TICKET)
     start_rebase(wt)
     (wt / "stray.txt").write_text("stray\n")
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,
-                      origin_main_clone, run_git)
+                      origin_main_clone, run_git, tip)
 from orch import base as module
 from orch.git import FakeGit, Git
 
@@ -101,7 +101,7 @@ def test_sha_prints_the_remote_tracking_tip_and_never_fetches(capsys, seed, tmp_
     run_git(root, "update-ref", "refs/remotes/origin/main", fetched_tip)
     git = Git(str(root))
 
-    assert commit_of(tmp_path / "origin.git", "main") == moved
+    assert tip(tmp_path / "origin.git", "main") == moved
     assert orch(capsys, git, fake(seed), "--sha") == (0, fetched_tip + "\n", "")
     assert commit_of(root, "refs/remotes/origin/main") == fetched_tip
     assert orch(capsys, git, fake(seed)) == (0, "main\n", "")

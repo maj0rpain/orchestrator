@@ -1547,7 +1547,7 @@ def test_a_branch_is_created_at_its_start_tracking_nothing_the_same_from_both(fo
     for adapter_ in (git, fake):
         assert adapter_.branch_create(TICKET, "HEAD") is None
         assert (adapter_.branch_exists(TICKET), adapter_.branch_upstream(TICKET)) == (True, None)
-    assert run_git(forking, "rev-parse", TICKET) == run_git(forking, "rev-parse", PARENT)
+    assert tip(forking, TICKET) == tip(forking, PARENT)
 
 
 def test_a_branch_git_refuses_to_create_gives_its_status_and_stderr_the_same_from_both(forking):
@@ -1684,8 +1684,7 @@ def test_the_base_fetch_in_a_named_checkout_moves_its_remote_ref_the_same_from_b
     elsewhere.mkdir()
 
     assert alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), PARENT) is True
-    assert run_git(forking, "rev-parse", "refs/remotes/origin/" + PARENT) == \
-        run_git(forking, "rev-parse", PARENT)
+    assert run_git(forking, "rev-parse", "refs/remotes/origin/" + PARENT) == tip(forking, PARENT)
     assert fails_alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), "nowhere") \
         is False
 
@@ -1699,7 +1698,7 @@ def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the
     assert alike(Git(cwd=str(elsewhere)), "worktree_add_detached_at", str(forking), str(path),
                  "refs/remotes/origin/" + PARENT) is None
     assert run_git(path, "branch", "--show-current") == ""
-    assert run_git(path, "rev-parse", "HEAD") == run_git(forking, "rev-parse", PARENT)
+    assert run_git(path, "rev-parse", "HEAD") == tip(forking, PARENT)
 
 
 def test_a_detached_worktree_git_refuses_to_add_gives_its_status_and_stderr(forking):

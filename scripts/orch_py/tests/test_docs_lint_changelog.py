@@ -8,7 +8,7 @@ import shutil
 
 import pytest
 
-from conftest import answered, committed, git_repo, lines, lint_section, run_git, write
+from conftest import answered, committed, git_repo, lines, lint_section, run_git, tip, write
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -357,7 +357,7 @@ def could_not_show(path, where, what):
 
 def merge_base(repo):
     """The merge-base of <repo>'s pr branch with main: main's tip."""
-    return run_git(repo, "rev-parse", "main")
+    return tip(repo, "main")
 
 
 @pytest.mark.parametrize("start, files, where, path, what", [
