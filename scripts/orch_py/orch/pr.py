@@ -12,7 +12,10 @@ there, with its messages and its order of steps.
 run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op.
+dies with bash's "unknown pr op" refusal, naming every op. One departure:
+pr publish reads its issue in canonical form (canonical_number), so the
+messages naming it give it without leading zeros, where bash kept them as
+written.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind

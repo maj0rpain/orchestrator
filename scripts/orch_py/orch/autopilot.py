@@ -51,10 +51,10 @@ from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTupl
                     Tuple)
 
 from orch.agent import autopilot_setting_check, default_plugin_root
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, capture, comment_text_or_die, die,
-                         exit_status, file_write_atomic, is_positive_int, lines_of,
-                         plain_number, read_raw, read_text, rm_f, stderr_write, stdout_write,
-                         subshell, temp_text_file, trim, warn)
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, canonical_number, capture,
+                         comment_text_or_die, die, exit_status, file_write_atomic,
+                         is_positive_int, lines_of, plain_number, read_raw, read_text, rm_f,
+                         stderr_write, stdout_write, subshell, temp_text_file, trim, warn)
 from orch.git import Git
 from orch.host import host_detect, plugin_cmd
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -308,12 +308,12 @@ class Autopilot:
             if not plain_number(value) or int(value) > 99:
                 die("%s is %s - it must be an integer from 0 to 99 (git config %s <n>)"
                     % (key, value, key))
-            value = str(int(value))
+            value = canonical_number(value)
         else:
             if not is_positive_int(value):
                 die("%s is %s - it must be a positive integer (git config %s <n>)"
                     % (key, value, key))
-            value = str(int(value))
+            value = canonical_number(value)
         return value, source
 
 
@@ -1863,6 +1863,7 @@ def run_verb(ap: Autopilot, issue: str) -> int:
 
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
+    issue = canonical_number(issue)
     mode = mode_require(ap)
     main = main_checkout_or_die(ap.git)
     side = side_checkout_for_issue(ap.git, issue)

@@ -2,7 +2,9 @@
 verb, which makes an audit run's working directory (ADR-0064), its report
 verb, which renders a run directory's ranked file and area files into one
 HTML page, byte for byte as the bash renderer it replaced did (the golden
-files in tests/audit_report/ pin it), its file verb, which files one audit
+files in tests/audit_report/ pin it) save one departure - a zero-padded
+`@@ top` or `@@ areas` number shows in canonical form (canonical_number), so
+`@@ top 010` links #finding-10 and `@@ areas 03` shows 3 - its file verb, which files one audit
 finding as a GitHub issue, or with --run a run's picked findings from its
 ranked file, linking the overlapping ones by a **Related:** line, and an
 audit-filed body's drift line, which the issue noun reads. run() is the

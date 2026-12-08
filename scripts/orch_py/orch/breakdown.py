@@ -21,7 +21,10 @@ read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
 and `orch:` messages: publish dies with 1, state with 2, an unknown op with
-1.
+1. The one departure is those canonical positions, and the parent number read
+the same way: where bash kept them as written, a draft with `@@ blocked-by 01`
+against `@@ ticket 1` now publishes, and one with `@@ ticket 1` and
+`@@ ticket 01` dies as a position that appears twice.
 """
 from __future__ import annotations
 

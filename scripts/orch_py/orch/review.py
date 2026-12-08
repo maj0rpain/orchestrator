@@ -32,7 +32,9 @@ on, and returns the exit code; every error dies through orch.common.die, with
 bash's messages and in bash's order of guards and side effects, in a plain and
 an autopilot session. Each verb reads its flow state once. orch.sh hands every
 `review` verb here; the bash noun is gone, and nothing here calls back into
-bash.
+bash. One departure: `review retire <n>` and `review ci <pr>` read their
+number in canonical form (canonical_number), so the messages and paths naming
+it give it without leading zeros, where bash kept them as written.
 
 Under the verbs sits the review loop's terminal-state read: an iteration's
 record path (review_record_path), the record's Terminal state section
