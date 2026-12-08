@@ -7,8 +7,8 @@ import sys
 from pathlib import Path
 
 from conftest import (committed, copied_origin, foreign_imports, git_argv, git_repo,
-                      needs_stdlib_module_names, origin_clone, origin_main_clone, run_git,
-                      snapshot)
+                      maintenance_off, needs_stdlib_module_names, origin_clone,
+                      origin_main_clone, run_git, snapshot)
 
 # The folder whose pytest.ini the suite reads.
 SUITE = Path(__file__).resolve().parent.parent
@@ -38,6 +38,7 @@ def test_clones_copied_from_a_template_read_clean_and_push_to_the_copied_origin_
     template = tmp_path / "template"
     origin_main_clone(template, {"a.txt": "a\n"})
     run_git(template, "clone", "-q", str(template / "origin.git"), str(template / "pusher"))
+    maintenance_off(template / "pusher")
     copy = tmp_path / "copy"
 
     copied_origin(template, copy, "repo", "pusher")
