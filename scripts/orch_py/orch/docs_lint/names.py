@@ -51,14 +51,25 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
     """Each line of a file tracked under <root> that <pattern> matches, as
     "<file>:<line>: <label>: <text>", in git's index order; the <pathspecs>,
     if any, narrow the files scanned, a ':(exclude)<path>' one dropping one.
-    none when <root> is in no repository."""
+    When git cannot list the tracked files - a failing git, or <root> in no
+    repository - one "<scope>: git could not list its tracked files, so the
+    <label> scan is unchecked" finding, scanning nothing: <scope> is the
+    pathspecs not ':(exclude)' ones, each with a trailing slash, or "./"."""
+    paths = Git(cwd=root).tracked_paths(pathspecs)
+    if paths is None:
+        scope = " ".join(spec + "/" for spec in pathspecs if not spec.startswith(":(exclude)"))
+        return ["%s: git could not list its tracked files, so the %s scan is unchecked"
+                % (scope or "./", label)]
     return ["%s:%d: %s: %s" % (path, number, label, line) for path, number, line
-            in matching_lines(root, Git(cwd=root).tracked_paths(pathspecs) or [], pattern)]
+            in matching_lines(root, paths, pattern)]
 
 
 def scan_old_names(root: str) -> List[str]:
     """Each old skill or command name in a tracked file outside history, and
-    each old command file or skill directory."""
+    each old command file or skill directory. When git cannot list the
+    tracked files, a "./: git could not list its tracked files, so the old
+    skill or command name scan is unchecked" finding stands for the names,
+    and the old command file and skill directory checks still run."""
     found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY)
     found += [path + ": old command file" for path in OLD_COMMAND_FILES
               if os.path.exists(os.path.join(root, path))]
@@ -116,7 +127,9 @@ OLD_GLOSSARY_NAMES = re.compile(r"CONTEXT(-MAP)?\.md")
 
 def scan_old_glossary_names(root: str) -> List[str]:
     """Each CONTEXT.md or CONTEXT-MAP.md in a tracked file under skills/ or
-    agents/."""
+    agents/; when git cannot list the tracked files, the one finding
+    "skills/ agents/: git could not list its tracked files, so the old
+    glossary name scan is unchecked"."""
     return tracked_pattern_lines(root, "old glossary name", OLD_GLOSSARY_NAMES,
                                  ("skills", "agents"))
 
