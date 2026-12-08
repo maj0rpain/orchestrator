@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
 
@@ -137,6 +138,14 @@ class _FiledLines:
     ref: str
     path: str
 
+    @cached_property
+    def off_ref(self) -> bool:
+        """Whether <old> is not an ancestor of <ref>, looked up on first read
+        and kept: off the ref's history, a difference no commit on it made is
+        <old>'s own commits, never on it, so the finding's lines decide, not
+        its file."""
+        return not self.git.is_ancestor(self.old, self.ref)
+
     def held(self, commit: str, ranges: Sequence[Range]) -> bool:
         """Whether <commit> holds some line of the <ranges>: the diff from
         <old> to <commit> does not delete it outright."""
@@ -249,15 +258,12 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
     if diff is not None and not diff.differs:
         return Fate(UNCHANGED, "")
     rows = hunk_rows(diff.text) if diff is not None else []
-    # Off the ref's history, a difference no commit on it made is the filed
-    # SHA's own commits, never on it: the finding's lines decide, not its file.
-    off_ref = not git.is_ancestor(filed_sha, ref)
     # Filed lines deleted outright are changed, whatever the lines around them
     # say - unless an off-ref SHA's deleted lines no commit on the ref ever
     # held: then the rest of the lines are followed.
     deleted = deleted_in(rows, start, end)
     filed = _FiledLines(git, filed_sha, ref, path)
-    if deleted and (not off_ref or filed.ever_held(deleted)):
+    if deleted and (not filed.off_ref or filed.ever_held(deleted)):
         # The newest commit since the filing that touched the file: the
         # stand-in when the exact lookup fails.
         return _settled(
@@ -278,7 +284,7 @@ def lines_fate(git, filed_sha: str, ref: str, path: str, start: int, end: int) -
         return _settled(git.newest_file_commit(ref, filed_sha, path))
     if touched:
         return Fate(CHANGED, touched[0])
-    if off_ref and lines_differ(rows, start, end):
+    if lines_differ(rows, start, end) and filed.off_ref:
         # Nothing since the filing touched the lines, but they differ, by
         # commits that never reached the ref.
         return Fate(NEVER_REACHED, "")
