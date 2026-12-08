@@ -6,7 +6,9 @@ round-complete marker, the autopilot hold and its reply, the saved answer
 and --resume, flow mode and standalone mode. Each call is checked by its exit
 code, its `orch:` lines, the files it leaves in the round directory and what
 reached the store; the cases, messages and changelogs are the ones the bash
-spec-review apply sections pinned. The ticket step is test_spec_review_apply_tickets.py's."""
+spec-review apply sections pinned, save the complete and stranded refusals,
+new since the bash cutover (#4751). The ticket step is
+test_spec_review_apply_tickets.py's."""
 from __future__ import annotations
 
 import os
@@ -15,7 +17,6 @@ import subprocess
 import pytest
 
 from conftest import AUTOPILOT_ONLY, flow_state, orch_spec_review, rewrite_lines, snapshot
-from orch import spec_review_apply
 from orch.common import read_raw
 
 BODY = """# Spec
@@ -226,16 +227,44 @@ def test_recommended_applies_publishes_and_posts_the_changelog(root, seed):
     assert on_disk(d / "apply-answer") == "absent"
 
 
+def stranded_message(d, landed):
+    return ("orch: %s/applied.log records writes that already landed: %s, but no saved answer"
+            " resumes them and no round-complete closes the round - apply refuses to run again;"
+            " start the round over in a fresh round directory\n" % (d, landed))
+
+
+def test_a_rerun_of_a_complete_round_is_refused_as_complete(root, seed, store, capsys):
+    d = round_dir(root, seed)
+    apply(root, seed, d, "recommended")
+    files_before = snapshot(d)
+
+    err = refused(capsys, root, seed, store, d, "", "recommended")
+    assert err == (
+        "orch: %s holds round-complete - this round's answer is applied and its changelog"
+        " posted; run the next round, if the review has one\n" % d)
+    assert snapshot(d) == files_before
+
+
 def test_a_rerun_once_a_write_landed_is_refused_naming_the_writes(root, seed, store, capsys):
     d = round_dir(root, seed)
     apply(root, seed, d, "recommended")
     os.remove(str(d / "round-complete"))
 
     err = refused(capsys, root, seed, store, d, "", "recommended")
-    assert err == (
-        "orch: %s/applied.log records writes that already landed: the body of issue #14; the"
-        " changelog comment on issue #14 - this review stopped at a failed write; apply"
-        " refuses to run again\n" % d)
+    assert err == stranded_message(
+        d, "the body of issue #14; the changelog comment on issue #14")
+
+
+def test_a_held_round_whose_writes_landed_without_a_saved_answer_is_refused_as_stranded(
+        root, seed, store, capsys):
+    d = round_dir(root, seed)
+    (d / "fundamental.md").write_text("@@ item 2 fidelity decision A fundamental\n")
+    (d / "applied.log").write_text("the body of issue #14\n")
+    files_before = snapshot(d)
+
+    err = refused(capsys, root, seed, store, d, "", "recommended")
+    assert err == stranded_message(d, "the body of issue #14")
+    assert snapshot(d) == files_before
 
 
 def test_a_second_round_appends_its_changelog_after_the_first(root, seed):
@@ -785,9 +814,8 @@ def test_a_rerun_over_an_unreadable_applied_log_is_refused_landed_unknown(root, 
     (d / "applied.log").write_text("the body of issue #14\n")
     (d / "applied.log").chmod(0)
 
-    assert refused(capsys, root, seed, store, d, "", "recommended") == (
-        "orch: %s/applied.log records writes that already landed: unknown (%s) - this review"
-        " stopped at a failed write; apply refuses to run again\n" % (d, UNREADABLE_LOG_MSG % d))
+    assert refused(capsys, root, seed, store, d, "", "recommended") == stranded_message(
+        d, "unknown (%s)" % (UNREADABLE_LOG_MSG % d))
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
@@ -823,19 +851,6 @@ def test_a_resume_over_an_unreadable_applied_log_stops_naming_it(root, seed, sto
     (d / "applied.log").chmod(0o600)
     assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
     assert snapshot(store) == before
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-@pytest.mark.parametrize("log, mode, want", [
-    ("", 0o600, "nothing"),
-    ("the body of issue #14\n", 0, "unknown (could not read {d}/applied.log)"),
-], ids=["empty", "unreadable"])
-def test_the_already_landed_text_of_an_unreadable_applied_log_is_unknown(tmp_path, log, mode,
-                                                                        want):
-    (tmp_path / "applied.log").write_text(log)
-    (tmp_path / "applied.log").chmod(mode)
-
-    assert spec_review_apply.landed(str(tmp_path)) == want.format(d=tmp_path)
 
 
 def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed, capsys):
