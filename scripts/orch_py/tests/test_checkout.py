@@ -49,10 +49,10 @@ from orch.git import FakeGit, Git
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 
 
-@pytest.fixture
-def main(tmp_path):
-    """A repository with one commit on orch/1-feature: its root, resolved."""
-    root = tmp_path.resolve() / "main"
+def feature_repo(base):
+    """A repository with one commit on orch/1-feature, built at <base>/main,
+    <base> resolved: its root."""
+    root = base / "main"
     git_repo(root)
     committed(root, {"a.txt": "a\n"}, "first")
     run_git(root, "checkout", "-qb", "orch/1-feature")
@@ -60,9 +60,17 @@ def main(tmp_path):
 
 
 @pytest.fixture
-def walked(main, tmp_path):
-    """<main> with every kind of checkout beside it: (main, its checkouts by
-    name)."""
+def main(tmp_path):
+    """A repository with one commit on orch/1-feature: its root, resolved."""
+    return feature_repo(tmp_path.resolve())
+
+
+@pytest.fixture(scope="module")
+def walked(tmp_path_factory):
+    """A <main> of its own, built once for this file and only read, with every
+    kind of checkout beside it: (main, its checkouts by name)."""
+    base = tmp_path_factory.mktemp("walked").resolve()
+    main = feature_repo(base)
     worktrees = main / ".orchestrator" / "worktrees"
     side = worktree_add(main, main / ".orchestrator" / "checkouts" / "alpha", "-b", "side-branch")
     mark_side(side)
@@ -72,11 +80,11 @@ def walked(main, tmp_path):
         "t3": worktree_add(main, side / ".orchestrator" / "worktrees" / "t3",
                            "-b", "side-branch--t3"),
         "t8": worktree_add(main, worktrees / "t8", "-b", "orch/1-feature--t8"),
-        "spaced": worktree_add(main, tmp_path.resolve() / "hand made", "-b", "spaced"),
-        "hand": worktree_add(main, tmp_path.resolve() / "hand", "-b", "handmade"),
-        "flowed": worktree_add(main, tmp_path.resolve() / "flowed", "-b", "flowed"),
-        "detached": worktree_add(main, tmp_path.resolve() / "detached", "--detach"),
-        "gone": worktree_add(main, tmp_path.resolve() / "gone", "-b", "gone"),
+        "spaced": worktree_add(main, base / "hand made", "-b", "spaced"),
+        "hand": worktree_add(main, base / "hand", "-b", "handmade"),
+        "flowed": worktree_add(main, base / "flowed", "-b", "flowed"),
+        "detached": worktree_add(main, base / "detached", "--detach"),
+        "gone": worktree_add(main, base / "gone", "-b", "gone"),
     }
     for name in ("t0", "t01", "tfoo", "t9"):
         made[name] = worktree_add(main, worktrees / name, "--detach")
@@ -173,15 +181,18 @@ def test_a_path_in_no_checkout_has_no_git_folder(tmp_path):
 # --- the ticket-worktree refusal ----------------------------------------------------
 
 
-@pytest.fixture
-def ticketed(main, tmp_path):
-    """<main> with ticket worktrees t4 and t12 under it, a hand-made t0, and
-    a side checkout's own t5: (main, side)."""
+@pytest.fixture(scope="module")
+def ticketed(tmp_path_factory):
+    """A <main> of its own, built once for this file and only read, with
+    ticket worktrees t4 and t12 under it, a hand-made t0, and a side
+    checkout's own t5: (main, side)."""
+    base = tmp_path_factory.mktemp("ticketed").resolve()
+    main = feature_repo(base)
     worktrees = main / ".orchestrator" / "worktrees"
     worktree_add(main, worktrees / "t12", "-b", "orch/1-feature--t12")
     worktree_add(main, worktrees / "t4", "-b", "orch/1-feature--t4")
     worktree_add(main, worktrees / "t0", "--detach")
-    side = worktree_add(main, tmp_path.resolve() / "side", "-b", "side")
+    side = worktree_add(main, base / "side", "-b", "side")
     worktree_add(main, side / ".orchestrator" / "worktrees" / "t5", "-b", "side--t5")
     return main, side
 

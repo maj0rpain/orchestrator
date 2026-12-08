@@ -223,13 +223,14 @@ def test_head_and_commit_presence_read_the_same_from_a_real_repo_and_the_fake(au
 # --- review ci's push-time and no-CI-evidence reads ----------------------------
 
 
-@pytest.fixture
-def tracked(tmp_path):
-    """A repository whose commit one holds two workflows, one of them named
-    outside ASCII, a nested one and a file in sub/; commit two adds a README. origin/topic's remote-tracking
+@pytest.fixture(scope="module")
+def tracked(tmp_path_factory):
+    """A repository, built once for this file and only read, whose commit one
+    holds two workflows, one of them named outside ASCII, a nested one and a
+    file in sub/; commit two adds a README. origin/topic's remote-tracking
     ref was updated to one at unix second 1700000060, then to two at
     1700000120, then back to one at 1700000180. Its root and the two SHAs."""
-    root = tmp_path / "repo"
+    root = tmp_path_factory.mktemp("tracked") / "repo"
     git_repo(root)
     one = committed(root, {".github/workflows/ci.yml": "on: push\n",
                            ".github/workflows/ci-\u00fc.yml": "on: push\n",
@@ -602,12 +603,11 @@ def bash_tree_state(root):
     ).stdout.decode().strip()
 
 
-@pytest.fixture
-def worked(tmp_path):
-    """A repository with one commit, then a staged edit, an unstaged edit, a
-    binary file, an untracked file in a sub directory, an ignored file and a
-    file under .orchestrator: its root."""
-    root = tmp_path / "worked"
+def worked_repo(base):
+    """A repository at <base>/worked with one commit, then a staged edit, an
+    unstaged edit, a binary file, an untracked file in a sub directory, an
+    ignored file and a file under .orchestrator: its root."""
+    root = base / "worked"
     git_repo(root)
     committed(root, {".gitignore": "ig.log\n", "a.txt": "a\n", "b.txt": "b\n",
                      "sub/keep.txt": "k\n"}, "first")
@@ -621,8 +621,24 @@ def worked(tmp_path):
     return root
 
 
-def test_the_tree_state_reads_as_the_bash_noun_s_and_the_same_from_the_fake(worked, where):
-    assert alike(adapter(worked, where), "tree_state") == bash_tree_state(worked)
+@pytest.fixture
+def worked(tmp_path):
+    """worked_repo's repository, fresh for each test, which may change it:
+    its root."""
+    return worked_repo(tmp_path)
+
+
+@pytest.fixture(scope="module")
+def read_only_worked(tmp_path_factory):
+    """worked_repo's repository, built once for this file and shared by its
+    tests, so each may only read it, never change it: its root."""
+    return worked_repo(tmp_path_factory.mktemp("read-only-worked"))
+
+
+def test_the_tree_state_reads_as_the_bash_noun_s_and_the_same_from_the_fake(
+        read_only_worked, where):
+    assert alike(adapter(read_only_worked, where), "tree_state") == \
+        bash_tree_state(read_only_worked)
 
 
 def test_an_unborn_branch_s_tree_state_reads_as_the_bash_noun_s(tmp_path):
@@ -744,8 +760,8 @@ def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, t
 
 
 def test_the_dirty_paths_at_a_checkout_read_the_same_from_a_real_repo_and_the_fake(
-        worked, where, tmp_path):
-    path = worked if where == "top" else worked / "sub"
+        read_only_worked, where, tmp_path):
+    path = read_only_worked if where == "top" else read_only_worked / "sub"
 
     assert alike(Git(cwd=str(tmp_path)), "dirty_paths_at", str(path)) == [
         "a.txt", "b.txt", ".orchestrator/x", "bin.dat", "sub/new.txt",
@@ -967,10 +983,10 @@ def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
 # --- the exclude writer's operation -------------------------------------------
 
 
-def test_the_common_dir_reads_the_same_from_a_real_repo_and_the_fake(worked, where):
+def test_the_common_dir_reads_the_same_from_a_real_repo_and_the_fake(read_only_worked, where):
     expected = ".git" if where == "top" else "../.git"
 
-    assert alike(adapter(worked, where), "git_common_dir") == expected
+    assert alike(adapter(read_only_worked, where), "git_common_dir") == expected
 
 
 def test_a_worktree_s_common_dir_is_its_main_checkout_s_git_directory(worked, tmp_path):
