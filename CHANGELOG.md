@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.57
+
+The `ticket_repo` test fixture now copies a git repository built once per test session instead of building a fresh one for every test, which cuts the ticket and ticket-worktree tests' CPU time.
+
 ## 7.3.56
 
 `finding-triage scan` fetches each source PR's head ref at most once per scan.
