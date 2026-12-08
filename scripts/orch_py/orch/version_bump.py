@@ -33,7 +33,8 @@ from orch.common import (SPACE, byte_lines, join_lines, read_bytes, rm_f_or_rais
                          stdout_write)
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
-PLUGIN_JSONS = (PLUGIN_JSON, ".antigravity-plugin/plugin.json")
+ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
+PLUGIN_JSONS = (PLUGIN_JSON, ANTIGRAVITY_JSON)
 CHANGELOG = "CHANGELOG.md"
 FRAGMENTS = "changelog.d"
 KEEP = ".gitkeep"
@@ -94,6 +95,26 @@ def heading_of(data: bytes) -> Optional[Tuple[int, bytes]]:
     return None
 
 
+def first_line(data: bytes) -> bytes:
+    """A fragment's first line, up to its first newline."""
+    return data.split(b"\n", 1)[0]
+
+
+def fragment_problem(data: bytes) -> Optional[bytes]:
+    """What is wrong with the fragment <data>, a changelog fragment's bytes:
+    its first line no bump: line, its prose empty, or a heading line in it,
+    checked in that order. None when it is well formed."""
+    if first_line(data) not in LEVELS:
+        return BAD_FIRST_LINE
+    if not prose_of(data):
+        return b"it has no prose after its bump: line"
+    heading = heading_of(data)
+    if heading is not None:
+        return (b"line %d is a heading ('%s'); its prose holds no heading,"
+                b" since the release adds the entry's one ## heading" % heading)
+    return None
+
+
 def fragment_entries(root: str) -> List[str]:
     """The names of the entries under <root>'s changelog.d/ but .gitkeep, in
     the order bash's glob gave them: the collation of the process's
@@ -124,18 +145,11 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
     for name in issue_order(entries):
         file = FRAGMENTS + "/" + name
         data = read_bytes(os.path.join(root, file))
-        level = LEVELS.get(data.split(b"\n", 1)[0])
-        if level is None:
-            raise Stopped(file, BAD_FIRST_LINE)
-        max_level = max(max_level, level)
-        prose = prose_of(data)
-        if not prose:
-            raise Stopped(file, b"it has no prose after its bump: line")
-        heading = heading_of(data)
-        if heading is not None:
-            raise Stopped(file, b"line %d is a heading ('%s'); its prose holds no heading,"
-                          b" since the release adds the entry's one ## heading" % heading)
-        proses.append(prose)
+        problem = fragment_problem(data)
+        if problem is not None:
+            raise Stopped(file, problem)
+        max_level = max(max_level, LEVELS[first_line(data)])
+        proses.append(prose_of(data))
     return max_level, proses
 
 

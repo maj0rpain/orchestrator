@@ -13,26 +13,20 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 from collections import Counter
 from typing import List, Optional
 
-from orch import version_bump
 from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
 from orch.docs_lint.markdown import md_section
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
+from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENTS, KEEP, PLUGIN_JSON,
+                               fragment_problem)
 
-PLUGIN_JSON = ".claude-plugin/plugin.json"
-ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
-CHANGELOG = "CHANGELOG.md"
 _VERSION = re.compile(SPACE_CLASS + '*"version"' + SPACE_CLASS + '*:' + SPACE_CLASS + '*"([^"]*)"')
 _NOT_BLANK = re.compile("[^" + re.escape(SPACE) + "]")
-FRAGMENTS = "changelog.d/"
-KEEP = FRAGMENTS + ".gitkeep"
 _FRAGMENT_NAME = re.compile(r"changelog\.d/[0-9]+\.md")
-_BUMP_PREFIX = "version-bump: "
 
 
 def version_field(lines: List[str]) -> str:
@@ -83,24 +77,15 @@ def _shown(git: Git, root: str, spec: str) -> List[str]:
     return lines_of(shown.decode("utf-8", "surrogateescape"))
 
 
-def _well_formed(git: Git, root: str, added: str, scratch: str) -> List[str]:
-    """The version-bump script's refusal of the fragment <added>, at HEAD,
-    without its `version-bump: ` prefix: bump run on a scratch checkout made
-    under <scratch> holding only this fragment. No line when it bumps."""
-    checkout = tempfile.mkdtemp(prefix="fragment.", dir=scratch)
-    for name in (PLUGIN_JSON, ANTIGRAVITY_JSON):
-        os.makedirs(os.path.join(checkout, os.path.dirname(name)))
-        version_bump.written(checkout, name, b'{\n  "version": "0.0.0"\n}\n')
-    version_bump.written(checkout, CHANGELOG, b"## 0.0.0\n\nScratch.\n")
-    os.makedirs(os.path.join(checkout, FRAGMENTS))
+def _well_formed(git: Git, root: str, added: str) -> List[str]:
+    """The version-bump module's problem with the fragment <added>, as shown
+    at HEAD (empty when git cannot show it): `<added>: <problem>`, or no line
+    when it is well formed."""
     shown = git.show_at(root, "HEAD:" + added)
-    version_bump.written(checkout, added, shown if isinstance(shown, bytes) else b"")
-    try:
-        version_bump.bump(checkout, version_bump.fragment_entries(checkout))
-    except version_bump.Stopped as stopped:
-        line = stopped.line.decode("utf-8", "surrogateescape").rstrip("\n")
-        return [line[len(_BUMP_PREFIX):] if line.startswith(_BUMP_PREFIX) else line]
-    return []
+    problem = fragment_problem(shown if isinstance(shown, bytes) else b"")
+    if problem is None:
+        return []
+    return ["%s: %s" % (added, problem.decode("utf-8", "surrogateescape"))]
 
 
 def _parent_named(added: str, gh) -> List[str]:
@@ -133,12 +118,12 @@ def _headings(lines: List[str]) -> Counter:
     return Counter(line for line in lines if line.startswith("## "))
 
 
-def scan_changelog_fragments(root: str, base: str, no_bump: str, scratch: str, gh) -> List[str]:
+def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str]:
     """The repo at <root>'s HEAD, against its merge-base with <base>. Unless
     <no_bump> is non-empty, it adds exactly one file under changelog.d/, named
-    <digits>.md, well-formed as scripts/version-bump.py reads it (checked on a
-    scratch checkout under <scratch>), and named for no sub-issue (its parent
-    looked up through the gh adapter <gh>): a fragment is named for the PR's
+    <digits>.md, well-formed as scripts/version-bump.py reads it (judged by
+    the version-bump module from its bytes at HEAD), and named for no
+    sub-issue (its parent looked up through the gh adapter <gh>): a fragment is named for the PR's
     issue, never a ticket (CLAUDE.md Versioning). Always: plugin.json's
     version is unchanged, CHANGELOG.md gains no ## heading, and no fragment
     the merge-base holds is modified or deleted. changelog.d/.gitkeep is not a
@@ -150,8 +135,8 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, scratch: str, g
         return ["CHANGELOG_BASE: no merge-base with HEAD for '%s'" % base]
     found = []
     added = []
-    for status, path in git.name_status(merge_base, "HEAD", FRAGMENTS) or []:
-        if path == KEEP:
+    for status, path in git.name_status(merge_base, "HEAD", FRAGMENTS + "/") or []:
+        if path == FRAGMENTS + "/" + KEEP:
             if status != "A":
                 found.append("%s: %s; version-bump.py keeps it" % (path, _changed(status)))
         elif status == "A":
@@ -160,15 +145,15 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, scratch: str, g
             found.append("%s: an existing fragment is %s" % (path, _changed(status)))
     if not no_bump:
         if not added:
-            found.append(FRAGMENTS + ": no changelog fragment added; add one,"
+            found.append(FRAGMENTS + "/: no changelog fragment added; add one,"
                          " changelog.d/<issue>.md")
         elif len(added) > 1:
-            found.append("%s: %d changelog fragments added, not one: %s" % (
+            found.append("%s/: %d changelog fragments added, not one: %s" % (
                 FRAGMENTS, len(added), " ".join(added)))
         elif not _FRAGMENT_NAME.fullmatch(added[0]):
             found.append(added[0] + ": not named <issue>.md, <issue> all digits")
         else:
-            found += _well_formed(git, root, added[0], scratch)
+            found += _well_formed(git, root, added[0])
             found += _parent_named(added[0], gh)
     old = version_field(_shown(git, root, "%s:%s" % (merge_base, PLUGIN_JSON)))
     new = version_field(_shown(git, root, "HEAD:" + PLUGIN_JSON))
@@ -193,13 +178,12 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, scratch: str, g
 
 def fragment_check(run: Run) -> Check:
     """The fragment rule's check: the PR against CHANGELOG_BASE, honouring
-    NO_VERSION_BUMP, its scratch checkout under the run's temp root and its
-    parent lookup through the gh adapter of the root's checkout; or, with
-    CHANGELOG_BASE unset, a pass naming the skip. The full run and the
-    --base-rules run both make it."""
+    NO_VERSION_BUMP, and its parent lookup through the gh adapter of the
+    root's checkout; or, with CHANGELOG_BASE unset, a pass naming the skip.
+    The full run and the --base-rules run both make it."""
     if "CHANGELOG_BASE" not in run.env:
         return Check("the changelog fragment rule skipped (CHANGELOG_BASE unset)", nothing)
     return Check("the PR adds one changelog fragment and bumps nothing by hand",
                  scan_changelog_fragments,
-                 (run.env["CHANGELOG_BASE"], run.env.get("NO_VERSION_BUMP", ""), run.scratch,
+                 (run.env["CHANGELOG_BASE"], run.env.get("NO_VERSION_BUMP", ""),
                   adapter(run.env, cwd=run.root)))
