@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.102
+
+The markdown readers now read common's code-fence and frontmatter rules the same way. The fence rule's two states are named once beside `fenced`, as `IN_FENCE` and `FENCE_DELIMITER`, and the audit noun, the docs linter's markdown module and the review noun's standards reader compare against those names rather than the literals 1 and 2. A fence opener's info string now comes from common's new `fence_info`, which shares one per-line measurement with `fenced`, so the audit noun's own opener parse `_fence_tag` is gone. The docs linter's `skill_body` derives the body start in the width rule's shape, `ref_find` names its line-number list `numbers` and its text list `lines`, and two audit report tests share one `bare_run` setup. Nothing any command prints, writes or flags changes.
+
 ## 7.3.101
 
 The docs linter's changelog fragment rule now reports a `changelog.d/` diff git cannot make against the merge-base as one could-not-list finding and skips only the fragment checks, whatever `NO_VERSION_BUMP` is, never reading the failure as an empty diff that made up "no changelog fragment added" or silently passed a modified or deleted fragment; the manifest and CHANGELOG.md checks still run. A failed read is now its own `_Unread` type rather than a bare string, the one-line `_unread` helper is inlined, `_versions` reads the merge-base and HEAD as two named steps, and CHANGELOG.md is read in the manifests' shape, so when both its reads fail the merge-base finding comes first. The rule's tests drop a duplicated could-not-show row and name its label column `where`.
