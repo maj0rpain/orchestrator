@@ -55,8 +55,8 @@ class Clone(SideCheckouts):
     def main(self):
         return str(self.tmp_path)
 
-    def add(self, name, branch, tip=None, marker="7\n"):
-        path = super().add(name, branch, tip, marker)
+    def add(self, name, branch, sha=None, marker="7\n"):
+        path = super().add(name, branch, sha, marker)
         self.git.seed("worktree_remove", self.main, path, answer=None)
         self.git.branches[branch] = None
         return path

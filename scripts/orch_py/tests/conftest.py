@@ -954,15 +954,15 @@ class SideCheckouts:
         self.worktrees = [Worktree(str(tmp_path), "main")]
         self.git.seed("worktree_list", answer=self.worktrees)
 
-    def add(self, name, branch, tip=None, marker="7\n"):
-        """Side checkout <name> on <branch>, its tip <tip> (a SHA made from
+    def add(self, name, branch, sha=None, marker="7\n"):
+        """Side checkout <name> on <branch>, its tip <sha> (a SHA made from
         the name when None): its path."""
         path = linked_worktree(self.tmp_path, self.tmp_path / ".orchestrator" / "checkouts" / name,
                                marker)
         self.worktrees.append(Worktree(path, branch))
         self.git.seed("status_at", path, answer="")
         self.git.seed("branch_at", path, answer=branch)
-        self.tip(branch, tip or sha_of(name))
+        self.tip(branch, sha or sha_of(name))
         return path
 
     def tip(self, branch, sha):
