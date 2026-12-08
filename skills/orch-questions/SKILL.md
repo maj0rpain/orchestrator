@@ -47,8 +47,9 @@ which.
 
 Run `bash "$ORCH" autopilot questions`. It prints one tab-separated line per
 issue: the issue number, a kind (`question`, `replied` or `stop`), the phase,
-and the URL of the comment the kind is about. When it reports that nothing is
-pending, relay that line and stop.
+and the URL of the comment the kind is about. A `stop` line's URL field can be
+empty, as it is when the issue has neither a stop comment nor a question
+comment. When it reports that nothing is pending, relay that line and stop.
 
 ## 2. Recommend
 
@@ -103,5 +104,9 @@ After the last batch:
   detail it holds, the session log path when it names one. Offer to run
   `bash "$ORCH" autopilot resume <issue>`, which lets the watcher retry the
   phase, confirmed per issue.
+- For each `stop` issue whose URL field is empty, there is no stop comment
+  to show - for example, its stop's relabel landed but its comment post
+  failed. Say so, show the phase alone, and still offer `bash "$ORCH"
+  autopilot resume <issue>`, confirmed per issue.
 - For each `replied` issue, offer `bash "$ORCH" autopilot resume <issue>`,
   confirmed per issue.
