@@ -111,14 +111,7 @@ def test_the_terminal_record_is_the_flat_one_while_it_stands(tmp_path):
 
 
 def test_the_terminal_record_falls_back_to_the_retired_one_while_a_redo_is_half_finished(
-        tmp_path):
-    root = checkout_of("pre-redo-fallback", tmp_path)
-
-    assert review_terminal_record(str(root), "2") == \
-        "%s/.orchestrator/review/pre-redo-1/iteration-02.md" % root
-
-
-def test_the_fallback_on_its_own_reads_its_state_in_one_read(tmp_path, monkeypatch):
+        tmp_path, monkeypatch):
     root = checkout_of("pre-redo-fallback", tmp_path)
     opens = Opens(monkeypatch, state_json(root))
 
