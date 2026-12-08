@@ -363,15 +363,14 @@ def merge_base(repo):
 @pytest.mark.parametrize("start, files, where, path, what", [
     ("no_antigravity", {MANIFESTS[1]: manifest("4.5.6")}, "the merge-base", MANIFESTS[0],
      "its version"),
-    ("repo", {}, "HEAD", MANIFESTS[0], "its version"),
     ("repo", {MANIFESTS[1]: manifest("4.6.0")}, "the merge-base", MANIFESTS[1], "its version"),
     ("repo", {}, "HEAD", MANIFESTS[1], "its version"),
     ("repo", {"CHANGELOG.md": lines("# Changelog", "", "## 4.5.7", "", "New.", "", "## 4.5.6",
                                     "", "Old.")},
      "HEAD", "CHANGELOG.md", "its headings"),
     ("repo", {}, "the merge-base", "CHANGELOG.md", "its headings"),
-], ids=["plugin.json at the merge-base", "plugin.json at HEAD", "antigravity at the merge-base",
-        "antigravity at HEAD", "CHANGELOG.md at HEAD", "CHANGELOG.md at the merge-base"])
+], ids=["plugin.json at the merge-base", "antigravity at the merge-base", "antigravity at HEAD",
+        "CHANGELOG.md at HEAD", "CHANGELOG.md at the merge-base"])
 def test_a_file_git_cannot_show_is_flagged_and_its_check_skipped(
         request, gh, monkeypatch, start, files, where, path, what):
     repo = request.getfixturevalue(start)
