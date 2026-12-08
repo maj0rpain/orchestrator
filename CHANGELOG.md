@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.53
+
+The version-bump module judges one changelog fragment from its bytes
+(`fragment_problem`), and the docs linter's changelog fragment rule asks it
+directly instead of running a bump on a scratch checkout. The linter no longer
+makes a temp root or installs a TERM handler; every docs-linter finding line
+and every version-bump refusal line reads as before.
+
 ## 7.3.52
 
 The repo's dev width hook no longer asks git for each changed file's repo root
