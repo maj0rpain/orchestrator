@@ -145,17 +145,6 @@ def test_a_failing_parent_read_leaves_the_parent_and_blockers_read_answering(see
     assert fake(store).issue_parent_open_blockers(11) == (10, 0)
 
 
-def test_a_parent_and_blockers_read_of_an_issue_the_store_lacks_fails_as_the_parent_read(store):
-    failures = []
-    for read in (lambda gh: gh.issue_parent(99), lambda gh: gh.issue_parent_open_blockers(99)):
-        with pytest.raises(GhFailed) as failed:
-            read(fake(store))
-        failures.append(failed.value.stderr)
-
-    assert failures[1] == failures[0]
-    assert "Could not resolve to an issue or pull request with the number of 99" in failures[1]
-
-
 def test_an_issue_listed_under_two_parents_answers_the_numerically_first(seed, store):
     for n in (9, 10, 11):
         seed.issue(n, "open")
@@ -185,8 +174,13 @@ def test_a_lagging_blocker_listing_that_does_not_parse_fails_as_the_adapter_does
     assert failed.value.stderr == "gh answered a listing that does not parse: null"
 
 
-@pytest.mark.parametrize("call", [lambda gh: gh.sub_issues(99), lambda gh: gh.blockers(99)])
-def test_a_sub_issue_or_blocker_read_of_an_issue_the_store_lacks_fails(store, call):
+@pytest.mark.parametrize("call", [
+    lambda gh: gh.issue_parent(99),
+    lambda gh: gh.issue_parent_open_blockers(99),
+    lambda gh: gh.sub_issues(99),
+    lambda gh: gh.blockers(99),
+])
+def test_a_parent_sub_issue_or_blocker_read_of_an_issue_the_store_lacks_fails(store, call):
     with pytest.raises(GhFailed) as failed:
         call(fake(store))
 
