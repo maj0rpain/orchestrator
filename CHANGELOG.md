@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.49
+
+The review loop's record read - the terminal-state read with its `pre-redo-<n>/` fallback, `review retire`'s move, the budget fallback and the half-finished-redo test - now lives in its own module, `orch.review_record`, so the review and redo nouns no longer import each other and `orch.sh status` no longer loads the review, redo or phase nouns. Every output, exit code and message of `review`, `redo`, `doctor` and `status` is unchanged.
+
 ## 7.3.48
 
 The busy-checkout and discard checks now read every fact of the checkout they judge - its branch, its working tree, a merge or rebase in progress - at the checkout's own root, whatever checkout of the same repository the git adapter runs in. The planning-allowlist scan takes the checkout's root, and the git adapter's top-level dirty-path read is replaced by one run in the checkout it names. Every current caller already judged the checkout its git adapter runs in, so no behaviour changes.
