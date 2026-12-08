@@ -341,18 +341,24 @@ def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, 
     assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
 
 
-class Forbidden:
-    """The real adapter <git>, its operation <name> failing the test: an
-    outcome that never reads what <name> looks up must not call it."""
+class Asked:
+    """The real adapter <git>, keeping the arguments of each call to its
+    operation <name> in <asked>, then answering it from <git>."""
 
     def __init__(self, git, name):
         self._git = git
         self._name = name
+        self.asked = []
 
     def __getattr__(self, name):
-        if name == self._name:
-            return lambda *args: pytest.fail("%s was called: %r" % (name, args))
-        return getattr(self._git, name)
+        operation = getattr(self._git, name)
+        if name != self._name:
+            return operation
+
+        def asked(*args):
+            self.asked.append(args)
+            return operation(*args)
+        return asked
 
 
 # Each operation an outcome never reads, with the outcomes that never call it.
@@ -377,34 +383,19 @@ NEVER_CALLED = (
 @pytest.mark.parametrize("name, case", NEVER_CALLED)
 def test_an_outcome_never_calls_an_operation_it_never_reads(history, name, case):
     filed, path, start, end, answer = CASES[case]
-    git = Forbidden(history[0], name)
+    git = Asked(history[0], name)
 
     answered = ask(history, filed, path, start, end, git=git)
 
     assert answered == expected(history, answer)
-
-
-class AncestryAsked:
-    """The real adapter <git>, keeping each ancestry lookup it is asked, in
-    <asked>, before answering it."""
-
-    def __init__(self, git):
-        self._git = git
-        self.asked = []
-
-    def is_ancestor(self, *args):
-        self.asked.append(args)
-        return self._git.is_ancestor(*args)
-
-    def __getattr__(self, name):
-        return getattr(self._git, name)
+    assert git.asked == []
 
 
 def test_an_off_ref_sha_whose_both_arms_read_ancestry_looks_it_up_once(history):
     # Off-ref, its deleted lines never held on the ref: the deleted-lines arm
     # reads ancestry, then the never-reached test reads it again.
     filed, path, start, end, answer = CASES["partly never-reached, the rest followed untouched"]
-    git = AncestryAsked(history[0])
+    git = Asked(history[0], "is_ancestor")
 
     answered = ask(history, filed, path, start, end, git=git)
 
