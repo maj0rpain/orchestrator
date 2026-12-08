@@ -1,8 +1,8 @@
 """The primitives no concept owns: the `orch: ` message lines, the hint an
 unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
 @@ grammars read each line with, the plain-number tests every verb checks its
-issue numbers with - any plain number, and one with no leading zero - the
-decimal-number tests and the poll-knob check a waiting verb reads its knobs
+issue numbers with - any plain number, and one with no leading zero - a
+plain number's canonical form, without its leading zeros, the decimal-number tests and the poll-knob check a waiting verb reads its knobs
 with, the ASCII whitespace set bash's [:space:] names (SPACE) and its
 regex character class (SPACE_CLASS), the whitespace trim over it, the word
 split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
