@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.103
+
+Test tidy-ups, with no behaviour change: the lines-fate tests' `Forbidden` and `AncestryAsked` doubles are one recording wrapper, `Asked`; the Antigravity bash guard's out-of-scope root-session test drops its empty `ORCH_AUTOPILOT` case; the review-ci tests list the wait-only knobs once, in `WAIT_ONLY_KNOBS`; the doctor tests spell the complete-handoff text once; the zero-padded breakdown resume asserts its stdout in its one run; the pr-read test is renamed for the shape it checks; version-bump's write-failure double raises its EACCES error inline, with no `denied` helper; and the ticket-worktree tests no longer shadow `tip` and read branch commits through it.
+
 ## 7.3.102
 
 The markdown readers now read common's code-fence and frontmatter rules the same way. The fence rule's two states are named once beside `fenced`, as `IN_FENCE` and `FENCE_DELIMITER`, and the audit noun, the docs linter's markdown module and the review noun's standards reader compare against those names rather than the literals 1 and 2. A fence opener's info string now comes from common's new `fence_info`, which shares one per-line measurement with `fenced`, so the audit noun's own opener parse `_fence_tag` is gone. The docs linter's `skill_body` derives the body start in the width rule's shape, `ref_find` names its line-number list `numbers` and its text list `lines`, and two audit report tests share one `bare_run` setup. Nothing any command prints, writes or flags changes.
