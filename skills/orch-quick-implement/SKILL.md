@@ -190,8 +190,8 @@ through the same command. It prints one word:
   `## Ticket` heading, and reports which: the published numbers, or
   `collapsed`. Step 5 follows that outcome. If publishing fails, stop
   before step 4's branch and relay its message.
-- **Exit 2**: GitHub could not be read, or the command was misused. Stop and
-  say why.
+- **Any other exit**: GitHub could not be read, or the command was misused.
+  Stop and say why.
 
 ## 4. Branch
 
