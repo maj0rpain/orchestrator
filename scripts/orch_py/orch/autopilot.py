@@ -55,8 +55,9 @@ from typing import (TYPE_CHECKING, Any, Callable, Dict, List, Mapping, NamedTupl
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, canonical_number, capture,
                          comment_text_or_die, die, exit_status, file_write_atomic,
-                         is_positive_int, lines_of, plain_number, read_raw, read_text, rm_f,
-                         stderr_write, stdout_write, subshell, temp_text_file, trim, warn)
+                         is_positive_int, lines_of, lines_print, plain_number, read_raw,
+                         read_text, rm_f, stderr_write, stdout_write, subshell, temp_text_file,
+                         trim, warn)
 from orch.git import Git
 from orch.host import host_detect, plugin_cmd
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
@@ -377,7 +378,7 @@ def candidates_args(args: List[str]) -> Tuple[str, int, List[int]]:
 
 def settings_verb(ap: Autopilot) -> int:
     """`autopilot settings`: the setting names, one a line, in show order."""
-    stdout_write("".join(name + "\n" for name in AUTOPILOT_SETTING_NAMES))
+    lines_print(AUTOPILOT_SETTING_NAMES)
     return 0
 
 
