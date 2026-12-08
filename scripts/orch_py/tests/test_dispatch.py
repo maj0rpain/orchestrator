@@ -43,6 +43,7 @@ from conftest import (
 )
 
 SCRIPTS = Path(__file__).resolve().parents[2]
+HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
 
 
 @pytest.fixture
@@ -406,11 +407,6 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
     assert text.startswith("---\n# written by orch.sh agent sync\nmodel: claude-sonnet-4-5\n")
     assert "name: orch-implementer\n" in text
     assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- help ------------------------------------------------------------------
-
-HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
 
 
 # --- side-checkout -----------------------------------------------------------

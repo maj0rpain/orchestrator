@@ -83,7 +83,9 @@ parser refuses PR #0 there:
   prs/<n>/mergeable MERGEABLE, CONFLICTING or UNKNOWN; absent, UNKNOWN
   prs/<n>/merged_at the UTC timestamp the PR merged at; absent, the epoch
   prs/<n>/closing   the issue numbers the PR's closingIssuesReferences lists,
-                    one per line; absent, none
+                    one per line; absent, none. The merged-PR listing skips
+                    an empty line and raises Unparsed on one that is not a
+                    plain number
   prs/<n>/draft     present, the PR is a draft
   prs/<n>/labels    the PR's label names, one per line
   pr_label_drops    label names, one per line, a PR create never stores -
@@ -208,8 +210,8 @@ import time
 from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
 
 from orch import gh as real
-from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
-                         rm_f_or_raise, rm_rf_or_raise, stderr_write)
+from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
+                         read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write)
 from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
@@ -329,11 +331,11 @@ def _numbered(directory: str) -> List[str]:
 
 def _canonical_numbers(directory: str) -> List[int]:
     """The numbers of the directory's entries named by a canonical number,
-    the one int() writes back as the same name (0 among them, 007 not), so
-    each number names its own entry - in ascending order; none where the
+    a plain number that is its own canonical_number (0 among them, 007 not),
+    so each number names its own entry - in ascending order; none where the
     directory is absent."""
     return [int(name) for name in _numbered(directory)
-            if plain_number(name) and str(int(name)) == name]
+            if plain_number(name) and canonical_number(name) == name]
 
 
 def _store_path(store: str, *parts: object) -> str:
@@ -650,16 +652,22 @@ def _merged_at(store: str, n: int) -> str:
     return EPOCH if merged_at is None else merged_at
 
 
-def _closing_write(store: str, n: int, closing: Sequence[int]) -> None:
+def _closing_write(store: str, n: int, lines: Sequence[str]) -> None:
     """The issues PR #n's closingIssuesReferences lists in the store at
-    <store>: exactly <closing>, one a line."""
-    file_write(_pr_path(store, n, "closing"), "".join("%d\n" % i for i in closing))
+    <store>: exactly <lines>, as given, one a line."""
+    file_write(_pr_path(store, n, "closing"), "".join(line + "\n" for line in lines))
 
 
 def _closing(store: str, n: int) -> Tuple[int, ...]:
     """The issue numbers PR #n's closingIssuesReferences lists in the store
-    at <store>; none where it is absent."""
-    return tuple(int(issue) for issue in file_lines(_pr_path(store, n, "closing")))
+    at <store>; none where it is absent. An empty stored line is skipped,
+    as the adapter's parser skips an empty item, and Unparsed is raised on
+    any other line that is not a plain number, as the parser refuses it."""
+    lines = _lines(_pr_path(store, n, "closing"))
+    for line in lines:
+        if not plain_number(line):
+            raise Unparsed("PR #%d's stored closing issue is %r" % (n, line))
+    return tuple(int(line) for line in lines)
 
 
 def _cross_repository_write(store: str, n: int, flag: str) -> None:
@@ -813,9 +821,11 @@ def _comments(n: int, directory: str) -> List[dict]:
 class FakeGh:
     """The fake operations on the store at <store>. <env> holds the knobs
     the rate-limit handling and the listing read; <pin>, when given, answers
-    pin() as the real adapter's does and its git adapter the main checkout an
-    autopilot process's limit record is written under, else the repo is
-    taken as resolved and the main checkout as unreadable."""
+    pin() as the real adapter's does, else the repo is taken as resolved.
+    The limit record's main checkout defaults to the pin's git adapter's
+    answer, or with no pin to unreadable; a tick or a run replaces that
+    default with its own resolved main checkout through
+    orch.autopilot.tick_run_of."""
 
     def __init__(
         self,
@@ -1423,8 +1433,9 @@ class FakeGh:
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """The merged PRs into <base> merged at or after <since>, newest
         first, as MergedPr records - the stored merged_at (the epoch where
-        unset), the stored closing numbers, the flag as prs_open reads
-        it."""
+        unset), the stored closing numbers as _closing reads them (an empty
+        line skipped, Unparsed on one that is not a plain number), the flag
+        as prs_open reads it."""
         self._failing("adapter_prs_merged_closing")
         rows = []
         for n in self._prs("MERGED"):
@@ -1827,7 +1838,12 @@ class FakeStore:
         """PR #n merged at the UTC timestamp <merged_at>, its
         closingIssuesReferences the issues given."""
         _merged_at_write(self.store, n, merged_at)
-        _closing_write(self.store, n, closing)
+        _closing_write(self.store, n, ["%d" % issue for issue in closing])
+
+    def pr_closing(self, n: int, *lines: str) -> None:
+        """PR #n's closingIssuesReferences lines, stored as given, one per
+        line."""
+        _closing_write(self.store, n, lines)
 
     def issue_created(self, n: int, created_at: str) -> None:
         """Issue #n created at the UTC timestamp <created_at>."""

@@ -1,5 +1,33 @@
 # Changelog
 
+## 7.3.93
+
+The watcher's tick and `autopilot run` each make exactly one gh adapter, the one their `TickRun` holds, and a GitHub limit that adapter meets starts no git process: both verbs build their `TickRun` through `tick_run_of`, which points the adapter's limit record at the main checkout the verb already resolved. A first-loop review's budget record now reads the plan through the run's adapter instead of making a second one; `autopilot rounds` and `autopilot budget` are unchanged. The autopilot tick tests' helpers take a plain no-op sleep and leave the fixture's env untouched, and the main-checkout lookup count is folded into the stale-stop GitHub limit case.
+
+## 7.3.92
+
+The side-checkout archive tests name an archive's clash directory through a new conftest helper, `archived_clash(main, slug, n)`, rather than as the archive of a `<slug>-2` flow; and every test that makes one `os` call fail for one path - the archive move refusals, the side-checkout clash-directory `mkdir`, version-bump's fragment delete and liveness's session-log delete - now uses one conftest helper, `refuse(monkeypatch, name, entry)`, which replaces `refuse_rename` and the inline copies. No test's expected output changes.
+
+## 7.3.91
+
+`review ci`'s call object no longer couples its probe to its delivery: the probe now adds a widened `none`'s detail line itself, so every gh read of a wait pass is made in the probe and delivery only prints. The call reads the grace, timeout and interval in one place and keeps its environment, so the wait no longer takes the environment a second time. The method that sets the push age is renamed `push_age_read`. The `review ci` tests move the rate-limit case for the evidence read into the rate-limit section and keep the evidence-signal tests in one run. A new test pins that a bad timeout, interval or `ORCH_WAIT_BLOCK` never refuses `review ci --no-wait`. `review ci`'s output, exit codes and stored totals are unchanged.
+
+The entry-point and dispatch test modules are tidied, with no behaviour change. The entry-point tests name the routed-name list once, as `ROUTED_NAMES`, for the below-3.9 refusal, routing and outside-a-checkout tables; the routing table runs its 33 rows in one module-scoped scratch repository instead of a `git init` per row; its row helper and doctor row are renamed `bogus_row` and `DOCTOR_BOGUS_ROW`; and the empty-first-argument help cases join the help-spelling test as two more rows. The dispatch tests keep their golden-help path beside `SCRIPTS` and drop the empty `help` section header.
+
+## 7.3.90
+
+The phase table answers a handoff's required sections by its file name (`handoff_sections`), and the handoff validation and the autopilot and phase tests read them from it. Every read of the flow's recorded issue through `require_issue` alone, `handoff post`, `handoff fetch`, the autopilot noun's plan-number read and its `flow_issue`, now goes through `recorded_issue`, which passes the exit code on. `handoff_store` takes the issue as a plain optional value, and the comment store has one `fetch_due`. Four tests that repeated their neighbours' setup fold into them under the `issue_bound` fixture, and the file store's no-flow-state test keeps only its readiness. No command's output, message or exit code changes.
+
+The gh adapter reads its PR listings, but for the open PRs with their bodies, through one row helper, `_pr_rows`, and names its PR-line refusal once, as `PR_LINE_UNPARSED`; every listing and refusal message is unchanged. The gh fake now reads a stored closing issue by the parser's plain-number rule, skipping an empty line and refusing any other text with `Unparsed`, and gains a `pr_closing` seeder. The Trust module's PR-record type variable is constrained to the five records it filters, `pr read`'s malformed-line test keeps only its caller case, and the close-missed tests' `merge` helper is renamed `merged_pr`.
+
+## 7.3.89
+
+The docs lint's first-block reader and the audit noun's field split, report-numbering check and report renderer now judge code fences by common's `fenced`, as the width check does: a four-backtick fence holding a three-backtick line, and a tilde fence, are read as one fence everywhere, and a four-backtick or tilde `mermaid` fence still renders as a diagram. The audit noun's `FENCE` constant is gone.
+
+## 7.3.88
+
+Zero-padded numbers in agent-written or human-written text are now read in canonical form, so `012` means issue 12. A spec review's `tickets.md` reads its ticket, `by` and `@@ closed` numbers in canonical form: a `012` ticket item is applied to ticket #12 from `ticket-12.md`, a `block 012 by 12` item is refused as a self-block, and `by 05` matches a listed `#5`. `pr release` gives each issue a merged PR body refers to as `Closes #<n>` in canonical form, once, so `Closes #012` closes issue 12. A resumed breakdown publish reads its save point's `numbers` positions in canonical form, so a record an older version wrote as `01` is found for draft position `1` and that ticket is not created a second time. The gh test fake decides a canonical number with `canonical_number`, and the finding-triage and ticket module docstrings name exactly the verbs that canonicalize their number arguments.
+
 ## 7.3.87
 
 The test fixtures turn git's background maintenance off in every repository `origin_clone` makes, and in the branch-sync tests' pusher clone, so no origin-and-clone template is still being repacked while a test copies it. `ticket_repo` now copies its template through the shared `copied_origin` helper, gaining its index refresh, and `origin_gone`'s docstring gives the reason its rename still holds.

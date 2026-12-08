@@ -145,17 +145,6 @@ def test_a_failing_parent_read_leaves_the_parent_and_blockers_read_answering(see
     assert fake(store).issue_parent_open_blockers(11) == (10, 0)
 
 
-def test_a_parent_and_blockers_read_of_an_issue_the_store_lacks_fails_as_the_parent_read(store):
-    failures = []
-    for read in (lambda gh: gh.issue_parent(99), lambda gh: gh.issue_parent_open_blockers(99)):
-        with pytest.raises(GhFailed) as failed:
-            read(fake(store))
-        failures.append(failed.value.stderr)
-
-    assert failures[1] == failures[0]
-    assert "Could not resolve to an issue or pull request with the number of 99" in failures[1]
-
-
 def test_an_issue_listed_under_two_parents_answers_the_numerically_first(seed, store):
     for n in (9, 10, 11):
         seed.issue(n, "open")
@@ -185,8 +174,13 @@ def test_a_lagging_blocker_listing_that_does_not_parse_fails_as_the_adapter_does
     assert failed.value.stderr == "gh answered a listing that does not parse: null"
 
 
-@pytest.mark.parametrize("call", [lambda gh: gh.sub_issues(99), lambda gh: gh.blockers(99)])
-def test_a_sub_issue_or_blocker_read_of_an_issue_the_store_lacks_fails(store, call):
+@pytest.mark.parametrize("call", [
+    lambda gh: gh.issue_parent(99),
+    lambda gh: gh.issue_parent_open_blockers(99),
+    lambda gh: gh.sub_issues(99),
+    lambda gh: gh.blockers(99),
+])
+def test_a_parent_sub_issue_or_blocker_read_of_an_issue_the_store_lacks_fails(store, call):
     with pytest.raises(GhFailed) as failed:
         call(fake(store))
 
@@ -544,6 +538,38 @@ def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, stat
 
     with pytest.raises(Unparsed):
         read(fake(store))
+
+
+def test_a_stored_closing_issue_with_a_leading_zero_reads_as_its_number(seed, store):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "05")
+
+    assert fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z") == [
+        MergedPr(4, "topic", "1970-01-01T00:00:00Z", (5,), False)]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("+5", "PR #4's stored closing issue is '+5'"),
+    (" 5", "PR #4's stored closing issue is ' 5'"),
+    ("x", "PR #4's stored closing issue is 'x'"),
+], ids=["signed", "spaced", "word"])
+def test_a_stored_closing_issue_that_is_not_a_plain_number_is_unparsed(seed, store, line,
+                                                                        message):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "5", line)
+
+    with pytest.raises(Unparsed) as refused:
+        fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z")
+
+    assert str(refused.value) == message
+
+
+def test_a_stored_empty_closing_line_is_skipped(seed, store):
+    seed.pr(4, "merged", "topic", "main")
+    seed.pr_closing(4, "5", "", "7")
+
+    assert fake(store).prs_merged_closing("main", "1970-01-01T00:00:00Z") == [
+        MergedPr(4, "topic", "1970-01-01T00:00:00Z", (5, 7), False)]
 
 
 def test_a_pr_number_the_store_does_not_hold_fails_as_gh_does(store):
