@@ -138,10 +138,12 @@ printed: step 7 reads the review's `changelog.md` there.
 If the review stops - the guard refuses, or a fetch or write fails - quick
 implementation stops too: relay the review's message and do not go on to
 step 3. If it retired the breakdown and the new breakdown then failed,
-stop too; a rerun sees `ticket exists` exit 1 at step 3 and breaks the
-issue down again. Note every host fallback the review takes, and list it
-under the PR body's **Host fallbacks** in step 7 as well as in the review's
-changelog comment. Failed lenses stay in the changelog only.
+stop too; a rerun's step 3 reads `breakdown state`, finishing a `partial`
+breakdown from its saved draft, or breaking the issue down again on `none`
+when the failed breakdown saved no draft. Note every host fallback the
+review takes, and list it under the PR body's **Host fallbacks** in step 7
+as well as in the review's changelog comment. Failed lenses stay in the
+changelog only.
 
 ## 3. Publish the ticket breakdown
 
@@ -151,23 +153,45 @@ the flow's spec phase gives this same step. No spec-writing step exists on this
 path, so the breakdown is drawn directly off the linked issue as it stands after
 step 2's spec review - it is the only spec this path has.
 
-First run `bash "$ORCH" ticket exists <linked issue>`:
+First run `bash "$ORCH" breakdown state <linked issue>`, as the flow's spec
+phase does at its step 5, so both routes read a partly published breakdown
+through the same command. It prints one word:
 
-- **Exit 0**: the linked issue already has a breakdown - a blueprint, say.
-  Skip the breakdown and ask nothing: step 1's rewrite may already have
-  reconciled the breakdown with the rewritten body, and step 2's spec review
-  with the edits it applied, or the review retired it and broke the issue
-  down again. It printed one word for step 5:
-  `sub-issues` means step 5 works the linked issue's ticket frontier, and
-  `collapsed` means step 5 treats the breakdown as collapsed.
-- **Exit 1**: it has none. Invoke the `orch-to-tickets` skill on the linked
-  issue and follow its **Unattended breakdown**: it accepts its own draft
-  and asks nothing. It publishes 2 or more tickets as sub-issues of the linked
-  issue, or collapses 0 or 1 into the linked issue under its fixed
+- **`complete`**: the linked issue already has a whole breakdown - a
+  blueprint's, one step 1's rewrite or step 2's spec review kept, or one
+  published in full. `breakdown state` cannot tell a published breakdown
+  from a collapsed one, since a collapse saves no draft, so then run
+  `bash "$ORCH" ticket exists <linked issue>` for step 5's word:
+  - **Exit 0**: skip the breakdown and ask nothing: step 1's rewrite may
+    already have reconciled the breakdown with the rewritten body, and
+    step 2's spec review with the edits it applied, or the review retired it
+    and broke the issue down again. It printed one word for step 5:
+    `sub-issues` means step 5 works the linked issue's ticket frontier, and
+    `collapsed` means step 5 treats the breakdown as collapsed.
+  - **Exit 1**: stop, saying the save point records a published breakdown
+    the linked issue no longer has - a retire that died before removing it -
+    and that `bash "$ORCH" ticket retire <linked issue>` finishes that
+    retire, after which a rerun breaks the issue down again. Never treat it
+    as `none`: `breakdown publish` would resume the stale saved draft and
+    create nothing.
+  - **Any other exit**: GitHub could not be read. Stop and say why.
+- **`partial`**: a breakdown was drafted and saved but not fully published -
+  a publish that failed partway. Finish it, asking nothing and drafting
+  nothing new: run
+  `bash "$ORCH" breakdown publish <linked issue> <saved draft>` on the saved
+  draft (`.orchestrator/breakdown/<linked issue>/draft.md`). It finishes
+  what landed (ADR-0054), and step 5 works the linked issue's ticket
+  frontier. If publishing fails, stop before step 4's branch and relay its
+  message.
+- **`none`**: there is no breakdown. Invoke the `orch-to-tickets` skill on
+  the linked issue and follow its **Unattended breakdown**: it accepts its
+  own draft and asks nothing. It publishes 2 or more tickets as sub-issues of
+  the linked issue, or collapses 0 or 1 into the linked issue under its fixed
   `## Ticket` heading, and reports which: the published numbers, or
   `collapsed`. Step 5 follows that outcome. If publishing fails, stop
   before step 4's branch and relay its message.
-- **Any other exit**: GitHub could not be read. Stop and say why.
+- **Exit 2**: GitHub could not be read, or the command was misused. Stop and
+  say why.
 
 ## 4. Branch
 
