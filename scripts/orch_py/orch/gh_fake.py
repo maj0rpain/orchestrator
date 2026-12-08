@@ -137,8 +137,9 @@ parser refuses PR #0 there:
   checks/<n>/<scope>
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
-                    external, pending, none or boom - consumed one per
-                    call, the last repeating; absent, no checks
+                    external, tworuns, onerun, mixed, badrunid, comma,
+                    pending, none, empty or boom - consumed one per call,
+                    the last repeating; absent, no checks
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and

@@ -50,7 +50,8 @@ def test_an_op_the_noun_does_not_have_is_refused_naming_the_ops(root, seed, caps
 # --- the entry read ------------------------------------------------------------
 
 # Every verb this module serves, as a caller runs it, the unknown op among
-# them: each makes the entry read before anything else.
+# them, but round, which makes its own read and dies with exit 2: each makes
+# the entry read before anything else.
 VERBS = [("fetch", "{file}"), ("update", "{file}"), ("comment", "{file}"),
          ("comments", "{file}"), ("pause",), ("round-dir", "1/2"), ("publish", "{file}")]
 VERB_IDS = ["fetch", "update", "comment", "comments", "pause", "round-dir", "unknown"]

@@ -923,9 +923,9 @@ def test_redo_spec_opens_the_state_file_once_before_its_last_refusal(
 
 
 # --- a resumed rerun after a death at each step -------------------------------
-# redo review's steps in order - the handoff retire, the PR close, the branch
-# retire's push, the ticket reopen, the review records' move - each made to
-# die once; the rerun then finishes the redo as a clean one would.
+# Four of redo review's steps in order - the PR close, the branch retire's
+# push, the ticket reopen, the review records' move - each made to die once;
+# the rerun then finishes the redo as a clean one would.
 
 def _taken_review_folder(root, seed, git):
     record(root, 5, "taken", under="pre-redo-1")

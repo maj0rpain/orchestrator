@@ -1,16 +1,19 @@
 """orch.sh end to end, run through a real bash and python3: its python3
-check, and its handoff of every argument to the orch package, run as `python3
--m orch` would be, through the entry script orch_entry.py (ADR-0067) - the
-exit status passed through, the PATH python3 with site-packages disabled, a
-caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
-colon, a symlinked install, help's text and the deaths outside a checkout. Each
-noun's own behaviour is asserted in-process in its own test module, and
-test_entry_point.py routes every noun; the few checks here that need a real
-process ride on a noun: a real git history, two streams interleaved, a live
-run stopped, SIGPIPE. The other Python entry scripts' below-3.9 refusals run
-here too. Each orch.sh run is against a fake store seeded in the layout
-orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in a
-checkout under tmp_path but for the deaths outside a checkout."""
+refusal, `orch.sh doctor`'s and `orch.sh health`'s among them (naming the
+install, for a python3 missing or older than 3.9), and its handoff of every
+argument to the orch package, run as `python3 -m orch` would be, through the
+entry script orch_entry.py (ADR-0067) - the exit status passed through, the
+PATH python3 with site-packages disabled, a caller's directory shadowing
+nothing, PYTHONPATH and a plugin root holding a colon, a symlinked install,
+help's text and the deaths outside a checkout. Each noun's own behaviour is
+asserted in-process in its own test module, and test_entry_point.py routes
+every noun; the few checks here that need a real process ride on a noun: a
+real git history, two streams interleaved, a live run stopped, SIGPIPE. The
+other Python entry scripts - hook.py, autopilot_container.py and
+autopilot-up.py - are run here directly under a python3 older than 3.9, for
+what each does there. Each orch.sh run is against a fake store seeded in the
+layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in
+a checkout under tmp_path but for the deaths outside a checkout."""
 from __future__ import annotations
 
 import json

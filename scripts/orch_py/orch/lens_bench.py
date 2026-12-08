@@ -37,9 +37,11 @@ minimum and maximum of turns, input and coverage over its runs.
 
 Coverage counts the baseline locations a run's map covers: an entry for the
 same file whose line range overlaps the location's. A map line's location is
-its first `<path>:<start>-<end>` or `<path>:<line>`, the latter the one-line
-range `<line>-<line>`; anything after it on the line is ignored. A run with no
-map has coverage 0 where there is a baseline map.
+the `<path>:<start>-<end>` or `<path>:<line>` (the one-line range
+`<line>-<line>`) the line opens with, after any leading whitespace, a `-` or
+`*` list marker followed by whitespace, and an opening backtick; a line
+opening with anything else has none, and anything after the location is
+ignored. A run with no map has coverage 0 where there is a baseline map.
 
 Then the diagnosis, per run and summed over the directory's runs. Each code
 span (backticked text) in `spec.md`, as CommonMark reads one, is a name the

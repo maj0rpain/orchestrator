@@ -1147,7 +1147,7 @@ def test_a_sweep_that_meets_a_github_limit_writes_the_pause_and_ends_the_tick(t,
 
 
 def test_a_limit_the_tick_meets_and_an_early_pause_match_the_github_pause_golden_file(t):
-    # The golden file holds GOLDEN_NOW + 1800 as a pause file holds it.
+    # The golden file holds conftest's NOW + 1800 as a pause file holds it.
     import conftest
 
     t.clock = lambda: conftest.NOW

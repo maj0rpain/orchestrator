@@ -1,7 +1,8 @@
 """The Trust module, its one copy since the bash one went, kept to what the
-issue, review-pass and autopilot nouns use: the Trusted comment filter, the fork-PR
-filter, the attended reads' trusted-issue warning, and the issue check and
-writer text autopilot's pickup trust step and candidates verdict read.
+issue, init, pr, side-checkout and autopilot nouns and the Comments module
+use: the Trusted comment filter, the fork-PR filter, the attended reads'
+trusted-issue warning, and the issue check and writer text autopilot's pickup
+trust step and candidates verdict read.
 
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before
