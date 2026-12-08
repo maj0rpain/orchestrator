@@ -1,0 +1,368 @@
+"""The round directory's one owner: every file saying where a spec review
+round stands - the saved answer, fundamental.md, round-complete and
+settled.md - and applied.log, the record of the round's GitHub writes that
+landed. Round(directory) is the lifecycle of the round its directory holds (a
+standalone review's one directory holds each of its rounds in turn): its
+state, the hold, the saved answer, the local tail, and the applied.log reads
+and the one GitHub write that records itself. What acts on the rounds
+directory or on an argument rather than on one round - the file names, the
+rounds directory, the reset with its carry, the in-flow check, the entries
+removal, the round count's parse, round 1's sweep, round k's carry and the
+two applied.log labels - are module functions and constants. The spec noun
+(orch/spec.py) and the spec-review noun and its apply machinery
+(orch/spec_review.py, orch/spec_review_apply.py) reach the round directory
+through here alone.
+
+Every function keeps bash's messages and the order of its local steps. The
+golden round directories of tests/spec_round/ hold each state's files, read
+by pytest alone since no bash reader of the round directory is left. The
+golden line bash wrote before its saved-answer writer went,
+tests/spec_round/answer/bash-written, is the bash side of the saved-answer
+format, which a round that died under bash still resumes by.
+
+The saved answer (apply-answer) is one shell-quoted line, as bash's `printf
+%q` writes it: Round.save_answer writes each word with shlex.quote, and
+Round.load_answer reads it with shlex.split. That reads every line bash
+writes but one holding control characters, which %q writes as $'...' and
+shlex.split would read as a literal $ and the quoted text: such a line is
+refused, as unreadable.
+
+Standard library only, Python 3.9+ (ADR-0067).
+"""
+from __future__ import annotations
+
+import glob
+import os
+import shlex
+from typing import Callable, List, Sequence, Tuple
+
+from orch.common import (ORCH_DIR_NAME, capture, copy_or_die, die, err_line, lines_of,
+                         mkdir_p_or_die, plain_positive_number, read_raw, rm_f_or_die,
+                         rm_rf_or_die, text_file_append, text_file_write)
+
+# The empty file Round.complete writes in a round's directory, as its last
+# local step but the answer's clearing: a round counts as complete only when
+# its directory holds it.
+ROUND_COMPLETE = "round-complete"
+# The held-back fundamental items of an autopilot round, written by
+# Round.hold (Round.complete removes it): while it exists the round waits for
+# the human's answer.
+ROUND_FUNDAMENTAL = "fundamental.md"
+# The saved answer of an apply that is running or died in the round's
+# directory, written by Round.save_answer and cleared by Round.clear_answer:
+# while it exists the round is applying.
+ROUND_APPLY_ANSWER = "apply-answer"
+# The file every round's changelog is appended to, read by the next round's
+# lenses.
+ROUND_SETTLED = "settled.md"
+# The round's GitHub writes that landed, one label a line, each appended by
+# Round.write once its write lands: a resume skips the writes it records.
+ROUND_APPLIED_LOG = "applied.log"
+# What a round hands the next: the Implementability lens's code map and the
+# settled file, kept by dir_reset's carry.
+ROUND_CARRIED = ("map-implementability.md", ROUND_SETTLED)
+# The file round 1 of a flow's spec review writes its `agent get lens` read
+# to, in its round directory: every later round, in a session of its own,
+# starts its lenses on these values rather than reading the setting again, so
+# the whole review runs on one lens setting (#1353). A flow's round-dir
+# carries it; a standalone review reads the lens setting once, in one
+# session.
+ROUND_LENS_SETTING = "agent-lens"
+
+
+def label_changelog(issue: str) -> str:
+    """The applied.log label of the changelog comment, which the resume
+    reads back."""
+    return "the changelog comment on issue #%s" % issue
+
+
+def label_retire(issue: str) -> str:
+    """The applied.log label of the breakdown's retire, which the resume
+    reads back."""
+    return "the retire of #%s's ticket breakdown" % issue
+
+
+def _ansi_c_quoted(line: str) -> bool:
+    """Whether a word of <line> starts with an unquoted $' - the ANSI-C
+    quoting bash's %q writes for a word holding control characters, and for
+    nothing else, since it writes a literal $ as \\$."""
+    quote = ""
+    escaped = False
+    word_start = True
+    for i, char in enumerate(line):
+        if escaped:
+            escaped, word_start = False, False
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = ""
+            continue
+        if quote == '"':
+            if char == "\\":
+                escaped = True
+            elif char == '"':
+                quote = ""
+            continue
+        if char in " \t\n":
+            word_start = True
+            continue
+        if word_start and char == "$" and line[i + 1:i + 2] == "'":
+            return True
+        word_start = False
+        if char == "\\":
+            escaped = True
+        elif char in "'\"":
+            quote = char
+    return False
+
+
+def _remove(path: str) -> bool:
+    """rm -f <path>: whether nothing is left there - true when there was
+    nothing; a directory is left, as rm without -r leaves it."""
+    if not os.path.lexists(path):
+        return True
+    if os.path.isdir(path) and not os.path.islink(path):
+        return False
+    try:
+        os.remove(path)
+    except OSError:
+        return False
+    return True
+
+
+def _ends_with(path: str, log: str) -> bool:
+    """Whether the file at <path> ends with <log> and a newline: its last
+    bytes, as many as <log> and a newline take, compared to <log> with their
+    trailing newlines dropped; false when it cannot be read."""
+    want = (log + "\n").encode("utf-8", "surrogateescape")
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return False
+    return data[-len(want):].rstrip(b"\n") == log.encode("utf-8", "surrogateescape")
+
+
+class Round:
+    """The round its <directory> holds: where it stands, and every write to
+    its round files and applied.log. Messages name a file as
+    `<directory>/<name>`."""
+
+    def __init__(self, directory: str) -> None:
+        self.directory = directory
+
+    def _path(self, name: str) -> str:
+        return "%s/%s" % (self.directory, name)
+
+    def state(self) -> str:
+        """`applying` while the directory holds the saved apply answer, else
+        `waiting` while it holds fundamental.md, else `open` while it holds
+        no round-complete, else `complete`. A missing directory is open."""
+        if os.path.exists(os.path.join(self.directory, ROUND_APPLY_ANSWER)):
+            return "applying"
+        if os.path.exists(os.path.join(self.directory, ROUND_FUNDAMENTAL)):
+            return "waiting"
+        if not os.path.exists(os.path.join(self.directory, ROUND_COMPLETE)):
+            return "open"
+        return "complete"
+
+    def held(self) -> bool:
+        """Whether the directory holds fundamental.md, the items an autopilot
+        round held back - apart from the state, as a resumed apply of a held
+        round is `applying` and held at once."""
+        return os.path.exists(os.path.join(self.directory, ROUND_FUNDAMENTAL))
+
+    def save_answer(self, file_options: Sequence[str], args: Sequence[str]) -> None:
+        """apply's answer arguments <args> saved to apply-answer, one
+        shell-quoted line, before the first GitHub write. The argument after
+        each of <file_options> is a file, copied into the directory as
+        apply-<option>.copy first and saved as the copy, so a resume never
+        reads a file the dead session left elsewhere."""
+        saved = []
+        file_option = ""
+        for arg in args:
+            if file_option:
+                copy = self._path("apply-%s.copy" % (
+                    file_option[2:] if file_option.startswith("--") else file_option))
+                copy_or_die(arg, copy,
+                            "could not copy %s to %s - nothing written to GitHub" % (arg, copy))
+                saved.append(copy)
+                file_option = ""
+                continue
+            saved.append(arg)
+            if arg in file_options:
+                file_option = arg
+        line = "".join(shlex.quote(word) + " " for word in saved) + "\n"
+        path = self._path(ROUND_APPLY_ANSWER)
+        text_file_write(path, line, "could not write %s - nothing written to GitHub" % path)
+
+    def load_answer(self) -> List[str]:
+        """The saved answer's arguments; dies when the file is unreadable, or
+        holds a line shlex.split cannot read as bash would."""
+        path = self._path(ROUND_APPLY_ANSWER)
+        unreadable = "%s is unreadable - rerun the round" % path
+        text = read_raw(path) if not os.path.isdir(path) else None
+        if text is None or _ansi_c_quoted(text):
+            die(unreadable)
+        try:
+            return shlex.split(text)
+        except ValueError:
+            die(unreadable)
+
+    def clear_answer(self) -> None:
+        """The saved answer and its file copies removed, at the end of the
+        run that no resume continues; dies naming the writes applied.log
+        records when one is left."""
+        paths = [os.path.join(self.directory, ROUND_APPLY_ANSWER)]
+        paths += sorted(glob.glob(os.path.join(glob.escape(self.directory), "apply-*.copy")))
+        removed = [_remove(path) for path in paths]
+        if not all(removed):
+            die("could not remove %s - every GitHub write landed: %s"
+                % (self._path(ROUND_APPLY_ANSWER), self.landed()))
+
+    def hold(self, blocks: str) -> None:
+        """The end of an autopilot round's first run - the held-back
+        fundamental items' <blocks> written, byte for byte, to
+        fundamental.md: the round's save point, which the state reads as
+        waiting."""
+        path = self._path(ROUND_FUNDAMENTAL)
+        text_file_write(path, blocks, "could not write %s - nothing written to GitHub" % path)
+
+    def complete(self, log: str) -> None:
+        """The round's local tail once its changelog comment landed, safe to
+        run again: <log> appended to settled.md unless it already ends with
+        it, then fundamental.md removed, round-complete written, the saved
+        answer cleared. Its messages name the writes applied.log records."""
+        landed = self.landed()
+        settled = self._path(ROUND_SETTLED)
+        if not os.path.isfile(settled) or not _ends_with(settled, log):
+            text_file_append(settled, log, "could not append the changelog to %s - every GitHub"
+                             " write landed: %s" % (settled, landed))
+        appended = "every GitHub write landed and settled.md is appended: " + landed
+        fundamental = self._path(ROUND_FUNDAMENTAL)
+        rm_f_or_die(fundamental, "could not remove %s - %s" % (fundamental, appended))
+        marker = self._path(ROUND_COMPLETE)
+        text_file_write(marker, "", "could not write %s - %s" % (marker, appended))
+        self.clear_answer()
+
+    def logged(self, label: str) -> bool:
+        """Whether applied.log records <label>, as a line of its own; not
+        when there is no applied.log. Dies naming the log when it exists but
+        cannot be read, so no write is made a second time."""
+        log = self._path(ROUND_APPLIED_LOG)
+        text = read_raw(log)
+        if text is None and os.path.exists(log):
+            die("could not read " + log)
+        return label in lines_of(text or "")
+
+    def landed(self) -> str:
+        """The writes applied.log records, joined for a message, or "nothing"
+        when none landed - each line a newline ends. An applied.log that
+        exists but cannot be read gives `unknown (could not read <log>)`:
+        this text only words another death, so it never dies itself."""
+        log = self._path(ROUND_APPLIED_LOG)
+        text = read_raw(log)
+        if text is None and os.path.exists(log):
+            return "unknown (could not read %s)" % log
+        labels = [line for line in (text or "").split("\n")[:-1] if line]
+        return "; ".join(labels) or "nothing"
+
+    def write(self, label: str, call: Callable[[], object]) -> None:
+        """One GitHub write, <call>, appended to applied.log as <label> once
+        it lands; skipped when the log already records it. A failure dies
+        naming <label> and every write already landed; nothing is rolled
+        back and changelog.md stays."""
+        if self.logged(label):
+            return
+        _, err, code = capture(call)
+        if code != 0:
+            die("could not write %s: %s - already landed: %s; %s/changelog.md is kept, and the"
+                " review stops here" % (label, err_line(err), self.landed(), self.directory))
+        text_file_append(self._path(ROUND_APPLIED_LOG), label,
+                         "%s landed, but %s/applied.log could not record it"
+                         % (label, self.directory))
+
+
+def rounds_dir(root: str) -> str:
+    """The flow's rounds directory of the checkout at <root>: where a flow's
+    spec review rounds work, one directory per round number, under the
+    orchestrator directory. Not under spec-review/, the flow-less entry
+    archive keeps: these belong to the flow and are archived with it. Built
+    as one "%s/%s/<name>" format naming ORCH_DIR_NAME, the form the
+    flow-less entries classification (tests/test_flow_less_entries.py)
+    scans for."""
+    return "%s/%s/spec-rounds" % (root, ORCH_DIR_NAME)
+
+
+def in_flow(directory: str, rounds: str) -> bool:
+    """Whether <directory> is under the flow's rounds directory <rounds>, at
+    any depth - a flow's round directory, not a standalone review's."""
+    path = (directory[:-1] if directory.endswith("/") else directory) + "/"
+    return path.startswith(rounds + "/") and len(path) > len(rounds) + 1
+
+
+def entries_rm_or_die(directory: str, kept: Sequence[str], unremoved: str) -> None:
+    """Every entry of <directory> but the names in <kept> deleted, in name
+    order; dies with <unremoved> when <directory> cannot be listed or an
+    entry cannot be removed."""
+    try:
+        names = sorted(os.listdir(directory))
+    except OSError:
+        die(unremoved)
+    for name in names:
+        if name not in kept:
+            rm_rf_or_die(os.path.join(directory, name), unremoved)
+
+
+def dir_reset(directory: str, carry: bool = False) -> None:
+    """A round's working directory made ready to run in: the reset a flow's
+    `spec round-dir` and a standalone review's begin run, keeping bash
+    spec_round_dir_reset's messages. With <carry>, every entry of an
+    existing <directory> but the code map and the settled file is deleted in
+    place, keeping what a round hands the next; without it <directory> is
+    removed whole. Either way it is then created when missing. Dies naming
+    the directory when it cannot, where bash's rm, find or mkdir gave its
+    own error."""
+    unreset = "could not reset the round directory %s" % directory
+    if carry and os.path.isdir(directory):
+        entries_rm_or_die(directory, ROUND_CARRIED, unreset)
+    else:
+        rm_rf_or_die(directory, unreset)
+    mkdir_p_or_die(directory, unreset)
+
+
+def count_parse(arg: str) -> Tuple[int, int]:
+    """A round and the round count, `<k>/<n>`, two positive whole numbers
+    with k no greater than n; dies otherwise."""
+    want = ("want <k>/<n>, a round and the round count, two positive whole numbers, got: %s"
+            % arg)
+    if "/" not in arg:
+        die(want)
+    k, n = arg.split("/", 1)
+    if not plain_positive_number(k) or not plain_positive_number(n):
+        die(want)
+    if int(k) > int(n):
+        die("round %s is past the round count %s" % (k, n))
+    return int(k), int(n)
+
+
+def first_round_sweep(rounds: str, directory: str) -> None:
+    """Round 1's sweep: every entry of the rounds directory <rounds> but
+    round 1's <directory> deleted, so a redone review leaks nothing stale;
+    dies naming <directory> when it cannot, as dir_reset does, where bash's
+    find gave its own error."""
+    entries_rm_or_die(rounds, ("1",), "could not reset the round directory %s" % directory)
+
+
+def carry_into(rounds: str, k: int) -> None:
+    """Copies into round <k>'s directory under <rounds> what round k-1 of a
+    flow's review hands it - the lens setting, the code map and the settled
+    file, each when it exists; dies naming the file when a copy fails. A
+    copy, not a carry in place: every round keeps its own directory for the
+    final session to read its changelog from."""
+    previous = "%s/%d" % (rounds, k - 1)
+    for name in (ROUND_LENS_SETTING,) + ROUND_CARRIED:
+        source = "%s/%s" % (previous, name)
+        if os.path.isfile(source):
+            copy_or_die(source, "%s/%d/%s" % (rounds, k, name),
+                        "cannot copy round %d's %s into %s/%d" % (k - 1, name, rounds, k))

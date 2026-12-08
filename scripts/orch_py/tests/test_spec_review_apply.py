@@ -15,7 +15,6 @@ import subprocess
 import pytest
 
 from conftest import AUTOPILOT_ONLY, flow_state, orch_spec_review, rewrite_lines, snapshot
-from orch import spec_review_apply
 from orch.common import read_raw
 
 BODY = """# Spec
@@ -823,19 +822,6 @@ def test_a_resume_over_an_unreadable_applied_log_stops_naming_it(root, seed, sto
     (d / "applied.log").chmod(0o600)
     assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
     assert snapshot(store) == before
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-@pytest.mark.parametrize("log, mode, want", [
-    ("", 0o600, "nothing"),
-    ("the body of issue #14\n", 0, "unknown (could not read {d}/applied.log)"),
-], ids=["empty", "unreadable"])
-def test_the_already_landed_text_of_an_unreadable_applied_log_is_unknown(tmp_path, log, mode,
-                                                                        want):
-    (tmp_path / "applied.log").write_text(log)
-    (tmp_path / "applied.log").chmod(mode)
-
-    assert spec_review_apply.landed(str(tmp_path)) == want.format(d=tmp_path)
 
 
 def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed, capsys):

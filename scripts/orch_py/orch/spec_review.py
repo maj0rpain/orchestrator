@@ -8,7 +8,7 @@ they live here rather than in skill prose. It reads state.json only when one
 exists (the Flow state reader, orch/flow_state.py), in one read of the flow's
 phase and issue, and never writes it: the issue number is the caller's, and
 the guard only compares. With --carry, given on rounds 2 and later, the reset
-keeps what a round hands the next (orch/spec.py's spec_round_dir_reset).
+keeps what a round hands the next (orch/spec_round.py's dir_reset).
 
 wait is the session's one blocking call for a round's lenses, run in the
 response that starts them, so a lens's hand-back queues behind it instead of
@@ -48,7 +48,7 @@ import sys
 import time
 from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
-from orch import spec, spec_review_apply
+from orch import spec_review_apply, spec_round
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, lines_of, plain_number,
                          read_raw, require_poll_knobs, rm_f_or_die, stdout_write, text_file_write,
                          warn)
@@ -116,7 +116,7 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     # Built from the validated number alone, so the wipe stays inside
     # spec-review/.
     directory = "%s/%s/spec-review/%s" % (root, ORCH_DIR_NAME, issue)
-    spec.spec_round_dir_reset(directory, carry=carry)
+    spec_round.dir_reset(directory, carry=carry)
     stdout_write(directory + "/\n")
     return 0
 
@@ -215,8 +215,8 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
         die("no comments file: %s/comments.md does not exist - fetch it first" % directory)
     plan = ""
     if lens == "fidelity":
-        rounds = spec.spec_rounds_dir(root)
-        if not spec.spec_round_in_flow(directory, rounds):
+        rounds = spec_round.rounds_dir(root)
+        if not spec_round.in_flow(directory, rounds):
             die("the Fidelity lens runs only in a flow's spec review: %s is not under %s/"
                 % (directory, rounds))
         plan = plan_handoff(gh_of(), env, root)
@@ -638,7 +638,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
         die(APPLY_USAGE)
     if not options.round:
         die("--round <k>/<n> is required (%s)" % APPLY_USAGE)
-    spec.spec_round_count_parse(options.round)
+    spec_round.count_parse(options.round)
     issue = options.issue
     if issue and not plain_number(issue):
         die("--issue must be a plain issue number, got: " + issue)
