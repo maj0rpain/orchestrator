@@ -629,11 +629,11 @@ class CommentStore:
             _handoff_comment_retire(self.gh_of(), issue, names, mkstemp)
 
 
-def recorded_issue(root: str, env: Mapping[str, str]) -> str:
+def recorded_issue(root: str, env: Mapping[str, str], code: int = 1) -> str:
     """The flow's recorded issue in the checkout at <root>, the require_issue
-    read of its flow state under <env>: dies with no state, an unreadable
-    one, or no issue recorded."""
-    return require_issue(flow_state_file(root), env)["issue"]
+    read of its flow state under <env>, the one spelling of that read: dies,
+    exit <code>, with no state, an unreadable one, or no issue recorded."""
+    return require_issue(flow_state_file(root), env, code=code)["issue"]
 
 
 def handoff_store(env: Mapping[str, str], root: str, gh_of: Callable[[], object],
@@ -700,8 +700,8 @@ def post_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int:
     handoff_name_check(name)
     if not os.path.isfile(path):
         die("handoff not found: " + path)
+    issue = recorded_issue(root, env)
     state_file = flow_state_file(root)
-    issue = require_issue(state_file, env)["issue"]
     if handoff_check(path, state_file, env, name=name + ".md") != 0:
         die("handoff %s is not valid - nothing posted" % path)
     return 0 if handoff_comment_post(gh_of(), issue, name, path) else 1
@@ -715,7 +715,7 @@ def fetch_verb(argv: List[str], gh_of, env: Mapping[str, str], root: str) -> int
     name, path = _args_or_usage(argv, 2, "fetch <name> <file>")
     _autopilot_only("fetch", env)
     handoff_name_check(name)
-    issue = require_issue(flow_state_file(root), env)["issue"]
+    issue = recorded_issue(root, env)
     status = handoff_comment_write(timeline_read_or_die(gh_of(), issue), name, path)
     if status == Copy.NO_LIVE_COMMENT:
         handoff_comment_missing(issue, name)
