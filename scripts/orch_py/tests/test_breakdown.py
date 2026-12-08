@@ -100,6 +100,15 @@ def test_a_github_state_cannot_read_exits_2_never_none(root, seed, capsys, opera
     assert capsys.readouterr() == ("", message)
 
 
+def test_a_zero_padded_spec_number_reads_the_spec_s_own_save_point(root, seed, capsys):
+    # Offline, with no remotes: only spec #50's save point can answer.
+    save_point(root, 50, "draft.md")
+    seed.offline()
+
+    assert orch_breakdown(root, seed, "state", "050", remotes={}) == 0
+    assert capsys.readouterr() == ("partial\n", "")
+
+
 def test_state_with_no_repo_and_an_empty_save_point_exits_2_naming_the_remedy(
         root, seed, capsys):
     seed.issue(50, "open")
@@ -224,12 +233,21 @@ def test_an_empty_blocked_by_list_means_no_blockers(root, spec, tmp_path, capsys
     assert spec.blockers_of(100) == []
 
 
-def test_blockers_keep_the_draft_s_text_de_duplicated_by_number(root, spec, tmp_path, capsys):
-    # 01 and 1 are one number but two positions: sort -un keeps the first.
+def test_blockers_naming_one_position_twice_are_one_blocker(root, spec, tmp_path, capsys):
+    # 01 and 1 are one position, however the draft writes it.
     text = "@@ ticket 01 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 01,1\ny\n@@ end\n"
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
+    assert spec.blockers_of(101) == [100]
+
+
+def test_a_zero_padded_blocker_names_the_ticket_at_its_position(root, spec, tmp_path, capsys):
+    text = "@@ ticket 1 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 01\ny\n@@ end\n"
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
+
+    assert capsys.readouterr() == ("100\n101\n", "")
     assert spec.blockers_of(101) == [100]
 
 
@@ -259,6 +277,7 @@ HINT = " - a body line starting with @@ is written \\@@"
     ("@@ ticket 1\nb\n@@ end\n", "line 1: ticket 1 has no title"),
     ("@@ ticket 1   \nb\n@@ end\n", "line 1: ticket 1 has no title"),
     ("@@ ticket 1 A\n@@ end\n\n@@ ticket 1 B\n@@ end\n", "line 4: ticket 1 appears twice"),
+    ("@@ ticket 1 A\n@@ end\n@@ ticket 01 B\n@@ end\n", "line 3: ticket 1 appears twice"),
     ("intro\n@@ ticket 1 A\n@@ end\n", "line 1: text outside a ticket block"),
     ("@@ ticket 1 A\n@@ end\n@@ end\n", "line 3: text outside a ticket block"),
     ("@@ ticket 1 A\nok\n@@ end\n@@ ticket 2 B\n@@ note hi\n@@ end\n",
@@ -295,8 +314,6 @@ def test_a_malformed_draft_dies_naming_its_line_and_saves_nothing(
     ("@@ ticket 1 A\n@@ blocked-by 1\nx\n@@ end\n", "ticket 1 is blocked by itself"),
     ("@@ ticket 1 A\n@@ blocked-by 7\nx\n@@ end\n",
      "ticket 1 is blocked by 7, which is no ticket of the draft"),
-    ("@@ ticket 1 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 01\nx\n@@ end\n",
-     "ticket 2 is blocked by 01, which is no ticket of the draft"),
     # Checked in draft order: ticket 1's unknown blocker before ticket 2's
     # self-block.
     ("@@ ticket 1 A\n@@ blocked-by 9\n@@ end\n@@ ticket 2 B\n@@ blocked-by 2\n@@ end\n",
@@ -374,6 +391,19 @@ def test_a_resume_links_a_ticket_recorded_created_and_never_creates_it_again(
     assert save_point_left(root) == (
         "1 100 created\n1 100 linked\n2 101 created\n2 101 linked\n3 102 created\n"
         "3 102 linked\n", True)
+
+
+def test_a_zero_padded_spec_number_resumes_from_the_spec_s_own_save_point(
+        root, spec, tmp_path, capsys):
+    seed_save_point(root, spec, DRAFT, "1 100 created\n1 100 linked\n2 101 created\n",
+                    (100, "First", True, ()), (101, "Second", False, ()))
+
+    assert orch_breakdown(root, spec, "publish", "050", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    assert [spec.title_of(n) for n in (102, 103)] == ["Third", None]
+    assert save_point_left(root)[1]
+    assert not (root / ".orchestrator" / "breakdown" / "050").exists()
 
 
 def test_the_last_numbers_line_for_a_position_wins(root, spec, tmp_path, capsys):
