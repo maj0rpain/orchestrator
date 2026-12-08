@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.65
+
+The autopilot container's ten read-only default-start checks now share one start: one test makes the default start through the entrypoint's `main` and asserts every check on what it left, instead of ten tests each paying for the same start. Every case stays asserted at the same seam. No behaviour change.
+
 ## 7.3.64
 
 Five skill passages now say what the code does: the spec review's "A retire holds for every later round" bullet says a later round with no edit applied records **Not checked - no edit applied**; the review termination reference's `failing` bullet gives the **Required check** meaning, every check on the PR's head commit when the base branch's protection names none; the `03-implement.md` handoff template says `pr open` writes `Closes #<issue>` into the default branch and `Refs #<issue>` into any other base; the spec-phase reference says step 5 sees `breakdown state` print `none` after a retire; and `/orchestrator:questions` handles a `stop` line with an empty URL field, showing the phase alone and still offering `autopilot resume`. No behaviour change.
