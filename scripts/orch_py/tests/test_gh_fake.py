@@ -572,6 +572,79 @@ def test_a_stored_empty_closing_line_is_skipped(seed, store):
         MergedPr(4, "topic", "1970-01-01T00:00:00Z", (5, 7), False)]
 
 
+def seed_parent_of_blocked(seed, store, *blockers):
+    """Issue #4 under parent #9, blocked by #5 and #7, its blocked_by/4 holding
+    <blockers>, one a line, as given."""
+    for n in (4, 5, 7, 9):
+        seed.issue(n, "open")
+    seed.sub_issue(9, 4)
+    write(store, "blocked_by/4", *blockers)
+
+
+@pytest.mark.parametrize("read", [
+    lambda gh: gh.blockers(4),
+    lambda gh: gh.blockers_states(4),
+    lambda gh: gh.sub_issues(9),
+], ids=["blockers", "blockers-states", "sub-issues"])
+@pytest.mark.parametrize("line, message", [
+    ("+5", "issue #4's stored blocker is '+5'"),
+    (" 5", "issue #4's stored blocker is ' 5'"),
+    ("x", "issue #4's stored blocker is 'x'"),
+], ids=["signed", "spaced", "word"])
+def test_a_stored_blocker_that_is_not_a_plain_number_fails_as_gh_does(seed, store, line,
+                                                                      message, read):
+    seed_parent_of_blocked(seed, store, "5", line)
+
+    with pytest.raises(GhFailed) as failed:
+        read(fake(store))
+
+    assert failed.value.stderr == message
+
+
+def seed_parent_listing(seed, store, *subs):
+    """Issues #4, #5, #7 and #9, #9's subs/9 holding <subs>, one a line, as
+    given."""
+    for n in (4, 5, 7, 9):
+        seed.issue(n, "open")
+    write(store, "subs/9", *subs)
+
+
+@pytest.mark.parametrize("read", [
+    lambda gh: gh.sub_issues(9),
+    lambda gh: gh.issue_parent(4),
+], ids=["sub-issues", "issue-parent"])
+@pytest.mark.parametrize("line, message", [
+    ("+5", "issue #9's stored sub-issue is '+5'"),
+    (" 5", "issue #9's stored sub-issue is ' 5'"),
+    ("x", "issue #9's stored sub-issue is 'x'"),
+], ids=["signed", "spaced", "word"])
+def test_a_stored_sub_issue_that_is_not_a_plain_number_fails_as_gh_does(seed, store, line,
+                                                                        message, read):
+    seed_parent_listing(seed, store, "4", line)
+
+    with pytest.raises(GhFailed) as failed:
+        read(fake(store))
+
+    assert failed.value.stderr == message
+
+
+def test_a_stored_blocker_or_sub_issue_with_a_leading_zero_reads_as_its_number(seed, store):
+    seed_parent_of_blocked(seed, store, "05")
+    write(store, "subs/9", "05")
+    gh = fake(store)
+
+    assert (gh.blockers(4), gh.sub_issues(9)) == ([5], [SubIssue(5, "OPEN", 0)])
+
+
+def test_a_stored_empty_blocker_or_sub_issue_line_is_skipped(seed, store):
+    seed_parent_of_blocked(seed, store, "5", "", "7")
+    write(store, "subs/9", "4", "", "5")
+    gh = fake(store)
+
+    assert (gh.blockers(4), gh.sub_issues(9)) == (
+        [5, 7], [SubIssue(4, "OPEN", 2), SubIssue(5, "OPEN", 0)])
+
+
 def test_a_pr_number_the_store_does_not_hold_fails_as_gh_does(store):
     for read in (lambda gh: gh.pr_body(9), lambda gh: gh.pr_comments(9)):
         with pytest.raises(GhFailed) as failed:

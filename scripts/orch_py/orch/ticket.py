@@ -15,8 +15,9 @@ name it had there, with its messages and its order of steps, and no bash
 code calls into it. One departure: close, report, reset, retire and reclaim
 read their number argument in canonical form (canonical_number), so the
 messages and paths naming it give it without leading zeros, where bash kept
-them as written; parent, block, unblock, exists and publish keep it as
-written.
+them as written; parent, next, list, block, unblock, exists and publish
+keep it as written; and merge refuses a number with a leading zero
+(ticket_worktree_number).
 
 run(argv, root) takes the arguments after `ticket`, as orch.sh hands them on,
 and returns the exit code; every error dies through orch.common.die. Its verbs
