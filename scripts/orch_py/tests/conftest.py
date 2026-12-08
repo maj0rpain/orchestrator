@@ -1530,8 +1530,7 @@ REPOSITORY_OVERRIDES = (
 )
 
 # The variables that would change what a test resolves or runs against: the
-# caller's repo and host, the gh fake's knobs, its limit wait, git's own
-# repository overrides.
+# caller's repo and host, the gh fake's knobs, its limit wait.
 CLEARED = (
     "GH_REPO",
     "GH_HOST",
@@ -1546,15 +1545,15 @@ CLEARED = (
     "JUNIE_SHIM_PATH",
     "ANTIGRAVITY_AGENT",
     "ANTIGRAVITY_CONVERSATION_ID",
-    *REPOSITORY_OVERRIDES,
 )
 
 
-@contextlib.contextmanager
-def repository_overrides_cleared():
-    """git's repository overrides deleted for the block's span: a
-    module-scoped template's build, which runs before clean_env deletes
-    them for each test."""
+@pytest.fixture(scope="session", autouse=True)
+def repository_overrides_unset():
+    """git's repository overrides deleted for the whole session. pytest sets
+    a session-scoped autouse fixture up before every other fixture, in each
+    xdist worker too, so no fixture of any scope builds its repository in the
+    caller's."""
     with pytest.MonkeyPatch.context() as patch:
         for name in REPOSITORY_OVERRIDES:
             patch.delenv(name, raising=False)

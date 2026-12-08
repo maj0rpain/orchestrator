@@ -15,7 +15,7 @@ import pytest
 
 from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_orchestrator, fake,
                       git_identity, git_of, hold_flow, origin_main_clone, outcome, record_base,
-                      repository_overrides_cleared, run_git, state_json, tip)
+                      run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git
 
@@ -47,19 +47,18 @@ class Repo(NamedTuple):
 def repo_template(tmp_path_factory):
     """The repo fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("repo")
-        root, branched = origin_main_clone(base, {"a.txt": "a\n"})
-        origin, pusher = base / "origin.git", base / "pusher"
-        git_identity(root)
-        exclude_orchestrator(root)
-        run_git(root, "checkout", "-q", "--no-track", "-b", FLOW, "refs/remotes/origin/main")
-        record_base(root, FLOW, "main", branched)
-        hold_flow(root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
-                  base_sha=branched)
-        committed(root, {"work.txt": "work\n"}, "work on the branch")
-        run_git(base, "clone", "-q", str(origin), str(pusher))
-        git_identity(pusher)
+    base = tmp_path_factory.mktemp("repo")
+    root, branched = origin_main_clone(base, {"a.txt": "a\n"})
+    origin, pusher = base / "origin.git", base / "pusher"
+    git_identity(root)
+    exclude_orchestrator(root)
+    run_git(root, "checkout", "-q", "--no-track", "-b", FLOW, "refs/remotes/origin/main")
+    record_base(root, FLOW, "main", branched)
+    hold_flow(root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
+              base_sha=branched)
+    committed(root, {"work.txt": "work\n"}, "work on the branch")
+    run_git(base, "clone", "-q", str(origin), str(pusher))
+    git_identity(pusher)
     return base
 
 
