@@ -8,9 +8,11 @@ repo root as its root), then on a .sh file shellcheck's at warning severity,
 run from the repo root when shellcheck is on PATH.
 
 A Bash call is checked the same way on every .md or .sh file it changed in the
-checkout holding its cwd. PreToolUse snapshots that checkout's dirty and
-untracked files with their content hashes (Git.dirty_file_hashes: one status
-listing and at most one hash run, whatever the number of dirty files) into
+checkout holding its cwd, each judged with that checkout's root as its root,
+so no file costs a root lookup of its own. PreToolUse snapshots that
+checkout's dirty and untracked files with their content hashes
+(Git.dirty_file_hashes: one status listing and at most one hash run, whatever
+the number of dirty files) into
 $TMPDIR/orch-width-hook-<session>-<tool use> (/tmp when TMPDIR is unset or
 empty; every byte of "<session>-<tool use>" outside [A-Za-z0-9_-] mapped to _).
 Its first line is "root<TAB><checkout root>", then one "<hash><TAB><path>"
@@ -25,8 +27,10 @@ so a name invalid in UTF-8 is checked and named as it is.
 
 Findings go to stderr and the hook exits 2; every other case - and every
 unexpected failure - exits 0 with no output, and it never blocks a call. It
-reads its payload as JSON with the standard library, needing no jq. A pure
-port of the deleted bash hook.
+reads its payload as JSON with the standard library, needing no jq. A port of
+the deleted bash hook, save one difference: that hook judged each file a Bash
+call changed by the file's own repo root, where this one uses the checkout's
+root, so a file under a nested repo is judged by the outer checkout's coverage.
 """
 from __future__ import annotations
 
@@ -65,16 +69,18 @@ def shellcheck_runner(env: Mapping[str, str]) -> Shellcheck:
     return runner
 
 
-def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
-    """The findings for <file>: its width findings, plus shellcheck's on a
-    .sh file, each from its own repo root, joined by newlines with no
-    trailing one; "" for a file that is not a regular .md or .sh file, or is
-    outside a repo. The one check both the Edit and the Bash path call."""
-    if not file or not os.path.isfile(file) or not file.endswith((".md", ".sh")):
-        return ""
-    root = git.toplevel_at(os.path.dirname(file) or ".")
-    if not root:
-        return ""
+def _checkable(file: str) -> bool:
+    """Whether <file> is a regular .md or .sh file, the one kind the hook
+    checks."""
+    return bool(file) and os.path.isfile(file) and file.endswith((".md", ".sh"))
+
+
+def check_file_in(root: str, file: str, shellcheck: Shellcheck) -> str:
+    """The findings for <file>, a regular .md or .sh file inside the repo at
+    <root>: its width findings, named by its path inside <root>, plus
+    shellcheck's on a .sh file, run from <root>, joined by newlines with no
+    trailing one. <root> is taken as given, and no root is looked up: the
+    Bash path passes the root its snapshot records."""
     found = [line.decode("utf-8", "surrogateescape")
              for line in width.files_findings([file], root)]
     if file.endswith(".sh"):
@@ -84,6 +90,19 @@ def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
             if said:
                 found.append(said)
     return "\n".join(found)
+
+
+def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
+    """The Edit path's check: check_file_in's findings for <file>, judged by
+    its own repo root, which one lookup (<git>'s toplevel_at of the file's
+    directory) gives; "" for a file that is not a regular .md or .sh file,
+    or is outside a repo, which costs no lookup when it is not one."""
+    if not _checkable(file):
+        return ""
+    root = git.toplevel_at(os.path.dirname(file) or ".")
+    if not root:
+        return ""
+    return check_file_in(root, file, shellcheck)
 
 
 def _report(findings: str) -> Result:
@@ -124,9 +143,11 @@ def _snapshot(snap: str, cwd: str, git: Git) -> None:
 
 
 def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
-    """PostToolUse: the findings of every file listed dirty now whose line
-    the snapshot at <snap> lacks, joined by newlines; "" when <cwd> is not in
-    the checkout the snapshot records, or the listing fails."""
+    """PostToolUse: the findings of every regular .md or .sh file listed
+    dirty now whose line the snapshot at <snap> lacks, each judged by the
+    snapshot's root, joined by newlines; "" when <cwd> is not in the checkout
+    the snapshot records, or the listing fails. The cwd check is its one root
+    lookup."""
     recorded = read_bytes(snap)
     head = recorded.split(b"\n", 1)[0]
     if not cwd or not head.startswith(b"root\t"):
@@ -142,7 +163,10 @@ def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
     for hash_, path in listing:
         if _entry(hash_, path)[:-1] in before:
             continue
-        findings = check_file(os.path.join(root, path), git, shellcheck)
+        file = os.path.join(root, path)
+        if not _checkable(file):
+            continue
+        findings = check_file_in(root, file, shellcheck)
         if findings:
             found.append(findings)
     return "\n".join(found)

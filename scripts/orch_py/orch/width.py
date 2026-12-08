@@ -33,7 +33,7 @@ import locale
 import os
 import re
 import stat
-from typing import List, Optional, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Union
 
 from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
 from orch.git import Git
@@ -175,15 +175,29 @@ def _physical(directory: bytes) -> bytes:
     return os.path.realpath(directory or b".")
 
 
+def _repo_top(reader: Git, repos: Dict[bytes, Optional[bytes]],
+              directory: bytes) -> Optional[bytes]:
+    """The physical root of the repo holding <directory>, a physical
+    directory; None when it is in no repo. Looked up through <reader> the
+    first time, then read from <repos>, which keeps every answer."""
+    if directory not in repos:
+        repo = reader.toplevel_at(os.fsdecode(directory))
+        repos[directory] = None if repo is None else _physical(os.fsencode(repo))
+    return repos[directory]
+
+
 def files_findings(
     files: Sequence[StrOrBytesPath], root: Optional[StrOrBytesPath] = None
 ) -> List[bytes]:
     """The findings of each of <files> in turn, each named by its path inside
     <root> (a directory, resolved physically), else inside its own repo root
     as git reads it; a file that is not a regular file, lies outside its root
-    or is not covered gives none."""
+    or is not covered gives none. Given <root>, it looks up no repo root;
+    without one, it looks up each distinct physical directory's root once per
+    call, a directory in no repo included."""
     given = None if root is None else _physical(os.fsencode(root))
     reader = Git() if given is None else None
+    repos: Dict[bytes, Optional[bytes]] = {}
     findings: List[bytes] = []
     for file in files:
         path = os.fsencode(file)
@@ -191,12 +205,9 @@ def files_findings(
             continue
         directory = _physical(os.path.dirname(path))
         absolute = os.path.join(directory, os.path.basename(path))
-        top = given
+        top = given if given is not None else _repo_top(reader, repos, directory)
         if top is None:
-            repo = reader.toplevel_at(os.fsdecode(directory))
-            if repo is None:
-                continue
-            top = _physical(os.fsencode(repo))
+            continue
         if not absolute.startswith(top + b"/"):
             continue
         rel = absolute[len(top) + 1:]
