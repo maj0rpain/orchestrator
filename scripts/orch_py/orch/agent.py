@@ -26,6 +26,7 @@ from orch.common import (
     exclude_line,
     file_lines,
     lines_of,
+    lines_print,
     mkdir_p_or_die,
     read_raw,
     rm_f_or_die,
@@ -388,7 +389,7 @@ def agent_role_values(cache: ConfigCache, host: str, role: str, sep: str) -> str
 def _roles(args: List[str]) -> int:
     if args:
         die("usage: orch.sh agent roles")
-    sys.stdout.write("".join(role + "\n" for role in AGENT_ROLES))
+    lines_print(AGENT_ROLES)
     return 0
 
 

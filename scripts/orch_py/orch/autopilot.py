@@ -42,8 +42,8 @@ from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, 
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (capture, comment_text_or_die, die, exit_status, file_write_atomic,
-                         is_positive_int, lines_of, plain_number, read_raw, read_text, rm_f,
-                         stderr_write, stdout_write, subshell, temp_text_file, warn)
+                         is_positive_int, lines_of, lines_print, plain_number, read_raw, read_text,
+                         rm_f, stderr_write, stdout_write, subshell, temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
                              require_state_exists, state_write_many)
@@ -249,7 +249,7 @@ def candidates_args(args: List[str]) -> Tuple[str, int, List[int]]:
 
 def settings_verb(ap: Autopilot) -> int:
     """`autopilot settings`: the setting names, one a line, in show order."""
-    stdout_write("".join(name + "\n" for name in AUTOPILOT_SETTING_NAMES))
+    lines_print(AUTOPILOT_SETTING_NAMES)
     return 0
 
 

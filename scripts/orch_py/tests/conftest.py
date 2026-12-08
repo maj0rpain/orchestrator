@@ -32,8 +32,8 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, finding_triage, issue, pr, review, review_pass, spec_review,
-                  ticket_worktree, verification)
+from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
+                  spec_review, ticket_worktree, verification)
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, Worktree
@@ -1103,6 +1103,18 @@ def unmakeable_wait_folder(root):
     """<root>'s wait folder path taken by a file, so it cannot be made."""
     (root / ".orchestrator").mkdir()
     (root / ".orchestrator" / "wait").write_text("a file\n")
+
+
+@pytest.fixture
+def issue_bound(monkeypatch):
+    """The Handoff store's default issue read (orch.handoff.recorded_issue)
+    made one that fails: a noun passes under it only when it binds the issue
+    it read itself."""
+
+    def unread(root, env):
+        raise AssertionError("the Handoff store read the flow's issue its caller holds")
+
+    monkeypatch.setattr(handoff, "recorded_issue", unread)
 
 
 def died_of(capsys, run):

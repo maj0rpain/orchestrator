@@ -2,7 +2,7 @@
 gh fake, with the checkout and its state.json under tmp_path, each checked by
 its stdout, its `orch:` message, its exit code and the PR's draft flag in the
 store - as the bash pr draft and pr ready answered. pr ready's CI gate is
-orch/review.py's ci_ready_gate."""
+the CI module's ci_ready_gate (orch/ci.py)."""
 from __future__ import annotations
 
 import pytest
