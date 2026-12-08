@@ -5,9 +5,10 @@ orch/spec_review.py's. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save two refusals new since the
-bash cutover (#4751): a rerun on a complete round, and on a stranded one
-whose writes landed with no saved answer to resume them.
+messages, exit codes and order of checks - save the messages of two
+refusals, new since the bash cutover (#4751): a rerun on a complete round,
+and on a stranded one whose writes landed with no saved answer to resume
+them - bash refused both already, through its non-empty applied.log guard.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
@@ -54,7 +55,7 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decl
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
 from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_COMPLETE, Round,
-                             label_changelog, label_retire)
+                             RoundState, label_changelog, label_retire)
 
 # The value options of apply (orch/spec_review.py's APPLY_VALUE_OPTIONS)
 # whose value is a file the saved answer copies into the round directory.
@@ -150,7 +151,7 @@ def saved_answer(directory: str) -> Tuple[str, List[str]]:
         die("no such directory: " + directory)
     directory = directory[:-1] if directory.endswith("/") else directory
     this_round = Round(directory)
-    if this_round.state() != "applying":
+    if this_round.state() is not RoundState.APPLYING:
         die("--resume: %s holds no %s - there is no apply to resume; run apply with its answer"
             % (directory, ROUND_APPLY_ANSWER))
     return directory, this_round.load_answer()
@@ -203,14 +204,14 @@ def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
     is the run's `<k>/<n>`, for the resume it points to."""
     directory = this_round.directory
     round_state = this_round.state()
-    if round_state == "applying":
+    if round_state is RoundState.APPLYING:
         die("%s holds the answer of an apply that died - run spec-review apply %s --resume"
             " --round %s to resume it"
             % (this_round.path(ROUND_APPLY_ANSWER), directory, round_count))
-    if round_state == "complete":
+    if round_state is RoundState.COMPLETE:
         die("%s holds %s - this round's answer is applied and its changelog posted; run the"
             " next round, if the review has one" % (directory, ROUND_COMPLETE))
-    if round_state == "stranded":
+    if round_state is RoundState.STRANDED:
         die("%s records writes that already landed: %s, but no saved answer resumes them"
             " and no %s closes the round - apply refuses to run again; start the round over"
             " in a fresh round directory"

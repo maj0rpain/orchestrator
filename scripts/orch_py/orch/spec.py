@@ -224,9 +224,9 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
         return 1
     rounds = spec_round.rounds_dir(root)
     round_state = spec_round.Round("%s/%d" % (rounds, k)).state()
-    if round_state in ("applying", "waiting"):
-        stdout_write("%d %d %s\n" % (k, n, round_state))
-    elif round_state in ("open", "stranded"):
+    if round_state in (spec_round.RoundState.APPLYING, spec_round.RoundState.WAITING):
+        stdout_write("%d %d %s\n" % (k, n, round_state.value))
+    elif round_state in (spec_round.RoundState.OPEN, spec_round.RoundState.STRANDED):
         stdout_write("%d %d\n" % (k, n))
     elif k < n:
         stdout_write("%d %d\n" % (k + 1, n))
