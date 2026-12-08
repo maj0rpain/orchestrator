@@ -195,6 +195,26 @@ def _held_blocks(result) -> str:
     return "".join(lens_lines + item_lines)
 
 
+def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
+    """apply without --resume runs only on an open or waiting round: dies
+    naming any other state of <this_round>, before any write; <round_count>
+    is the run's `<k>/<n>`, for the resume it points to."""
+    directory = this_round.directory
+    round_state = this_round.state()
+    if round_state == "applying":
+        die("%s/%s holds the answer of an apply that died - run spec-review apply %s --resume"
+            " --round %s to resume it"
+            % (directory, ROUND_APPLY_ANSWER, directory, round_count))
+    if round_state == "complete":
+        die("%s holds %s - this round's answer is applied and its changelog posted; run the"
+            " next round, if the review has one" % (directory, ROUND_COMPLETE))
+    if round_state == "stranded":
+        die("%s/%s records writes that already landed: %s, but no saved answer resumes them"
+            " and no %s closes the round - apply refuses to run again; start the round over"
+            " in a fresh round directory"
+            % (directory, ROUND_APPLIED_LOG, this_round.landed(), ROUND_COMPLETE))
+
+
 def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                  env: Mapping[str, str], root: str) -> int:
     """apply's run once orch/spec_review.py's apply has parsed and checked
@@ -208,20 +228,8 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         die("no such directory: " + directory)
     directory = directory[:-1] if directory.endswith("/") else directory
     this_round = Round(directory)
-    # Without --resume apply runs only on an open or waiting round.
-    round_state = "" if resume else this_round.state()
-    if round_state == "applying":
-        die("%s/%s holds the answer of an apply that died - run spec-review apply %s --resume"
-            " --round %s to resume it"
-            % (directory, ROUND_APPLY_ANSWER, directory, options.round))
-    if round_state == "complete":
-        die("%s holds %s - this round's answer is applied and its changelog posted; run the"
-            " next round, if the review has one" % (directory, ROUND_COMPLETE))
-    if round_state == "stranded":
-        die("%s/%s records writes that already landed: %s, but no saved answer resumes them"
-            " and no %s closes the round - apply refuses to run again; start the round over"
-            " in a fresh round directory"
-            % (directory, ROUND_APPLIED_LOG, this_round.landed(), ROUND_COMPLETE))
+    if not resume:
+        _refuse_unrunnable(this_round, options.round)
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
     # first holds the fundamental items back and writes nothing else, the run
     # after the reply, finding fundamental.md, applies the whole batch.

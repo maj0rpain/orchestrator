@@ -209,9 +209,9 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
     fundamental items back for the human's answer (autopilot), else `<k>
     <n>`, the marker's k - a stranded round's too, which apply then refuses
     - or k+1 once round k's directory holds round-complete - or `done <n>`
-    once round n's does. Exit 1, printing
-    nothing, when there is no marker or it names another issue; every
-    failure is exit 2, so a caller never reads one as "no marker"."""
+    once round n's does. Exit 1, printing nothing, when there is no marker
+    or it names another issue; every failure is exit 2, so a caller never
+    reads one as "no marker"."""
     if args:
         die("usage: orch.sh spec round", 2)
     state = require_state_read(flow_state_file(root), env, ("issue", "phase"), 2)
