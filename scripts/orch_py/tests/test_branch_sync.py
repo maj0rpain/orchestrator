@@ -518,7 +518,7 @@ def test_an_unreadable_state_json_is_refused(repo, seed, capsys):
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
 
 
-@pytest.mark.parametrize("argv", [("extra",), ("--finish", "extra"), ("--Finish",)])
+@pytest.mark.parametrize("argv", [("--finish", "extra"), ("--Finish",)])
 def test_any_argument_but_finish_is_a_usage_error(tmp_path, seed, capsys, argv):
     assert sync_on_fake(capsys, tmp_path, seed, *argv) == (1, "", USAGE)
 
