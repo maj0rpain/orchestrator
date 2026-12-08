@@ -29,7 +29,6 @@ from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso, 
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
@@ -183,21 +182,21 @@ class Ticker:
             proc_add(self.proc, LIVE_PID + n, START)
             self.put("run/%d.pid" % n, "%d %s\n" % (LIVE_PID + n, START))
 
-    def tick(self, *argv, gh_class=None, pin_git=None):
+    def tick(self, *argv, gh_class=None):
         """`orch.sh autopilot tick <argv>` on a counting gh fake (a
-        <gh_class> when given), its repo pin on <pin_git> when given, else
-        on the checkout's git adapter: its exit code."""
+        <gh_class> when given), its repo pin on the checkout's git adapter:
+        its exit code."""
         fake_class = gh_class or ClaimListingCountingGh
-        self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, pin_git or self.git),
+        self.gh = fake_class(self.store, self.env, pin=RepoPin(self.env, self.git),
                              sleep=lambda _: None, now=self.clock)
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
-    def tick_run(self, sleep=None):
+    def tick_run(self, sleep=lambda _: None):
         """A TickRun on this checkout as its main checkout, at the fixed
-        clock, its sleep <sleep> when given."""
+        clock, its sleep <sleep>."""
         ap = autopilot.Autopilot(self.main, self.git, self.env, None, None, self.clock,
-                                 self.children, **({"sleep": sleep} if sleep else {}))
+                                 self.children, sleep)
         return autopilot.TickRun(ap, self.main, None)
 
     def github_paused(self):
@@ -207,10 +206,14 @@ class Ticker:
 
     def github_pause_wait(self, wait=0):
         """autopilot.github_pause_wait, called directly on a TickRun on this
-        checkout with ORCH_GH_LIMIT_WAIT unset: the seconds it slept."""
-        del self.env["ORCH_GH_LIMIT_WAIT"]
+        checkout, its Autopilot on a copy of the env with ORCH_GH_LIMIT_WAIT
+        unset: the seconds it slept."""
+        env = dict(self.env)
+        env.pop("ORCH_GH_LIMIT_WAIT")
         slept = []
-        autopilot.github_pause_wait(self.tick_run(slept.append), wait)
+        tick_run = self.tick_run(slept.append)
+        tick_run.ap.env = env
+        autopilot.github_pause_wait(tick_run, wait)
         return slept
 
     def labels(self, n):
@@ -609,34 +612,15 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
     assert "logs/10-spec-20250101-000000.log" in t.seed.comments_of(10)[-1]
 
 
-def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, capsys):
+def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, monkeypatch, capsys):
     t.seed.issue(5, "open", "orch:spec", "orch:running")
     t.claim(5)
     t.seed.issue(6, "open", "orch:spec", "orch:running")
     t.claim(6)
     t.seed.issue(60, "open", "orch:done")
     t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
-
-    assert t.tick() == 0
-    err = capsys.readouterr().err
-    assert "could not stop issue #5 - its claim stays held" in err
-    assert "issue #6" not in err
-    assert t.text("github-limit") is not None
-    assert (t.seed.claim_held(6), t.labels(6)) == (True, ["orch:running", "orch:spec"])
-    assert t.gh.done_reads == 0
-
-
-def test_a_stale_stop_that_meets_a_github_limit_finds_the_main_checkout_only_once(
-        t, monkeypatch, capsys):
-    t.seed.issue(5, "open", "orch:spec", "orch:running")
-    t.claim(5)
-    t.seed.issue(6, "open", "orch:spec", "orch:running")
-    t.claim(6)
-    t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
-    # The gh adapter's own limit record finds the main checkout through its
-    # pin's git adapter: a FakeGit of its own, so it is not counted.
-    pin_git = FakeGit(remotes=t.git.remotes, toplevel=t.main)
-    pin_git.seed("main_checkout", answer=t.main)
+    # The gh fake's pin shares the tick's git adapter, so the lookups its
+    # limit record would make are counted with tick_verb's.
     lookups = []
     main_checkout = t.git.main_checkout
 
@@ -646,9 +630,13 @@ def test_a_stale_stop_that_meets_a_github_limit_finds_the_main_checkout_only_onc
 
     monkeypatch.setattr(t.git, "main_checkout", counted)
 
-    assert t.tick(pin_git=pin_git) == 0
-    assert "issue #6" not in capsys.readouterr().err
+    assert t.tick() == 0
+    err = capsys.readouterr().err
+    assert "could not stop issue #5 - its claim stays held" in err
+    assert "issue #6" not in err
     assert t.text("github-limit") is not None
+    assert (t.seed.claim_held(6), t.labels(6)) == (True, ["orch:running", "orch:spec"])
+    assert t.gh.done_reads == 0
     assert len(lookups) == 1
 
 
