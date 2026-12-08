@@ -23,7 +23,7 @@ from orch.autopilot import epoch_iso
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Worktree
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
-from orch.review import MALFORMED_SHAPE
+from orch.review_record import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
 
 ORIGIN = "https://github.com/acme/widgets.git"
