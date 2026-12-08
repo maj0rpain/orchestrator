@@ -8,7 +8,9 @@ teardown's refusals and its two failure results. The cases that read no
 real git state - every argument and usage refusal of `add`, `list` and
 `remove`, the unknown-op refusal and remove's refusal of a ticket with no
 worktree at all - run through fake_tw instead, on a FakeGit listing no
-worktrees."""
+worktrees. list's refusal of an unreadable checkout list runs through
+ticket_worktree.run on a FakeGit too, whose unseeded worktree list answers
+None."""
 from __future__ import annotations
 
 import os
@@ -21,7 +23,7 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, wt_path)
 from orch import ticket_worktree
-from orch.git import Git, GitFailure
+from orch.git import FakeGit, Git, GitFailure
 
 
 def fake_tw(root, *argv):
@@ -198,10 +200,10 @@ def test_list_with_no_ticket_worktrees_prints_nothing(ticket_repo, capsys):
     assert capsys.readouterr() == ("", "")
 
 
-def test_list_dies_when_the_checkouts_cannot_be_read(ticket_repo, capsys, monkeypatch):
-    monkeypatch.setattr(Git, "worktree_list", lambda self: None)
+def test_list_dies_when_the_checkouts_cannot_be_read(root, capsys):
+    git = FakeGit(toplevel=str(root))
 
-    assert died_of(capsys, lambda: orch_tw("list")) == (
+    assert died_of(capsys, lambda: ticket_worktree.run(["list"], str(root), git=git)) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
 
 

@@ -3,7 +3,9 @@ module's run, against real repositories with a real bare origin under
 tmp_path: a base sync's logic is git's merge, merge-base and push, which a
 fake would only restate. Checked through tips, merge parents, git config,
 state.json and what reached the bare origin; each expected message, exit
-code and order of checks is the verb's contract, verbatim."""
+code and order of checks is the verb's contract, verbatim. The usage errors
+read no git state, so they run through sync_on_fake instead, on a FakeGit at
+tmp_path whose unseeded current branch presents a detached HEAD."""
 from __future__ import annotations
 
 import json
@@ -15,7 +17,7 @@ from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_
                       git_identity, git_of, hold_flow, origin_main_clone, outcome, record_base,
                       repository_overrides_cleared, run_git, state_json, tip)
 from orch import branch as module
-from orch.git import Git
+from orch.git import FakeGit, Git
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"
@@ -85,6 +87,14 @@ def sync(capsys, repo, seed, *argv):
     """`orch.sh branch sync <argv>` in the checkout: (exit, stdout, stderr)."""
     return outcome(capsys, lambda: module.run(
         ["sync", *argv], str(repo.root), gh=fake(seed), git=Git(cwd=str(repo.root)), env={}))
+
+
+def sync_on_fake(capsys, tmp_path, seed, *argv):
+    """`orch.sh branch sync <argv>` on a FakeGit at <tmp_path> whose current
+    branch is unseeded, so HEAD reads as detached: (exit, stdout, stderr)."""
+    return outcome(capsys, lambda: module.run(
+        ["sync", *argv], str(tmp_path), gh=fake(seed), git=FakeGit(toplevel=str(tmp_path)),
+        env={}))
 
 
 def synced(branch, tip_sha):
@@ -514,15 +524,14 @@ def test_an_unreadable_state_json_is_refused(repo, seed, capsys):
 
 
 @pytest.mark.parametrize("argv", [("extra",), ("--finish", "extra"), ("--Finish",)])
-def test_any_argument_but_finish_is_a_usage_error(repo, seed, capsys, argv):
-    assert sync(capsys, repo, seed, *argv) == (1, "", USAGE)
+def test_any_argument_but_finish_is_a_usage_error(tmp_path, seed, capsys, argv):
+    assert sync_on_fake(capsys, tmp_path, seed, *argv) == (1, "", USAGE)
 
 
-def test_an_argument_is_a_usage_error_before_the_detached_head(repo, seed, capsys):
-    # Both its first checks broken: the argument and the detached HEAD.
-    run_git(repo.root, "checkout", "-q", "--detach")
-
-    assert sync(capsys, repo, seed, "extra") == (1, "", USAGE)
+def test_an_argument_is_a_usage_error_before_the_detached_head(tmp_path, seed, capsys):
+    # Both its first checks broken: the argument and the detached HEAD the
+    # FakeGit's unseeded current branch presents.
+    assert sync_on_fake(capsys, tmp_path, seed, "extra") == (1, "", USAGE)
 
 
 def test_a_base_sha_git_will_not_record_ends_the_run_with_git_s_refusal(repo, seed, capsys):
