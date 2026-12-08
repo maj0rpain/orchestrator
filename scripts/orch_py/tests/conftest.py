@@ -681,19 +681,35 @@ TICKET_PARENT = "orch/5-feature"
 TICKET7 = TICKET_PARENT + "--t7"
 
 
-@pytest.fixture
-def ticket_repo(tmp_path, monkeypatch):
-    """A clone of a bare origin with one commit on its
-    default branch pushed, then TICKET_PARENT checked out with a feature.txt
-    commit of its own, git's identity set; the process's working directory:
-    its root, resolved."""
-    root = tmp_path.resolve() / "repo"
-    origin_clone(tmp_path / "origin.git", root)
+@pytest.fixture(scope="session")
+def ticket_template(tmp_path_factory):
+    """The directory holding ticket_repo's template, built once per session
+    (per xdist worker) and never changed after: origin.git/, a bare origin,
+    and repo/, its clone with one commit on its default branch pushed, then
+    TICKET_PARENT checked out with a feature.txt commit of its own, git's
+    identity set. It never gets a worktree, so its clone's one absolute path
+    is its origin's URL."""
+    base = tmp_path_factory.mktemp("ticket-template")
+    root = base.resolve() / "repo"
+    origin_clone(base / "origin.git", root)
     git_identity(root)
     committed(root, {"README.md": "# repo\n"}, "init")
     run_git(root, "push", "-q", "origin", "HEAD")
     run_git(root, "checkout", "-qb", TICKET_PARENT)
     committed(root, {"feature.txt": "work\n"}, "feature")
+    return base
+
+
+@pytest.fixture
+def ticket_repo(ticket_template, tmp_path, monkeypatch):
+    """A clone of a bare origin at <tmp_path>/origin.git with one commit on
+    its default branch pushed, then TICKET_PARENT checked out with a
+    feature.txt commit of its own, git's identity set - a private copy of
+    ticket_template; the process's working directory: its root, resolved."""
+    root = tmp_path.resolve() / "repo"
+    for name in ("repo", "origin.git"):
+        shutil.copytree(ticket_template / name, tmp_path / name, symlinks=True)
+    run_git(root, "config", "remote.origin.url", str(tmp_path / "origin.git"))
     monkeypatch.chdir(root)
     return root
 
