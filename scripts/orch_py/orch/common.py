@@ -6,7 +6,8 @@ decimal-number tests and the poll-knob check a waiting verb reads its knobs
 with, the ASCII whitespace set bash's [:space:] names (SPACE) and its
 regex character class (SPACE_CLASS), the whitespace trim over it, the word
 split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
-stdout and stderr writes, the file read as bash's
+stdout and stderr writes, the lines printed to stdout, each ended by a
+newline (lines_print), the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
 bytes its print writes them back as, the
@@ -102,6 +103,12 @@ def stdout_write(text: str) -> None:
 def stderr_write(text: str) -> None:
     """Writes <text> to stderr as stdout_write writes stdout."""
     _stream_write(sys.stderr, text)
+
+
+def lines_print(lines: List[str]) -> None:
+    """<lines> on stdout, each ended by a newline - a verdict's, a
+    classification's, a log's tail."""
+    stdout_write("".join(line + "\n" for line in lines))
 
 
 def _stream_write(stream, text: str) -> None:

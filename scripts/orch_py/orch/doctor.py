@@ -38,6 +38,7 @@ from orch import agent, glossary
 from orch.autopilot import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
+from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
                          fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
@@ -50,8 +51,7 @@ from orch.host import flow_cmd, host_detect
 from orch.liveness import issue_alive
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review import (ci_probe, review_budget_fallback, review_terminal_report,
-                         standards_resolve_source)
+from orch.review import review_budget_fallback, review_terminal_report, standards_resolve_source
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
@@ -1235,7 +1235,7 @@ def check_flow_review_budget(d: Doctor) -> None:
 
 def check_flow_review_ci(d: Doctor) -> None:
     """The loop requires CI green before it marks the PR ready, so the
-    review module's ci_probe over the required checks is the loop's read of
+    CI module's ci_probe over the required checks is the loop's read of
     exactly this, asked once: a snapshot, never the live loop's grace."""
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
