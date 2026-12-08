@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.90
+
+The phase table answers a handoff's required sections by its file name (`handoff_sections`), and the handoff validation and the autopilot and phase tests read them from it. Every read of the flow's recorded issue through `require_issue` alone, `handoff post`, `handoff fetch`, the autopilot noun's plan-number read and its `flow_issue`, now goes through `recorded_issue`, which passes the exit code on. `handoff_store` takes the issue as a plain optional value, and the comment store has one `fetch_due`. Four tests that repeated their neighbours' setup fold into them under the `issue_bound` fixture, and the file store's no-flow-state test keeps only its readiness. No command's output, message or exit code changes.
+
+The gh adapter reads its PR listings, but for the open PRs with their bodies, through one row helper, `_pr_rows`, and names its PR-line refusal once, as `PR_LINE_UNPARSED`; every listing and refusal message is unchanged. The gh fake now reads a stored closing issue by the parser's plain-number rule, skipping an empty line and refusing any other text with `Unparsed`, and gains a `pr_closing` seeder. The Trust module's PR-record type variable is constrained to the five records it filters, `pr read`'s malformed-line test keeps only its caller case, and the close-missed tests' `merge` helper is renamed `merged_pr`.
+
 ## 7.3.89
 
 The docs lint's first-block reader and the audit noun's field split, report-numbering check and report renderer now judge code fences by common's `fenced`, as the width check does: a four-backtick fence holding a three-backtick line, and a tilde fence, are read as one fence everywhere, and a four-backtick or tilde `mermaid` fence still renders as a diagram. The audit noun's `FENCE` constant is gone.
