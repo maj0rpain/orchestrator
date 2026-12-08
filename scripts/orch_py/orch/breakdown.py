@@ -171,22 +171,18 @@ def breakdown_order(tickets: List[DraftTicket]) -> Tuple[List[str], Dict[str, Li
     return order, blockers
 
 
-def _recorded_position(field: str) -> str:
-    """A numbers line's position field in canonical form when it is a plain
-    number, so a record an older version wrote as 01 is position 1; any other
-    field as written, which matches no draft position."""
-    return canonical_number(field) if plain_number(field) else field
-
-
 def breakdown_number(numbers: str, k: str) -> Tuple[str, str]:
     """The number and status of the last line for position <k> in the
-    numbers file, both "" when there is none or the file is missing, each
-    line's position read by _recorded_position. Read afresh at each call: a
-    ticket's publish appends to it mid-loop."""
+    numbers file, both "" when there is none or the file is missing. A
+    line's position field is read in canonical form when it is a plain
+    number, so a record an older version wrote as 01 is position 1; any
+    other field is kept as written and matches no draft position. Read
+    afresh at each call: a ticket's publish appends to it mid-loop."""
     found = ("", "")
     for line in file_lines(numbers):
         field, n, status = read_words(line, 3)
-        if _recorded_position(field) == k:
+        position = canonical_number(field) if plain_number(field) else field
+        if position == k:
             found = (n, status)
     return found
 
@@ -209,13 +205,15 @@ def _save_draft(text: str, directory: str, saved: str) -> None:
 def _first_numbers(numbers: str) -> List[str]:
     """The first number recorded for each position, in the order the
     positions first appear in the numbers file, as bash's
-    `awk '!seen[$1]++ { print $2 }'` prints them, each line's position read
-    by _recorded_position, so 01 and 1 are one position."""
+    `awk '!seen[$1]++ { print $2 }'` prints them. A line's position field
+    is read in canonical form when it is a plain number, so 01 and 1 are one
+    position; any other field is kept as written and matches no draft
+    position."""
     seen = set()
     out = []
     for line in file_lines(numbers):
         field, n, _ = read_words(line, 3)
-        position = _recorded_position(field)
+        position = canonical_number(field) if plain_number(field) else field
         if position not in seen:
             seen.add(position)
             out.append(n)
