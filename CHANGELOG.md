@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.97
+
+The ticket reclaim tests read more clearly: the ticket noun tests' FakeGit helper is renamed `fake_on_branch`, the active and done reclaim flow states are shared from conftest as `RECLAIM_ACTIVE` and `RECLAIM_DONE`, the noun module's docstring says the detached-checkout refusal runs on a FakeGit answering no branch, and that test passes its detached FakeGit explicitly. No behaviour changes.
+
 ## 7.3.96
 
 The ticket-linking step behind `ticket publish` and `breakdown publish` now takes its `fresh` flag as a required keyword, so every caller says whether its ticket is fresh or resumed, and writes the skip-the-pre-reads decision as one branch. A resumed ticket now makes both its pre-reads - the parent's sub-issue listing, then its blockers when it wants any - before any write, so a failed blockers read leaves no half-written sub-issue link behind.
