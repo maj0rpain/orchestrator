@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.85
+
+The pytest suite clears git's repository overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
+`GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) once, for the whole session, before any fixture is
+set up, so a run started from a git hook never builds its throwaway repositories in the
+caller's repository. The per-template guards are gone.
+
 ## 7.3.84
 
 The branch-sync tests no longer assert the `branch sync extra` usage error twice: the parametrized usage-error test drops its `extra` case, which the dedicated detached-HEAD test already asserts.
