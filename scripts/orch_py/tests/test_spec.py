@@ -605,8 +605,12 @@ def write_marker(root, text):
     ({"fundamental.md": "", "apply-answer": ""}, "1 2 applying"),
     ({"round-complete": ""}, "2 2"),
     ({"round-complete": "", "fundamental.md": ""}, "1 2 waiting"),
+    ({"applied.log": "the body of issue #21\n"}, "1 2"),
+    ({"round-complete": "", "settled.md": "round 1 changelog\n",
+      "applied.log": "the body of issue #21\n"}, "2 2"),
+    ({"fundamental.md": "", "applied.log": "the body of issue #21\n"}, "1 2"),
 ], ids=["open", "carried-only", "applying", "waiting", "applying-held", "complete",
-        "complete-but-held"])
+        "complete-but-held", "stranded", "complete-with-log", "held-with-log"])
 def test_round_says_where_the_marker_s_round_stands(root, seed, capsys, files, printed):
     flow_state(root, "spec", 21)
     write_marker(root, "21 1 2\n")
