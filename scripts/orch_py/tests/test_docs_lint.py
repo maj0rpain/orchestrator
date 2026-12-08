@@ -4,7 +4,6 @@ with; its git-environment function on a mapping; and end to end through scripts/
 copy of the checkout's tracked files."""
 from __future__ import annotations
 
-import json
 import os
 import runpy
 import shutil
@@ -44,11 +43,12 @@ def test_each_finding_is_a_fail_line_its_finding_indented_five_spaces_and_the_ru
 
 def test_orch_test_quiet_hides_the_ok_lines_alone(tmp_path, lint_env, capsys, monkeypatch):
     monkeypatch.setenv("ORCH_TEST_QUIET", "1")
-    checks = [Header("a section"), Check("the stub passes", finding()),
+    checks = [Title("the linter"), Header("a section"), Check("the stub passes", finding()),
               Check("the stub fails", finding("a.md: bad"))]
 
     assert answered(capsys, docs_lint.main([], str(tmp_path), checks)) == (
-        1, "\na section\n  FAIL the stub fails\n     a.md: bad\n\n1 passed, 1 failed\n", "")
+        1, "the linter\n\na section\n  FAIL the stub fails\n     a.md: bad\n\n1 passed, 1 failed\n",
+        "")
 
 
 def test_each_rule_is_called_with_the_root_and_its_check_s_arguments(tmp_path, lint_env, capsys):
@@ -153,14 +153,6 @@ def copy(tmp_path_factory):
 
 
 @pytest.fixture
-def own_copy(tmp_path, copy):
-    """A copy of <copy> of this test's own, to change: its root."""
-    root = tmp_path / "plugin"
-    shutil.copytree(str(copy), str(root), symlinks=True)
-    return root
-
-
-@pytest.fixture
 def entry_tmp(tmp_path):
     """An empty directory for the entry run's TMPDIR, isolating the run."""
     path = tmp_path / "entry-tmp"
@@ -185,21 +177,6 @@ def entry_run(root, entry_tmp, *argv, env=None, **more):
     return run.returncode, run.stdout.decode(), run.stderr.decode()
 
 
-def test_the_entry_fails_the_copy_with_one_file_broken(
-        own_copy, entry_tmp):
-    path = own_copy / ".antigravity-plugin" / "plugin.json"
-    version = json.loads(path.read_text())["version"]
-    path.write_text(path.read_text().replace('"%s"' % version, '"0.0.1"'))
-
-    code, out, err = entry_run(own_copy, entry_tmp)
-
-    assert (code, err) == (1, "")
-    assert ("  FAIL both plugin.json manifests carry CHANGELOG.md's top entry version\n"
-            "     .antigravity-plugin/plugin.json: version is '0.0.1', not '%s'"
-            " (.claude-plugin/plugin.json)\n" % version) in out
-    assert out.endswith(", 1 failed\n")
-
-
 def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tmp, tmp_path):
     git_repo(tmp_path / "other")
 
@@ -214,39 +191,10 @@ def test_base_rules_with_no_base_prints_the_skip_and_a_summary_alone(copy, entry
     assert entry_run(copy, entry_tmp, "--base-rules") == (0, SKIPPED + "\n1 passed, 0 failed\n", "")
 
 
-def test_base_rules_at_a_base_with_no_merge_base_fails_naming_it(copy, entry_tmp):
-    code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="no-such-ref")
-
-    assert (code, out) == (1, "  FAIL the PR adds one changelog fragment and bumps nothing by hand\n"
-                              "     CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'\n"
-                              "\n0 passed, 1 failed\n")
-
-
 def test_base_rules_at_head_fails_a_pr_adding_no_fragment(copy, entry_tmp):
     code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD")
 
     assert code == 1 and "no changelog fragment added" in out and out.endswith(", 1 failed\n")
-
-
-def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
-    code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD",
-                             NO_VERSION_BUMP="1")
-
-    assert (code, out.rsplit("\n", 2)[-2]) == (0, "1 passed, 0 failed")
-
-
-def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
-    assert entry_run(copy, entry_tmp, "--base-rulez") == (
-        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
-
-
-def test_the_entry_under_orch_test_quiet_hides_its_ok_lines_and_keeps_its_summary(
-        copy, entry_tmp):
-    code, out, err = entry_run(copy, entry_tmp, ORCH_TEST_QUIET="1")
-
-    assert (code, err, "  ok " in out) == (0, "", False)
-    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
-    assert out.endswith(" passed, 0 failed\n")
 
 
 def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_git(

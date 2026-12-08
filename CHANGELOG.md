@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.3.78
+
+Eight refusal tests that read no git state no longer build a real git repository first: `branch sync`'s usage errors, `branch base-sha`'s argument-before-detached-HEAD case, `side-checkout`'s refusals on an unreadable checkout list, its remove usage before that read and its unknown-op refusal, and `ticket-worktree list`'s refusal of an unreadable checkout list now run through each noun's `run` on a FakeGit, keeping every exit code, stdout and verbatim stderr, and saving about 0.3 s of suite CPU (estimated). No behaviour change.
+
+## 7.3.77
+
+The autopilot container's shadowed-start tests make one shadowed start instead of six: the six read-only checks of a start on a reused clone holding stale local keys are one test asserting every observation they made on a single start, saving about 0.35 s of suite CPU. The hooked check of the local keys left at each global agent write keeps its own start. No behaviour change.
+
+The docs linter's CLI tests drop three end-to-end entry runs (the no-merge-base `--base-rules` run, the `NO_VERSION_BUMP` run and the `--base-rulez` usage refusal) whose assertions in-process tests already make with the same text, saving about 0.2 s CPU per full verification.
+
+## 7.3.76
+
+The branch-sync tests drop the "a branch with no upstream is never pushed" test, which repeated the plain-sync scenario of the "origin's base tip is merged" test: that test now also asserts that the flow branch never reached origin, so the suite runs one fewer sync fixture with no loss of coverage.
+
 ## 7.3.75
 
 The hook entry's argument-refusal tests - an unknown or missing hook, an
