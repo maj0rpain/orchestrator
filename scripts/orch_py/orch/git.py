@@ -50,8 +50,9 @@ and takes it back out with a forced removal and a prune
 The docs linter (orch.docs_lint) reads git's list of its repo-local
 variables (local_env_vars), its names rules a root's tracked files
 (tracked_paths), and its changelog fragment rule a merge-base, the
-name statuses of a diff under a path (name_status) and files at a revision
-(show_at).
+name statuses of a diff under a path (name_status), files at a revision
+(show_at) and a full-tree name listing under a path (tree_names), to tell
+an absent path from a failed read.
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
