@@ -46,13 +46,12 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, SPACE, SPACE_CLASS, capture, die, fenced, file_lines,
-                         int_as_test_reads, is_number, is_positive_int, lines_of, lines_print,
+                         int_as_test_reads, is_positive_int, lines_of, lines_print,
                          list_join, mkdir_p_or_die, move_files_aside, plain_number, read_raw,
                          rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
-from orch.ci import (CI_GRACE, FAILING_BUCKETS, CiCall, ci_counted, ci_knob, ci_once,
-                     ci_ready_gate, ci_wait)
+from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label_ensure, finding_body_file_new,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
@@ -464,11 +463,8 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     gh = call.gh_of()
     if not gh.pin():
         die(REPO_REMEDY, 2)
-    grace = ci_knob(call.env, CI_GRACE)
-    ci_call = CiCall(gh, call.git, pr, pr_arg is not None, grace)
+    ci_call = CiCall(gh, call.git, pr, pr_arg is not None, call.env)
     if nowait:
-        if not is_number(grace):
-            die("%s is not a number: %s" % (CI_GRACE[0], grace), 2)
         return ci_once(ci_call, call.clock)
     return ci_wait(ci_call, call.root, call.env, call.clock, call.sleep)
 

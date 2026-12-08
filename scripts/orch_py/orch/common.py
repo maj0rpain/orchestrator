@@ -105,7 +105,7 @@ def stderr_write(text: str) -> None:
     _stream_write(sys.stderr, text)
 
 
-def lines_print(lines: List[str]) -> None:
+def lines_print(lines: Sequence[str]) -> None:
     """<lines> on stdout, each ended by a newline - a verdict's, a
     classification's, a log's tail."""
     stdout_write("".join(line + "\n" for line in lines))

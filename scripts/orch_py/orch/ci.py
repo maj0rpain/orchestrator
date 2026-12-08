@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.common import ORCH_DIR_NAME, die, lines_print, require_poll_knobs, warn
+from orch.common import ORCH_DIR_NAME, die, is_number, lines_print, require_poll_knobs, warn
 from orch.flow_state import recorded_number
 from orch.gh import Check, GhFailed, gh_reason
 from orch.wait import Guard, StoredTotal, still_running, wait_block
@@ -207,19 +207,20 @@ class CiCall:
     """One review ci call's PR and what it learnt of it: <pr>, the PR's
     number as given or recorded, <n>, that PR as gh calls take it
     (recorded_number: a recorded PR that is no number goes to gh as it is),
-    <given> whether it was given on the command line, and, once read, the
+    <given> whether it was given on the command line, <grace> the
+    ORCH_CI_GRACE its <env> sets (ci_knob), and, once read, the
     PR's head SHA ("" when the read failed), head branch and base branch,
     how long before the wait's first call the head was pushed (push_age, 0
     when unknown). Whether the repo shows no evidence of CI anywhere is read
     lazily, by no_ci(), only when the call needs it."""
 
-    def __init__(self, gh, git, pr: str, given: bool, grace: str) -> None:
+    def __init__(self, gh, git, pr: str, given: bool, env: Mapping[str, str]) -> None:
         self.gh = gh
         self.git = git
         self.pr = pr
         self.n = recorded_number(pr)
         self.given = given
-        self.grace = grace
+        self.grace = ci_knob(env, CI_GRACE)
         self.head = self.head_ref = self.base = ""
         self.unread: Optional[str] = None
         self.push_age = 0
@@ -313,7 +314,10 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     """`review ci --no-wait`: one pass of the probe the waiting form
     repeats. It reads no total, never sleeps and writes no state, wait file
     or guard; where the loop would sleep it prints `pending`. A rate limit
-    is given up on at once. The push age counts from this call's start."""
+    is given up on at once. The push age counts from this call's start.
+    Dies, exit 2, on a grace that is no number."""
+    if not is_number(call.grace):
+        die("%s is not a number: %s" % (CI_GRACE[0], call.grace), 2)
     call.gh.limits.no_wait = True
     start = int(clock())
     call.refs_read()
@@ -334,7 +338,7 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
 
 
 def ci_wait(call: CiCall, root: str, env: Mapping[str, str],
-                   clock: Callable[[], float], sleep: Callable[[float], None]) -> int:
+            clock: Callable[[], float], sleep: Callable[[float], None]) -> int:
     """`review ci`: polls until a verdict or ORCH_CI_TIMEOUT. Two clocks: the
     timeout counts from the wait's first call (the stored total), the grace
     from the push. The total belongs to the PR and its head commit, or to
