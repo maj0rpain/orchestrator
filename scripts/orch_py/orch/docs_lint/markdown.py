@@ -17,7 +17,8 @@ import os
 import re
 from typing import Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, read_bytes, read_raw
+from orch.common import (SPACE, SPACE_CLASS, file_lines, frontmatter_end, lines_of, read_bytes,
+                         read_raw)
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
@@ -211,16 +212,9 @@ def skill_description(path: str) -> str:
     lines between a `---` fence on line 1 and the next `---`, every line after
     line 1 when that fence never closes - joined by newlines; "" when it has
     no fence on line 1, no such line or cannot be read."""
-    found: List[str] = []
-    inside = False
-    for number, line in enumerate(file_lines(path)):
-        if number == 0 and line == "---":
-            inside = True
-        elif inside and line == "---":
-            break
-        elif inside and line.startswith("description:"):
-            found.append(line)
-    return "\n".join(found)
+    lines = file_lines(path)
+    frontmatter = lines[1:frontmatter_end(lines)]
+    return "\n".join(line for line in frontmatter if line.startswith("description:"))
 
 
 def name_line(path: str) -> str:
@@ -239,10 +233,8 @@ def skill_body(path: str) -> List[str]:
     when line 1 is no fence, none when that fence never closes or the file
     cannot be read."""
     lines = file_lines(path)
-    if not lines or lines[0] != "---":
-        return lines
-    rest = lines[1:]
-    return rest[rest.index("---") + 1:] if "---" in rest else []
+    end = frontmatter_end(lines)
+    return lines if end == 0 else lines[end + 1:]
 
 
 def files_present(root: str, paths: Iterable[str]) -> Tuple[List[str], List[str]]:
