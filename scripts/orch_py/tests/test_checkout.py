@@ -1,7 +1,8 @@
 """The checkout concept module's scan, branch reads, in-progress probes,
 ticket-worktree refusal, busy-checkout refusal and discard sequence, against
 real repositories under tmp_path: git's worktree semantics are git's,
-so no fake models them - FakeGit stands in only for a git step that fails.
+so no fake models them - FakeGit stands in only for a git step that fails,
+or to prove a git read is never made.
 Each failure message is the deleted bash Checkout module's, from its own
 helpers or those deleted with the bash branch noun, or the deleted bash
 ticket-worktree module's, verbatim."""

@@ -561,8 +561,8 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
         if issue is None:
             return
         pr = ""
-    # state set refuses an issue that is no plain number, so a flow's never
-    # is one: there is nothing to read.
+    # A recorded issue that is no plain number (state set stores any value)
+    # names no issue to read: skip it.
     if not plain_number(issue):
         return
     try:

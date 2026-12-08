@@ -215,30 +215,10 @@ def test_base_rules_with_no_base_prints_the_skip_and_a_summary_alone(copy, entry
     assert entry_run(copy, entry_tmp, "--base-rules") == (0, SKIPPED + "\n1 passed, 0 failed\n", "")
 
 
-def test_base_rules_at_a_base_with_no_merge_base_fails_naming_it(copy, entry_tmp):
-    code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="no-such-ref")
-
-    assert (code, out) == (1, "  FAIL the PR adds one changelog fragment and bumps nothing by hand\n"
-                              "     CHANGELOG_BASE: no merge-base with HEAD for 'no-such-ref'\n"
-                              "\n0 passed, 1 failed\n")
-
-
 def test_base_rules_at_head_fails_a_pr_adding_no_fragment(copy, entry_tmp):
     code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD")
 
     assert code == 1 and "no changelog fragment added" in out and out.endswith(", 1 failed\n")
-
-
-def test_base_rules_at_head_honours_no_version_bump(copy, entry_tmp):
-    code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD",
-                             NO_VERSION_BUMP="1")
-
-    assert (code, out.rsplit("\n", 2)[-2]) == (0, "1 passed, 0 failed")
-
-
-def test_the_entry_refuses_another_argument_with_the_usage_line_and_exit_2(copy, entry_tmp):
-    assert entry_run(copy, entry_tmp, "--base-rulez") == (
-        2, "", "docs_lint.py: usage: docs_lint.py [--base-rules]\n")
 
 
 def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_git(

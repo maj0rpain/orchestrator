@@ -47,11 +47,20 @@ def one_commit_repo(root):
     return root.resolve()
 
 
+@pytest.fixture(scope="module")
+def repo_template(tmp_path_factory):
+    """A repository with one commit, built once per module for `repo` to copy
+    and never used as a checkout: its root."""
+    return one_commit_repo(tmp_path_factory.mktemp("template") / "repo")
+
+
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, repo_template):
     """A repository at tmp_path/repo with one commit: its root, resolved as
     git names it."""
-    return one_commit_repo(tmp_path / "repo")
+    root = tmp_path / "repo"
+    shutil.copytree(str(repo_template), str(root), symlinks=True)
+    return root.resolve()
 
 
 @pytest.fixture(scope="module")
@@ -119,16 +128,16 @@ def test_a_run_finishing_inside_the_call_is_delivered_whole_with_its_status(repo
 def test_a_run_still_going_exits_75_and_the_same_line_again_attaches(repo, tmp_path, capsys):
     command = gated(tmp_path)
 
-    first = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.2")
+    first = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     first_out = capsys.readouterr()
     assert until(lambda: starts(tmp_path) == 1)
-    again = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.2")
+    again = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     capsys.readouterr()
     (tmp_path / "gate").write_text("")
     delivered = verify(repo, "run", command)
 
     assert (first, tuple(first_out)) == (
-        75, ("", "orch: still running after 0.2s - run the same command again\n"))
+        75, ("", "orch: still running after 0.05s - run the same command again\n"))
     assert (again, delivered, capsys.readouterr().out, starts(tmp_path)) == (75, 0, "done\n", 1)
     assert records(repo) == []
 
@@ -479,7 +488,7 @@ def test_a_matching_record_with_no_pid_is_a_run_starting_and_is_waited_on(
     command = gated(tmp_path)
     record = bash_record(repo, command)
 
-    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.2")
+    code = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
 
     assert (code, starts(tmp_path), records(repo)) == (75, 0, [record.name])
 
@@ -596,7 +605,7 @@ def test_a_stale_record_still_starting_whose_pid_never_comes_exits_75_and_is_lef
         repo, capsys):
     record = bash_record(repo, "true", state="stale\n")
 
-    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="0.2")
+    code = verify(repo, "run", "true", ORCH_WAIT_BLOCK="0.05")
 
     assert (code, capsys.readouterr().out, records(repo)) == (75, "", [record.name])
 
@@ -673,11 +682,11 @@ def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling
         repo, tmp_path, capsys):
     git(repo, "config", "orchestrator.verification.timeout", "0.5")
     record = started(capsys, repo, tmp_path, "trap '' TERM; " + gated(tmp_path),
-                     )
+                     ORCH_VERIFICATION_GRACE="0.1")
     group = group_of(record)
     shutil.rmtree(str(record))
 
-    assert until(lambda: gone(group), bound=0.5 + 0.3 + 1)
+    assert until(lambda: gone(group), bound=0.5 + 0.1 + 1)
     assert record.exists() is False
 
 

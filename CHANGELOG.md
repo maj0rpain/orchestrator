@@ -1,5 +1,84 @@
 # Changelog
 
+## 7.3.77
+
+The autopilot container's shadowed-start tests make one shadowed start instead of six: the six read-only checks of a start on a reused clone holding stale local keys are one test asserting every observation they made on a single start, saving about 0.35 s of suite CPU. The hooked check of the local keys left at each global agent write keeps its own start. No behaviour change.
+
+The docs linter's CLI tests drop three end-to-end entry runs (the no-merge-base `--base-rules` run, the `NO_VERSION_BUMP` run and the `--base-rulez` usage refusal) whose assertions in-process tests already make with the same text, saving about 0.2 s CPU per full verification.
+
+## 7.3.76
+
+The branch-sync tests drop the "a branch with no upstream is never pushed" test, which repeated the plain-sync scenario of the "origin's base tip is merged" test: that test now also asserts that the flow branch never reached origin, so the suite runs one fewer sync fixture with no loss of coverage.
+
+## 7.3.75
+
+The hook entry's argument-refusal tests - an unknown or missing hook, an
+unknown host, and `--host` before the hook name - now run in-process through
+the entry's `main` instead of starting a process each, with no behaviour
+change.
+
+## 7.3.74
+
+The changelog-rule tests of the docs linter build their git repository once per module and give each test its own copy, in place of building it from scratch for every test, so they run faster. No behaviour change.
+
+## 7.3.73
+
+Cut the dispatch tests' setup cost, with no behaviour change: the five test
+cases that run `orch.sh` without python3 share one module-scoped PATH with no
+python3 on it, in place of each building its own directory of symlinks.
+
+## 7.3.72
+
+The verification noun's tests now copy a one-commit repository built once per test module instead of building a fresh one for every test, which cuts their setup CPU time. No behaviour change.
+
+## 7.3.71
+
+Four verification tests that block on a run that can never finish now wait no longer than their cases need: the re-attach case and the two pidless-record cases block for 0.05 s instead of 0.2 s, and the ceiling case for a command ignoring TERM runs under a 0.1 s grace instead of the shared 0.3 s, saving about 0.8 s of suite wall time. Every case asserts what it did before. No behaviour change.
+
+## 7.3.70
+
+The autopilot container's two clone-mismatch tests, one asserting the refusal line and one asserting the clone is kept, are merged into one test that makes both sets of assertions on a single start, so the suite sets up and starts that reused clone once. No behaviour changes.
+
+## 7.3.69
+
+The docs linter's agent-frontmatter rule now holds every auditor to exactly `tools: [Read, Grep, Glob, Write]`, picking auditors by the auditor role's `orch-*-auditor` name shape in `orch.agent` instead of a hand-kept list of two names. The doc auditor, which the list left out, is now checked, and any future auditor is checked with no edit to the rule.
+
+## 7.3.68
+
+The docs linter no longer pins the local flaky rule's wording in the fixer,
+implementer and resolver agents, in line with ADR-0027: docs are linted by
+structure, never by wording.
+
+## 7.3.67
+
+The claim fixtures of the gh contract tests now copy a template built once per module, with git's background maintenance off in it, instead of building a bare origin and a clone with real git for every test. No behaviour or test-assertion change.
+
+## 7.3.66
+
+The help-listing and help-spelling tests now run in-process instead of through `orch.sh`, with no behaviour change.
+
+## 7.3.65
+
+The autopilot container's ten read-only default-start checks now share one start: one test makes the default start through the entrypoint's `main` and asserts every check on what it left, instead of ten tests each paying for the same start. Every case stays asserted at the same seam. No behaviour change.
+
+## 7.3.64
+
+Five skill passages now say what the code does: the spec review's "A retire holds for every later round" bullet says a later round with no edit applied records **Not checked - no edit applied**; the review termination reference's `failing` bullet gives the **Required check** meaning, every check on the PR's head commit when the base branch's protection names none; the `03-implement.md` handoff template says `pr open` writes `Closes #<issue>` into the default branch and `Refs #<issue>` into any other base; the spec-phase reference says step 5 sees `breakdown state` print `none` after a retire; and `/orchestrator:questions` handles a `stop` line with an empty URL field, showing the phase alone and still offering `autopilot resume`. No behaviour change.
+
+## 7.3.63
+
+A quick implementation rerun after a ticket breakdown that failed partway now finishes it: the quick-implement skill's step 3 reads `breakdown state` first, as the flow's spec phase does, and on `partial` publishes the rest of the saved draft rather than working a partial ticket frontier. On `complete` it still reads `ticket exists` for a published or collapsed breakdown, and, when a retire died before removing the save point, stops and names `ticket retire` as the repair. Step 2 now says truthfully what a rerun does after the spec review retired the breakdown and the new one failed.
+
+## 7.3.62
+
+Eight of `ticket reclaim`'s guard cases, and its detached-checkout and unreadable-state refusals, now run on FakeGit through the ticket noun's entry, each asserting its exact exit code, stdout and stderr, instead of building a real repository and a ticket worktree only to watch reclaim refuse. Two guard cases, one per arm of the guard, stay on real git to prove a refusal discards nothing. This saves about 0.4 s per suite run. No behaviour change.
+
+Corrected nineteen comments, docstrings and `orch.sh help` entries that had
+drifted from the code. The `issue comments`, `pr comments` and `spec comments`
+help entries now say they write every trusted comment, dropping other
+authors' comments with an `orch:` line on stderr, and the `spec-review apply`
+entry says where the issue comes from in each mode.
+
 ## 7.3.61
 
 The dispatch tests no longer re-run each noun's behaviour through `orch.sh`: they keep only the end-to-end checks of `orch.sh`'s python3 check and its handoff of every argument to the package, saving about 3.4 s of suite CPU. An in-process routing table in the entry-point tests now runs the package's entry `main` for every noun `cli.main` routes, plus `health`, and checks each noun's own line; the removed nouns `mp-skill` and `suite-cost` are proven unknown commands in-process, and the git adapter's tests read a padded config value back trimmed and a local value over a global one against a real repository. No behaviour change.

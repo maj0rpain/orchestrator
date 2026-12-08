@@ -93,8 +93,10 @@ that breaks the issue down: see `spec-phase.md`.
   `.orchestrator/spec-rounds/<k>/changelog.md` (their Tickets section), or from
   `ticket exists`; nothing extra is recorded.
 - **A retire holds for every later round.** After a round runs
-  `ticket retire`, every later round sees `ticket exists` exit 1 and records
-  **None - no ticket breakdown**.
+  `ticket retire`, every later round whose accepted edits change the body
+  sees `ticket exists` exit 1 and records **None - no ticket breakdown**. A
+  later round with no edit applied runs no `ticket exists` and records **Not
+  checked - no edit applied**.
 - **Tickets follow the spec** is not another round: within a round, no lens
   runs again.
 
