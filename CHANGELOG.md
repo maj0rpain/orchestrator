@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.55
+
+The docs linter's line-width rule now judges markdown code fences by common's fence rule instead of its own tracker. A fence opens and closes only after at most three spaces of indent, so a fence-like line indented four or more spaces or by a tab is prose, and the over-long lines after it are no longer silently spared from the 80-column check. A fence-like line in frontmatter still opens no fence, and no doc in the repo changes verdict.
+
 ## 7.3.54
 
 `ticket publish` and `breakdown publish` now link a ticket they have just created without first reading the parent's sub-issue listing or the ticket's blockers, so each fresh ticket costs up to two fewer GitHub reads, and a fresh breakdown of T tickets makes T fewer sub-issue listings. A ticket `breakdown publish` resumes from its `created` record is still checked first, so a resume never writes a link or edge twice, and every link is still read back twice-checked. On a fresh ticket, a failed sub-issue listing or blockers read now stops the publish at the read-back, after the link and edges were written, with "gh could not read ticket #<n>'s links: ...". Doctor's sub-issues warning now names breakdown publish's sub-issue link as the step it will fail at.
