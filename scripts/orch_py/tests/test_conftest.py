@@ -4,7 +4,7 @@ from __future__ import annotations
 import subprocess
 
 from conftest import (copied_origin, foreign_imports, git_argv, needs_stdlib_module_names,
-                      origin_main_clone, run_git)
+                      origin_clone, origin_main_clone, run_git)
 
 
 @needs_stdlib_module_names
@@ -37,6 +37,17 @@ def test_clones_copied_from_a_template_read_clean_and_push_to_the_copied_origin_
 
     assert (clean, refs_of(copy / "origin.git"), refs_of(template / "origin.git")) == (
         [0, 0], "refs/heads/main\nrefs/heads/pusher\nrefs/heads/repo", "refs/heads/main")
+
+
+def test_the_origin_and_the_clone_origin_clone_makes_have_git_s_background_maintenance_off(
+        tmp_path):
+    origin, root = tmp_path / "origin.git", tmp_path / "repo"
+
+    origin_clone(origin, root)
+
+    assert [(run_git(repository, "config", "--local", "maintenance.auto"),
+             run_git(repository, "config", "--local", "gc.auto"))
+            for repository in (origin, root)] == [("false", "0"), ("false", "0")]
 
 
 def test_ticket_repo_pushes_to_its_own_origin_never_the_template_s(

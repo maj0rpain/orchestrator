@@ -564,16 +564,29 @@ def prompt_event(prompt, session, project):
                        "prompt": prompt})
 
 
+def maintenance_off(repository):
+    """git's background maintenance - git gc --auto and git maintenance run
+    --auto - turned off in the repository at <repository>'s own config, so
+    none is still writing in it after a push, commit or fetch returns, while
+    a test copies it file by file. A failed set raises."""
+    run_git(repository, "config", "maintenance.auto", "false")
+    run_git(repository, "config", "gc.auto", "0")
+
+
 def origin_clone(origin, root, branch=None):
     """A fresh bare repository at <origin>, its initial branch <branch> when
     one is given, else git's default, and a fresh repository at <root> with
-    it as origin: the Git adapter on <root>."""
+    it as origin, git's background maintenance off in both: the Git adapter
+    on <root>."""
     initial = ["-b", branch] if branch else []
     subprocess.run(
         ["git", "init", "-q", "--bare", *initial, str(origin)], check=True,
         stdin=subprocess.DEVNULL,
     )
-    return git_repo(root, str(origin))
+    adapter = git_repo(root, str(origin))
+    maintenance_off(origin)
+    maintenance_off(root)
+    return adapter
 
 
 def origin_main_clone(tmp_path, files):
@@ -721,10 +734,8 @@ def ticket_repo(ticket_template, tmp_path, monkeypatch):
     its default branch pushed, then TICKET_PARENT checked out with a
     feature.txt commit of its own, git's identity set - a private copy of
     ticket_template; the process's working directory: its root, resolved."""
+    copied_origin(ticket_template, tmp_path, "repo")
     root = tmp_path.resolve() / "repo"
-    for name in ("repo", "origin.git"):
-        shutil.copytree(ticket_template / name, tmp_path / name, symlinks=True)
-    run_git(root, "config", "remote.origin.url", str(tmp_path / "origin.git"))
     monkeypatch.chdir(root)
     return root
 
