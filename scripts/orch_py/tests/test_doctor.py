@@ -1338,10 +1338,14 @@ HANDOFFS_AT = {
 }
 
 
+def complete_text(name):
+    """The text of a complete <name> handoff: every section filled."""
+    return "".join("## %s\n\nfilled\n\n" % heading for heading in handoff_sections(name))
+
+
 def complete_handoff(path, name):
     """A complete <name> handoff at <path>, a Path, every section filled."""
-    write(path.parent, path.name,
-          raw="".join("## %s\n\nfilled\n\n" % heading for heading in handoff_sections(name)))
+    write(path.parent, path.name, raw=complete_text(name))
 
 
 def flow(tmp_path, phase="spec", handoffs=None, **state):
@@ -2026,10 +2030,6 @@ PLAN_AUTOPILOT = "## Autopilot\n\nRounds: 2\nBudget: 3\n"
 def handoff_comment(seed, stem, body, created="2026-01-01T00:00:00Z"):
     """Issue #7's <stem> handoff comment holding <body>."""
     seed.comment(7, "someone", created, "<!-- orch:handoff %s -->\n%s" % (stem, body))
-
-
-def complete_text(name):
-    return "".join("## %s\n\nfilled\n\n" % heading for heading in handoff_sections(name))
 
 
 def autopilot_flow(seed, tmp_path, posted=("01-plan", "02-spec")):

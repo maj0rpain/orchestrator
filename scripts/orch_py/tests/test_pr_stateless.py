@@ -855,9 +855,9 @@ def listing(seed, *lines):
 
 
 @pytest.mark.parametrize("issue", ["12", "012"])
-def test_read_fails_on_any_listed_line_that_does_not_read(root, seed, capsys, pr_md, issue):
+def test_read_fails_on_another_issues_unreadable_line_before_its_own_pr(
+        root, seed, capsys, pr_md, issue):
     pr_md.write_text("known content\n")
-    # The unreadable line is another issue's, and a readable PR for this one follows it.
     lines = ('x\t"Closes #99"\tfalse', '57\t"Refs #12"\tfalse')
 
     assert orch_pr(seed, checkout_git(root), "read", issue, str(pr_md),

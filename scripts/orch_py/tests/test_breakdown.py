@@ -417,21 +417,12 @@ def test_a_resume_finds_a_zero_padded_record_for_its_position_and_never_creates_
 
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
 
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
     assert spec.sub_issues_of(50) == [100, 101, 102]
     assert [spec.title_of(n) for n in (101, 102, 103)] == ["Second", "Third", None]
     assert save_point_left(root) == (
         "01 100 created\n1 100 linked\n2 101 created\n2 101 linked\n3 102 created\n"
         "3 102 linked\n", True)
-
-
-def test_a_zero_padded_record_and_its_resumed_record_print_their_ticket_once(
-        root, spec, tmp_path, capsys):
-    # The resume records `1 100 linked` after `01 100 created`: one position.
-    seed_save_point(root, spec, PADDED_DRAFT, "01 100 created\n", (100, "First", False, ()))
-
-    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
-
-    assert capsys.readouterr() == ("100\n101\n102\n", "")
 
 
 def test_a_numbers_line_whose_position_is_not_a_plain_number_matches_no_draft_ticket(
