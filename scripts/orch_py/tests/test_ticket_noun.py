@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, TICKET_PARENT, died_of, fake,
-                      hold_flow, no_worktrees, snapshot, state_json, wt_path)
+                      hold_flow, no_worktrees, snapshot, write, wt_path)
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -787,8 +787,7 @@ def test_reclaim_refuses_a_detached_checkout(root, seed, capsys):
 
 
 def test_reclaim_refuses_a_state_file_that_cannot_be_read(root, seed, capsys):
-    state_json(root).parent.mkdir()
-    state_json(root).write_text('{"phase":')
+    write(root, ".orchestrator/state.json", raw='{"phase":')
 
     assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90",
                                                git=on_branch(root, TICKET_PARENT))) == (
