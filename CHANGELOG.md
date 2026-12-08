@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.99
+
+The docs linter's changelog fragment rule now tells a file absent at a revision apart from one git could not show. A plugin manifest, `CHANGELOG.md` or the added fragment that git cannot show at HEAD or the merge-base is reported as `<path>: git could not show it at <HEAD|the merge-base>, so <what> is unchecked`, and the check that reads it is skipped, so it no longer reports a made-up version change, every heading as added, a malformed first line, or a silent pass. The version-bump module's `checked_fragments` notes that `fragment_problem` has vetted the first line it looks up in `LEVELS`.
+
 ## 7.3.98
 
 Finding triage's per-member bundle close reads in the order it runs: one flat guard calls a new `bundle_member_marked` helper that reads the member's trusted comments and finds the `Bundled into #<bundle>` marker, and the `fresh` flag is now a required keyword on both the member close loop and the per-member close, so `--into`'s resume names the mode it closes members under. The scan tests' line helper is renamed `unreachable_line`, and the no-head PR is the named constant `NO_HEAD_PR`. No behaviour changes.
