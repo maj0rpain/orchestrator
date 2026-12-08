@@ -35,6 +35,7 @@ import sys
 import time
 from typing import (
     Callable,
+    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -327,6 +328,7 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
 # GitHub's search returns at most this many rows, whatever --limit asks for.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
+PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
@@ -495,30 +497,28 @@ def parse_sub_issues(text: str) -> List[SubIssue]:
     return rows
 
 
-def _pr_line(line: str, width: int) -> Tuple[int, List[str], bool]:
-    """A PR listing's line, `<number>[<TAB><field>...]<TAB><flag>`: its
-    number, its <width> fields between the number and the flag - a field a
-    shorter line lacks read as "", one a longer line has past them dropped -
-    and its flag, the line's last field, isCrossRepository. Unparsed on a
-    number that is not a plain number or a flag neither `true` nor
-    `false`."""
-    fields = line.split("\t")
-    number, flag = fields[0], fields[-1]
-    if len(fields) < 2 or not plain_number(number) or flag not in ("true", "false"):
-        raise Unparsed("gh answered a PR line that does not parse: " + line)
-    between = (fields[1:-1] + [""] * width)[:width]
-    return int(number), between, flag == "true"
+def _pr_rows(text: str, width: int) -> Iterator[Tuple[int, List[str], bool, str]]:
+    """Each non-empty line of a PR listing, `<number>[<TAB><field>...]<TAB>
+    <flag>`: its number, its <width> fields between the number and the flag
+    - a field a shorter line lacks read as "", one a longer line has past
+    them dropped - its flag, the line's last field, isCrossRepository, and
+    the line itself. Unparsed on a number that is not a plain number or a
+    flag neither `true` nor `false`."""
+    for line in _captured_lines(text):
+        if not line:
+            continue
+        fields = line.split("\t")
+        number, flag = fields[0], fields[-1]
+        if len(fields) < 2 or not plain_number(number) or flag not in ("true", "false"):
+            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
+        between = (fields[1:-1] + [""] * width)[:width]
+        yield int(number), between, flag == "true", line
 
 
 def parse_listed_prs(text: str) -> List[ListedPr]:
     """prs_open's `<number><TAB><flag>` lines as ListedPr records, an empty
-    line skipped; Unparsed on a line that does not parse (_pr_line)."""
-    rows = []
-    for line in _captured_lines(text):
-        if line:
-            number, _, cross = _pr_line(line, 0)
-            rows.append(ListedPr(number, cross))
-    return rows
+    line skipped; Unparsed on a line that does not parse (_pr_rows)."""
+    return [ListedPr(number, cross) for number, _, cross, _ in _pr_rows(text, 0)]
 
 
 def parse_open_pr_bodies(text: str) -> List[OpenPrBody]:
@@ -539,7 +539,7 @@ def parse_open_pr_bodies(text: str) -> List[OpenPrBody]:
         if not number:
             continue
         if not is_positive_int(number) or flag not in ("true", "false"):
-            raise Unparsed("gh answered a PR line that does not parse: " + line)
+            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
         try:
             body = jq_tostring(json.loads(encoded)).rstrip("\n")
         except ValueError:
@@ -551,41 +551,31 @@ def parse_open_pr_bodies(text: str) -> List[OpenPrBody]:
 def parse_merged_pr_heads(text: str) -> List[MergedPrHead]:
     """prs_merged's `<number><TAB><head SHA><TAB><flag>` lines as
     MergedPrHead records, an empty line skipped; Unparsed on a line that does
-    not parse (_pr_line)."""
-    rows = []
-    for line in _captured_lines(text):
-        if line:
-            number, (head_oid,), cross = _pr_line(line, 1)
-            rows.append(MergedPrHead(number, head_oid, cross))
-    return rows
+    not parse (_pr_rows)."""
+    return [MergedPrHead(number, head_oid, cross)
+            for number, (head_oid,), cross, _ in _pr_rows(text, 1)]
 
 
 def parse_open_prs(text: str) -> List[OpenPr]:
     """prs_open_mergeability's `<number><TAB><head branch><TAB><mergeable>
     <TAB><flag>` lines as OpenPr records, an empty line skipped; Unparsed on
-    a line that does not parse (_pr_line)."""
-    rows = []
-    for line in _captured_lines(text):
-        if line:
-            number, (head, mergeable), cross = _pr_line(line, 2)
-            rows.append(OpenPr(number, head, mergeable, cross))
-    return rows
+    a line that does not parse (_pr_rows)."""
+    return [OpenPr(number, head, mergeable, cross)
+            for number, (head, mergeable), cross, _ in _pr_rows(text, 2)]
 
 
 def parse_merged_prs(text: str) -> List[MergedPr]:
     """prs_merged_closing's `<number><TAB><head branch><TAB><mergedAt><TAB>
     <closing issues><TAB><flag>` lines as MergedPr records, the closing
     issues comma-separated, an empty one skipped, an empty line skipped.
-    Unparsed on a line that does not parse (_pr_line) or a closing issue
+    Unparsed on a line that does not parse (_pr_rows) or a closing issue
     that is not a plain number."""
     rows = []
-    for line in _captured_lines(text):
-        if line:
-            number, (head, merged_at, closing), cross = _pr_line(line, 3)
-            issues = [issue for issue in closing.split(",") if issue]
-            if not all(plain_number(issue) for issue in issues):
-                raise Unparsed("gh answered a PR line that does not parse: " + line)
-            rows.append(MergedPr(number, head, merged_at, tuple(map(int, issues)), cross))
+    for number, (head, merged_at, closing), cross, line in _pr_rows(text, 3):
+        issues = [issue for issue in closing.split(",") if issue]
+        if not all(plain_number(issue) for issue in issues):
+            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
+        rows.append(MergedPr(number, head, merged_at, tuple(map(int, issues)), cross))
     return rows
 
 

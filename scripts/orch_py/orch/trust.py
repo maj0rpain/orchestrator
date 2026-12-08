@@ -17,12 +17,12 @@ from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot_session import autopilot_active
 from orch.common import warn
-from orch.gh import GhFailed, gh_reason
+from orch.gh import (GhFailed, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody,
+                     gh_reason)
 
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
-# A PR record of the gh adapter's: any with a cross_repository flag.
-PrRecord = TypeVar("PrRecord")
+PrRecord = TypeVar("PrRecord", ListedPr, OpenPrBody, OpenPr, MergedPrHead, MergedPr)
 
 
 def filter_comments(n: str, comments: List[dict]) -> List[dict]:
