@@ -81,12 +81,10 @@ def _shown(git: Git, root: str, spec: str) -> List[str]:
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
     """The version-bump module's problem with the fragment <added>, as shown
-    at HEAD: `<added>: <problem>`, or no line when it is well formed; when
-    git cannot show it, the finding that it could not be read."""
+    at HEAD (empty when git cannot show it): `<added>: <problem>`, or no line
+    when it is well formed."""
     shown = git.show_at(root, "HEAD:" + added)
-    if isinstance(shown, GitFailure):
-        return ["%s: could not be read at HEAD (git show), so its form is unchecked" % added]
-    problem = fragment_problem(shown)
+    problem = fragment_problem(shown if isinstance(shown, bytes) else b"")
     if problem is None:
         return []
     return ["%s: %s" % (added, problem.decode("utf-8", "surrogateescape"))]

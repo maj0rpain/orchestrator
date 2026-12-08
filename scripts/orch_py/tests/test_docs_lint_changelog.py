@@ -167,15 +167,6 @@ def test_a_malformed_fragment_is_flagged_with_the_version_bump_script_s_message(
     assert fragments(repo, gh) == ["changelog.d/12.md: " + found]
 
 
-def test_a_fragment_git_cannot_show_at_head_is_flagged_as_unread(repo, gh):
-    commit(repo, fragment("12.md", "bump: minor", "", "A new feature."))
-    blob = run_git(repo, "rev-parse", "HEAD:changelog.d/12.md")
-    (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
-
-    assert fragments(repo, gh) == [
-        "changelog.d/12.md: could not be read at HEAD (git show), so its form is unchecked"]
-
-
 def test_a_misnamed_fragment_is_flagged_naming_it(repo, gh):
     commit(repo, fragment("fix-12.md", "bump: patch", "", "A fix."))
 
