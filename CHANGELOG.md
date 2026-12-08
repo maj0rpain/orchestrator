@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.83
+
+Fold the review-record tests' duplicate one-read test into the terminal-record
+fallback test, which now asserts both the retired record's path and that the
+read opens the flow state file once.
+
 ## 7.3.82
 
 The Bash guard hook now decides whether a session is an autopilot session
