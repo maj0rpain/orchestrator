@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.107
+
+CONTRIBUTING.md's Develop section now lists the Autopilot session module among the concept modules the `orch.hooks` package reads, each the one definition it shares with the nouns: the Bash guard hook reads it to tell whether a session is an autopilot session.
+
 ## 7.3.106
 
 The shared fixtures' clean-copy test turns git's background maintenance off in its template's pusher clone, as the branch-sync tests do for theirs, so every template clone made outside `origin_clone` has maintenance off before a test copies it.
