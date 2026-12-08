@@ -11,9 +11,9 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, exclude_orchestrator, fake, git_identity,
-                      git_of, hold_flow, origin_main_clone, outcome, record_base, run_git,
-                      state_json, tip)
+from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_orchestrator, fake,
+                      git_identity, git_of, hold_flow, origin_main_clone, outcome, record_base,
+                      repository_overrides_cleared, run_git, state_json, tip)
 from orch import branch as module
 from orch.git import Git
 
@@ -41,24 +41,34 @@ class Repo(NamedTuple):
     pusher: object
 
 
+@pytest.fixture(scope="module")
+def repo_template(tmp_path_factory):
+    """The repo fixture's repositories, built once for the module: their
+    directory."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("repo")
+        root, branched = origin_main_clone(base, {"a.txt": "a\n"})
+        origin, pusher = base / "origin.git", base / "pusher"
+        git_identity(root)
+        exclude_orchestrator(root)
+        run_git(root, "checkout", "-q", "--no-track", "-b", FLOW, "refs/remotes/origin/main")
+        record_base(root, FLOW, "main", branched)
+        hold_flow(root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
+                  base_sha=branched)
+        committed(root, {"work.txt": "work\n"}, "work on the branch")
+        run_git(base, "clone", "-q", str(origin), str(pusher))
+        git_identity(pusher)
+    return base
+
+
 @pytest.fixture
-def repo(tmp_path):
+def repo(repo_template, tmp_path):
     """A clone of a bare origin holding main, origin/HEAD naming it, on FLOW
     - branched off origin/main with no upstream, its base and base SHA
     recorded in git config, one commit of its own - held by this checkout's
     flow, which records the same base and base SHA."""
-    root, branched = origin_main_clone(tmp_path, {"a.txt": "a\n"})
-    origin, pusher = tmp_path / "origin.git", tmp_path / "pusher"
-    git_identity(root)
-    exclude_orchestrator(root)
-    run_git(root, "checkout", "-q", "--no-track", "-b", FLOW, "refs/remotes/origin/main")
-    record_base(root, FLOW, "main", branched)
-    hold_flow(root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
-              base_sha=branched)
-    committed(root, {"work.txt": "work\n"}, "work on the branch")
-    run_git(tmp_path, "clone", "-q", str(origin), str(pusher))
-    git_identity(pusher)
-    return Repo(root, origin, pusher)
+    origin = copied_origin(repo_template, tmp_path, "repo", "pusher")
+    return Repo(tmp_path / "repo", origin, tmp_path / "pusher")
 
 
 def advance(repo, name, text, branch="main"):

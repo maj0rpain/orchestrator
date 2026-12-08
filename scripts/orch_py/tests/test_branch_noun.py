@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, exclude_orchestrator,
-                      fake, git_of, hold_flow, origin_main_clone, outcome, record_base, run_git,
-                      state_json, tip)
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, copied_origin,
+                      exclude_orchestrator, fake, git_of, hold_flow, origin_main_clone, outcome,
+                      record_base, repository_overrides_cleared, run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, Worktree
 from orch.repo import RepoPin
@@ -241,17 +241,29 @@ def test_a_record_git_refuses_ends_off_with_git_s_status_and_stderr(tmp_path, se
     assert git.config_value("branch.%s.orchestrator-base-sha" % NAME) is None
 
 
+@pytest.fixture(scope="module")
+def off_repo_template(tmp_path_factory):
+    """The off_repo fixture's repositories, built once for the module:
+    (their directory, origin's tip, the local tip)."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("off_repo")
+        root, local_tip = origin_main_clone(base, {"docs/agents/notes.md": "one\n"})
+        committed(root, {"docs/agents/notes.md": "two\n"}, "origin moves notes")
+        run_git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+        run_git(root, "reset", "-q", "--hard", "HEAD~1")
+        run_git(root, "fetch", "-q", "origin")
+        origin_tip = commit_of(root, "refs/remotes/origin/main")
+    return base, origin_tip, local_tip
+
+
 @pytest.fixture
-def off_repo(tmp_path):
+def off_repo(off_repo_template, tmp_path):
     """A clone of a bare origin holding main two commits deep, origin/HEAD
     naming it, on main one commit behind origin's: (clone, origin's tip,
     the local tip)."""
-    root, local_tip = origin_main_clone(tmp_path, {"docs/agents/notes.md": "one\n"})
-    committed(root, {"docs/agents/notes.md": "two\n"}, "origin moves notes")
-    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
-    run_git(root, "reset", "-q", "--hard", "HEAD~1")
-    run_git(root, "fetch", "-q", "origin")
-    return root, commit_of(root, "refs/remotes/origin/main"), local_tip
+    template, origin_tip, local_tip = off_repo_template
+    copied_origin(template, tmp_path, "repo")
+    return tmp_path / "repo", origin_tip, local_tip
 
 
 def repo_facts(root, name):
@@ -821,15 +833,25 @@ QUICK = "quick/1-sha"
 BASE_SHA_USAGE = "orch: usage: orch.sh branch base-sha\n"
 
 
+@pytest.fixture(scope="module")
+def sha_repo_template(tmp_path_factory):
+    """The sha_repo fixture's repositories, built once for the module: their
+    directory."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("sha_repo")
+        root, _ = origin_main_clone(base, {"a.txt": "a\n"})
+        run_git(root, "checkout", "-q", "--no-track", "-b", QUICK, "refs/remotes/origin/main")
+        run_git(root, "commit", "-q", "--allow-empty", "-m", "work on the branch")
+    return base
+
+
 @pytest.fixture
-def sha_repo(tmp_path):
+def sha_repo(sha_repo_template, tmp_path):
     """A clone of a bare origin holding main, origin/HEAD naming it, on QUICK
     branched off origin/main with one commit of its own and nothing
     recorded: the clone's root."""
-    root, _ = origin_main_clone(tmp_path, {"a.txt": "a\n"})
-    run_git(root, "checkout", "-q", "--no-track", "-b", QUICK, "refs/remotes/origin/main")
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "work on the branch")
-    return root
+    copied_origin(sha_repo_template, tmp_path, "repo")
+    return tmp_path / "repo"
 
 
 def base_sha(capsys, seed, root, *argv):
@@ -937,20 +959,29 @@ def test_retire_with_the_wrong_number_of_arguments_is_a_usage_error(capsys, argv
     assert orch(capsys, "retire", *argv) == (1, "", RETIRE_USAGE)
 
 
+@pytest.fixture(scope="module")
+def tagged_template(tmp_path_factory):
+    """The tagged fixture's repositories, built once for the module: their
+    directory."""
+    with repository_overrides_cleared():
+        base = tmp_path_factory.mktemp("tagged")
+        root, _ = origin_main_clone(base, {"a.txt": "a\n"})
+        run_git(root, "commit", "-q", "--allow-empty", "-m", "later")
+        run_git(root, "checkout", "-q", "-b", OLD)
+        run_git(root, "push", "-q", "-u", "origin", OLD)
+        for tag in (OLD, NEW):
+            run_git(root, "tag", tag, "HEAD~1")
+        run_git(root, "push", "-q", "origin", "refs/tags/" + OLD)
+    return base
+
+
 @pytest.fixture
-def tagged(tmp_path):
+def tagged(tagged_template, tmp_path):
     """A clone of a bare origin holding main, two commits deep, on OLD
     pushed and tracking origin's, a tag named OLD and one named NEW at the
     older commit, OLD's tag pushed too (#2337): (clone, origin)."""
-    root, _ = origin_main_clone(tmp_path, {"a.txt": "a\n"})
-    origin = tmp_path / "origin.git"
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "later")
-    run_git(root, "checkout", "-q", "-b", OLD)
-    run_git(root, "push", "-q", "-u", "origin", OLD)
-    for tag in (OLD, NEW):
-        run_git(root, "tag", tag, "HEAD~1")
-    run_git(root, "push", "-q", "origin", "refs/tags/" + OLD)
-    return root, origin
+    origin = copied_origin(tagged_template, tmp_path, "repo")
+    return tmp_path / "repo", origin
 
 
 def test_retire_beside_tags_named_like_both_branches_moves_the_branch_itself(tagged, capsys):
