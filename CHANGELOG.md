@@ -1,5 +1,47 @@
 # Changelog
 
+## 7.3.57
+
+The `ticket_repo` test fixture now copies a git repository built once per test session instead of building a fresh one for every test, which cuts the ticket and ticket-worktree tests' CPU time.
+
+## 7.3.56
+
+`finding-triage scan` fetches each source PR's head ref at most once per scan.
+A later finding of a PR already fetched in the same scan, whose filed SHA the
+clone still lacks, makes no fetch and no second resolve, whether the first
+fetch succeeded or failed, and is reported `unknown` with the same detail as
+before. A later scan fetches again. The scan's output is unchanged.
+
+## 7.3.55
+
+The docs linter's line-width rule now judges markdown code fences by common's fence rule instead of its own tracker. A fence opens and closes only after at most three spaces of indent, so a fence-like line indented four or more spaces or by a tab is prose, and the over-long lines after it are no longer silently spared from the 80-column check. A fence-like line in frontmatter still opens no fence, and no doc in the repo changes verdict.
+
+## 7.3.54
+
+`ticket publish` and `breakdown publish` now link a ticket they have just created without first reading the parent's sub-issue listing or the ticket's blockers, so each fresh ticket costs up to two fewer GitHub reads, and a fresh breakdown of T tickets makes T fewer sub-issue listings. A ticket `breakdown publish` resumes from its `created` record is still checked first, so a resume never writes a link or edge twice, and every link is still read back twice-checked. On a fresh ticket, a failed sub-issue listing or blockers read now stops the publish at the read-back, after the link and edges were written, with "gh could not read ticket #<n>'s links: ...". Doctor's sub-issues warning now names breakdown publish's sub-issue link as the step it will fail at.
+
+## 7.3.53
+
+The version-bump module judges one changelog fragment from its bytes
+(`fragment_problem`), and the docs linter's changelog fragment rule asks it
+directly instead of running a bump on a scratch checkout. The linter no longer
+makes a temp root or installs a TERM handler; every docs-linter finding line
+and every version-bump refusal line reads as before.
+
+## 7.3.52
+
+The repo's dev width hook no longer asks git for each changed file's repo root
+after a Bash call: every `.md` or `.sh` file the call changed is checked against
+the checkout root it already holds, so a call that touches many files starts no
+extra git process per file. A tracked file under a directory later made into its
+own repo with `git init` is now judged by the outer checkout's coverage. The
+width rule's per-file form without `--root` looks up each directory's repo root
+once per run rather than once per file.
+
+## 7.3.51
+
+The autopilot concept that other modules read when they load - whether this is an autopilot session, the autopilot directory, the UTC stamps, every Limit pause file and the GitHub limit record - now lives in its own concept module, `orch.autopilot_session`. The plan's `## Autopilot` block report moved into `orch.handoff`, and the session log append moved into `orch.session_log`. Importing gh, liveness, trust, checkout, pr, phase, spec, spec review, doctor or handoff no longer loads the 2000-line autopilot noun, and the noun now imports its collaborators at module top, with no function-local imports and no `TYPE_CHECKING` block. Every command's output, exit codes, messages and pause files are unchanged.
+
 ## 7.3.50
 
 The gh adapter's five PR listings - the open PRs from a branch, with their bodies and with their mergeability, the merged PRs from a branch and with their closing issues - now answer typed records (`ListedPr`, `OpenPrBody`, `OpenPr`, `MergedPrHead`, `MergedPr`) instead of tab-joined lines. Each listing's one parser sits beside its `--jq` expression, the gh fake builds the same records straight from its store without emulating jq, the fork-PR filter takes and returns records, and callers read named fields. ADR-0033 is amended to say adapter operations answer typed records where their callers read fields. Every `orch.sh` command's output, exit codes and messages are unchanged.

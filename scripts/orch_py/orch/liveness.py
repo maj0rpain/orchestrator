@@ -25,7 +25,7 @@ import re
 import subprocess
 from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
-from orch.autopilot import autopilot_dir
+from orch.autopilot_session import autopilot_dir
 from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write_atomic, mkdir_p_or_die,
                          plain_number, read_raw, read_text, rm_f, rm_f_or_raise, warn)
 

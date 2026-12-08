@@ -296,26 +296,27 @@ def ticket_create(gh, labels: TriageLabels, title: str, body_file: str) -> int:
     return gh_or_die("create the ticket", gh.issue_create, title, body_file, [ready])
 
 
-def ticket_link(gh, parent: str, n: str, want: Sequence[int]) -> None:
+def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
+                fresh: bool = False) -> None:
     """Ticket <n> put in place under <parent> with the blockers <want> (a
-    blockers_set), whatever already landed. The parent's sub-issue listing is
-    read and the ticket linked only when it is not listed; its blockers are
-    read once, and only when <want> is non-empty, and only the edges it lacks
-    are added, so a resume never writes a link already present. Then every
-    link is read back through verify_twice (ADR-0011), and once they verify
-    the ticket's `## Blocked by` section is rewritten from <want>, as `ticket
-    block` writes it."""
-    subs = ticket_sub_issues(gh, parent)
-    if not ticket_listing_state(subs, n):
+    blockers_set). A <fresh> ticket, created a moment ago, can hold no link
+    yet: it is linked and given every edge in <want> with nothing read first.
+    A resumed one is checked against whatever already landed: the parent's
+    sub-issue listing is read and the ticket linked only when it is not
+    listed; its blockers are read once, and only when <want> is non-empty,
+    and only the edges it lacks are added, so a resume never writes a link
+    already present. Either way every link is then read back through
+    verify_twice (ADR-0011), and once they verify the ticket's `## Blocked
+    by` section is rewritten from <want>, as `ticket block` writes it."""
+    if fresh or not ticket_listing_state(ticket_sub_issues(gh, parent), n):
         gh_or_die("link ticket #%s as a sub-issue of #%s" % (n, parent), gh.sub_issue_link,
                   int(parent), int(n))
-    if want:
-        have = ticket_blockers(gh, n)
-        for b in want:
-            if b in have:
-                continue
-            gh_or_die("add a blocking edge from ticket #%s on #%d" % (n, b), gh.blocker_add,
-                      int(n), b)
+    have = ticket_blockers(gh, n) if want and not fresh else []
+    for b in want:
+        if b in have:
+            continue
+        gh_or_die("add a blocking edge from ticket #%s on #%d" % (n, b), gh.blocker_add,
+                  int(n), b)
     verify_twice("read ticket #%s's links" % n,
                  "ticket #%s's sub-issue/blocked-by links did not verify - checked twice, both"
                  " failed" % n,
@@ -527,7 +528,7 @@ def ticket_publish(args: List[str], gh_of, root: str) -> None:
     want = issue_number_list("--blocked-by", blocked_by) if blocked_by else []
     gh = gh_of()
     child = str(ticket_create(gh, TriageLabels(lambda: root), title, body_file))
-    ticket_link(gh, parent, child, want)
+    ticket_link(gh, parent, child, want, fresh=True)
     stdout_write(child + "\n")
 
 

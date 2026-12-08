@@ -1,8 +1,10 @@
 """The Session log module, a concept module with no noun: what a phase
 session's log says about Claude Code usage limits, read in one pass by
-session_log_read. The Liveness module names the log files; this module reads
-them. Times are epoch seconds. Ported from the deleted bash session-log.sh,
-its one reader autopilot run's session end.
+session_log_read, and the append the autopilot noun and the pause extend
+write to a session log with (log_append). The Liveness module names the log
+files; this module reads and appends to them. Times are epoch seconds. Ported
+from the deleted bash session-log.sh, its one reader autopilot run's session
+end.
 """
 from __future__ import annotations
 
@@ -141,6 +143,16 @@ def _reply(result: str) -> str:
     line = re.sub(r"\s+", " ", result)
     line = re.sub(r"^ | $", "", line)
     return line[:REPLY_MAX] + "…" if len(line) > REPLY_MAX else line
+
+
+def log_append(log: str, text: str) -> None:
+    """Appends <text> to the session log <log>; a failed write is lost, as
+    bash's `>>` loses it."""
+    try:
+        with open(log, "a") as f:
+            f.write(text)
+    except OSError:
+        pass
 
 
 def session_log_read(path: str, now: float) -> SessionLog:
