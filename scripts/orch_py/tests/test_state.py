@@ -1,6 +1,6 @@
 """`orch.sh state get [<key>]` and `orch.sh state set <key> <value>`, called
-in-process through the state module's run in a FakeGit checkout under
-tmp_path with a tmp_path state.json - the cases of the deleted bash state
+in-process through the state module's run in a checkout root under tmp_path
+holding a tmp_path state.json - the cases of the deleted bash state
 sections, each message and exit code as the bash state noun had it: get with
 and without a key, each key's default, the missing and unreadable state file;
 set on each settable key with its coercion, the refusal of an owned and an

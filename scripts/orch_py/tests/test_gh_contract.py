@@ -1,9 +1,9 @@
 """Contract tests of the real gh adapter (ADR-0033): each gh operation run
 against a fixture gh on PATH that answers by exact argv, proving the argv it
 hands gh, how it reads the answer, the repo pin and its remedy, the rate-limit
-handling and the `gh could not <action>` death. The claim list and the claim
-delete, the two git-backed operations, run instead against a real bare origin
-under tmp_path."""
+handling and the `gh could not <action>` death. The claim list, the claim
+create and the claim delete, the three git-backed operations, run instead
+against a real bare origin under tmp_path."""
 from __future__ import annotations
 
 import json
