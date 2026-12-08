@@ -830,10 +830,11 @@ orch.sh - deterministic operations for the orchestrator flow
                               applying" while round k's directory holds a
                               saved apply answer (an apply died: run
                               spec-review apply --resume), "<k> <n> waiting"
-                              while it holds fundamental.md. Exits 1,
-                              printing nothing, with no marker or one naming
-                              another issue; 2 on a malformed marker and on
-                              every refusal spec pause makes
+                              while it holds fundamental.md and an empty or
+                              missing applied.log. Exits 1, printing nothing,
+                              with no marker or one naming another issue; 2
+                              on a malformed marker and on every refusal spec
+                              pause makes
   spec-review begin <n> [--carry]
                               start a standalone spec review of issue <n>:
                               refuse while an active flow holds <n> - at spec
@@ -955,7 +956,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               through issue update/comment, never reading
                               state.json. Each GitHub write lands in
                               <dir>/applied.log; a failed one dies naming those
-                              landed, and a non-empty applied.log is refused
+                              landed. A completed round is refused, and so is
+                              an applied.log that no saved answer resumes
   spec-review apply <dir> --resume --round <k>/<n>
                               rerun an apply that died partway, with the
                               answer it saved in <dir> before its first
