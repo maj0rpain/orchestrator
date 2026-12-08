@@ -1,14 +1,15 @@
 """The retire a redo sets the stale handoffs aside with, and the read of
-several handoffs review known-items makes, in each Handoff store."""
+several handoffs review known-items makes, in each Handoff store - and the
+flow's issue a store is bound to when it is made."""
 from __future__ import annotations
 
 import tempfile
 
 import pytest
 
-from conftest import (AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files,
+from conftest import (AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files, state_json,
                       unwritable_temp_file)
-from orch.handoff import handoff_store
+from orch.handoff import Readiness, handoff_store
 
 
 def no_gh():
@@ -254,3 +255,83 @@ def test_the_comment_read_many_exits_1_at_an_unwritable_first_copy_copying_no_la
     assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
         1, "", "orch: could not write %s\n" % (scratch / "03-implement.md"))
     assert not (scratch / "01-plan.md").exists()
+
+
+# --- the bound issue, the one place every method gets the flow's issue from --
+
+
+def bound(root, issue, seed=None):
+    """A comment store for the checkout at <root>, bound to <issue>, reading
+    <seed>'s store through the gh fake - reaching no gh with no <seed>."""
+    gh_of = (lambda: fake(seed)) if seed else no_gh
+    return handoff_store(AUTOPILOT_ONLY, str(root), gh_of, issue_of=lambda: issue)
+
+
+def test_a_comment_store_bound_to_an_issue_retires_on_it_with_no_flow_state(root, seed):
+    handoff_comments(seed, "<!-- orch:handoff 03-implement -->\nthe attempt")
+
+    bound(root, "7", seed).retire("pre-redo-1", ["03-implement.md"])
+
+    assert seed.comments_of(7)[1:] == [retired_comment("03-implement")]
+
+
+def test_a_comment_store_on_the_default_reads_the_flow_state_once_across_its_calls(
+        root, seed):
+    flow_state(root, "review", 7)
+    handoff_comments(seed, "<!-- orch:handoff 03-implement -->\nthe attempt")
+    store = handoff_store(AUTOPILOT_ONLY, str(root), lambda: fake(seed))
+    store.retire("pre-redo-1", [])
+    state_json(root).unlink()
+
+    store.retire("pre-redo-1", ["03-implement.md"])
+
+    assert seed.comments_of(7)[1:] == [retired_comment("03-implement")]
+
+
+def test_a_comment_store_made_with_no_flow_state_reads_no_issue(root):
+    store = handoff_store(AUTOPILOT_ONLY, str(root), no_gh)
+
+    assert store.fetched("02-spec.md") == (
+        str(root / ".orchestrator" / "scratch" / "02-spec.md"), False)
+
+
+def test_a_comment_store_bound_to_an_issue_reads_many_of_its_handoffs_with_no_flow_state(
+        root, seed):
+    handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
+                     "<!-- orch:handoff 03-implement -->\nthe attempt")
+
+    paths = bound(root, "7", seed).read_many(IMPLEMENT_THEN_PLAN, "")
+
+    assert [open(path).read() for path in paths] == ["the attempt\n", "the plan\n"]
+
+
+def test_a_comment_store_bound_to_an_empty_issue_is_not_ready_naming_no_issue(root):
+    assert bound(root, "").ready() == (
+        Readiness.NOT_READY, "autopilot session, but no issue is recorded - the handoff"
+        " comments cannot be read.")
+
+
+NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
+
+
+@pytest.mark.parametrize("call", [
+    lambda store: store.retire("pre-redo-1", ["03-implement.md"]),
+    lambda store: store.path("review"),
+    lambda store: store.invalid("02-spec.md", "then run phase advance again"),
+    lambda store: store.read_many(IMPLEMENT_THEN_PLAN, ""),
+], ids=["retire", "path", "invalid", "read_many"])
+def test_a_comment_store_bound_to_an_empty_issue_dies_naming_no_issue_recorded(
+        root, capsys, call):
+    assert died_of(capsys, lambda: call(bound(root, ""))) == (1, "", NO_ISSUE)
+
+
+def test_the_file_store_needs_no_flow_state_to_read_and_retire_its_handoffs(root):
+    directory = orch_files(root, "handoff", "01-plan.md", "03-implement.md")
+    store = handoff_store({}, str(root), no_gh)
+
+    assert store.ready() == (Readiness.READY, "")
+    assert store.read("01-plan.md", "") == "%s/01-plan.md" % directory
+    assert store.read_many(IMPLEMENT_THEN_PLAN, "") == [
+        "%s/03-implement.md" % directory, "%s/01-plan.md" % directory]
+    store.retire("pre-redo-1", ["03-implement.md"])
+    assert (directory / "pre-redo-1" / "03-implement.md").is_file()

@@ -4,28 +4,17 @@ with its unknown-op refusal and every usage line the bash noun had;
 fallback and its default of 5 (review_budget_fallback); `review file`, built
 on orch/filed_finding.py; `review known-items`, built on
 orch/known_items.py; `review standards`, with the Standards resolution
-under it (standards_resolve_source); `review ci`; `review rerun` and
+under it (standards_resolve_source); `review ci`, its argument parse
+here and its wait in orch/ci.py, the CI module; `review rerun` and
 `review ci-log`, over the failing counted checks' Actions links; and
-`review ready`, the CI gate, the PR marked ready, then orch/phase.py's
-finish called in process.
+`review ready`, the CI module's gate, the PR marked ready, then
+orch/phase.py's finish called in process.
 
-`review ci [--no-wait] [<pr>]` waits on the flow's PR or the one given: the
-grace counted from the push, read from the head's remote-tracking reflog
-(ci_push_time, #475), skipped when the repo shows no evidence of CI
-(no_ci_evidence, #476, ADR-0032); the required checks while the grace
-remains, then the counted ones; the total stored from the first call
-(orch/wait.py's StoredTotal, a provisional Guard before its key is known),
-each call blocking at most ORCH_WAIT_BLOCK seconds and exiting 75 while the
-wait is not over. `--no-wait` is one pass of it that writes nothing. The
-rate limits it meets go through the gh adapter's Limits, handed the open
-wait, or told the call never waits. ci_probe, one look over one scope, is
-what doctor's CI check reads.
-
-Doctor's three review checks (orch/doctor.py) read their answers here in
-process: review_terminal_report, the terminal-state check's classification as
-a TerminalReport of its word, detail and record path; ci_probe, the CI
-check's verdict over the required checks; and standards_resolve_source, the
-Standards declaration check's resolution.
+Doctor reads two of its review checks' answers here in process:
+review_terminal_report, the terminal-state check's classification as a
+TerminalReport of its word, detail and record path; and
+standards_resolve_source, the Standards declaration check's resolution. Its
+budget check reads review_budget_fallback.
 
 run(argv, root) takes the arguments after `review`, as orch.sh would hand them
 on, and returns the exit code; every error dies through orch.common.die, with
@@ -46,12 +35,6 @@ retire <n>`'s move of the iteration records aside into pre-redo-<n>/
 classification by the golden review records of tests/review_terminal/, bash's
 answers while the bash noun stood, and tests/test_review_noun.py reads them
 through `review terminal`.
-
-It also holds the CI gate `pr ready` and `review ready` run before they
-mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
-(ci_counted), one look at them (ci_counted_probe), its classification
-(ci_classify) and the unreachable verdict (ci_unreachable) - each as the
-bash noun's were, messages included.
 """
 from __future__ import annotations
 
@@ -63,11 +46,12 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, SPACE, SPACE_CLASS, capture, die, fenced, file_lines,
-                         int_as_test_reads, is_number, is_positive_int, lines_of, list_join,
-                         mkdir_p_or_die, move_files_aside, plain_number, read_raw,
-                         require_poll_knobs, rm_f_or_die, stdout_write, trim, warn)
+                         int_as_test_reads, is_positive_int, lines_of, lines_print,
+                         list_join, mkdir_p_or_die, move_files_aside, plain_number, read_raw,
+                         rm_f_or_die, stdout_write, trim, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
+from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label_ensure, finding_body_file_new,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
@@ -76,7 +60,7 @@ from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, categ
 from orch.flow_state import (Pair, flow_state_file, flow_state_get_many, recorded_number,
                              require_state, require_state_read, require_value,
                              state_write_many)
-from orch.gh import Check, GhFailed, adapter_of, gh_or_die, gh_reason
+from orch.gh import GhFailed, adapter_of, gh_or_die, gh_reason
 from orch.git import Git
 from orch.handoff import handoff_file_for, handoff_store, section_body
 from orch.host import flow_cmd
@@ -86,7 +70,6 @@ from orch.phase import finish
 from orch.redo import redo_midway
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.triage_labels import TriageLabels
-from orch.wait import Guard, StoredTotal, still_running, wait_block
 
 TERMINAL_HEADING = "## Terminal state"
 # The separators `stop` may carry its reason after, on the same line.
@@ -232,366 +215,6 @@ def review_retire(root: str, n: str) -> str:
                    and os.path.exists(os.path.join(directory, name)))
     move_files_aside(directory, dest, "a review record - redo_count should only increase", names)
     return dest
-
-
-# --- the CI gate ---------------------------------------------------------------
-
-# The indent of a classification's detail lines, like doctor's remedies.
-CI_DETAIL_INDENT = "      "
-# The buckets of a failed or cancelled check: what ci_classify calls failing,
-# and what review rerun and review ci-log act on.
-FAILING_BUCKETS = ("fail", "cancel")
-
-
-def ci_unreachable(detail: str) -> List[str]:
-    """The `unreachable` verdict and its indented detail line, the one
-    spelling of both."""
-    return ["unreachable", CI_DETAIL_INDENT + detail]
-
-
-def ci_classify(checks: Optional[List[Check]], stderr: str) -> List[str]:
-    """One read of a PR's checks classified, as bash's ci_classify was, its
-    bash copy gone: the verdict, then any detail lines, indented. <checks> is None for a read
-    that failed, with gh's <stderr>: unreachable, naming its reason. No
-    checks is none; any failed or cancelled check with a name is failing,
-    naming each; else any pending one is pending; else green."""
-    if checks is None:
-        return ci_unreachable(gh_reason(stderr))
-    if not checks:
-        return ["none"]
-    failed = [c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name]
-    if failed:
-        return ["failing"] + [CI_DETAIL_INDENT + name for name in failed]
-    if any(c.bucket == "pending" for c in checks):
-        return ["pending"]
-    return ["green"]
-
-
-def ci_read_classify(read: Callable[[], List[Check]]) -> List[str]:
-    """One read of a PR's checks, <read>, made and classified (ci_classify):
-    a read that raises GhFailed is unreachable, naming gh's reason. The one
-    shape of ci_probe and ci_counted_probe, which differ only in the read
-    they hand it."""
-    try:
-        checks = read()
-    except GhFailed as failed:
-        return ci_classify(None, failed.stderr)
-    return ci_classify(checks, "")
-
-
-def ci_counted(gh, pr: int) -> List[Check]:
-    """The one owner of which checks count for a PR: the required checks
-    where any are reported, else every check. A failed read raises GhFailed,
-    so it stays apart from an empty answer. No grace: a caller that waits
-    does so before calling it."""
-    return gh.pr_checks(pr, "required") or gh.pr_checks(pr, "all")
-
-
-def ci_counted_probe(gh, pr: int) -> List[str]:
-    """ci_classify's classification of PR <pr>'s counted checks
-    (ci_counted)."""
-    return ci_read_classify(lambda: ci_counted(gh, pr))
-
-
-def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:
-    """The check before PR <pr> is marked ready: one look, no grace and no
-    polling, through ci_counted. It only refuses; `review ci` keeps the
-    waiting. Failed and unreadable checks die, exit <code>, " - <hint>"
-    appended where one is given; pending ones warn on stderr and return;
-    green or none return silently."""
-    verdict, *detail = ci_counted_probe(gh, pr)
-    # The detail lines, unindented, comma-separated, empty ones skipped.
-    checks = ", ".join(line.lstrip(" ") for line in detail if line.lstrip(" "))
-    if verdict == "failing":
-        message = "PR #%s has failed checks: %s" % (pr, checks)
-    elif verdict == "unreachable":
-        message = "PR #%s checks cannot be read: %s" % (pr, checks)
-    else:
-        if verdict == "pending":
-            warn("PR #%s checks are still pending" % pr)
-        return
-    die(message + (" - " + hint if hint else ""), code)
-
-
-# --- review ci -----------------------------------------------------------------
-
-# How long `review ci` waits and how often it looks, read from the
-# environment rather than from positional arguments, with their defaults: the
-# 60-second grace is what stops a repo whose checks have not registered yet
-# being declared CI-less, and a test that could not turn it down would take a
-# minute to prove it works.
-CI_GRACE = ("ORCH_CI_GRACE", "60")
-CI_TIMEOUT = ("ORCH_CI_TIMEOUT", "900")
-CI_INTERVAL = ("ORCH_CI_INTERVAL", "10")
-
-CI_USAGE = "usage: orch.sh review ci [--no-wait] [<pr>]"
-NO_CI_SIGNALS = ("no CI signals found: no workflow files in the head, no required checks on %s,"
-                 " no checks or statuses on earlier PR commits or the %s tip")
-# A workflow file, as the head's tree listing is matched line by line.
-WORKFLOW_FILE = re.compile(r"\.ya?ml$")
-FULL_SHA = re.compile(r"[0-9a-f]{40}")
-
-
-def ci_knob(env: Mapping[str, str], knob: Tuple[str, str]) -> str:
-    """<knob>'s value as <env> sets it, else its default: unset and empty
-    alike."""
-    name, default = knob
-    return env.get(name, "") or default
-
-
-def ci_probe(gh, pr: int, scope: str) -> List[str]:
-    """One look at PR <pr>'s checks in <scope> - "required", else every
-    check - classified (ci_classify): the verdict, then its detail lines.
-    pr_checks answers none for a repo with no checks and fails for an API
-    that would not answer or an answer it could not read, so the two
-    meanings an empty read could carry stay apart. Doctor's CI check reads
-    this, over the required scope."""
-    return ci_read_classify(lambda: gh.pr_checks(pr, scope))
-
-
-def ci_push_time(git, oid: str, branch: str) -> Optional[int]:
-    """When the PR's head <oid> was pushed, in epoch seconds: the newest
-    reflog entry of head branch <branch>'s remote-tracking ref whose new
-    value is <oid>. None when there is no such entry - pushed from another
-    machine, or a reflog that is not kept - and the grace then counts from
-    the wait's first call."""
-    if not oid or not branch:
-        return None
-    ref = "refs/remotes/origin/" + branch
-    if not git.ref_exists(ref):
-        return None
-    return next((date for sha, date in git.reflog_dates(ref) or [] if sha == oid), None)
-
-
-def no_ci_evidence(gh, git, head: str, base: str, pr: int) -> bool:
-    """Whether the repo shows no evidence of CI, for review ci's grace
-    (#476, ADR-0032): True only when all four signals read as absent -
-    workflow files in the PR head's tree, read locally; required checks on
-    the base branch, by classic protection or a ruleset; a check run or
-    commit status on an earlier commit of the PR; and one on the base tip.
-    False on the first signal present or unreadable: a false "has CI" costs
-    a minute of grace, a false "no CI" marks a PR ready over checks nobody
-    verified. Recomputed on every call that needs it (while the grace
-    remains, or for a `none` verdict's detail line), so a workflow the PR
-    itself adds is always seen."""
-    if not head or not base:
-        return False
-    # A head this clone has never fetched is unreadable, not empty.
-    if not git.has_commit(head):
-        return False
-    names = git.tree_names(head, ".github/workflows/")
-    if names is None or any(WORKFLOW_FILE.search(line)
-                            for name in names for line in name.split("\n")):
-        return False
-    try:
-        if gh.branch_required_checks(base):
-            return False
-        if "required_status_checks" in gh.branch_rules(base):
-            return False
-        # The base tip's answer, then each PR commit's, from one read. The
-        # refs read's head is skipped by SHA, not by position: a push landing
-        # between the two reads leaves a newer last commit, judged as an
-        # earlier one.
-        tip, commits = gh.pr_commits_checked(pr)
-    except GhFailed:
-        return False
-    if tip != "no":
-        return False
-    for sha, answer in commits:
-        if not FULL_SHA.fullmatch(sha) or answer not in ("yes", "no"):
-            return False
-        if sha != head and answer != "no":
-            return False
-    return True
-
-
-class _CiCall:
-    """One review ci call's PR and what it learnt of it: <pr>, the PR's
-    number as given or recorded, <n>, that PR as gh calls take it
-    (recorded_number: a recorded PR that is no number goes to gh as it is),
-    <given> whether it was given on the command line, and, once read, the
-    PR's head SHA ("" when the read failed), head branch and base branch,
-    how long before the wait's first call the head was pushed (push_age, 0
-    when unknown). Whether the repo shows no evidence of CI anywhere is read
-    lazily, by no_ci(), only when the call needs it."""
-
-    def __init__(self, gh, git, pr: str, given: bool, grace: str) -> None:
-        self.gh = gh
-        self.git = git
-        self.pr = pr
-        self.n = recorded_number(pr)
-        self.given = given
-        self.grace = grace
-        self.head = self.head_ref = self.base = ""
-        self.unread: Optional[str] = None
-        self.push_age = 0
-        self._no_ci: Optional[bool] = None
-
-    def refs_read(self) -> None:
-        """The PR's refs read; a failed read leaves the head "" and gh's
-        stderr in <unread>, None after a read that worked."""
-        try:
-            self.head, self.head_ref, self.base = self.gh.pr_refs(self.n)
-        except GhFailed as failed:
-            self.head = ""
-            self.unread = failed.stderr
-
-    def unread_verdict(self) -> Optional[List[str]]:
-        """The `unreachable` verdict and its detail line the call stops with
-        when the PR it was given by number could not be read; None when the
-        refs were read, or for the flow's PR, whose unread refs only key its
-        total by PR and which goes on. Prints nothing."""
-        if self.unread is None or not self.given:
-            return None
-        return ci_unreachable("could not read PR #%s: %s" % (self.pr, gh_reason(self.unread)))
-
-    def context(self, start: int) -> None:
-        """push_age from the head's push before <start>, the wait's first
-        call. The evidence of CI is not read here but lazily, by no_ci()."""
-        if not self.head:
-            return
-        pushed = ci_push_time(self.git, self.head, self.head_ref)
-        if pushed is not None and pushed < start:
-            self.push_age = start - pushed
-
-    def no_ci(self) -> bool:
-        """Whether the repo shows no evidence of CI anywhere (no_ci_evidence),
-        read on first use and kept for the rest of this call only, so each
-        new call reads it afresh. With no evidence of CI anywhere, there is
-        nothing for the grace to wait on; it replaces only the wait - the
-        unfiltered probe still runs, so a check already reported on the head
-        gives its verdict as before."""
-        if self._no_ci is None:
-            self._no_ci = no_ci_evidence(self.gh, self.git, self.head, self.base, self.n)
-        return self._no_ci
-
-    def probe(self, elapsed: float) -> Tuple[List[str], bool]:
-        """One probe of the PR's checks: its lines, and whether it answered
-        `none` from the required checks while the grace remains. Branch
-        protection's required checks decide it wherever it names any: gh
-        cannot tell "this repo requires nothing" from "what it requires has
-        not registered yet", so the grace is spent waiting on the required
-        set, and only once it is spent or skipped does the read widen to
-        every check (ci_counted). Widening sooner is how an unrelated green
-        check gets mistaken for a required one that never arrived. The
-        evidence of CI is read only while the grace remains, or for a widened
-        `none`, whose detail line needs it - here rather than in deliver, so
-        every gh read of a waiting pass comes before its rate-limit check."""
-        if self.push_age + elapsed < float(self.grace) and not self.no_ci():
-            lines = ci_probe(self.gh, self.n, "required")
-            return lines, lines[0] == "none"
-        lines = ci_counted_probe(self.gh, self.n)
-        if lines[0] == "none":
-            self.no_ci()
-        return lines, False
-
-    def deliver(self, lines: List[str]) -> Optional[int]:
-        """Prints a terminal verdict's <lines> and returns its status; None,
-        printing nothing, for `pending`."""
-        verdict = lines[0]
-        if verdict == "pending":
-            return None
-        if verdict == "none":
-            # Only reachable with the grace spent or skipped: the detail line
-            # says which, here rather than in ci_probe, so doctor's lines are
-            # unchanged. probe has already read the evidence for a `none`,
-            # so no_ci() answers from that read with no new one.
-            if self.no_ci():
-                detail = NO_CI_SIGNALS % (self.base, self.base)
-            else:
-                detail = "nothing reported before the %ss grace ran out" % self.grace
-            lines_print(lines + [CI_DETAIL_INDENT + detail])
-            return 0
-        if verdict in ("green", "failing", "unreachable"):
-            lines_print(lines)
-            return 0 if verdict == "green" else 1
-        # Unreachable while ci_classify answers one of the five words: the arm
-        # that keeps an unrecognised answer from spinning the waiting form.
-        lines_print(ci_unreachable("unrecognised answer from gh pr checks: " + verdict))
-        return 1
-
-
-def lines_print(lines: List[str]) -> None:
-    """<lines> on stdout, each ended by a newline - a verdict's, a
-    classification's, a log's tail."""
-    stdout_write("".join(line + "\n" for line in lines))
-
-
-def review_ci_once(call: _CiCall, clock: Callable[[], float]) -> int:
-    """`review ci --no-wait`: one pass of the probe the waiting form
-    repeats. It reads no total, never sleeps and writes no state, wait file
-    or guard; where the loop would sleep it prints `pending`. A rate limit
-    is given up on at once. The push age counts from this call's start."""
-    call.gh.limits.no_wait = True
-    start = int(clock())
-    call.refs_read()
-    unread = call.unread_verdict()
-    if unread:
-        lines_print(unread)
-        return 1
-    call.context(start)
-    lines, grace_none = call.probe(0)
-    if grace_none:
-        lines_print(["pending"])
-        return 0
-    status = call.deliver(lines)
-    if status is None:
-        lines_print(lines)
-        status = 0
-    return status
-
-
-def review_ci_wait(call: _CiCall, root: str, env: Mapping[str, str],
-                   clock: Callable[[], float], sleep: Callable[[float], None]) -> int:
-    """`review ci`: polls until a verdict or ORCH_CI_TIMEOUT. Two clocks: the
-    timeout counts from the wait's first call (the stored total), the grace
-    from the push. The total belongs to the PR and its head commit, or to
-    the PR alone when the head cannot be read, and is forgotten once a call
-    delivers an outcome. Each call blocks at most ORCH_WAIT_BLOCK seconds,
-    ending as still running (75) while the wait is not over. The refs read
-    runs before the wait's key is known, so a provisional guard stands in
-    for it: a limit the block cannot hold ends the call as still running
-    with no total yet."""
-    timeout, interval = ci_knob(env, CI_TIMEOUT), ci_knob(env, CI_INTERVAL)
-    require_poll_knobs([(CI_GRACE[0], call.grace), (CI_TIMEOUT[0], timeout),
-                        (CI_INTERVAL[0], interval)], 2)
-    block = wait_block(env, 2)
-    orch_dir = "%s/%s" % (root, ORCH_DIR_NAME)
-    guard = Guard.open(orch_dir, call.pr, block, clock, sleep, code=2)
-    call.gh.limits.wait = guard
-    call.refs_read()
-    if not guard.limited_check():
-        return still_running(block)
-    unread = call.unread_verdict()
-    if unread:
-        lines_print(unread)
-        return 1
-    total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
-                             sleep, call_start=guard.call_start, code=2)
-    call.gh.limits.wait = total
-    elapsed = total.taken()
-    call.context(int(total.start))
-    while True:
-        lines, grace_none = call.probe(elapsed)
-        if not total.limited_check():
-            return still_running(block)
-        status = None if grace_none else call.deliver(lines)
-        if status is None and (grace_none or elapsed < float(timeout)):
-            if not total.tick(interval):
-                return still_running(block)
-            elapsed = total.taken()
-            continue
-        if status is None:
-            # Still pending at the cap is an answer we do not have, not a
-            # green one: the loop stops rather than marking a PR ready over
-            # something nothing ever verified.
-            lines_print(ci_unreachable("checks were still pending after %ss" % timeout))
-            status = 1
-        break
-    # Every terminal verdict leaves the loop with its status, so the stored
-    # total is forgotten in this one place.
-    total.forget()
-    return status
 
 
 # --- the noun -----------------------------------------------------------------
@@ -812,6 +435,9 @@ def review_terminal_report(root: str, i: str, budget: str) -> TerminalReport:
     return TerminalReport(word, "\n".join(lines[1:]).rstrip("\n"), record)
 
 
+CI_USAGE = "usage: orch.sh review ci [--no-wait] [<pr>]"
+
+
 def _ci(args: List[str], call: ReviewCall) -> int:
     """`review ci [--no-wait] [<pr>]`: the PR given, read with no flow
     state, or the flow's recorded PR; its stored total is the same wait
@@ -837,13 +463,10 @@ def _ci(args: List[str], call: ReviewCall) -> int:
     gh = call.gh_of()
     if not gh.pin():
         die(REPO_REMEDY, 2)
-    grace = ci_knob(call.env, CI_GRACE)
-    ci_call = _CiCall(gh, call.git, pr, pr_arg is not None, grace)
+    ci_call = CiCall(gh, call.git, pr, pr_arg is not None, call.env)
     if nowait:
-        if not is_number(grace):
-            die("%s is not a number: %s" % (CI_GRACE[0], grace), 2)
-        return review_ci_once(ci_call, call.clock)
-    return review_ci_wait(ci_call, call.root, call.env, call.clock, call.sleep)
+        return ci_once(ci_call, call.clock)
+    return ci_wait(ci_call, call.root, call.env, call.clock, call.sleep)
 
 
 # --- review file ----------------------------------------------------------------
