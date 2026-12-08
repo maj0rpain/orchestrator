@@ -279,6 +279,21 @@ def test_a_retire_runs_after_the_publish_editing_no_ticket(root, seed, how):
     assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
 
 
+def test_a_zero_padded_issue_s_retire_acts_on_the_issue_itself(root, seed):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    (root / ".orchestrator" / "breakdown" / "14").mkdir(parents=True)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "retire", issue="014") == 0
+    assert not (root / ".orchestrator" / "breakdown" / "14").exists()
+    assert seed.comments_of(20) == [
+        "This ticket was retired: its spec, #14, changed and will be broken down into tickets"
+        " again."]
+    assert read_raw(str(d / "applied.log")) == (
+        "the body of issue #14\nthe retire of #14's ticket breakdown\n"
+        "the changelog comment on issue #14\n")
+
+
 def test_a_resume_after_a_landed_retire_keeps_reporting_the_retire(root, seed, capsys):
     d = tickets_dir(root, seed)
     fetch(d)

@@ -74,6 +74,16 @@ def test_close_refuses_a_ticket_whose_ticket_branch_is_unmerged(ticket_repo, see
     assert seed.state_of(7) == "OPEN"
 
 
+def test_close_of_a_zero_padded_ticket_refuses_its_unmerged_worktree(ticket_repo, seed, capsys):
+    seed.issue(12, "open")
+    work(added(capsys, 12), "ticket.txt", "one")
+
+    assert died_of(capsys, lambda: orch_ticket(seed, "close", "012")) == (
+        1, "", "orch: branch %s--t12 is not merged into %s - merge it first, or pass --unmerged"
+               " to close it anyway\n" % (TICKET_PARENT, TICKET_PARENT))
+    assert seed.state_of(12) == "OPEN"
+
+
 @pytest.mark.parametrize("argv", [("7", "--unmerged"), ("--unmerged", "7")])
 def test_close_unmerged_closes_an_unmerged_ticket_reading_no_checkouts(ticket_repo, seed, capsys,
                                                                        monkeypatch, argv):
@@ -473,6 +483,22 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
     assert reclaim(seed) == 0
     assert capsys.readouterr() == ("", "")
+
+
+def test_a_zero_padded_reclaim_acts_on_the_flow_s_issue(ticket_repo, seed, capsys):
+    seed.issue(12, "open")
+    seed.issue(7, "open")
+    seed.sub_issue(12, 7)
+    work(added(capsys, 7), "t7.txt", "work 7")
+    exclude_orch_dirs(Git())
+    hold_flow(ticket_repo, phase="implement", branch=TICKET_PARENT, issue=12)
+    report(ticket_repo, 7)
+    merged(seed, capsys, 7)
+
+    assert orch_ticket(seed, "reclaim", "012") == 0
+
+    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
+    assert seed.state_of(7) == "CLOSED"
 
 
 def test_a_reported_unmerged_dirty_ticket_is_reset_merged_closed_and_removed(ticket_repo, seed,

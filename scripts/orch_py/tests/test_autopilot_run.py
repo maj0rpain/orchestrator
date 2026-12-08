@@ -330,6 +330,14 @@ def test_no_side_checkout_recording_the_issue_dies(w, capsys):
     assert capsys.readouterr().err == "orch: no side checkout records issue #8\n"
 
 
+def test_a_zero_padded_issue_runs_the_session_in_that_issue_s_side_checkout(w):
+    w.starter.release = [7]
+
+    assert w.run("007") == 0
+    [(_, cwd, env)] = w.starter.sessions()
+    assert (cwd, env["ORCH_AUTOPILOT_HIT_FILE"]) == (w.side, w.path("run", "7.hit"))
+
+
 def test_no_permission_mode_dies_naming_the_key(w, capsys):
     del w.config["orchestrator.autopilot.permission-mode"]
     git = FakeGit({"origin": ORIGIN}, toplevel=w.main, local_config=w.config)

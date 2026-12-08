@@ -2,7 +2,9 @@
 verb, which makes an audit run's working directory (ADR-0064), its report
 verb, which renders a run directory's ranked file and area files into one
 HTML page, byte for byte as the bash renderer it replaced did (the golden
-files in tests/audit_report/ pin it), its file verb, which files one audit
+files in tests/audit_report/ pin it) save one departure - a zero-padded
+`@@ top` or `@@ areas` number shows in canonical form (canonical_number), so
+`@@ top 010` links #finding-10 and `@@ areas 03` shows 3 - its file verb, which files one audit
 finding as a GitHub issue, or with --run a run's picked findings from its
 ranked file, linking the overlapping ones by a **Related:** line, and an
 audit-filed body's drift line, which the issue noun reads. run() is the
@@ -40,6 +42,7 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence
 from orch.common import (
     ORCH_DIR_NAME,
     SPACE_CLASS,
+    canonical_number,
     die,
     dir_stamp,
     exclude_orch_dirs,
@@ -343,8 +346,7 @@ class Run:
     """A run directory as ranked_read reads it: its record's kind and commit,
     the ranked file's scope, area count, notes as (heading, text) pairs, its
     top finding's number and reason - or none, for an `@@ none` run - and its
-    findings, finding n at findings[n - 1]. The top finding's number is kept
-    as written too, as the page's link to it prints it."""
+    findings, finding n at findings[n - 1]."""
 
     def __init__(self, directory: str) -> None:
         self.directory = directory
@@ -354,7 +356,6 @@ class Run:
         self.areas = ""
         self.none = False
         self.top = 0
-        self.top_written = ""
         self.top_text = ""
         self.notes: List[Tuple[str, str]] = []
         self.findings: List[Finding] = []
@@ -668,6 +669,7 @@ def ranked_read(directory: str) -> Run:
     counts = dict.fromkeys(("scope", "areas", "top", "none"), 0)
     blocks: List[Tuple[str, int]] = []
     top_line = 0
+    top_written = ""
     for kind, arg, text, line in _ranked_sections(directory + "/ranked.md"):
         body = trim(text)
         if kind in counts:
@@ -681,7 +683,7 @@ def ranked_read(directory: str) -> Run:
         elif kind == "areas":
             if not plain_number(arg):
                 die("ranked.md line %d: @@ areas takes a count, not '%s'" % (line, arg))
-            audit_run.areas = arg
+            audit_run.areas = canonical_number(arg)
         elif kind == "note":
             if not arg:
                 die("ranked.md line %d: @@ note names no heading" % line)
@@ -689,7 +691,7 @@ def ranked_read(directory: str) -> Run:
         elif kind == "top":
             if not plain_number(arg):
                 die("ranked.md line %d: @@ top takes a finding number, not '%s'" % (line, arg))
-            audit_run.top, audit_run.top_written, audit_run.top_text, top_line = int(arg), arg, body, line
+            audit_run.top, top_written, audit_run.top_text, top_line = int(arg), arg, body, line
         elif kind == "none":
             audit_run.none = True
         else:
@@ -715,7 +717,7 @@ def ranked_read(directory: str) -> Run:
         die("ranked.md has @@ top and no findings")
     if not 1 <= audit_run.top <= count:
         die("ranked.md line %d: @@ top names finding %s, which the file lacks"
-            % (top_line, audit_run.top_written))
+            % (top_line, top_written))
     areas: Dict[str, Optional[AreaBlocks]] = {}
     links: Dict[int, List[int]] = {}
     for n, (block, first) in enumerate(blocks, 1):
@@ -830,7 +832,7 @@ def page_render(audit_run: Run) -> str:
         out.append('<section id="top" class="mb-8 p-4 border-l-4 border-blue-500 bg-blue-50">\n'
                    '<h2 class="text-lg font-semibold">Top recommendation</h2>\n')
         out.append('<p class="my-2">%s</p>\n'
-                   % _finding_link(audit_run.top_written, inline(audit_run.findings[audit_run.top - 1].title)))
+                   % _finding_link(str(audit_run.top), inline(audit_run.findings[audit_run.top - 1].title)))
         out.append(md_render(audit_run.top_text))
         out.append("</section>\n")
         for n, finding in enumerate(audit_run.findings, 1):

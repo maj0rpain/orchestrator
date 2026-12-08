@@ -16,11 +16,15 @@ draft has one block per ticket, in draft order:
 
 It is parsed in memory by a copy of the awk parser the bash noun had, gone
 since the noun's cutover, with its messages and line numbers. Positions are
-text everywhere, never integers, so 01 and 1 are two positions, as in bash.
+text, in their canonical form (canonical_number) from the moment they are
+read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
 and `orch:` messages: publish dies with 1, state with 2, an unknown op with
-1.
+1. The one departure is those canonical positions, and the parent number read
+the same way: where bash kept them as written, a draft with `@@ blocked-by 01`
+against `@@ ticket 1` now publishes, and one with `@@ ticket 1` and
+`@@ ticket 01` dies as a position that appears twice.
 """
 from __future__ import annotations
 
@@ -28,8 +32,8 @@ import os
 import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
 
-from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, die, file_lines,
-                         file_write_atomic, is_at_line, lines_of, mkdir_p_or_die, plain_number,
+from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, canonical_number, die,
+                         file_lines, file_write_atomic, is_at_line, lines_of, mkdir_p_or_die, plain_number,
                          read_raw, read_words, temp_text_file, text_file_append,
                          text_file_write, without_cr)
 from orch.gh import adapter_of
@@ -51,8 +55,8 @@ def breakdown_dir(root: str, n: str) -> str:
 
 
 class DraftTicket(NamedTuple):
-    """One block of a draft: its position and title as written, its
-    `@@ blocked-by` list as written ("" for none), and its body, each line
+    """One block of a draft: its position in canonical form, its title as
+    written, its `@@ blocked-by` list as written ("" for none), and its body, each line
     ending in a newline."""
 
     position: str
@@ -92,6 +96,7 @@ def breakdown_parse(text: str) -> List[DraftTicket]:
             title = rest[len(k):].lstrip(" ")
             if not plain_number(k):
                 _malformed(number, "ticket position is not a plain number: " + k)
+            k = canonical_number(k)
             if title == "":
                 _malformed(number, "ticket %s has no title" % k)
             if k in seen:
@@ -122,17 +127,13 @@ def breakdown_parse(text: str) -> List[DraftTicket]:
 
 
 def _blocker_positions(ticket: DraftTicket) -> List[str]:
-    """The ticket's blockers by position, as the draft wrote them: checked
-    by the issue-number-list reader, ordered by number and de-duplicated by
-    number as bash's `sort -un` does, the first of equal ones kept. An empty
-    list is no blockers."""
+    """The ticket's blockers by position, each in canonical form: checked by
+    the issue-number-list reader, whose sorted, de-duplicated numbers, back
+    as text, are those forms. An empty list is no blockers."""
     if ticket.blocked_by == "":
         return []
-    issue_number_list("ticket-%s blocked-by" % ticket.position, ticket.blocked_by)
-    kept: Dict[int, str] = {}
-    for entry in ticket.blocked_by.split(","):
-        kept.setdefault(int(entry), entry)
-    return [kept[number] for number in sorted(kept)]
+    numbers = issue_number_list("ticket-%s blocked-by" % ticket.position, ticket.blocked_by)
+    return [str(number) for number in numbers]
 
 
 def breakdown_order(tickets: List[DraftTicket]) -> Tuple[List[str], Dict[str, List[str]]]:
@@ -231,6 +232,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
     parent, draft = args
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
+    parent = canonical_number(parent)
     directory = breakdown_dir(root, parent)
     saved = directory + "/draft.md"
     if not os.path.isfile(saved):
@@ -291,6 +293,7 @@ def state(args: List[str], gh_of, root: str) -> int:
     parent = args[0]
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent, 2)
+    parent = canonical_number(parent)
     directory = breakdown_dir(root, parent)
     if os.path.isfile(directory + "/published"):
         print("complete")

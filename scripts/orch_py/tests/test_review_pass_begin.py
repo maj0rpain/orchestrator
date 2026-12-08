@@ -156,6 +156,15 @@ def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_phase_comma
     assert not pass_dir(root).exists()
 
 
+def test_a_zero_padded_issue_is_the_flow_s_issue_and_refused(root, seed, capsys):
+    flow_state(root, "implement", 12, "orch/12-x")
+
+    assert begin(seed, checkout_git(root), "012") == 1
+
+    assert capsys.readouterr() == ("", review_loop_refusal(12, "implement", OFF_CLAUDE_NEXT))
+    assert not pass_dir(root).exists()
+
+
 def test_an_active_flow_holding_the_branch_under_another_issue_names_its_own_issue(
         root, seed, capsys):
     flow_state(root, "review", 30, BRANCH)
