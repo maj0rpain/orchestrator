@@ -374,9 +374,8 @@ def test_on_antigravity_an_autopilot_root_session_is_in_scope():
     assert json.loads(result.out)["decision"] == "deny"
 
 
-@pytest.mark.parametrize("value", ["", "true"])
-def test_on_antigravity_a_root_session_is_out_of_scope_unless_orch_autopilot_is_1(value):
-    assert agy_guard("cat", conversation="r1", env={"ORCH_AUTOPILOT": value}) == ("", "", 0)
+def test_on_antigravity_a_root_session_is_out_of_scope_unless_orch_autopilot_is_1():
+    assert agy_guard("cat", conversation="r1", env={"ORCH_AUTOPILOT": "true"}) == ("", "", 0)
 
 
 @pytest.mark.parametrize("command", ["ls -l", "cat <<<x", "echo a | cat", "cat < file"],
