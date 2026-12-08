@@ -191,11 +191,10 @@ def test_a_fence_like_line_inside_frontmatter_opens_no_fence(tmp_path):
 
 
 def test_a_markdown_file_holding_bytes_invalid_in_utf_8_keeps_its_fence_exemption(tmp_path):
-    code, prose = b"some code \xff", b"Some prose \xff"
+    code = b"some code \xff".ljust(90, b"x")
+    prose = b"Some prose \xff".ljust(81, b"x")
     (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "a.md").write_bytes(b"```\n" + code + b"x" * (90 - len(code))
-                                              + b"\n```\n" + prose + b"x" * (81 - len(prose))
-                                              + b"\n")
+    (tmp_path / "docs" / "a.md").write_bytes(b"\n".join([b"```", code, b"```", prose]) + b"\n")
 
     assert scan(tmp_path) == [past("docs/a.md", 4, 81)]
 
@@ -264,22 +263,30 @@ def test_the_per_file_form_without_root_takes_coverage_from_the_file_s_own_repo(
         0, past("docs/a.md", 1, 81) + "\n" + past("docs/a.md", 1, 81) + "\n", "")
 
 
-def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_once(
-        tmp_path, monkeypatch):
-    repo = tmp_path / "repo"
-    git_repo(repo)
-    for rel in ("docs/a.md", "docs/b.md", "skills/c.md", "../loose/docs/d.md",
-                "../loose/docs/e.md"):
-        write(repo, rel, wide_line("Some prose ", 81))
-    (tmp_path / "link").symlink_to(repo / "docs")
-    looked_up = []
+@pytest.fixture
+def looked_up(monkeypatch):
+    """Every path Git.toplevel_at is asked about, recorded as each lookup
+    passes through to the real method."""
+    paths = []
     toplevel_at = Git.toplevel_at
 
-    def counting(self, path):
-        looked_up.append(path)
+    def recording(self, path):
+        paths.append(path)
         return toplevel_at(self, path)
 
-    monkeypatch.setattr(Git, "toplevel_at", counting)
+    monkeypatch.setattr(Git, "toplevel_at", recording)
+    yield paths
+
+
+def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_once(
+        tmp_path, looked_up):
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    for rel in ("docs/a.md", "docs/b.md", "skills/c.md"):
+        write(repo, rel, wide_line("Some prose ", 81))
+    for rel in ("loose/docs/d.md", "loose/docs/e.md"):
+        write(tmp_path, rel, wide_line("Some prose ", 81))
+    (tmp_path / "link").symlink_to(repo / "docs")
     files = [repo / "docs/a.md", repo / "docs/b.md", repo / "skills/c.md",
              tmp_path / "loose/docs/d.md", tmp_path / "link/a.md", tmp_path / "loose/docs/e.md"]
 
@@ -289,10 +296,8 @@ def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_
     assert len(looked_up) == 3
 
 
-def test_the_per_file_form_with_a_root_looks_up_no_repo(tmp_path, monkeypatch):
+def test_the_per_file_form_with_a_root_looks_up_no_repo(tmp_path, looked_up):
     write(tmp_path, "docs/a.md", wide_line("Some prose ", 81))
-    looked_up = []
-    monkeypatch.setattr(Git, "toplevel_at", lambda self, path: looked_up.append(path))
 
     assert width.files_findings([str(tmp_path / "docs/a.md")], root=str(tmp_path)) == [
         past("docs/a.md", 1, 81).encode()]
