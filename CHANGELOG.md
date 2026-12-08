@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.75
+
+The hook entry's argument-refusal tests - an unknown or missing hook, an
+unknown host, and `--host` before the hook name - now run in-process through
+the entry's `main` instead of starting a process each, with no behaviour
+change.
+
 ## 7.3.74
 
 The changelog-rule tests of the docs linter build their git repository once per module and give each test its own copy, in place of building it from scratch for every test, so they run faster. No behaviour change.
