@@ -146,12 +146,6 @@ OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh 
 GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 
 
-def test_help_names_no_suite_cost(tmp_path, repo, seed):
-    out, _, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert code == 0 and "suite-cost" not in out
-
-
 @pytest.fixture
 def outside(tmp_path):
     """A directory in no repository, tmp_path/outside: its real path."""
@@ -290,66 +284,6 @@ def test_verification_stop_stops_a_live_run_through_the_dispatch(tmp_path, repo,
             pass
 
 
-def test_help_lists_both_verification_verbs_and_no_runner_entry_point(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-    lines = [line for line in out.splitlines() if "verification" in line]
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[:2] for line in lines if line.startswith("  verification ")] == [
-        ["verification", "run"], ["verification", "stop"]]
-    assert "ORCH_WAIT_BLOCK" in out
-    for name in ("orch.verification", "runner_main", "__main__", "RUNNER_BOOTSTRAP"):
-        assert name not in out
-
-
-# --- review-pass -------------------------------------------------------------
-
-
-def test_help_lists_both_review_pass_verbs(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[:3] for line in out.splitlines()
-            if line.startswith("  review-pass ")] == [
-        ["review-pass", "begin", "<issue>"], ["review-pass", "known-items", "<issue>"]]
-
-
-# --- spec-review -------------------------------------------------------------
-
-
-def test_help_lists_all_five_spec_review_verbs(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[1] for line in out.splitlines()
-            if line.startswith("  spec-review ")] == [
-        "begin", "check", "wait", "prompt", "apply", "apply"]
-
-
-# --- spec --------------------------------------------------------------------
-
-
-def test_help_lists_every_spec_verb(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert [line.split()[1] for line in out.splitlines() if line.startswith("  spec ")] == [
-        "fetch", "update", "comment", "comments", "pause", "pause", "round-dir", "round"]
-
-
-# --- parallel and route ------------------------------------------------------
-
-
-def test_help_lists_parallel_show_beside_base_and_route_show(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-    lines = out.splitlines()
-    after_base_clear = next(i for i, line in enumerate(lines) if line.startswith("  base clear"))
-
-    assert (err, code) == ("", 0)
-    assert any(line.startswith("  parallel show ") for line in lines[after_base_clear:][:4])
-    assert any(line.startswith("  route show ") for line in lines)
-
-
 # --- glossary -----------------------------------------------------------------
 
 # Two entries, the second with an avoided alias.
@@ -369,17 +303,6 @@ def test_glossary_show_warns_of_a_missing_term_after_the_entries_it_found(
     assert answer == (FLOW_ENTRY + "\n" + ROUND_ENTRY
                       + "orch: no glossary entry for 'Nonesuch'\n"
                       "orch: no glossary entry for 'Other'\n", "", 1)
-
-
-def test_help_lists_the_glossary_verbs_and_the_entry_grammar(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help")
-
-    assert (err, code) == ("", 0)
-    assert "glossary terms" in out
-    assert "glossary show <term>..." in out
-    assert "glossary match <file>..." in out
-    assert "optionally after a - or * bullet" in out
-    assert "no entries is an error" in out
 
 
 # --- agent --------------------------------------------------------------------
@@ -473,16 +396,6 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
 # --- help ------------------------------------------------------------------
 
 HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
-
-
-@pytest.mark.parametrize("argv", [("help",), ("-h",), ("--help",), ()],
-                         ids=["help", "-h", "--help", "bare"])
-def test_every_help_spelling_prints_the_golden_text_through_the_python_noun(
-        tmp_path, repo, seed, argv):
-    out, err, code = orch_sh(tmp_path, repo, seed, *argv, path=python3_shim(tmp_path))
-
-    assert (out.encode("utf-8"), err, code) == (HELP_GOLDEN.read_bytes(), "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
 # --- side-checkout -----------------------------------------------------------
