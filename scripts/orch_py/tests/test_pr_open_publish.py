@@ -7,8 +7,8 @@ the create, the labels read back, the update path (#1609) with its refusals,
 base warning and "already written" hints, publish's plain-issue-number
 refusal, --draft and --label values, the PR-writing standard's body check
 (#1387), the open-tickets refusal (#1734) as a direct call, and every usage
-line - the usage cases and some of each verb's guards and other cases run in a
-plain and an autopilot session."""
+line - the too-few-arguments usage cases and some of each verb's guards and
+other cases run in a plain and an autopilot session."""
 from __future__ import annotations
 
 import json
