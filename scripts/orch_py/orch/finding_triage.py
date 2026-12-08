@@ -9,9 +9,10 @@ noun's usage lines, the order it checks its arguments in, its stdout and its
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
-count - and dies on none of its failures. And every issue and PR number given
-as an argument is read in canonical form (canonical_number), so `scan 05`
-prints the finding as 5, where bash printed 05.
+count - and dies on none of its failures. And scan and bundle read their issue
+and PR number arguments in canonical form (canonical_number), so `scan 05`
+prints the finding as 5, where bash printed 05; apply keeps its issue as
+written.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
