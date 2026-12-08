@@ -541,6 +541,22 @@ def test_a_resumed_ticket_s_failed_pre_read_dies_with_its_own_message_then_the_l
 
     assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % ("2", 101)))
     assert save_point_left(root) == (numbers, False)
+    spec.unfail()
+    assert spec.sub_issues_of(50) == [100]
+
+
+def test_a_resumed_ticket_that_wants_no_blockers_is_linked_reading_no_blockers_first(
+        root, spec, tmp_path, capsys):
+    # Each of the 3 tickets' read-backs reads the blockers once: a fourth
+    # read would fail, so resumed ticket 1, wanting none, reads none first.
+    seed_save_point(root, spec, DRAFT, "1 100 created\n", (100, "First", False, ()))
+    spec.fail_after("adapter_blockers", 3, GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    spec.unfail()
+    assert spec.sub_issues_of(50) == [100, 101, 102]
 
 
 def test_a_ticket_left_created_by_a_failed_link_is_linked_by_the_rerun(

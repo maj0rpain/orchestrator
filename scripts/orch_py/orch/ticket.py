@@ -297,21 +297,26 @@ def ticket_create(gh, labels: TriageLabels, title: str, body_file: str) -> int:
 
 
 def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
-                fresh: bool = False) -> None:
+                fresh: bool) -> None:
     """Ticket <n> put in place under <parent> with the blockers <want> (a
-    blockers_set). A <fresh> ticket, created a moment ago, can hold no link
-    yet: it is linked and given every edge in <want> with nothing read first.
-    A resumed one is checked against whatever already landed: the parent's
-    sub-issue listing is read and the ticket linked only when it is not
-    listed; its blockers are read once, and only when <want> is non-empty,
-    and only the edges it lacks are added, so a resume never writes a link
-    already present. Either way every link is then read back through
+    blockers_set). <fresh> is required, so every caller says which case it
+    is. A fresh ticket, created a moment ago, can hold no link yet: it is
+    linked and given every edge in <want> with nothing read first. A resumed
+    one is checked against whatever already landed, with both its pre-reads
+    made before any write: the parent's sub-issue listing, then - only when
+    <want> is non-empty - its blockers. It is linked only when it is not
+    listed, and only the edges it lacks are added, so a resume never writes
+    a link already present. Either way every link is then read back through
     verify_twice (ADR-0011), and once they verify the ticket's `## Blocked
     by` section is rewritten from <want>, as `ticket block` writes it."""
-    if fresh or not ticket_listing_state(ticket_sub_issues(gh, parent), n):
+    if fresh:
+        linked, have = False, []
+    else:
+        linked = bool(ticket_listing_state(ticket_sub_issues(gh, parent), n))
+        have = ticket_blockers(gh, n) if want else []
+    if not linked:
         gh_or_die("link ticket #%s as a sub-issue of #%s" % (n, parent), gh.sub_issue_link,
                   int(parent), int(n))
-    have = ticket_blockers(gh, n) if want and not fresh else []
     for b in want:
         if b in have:
             continue
