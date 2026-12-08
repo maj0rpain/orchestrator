@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.87
+
+The test fixtures turn git's background maintenance off in every repository `origin_clone` makes, and in the branch-sync tests' pusher clone, so no origin-and-clone template is still being repacked while a test copies it. `ticket_repo` now copies its template through the shared `copied_origin` helper, gaining its index refresh, and `origin_gone`'s docstring gives the reason its rename still holds.
+
 ## 7.3.86
 
 The flow's spec phase step 5 no longer loops on a stale breakdown save point. When `breakdown state` answers `complete`, step 5 now checks with `ticket exists` that the spec issue still has its breakdown, as quick implementation's step 3 does. If a `ticket retire` died before removing the save point, the phase stops, names `bash "$ORCH" ticket retire <spec issue>` as the repair that finishes that retire, and says a rerun of the spec phase then breaks the issue down again; a GitHub read failure stops it with `/orchestrator:abort` offered.
