@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.67
+
+The claim fixtures of the gh contract tests now copy a template built once per module, with git's background maintenance off in it, instead of building a bare origin and a clone with real git for every test. No behaviour or test-assertion change.
+
 ## 7.3.66
 
 The help-listing and help-spelling tests now run in-process instead of through `orch.sh`, with no behaviour change.
