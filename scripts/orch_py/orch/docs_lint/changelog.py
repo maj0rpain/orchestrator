@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
-from typing import List, Optional, Tuple, Union
+from typing import List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
@@ -67,33 +67,35 @@ def scan_changelog(root: str) -> List[str]:
     return found
 
 
-def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, str]:
+class _Unread(NamedTuple):
+    """A read git could not make: its failed-read <finding>, the line the
+    rule reports in place of the check that read would have fed."""
+    finding: str
+
+
+def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, _Unread]:
     """The bytes of <path> at <rev> (HEAD or the merge-base) in the repo at
     <root>; no bytes when `ls-tree` lists no <path> at <rev>. Else, when git
     cannot show it - <rev> names no tree git can read, or <path> is listed but
-    not shown - the failed-read finding, saying that <what> is unchecked."""
+    not shown - the failed read, its finding saying that <what> is
+    unchecked."""
     shown = git.show_at(root, "%s:%s" % (rev, path))
     if not isinstance(shown, GitFailure):
         return shown
     if git.tree_names(rev, path) == []:
         return b""
     where = "HEAD" if rev == "HEAD" else "the merge-base"
-    return "%s: git could not show it at %s, so %s is unchecked" % (path, where, what)
+    return _Unread("%s: git could not show it at %s, so %s is unchecked" % (path, where, what))
 
 
-def _shown(git: Git, root: str, rev: str, path: str, what: str) -> Union[List[str], str]:
+def _shown(git: Git, root: str, rev: str, path: str, what: str) -> Union[List[str], _Unread]:
     """The lines of <path> at <rev> in the repo at <root>, none when <path>
-    is absent at <rev>; or, when git cannot show it, the failed-read finding
-    saying that <what> is unchecked, so the caller skips its check."""
+    is absent at <rev>; or, when git cannot show it, the failed read, its
+    finding saying that <what> is unchecked, so the caller skips its check."""
     shown = _read(git, root, rev, path, what)
-    if isinstance(shown, str):
+    if isinstance(shown, _Unread):
         return shown
     return lines_of(shown.decode("utf-8", "surrogateescape"))
-
-
-def _unread(*shown: Union[List[str], str]) -> List[str]:
-    """The failed-read findings among the reads <shown> of _shown."""
-    return [read for read in shown if isinstance(read, str)]
 
 
 def _versions(git: Git, root: str, merge_base: str,
@@ -101,9 +103,12 @@ def _versions(git: Git, root: str, merge_base: str,
     """The plugin manifest <path>'s failed-read findings, then its version at
     <merge_base> and at HEAD, each "" when it has none and None when git
     cannot show it."""
-    shown = [_shown(git, root, rev, path, "its version") for rev in (merge_base, "HEAD")]
-    old, new = (None if isinstance(read, str) else version_field(read) for read in shown)
-    return _unread(*shown), old, new
+    old = _shown(git, root, merge_base, path, "its version")
+    new = _shown(git, root, "HEAD", path, "its version")
+    unread = [read.finding for read in (old, new) if isinstance(read, _Unread)]
+    old_version = None if isinstance(old, _Unread) else version_field(old)
+    new_version = None if isinstance(new, _Unread) else version_field(new)
+    return unread, old_version, new_version
 
 
 def _well_formed(git: Git, root: str, added: str) -> List[str]:
@@ -111,8 +116,8 @@ def _well_formed(git: Git, root: str, added: str) -> List[str]:
     at HEAD: `<added>: <problem>`, or no line when it is well formed. When git
     cannot show it, the failed-read finding instead, and no judgement."""
     shown = _read(git, root, "HEAD", added, "the fragment")
-    if isinstance(shown, str):
-        return [shown]
+    if isinstance(shown, _Unread):
+        return [shown.finding]
     problem = fragment_problem(shown)
     if problem is None:
         return []
@@ -226,15 +231,17 @@ def scan_changelog_fragments(root: str, base: str, no_bump: str, gh) -> List[str
     elif not other_old and other_new and old is not None and other_new != old:
         found.append("%s: initial version %s does not match %s (%s)" % (
             ANTIGRAVITY_JSON, other_new, PLUGIN_JSON, old))
-    new_log, old_log = (_shown(git, root, rev, CHANGELOG, "its headings")
-                        for rev in ("HEAD", merge_base))
-    log_unread = _unread(new_log, old_log)
+    old_log = _shown(git, root, merge_base, CHANGELOG, "its headings")
+    new_log = _shown(git, root, "HEAD", CHANGELOG, "its headings")
+    log_unread = [read.finding for read in (old_log, new_log) if isinstance(read, _Unread)]
     if log_unread:
-        return found + log_unread
-    gained = _headings(new_log) - _headings(old_log)
-    for heading in sorted(gained.elements(), key=lambda h: h.encode("utf-8", "surrogateescape")):
-        found.append("%s: %s added; the version-bump Action adds the entry on merge" % (
-            CHANGELOG, heading))
+        found += log_unread
+    else:
+        gained = _headings(new_log) - _headings(old_log)
+        for heading in sorted(gained.elements(),
+                              key=lambda h: h.encode("utf-8", "surrogateescape")):
+            found.append("%s: %s added; the version-bump Action adds the entry on merge" % (
+                CHANGELOG, heading))
     return found
 
 
