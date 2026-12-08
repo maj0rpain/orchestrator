@@ -581,11 +581,13 @@ MEMBER_11 = ("review:major", "ready-for-agent", "bug")
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11",
       "a new bundle needs at least 2 members - got #11 alone"),
      (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11 11",
+      "issue #11 is named twice"),
+     (("review:nit", "ready-for-agent", "bug"), "ready-for-agent", "bug", "11 011",
       "issue #11 is named twice")],
     ids=["minor", "no-review-label", "needs-triage", "needs-info", "wontfix", "both-ready",
          "looser-state", "looser-category", "looser-state-casing", "looser-category-casing",
          "member-check-first", "state-before-category", "every-member-read-first",
-         "one-member", "named-twice"],
+         "one-member", "named-twice", "named-twice-zero-padded"],
 )
 def test_every_member_is_checked_before_any_write(
     seed, store, new_bundle, labels, state, category, order, message
@@ -836,6 +838,15 @@ def test_into_skips_a_member_already_closed_into_the_bundle(orch, seed, open_bun
     assert orch("bundle", "--into", "63", "62", "61") == (0, "", "")
     assert seed.comments_of(62) == ["Bundled into #63"]
     assert closed_into(seed, 62) == ("CLOSED", None, None)
+    assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
+    assert seed.comments_of(61) == [bundled_into(63)]
+
+
+def test_a_zero_padded_into_skips_a_member_already_closed_into_the_bundle(
+    orch, seed, open_bundle
+):
+    assert orch("bundle", "--into", "063", "062", "061") == (0, "", "")
+    assert seed.comments_of(62) == ["Bundled into #63"]
     assert closed_into(seed, 61) == ("CLOSED", "duplicate", 63)
     assert seed.comments_of(61) == [bundled_into(63)]
 
