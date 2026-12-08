@@ -68,12 +68,13 @@ def planning_record(path: str) -> bool:
     return planning_list_match(path, PLANNING_RECORDS)
 
 
-def dirty_outside_allowlist(git) -> List[str]:
-    """Every path the git adapter <git> finds dirty in this working tree that
-    falls outside the planning allowlist, in git status's order, both sides of
-    a rename or copy counted. Dies, exit 1, naming git's own error line when
-    git status cannot run: that must refuse, never read as a clean tree."""
-    paths = git.dirty_paths()
+def dirty_outside_allowlist(git, root: str) -> List[str]:
+    """Every path the git adapter <git> finds dirty in the checkout at <root>
+    that falls outside the planning allowlist, in git status's order, both
+    sides of a rename or copy counted. Dies, exit 1, naming git's own error
+    line when git status cannot run: that must refuse, never read as a clean
+    tree."""
+    paths = git.dirty_paths_at(root)
     if isinstance(paths, str):
         die("git status failed - cannot check the working tree: " + paths)
     return [path for path in paths if not planning_allowlisted(path)]

@@ -72,15 +72,15 @@ def _indented(paths: List[str]) -> str:
     return "".join("       %s\n" % path for path in paths)
 
 
-def require_clean_outside_allowlist(git) -> None:
+def require_clean_outside_allowlist(git, root: str) -> None:
     """The git-based backstop from ADR-0013: where no host hook arms the
     edit guard, planning can edit source unhindered, so flow start is where
-    that gets caught, before any state exists. Judges the working tree the
-    git adapter <git> runs in, so a flow started inside a worktree (ADR-0008)
-    is judged by that worktree's changes. Dies listing the dirty paths, the
-    planning records - which planning never edits in place - under their own
-    heading with the redirect the edit guard gives."""
-    dirty = dirty_outside_allowlist(git)
+    that gets caught, before any state exists. Judges the checkout at <root>,
+    so a flow started inside a worktree (ADR-0008) is judged by that
+    worktree's changes. Dies listing the dirty paths, the planning records -
+    which planning never edits in place - under their own heading with the
+    redirect the edit guard gives."""
+    dirty = dirty_outside_allowlist(git, root)
     if not dirty:
         return
     records = [path for path in dirty if planning_record(path)]
@@ -164,7 +164,7 @@ def run(
     # edit is not taken into a side checkout. A done flow does not hold the
     # checkout: init archives it below and proceeds.
     refuse_busy_checkout(git, root, env, "flow", "branch")
-    require_clean_outside_allowlist(git)
+    require_clean_outside_allowlist(git, root)
     adapters = LookupAdapters.of(gh, git, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
