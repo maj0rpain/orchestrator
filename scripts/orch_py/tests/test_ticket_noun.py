@@ -320,9 +320,22 @@ def test_publish_refuses_bad_arguments_before_any_write(root, seed, store, capsy
     assert snapshot(store) == before
 
 
+@pytest.mark.parametrize("blocked", [(), ("--blocked-by", "99")], ids=["unblocked", "blocked"])
+def test_publish_reads_no_listing_or_blockers_before_the_link(root, seed, capsys, body, parent,
+                                                              blocked):
+    blocker(seed)
+    # The read-back reads each once: a second read of either would fail.
+    seed.fail_after("adapter_sub_issues", 1, GH_502)
+    seed.fail_after("adapter_blockers", 1, GH_502)
+
+    assert orch_ticket(root, seed, "publish", "50", "T", body, *blocked) == 0
+
+    assert capsys.readouterr() == ("100\n", "")
+
+
 @pytest.mark.parametrize("operation, blocked, message", [
     ("adapter_issue_create", (), "gh could not create the ticket: HTTP 502: Bad Gateway"),
-    ("adapter_sub_issues", (), "gh could not list sub-issues of #50: HTTP 502: Bad Gateway"),
+    ("adapter_sub_issues", (), "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
     ("adapter_sub_issue_link", (),
      "gh could not link ticket #100 as a sub-issue of #50: HTTP 502: Bad Gateway"),
     ("adapter_blocker_add", ("--blocked-by", "99"),
@@ -338,13 +351,17 @@ def test_a_publish_github_fails_dies_naming_the_step(root, seed, capsys, body, p
                                                *blocked)) == (1, "", "orch: %s\n" % message)
 
 
-def test_a_failed_pre_link_listing_leaves_the_ticket_created_and_unlinked(root, seed, capsys,
-                                                                         body, parent):
-    seed.fail("adapter_sub_issues")
+def test_a_failed_listing_dies_at_the_read_back_leaving_the_ticket_linked_with_its_edge(
+        root, seed, capsys, body, parent):
+    blocker(seed)
+    seed.fail("adapter_sub_issues", GH_502)
 
-    died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "Third", body))
-
-    assert (seed.title_of(100), seed.sub_issues_of(50)) == ("Third", [])
+    assert died_of(capsys, lambda: orch_ticket(root, seed, "publish", "50", "Third", body,
+                                               "--blocked-by", "99")) == (
+        1, "", "orch: gh could not read ticket #100's links: HTTP 502: Bad Gateway\n")
+    seed.unfail()
+    assert seed.title_of(100) == "Third"
+    assert (seed.sub_issues_of(50), seed.blockers_of(100)) == ([99, 100], [99])
 
 
 # --- ticket publish verify-then-die -----------------------------------------------------
@@ -360,9 +377,9 @@ def blocker(seed):
 
 
 @pytest.mark.parametrize("arm", [
-    lambda seed: seed.lag("adapter_sub_issues", 2),
-    lambda seed: seed.fail_times_after("adapter_sub_issues", 1, 1, GH_502),
-    lambda seed: (blocker(seed), seed.fail_times_after("adapter_blockers", 1, 1, GH_502)),
+    lambda seed: seed.lag("adapter_sub_issues", 1),
+    lambda seed: seed.fail_times("adapter_sub_issues", 1, GH_502),
+    lambda seed: (blocker(seed), seed.fail_times("adapter_blockers", 1, GH_502)),
 ], ids=["stale-once", "sub-issues-failed-once", "blockers-failed-once"])
 def test_a_link_read_back_wrong_once_is_retried_and_publishes(root, seed, capsys, body,
                                                               parent, arm):
@@ -379,24 +396,23 @@ NOT_VERIFIED = ("ticket #100's sub-issue/blocked-by links did not verify - check
 
 
 @pytest.mark.parametrize("arm, blocked, message", [
-    # The pre-link read, then both read-backs.
-    (lambda seed: seed.lag("adapter_sub_issues", 3), (), NOT_VERIFIED),
-    # The pre-add read, then both read-backs.
-    (lambda seed: seed.lag("adapter_blockers", 3), ("--blocked-by", "99"), NOT_VERIFIED),
-    (lambda seed: seed.fail_after("adapter_blockers", 1), ("--blocked-by", "99"),
+    # No read before the link or the edge: both read-backs answer stale.
+    (lambda seed: seed.lag("adapter_sub_issues", 2), (), NOT_VERIFIED),
+    (lambda seed: seed.lag("adapter_blockers", 2), ("--blocked-by", "99"), NOT_VERIFIED),
+    (lambda seed: seed.fail("adapter_blockers"), ("--blocked-by", "99"),
      "gh could not read ticket #100's links: fake gh: adapter_blockers failed"),
-    (lambda seed: seed.fail_after("adapter_sub_issues", 1, GH_502), (),
+    (lambda seed: seed.fail("adapter_sub_issues", GH_502), (),
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
-    (lambda seed: seed.fail_after("adapter_blockers", 1, GH_502), ("--blocked-by", "99"),
+    (lambda seed: seed.fail("adapter_blockers", GH_502), ("--blocked-by", "99"),
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
-    (lambda seed: seed.fail_after("adapter_sub_issues", 1, ""), (),
+    (lambda seed: seed.fail("adapter_sub_issues", ""), (),
      "gh could not read ticket #100's links: gh gave no reason"),
     # A failed read, then a mismatch: the mismatch decides.
-    (lambda seed: (seed.fail_times_after("adapter_sub_issues", 1, 1, GH_502),
-                   seed.lag("adapter_sub_issues", 2)), (), NOT_VERIFIED),
+    (lambda seed: (seed.fail_times("adapter_sub_issues", 1, GH_502),
+                   seed.lag("adapter_sub_issues", 1)), (), NOT_VERIFIED),
     # A mismatch, then a failed read: the failed read decides.
-    (lambda seed: (seed.lag("adapter_sub_issues", 2),
-                   seed.fail_after("adapter_sub_issues", 2, GH_502)), (),
+    (lambda seed: (seed.lag("adapter_sub_issues", 1),
+                   seed.fail_after("adapter_sub_issues", 1, GH_502)), (),
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway"),
 ], ids=["links-stale", "blockers-stale", "blockers-failed", "links-failed-502",
         "blockers-failed-502", "links-failed-silent", "failed-then-stale", "stale-then-failed"])

@@ -757,7 +757,7 @@ def check_adr_dir(d: Doctor) -> None:
 def check_sub_issues(d: Doctor) -> None:
     """Sub-issues have no setting of their own, so the endpoint is asked
     against an issue that exists. A warn, never a FAIL: the real gate is
-    breakdown publish's sub-issue listing read (ticket_link), and a probe
+    breakdown publish's sub-issue link (ticket_link), and a probe
     that fails outright is neither answer, saying so in gh's first line."""
     if not d.gh_gate():
         return
@@ -773,7 +773,7 @@ def check_sub_issues(d: Doctor) -> None:
         d.ok("sub-issues supported")
     else:
         d.warn("sub-issues do not appear to be supported on this GitHub instance - breakdown"
-               " publish will fail at its sub-issue listing read (ticket_link) at spec time.")
+               " publish will fail at its sub-issue link (ticket_link) at spec time.")
 
 
 def check_git_exclude(d: Doctor) -> None:
