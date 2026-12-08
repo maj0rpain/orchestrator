@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.104
+
+`orch.sh spec-review prompt` names its spec.md and comments.md path locals `spec_file` and `comments_file`, as it names `map_file`, so none reads as the file's text. `orch.sh spec-review apply`'s answer run builds every round-file path - changelog.md, spec.md, spec.fetched.md, tickets.md and each ticket file and its fetched copy, the messages that name them included - through its round's `Round.path`, never a hand join beside it. Every printed line, message, round file and GitHub write keeps its bytes.
+
 ## 7.3.103
 
 Test tidy-ups, with no behaviour change: the lines-fate tests' `Forbidden` and `AncestryAsked` doubles are one recording wrapper, `Asked`; the Antigravity bash guard's out-of-scope root-session test drops its empty `ORCH_AUTOPILOT` case; the review-ci tests list the wait-only knobs once, in `WAIT_ONLY_KNOBS`; the doctor tests spell the complete-handoff text once; the zero-padded breakdown resume asserts its stdout in its one run; the pr-read test is renamed for the shape it checks; version-bump's write-failure double raises its EACCES error inline, with no `denied` helper; and the ticket-worktree tests no longer shadow `tip` and read branch commits through it.
