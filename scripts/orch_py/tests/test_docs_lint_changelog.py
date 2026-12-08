@@ -8,7 +8,8 @@ import shutil
 
 import pytest
 
-from conftest import answered, committed, git_repo, lines, lint_section, run_git, write
+from conftest import (answered, committed, git_repo, lines, lint_section,
+                      repository_overrides_cleared, run_git, write)
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -102,12 +103,13 @@ def template(tmp_path_factory):
     changelog.d/7.md; checked out on a pr branch made from main. Built once
     per module, for repo to copy: its root."""
     root = tmp_path_factory.mktemp("changelog") / "repo"
-    git_repo(root)
-    run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-    changelog_root(root, "4.5.6", "# Changelog", "", "## 4.5.6", "", "Old.", "", "## 4.5.5", "",
-                   "Older.")
-    committed(root, {"changelog.d/7.md": "bump: patch\n\nMerged, not yet bumped.\n"}, "main")
-    run_git(root, "checkout", "-qb", "pr")
+    with repository_overrides_cleared():
+        git_repo(root)
+        run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+        changelog_root(root, "4.5.6", "# Changelog", "", "## 4.5.6", "", "Old.", "", "## 4.5.5",
+                       "", "Older.")
+        committed(root, {"changelog.d/7.md": "bump: patch\n\nMerged, not yet bumped.\n"}, "main")
+        run_git(root, "checkout", "-qb", "pr")
     return root
 
 
