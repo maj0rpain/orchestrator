@@ -14,6 +14,15 @@ published shape, no longer holds. The object `issue fetch --json`
 publishes is assembled above it, its comments coming from the one reader
 of trusted comments; `adapter_issue_comments_json` is gone.
 
+Amended by #4756: an operation answers typed Python records - a NamedTuple, or
+a list of them - where its callers read fields, as the issue listings
+(`IssueRow`, `StateRow`, `LabelledBody`, `SubIssue`) and the five PR listings
+(`ListedPr`, `OpenPrBody`, `OpenPr`, `MergedPrHead`, `MergedPr`) do; plain text
+stays for an operation whose caller reads it whole, and the raw JSON answers of
+the #3075 and ADR-0057 amendments stand. Each listing's one parser sits beside
+its `--jq` expression in the adapter, and the fake builds the records directly
+from its store, emulating no jq encoding.
+
 orch.sh and doctor.sh reach GitHub only through adapter operations named for
 what their callers need; each owns gh's flags, `--jq` expressions, URL parsing
 and exit-code quirks, and prints plain text. Behaviour tests replace those

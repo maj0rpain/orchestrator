@@ -27,7 +27,7 @@ calls `gh_reason` itself and keeps its reaction in place.
 ```python
 # what each site carries today - the read, the verdict and the return together
 try:
-    raw = gh.prs_merged(branch, base)
+    listed = gh.prs_merged(branch, base)
 except GhFailed as failed:
     return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
 ```

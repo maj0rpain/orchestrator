@@ -47,8 +47,8 @@ from orch.common import (capture, comment_text_or_die, die, exit_status, file_wr
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue,
                              require_state_exists, state_write_many)
-from orch.gh import (GhFailed, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref, gh_die,
-                     gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
+from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
+                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.handoff import (PHASES, autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required)
@@ -56,7 +56,7 @@ from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
-from orch.pr import OpenPr, close_missed_issues, open_prs_parse, prs_by_prefix
+from orch.pr import close_missed_issues, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
 from orch.side_checkout import (SideCheckoutRun, finished_sweep, side_checkout_add,
@@ -910,11 +910,11 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
     done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
     itself). When the table is not empty, reads the repo's open PRs once,
-    fork PRs dropped, as OpenPr records, then files a sync request on every issue in it whose
-    Standing has running, sync and human all false - it carries none of
-    orch:running, orch:sync and needs-human - and whose one open
-    same-repository PR (head branch
-    `orch/<issue>-`) is CONFLICTING. An issue with no such PR is skipped
+    fork PRs dropped, as the adapter's OpenPr records, then files a sync
+    request on every issue in it whose Standing has running, sync and human
+    all false - it carries none of orch:running, orch:sync and needs-human -
+    and whose one open same-repository PR (head branch `orch/<issue>-`) is
+    CONFLICTING. An issue with no such PR is skipped
     silently, one with several warned about; a failed read or write warns
     and skips that issue only."""
     if not table:
@@ -922,14 +922,11 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     prs: List[OpenPr] = []
     reason = ""
     try:
-        raw = gh.prs_open_mergeability()
+        prs = trust_filter_prs("the open PRs", gh.prs_open_mergeability())
     except GhFailed as failed:
         reason = gh_reason(failed.stderr)
-    else:
-        try:
-            prs = open_prs_parse(trust_filter_prs("the open PRs", raw))
-        except Unparsed:
-            reason = "the open PRs could not be read: a malformed line"
+    except Unparsed:
+        reason = "the open PRs could not be read: a malformed line"
     for issue, standing in table:
         if standing.running or standing.sync or standing.human:
             continue
