@@ -99,7 +99,8 @@ def _markdown_spared(lines: Sequence[bytes]) -> List[bool]:
 def line_findings(name: bytes, data: bytes) -> List[bytes]:
     """The findings of one file named <name> holding <data>, each line
     without its newline, as the bash rule's awk program judged them, its
-    fenced code as common's fence rule judges it."""
+    frontmatter and fenced code as common's frontmatter and fence rules
+    judge them."""
     lines = byte_lines(data)
     is_shell = name.endswith(b".sh")
     tops = top_level(lines) if is_shell else []
