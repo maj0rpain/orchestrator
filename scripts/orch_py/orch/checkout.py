@@ -299,18 +299,16 @@ def require_flow_branch(who: str, branch: str, recorded: str) -> None:
 
 def work_to_discard(git, root: str) -> Tuple[bool, bool, List[str]]:
     """The one definition of work to discard in the checkout at <root>,
-    the git adapter <git>'s own: (a merge in
-    progress, a rebase in progress, the paths dirty outside the planning
-    allowlist). A tree that cannot be read dies, never read as no work to
-    discard."""
+    every part read there: (a merge in progress, a rebase in progress, the
+    paths dirty outside the planning allowlist). A tree that cannot be read
+    dies, never read as no work to discard."""
     return (merge_in_progress(git, root), rebase_in_progress(git, root),
-            dirty_outside_allowlist(git))
+            dirty_outside_allowlist(git, root))
 
 
 def discard_flow_branch_work(git, root: str, env: Mapping[str, str]) -> None:
     """The flow-branch case of the discard rule (ADR-0054), in the checkout
-    at <root>, the git adapter
-    <git>'s own: a merge or rebase in progress is aborted, and a tree dirty
+    at <root>: a merge or rebase in progress is aborted, and a tree dirty
     outside the planning allowlist is reset and cleaned. Each caller first
     settles that the branch is the one to discard on; this checks no
     ownership. Nothing to discard changes nothing. In an interactive flow's
@@ -371,15 +369,19 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
     one holding work a new branch must not move - and its remedy, or None
     when it is free.
     Reads local git and state facts only, through the git adapter <git>,
-    never GitHub. The signals are checked in this order, the first that
-    holds reported, and only those in <signals> apply:
+    never GitHub: the branch and the tree are read in the checkout at
+    <root>, wherever in the same repository <git> runs, and the branch
+    config behind the branch signal, which every checkout of the repository
+    shares, through <git>. The signals are checked in this order, the first
+    that holds reported, and only those in <signals> apply:
       flow    a flow mid-pipeline (phase not done); a state file that
               cannot be read counts as one
-      branch  the current branch records a base but no PR; a detached HEAD
-              never does, nor does a branch a redo retired, nor a ticket
-              branch
-      tree    the working tree has changes outside the planning allowlist;
-              a tree that cannot be read dies, exit 1, never read as free
+      branch  the branch checked out at <root> records a base but no PR; a
+              detached HEAD there never does, nor does a branch a redo
+              retired, nor a ticket branch
+      tree    the working tree at <root> has changes outside the planning
+              allowlist; a tree that cannot be read dies, exit 1, never
+              read as free
     A signal outside BUSY_SIGNALS raises ValueError: a programming error.
     The host's abort command is named from <env>."""
     unknown = [signal for signal in signals if signal not in BUSY_SIGNALS]
@@ -399,14 +401,14 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
         # Imported here: the branch module reads this one at its own import.
         from orch.branch import branch_is_retired, branch_pr_get, branch_records_base
 
-        branch = git.current_branch()
+        branch = checkout_branch(git, root)
         if (branch is not None and branch_records_base(git, branch)
                 and not branch_is_retired(git, branch)
                 and branch_pr_get(git, branch) is None):
             return ("busy: branch %s has no PR yet" % branch,
                     "Open its PR, or switch off it.")
     if "tree" in signals:
-        dirty = dirty_outside_allowlist(git)
+        dirty = dirty_outside_allowlist(git, root)
         if dirty:
             return ("busy: the working tree has changes outside the planning allowlist: %s"
                     % list_join(dirty), "Commit, stash, or discard these changes.")
