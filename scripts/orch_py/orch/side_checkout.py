@@ -180,13 +180,14 @@ class Verdict(NamedTuple):
 
 
 def finished_flow(gh, state_file: str, default: Callable[[], str]
-                  ) -> Tuple[Verdict, str, List[str]]:
+                  ) -> Tuple[Verdict, str, List[Tuple[str, str]]]:
     """Whether the flow at <state_file> is finished, as bash finished_flow
     judged it: at done, and its recorded PR merged into its own base branch
     (the default branch <default> names where the flow recorded none),
     GitHub read through the gh adapter <gh>. With
-    the verdict, the flow's branch and the one merged PR line - its number,
-    a tab, its head SHA - the branch tip is judged against."""
+    the verdict, the flow's branch and the one merged PR - its number as
+    recorded and its head SHA, as tip_covered takes them - the branch tip is
+    judged against."""
     state = flow_state_get_many(state_file, ("phase", "slug", "branch", "pr", "base"))
     if state is None:
         return Verdict(UNREAD, "could not read " + state_file), "", []
@@ -210,14 +211,14 @@ def finished_flow(gh, state_file: str, default: Callable[[], str]
     if merged_base != base:
         reason = "PR #%s merged into %s, not %s" % (pr, merged_base, base)
         return Verdict(NOT_FINISHED, reason), branch, []
-    return Verdict(FINISHED, ""), branch, ["%s\t%s" % (pr, head)]
+    return Verdict(FINISHED, ""), branch, [(pr, head)]
 
 
-def tip_covered(git, branch: str, prs: List[str]) -> Verdict:
+def tip_covered(git, branch: str, prs: Sequence[Tuple[str, str]]) -> Verdict:
     """Whether <branch>'s local tip is held by a merged PR, as bash
     tip_covered judged it: equal to its head SHA or an ancestor of it, read through
-    the git adapter <git>. <prs> are lines of a number, a tab and a head
-    SHA, newest first; any covering head is enough. Not finished names the
+    the git adapter <git>. <prs> are pairs of a PR number and its head SHA,
+    as text, newest first; any covering head is enough. Not finished names the
     newest PR whose head is missing from this repo (the sweep never
     fetches), or else the newest PR; unread where git cannot judge a head
     that is present."""
@@ -225,10 +226,7 @@ def tip_covered(git, branch: str, prs: List[str]) -> Verdict:
     if tip is None:
         return Verdict(UNREAD, "could not read the tip of " + branch)
     first = missing = None
-    for line in prs:
-        n, _, head = line.partition("\t")
-        if not n:
-            continue
+    for n, head in prs:
         first = first or (n, head)
         if not head or not git.has_commit(head):
             missing = missing or (n, head)
@@ -284,17 +282,16 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
         return Verdict(NOT_FINISHED, "no branch"), ""
     base = recorded_base_of(git, branch, default)
     try:
-        raw = gh.prs_merged(branch, base)
+        listed = gh.prs_merged(branch, base)
     except GhFailed as failed:
         return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
-    try:
-        prs = trust_filter_prs(branch, raw)
     except Unparsed:
         return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
                        % (branch, base)), branch
+    prs = trust_filter_prs(branch, listed)
     if not prs:
         return Verdict(NOT_FINISHED, "no merged PR from %s into %s" % (branch, base)), branch
-    return tip_covered(git, branch, prs), branch
+    return tip_covered(git, branch, [(str(pr.number), pr.head_oid) for pr in prs]), branch
 
 
 def archive_root(git, root: str) -> Optional[str]:

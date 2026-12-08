@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.50
+
+The gh adapter's five PR listings - the open PRs from a branch, with their bodies and with their mergeability, the merged PRs from a branch and with their closing issues - now answer typed records (`ListedPr`, `OpenPrBody`, `OpenPr`, `MergedPrHead`, `MergedPr`) instead of tab-joined lines. Each listing's one parser sits beside its `--jq` expression, the gh fake builds the same records straight from its store without emulating jq, the fork-PR filter takes and returns records, and callers read named fields. ADR-0033 is amended to say adapter operations answer typed records where their callers read fields. Every `orch.sh` command's output, exit codes and messages are unchanged.
+
 ## 7.3.49
 
 The review loop's record read - the terminal-state read with its `pre-redo-<n>/` fallback, `review retire`'s move, the budget fallback and the half-finished-redo test - now lives in its own module, `orch.review_record`, so the review and redo nouns no longer import each other and `orch.sh status` no longer loads the review, redo or phase nouns. Every output, exit code and message of `review`, `redo`, `doctor` and `status` is unchanged.
