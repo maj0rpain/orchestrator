@@ -558,7 +558,9 @@ class CommentStore:
 
     def ready(self) -> Tuple[Readiness, str]:
         """Doctor's readiness check, for the bound issue: (NOT_READY, its
-        finding) when it is empty, else (READY_IF_GH, "")."""
+        finding) when it is empty, else (READY_IF_GH, ""). Only an issue the
+        caller bound can be empty: on handoff_store's default binding it dies
+        as recorded_issue does instead. Doctor, its one caller, binds."""
         if not self.issue_of():
             return Readiness.NOT_READY, ("autopilot session, but no issue is recorded - the"
                                          " handoff comments cannot be read.")
@@ -567,7 +569,9 @@ class CommentStore:
     def fetch_due(self, phase: str) -> Tuple[Fetch, str]:
         """Fetches every handoff due at <phase> to the scratch directory,
         reading the bound issue's comments once, as _fetch_due answers. It
-        takes the bound issue unchecked, as ready does, and never dies."""
+        takes the bound issue unchecked, as ready does, so it never dies on
+        an issue the caller bound; on handoff_store's default binding it dies
+        as recorded_issue does. Doctor, its one caller, binds."""
         return self._fetch_due(phase, self.issue_of())
 
     def _fetch_due(self, phase: str, issue: str) -> Tuple[Fetch, str]:
