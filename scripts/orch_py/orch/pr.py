@@ -12,10 +12,12 @@ there, with its messages and its order of steps.
 run(argv, root) takes the arguments after `pr`, as orch.sh hands them on, and
 returns the exit code; every error dies through orch.common.die, with bash's
 messages and in bash's order of guards and side effects. An op it does not run
-dies with bash's "unknown pr op" refusal, naming every op. One departure:
+dies with bash's "unknown pr op" refusal, naming every op. Two departures:
 pr publish reads its issue in canonical form (canonical_number), so the
 messages naming it give it without leading zeros, where bash kept them as
-written.
+written; and pr release's Closes lines give each referenced issue in
+canonical form, once each, so a merged PR body's `Closes #012` closes issue
+12, where bash kept the first spelling seen.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
 pr_close_missed, the merged-closing read and the newest-merge pick, behind
@@ -50,7 +52,7 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set,
+from typing import (Callable, Iterator, List, Mapping, Optional, Sequence, Set,
                     Tuple, TypeVar)
 
 from orch import comments
@@ -602,13 +604,14 @@ def pr_publish(args: List[str], cmd: _Run, _root: str) -> None:
 
 
 def referenced_issues(bodies: str) -> List[str]:
-    """The issue numbers <bodies> refers to (_REFERENCE), each as written,
-    in numeric order and once each - the first of equal numbers kept."""
-    found: Dict[int, str] = {}
+    """The issue numbers <bodies> refers to (_REFERENCE), each in canonical
+    form, without leading zeros, in numeric order and once each - so #012
+    and #12 are one reference to issue 12."""
+    found: Set[int] = set()
     for line in bodies.split("\n"):
         for match in _REFERENCE.finditer(line):
-            found.setdefault(int(match.group(1)), match.group(1))
-    return [found[n] for n in sorted(found)]
+            found.add(int(match.group(1)))
+    return [str(n) for n in sorted(found)]
 
 
 def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
