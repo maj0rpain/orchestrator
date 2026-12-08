@@ -24,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso, orch_autopilot,
-                      proc_add)
+from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso,
+                      main_checkout_lookups, orch_autopilot, proc_add)
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
@@ -192,10 +192,12 @@ class Ticker:
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
-    def tick_run(self, sleep=lambda _: None):
+    def tick_run(self, sleep=lambda _: None, env=None):
         """A TickRun on this checkout as its main checkout, at the fixed
-        clock, its sleep <sleep>."""
-        ap = autopilot.Autopilot(self.main, self.git, self.env, None, None, self.clock,
+        clock, its sleep <sleep>, its Autopilot on <env> (the checkout's env
+        when none is given)."""
+        env = self.env if env is None else env
+        ap = autopilot.Autopilot(self.main, self.git, env, None, None, self.clock,
                                  self.children, sleep)
         return autopilot.TickRun(ap, self.main, None)
 
@@ -211,9 +213,7 @@ class Ticker:
         env = dict(self.env)
         env.pop("ORCH_GH_LIMIT_WAIT")
         slept = []
-        tick_run = self.tick_run(slept.append)
-        tick_run.ap.env = env
-        autopilot.github_pause_wait(tick_run, wait)
+        autopilot.github_pause_wait(self.tick_run(slept.append, env), wait)
         return slept
 
     def labels(self, n):
@@ -621,14 +621,7 @@ def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, monkeypatch, ca
     t.seed.fail_times("adapter_issue_relabel", 1, API_LIMIT)
     # The gh fake's pin shares the tick's git adapter, so the lookups its
     # limit record would make are counted with tick_verb's.
-    lookups = []
-    main_checkout = t.git.main_checkout
-
-    def counted():
-        lookups.append(1)
-        return main_checkout()
-
-    monkeypatch.setattr(t.git, "main_checkout", counted)
+    lookups = main_checkout_lookups(monkeypatch, t.git)
 
     assert t.tick() == 0
     err = capsys.readouterr().err

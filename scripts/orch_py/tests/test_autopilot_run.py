@@ -18,7 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SideCheckouts, hold_flow, iso, marker_of, orch_autopilot
+from conftest import (SideCheckouts, hold_flow, iso, main_checkout_lookups, marker_of,
+                      orch_autopilot)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -510,14 +511,7 @@ def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgete
     w.seed.fail_times("adapter_issue_comments", 2, API_LIMIT)
     # The gh fake's pin shares the run's git adapter, so the lookups its
     # limit record would make are counted with run_verb's.
-    lookups = []
-    main_checkout = w.git.main_checkout
-
-    def counted():
-        lookups.append(1)
-        return main_checkout()
-
-    monkeypatch.setattr(w.git, "main_checkout", counted)
+    lookups = main_checkout_lookups(monkeypatch, w.git)
 
     assert w.run() == 0
     assert w.seed.claim_held(7) is False

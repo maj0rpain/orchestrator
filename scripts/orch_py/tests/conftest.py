@@ -1075,6 +1075,20 @@ class Opens:
             self.count += 1
 
 
+def main_checkout_lookups(monkeypatch, git):
+    """Counts <git>'s main-checkout lookups: the list gains one entry per
+    lookup, each still answered by <git>."""
+    lookups = []
+    main_checkout = git.main_checkout
+
+    def counted():
+        lookups.append(1)
+        return main_checkout()
+
+    monkeypatch.setattr(git, "main_checkout", counted)
+    return lookups
+
+
 def fake(seed):
     """The gh fake on <seed>'s store, its retries never sleeping."""
     return FakeGh(seed.store, {}, sleep=lambda _: None)
