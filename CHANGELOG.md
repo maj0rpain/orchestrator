@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.69
+
+The docs linter's agent-frontmatter rule now holds every auditor to exactly `tools: [Read, Grep, Glob, Write]`, picking auditors by the auditor role's `orch-*-auditor` name shape in `orch.agent` instead of a hand-kept list of two names. The doc auditor, which the list left out, is now checked, and any future auditor is checked with no edit to the rule.
+
 ## 7.3.68
 
 The docs linter no longer pins the local flaky rule's wording in the fixer,
