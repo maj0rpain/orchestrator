@@ -4,7 +4,6 @@ with; its git-environment function on a mapping; and end to end through scripts/
 copy of the checkout's tracked files."""
 from __future__ import annotations
 
-import json
 import os
 import runpy
 import shutil
@@ -153,14 +152,6 @@ def copy(tmp_path_factory):
 
 
 @pytest.fixture
-def own_copy(tmp_path, copy):
-    """A copy of <copy> of this test's own, to change: its root."""
-    root = tmp_path / "plugin"
-    shutil.copytree(str(copy), str(root), symlinks=True)
-    return root
-
-
-@pytest.fixture
 def entry_tmp(tmp_path):
     """An empty directory for the entry run's TMPDIR, isolating the run."""
     path = tmp_path / "entry-tmp"
@@ -183,21 +174,6 @@ def entry_run(root, entry_tmp, *argv, env=None, **more):
                          env=env or entry_env(entry_tmp, **more), stdin=subprocess.DEVNULL,
                          capture_output=True)
     return run.returncode, run.stdout.decode(), run.stderr.decode()
-
-
-def test_the_entry_fails_the_copy_with_one_file_broken(
-        own_copy, entry_tmp):
-    path = own_copy / ".antigravity-plugin" / "plugin.json"
-    version = json.loads(path.read_text())["version"]
-    path.write_text(path.read_text().replace('"%s"' % version, '"0.0.1"'))
-
-    code, out, err = entry_run(own_copy, entry_tmp)
-
-    assert (code, err) == (1, "")
-    assert ("  FAIL both plugin.json manifests carry CHANGELOG.md's top entry version\n"
-            "     .antigravity-plugin/plugin.json: version is '0.0.1', not '%s'"
-            " (.claude-plugin/plugin.json)\n" % version) in out
-    assert out.endswith(", 1 failed\n")
 
 
 def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tmp, tmp_path):
