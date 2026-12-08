@@ -232,9 +232,10 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
     elif lens == "testability":
         lines.append("Repo root: " + root)
     elif lens == "implementability":
+        map_file = this_round.path("map-implementability.md")
         lines += ["Repo root: " + root,
-                  prompt_line("Previous map", this_round.path("map-implementability.md")),
-                  "Map file: " + this_round.path("map-implementability.md")]
+                  prompt_line("Previous map", map_file),
+                  "Map file: " + map_file]
     else:
         lines.append("Plan handoff: " + plan)
     lines += [prompt_line("Settled", this_round.path(spec_round.ROUND_SETTLED)),
