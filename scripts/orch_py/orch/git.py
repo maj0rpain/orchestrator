@@ -164,7 +164,7 @@ COULD_NOT: Dict[str, Any] = {
     "show_at": GitFailure(1, ""),
     "worktree_force_remove_at": False,
     "worktree_prune_at": False,
-    "dirty_paths": "git gave no reason",
+    "dirty_paths_at": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
@@ -572,20 +572,21 @@ class Git:
         --branch` takes it: False for an empty one."""
         return self._run_at_top(["check-ref-format", "--branch", name]).returncode == 0
 
-    # The planning allowlist's dirty-path scan's operation, run at the top
-    # level.
+    # The planning allowlist's dirty-path scan's operation, run in the
+    # checkout it names.
 
-    def dirty_paths(self) -> Union[List[str], str]:
+    def dirty_paths_at(self, path: str) -> Union[List[str], str]:
         """Every path with tracked changes, staged or not, or an untracked
-        file, from the top level, in `status --porcelain=v1 -z -uall`'s
-        order: each untracked file named on its own, and both sides of a
-        rename or copy, since the source is gone from where it was. When
-        status cannot run, git's own error line, its stderr's first, instead:
-        a str, never a list, so it cannot read as a clean tree."""
-        run = self._run_at_top(["status", "--porcelain=v1", "-z", "-uall"])
+        file, in the checkout at <path>, relative to its top level, in `git
+        -C <path> status --porcelain=v1 -z -uall`'s order: each untracked
+        file named on its own, and both sides of a rename or copy, since the
+        source is gone from where it was. When status cannot run, git's own
+        error line, its stderr's first, instead: a str, never a list, so it
+        cannot read as a clean tree."""
+        run = self._run(["-C", path, "status", "--porcelain=v1", "-z", "-uall"])
         if run.returncode != 0:
             line = run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
-            return line or COULD_NOT["dirty_paths"]
+            return line or COULD_NOT["dirty_paths_at"]
         paths: List[str] = []
         for path, source in _status_records(run.stdout):
             paths.append(path)
@@ -1277,8 +1278,8 @@ class FakeGit:
     def is_branch_name(self, name: str) -> bool:
         return self._answer("is_branch_name", name)
 
-    def dirty_paths(self) -> Union[List[str], str]:
-        return self._answer("dirty_paths")
+    def dirty_paths_at(self, path: str) -> Union[List[str], str]:
+        return self._answer("dirty_paths_at", path)
 
     def tree_state(self) -> Optional[str]:
         return self._answer("tree_state")

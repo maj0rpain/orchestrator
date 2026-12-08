@@ -65,7 +65,7 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED, **
     if exclude is not None:
         (common / "info" / "exclude").write_text(exclude)
     git.seed("git_common_dir", answer=str(common))
-    git.seed("dirty_paths", answer=[])
+    git.seed("dirty_paths_at", str(tmp_path), answer=[])
     git.seed("worktree_list", answer=[Worktree(str(tmp_path), "main")])
     return git
 
@@ -2173,7 +2173,7 @@ def dirty_git(tmp_path, answer):
     """checkout_git's checkout, git status answering <answer>: the dirty
     paths, or git's error line."""
     git = checkout_git(tmp_path)
-    git.seed("dirty_paths", answer=answer)
+    git.seed("dirty_paths_at", str(tmp_path), answer=answer)
     return git
 
 

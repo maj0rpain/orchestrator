@@ -1,7 +1,7 @@
 """The init noun, which starts a flow. Its argument parsing, the busy and
 planning-allowlist refusals, the adoption gate, the trust warning, the seed
 and the folders it makes run in-process against FakeGit and the gh fake, the
-dirty list faked through FakeGit's dirty_paths; the archive of a done flow and
+dirty list faked through FakeGit's dirty_paths_at; the archive of a done flow and
 the git exclude run against real repositories under tmp_path, since git's
 worktree semantics are git's. Every expected message is the exact text
 init prints."""
@@ -28,7 +28,7 @@ def checkout_git(root, dirty=(), base="main"):
     status finds changed, <root>/.git its common directory, and <base> its
     orchestrator.base setting when one is given."""
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
-    git.seed("dirty_paths", answer=list(dirty))
+    git.seed("dirty_paths_at", str(root), answer=list(dirty))
     git.seed("git_common_dir", answer=str(root / ".git"))
     if base is not None:
         git.seed("config_value", "orchestrator.base", answer=base)
@@ -165,7 +165,7 @@ def test_only_allowlisted_changes_let_init_start(root, seed, capsys):
 
 def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(root, seed, capsys):
     git = checkout_git(root)
-    git.seed("dirty_paths", answer="fatal: index file corrupt")
+    git.seed("dirty_paths_at", str(root), answer="fatal: index file corrupt")
 
     assert orch_init(seed, git, "feat") == 1
     assert capsys.readouterr() == (
@@ -198,6 +198,7 @@ def test_a_flow_mid_pipeline_refuses_exit_3_before_the_allowlist_check(root, see
 def test_a_plugin_made_branch_with_no_pr_refuses_exit_3(root, seed, capsys):
     git = checkout_git(root, ["stray.sh"])
     git.seed("current_branch", answer="quick/3-running")
+    git.seed("branch_at", str(root), answer="quick/3-running")
     git.seed("config_value", "branch.quick/3-running.orchestrator-base", answer="main")
 
     assert orch_init(seed, git, "beside") == 3

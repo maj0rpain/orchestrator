@@ -138,7 +138,7 @@ def discard_own_branch_work(git, root: str, env: Mapping[str, str], who: str, br
     """The discard rule's prelude and the discard in one, as bash's
     discard_own_branch_work was, its bash copy gone: proves <branch> is the
     caller's own, then runs the flow-branch discard in the checkout at
-    <root>, the git adapter <git>'s own, <env> telling an autopilot session.
+    <root>, <env> telling an autopilot session.
     <recorded> is the flow's recorded branch (empty for none) and <active>
     whether a flow is active, both from the caller's one read of flow state;
     this reads none.

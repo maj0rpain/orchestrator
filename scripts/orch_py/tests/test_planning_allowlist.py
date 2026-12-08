@@ -51,7 +51,8 @@ def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_mo
     (root / ".orchestrator" / "worktrees" / "t3").mkdir(parents=True)
     (root / ".orchestrator" / "worktrees" / "t3" / "x.sh").write_text("x\n")
 
-    assert planning_allowlist.dirty_outside_allowlist(Git(cwd=str(root / "new dir"))) == [
+    assert planning_allowlist.dirty_outside_allowlist(
+            Git(cwd=str(root / "new dir")), str(root)) == [
         "GLOSSARY.md", "copy.sh", "orig.sh", "keep.sh", "moved.sh", "src.sh", "orig.sh",
         ".orchestrator/worktrees/t3/x.sh", "new dir/a b.sh", "new dir/c.sh",
     ]
@@ -59,18 +60,32 @@ def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_mo
 
 def test_a_seeded_dirty_list_is_judged_by_the_allowlist():
     git = FakeGit()
-    git.seed("dirty_paths", answer=["docs/agents/a.md", "src/a.sh", ".scratch/p.md",
-                                    "docs/adr/0001-x.md"])
+    git.seed("dirty_paths_at", "/repo", answer=["docs/agents/a.md", "src/a.sh",
+                                                ".scratch/p.md", "docs/adr/0001-x.md"])
 
-    assert planning_allowlist.dirty_outside_allowlist(git) == ["src/a.sh", "docs/adr/0001-x.md"]
+    assert planning_allowlist.dirty_outside_allowlist(git, "/repo") == [
+        "src/a.sh", "docs/adr/0001-x.md"]
 
 
 def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(capsys):
     git = FakeGit()
-    git.seed("dirty_paths", answer="fatal: unable to read index file")
+    git.seed("dirty_paths_at", "/repo", answer="fatal: unable to read index file")
 
-    assert died_of(capsys, lambda: planning_allowlist.dirty_outside_allowlist(git)) == (
+    assert died_of(capsys, lambda: planning_allowlist.dirty_outside_allowlist(git, "/repo")) == (
         1, "",
         "orch: git status failed - cannot check the working tree:"
         " fatal: unable to read index file\n",
     )
+
+
+def test_the_scan_judges_the_checkout_at_root_from_an_adapter_in_another(tmp_path):
+    root = tmp_path.resolve() / "repo"
+    git_repo(root)
+    committed(root, {"a.sh": "a\n", "b.sh": "b\n"}, "first")
+    beside = tmp_path.resolve() / "beside"
+    run_git(root, "worktree", "add", "-q", "-b", "other", str(beside))
+    (root / "a.sh").write_text("a2\n")
+    (beside / "b.sh").write_text("b2\n")
+
+    assert planning_allowlist.dirty_outside_allowlist(Git(cwd=str(beside)), str(root)) == [
+        "a.sh"]

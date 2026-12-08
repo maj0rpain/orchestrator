@@ -29,6 +29,7 @@ from orch.checkout import (
     Checkout,
     branch_checkout,
     checkout_branch,
+    checkout_busy,
     checkout_gitdir_into,
     checkouts,
     checkouts_or_die,
@@ -40,6 +41,7 @@ from orch.checkout import (
     refuse_ticket_worktrees,
     require_flow_branch,
     ticket_worktrees_under,
+    work_to_discard,
 )
 from orch.git import FakeGit, Git
 
@@ -321,6 +323,59 @@ def test_an_unknown_signal_is_a_programming_error(main):
         refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "bogus")
 
 
+@pytest.fixture
+def beside(main, tmp_path):
+    """<main> and a worktree beside it on quick/2-beside, with the git
+    adapter run in that worktree: (main, worktree, adapter)."""
+    wt = worktree_add(main, tmp_path.resolve() / "beside", "-b", "quick/2-beside")
+    return main, wt, Git(cwd=str(wt))
+
+
+def records_base(main, branch):
+    """Records a base for <branch> in the config every checkout of <main>'s
+    repository shares, as the plugin records it for a branch it made."""
+    run_git(main, "config", "branch.%s.orchestrator-base" % branch, "main")
+
+
+def test_the_branch_signal_reads_the_branch_at_root_not_the_adapter_s(beside):
+    main, _, git = beside
+    records_base(main, "orch/1-feature")
+
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) == (
+        "busy: branch orch/1-feature has no PR yet", "Open its PR, or switch off it.")
+
+
+def test_a_busy_branch_in_the_adapter_s_checkout_leaves_root_free(beside):
+    main, _, git = beside
+    records_base(main, "quick/2-beside")
+
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
+
+
+def test_a_detached_head_at_root_never_falls_back_to_the_adapter_s_branch(beside):
+    main, _, git = beside
+    records_base(main, "quick/2-beside")
+    run_git(main, "checkout", "-q", "--detach")
+
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
+
+
+def test_the_tree_signal_reads_the_tree_at_root_not_the_adapter_s(beside):
+    main, _, git = beside
+    (main / "a.txt").write_text("edited\n")
+
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) == (
+        "busy: the working tree has changes outside the planning allowlist: a.txt",
+        "Commit, stash, or discard these changes.")
+
+
+def test_a_dirty_tree_in_the_adapter_s_checkout_leaves_root_free(beside):
+    main, wt, git = beside
+    (wt / "a.txt").write_text("edited\n")
+
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) is None
+
+
 # --- the branch reads -----------------------------------------------------------------
 
 
@@ -519,15 +574,27 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
 def test_the_flow_branch_discard_with_nothing_to_discard_reads_no_checkout(main):
     # FakeGit answers no checkout kind: reading one would die.
     git = FakeGit(toplevel=str(main))
-    git.seed("dirty_paths", answer=[])
+    git.seed("dirty_paths_at", str(main), answer=[])
 
     assert discard_flow_branch_work(git, str(main), {}) is None
 
 
 def test_the_flow_branch_discard_dies_when_it_cannot_tell_the_main_checkout(main, capsys):
     git = FakeGit(toplevel=str(main))
-    git.seed("dirty_paths", answer=["stray.py"])
+    git.seed("dirty_paths_at", str(main), answer=["stray.py"])
 
     assert died_of(capsys, lambda: discard_flow_branch_work(git, str(main), {})) == (
         1, "", "orch: could not tell whether %s is the main checkout - nothing was discarded\n"
         % main)
+
+
+@pytest.mark.parametrize("dirty, expected", [
+    ("root", ["stray.py"]),
+    ("adapter", []),
+], ids=["only-root-dirty", "only-the-adapter-s-checkout-dirty"])
+def test_the_work_to_discard_is_read_at_root_not_in_the_adapter_s_checkout(
+        beside, dirty, expected):
+    main, wt, git = beside
+    ((main if dirty == "root" else wt) / "stray.py").write_text("x\n")
+
+    assert work_to_discard(git, str(main)) == (False, False, expected)

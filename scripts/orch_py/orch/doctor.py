@@ -1388,7 +1388,7 @@ def check_flow_worktree_clean(d: Doctor) -> None:
     the phase that left it - caught here, at the top of /orchestrator:next.
     Silent on a clean tree; a git status that cannot run is this check's
     FAIL, never the end of the report."""
-    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git))
+    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git, d.root))
     if not dirty:
         return
     d.fail("the working tree has changes outside the planning allowlist: " + list_join(dirty))
