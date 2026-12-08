@@ -5,7 +5,9 @@ orch/spec_review.py's. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks.
+messages, exit codes and order of checks - save two refusals new since the
+bash cutover (#4751): a rerun on a complete round, and on a stranded one
+whose writes landed with no saved answer to resume them.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
@@ -13,19 +15,20 @@ so a rerun never applies one twice. With an accepted edit and a ticket
 breakdown but no --tickets the run pauses, exit 3, before any GitHub write,
 printing the breakdown's kind; the session drafts tickets.md and runs apply
 again with --tickets (orch/spec_review_tickets.py). Under autopilot a
-round's fundamental items are held back (orch/spec.py's spec_round_hold): the
+round's fundamental items are held back (orch/spec_round.py's Round.hold): the
 first run writes fundamental.md and exits 0, the run after the reply applies
 the whole batch.
 
 The GitHub writes go in a fixed order - ticket text edits, then edges, then
-the body, then the retire, then the changelog comment - each through write(),
-which appends its label to <dir>/applied.log once it lands. The labels are
-the ones the deleted bash spec_review_write used, word for word, so a log
-bash wrote before the noun's cutover resumes here.
-The answer is saved (orch/spec.py's spec_round_answer_save) before the first
-write, so `apply <dir> --resume --round <k>/<n>` reruns a dead apply with it,
-skipping the writes applied.log records; with the changelog comment landed
-only the round's local tail runs (orch/spec.py's spec_round_complete).
+the body, then the retire, then the changelog comment - each through the
+round directory's owner, orch/spec_round.py's Round.write, which appends its
+label to <dir>/applied.log once it lands and owns applied.log's reads. The
+labels are the ones the deleted bash spec_review_write used, word for word,
+so a log bash wrote before the noun's cutover resumes here.
+The answer is saved (Round.save_answer) before the first write, so `apply
+<dir> --resume --round <k>/<n>` reruns a dead apply with it, skipping the
+writes applied.log records; with the changelog comment landed only the
+round's local tail runs (Round.complete).
 
 Flow mode, chosen by a missing --issue, takes the issue from one read of the
 Flow state reader and refuses a done flow before any write. Either mode
@@ -38,11 +41,10 @@ import os
 import re
 from typing import Callable, Dict, List, Mapping, Tuple
 
-from orch import spec, ticket
+from orch import ticket
 from orch.autopilot import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, lines_of,
-                         nonempty_file, read_raw, stdout_write, text_file_append,
-                         text_file_write)
+from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_raw,
+                         stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
@@ -51,63 +53,12 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decl
                                     round_file_required, validate)
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
+from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_COMPLETE, Round,
+                             label_changelog, label_retire)
 
 # The value options of apply (orch/spec_review.py's APPLY_VALUE_OPTIONS)
 # whose value is a file the saved answer copies into the round directory.
 FILE_OPTIONS = ("--reasons", "--ticket-reasons", "--host-fallbacks")
-
-
-def label_changelog(issue: str) -> str:
-    """The applied.log label of the changelog comment, which the resume
-    reads back."""
-    return "the changelog comment on issue #%s" % issue
-
-
-def label_retire(issue: str) -> str:
-    """The applied.log label of the breakdown's retire, which the resume
-    reads back."""
-    return "the retire of #%s's ticket breakdown" % issue
-
-
-def _log(directory: str) -> str:
-    return directory + "/applied.log"
-
-
-def logged(directory: str, label: str) -> bool:
-    """Whether <directory>/applied.log records <label>, as a line of its
-    own; not when there is no applied.log. Dies naming the log when it
-    exists but cannot be read, so no write is made a second time."""
-    text = read_raw(_log(directory))
-    if text is None and os.path.exists(_log(directory)):
-        die("could not read " + _log(directory))
-    return label in lines_of(text or "")
-
-
-def landed(directory: str) -> str:
-    """The writes <directory>/applied.log records, joined for a message, or
-    "nothing" when none landed - each line a newline ends. An applied.log
-    that exists but cannot be read gives `unknown (could not read <log>)`:
-    this text only words another death, so it never dies itself."""
-    text = read_raw(_log(directory))
-    if text is None and os.path.exists(_log(directory)):
-        return "unknown (could not read %s)" % _log(directory)
-    labels = [line for line in (text or "").split("\n")[:-1] if line]
-    return "; ".join(labels) or "nothing"
-
-
-def write(directory: str, what: str, call: Callable[[], object]) -> None:
-    """One GitHub write, <call>, appended to <directory>/applied.log as
-    <what> once it lands; skipped when the log already records it. A failure
-    dies naming <what> and every write already landed; nothing is rolled
-    back and changelog.md stays."""
-    if logged(directory, what):
-        return
-    _, err, code = capture(call)
-    if code != 0:
-        die("could not write %s: %s - already landed: %s; %s/changelog.md is kept, and the"
-            " review stops here" % (what, err_line(err), landed(directory), directory))
-    text_file_append(_log(directory), what,
-                     "%s landed, but %s/applied.log could not record it" % (what, directory))
 
 
 def local_write(path: str, text: str) -> None:
@@ -198,10 +149,11 @@ def saved_answer(directory: str) -> Tuple[str, List[str]]:
     if not os.path.isdir(directory):
         die("no such directory: " + directory)
     directory = directory[:-1] if directory.endswith("/") else directory
-    if spec.spec_round_state(directory) != "applying":
+    this_round = Round(directory)
+    if this_round.state() != "applying":
         die("--resume: %s holds no %s - there is no apply to resume; run apply with its answer"
-            % (directory, spec.spec_round_answer_name()))
-    return directory, spec.spec_round_answer_load(directory)
+            % (directory, ROUND_APPLY_ANSWER))
+    return directory, this_round.load_answer()
 
 
 def _hosts(path: str) -> str:
@@ -245,6 +197,26 @@ def _held_blocks(result) -> str:
     return "".join(lens_lines + item_lines)
 
 
+def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
+    """apply without --resume runs only on an open or waiting round: dies
+    naming any other state of <this_round>, before any write; <round_count>
+    is the run's `<k>/<n>`, for the resume it points to."""
+    directory = this_round.directory
+    round_state = this_round.state()
+    if round_state == "applying":
+        die("%s holds the answer of an apply that died - run spec-review apply %s --resume"
+            " --round %s to resume it"
+            % (this_round.path(ROUND_APPLY_ANSWER), directory, round_count))
+    if round_state == "complete":
+        die("%s holds %s - this round's answer is applied and its changelog posted; run the"
+            " next round, if the review has one" % (directory, ROUND_COMPLETE))
+    if round_state == "stranded":
+        die("%s records writes that already landed: %s, but no saved answer resumes them"
+            " and no %s closes the round - apply refuses to run again; start the round over"
+            " in a fresh round directory"
+            % (this_round.path(ROUND_APPLIED_LOG), this_round.landed(), ROUND_COMPLETE))
+
+
 def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                  env: Mapping[str, str], root: str) -> int:
     """apply's run once orch/spec_review.py's apply has parsed and checked
@@ -257,33 +229,28 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     if not os.path.isdir(directory):
         die("no such directory: " + directory)
     directory = directory[:-1] if directory.endswith("/") else directory
-    if not resume and spec.spec_round_state(directory) == "applying":
-        die("%s/%s holds the answer of an apply that died - run spec-review apply %s --resume"
-            " --round %s to resume it"
-            % (directory, spec.spec_round_answer_name(), directory, options.round))
-    if not resume and nonempty_file(_log(directory)):
-        die("%s/applied.log records writes that already landed: %s - this review stopped at a"
-            " failed write; apply refuses to run again" % (directory, landed(directory)))
-    # An autopilot round's two runs (orch/spec.py's spec_round_hold): the
+    this_round = Round(directory)
+    if not resume:
+        _refuse_unrunnable(this_round, options.round)
+    # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
     # first holds the fundamental items back and writes nothing else, the run
     # after the reply, finding fundamental.md, applies the whole batch.
     run = ""
     if autopilot_active(env):
-        run = "resume" if spec.spec_round_held(directory) else "hold"
+        run = "resume" if this_round.held() else "hold"
     hosts = _hosts(options.hosts_file) if options.hosts_file else ""
     flow = not issue
     if flow:
         issue = _flow_issue(root, env)
 
     # The changelog comment landed: only the local tail is left.
-    if resume and logged(directory, label_changelog(issue)):
+    if resume and this_round.logged(label_changelog(issue)):
         round_file_required(directory, "changelog.md")
         settled_log = read_raw(directory + "/changelog.md")
         if settled_log is None:
             die("could not read %s/changelog.md - every GitHub write landed: %s"
-                % (directory, landed(directory)))
-        spec.spec_round_complete(directory, settled_log.replace("\x00", "").rstrip("\n"),
-                                 landed(directory))
+                % (directory, this_round.landed()))
+        this_round.complete(settled_log.replace("\x00", "").rstrip("\n"))
         return 0
     round_file_required(directory, "spec.md")
     round_file_required(directory, "batch.md")
@@ -308,7 +275,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         die(result.problems[0] + " - nothing applied, nothing written")
     batch = result.batch
     if run == "hold" and any(item.fundamental for item in batch.items):
-        spec.spec_round_hold(directory, _held_blocks(result))
+        this_round.hold(_held_blocks(result))
         return 0
     reasons = reasons_read("--reasons", options.reasons, [item.n for item in batch.items],
                            [result.dispositions[i].disposition == "declined"
@@ -321,7 +288,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     kind, breakdown = "", changed
     copies: Dict[str, object] = {}
     ticket_items = None
-    if changed and resume and logged(directory, label_retire(issue)):
+    if changed and resume and this_round.logged(label_retire(issue)):
         # The dead run's retire landed, so the live state no longer shows the
         # breakdown it decided on; the rerun keeps that decision.
         kind = ""
@@ -338,7 +305,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             # The pause: the session drafts the ticket items and runs apply
             # again.
             local_write(directory + "/spec.md", text)
-            spec.spec_round_answer_clear(directory, landed(directory))
+            this_round.clear_answer()
             stdout_write(kind + "\n")
             return 3
         if not os.path.isfile(directory + "/tickets.md"):
@@ -363,7 +330,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     # The answer saved before the first GitHub write, for --resume to rerun; a
     # resumed run keeps the file it was resumed from.
     if not resume:
-        spec.spec_round_answer_save(directory, FILE_OPTIONS, options.saved)
+        this_round.save_answer(FILE_OPTIONS, options.saved)
     log = changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
     local_write(directory + "/changelog.md", log + "\n")
 
@@ -377,19 +344,19 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     for item in applied:
         if item.kind == "ticket" and item.t not in done:
             done.append(item.t)
-            write(directory, "ticket #%s's body" % item.t, lambda t=item.t: issues.update(
+            this_round.write("ticket #%s's body" % item.t, lambda t=item.t: issues.update(
                 [t, "%s/ticket-%s.md" % (directory, t)]))
     for item in applied:
         if item.kind in ("block", "unblock"):
             change = ticket.ticket_block if item.kind == "block" else ticket.ticket_unblock
-            write(directory, "%s #%s by #%s" % (item.kind, item.t, item.b),
-                  lambda item=item, change=change: change(gh_of(), item.t, item.b))
+            this_round.write("%s #%s by #%s" % (item.kind, item.t, item.b),
+                             lambda item=item, change=change: change(gh_of(), item.t, item.b))
     if changed:
-        write(directory, "the body of issue #" + issue,
-              lambda: issues.update([issue, directory + "/spec.md"]))
+        this_round.write("the body of issue #" + issue,
+                         lambda: issues.update([issue, directory + "/spec.md"]))
     if ticket_items is not None and taken.retire:
-        write(directory, label_retire(issue), lambda: ticket.ticket_retire(gh_of(), issue, root))
-    write(directory, label_changelog(issue),
-          lambda: issues.comment([issue, directory + "/changelog.md"]))
-    spec.spec_round_complete(directory, log, landed(directory))
+        this_round.write(label_retire(issue), lambda: ticket.ticket_retire(gh_of(), issue, root))
+    this_round.write(label_changelog(issue),
+                     lambda: issues.comment([issue, directory + "/changelog.md"]))
+    this_round.complete(log)
     return 0
