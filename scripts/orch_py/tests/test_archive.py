@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, died_of, done_flow,
-                      refuse_rename, run_git, side_checkout, worktree_add)
+                      refuse, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.git import FakeGit, Git
 
@@ -93,7 +93,7 @@ def test_a_side_checkout_whose_move_fails_is_kept_and_archive_dies(main, monkeyp
     sc = side_checkout(main, "alpha")
     done_flow(sc, "second")
     orch = sc / ".orchestrator"
-    refuse_rename(monkeypatch, orch / "handoff")
+    refuse(monkeypatch, "rename", orch / "handoff")
 
     assert died_of(capsys, lambda: orch_archive(sc, monkeypatch)) == (1, "", (
         "orch: could not move %s/handoff into %s - moved there: nothing; left in place:"

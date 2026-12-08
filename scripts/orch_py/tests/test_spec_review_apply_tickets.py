@@ -370,6 +370,32 @@ def test_a_tickets_rerun_from_an_all_crlf_tickets_md_stores_no_cr(root, seed):
     assert "\r" not in seed.body_of(20)
 
 
+# --- zero-padded issue numbers (#4956) ----------------------------------------------
+
+
+def test_a_zero_padded_ticket_item_is_applied_to_its_ticket_from_its_copy(root, seed):
+    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 ticket 012 apply\n"
+                                        "@@ summary #12 builds alpha prime\n@@ anchor\n"
+                                        "Build alpha.\n@@ replace\nBuild alpha prime.\n@@ end\n")
+    seed.issue(12, "open")
+    seed.body(12, T20)
+    seed.sub_issue(14, 12)
+    (d / "ticket-12.md").write_text(T20)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert seed.body_of(12) == T20.replace("Build alpha.", "Build alpha prime.")
+
+
+def test_a_zero_padded_closed_line_is_matched_to_its_closed_ticket(root, seed):
+    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ closed 012 the beta API\n")
+    seed.issue(12, "closed")
+    seed.sub_issue(14, 12)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert read_raw(str(d / "changelog.md")).endswith(
+        "### Tickets\n- #12 closed, built against the earlier spec: the beta API\n")
+
+
 COLLAPSED_TICKETS = ("@@ recommend apply\n@@ item 1 section apply\n@@ summary The ticket builds"
                      " alpha prime first\n@@ anchor\nBuild the spec.\n@@ replace\nBuild the spec,"
                      " alpha prime first.\n@@ end\n")

@@ -69,8 +69,9 @@ def logged(docker):
 
 
 def has(calls, text):
-    """Whether a call holds <text>."""
-    return any(text in call for call in calls)
+    """Whether a call's argv holds <text>: its cwd and env file are left out,
+    so a word in a directory's name never matches."""
+    return any(text in call.partition(" | ")[0] for call in calls)
 
 
 @pytest.fixture

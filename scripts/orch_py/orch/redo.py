@@ -180,7 +180,7 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # partway leaves the phase as it was; the label pairs it with the review
     # records beside it. A resumed redo finds it already retired. The plan
     # handoff is never touched.
-    handoff_store(env, root, gh_of, issue_of=lambda: issue).retire(
+    handoff_store(env, root, gh_of, issue=issue).retire(
         "pre-redo-" + n, handoffs_written_from("implement"))
     redo_retire_attempt(state_file, git, gh_of, issue, state["slug"], n, resumed, branch, pr,
                         clock)
@@ -226,7 +226,7 @@ def spec(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
     # them (#279). They are retired first, before any state moves, as in redo
     # review; the folder is told apart by a UTC timestamp.
     label = "pre-redo-spec-" + dir_stamp(clock)
-    handoff_store(env, root, gh_of, issue_of=lambda: issue).retire(
+    handoff_store(env, root, gh_of, issue=issue).retire(
         label, handoffs_written_from("spec"))
     n, resumed = redo_retire_plan(issue, state["slug"], state["branch"], state["redo_count"])
     redo_retire_attempt(state_file, git, gh_of, issue, state["slug"], n, resumed,

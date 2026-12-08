@@ -207,12 +207,13 @@ class CiCall:
     """One review ci call's PR and what it learnt of it: <pr>, the PR's
     number as given or recorded, <n>, that PR as gh calls take it
     (recorded_number: a recorded PR that is no number goes to gh as it is),
-    <given> whether it was given on the command line, <grace> the
-    ORCH_CI_GRACE its <env> sets (ci_knob), and, once read, the
-    PR's head SHA ("" when the read failed), head branch and base branch,
-    how long before the wait's first call the head was pushed (push_age, 0
-    when unknown). Whether the repo shows no evidence of CI anywhere is read
-    lazily, by no_ci(), only when the call needs it."""
+    <given> whether it was given on the command line, <env> the environment
+    it runs under, <grace>, <timeout> and <interval> the ORCH_CI_GRACE,
+    ORCH_CI_TIMEOUT and ORCH_CI_INTERVAL <env> sets (ci_knob), and, once
+    read, the PR's head SHA ("" when the read failed), head branch and base
+    branch, how long before the wait's first call the head was pushed
+    (push_age, 0 when unknown). Whether the repo shows no evidence of CI
+    anywhere is read lazily, by no_ci(), only from probe."""
 
     def __init__(self, gh, git, pr: str, given: bool, env: Mapping[str, str]) -> None:
         self.gh = gh
@@ -220,7 +221,10 @@ class CiCall:
         self.pr = pr
         self.n = recorded_number(pr)
         self.given = given
+        self.env = env
         self.grace = ci_knob(env, CI_GRACE)
+        self.timeout = ci_knob(env, CI_TIMEOUT)
+        self.interval = ci_knob(env, CI_INTERVAL)
         self.head = self.head_ref = self.base = ""
         self.unread: Optional[str] = None
         self.push_age = 0
@@ -244,9 +248,9 @@ class CiCall:
             return None
         return ci_unreachable("could not read PR #%s: %s" % (self.pr, gh_reason(self.unread)))
 
-    def context(self, start: int) -> None:
-        """push_age from the head's push before <start>, the wait's first
-        call. The evidence of CI is not read here but lazily, by no_ci()."""
+    def push_age_read(self, start: int) -> None:
+        """Sets push_age from the head's push before <start>, the wait's
+        first call; it stays 0 when that push is unknown."""
         if not self.head:
             return
         pushed = ci_push_time(self.git, self.head, self.head_ref)
@@ -274,15 +278,21 @@ class CiCall:
         every check (ci_counted). Widening sooner is how an unrelated green
         check gets mistaken for a required one that never arrived. The
         evidence of CI is read only while the grace remains, or for a widened
-        `none`, whose detail line needs it - here rather than in deliver, so
-        every gh read of a waiting pass comes before its rate-limit check."""
+        `none`, which only a spent or skipped grace reaches: its lines carry
+        the detail line saying which, so every gh read of a waiting pass is
+        made here, before its rate-limit check. The line is added here rather
+        than in ci_probe, so doctor's lines are unchanged."""
         if self.push_age + elapsed < float(self.grace) and not self.no_ci():
             lines = ci_probe(self.gh, self.n, "required")
             return lines, lines[0] == "none"
         lines = ci_counted_probe(self.gh, self.n)
-        if lines[0] == "none":
-            self.no_ci()
-        return lines, False
+        if lines[0] != "none":
+            return lines, False
+        if self.no_ci():
+            detail = NO_CI_SIGNALS % (self.base, self.base)
+        else:
+            detail = "nothing reported before the %ss grace ran out" % self.grace
+        return lines + [CI_DETAIL_INDENT + detail], False
 
     def deliver(self, lines: List[str]) -> Optional[int]:
         """Prints a terminal verdict's <lines> and returns its status; None,
@@ -290,20 +300,9 @@ class CiCall:
         verdict = lines[0]
         if verdict == "pending":
             return None
-        if verdict == "none":
-            # Only reachable with the grace spent or skipped: the detail line
-            # says which, here rather than in ci_probe, so doctor's lines are
-            # unchanged. probe has already read the evidence for a `none`,
-            # so no_ci() answers from that read with no new one.
-            if self.no_ci():
-                detail = NO_CI_SIGNALS % (self.base, self.base)
-            else:
-                detail = "nothing reported before the %ss grace ran out" % self.grace
-            lines_print(lines + [CI_DETAIL_INDENT + detail])
-            return 0
-        if verdict in ("green", "failing", "unreachable"):
+        if verdict in ("green", "none", "failing", "unreachable"):
             lines_print(lines)
-            return 0 if verdict == "green" else 1
+            return 0 if verdict in ("green", "none") else 1
         # Unreachable while ci_classify answers one of the five words: the arm
         # that keeps an unrecognised answer from spinning the waiting form.
         lines_print(ci_unreachable("unrecognised answer from gh pr checks: " + verdict))
@@ -325,7 +324,7 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     if unread:
         lines_print(unread)
         return 1
-    call.context(start)
+    call.push_age_read(start)
     lines, grace_none = call.probe(0)
     if grace_none:
         lines_print(["pending"])
@@ -337,8 +336,8 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     return status
 
 
-def ci_wait(call: CiCall, root: str, env: Mapping[str, str],
-            clock: Callable[[], float], sleep: Callable[[float], None]) -> int:
+def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
+            sleep: Callable[[float], None]) -> int:
     """`review ci`: polls until a verdict or ORCH_CI_TIMEOUT. Two clocks: the
     timeout counts from the wait's first call (the stored total), the grace
     from the push. The total belongs to the PR and its head commit, or to
@@ -348,10 +347,9 @@ def ci_wait(call: CiCall, root: str, env: Mapping[str, str],
     runs before the wait's key is known, so a provisional guard stands in
     for it: a limit the block cannot hold ends the call as still running
     with no total yet."""
-    timeout, interval = ci_knob(env, CI_TIMEOUT), ci_knob(env, CI_INTERVAL)
-    require_poll_knobs([(CI_GRACE[0], call.grace), (CI_TIMEOUT[0], timeout),
-                        (CI_INTERVAL[0], interval)], 2)
-    block = wait_block(env, 2)
+    require_poll_knobs([(CI_GRACE[0], call.grace), (CI_TIMEOUT[0], call.timeout),
+                        (CI_INTERVAL[0], call.interval)], 2)
+    block = wait_block(call.env, 2)
     orch_dir = "%s/%s" % (root, ORCH_DIR_NAME)
     guard = Guard.open(orch_dir, call.pr, block, clock, sleep, code=2)
     call.gh.limits.wait = guard
@@ -366,14 +364,14 @@ def ci_wait(call: CiCall, root: str, env: Mapping[str, str],
                              sleep, call_start=guard.call_start, code=2)
     call.gh.limits.wait = total
     elapsed = total.taken()
-    call.context(int(total.start))
+    call.push_age_read(int(total.start))
     while True:
         lines, grace_none = call.probe(elapsed)
         if not total.limited_check():
             return still_running(block)
         status = None if grace_none else call.deliver(lines)
-        if status is None and (grace_none or elapsed < float(timeout)):
-            if not total.tick(interval):
+        if status is None and (grace_none or elapsed < float(call.timeout)):
+            if not total.tick(call.interval):
                 return still_running(block)
             elapsed = total.taken()
             continue
@@ -381,7 +379,7 @@ def ci_wait(call: CiCall, root: str, env: Mapping[str, str],
             # Still pending at the cap is an answer we do not have, not a
             # green one: the loop stops rather than marking a PR ready over
             # something nothing ever verified.
-            lines_print(ci_unreachable("checks were still pending after %ss" % timeout))
+            lines_print(ci_unreachable("checks were still pending after %ss" % call.timeout))
             status = 1
         break
     # Every terminal verdict leaves the loop with its status, so the stored
