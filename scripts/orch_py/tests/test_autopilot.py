@@ -6,7 +6,7 @@ their defaults, sources and refusals, the model and effort among them
 checked by the agent module in process; `active`; the plan reads (`rounds`,
 `budget`); `start`; and `candidates`. Ported from the bash autopilot
 sections that held them - autopilot, autopilot rounds, budget and start, and
-autopilot candidates - each session-independent case run in a plain and an
+autopilot candidates - most session-independent cases run in a plain and an
 autopilot (ORCH_AUTOPILOT=1) session."""
 from __future__ import annotations
 
