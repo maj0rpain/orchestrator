@@ -60,11 +60,13 @@ def worktree_list_or_die(git) -> List[Worktree]:
     return worktrees
 
 
-def current_branch_or_die(git, code: int = 1, suffix: str = "") -> str:
-    """The current branch, through the git adapter <git>; dies on a detached
-    HEAD, exit <code> - 2 for a verb that reserves exit 1 for a "no" -
-    saying "not on a branch (detached HEAD)" and <suffix>."""
-    branch = git.current_branch()
+def current_branch_or_die(git, code: int = 1, suffix: str = "", *,
+                          path: Optional[str] = None) -> str:
+    """The branch checked out in the checkout at <path> (where the git
+    adapter <git> runs when None), read through checkout_branch; dies on a
+    detached HEAD, exit <code> - 2 for a verb that reserves exit 1 for a
+    "no" - saying "not on a branch (detached HEAD)" and <suffix>."""
+    branch = checkout_branch(git, path)
     if branch is None:
         die("not on a branch (detached HEAD)" + suffix, code)
     return branch

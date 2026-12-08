@@ -21,7 +21,7 @@ import pytest
 
 from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of, has_branch,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
-                      run_git_failing, wt_path)
+                      run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
 from orch.git import FakeGit, Git, GitFailure
 
@@ -660,3 +660,54 @@ def test_the_merged_check_judges_the_ticket_branch_never_a_tag_named_like_it(tic
     code, _, err = died_of(capsys, lambda: orch_tw("remove", "7"))
 
     assert code == 1 and "not merged" in err
+
+
+# --- the checkout's branch read at root, never where the adapter runs --------------
+
+
+@pytest.fixture
+def beside(ticket_repo, tmp_path):
+    """<ticket_repo> and a worktree beside it on quick/2-beside, a commit
+    ahead of TICKET_PARENT, with the git adapter run in that worktree:
+    (root, adapter)."""
+    wt = worktree_add(ticket_repo, tmp_path.resolve() / "beside", "-b", "quick/2-beside")
+    committed(wt, {"beside.txt": "beside\n"}, "beside")
+    return ticket_repo, Git(cwd=str(wt))
+
+
+def test_the_parent_is_the_branch_at_root_not_the_adapter_s(beside):
+    root, git = beside
+
+    facts = ticket_worktree.ticket_facts(git, str(root), "7")
+
+    assert (facts.parent, facts.own_branch) == (TICKET_PARENT, TICKET7)
+
+
+def test_a_detached_root_dies_while_the_adapter_s_checkout_is_on_a_branch(beside, capsys):
+    root, git = beside
+    run_git(root, "checkout", "-q", "--detach")
+    facts = ticket_worktree.ticket_facts(git, str(root), "7")
+
+    assert died_of(capsys, lambda: ticket_worktree.ticket_facts_require_parent(git, facts)) == (
+        1, "", "orch: not on a branch (detached HEAD)\n")
+
+
+def test_add_forks_from_root_s_branch_tip_and_records_it_as_the_forked_from_branch(beside,
+                                                                                    capsys):
+    root, git = beside
+
+    assert ticket_worktree.run(["add", "7"], str(root), git=git) == 0
+
+    assert capsys.readouterr().out == wt_path(root, 7) + "\n"
+    assert tip(root, TICKET7) == tip(root, TICKET_PARENT)
+    assert run_git(root, "config", "--get",
+                   "branch.%s.orchestrator-ticket-parent" % TICKET7) == TICKET_PARENT
+
+
+def test_add_forks_from_root_s_branch_never_a_tag_named_like_it(beside, capsys):
+    root, git = beside
+    run_git(root, "tag", TICKET_PARENT, "HEAD~1")
+
+    assert ticket_worktree.run(["add", "7"], str(root), git=git) == 0
+
+    assert tip(root, TICKET7) == tip(root, TICKET_PARENT)

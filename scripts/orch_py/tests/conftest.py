@@ -776,7 +776,7 @@ def no_worktrees(root):
     holding no worktrees."""
     git = FakeGit(toplevel=str(root))
     git.seed("worktree_list", answer=[])
-    git.seed("current_branch", answer=TICKET_PARENT)
+    git.seed("branch_at", str(root), answer=TICKET_PARENT)
     return git
 
 
