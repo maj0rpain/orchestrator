@@ -25,7 +25,7 @@ from __future__ import annotations
 import os
 import re
 import tempfile
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
 from orch.common import die, plain_number, read_raw, temp_text_file
@@ -157,17 +157,19 @@ class FindingTriage:
         if not self.git.fetch_branch(branch):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
+        fetched: Set[str] = set()
         for n in sorted(found, key=int):
             labels, body = found[n]
-            line = self.scan_one(n, body, ref, self.triage_state(labels), pr_filter)
+            line = self.scan_one(n, body, ref, self.triage_state(labels), pr_filter, fetched)
             if line is not None:
                 print(line)
         return 0
 
     def scan_one(self, n: str, body: str, ref: str, roles: str,
-                 pr_filter: str) -> Optional[str]:
+                 pr_filter: str, fetched: Set[str]) -> Optional[str]:
         """The scan's line for one finding; None when <pr_filter> is given
-        and the body names another PR."""
+        and the body names another PR. <fetched> holds the source PRs whose
+        head ref this scan already fetched; a PR is added on its fetch."""
         finding = finding_body_parse(body)
         pr, path, lines, sha = finding.pr_number, finding.file, finding.line, finding.sha
         if pr_filter and pr != pr_filter:
@@ -179,9 +181,13 @@ class FindingTriage:
             result, detail = "unknown", NO_PR
         else:
             resolved = self.git.resolve_commit(sha)
-            if resolved is None:
+            if resolved is None and pr not in fetched:
                 # A squash merge leaves the PR's head commit off every branch:
-                # the PR's own head ref is fetched, once, in case it holds it.
+                # the PR's own head ref is fetched, once per source PR per
+                # scan, in case it holds it. A failed fetch counts too, and a
+                # later finding of that PR is not resolved again: nothing has
+                # changed since this resolve.
+                fetched.add(pr)
                 self.git.fetch_pr_head(pr)
                 resolved = self.git.resolve_commit(sha)
             if resolved is None:
