@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.68
+
+The docs linter no longer pins the local flaky rule's wording in the fixer,
+implementer and resolver agents, in line with ADR-0027: docs are linted by
+structure, never by wording.
+
 ## 7.3.67
 
 The claim fixtures of the gh contract tests now copy a template built once per module, with git's background maintenance off in it, instead of building a bare origin and a clone with real git for every test. No behaviour or test-assertion change.
