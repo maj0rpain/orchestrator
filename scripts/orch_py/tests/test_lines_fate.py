@@ -378,3 +378,64 @@ def test_an_outcome_that_never_reads_the_stand_in_never_looks_it_up(
     answered = ask(history, filed, path, start, end, git=git)
 
     assert answered == expected(history, answer)
+
+
+class NoAncestry:
+    """The real adapter <git>, its ancestry lookup failing the test: an
+    outcome that never reads the filed SHA's ancestry must not look it up."""
+
+    def __init__(self, git):
+        self._git = git
+
+    def is_ancestor(self, *args):
+        pytest.fail("ancestry was looked up: is_ancestor%r" % (args,))
+
+    def __getattr__(self, name):
+        return getattr(self._git, name)
+
+
+# Outcomes that never read ancestry: lines a commit touched, a range past the
+# file's end with no deleted lines, and a file changed only elsewhere.
+NO_ANCESTRY = (
+    "lines changed",
+    "range past the end",
+    "changed elsewhere in the file",
+)
+
+
+@pytest.mark.parametrize("case", NO_ANCESTRY)
+def test_an_outcome_that_never_reads_ancestry_never_looks_it_up(history, case):
+    filed, path, start, end, answer = CASES[case]
+    git = NoAncestry(history[0])
+
+    answered = ask(history, filed, path, start, end, git=git)
+
+    assert answered == expected(history, answer)
+
+
+class AncestryAsked:
+    """The real adapter <git>, keeping each ancestry lookup it is asked, in
+    <asked>, before answering it."""
+
+    def __init__(self, git):
+        self._git = git
+        self.asked = []
+
+    def is_ancestor(self, *args):
+        self.asked.append(args)
+        return self._git.is_ancestor(*args)
+
+    def __getattr__(self, name):
+        return getattr(self._git, name)
+
+
+def test_an_off_ref_sha_whose_both_arms_read_ancestry_looks_it_up_once(history):
+    # Off-ref, its deleted lines never held on the ref: the deleted-lines arm
+    # reads ancestry, then the never-reached test reads it again.
+    filed, path, start, end, answer = CASES["partly never-reached, the rest followed untouched"]
+    git = AncestryAsked(history[0])
+
+    answered = ask(history, filed, path, start, end, git=git)
+
+    assert (answered, git.asked.count((history[1][filed], REF))) == (
+        expected(history, answer), 1)
