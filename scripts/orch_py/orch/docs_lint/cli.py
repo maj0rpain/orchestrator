@@ -1,12 +1,8 @@
-"""The docs linter's CLI: the argument parse, the temp root, the walk of the
-registry and the tally it prints, and the git environment the entry runs it
-in."""
+"""The docs linter's CLI: the argument parse, the walk of the registry and
+the tally it prints, and the git environment the entry runs it in."""
 from __future__ import annotations
 
 import os
-import shutil
-import signal
-import tempfile
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 from orch.common import stderr_write, stdout_write
@@ -14,7 +10,6 @@ from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
 from orch.git import Git
 
 USAGE = "docs_lint.py: usage: docs_lint.py [--base-rules]\n"
-NO_TEMP = "docs_lint.py: cannot make a temp directory\n"
 GIT_ENV_UNLISTED = "docs_lint.py: cannot list git's repo-local variables\n"
 # The six commit-identity variables, which would pin a commit's author and
 # committer.
@@ -35,11 +30,6 @@ def git_env(env: Mapping[str, str]) -> Optional[Dict[str, str]]:
     cleared = {name: value for name, value in env.items() if name not in gone}
     cleared["GIT_TERMINAL_PROMPT"] = "0"
     return cleared
-
-
-def _on_term(signum: int, frame: Any) -> None:
-    """A TERM ends the run with exit 143, its temp root removed on the way."""
-    raise SystemExit(143)
 
 
 def _labelled(label: str, finding: str) -> str:
@@ -81,10 +71,7 @@ def main(argv: Sequence[str], root: str, checks: Optional[Sequence[Any]] = None)
     """Lints the plugin root <root> with <checks>, the registry when None:
     the exit status. No argument runs every check; a lone --base-rules the
     base checks alone; anything else is refused with the usage line, exit 2.
-    The temp root is made under TMPDIR before any check, holding the run's
-    scratch directory, so the root has an entry while the checks run (a TERM
-    test waits for one); it is removed on exit, a check that
-    raises included, and a TERM removes it and exits 143."""
+    A check that raises is not caught."""
     if list(argv) not in ([], ["--base-rules"]):
         stderr_write(USAGE)
         return 2
@@ -92,18 +79,4 @@ def main(argv: Sequence[str], root: str, checks: Optional[Sequence[Any]] = None)
         from orch.docs_lint.registry import CHECKS
 
         checks = CHECKS
-    previous = signal.signal(signal.SIGTERM, _on_term)
-    tmp = ""
-    try:
-        try:
-            tmp = tempfile.mkdtemp(prefix="docs_lint.", dir=os.environ.get("TMPDIR") or "/tmp")
-            scratch = os.path.join(tmp, "scratch")
-            os.mkdir(scratch)
-        except OSError:
-            stderr_write(NO_TEMP)
-            return 1
-        return _walk(checks, bool(argv), Run(root, os.environ, scratch))
-    finally:
-        if tmp:
-            shutil.rmtree(tmp, ignore_errors=True)
-        signal.signal(signal.SIGTERM, previous)
+    return _walk(checks, bool(argv), Run(root, os.environ))

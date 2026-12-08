@@ -118,9 +118,7 @@ def gh(seed, store):
 
 def fragments(repo, gh, base="main", no_bump=""):
     """The fragment rule's findings for <repo> against <base>."""
-    scratch = repo.parent / "scratch"
-    scratch.mkdir(exist_ok=True)
-    return scan_changelog_fragments(str(repo), base, no_bump, str(scratch), gh)
+    return scan_changelog_fragments(str(repo), base, no_bump, gh)
 
 
 def commit(repo, files):

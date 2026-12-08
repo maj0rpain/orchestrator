@@ -2,8 +2,8 @@
 commands and docs, run by scripts/test/docs_lint.py.
 
 Each rule is a function of a plugin root (plus the arguments its check gives
-it: for the changelog fragment rule a base commit, the no-bump switch, a
-scratch directory and the gh adapter) that returns one finding line per
+it: for the changelog fragment rule a base commit, the no-bump switch and
+the gh adapter) that returns one finding line per
 problem, "<file>: <problem>", and none when the root obeys it; a rule never
 prints and never exits. Its fixture self-tests are pytest cases on tmp_path
 roots, beside the rest of scripts/orch_py/tests/.

@@ -6,10 +6,9 @@ documents its rules, its registry and its output).
 
 No argument runs every check against the plugin root; --base-rules runs the
 changelog fragment rule alone; any other argument is refused with the usage
-line, exit 2. It exits 0 when every check passes and 1 when one fails, and a
-TERM empties its temp root and exits 143. It needs Python 3.9 or newer and
-git, and no bash, jq or awk. all.sh and the fragment workflow start the
-linter here, the one way to start it.
+line, exit 2. It exits 0 when every check passes and 1 when one fails. It
+needs Python 3.9 or newer and git, and no bash, jq or awk. all.sh and the
+fragment workflow start the linter here, the one way to start it.
 
 Below Python 3.9 it prints its one `docs_lint.py:` line and exits 1 before it
 imports `orch`, so this file is in syntax every python3 compiles - no
