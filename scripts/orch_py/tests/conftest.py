@@ -900,17 +900,28 @@ def archived(main, slug):
     return main / ".orchestrator" / "archive" / ("%s-%s" % (ARCHIVE_STAMP, slug))
 
 
-def refuse_rename(monkeypatch, entry):
-    """os.rename made to fail, with EACCES and so with no cross-device copy
-    behind it, for <entry> alone, so that entry cannot move."""
-    real_rename = os.rename
+def archived_clash(main, slug, n):
+    """The clash directory suffixed -<n> of <slug>'s flow under the archive
+    of the main checkout at <main>: archived's directory with -<n> appended,
+    the name an archive takes when that directory, and each lower suffix
+    from -2, is already taken."""
+    base = archived(main, slug)
+    return base.with_name("%s-%d" % (base.name, n))
 
-    def rename(src, dst, *args, **kwargs):
-        if os.fspath(src) == str(entry):
-            raise PermissionError(errno.EACCES, "Permission denied", src)
-        return real_rename(src, dst, *args, **kwargs)
 
-    monkeypatch.setattr(os, "rename", rename)
+def refuse(monkeypatch, name, entry):
+    """os.<name> made to fail with EACCES for <entry> alone, a str or a Path,
+    matched against the call's first argument, every other call the real
+    one. A refused rename's EACCES means no cross-device copy runs behind
+    it, so that entry cannot move."""
+    real = getattr(os, name)
+
+    def refused(path, *args, **kwargs):
+        if os.fspath(path) == os.fspath(entry):
+            raise PermissionError(errno.EACCES, "Permission denied", path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, name, refused)
 
 
 def linked_worktree(tmp_path, path, marker=None):
@@ -1152,7 +1163,8 @@ def unmakeable_wait_folder(root):
 def issue_bound(monkeypatch):
     """The Handoff store's default issue read (orch.handoff.recorded_issue)
     made one that fails: a noun passes under it only when it binds the issue
-    it read itself."""
+    it read itself. handoff post and handoff fetch read the issue through it
+    too, so no test of theirs carries this fixture."""
 
     def unread(root, env):
         raise AssertionError("the Handoff store read the flow's issue its caller holds")

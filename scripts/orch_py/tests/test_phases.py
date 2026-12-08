@@ -1,10 +1,11 @@
-"""The phase table's queries: a phase's row, the handoff it consumes and that
-handoff's writer, the phase after it and the phases from it, the handoffs a
-phase has due and those a step back makes stale."""
+"""The phase table's queries: a phase's row, a handoff's sections by its
+name, the handoff a phase consumes and that handoff's writer, the phase after
+it and the phases from it, the handoffs a phase has due and those a step back
+makes stale."""
 from __future__ import annotations
 
-from orch.phases import (handoffs_due, handoffs_written_from, phase_handoff, phase_next,
-                         phase_row, phase_writer, phases_from)
+from orch.phases import (handoff_sections, handoffs_due, handoffs_written_from, phase_handoff,
+                         phase_next, phase_row, phase_writer, phases_from)
 
 
 def test_a_held_phase_s_row_names_its_handoff_its_writer_and_the_sections_it_requires():
@@ -16,6 +17,16 @@ def test_a_held_phase_s_row_names_its_handoff_its_writer_and_the_sections_it_req
 
 def test_a_phase_the_table_does_not_hold_has_no_row():
     assert phase_row("plan") is None
+
+
+def test_a_consumed_handoff_s_sections_are_its_row_s_and_a_name_no_row_consumes_has_none():
+    assert handoff_sections("01-plan.md") == (
+        "Decisions", "Rejected alternatives", "Constraints", "Open assumptions")
+    assert handoff_sections("02-spec.md") == ("Spec issue",)
+    assert handoff_sections("03-implement.md") == (
+        "PR", "Spec issue", "Base SHA", "Deviations", "Verification")
+    assert handoff_sections("nope.md") is None
+    assert handoff_sections("") is None
 
 
 def test_a_phase_s_handoff_is_the_one_it_consumes_and_done_or_an_unknown_phase_has_none():

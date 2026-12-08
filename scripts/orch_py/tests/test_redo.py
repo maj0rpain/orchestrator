@@ -725,7 +725,7 @@ def retired_count(seed, issue, stem):
 
 
 def test_redo_spec_in_an_autopilot_session_retires_each_handoff_comment_once(
-        root, seed, capsys):
+        root, seed, capsys, issue_bound):
     implementing(root, seed, issue=60)
     handoff_comment(seed, 60, "02-spec", "spec text")
     handoff_comment(seed, 60, "03-implement", "implement text")
@@ -749,15 +749,6 @@ def test_redo_spec_in_an_autopilot_session_retires_each_handoff_comment_once(
     assert state_of(root)["phase"] == "spec"
     assert [retired_count(seed, 60, stem) for stem in ("02-spec", "03-implement")] == [1, 1]
     assert not orch(root, "handoff").exists()
-
-
-def test_redo_spec_in_an_autopilot_session_retires_on_the_issue_its_entry_read_took(
-        root, seed, issue_bound):
-    implementing(root, seed, issue=60)
-    handoff_comment(seed, 60, "02-spec", "spec text")
-
-    assert orch_redo(root, seed, checkout(root), "spec", "--new-issue", env=AUTOPILOT) == 0
-    assert retired_count(seed, 60, "02-spec") == 1
 
 
 def test_redo_spec_in_a_plain_session_refuses_a_taken_folder_then_a_rerun_finishes(
@@ -786,7 +777,7 @@ def test_redo_spec_in_a_plain_session_refuses_a_taken_folder_then_a_rerun_finish
 
 
 def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
-        root, seed, capsys):
+        root, seed, capsys, issue_bound):
     reviewing(root, seed, iteration=1, budget=1)
     handoff_comment(seed, ISSUE, "03-implement", "implement text")
     record(root, 1, *STOPPED)
@@ -806,16 +797,6 @@ def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
     assert state_of(root)["phase"] == "implement"
     assert retired_count(seed, ISSUE, "03-implement") == 1
     assert orch(root, "review", "pre-redo-1", "iteration-01.md").exists()
-
-
-def test_redo_review_in_an_autopilot_session_retires_on_the_issue_its_entry_read_took(
-        root, seed, issue_bound):
-    reviewing(root, seed, iteration=1, budget=1)
-    handoff_comment(seed, ISSUE, "03-implement", "implement text")
-    record(root, 1, *STOPPED)
-
-    assert orch_redo(root, seed, checkout(root, BRANCH), "review", env=AUTOPILOT) == 0
-    assert retired_count(seed, ISSUE, "03-implement") == 1
 
 
 def test_redo_review_in_an_autopilot_session_on_an_issue_that_is_no_number_dies_with_gh_s_reason(

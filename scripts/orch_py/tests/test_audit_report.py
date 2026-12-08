@@ -251,6 +251,34 @@ def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_pa
         '<li><code>e.sh:7</code></li>\n<li><code>f.sh:1-2</code></li>\n</ul>\n')
 
 
+CODE = '<pre class="overflow-x-auto bg-gray-100 p-3 rounded text-sm"><code>%s</code></pre>\n'
+MERMAID = '<pre class="mermaid">%s</pre>\n'
+
+
+@pytest.mark.parametrize("note, html", [
+    ("````\nouter\n```\ninner\n````\nAfter.\n",
+     CODE % "outer\n```\ninner" + '<p class="my-2">After.</p>\n'),
+    ("~~~\nx < 1\n~~~\n", CODE % "x &lt; 1"),
+    ("````mermaid\ngraph TD\n````\n", MERMAID % "graph TD"),
+    ("~~~mermaid\ngraph LR\n~~~\n", MERMAID % "graph LR"),
+    ("   ```\nindented\n   ```\n", CODE % "indented"),
+    ("   ```mermaid\ngraph TD\n   ```\n", MERMAID % "graph TD"),
+], ids=["four-backticks-holding-three", "tildes", "four-backtick-mermaid", "tilde-mermaid",
+        "indented-three", "indented-three-mermaid"])
+def test_report_renders_a_longer_tilde_or_indented_fence_as_one_block(tmp_path, capsys,
+                                                                       note, html):
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "record").write_text("kind code\ncommit " + "0123456789" * 4 + "\n")
+    (run / "ranked.md").write_text(
+        "@@ scope s\n@@ areas 1\n@@ note Fenced\n" + note
+        + "@@ top 1\nWhy.\n@@ finding 1\nTitle: T\nCategory: bug\nLocation: z.sh:1\n")
+    out = tmp_path / "report.html"
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(run), str(out)) == 0
+    section = out.read_text().split('<h2 class="text-lg font-semibold">Fenced</h2>\n', 1)[1]
+    assert section.split("</section>\n", 1)[0] == html
+
+
 def test_report_refuses_an_out_html_whose_directory_is_missing(tmp_path, capsys):
     out = tmp_path / "nodir" / "r.html"
     refused(tmp_path, capsys, os.path.join(AUDIT_FIXTURES, "full"), out,

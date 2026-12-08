@@ -406,6 +406,46 @@ def test_a_zero_padded_spec_number_resumes_from_the_spec_s_own_save_point(
     assert not (root / ".orchestrator" / "breakdown" / "050").exists()
 
 
+# DRAFT as an older version saw it: ticket 1 written `@@ ticket 01`, so its
+# save point recorded the position as 01.
+PADDED_DRAFT = DRAFT.replace("@@ ticket 1 ", "@@ ticket 01 ")
+
+
+def test_a_resume_finds_a_zero_padded_record_for_its_position_and_never_creates_it_again(
+        root, spec, tmp_path, capsys):
+    seed_save_point(root, spec, PADDED_DRAFT, "01 100 created\n", (100, "First", False, ()))
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.title_of(n) for n in (101, 102, 103)] == ["Second", "Third", None]
+    assert save_point_left(root) == (
+        "01 100 created\n1 100 linked\n2 101 created\n2 101 linked\n3 102 created\n"
+        "3 102 linked\n", True)
+
+
+def test_a_zero_padded_record_and_its_resumed_record_print_their_ticket_once(
+        root, spec, tmp_path, capsys):
+    # The resume records `1 100 linked` after `01 100 created`: one position.
+    seed_save_point(root, spec, PADDED_DRAFT, "01 100 created\n", (100, "First", False, ()))
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+
+
+def test_a_numbers_line_whose_position_is_not_a_plain_number_matches_no_draft_ticket(
+        root, spec, tmp_path, capsys):
+    seed_save_point(root, spec, DRAFT, "1x 100 created\n", (100, "Stray", False, ()))
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n103\n", "")
+    assert [spec.title_of(n) for n in (100, 101, 102, 103)] == [
+        "Stray", "First", "Second", "Third"]
+    assert spec.sub_issues_of(50) == [101, 102, 103]
+
+
 def test_the_last_numbers_line_for_a_position_wins(root, spec, tmp_path, capsys):
     # Ticket 1's last line says linked, so it is skipped; ticket 2's says
     # created, so it is linked again.
