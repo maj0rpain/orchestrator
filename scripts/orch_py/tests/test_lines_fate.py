@@ -341,72 +341,43 @@ def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, 
     assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
 
 
-class NoStandIn:
-    """The real adapter <git>, its stand-in lookup failing the test: an
-    outcome that never reads the stand-in must not look it up."""
+class Forbidden:
+    """The real adapter <git>, its operation <name> failing the test: an
+    outcome that never reads what <name> looks up must not call it."""
 
-    def __init__(self, git):
+    def __init__(self, git, name):
         self._git = git
-
-    def newest_file_commit(self, *args):
-        pytest.fail(
-            "the stand-in was looked up: newest_file_commit%r" % (args,))
+        self._name = name
 
     def __getattr__(self, name):
+        if name == self._name:
+            return lambda *args: pytest.fail("%s was called: %r" % (name, args))
         return getattr(self._git, name)
 
 
-# Outcomes that never read the stand-in: lines a commit touched, a file
-# changed only elsewhere, lines that never reached the ref, and deleted lines
-# whose exact deleting commit is found - "deleted, then the file edited"
-# told apart from the stand-in, later_edit, by its Fate alone.
-NO_STAND_IN = (
-    "lines changed",
-    "changed elsewhere in the file",
-    "never-reached",
-    "lines deleted whole",
-    "deleted, then the file edited",
+# Each operation an outcome never reads, with the outcomes that never call it.
+NEVER_CALLED = (
+    # The stand-in: lines a commit touched, a file changed only elsewhere,
+    # lines that never reached the ref, and deleted lines whose exact
+    # deleting commit is found - "deleted, then the file edited" told apart
+    # from the stand-in, later_edit, by its Fate alone.
+    ("newest_file_commit", "lines changed"),
+    ("newest_file_commit", "changed elsewhere in the file"),
+    ("newest_file_commit", "never-reached"),
+    ("newest_file_commit", "lines deleted whole"),
+    ("newest_file_commit", "deleted, then the file edited"),
+    # The filed SHA's ancestry: lines a commit touched, a range past the
+    # file's end with no deleted lines, and a file changed only elsewhere.
+    ("is_ancestor", "lines changed"),
+    ("is_ancestor", "range past the end"),
+    ("is_ancestor", "changed elsewhere in the file"),
 )
 
 
-@pytest.mark.parametrize("case", NO_STAND_IN)
-def test_an_outcome_that_never_reads_the_stand_in_never_looks_it_up(
-        history, case):
+@pytest.mark.parametrize("name, case", NEVER_CALLED)
+def test_an_outcome_never_calls_an_operation_it_never_reads(history, name, case):
     filed, path, start, end, answer = CASES[case]
-    git = NoStandIn(history[0])
-
-    answered = ask(history, filed, path, start, end, git=git)
-
-    assert answered == expected(history, answer)
-
-
-class NoAncestry:
-    """The real adapter <git>, its ancestry lookup failing the test: an
-    outcome that never reads the filed SHA's ancestry must not look it up."""
-
-    def __init__(self, git):
-        self._git = git
-
-    def is_ancestor(self, *args):
-        pytest.fail("ancestry was looked up: is_ancestor%r" % (args,))
-
-    def __getattr__(self, name):
-        return getattr(self._git, name)
-
-
-# Outcomes that never read ancestry: lines a commit touched, a range past the
-# file's end with no deleted lines, and a file changed only elsewhere.
-NO_ANCESTRY = (
-    "lines changed",
-    "range past the end",
-    "changed elsewhere in the file",
-)
-
-
-@pytest.mark.parametrize("case", NO_ANCESTRY)
-def test_an_outcome_that_never_reads_ancestry_never_looks_it_up(history, case):
-    filed, path, start, end, answer = CASES[case]
-    git = NoAncestry(history[0])
+    git = Forbidden(history[0], name)
 
     answered = ask(history, filed, path, start, end, git=git)
 
@@ -437,5 +408,5 @@ def test_an_off_ref_sha_whose_both_arms_read_ancestry_looks_it_up_once(history):
 
     answered = ask(history, filed, path, start, end, git=git)
 
-    assert (answered, git.asked.count((history[1][filed], REF))) == (
-        expected(history, answer), 1)
+    assert answered == expected(history, answer)
+    assert git.asked.count((history[1][filed], REF)) == 1
