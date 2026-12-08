@@ -213,7 +213,10 @@ on a PR's body and label edits: a PR to `main` adds exactly one
 well-formed fragment, and never changes `version`, adds a `## ` heading to
 `CHANGELOG.md`, or modifies or deletes an existing fragment or `.gitkeep`;
 the fragment's issue is no sub-issue, its parent looked up through the
-`orch.gh` adapter and named when it has one. An epic's child shipped as its
+`orch.gh` adapter and named when it has one. A manifest, `CHANGELOG.md` or
+the fragment that git cannot show at HEAD or the merge-base is flagged, never
+read as empty, and the check that reads it is skipped; a path absent at a
+revision still reads as empty. An epic's child shipped as its
 own PR is a known false positive, cleared by detaching it from its parent on
 GitHub. A pure CI or repo-hygiene PR carries the `no-version-bump` label,
 which waives the fragment and ships no version bump; the other rules still

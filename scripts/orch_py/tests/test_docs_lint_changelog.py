@@ -12,7 +12,7 @@ from conftest import answered, committed, git_repo, lines, lint_section, run_git
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit
+from orch.git import FakeGit, Git, GitFailure
 from orch.repo import RepoPin
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -336,6 +336,95 @@ def test_with_no_version_bump_no_parent_lookup_runs(well_named, gh, seed):
     seed.fail("adapter_issue_parent", "HTTP 502: Bad Gateway")
 
     assert fragments(well_named, gh, no_bump="1") == []
+
+
+def unshowable(monkeypatch, spec):
+    """Git.show_at failing for <spec> (<rev>:<path>) alone, every other spec
+    shown as git shows it."""
+    show_at = Git.show_at
+
+    def shown(git, checkout, asked):
+        if asked == spec:
+            return GitFailure(128, "fatal: unreadable\n")
+        return show_at(git, checkout, asked)
+    monkeypatch.setattr(Git, "show_at", shown)
+
+
+def could_not_show(path, where, what):
+    """The fragment rule's finding for <path> git could not show at <where>."""
+    return "%s: git could not show it at %s, so %s is unchecked" % (path, where, what)
+
+
+def merge_base(repo):
+    """The merge-base of <repo>'s pr branch with main: main's tip."""
+    return run_git(repo, "rev-parse", "main")
+
+
+@pytest.mark.parametrize("start, files, rev, path, what", [
+    ("no_antigravity", {MANIFESTS[1]: manifest("4.5.6")}, "the merge-base", MANIFESTS[0],
+     "its version"),
+    ("repo", {}, "HEAD", MANIFESTS[0], "its version"),
+    ("repo", {MANIFESTS[1]: manifest("4.6.0")}, "the merge-base", MANIFESTS[1], "its version"),
+    ("repo", {}, "HEAD", MANIFESTS[1], "its version"),
+    ("repo", {"CHANGELOG.md": lines("# Changelog", "", "## 4.5.7", "", "New.", "", "## 4.5.6",
+                                    "", "Old.")},
+     "HEAD", "CHANGELOG.md", "its headings"),
+    ("repo", {}, "the merge-base", "CHANGELOG.md", "its headings"),
+    ("repo", {}, "HEAD", "changelog.d/12.md", "the fragment"),
+], ids=["plugin.json at the merge-base", "plugin.json at HEAD", "antigravity at the merge-base",
+        "antigravity at HEAD", "CHANGELOG.md at HEAD", "CHANGELOG.md at the merge-base",
+        "the fragment at HEAD"])
+def test_a_file_git_cannot_show_is_flagged_and_its_check_skipped(
+        request, gh, monkeypatch, start, files, rev, path, what):
+    repo = request.getfixturevalue(start)
+    commit(repo, dict(files, **fragment("12.md", "bump: patch", "", "A fix.")))
+    unshowable(monkeypatch, "%s:%s" % (merge_base(repo) if rev != "HEAD" else "HEAD", path))
+
+    assert fragments(repo, gh) == [could_not_show(path, rev, what)]
+
+
+def test_a_revision_git_cannot_list_is_a_failed_read_never_an_absent_path(
+        no_antigravity, gh, monkeypatch):
+    commit(no_antigravity, dict({MANIFESTS[1]: manifest("4.5.6")},
+                                **fragment("12.md", "bump: minor", "", "Add Antigravity.")))
+    base = merge_base(no_antigravity)
+    tree_names = Git.tree_names
+
+    def listed(git, rev, path):
+        return None if rev == base else tree_names(git, rev, path)
+    monkeypatch.setattr(Git, "tree_names", listed)
+
+    assert fragments(no_antigravity, gh) == [
+        could_not_show(MANIFESTS[1], "the merge-base", "its version")]
+
+
+def test_an_unreadable_changelog_beside_a_hand_bumped_version_reports_both(
+        repo, gh, monkeypatch):
+    commit(repo, dict({MANIFESTS[0]: manifest("4.5.7")},
+                      **fragment("12.md", "bump: patch", "", "A fix.")))
+    unshowable(monkeypatch, "HEAD:CHANGELOG.md")
+
+    assert fragments(repo, gh) == [
+        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
+        could_not_show("CHANGELOG.md", "HEAD", "its headings")]
+
+
+def test_an_unreadable_fragment_named_for_a_sub_issue_reports_both(
+        well_named, gh, seed, monkeypatch):
+    seed.issue(10, "open")
+    seed.sub_issue(10, 12)
+    unshowable(monkeypatch, "HEAD:changelog.d/12.md")
+
+    assert fragments(well_named, gh) == [
+        could_not_show("changelog.d/12.md", "HEAD", "the fragment"),
+        "changelog.d/12.md: #12 is a sub-issue of #10; name the fragment for the PR's issue,"
+        " never a ticket"]
+
+
+def test_a_changelog_deleted_by_the_pr_reads_as_no_lines(repo, gh):
+    commit(repo, dict({"CHANGELOG.md": None}, **fragment("12.md", "bump: patch", "", "A fix.")))
+
+    assert fragments(repo, gh) == []
 
 
 # --- the registry's changelog checks, through the CLI ---------------------------

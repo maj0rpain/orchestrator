@@ -143,6 +143,7 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
         problem = fragment_problem(data)
         if problem is not None:
             raise Stopped(file, problem)
+        # fragment_problem has vetted the first line, so it is a key of LEVELS.
         max_level = max(max_level, LEVELS[data.split(b"\n", 1)[0]])
         proses.append(prose_of(data))
     return max_level, proses
