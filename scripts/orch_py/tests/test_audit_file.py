@@ -341,6 +341,18 @@ def test_the_report_a_span_and_a_fence_are_no_reference(seed, root, finding, par
     assert seed.title_of(1) == "T"
 
 
+@pytest.mark.parametrize("fence", [
+    "````\n```\nfinding 1\n````\n",
+    "~~~\nthis report\n~~~\n",
+], ids=["four-backticks-holding-three", "tildes"])
+def test_a_reference_inside_a_longer_or_tilde_fence_is_no_reference(
+        seed, root, finding, parts, fence):
+    finding.write_text("Quoted:\n" + fence)
+
+    assert orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed)) == 0
+    assert seed.title_of(1) == "T"
+
+
 # --- a run's picked findings: file --run ---------------------------------------
 
 # The commit the run's record names: not HEAD, which has moved on since.
@@ -430,6 +442,25 @@ def test_the_body_is_the_resolved_fields_each_location_the_recorded_commit_and_r
     file_run(seed, root, batch, "3,1")
 
     assert seed.body_of(40) == BODY_1
+
+
+# Fences the old column-0 three-backtick toggle misread, each holding a
+# field-shaped line.
+INNER_FENCES = {
+    "four-backticks-holding-three": "````\n```\nHidden: inside the fence\n````",
+    "tildes": "~~~\nHidden: inside the fence\n~~~",
+}
+
+
+@pytest.mark.parametrize("fence", list(INNER_FENCES.values()), ids=list(INNER_FENCES))
+def test_a_field_s_longer_or_tilde_fence_stays_whole_under_that_field(
+        seed, root, batch, fence):
+    edit(batch / "ranked.md", "```\nEvidence: not a field\n```\n", fence + "\n")
+
+    assert file_run(seed, root, batch, "3") == 0
+    body = seed.body_of(40)
+    assert ("**Evidence:** a `tick` and a fence:\n%s\n\n" % fence in body,
+            "**Hidden:**" in body) == (True, False)
 
 
 def test_the_other_side_of_a_one_sided_overlap_takes_the_related_line_too(
