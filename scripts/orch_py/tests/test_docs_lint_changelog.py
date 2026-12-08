@@ -96,7 +96,7 @@ BUMPED_BY_HAND = "; the version-bump Action bumps it on merge"
 
 
 @pytest.fixture(scope="module")
-def template(tmp_path_factory):
+def repo_template(tmp_path_factory):
     """A git repo whose main branch holds both manifests at 4.5.6, a
     CHANGELOG topped by ## 4.5.6, and one fragment not yet bumped,
     changelog.d/7.md; checked out on a pr branch made from main. Built once
@@ -112,10 +112,10 @@ def template(tmp_path_factory):
 
 
 @pytest.fixture
-def repo(tmp_path, template):
-    """A copy of <template> of this test's own, to change: its root."""
+def repo(tmp_path, repo_template):
+    """A copy of <repo_template> of this test's own, to change: its root."""
     root = tmp_path / "repo"
-    shutil.copytree(str(template), str(root), symlinks=True)
+    shutil.copytree(str(repo_template), str(root), symlinks=True)
     return root
 
 
