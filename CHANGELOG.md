@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.82
+
+The Bash guard hook now decides whether a session is an autopilot session
+through `autopilot_active`, rather than reading `ORCH_AUTOPILOT` itself, so
+that helper is the one reader of the variable, as its docstring says. The
+hook's behaviour is unchanged.
+
 ## 7.3.81
 
 Ten stdout sites that print a list of lines after every read is done now go through the common module's `lines_print`: `agent show`, `agent get` and `agent definition` (so the agent noun no longer calls `sys.stdout.write`), `handoff check`'s verdict lines, autopilot's candidates report and questions rows, breakdown publish's ticket numbers, `ticket next`, `ticket list` and the ticket-worktree listing. Every command's output is byte-identical; no behaviour change.
