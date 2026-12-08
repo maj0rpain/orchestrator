@@ -22,6 +22,7 @@ from orch import cli, doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Worktree
+from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
@@ -1328,12 +1329,6 @@ def flow_env(tmp_path, *tools, **extra):
     return doctor_env(tmp_path, *tools, **dict({"ORCHESTRATOR_HOST": "claude"}, **extra))
 
 
-# Each handoff's required sections, as a complete one holds them.
-HANDOFF_SECTIONS = {
-    "01-plan.md": ("Decisions", "Rejected alternatives", "Constraints", "Open assumptions"),
-    "02-spec.md": ("Spec issue",),
-    "03-implement.md": ("PR", "Spec issue", "Base SHA", "Deviations", "Verification"),
-}
 # The handoffs a flow at each phase has written.
 HANDOFFS_AT = {
     "spec": ("01-plan.md",),
@@ -1346,7 +1341,7 @@ HANDOFFS_AT = {
 def complete_handoff(path, name):
     """A complete <name> handoff at <path>, a Path, every section filled."""
     write(path.parent, path.name,
-          raw="".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name]))
+          raw="".join("## %s\n\nfilled\n\n" % heading for heading in handoff_sections(name)))
 
 
 def flow(tmp_path, phase="spec", handoffs=None, **state):
@@ -2034,7 +2029,7 @@ def handoff_comment(seed, stem, body, created="2026-01-01T00:00:00Z"):
 
 
 def complete_text(name):
-    return "".join("## %s\n\nfilled\n\n" % heading for heading in HANDOFF_SECTIONS[name])
+    return "".join("## %s\n\nfilled\n\n" % heading for heading in handoff_sections(name))
 
 
 def autopilot_flow(seed, tmp_path, posted=("01-plan", "02-spec")):
