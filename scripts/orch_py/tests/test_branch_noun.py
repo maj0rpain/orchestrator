@@ -3,7 +3,9 @@ called in-process through the branch module's run: create, off, busy and
 retire against FakeGit and the gh fake, base-sha against real repositories
 with a real origin under tmp_path, since its fallback is git's merge-base,
 which a fake would only restate - as are create's and off's full-ref naming
-beside same-named tags and git's own refusal of a clashing checkout. Each
+beside same-named tags and git's own refusal of a clashing checkout. base-sha's
+argument case reads no git state, so it runs on the FakeGit at ROOT instead,
+its unseeded current branch presenting a detached HEAD. Each
 expected message, exit code and order of checks is the noun's contract,
 verbatim."""
 from __future__ import annotations
@@ -921,11 +923,10 @@ def test_a_detached_head_is_refused(sha_repo, seed, capsys):
     assert base_sha(capsys, seed, sha_repo) == (1, "", "orch: not on a branch (detached HEAD)\n")
 
 
-def test_an_argument_is_a_usage_error_before_the_detached_head(sha_repo, seed, capsys):
-    # Both its first checks broken: the argument and the detached HEAD.
-    run_git(sha_repo, "checkout", "-q", "--detach")
-
-    assert base_sha(capsys, seed, sha_repo, "extra") == (1, "", BASE_SHA_USAGE)
+def test_an_argument_is_a_usage_error_before_the_detached_head(capsys):
+    # Both its first checks broken: the argument and the detached HEAD the
+    # default FakeGit's unseeded current branch presents.
+    assert orch(capsys, "base-sha", "extra") == (1, "", BASE_SHA_USAGE)
 
 
 def test_a_base_neither_on_origin_nor_local_is_refused(sha_repo, seed, capsys):

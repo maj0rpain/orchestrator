@@ -1,7 +1,10 @@
 """`orch.sh side-checkout list|issue|remove` and the noun's dispatch, called
 in-process through the side-checkout module's run against real repositories
 under tmp_path: a side checkout is a git worktree and its marker lives in its
-git folder, git's own semantics, which a fake would only restate. Each
+git folder, git's own semantics, which a fake would only restate. The
+refusals that read no real git state - list's and remove's on an unreadable
+checkout list, remove's usage before that read, and the unknown-op refusal -
+run on a FakeGit at tmp_path instead, building no repository. Each
 expected message, exit code and order of checks is the noun's contract,
 verbatim. add and prune through run are test_side_checkout_add_prune.py's."""
 from __future__ import annotations
@@ -92,11 +95,11 @@ def test_list_takes_no_arguments(capsys, monkeypatch, main):
         1, "", "orch: usage: orch.sh side-checkout list\n")
 
 
-def test_list_dies_when_the_checkouts_cannot_be_read(capsys, monkeypatch, main):
-    git = FakeGit(toplevel=str(main))
+def test_list_dies_when_the_checkouts_cannot_be_read(capsys, monkeypatch, tmp_path):
+    git = FakeGit(toplevel=str(tmp_path))
     git.seed("worktree_list", answer=None)
 
-    assert orch(capsys, monkeypatch, main, "list", git=git) == (
+    assert orch(capsys, monkeypatch, tmp_path, "list", git=git) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
 
 
@@ -225,20 +228,22 @@ def test_remove_wants_exactly_one_slug(capsys, monkeypatch, main, argv):
     assert alpha.exists()
 
 
-def unreadable_checkouts(main):
-    git = FakeGit(toplevel=str(main))
+def unreadable_checkouts(toplevel):
+    git = FakeGit(toplevel=str(toplevel))
     git.seed("main_checkout", answer=None)
     return git
 
 
 def test_remove_dies_when_the_main_checkout_cannot_be_read_before_judging_the_slug(
-        capsys, monkeypatch, main):
-    assert orch(capsys, monkeypatch, main, "remove", "nosuch", git=unreadable_checkouts(main)) == (
+        capsys, monkeypatch, tmp_path):
+    git = unreadable_checkouts(tmp_path)
+
+    assert orch(capsys, monkeypatch, tmp_path, "remove", "nosuch", git=git) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
 
 
-def test_remove_s_usage_comes_before_the_main_checkout_read(capsys, monkeypatch, main):
-    assert orch(capsys, monkeypatch, main, "remove", git=unreadable_checkouts(main)) == (
+def test_remove_s_usage_comes_before_the_main_checkout_read(capsys, monkeypatch, tmp_path):
+    assert orch(capsys, monkeypatch, tmp_path, "remove", git=unreadable_checkouts(tmp_path)) == (
         1, "", REMOVE_USAGE)
 
 
@@ -351,6 +356,8 @@ def test_remove_whose_worktree_removal_fails_keeps_the_archive_worktree_and_bran
 
 
 @pytest.mark.parametrize("argv,op", [((), "<none>"), (("bogus",), "bogus")])
-def test_an_unknown_op_is_refused_naming_the_ops(capsys, monkeypatch, main, argv, op):
-    assert orch(capsys, monkeypatch, main, *argv) == (1, "", (
+def test_an_unknown_op_is_refused_naming_the_ops(capsys, monkeypatch, tmp_path, argv, op):
+    git = FakeGit(toplevel=str(tmp_path))
+
+    assert orch(capsys, monkeypatch, tmp_path, *argv, git=git) == (1, "", (
         "orch: unknown side-checkout op: %s (want add|list|remove|prune|issue)\n" % op))
