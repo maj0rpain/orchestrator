@@ -438,6 +438,21 @@ def test_a_rerun_of_a_published_breakdown_creates_and_writes_nothing(
     assert snapshot(spec.store) == before
 
 
+def test_a_fresh_publish_reads_no_listing_or_blockers_before_a_link(
+        root, spec, tmp_path, capsys):
+    # Each of the 3 tickets' read-backs reads the listing and the blockers
+    # once: a fourth read of either would fail.
+    spec.fail_after("adapter_sub_issues", 3, GH_502)
+    spec.fail_after("adapter_blockers", 3, GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
+
+    assert capsys.readouterr() == ("100\n101\n102\n", "")
+    spec.unfail()
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
+
+
 def test_a_failed_create_dies_naming_its_position(root, spec, tmp_path, capsys):
     spec.fail("adapter_issue_create", GH_502)
 
@@ -459,15 +474,11 @@ LINK_FAILED = "orch: ticket %s of the draft (#%s): the link failed\n"
     ("adapter_blocker_add", 0, "2", 101,
      "gh could not add a blocking edge from ticket #101 on #100: HTTP 502: Bad Gateway",
      "1 100 created\n1 100 linked\n2 101 created\n"),
+    # A fresh ticket reads neither before its link: the read-back's two
+    # attempts are the first reads, and both fail.
     ("adapter_sub_issues", 0, "1", 100,
-     "gh could not list sub-issues of #50: HTTP 502: Bad Gateway", "1 100 created\n"),
-    # Ticket 1's read-back reads its blockers once; ticket 2's own read is
-    # the second.
-    ("adapter_blockers", 1, "2", 101,
-     "gh could not read ticket #101's blockers: HTTP 502: Bad Gateway",
-     "1 100 created\n1 100 linked\n2 101 created\n"),
-    # The read-back's two attempts both fail.
-    ("adapter_sub_issues", 1, "1", 100,
+     "gh could not read ticket #100's links: HTTP 502: Bad Gateway", "1 100 created\n"),
+    ("adapter_blockers", 0, "1", 100,
      "gh could not read ticket #100's links: HTTP 502: Bad Gateway", "1 100 created\n"),
     ("adapter_issue_body", 0, "1", 100,
      "gh could not read ticket #100's body: HTTP 502: Bad Gateway", "1 100 created\n"),
@@ -482,6 +493,23 @@ def test_a_failed_link_step_dies_with_its_own_message_then_the_link_failed_line(
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
     assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % (k, n)))
+    assert save_point_left(root) == (numbers, False)
+
+
+@pytest.mark.parametrize("operation, message", [
+    ("adapter_sub_issues", "gh could not list sub-issues of #50: HTTP 502: Bad Gateway"),
+    ("adapter_blockers", "gh could not read ticket #101's blockers: HTTP 502: Bad Gateway"),
+])
+def test_a_resumed_ticket_s_failed_pre_read_dies_with_its_own_message_then_the_link_failed_line(
+        root, spec, tmp_path, capsys, operation, message):
+    numbers = "1 100 created\n1 100 linked\n2 101 created\n"
+    seed_save_point(root, spec, DRAFT, numbers,
+                    (100, "First", True, ()), (101, "Second", False, ()))
+    spec.fail(operation, GH_502)
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % ("2", 101)))
     assert save_point_left(root) == (numbers, False)
 
 
@@ -501,8 +529,8 @@ def test_a_ticket_left_created_by_a_failed_link_is_linked_by_the_rerun(
 
 
 def test_links_that_never_read_back_die_as_unverified(root, spec, tmp_path, capsys):
-    # The listing before the link answers; both read-backs answer stale.
-    spec.lag_after("adapter_sub_issues", 1, 2)
+    # Ticket 1 reads no listing before its link; both read-backs answer stale.
+    spec.lag("adapter_sub_issues", 2)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
@@ -516,9 +544,9 @@ def test_links_that_never_read_back_die_as_unverified(root, spec, tmp_path, caps
 def test_a_read_back_that_misses_once_then_verifies_publishes(
         root, spec, tmp_path, capsys, operation):
     if operation == "lag":
-        spec.lag_after("adapter_sub_issues", 1, 1)
+        spec.lag("adapter_sub_issues", 1)
     else:
-        spec.fail_times_after("adapter_sub_issues", 1, 1, GH_502)
+        spec.fail_times("adapter_sub_issues", 1, GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 0
 

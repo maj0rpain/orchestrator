@@ -4,7 +4,10 @@ noun's cutover - and the handoff concept the other nouns read: what the
 review-pass noun reads a record's text with - the lines under a heading, and
 how many times a heading stands outside any code fence - and handoff
 validation (handoff_required, host_fallbacks_required, handoff_report,
-handoff_check), pinned by tests/test_handoff_report.py's golden handoffs.
+handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
+with the plan's `## Autopilot` block report (autopilot_block_report) and its
+value reader (autopilot_block_values), which the autopilot noun's rounds and
+budget read.
 And the handoffs a step back to a phase makes stale (handoffs_written_from),
 which the redo noun retires, and the plan comment's post `autopilot start`
 makes (handoff_comment_post_url), its URL answered.
@@ -48,9 +51,9 @@ from contextlib import contextmanager
 from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple,
                     Union)
 
-from orch.autopilot import autopilot_active, autopilot_block_report
-from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, lines_of,
-                         lines_print, move_files_aside, read_raw, rm_f, stdout_write,
+from orch.autopilot_session import autopilot_active
+from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, is_positive_int,
+                         lines_of, lines_print, move_files_aside, read_raw, rm_f, stdout_write,
                          temp_text_file, trim, warn)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
@@ -102,6 +105,44 @@ def section_count(text: str, heading: str) -> int:
     code fence."""
     lines = lines_of(text)
     return sum(1 for line, fence in zip(lines, fenced(lines)) if not fence and line == heading)
+
+
+# The `## Autopilot` block's keys, in the order its report checks them.
+AUTOPILOT_BLOCK_KEYS = ("Rounds", "Budget")
+
+
+def autopilot_block_values(text: str, key: str) -> List[str]:
+    """The value of each `<key>: <value>` line in <text>'s `## Autopilot`
+    section, trimmed, in order: a line whose value is blank holds none."""
+    prefix = key + ":"
+    values = []
+    for line in section_body(text, "## Autopilot"):
+        value = trim(line[len(prefix):]) if line.startswith(prefix) else ""
+        if value:
+            values.append(value)
+    return values
+
+
+def autopilot_block_report(text: str) -> Tuple[List[str], int]:
+    """The plan <text>'s `## Autopilot` block in handoff_report's lines, as
+    bash's autopilot_block_report gave it: `ok ## Autopilot`, or one FAIL line
+    per problem with status 1. The block is `Rounds` and `Budget`, each one
+    line holding a whole number of 1 or more."""
+    if section_count(text, "## Autopilot") == 0:
+        return ["FAIL missing section: ## Autopilot"], 1
+    lines = []
+    for key in AUTOPILOT_BLOCK_KEYS:
+        values = autopilot_block_values(text, key)
+        if not values:
+            lines.append('FAIL ## Autopilot has no %s line (want "%s: <n>")' % (key, key))
+        elif len(values) > 1:
+            lines.append("FAIL ## Autopilot repeats its %s line" % key)
+        elif not is_positive_int(values[0]):
+            lines.append("FAIL ## Autopilot %s is %s - it must be a whole number of 1 or more"
+                         % (key, values[0]))
+    if lines:
+        return lines, 1
+    return ["ok ## Autopilot"], 0
 
 
 def handoff_dir(root: str) -> str:

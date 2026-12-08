@@ -51,7 +51,7 @@ from typing import (Callable, Dict, Iterator, List, Mapping, Optional, Sequence,
                     Tuple, TypeVar)
 
 from orch import comments
-from orch.autopilot import iso_epoch
+from orch.autopilot_session import iso_epoch
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die

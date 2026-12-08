@@ -37,3 +37,15 @@ def test_clones_copied_from_a_template_read_clean_and_push_to_the_copied_origin_
 
     assert (clean, refs_of(copy / "origin.git"), refs_of(template / "origin.git")) == (
         [0, 0], "refs/heads/main\nrefs/heads/pusher\nrefs/heads/repo", "refs/heads/main")
+
+
+def test_ticket_repo_pushes_to_its_own_origin_never_the_template_s(
+        ticket_template, ticket_repo, tmp_path):
+    template_origin = ticket_template / "origin.git"
+    template_refs = run_git(template_origin, "for-each-ref")
+
+    assert run_git(ticket_repo, "config", "remote.origin.url") == str(tmp_path / "origin.git")
+    run_git(ticket_repo, "push", "-q", "origin", "HEAD:refs/heads/guard")
+    assert run_git(tmp_path / "origin.git", "for-each-ref", "--format=%(refname)",
+                   "refs/heads/guard") == "refs/heads/guard"
+    assert run_git(template_origin, "for-each-ref") == template_refs
