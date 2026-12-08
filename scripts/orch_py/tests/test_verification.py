@@ -47,11 +47,20 @@ def one_commit_repo(root):
     return root.resolve()
 
 
+@pytest.fixture(scope="module")
+def repo_template(tmp_path_factory):
+    """A repository with one commit, built once per module for `repo` to copy
+    and never used as a checkout: its root."""
+    return one_commit_repo(tmp_path_factory.mktemp("template") / "repo")
+
+
 @pytest.fixture
-def repo(tmp_path):
+def repo(tmp_path, repo_template):
     """A repository at tmp_path/repo with one commit: its root, resolved as
     git names it."""
-    return one_commit_repo(tmp_path / "repo")
+    root = tmp_path / "repo"
+    shutil.copytree(str(repo_template), str(root), symlinks=True)
+    return root.resolve()
 
 
 @pytest.fixture(scope="module")
