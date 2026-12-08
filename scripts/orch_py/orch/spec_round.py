@@ -37,7 +37,8 @@ import shlex
 from typing import Callable, List, Sequence, Tuple
 
 from orch.common import (ORCH_DIR_NAME, capture, copy_or_die, die, err_line, lines_of,
-                         mkdir_p_or_die, plain_positive_number, read_raw, rm_f_or_die,
+                         mkdir_p_or_die, nonempty_file, plain_positive_number, read_raw,
+                         rm_f_or_die,
                          rm_rf_or_die, text_file_append, text_file_write)
 
 # The empty file Round.complete writes in a round's directory, as its last
@@ -156,15 +157,23 @@ class Round:
 
     def state(self) -> str:
         """`applying` while the directory holds the saved apply answer, else
-        `waiting` while it holds fundamental.md, else `open` while it holds
-        no round-complete, else `complete`. A missing directory is open."""
+        `waiting` while it holds fundamental.md and applied.log is empty or
+        missing, else `complete` while it holds the round-complete file - a
+        directory there is no marker Round.complete writes - else
+        `stranded` while applied.log is non-empty - writes landed that no
+        saved answer resumes and no complete tail closed, judged by size
+        alone so an unreadable log counts - else `open`. A missing directory
+        is open."""
         if os.path.exists(os.path.join(self.directory, ROUND_APPLY_ANSWER)):
             return "applying"
-        if os.path.exists(os.path.join(self.directory, ROUND_FUNDAMENTAL)):
+        logged = nonempty_file(os.path.join(self.directory, ROUND_APPLIED_LOG))
+        if self.held() and not logged:
             return "waiting"
-        if not os.path.exists(os.path.join(self.directory, ROUND_COMPLETE)):
-            return "open"
-        return "complete"
+        if os.path.isfile(os.path.join(self.directory, ROUND_COMPLETE)):
+            return "complete"
+        if logged:
+            return "stranded"
+        return "open"
 
     def held(self) -> bool:
         """Whether the directory holds fundamental.md, the items an autopilot

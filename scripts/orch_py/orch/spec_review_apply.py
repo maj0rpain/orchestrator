@@ -41,8 +41,8 @@ from typing import Callable, Dict, List, Mapping, Tuple
 
 from orch import ticket
 from orch.autopilot import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, lines_of, nonempty_file,
-                         read_raw, stdout_write, text_file_write)
+from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_raw,
+                         stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
@@ -51,8 +51,8 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decl
                                     round_file_required, validate)
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
-from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, Round, label_changelog,
-                             label_retire)
+from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_COMPLETE, Round,
+                             label_changelog, label_retire)
 
 # The value options of apply (orch/spec_review.py's APPLY_VALUE_OPTIONS)
 # whose value is a file the saved answer copies into the round directory.
@@ -208,13 +208,20 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         die("no such directory: " + directory)
     directory = directory[:-1] if directory.endswith("/") else directory
     this_round = Round(directory)
-    if not resume and this_round.state() == "applying":
+    # Without --resume apply runs only on an open or waiting round.
+    round_state = "" if resume else this_round.state()
+    if round_state == "applying":
         die("%s/%s holds the answer of an apply that died - run spec-review apply %s --resume"
             " --round %s to resume it"
             % (directory, ROUND_APPLY_ANSWER, directory, options.round))
-    if not resume and nonempty_file("%s/%s" % (directory, ROUND_APPLIED_LOG)):
-        die("%s/applied.log records writes that already landed: %s - this review stopped at a"
-            " failed write; apply refuses to run again" % (directory, this_round.landed()))
+    if round_state == "complete":
+        die("%s holds %s - this round's answer is applied and its changelog posted; run the"
+            " next round, if the review has one" % (directory, ROUND_COMPLETE))
+    if round_state == "stranded":
+        die("%s/%s records writes that already landed: %s, but no saved answer resumes them"
+            " and no %s closes the round - apply refuses to run again; start the round over"
+            " in a fresh round directory"
+            % (directory, ROUND_APPLIED_LOG, this_round.landed(), ROUND_COMPLETE))
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
     # first holds the fundamental items back and writes nothing else, the run
     # after the reply, finding fundamental.md, applies the whole batch.

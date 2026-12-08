@@ -936,7 +936,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               through issue update/comment, never reading
                               state.json. Each GitHub write lands in
                               <dir>/applied.log; a failed one dies naming those
-                              landed, and a non-empty applied.log is refused
+                              landed. A completed round is refused, and so is
+                              an applied.log that no saved answer resumes
   spec-review apply <dir> --resume --round <k>/<n>
                               rerun an apply that died partway, with the
                               answer it saved in <dir> before its first

@@ -207,8 +207,9 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
     the round marker - `<k> <n> applying` while the marker's round holds a
     saved apply answer (an apply died), `<k> <n> waiting` while it holds
     fundamental items back for the human's answer (autopilot), else `<k>
-    <n>`, the marker's k, or k+1 once round k's directory holds
-    round-complete - or `done <n>` once round n's does. Exit 1, printing
+    <n>`, the marker's k - a stranded round's too, which apply then refuses
+    - or k+1 once round k's directory holds round-complete - or `done <n>`
+    once round n's does. Exit 1, printing
     nothing, when there is no marker or it names another issue; every
     failure is exit 2, so a caller never reads one as "no marker"."""
     if args:
@@ -225,7 +226,7 @@ def round_op(args: List[str], root: str, env: Mapping[str, str]) -> int:
     round_state = spec_round.Round("%s/%d" % (rounds, k)).state()
     if round_state in ("applying", "waiting"):
         stdout_write("%d %d %s\n" % (k, n, round_state))
-    elif round_state == "open":
+    elif round_state in ("open", "stranded"):
         stdout_write("%d %d\n" % (k, n))
     elif k < n:
         stdout_write("%d %d\n" % (k + 1, n))

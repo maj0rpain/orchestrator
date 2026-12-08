@@ -53,8 +53,9 @@ def test_each_golden_round_directory_reads_as_its_expected_state(name):
     assert Round(str(directory)).state() == (directory / "expected").read_text().strip()
 
 
-def test_the_golden_states_cover_open_applying_waiting_complete_and_applying_over_waiting():
-    assert STATES == ["applying", "applying-over-waiting", "complete", "open", "waiting"]
+def test_the_golden_states_cover_every_state_and_its_precedence():
+    assert STATES == ["applying", "applying-over-waiting", "complete", "complete-with-log",
+                      "open", "stranded", "waiting", "waiting-with-log"]
 
 
 def test_a_missing_round_directory_is_open(tmp_path):
@@ -70,6 +71,12 @@ def test_a_round_holding_fundamental_md_is_held_whatever_its_state():
 def test_a_dangling_symlink_at_a_round_file_is_no_round_file_as_bash_s_test_e_reads_it(
         tmp_path, name):
     os.symlink(str(tmp_path / "nowhere"), str(tmp_path / name))
+
+    assert Round(str(tmp_path)).state() == "open"
+
+
+def test_a_directory_at_round_complete_is_no_complete_marker(tmp_path):
+    (tmp_path / "round-complete").mkdir()
 
     assert Round(str(tmp_path)).state() == "open"
 

@@ -225,16 +225,49 @@ def test_recommended_applies_publishes_and_posts_the_changelog(root, seed):
     assert on_disk(d / "apply-answer") == "absent"
 
 
+def files_of(d):
+    """Every file of the round directory <d>, by name, with its bytes."""
+    return {path.name: path.read_bytes() for path in d.iterdir() if path.is_file()}
+
+
+def stranded_message(d, landed):
+    return ("orch: %s/applied.log records writes that already landed: %s, but no saved answer"
+            " resumes them and no round-complete closes the round - apply refuses to run again;"
+            " start the round over in a fresh round directory\n" % (d, landed))
+
+
+def test_a_rerun_of_a_complete_round_is_refused_as_complete(root, seed, store, capsys):
+    d = round_dir(root, seed)
+    apply(root, seed, d, "recommended")
+    files_before = files_of(d)
+
+    err = refused(capsys, root, seed, store, d, "", "recommended")
+    assert err == (
+        "orch: %s holds round-complete - this round's answer is applied and its changelog"
+        " posted; run the next round, if the review has one\n" % d)
+    assert files_of(d) == files_before
+
+
 def test_a_rerun_once_a_write_landed_is_refused_naming_the_writes(root, seed, store, capsys):
     d = round_dir(root, seed)
     apply(root, seed, d, "recommended")
     os.remove(str(d / "round-complete"))
 
     err = refused(capsys, root, seed, store, d, "", "recommended")
-    assert err == (
-        "orch: %s/applied.log records writes that already landed: the body of issue #14; the"
-        " changelog comment on issue #14 - this review stopped at a failed write; apply"
-        " refuses to run again\n" % d)
+    assert err == stranded_message(
+        d, "the body of issue #14; the changelog comment on issue #14")
+
+
+def test_a_held_round_whose_writes_landed_without_a_saved_answer_is_refused_as_stranded(
+        root, seed, store, capsys):
+    d = round_dir(root, seed)
+    (d / "fundamental.md").write_text("@@ item 2 fidelity decision A fundamental\n")
+    (d / "applied.log").write_text("the body of issue #14\n")
+    files_before = files_of(d)
+
+    err = refused(capsys, root, seed, store, d, "", "recommended")
+    assert err == stranded_message(d, "the body of issue #14")
+    assert files_of(d) == files_before
 
 
 def test_a_second_round_appends_its_changelog_after_the_first(root, seed):
@@ -784,9 +817,8 @@ def test_a_rerun_over_an_unreadable_applied_log_is_refused_landed_unknown(root, 
     (d / "applied.log").write_text("the body of issue #14\n")
     (d / "applied.log").chmod(0)
 
-    assert refused(capsys, root, seed, store, d, "", "recommended") == (
-        "orch: %s/applied.log records writes that already landed: unknown (%s) - this review"
-        " stopped at a failed write; apply refuses to run again\n" % (d, UNREADABLE_LOG_MSG % d))
+    assert refused(capsys, root, seed, store, d, "", "recommended") == stranded_message(
+        d, "unknown (%s)" % (UNREADABLE_LOG_MSG % d))
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")
