@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import committed, died_of, git_repo, run_git, write_staged
+from conftest import committed, died_of, git_repo, run_git, worktree_add, write_staged
 from orch import planning_allowlist
 from orch.git import FakeGit, Git
 
@@ -83,7 +83,7 @@ def test_the_scan_judges_the_checkout_at_root_from_an_adapter_in_another(tmp_pat
     git_repo(root)
     committed(root, {"a.sh": "a\n", "b.sh": "b\n"}, "first")
     beside = tmp_path.resolve() / "beside"
-    run_git(root, "worktree", "add", "-q", "-b", "other", str(beside))
+    worktree_add(root, beside, "-b", "other")
     (root / "a.sh").write_text("a2\n")
     (beside / "b.sh").write_text("b2\n")
 

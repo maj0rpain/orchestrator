@@ -20,6 +20,7 @@ from conftest import (
     git_repo,
     hold_flow,
     mark_side,
+    record_base,
     run_git,
     run_git_failing,
     ticket_t5,
@@ -331,15 +332,9 @@ def beside(main, tmp_path):
     return main, wt, Git(cwd=str(wt))
 
 
-def records_base(main, branch):
-    """Records a base for <branch> in the config every checkout of <main>'s
-    repository shares, as the plugin records it for a branch it made."""
-    run_git(main, "config", "branch.%s.orchestrator-base" % branch, "main")
-
-
 def test_the_branch_signal_reads_the_branch_at_root_not_the_adapter_s(beside):
     main, _, git = beside
-    records_base(main, "orch/1-feature")
+    record_base(main, "orch/1-feature", "main")
 
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) == (
         "busy: branch orch/1-feature has no PR yet", "Open its PR, or switch off it.")
@@ -347,14 +342,14 @@ def test_the_branch_signal_reads_the_branch_at_root_not_the_adapter_s(beside):
 
 def test_a_busy_branch_in_the_adapter_s_checkout_leaves_root_free(beside):
     main, _, git = beside
-    records_base(main, "quick/2-beside")
+    record_base(main, "quick/2-beside", "main")
 
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
 
 
 def test_a_detached_head_at_root_never_falls_back_to_the_adapter_s_branch(beside):
     main, _, git = beside
-    records_base(main, "quick/2-beside")
+    record_base(main, "quick/2-beside", "main")
     run_git(main, "checkout", "-q", "--detach")
 
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
