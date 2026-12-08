@@ -8,17 +8,20 @@ handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
 with the plan's `## Autopilot` block report (autopilot_block_report) and its
 value reader (autopilot_block_values), which the autopilot noun's rounds and
 budget read.
-And the handoffs a step back to a phase makes stale (handoffs_written_from),
-which the redo noun retires, and the plan comment's post `autopilot start`
-makes (handoff_comment_post_url), its URL answered.
+And the plan comment's post `autopilot start` makes
+(handoff_comment_post_url), its URL answered. The handoffs a step back to a
+phase makes stale, which the redo noun retires, are orch/phases.py's query,
+handoffs_written_from.
 
 A line inside a code fence (orch.common.fenced), its delimiters included, is
 never a heading: it neither opens nor closes a section, and inside an open
 one it is part of the body.
 
-The phase table is the one statement of the flow's phases' order and of what
-each one consumes; PHASES is its first column, phase_writer and phase_next
-read it, and phases_from.
+The phase table, the one statement of the flow's phases' order and of what
+each one consumes, and its queries live in orch/phases.py; this module reads
+a row's handoff and sections from it for the required sections, the handoff
+name check and handoff_file_for, and the handoffs due from it
+(handoffs_due) for the comment store's fetch of them.
 
 The Handoff store is an adapter pair, picked once by handoff_store, the one
 place the choice is made: FileStore, the handoff directory's files, and in
@@ -62,24 +65,11 @@ from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
 from orch.marked_comment import marked_comment_write
+from orch.phases import PHASE_TABLE, handoffs_due, phase_handoff
 from orch.repo import RepoPin
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
-
-# The phase table, row by row: the phase, the handoff it consumes, the writer
-# (the phase that wrote that handoff) and that handoff's required sections. done
-# consumes nothing, so its cells are empty.
-PHASE_TABLE = (
-    ("spec", "01-plan.md", "plan", ("Decisions", "Rejected alternatives", "Constraints",
-                                    "Open assumptions")),
-    ("implement", "02-spec.md", "spec", ("Spec issue",)),
-    ("review", "03-implement.md", "implement", ("PR", "Spec issue", "Base SHA", "Deviations",
-                                                "Verification")),
-    ("done", "", "", ()),
-)
-# The flow's phases in order, the table's first column.
-PHASES = tuple(row[0] for row in PHASE_TABLE)
 
 
 def section_body(text: str, heading: str) -> List[str]:
@@ -156,71 +146,6 @@ def handoff_scratch_dir(root: str) -> str:
     return "%s/%s/scratch" % (root, ORCH_DIR_NAME)
 
 
-def phase_handoff(phase: str) -> Optional[str]:
-    """The handoff <phase> consumes, as bash's phase_cell handoff was; None
-    when it consumes none or the table does not hold it."""
-    for row_phase, handoff, _, _ in PHASE_TABLE:
-        if row_phase == phase:
-            return handoff or None
-    return None
-
-
-def phase_writer(phase: str) -> Optional[str]:
-    """The phase that wrote the handoff <phase> consumes, as bash's
-    phase_cell writer was; None when it consumes none or the table does not
-    hold it."""
-    for row_phase, _, writer, _ in PHASE_TABLE:
-        if row_phase == phase:
-            return writer or None
-    return None
-
-
-def phase_next(phase: str) -> Optional[str]:
-    """The phase after <phase> in the table, as bash phase_next was; None for the
-    last phase and for one the table does not hold."""
-    if phase not in PHASES[:-1]:
-        return None
-    return PHASES[PHASES.index(phase) + 1]
-
-
-def handoffs_due(phase: str) -> List[str]:
-    """The handoffs consumed by every row up to and including <phase> -
-    every handoff a flow at <phase> has written; none for a phase the table
-    does not hold."""
-    due = []
-    for row_phase, handoff, _, _ in PHASE_TABLE:
-        if handoff:
-            due.append(handoff)
-        if row_phase == phase:
-            return due
-    return []
-
-
-def phases_from(phase: str) -> Optional[List[str]]:
-    """<phase> and every phase after it, in table order, as bash's
-    phases_from was, its bash copy gone; None for a phase the table does not
-    hold."""
-    if phase not in PHASES:
-        return None
-    return list(PHASES[PHASES.index(phase):])
-
-
-def handoffs_written_from(phase: str) -> List[str]:
-    """The handoffs whose writer is <phase> or a phase after it, in table
-    order - the ones a step back to <phase> makes stale, as bash's
-    handoffs_written_from was. plan, a writer though no row, gives every
-    handoff; none for a name the writer column does not hold."""
-    stale = []
-    found = False
-    for _, handoff, writer, _ in PHASE_TABLE:
-        if not handoff:
-            continue
-        found = found or writer == phase
-        if found:
-            stale.append(handoff)
-    return stale
-
-
 def handoff_file_for(phase: str) -> str:
     """The handoff <phase> consumes; dies on a phase with none."""
     handoff = phase_handoff(phase)
@@ -244,9 +169,9 @@ def _required_sections(name: str, state_file: str) -> Optional[List[str]]:
     """The headings the handoff file <name> must hold - its phase table
     row's sections, then `## Host fallbacks` where host_fallbacks_required -
     or None when no row consumes <name>."""
-    for _, handoff, _, sections in PHASE_TABLE:
-        if handoff and handoff == name:
-            required = ["## " + section for section in sections]
+    for row in PHASE_TABLE:
+        if row.handoff and row.handoff == name:
+            required = ["## " + section for section in row.sections]
             if host_fallbacks_required(state_file):
                 required.append("## Host fallbacks")
             return required
@@ -732,7 +657,7 @@ OPS = "path|post|fetch|validate|section"
 def handoff_name_check(name: str) -> None:
     """Dies unless <name> is a handoff the phase table holds, its file name
     without the `.md`, as bash's handoff_name_check did."""
-    names = [_stem(handoff) for _, handoff, _, _ in PHASE_TABLE if handoff]
+    names = [_stem(row.handoff) for row in PHASE_TABLE if row.handoff]
     if name not in names:
         die("unknown handoff name: %s (want %s)" % (name, "|".join(names)))
 

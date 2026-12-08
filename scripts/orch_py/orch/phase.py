@@ -20,9 +20,9 @@ from orch.common import die
 from orch.flow_state import flow_state_file, phase_write, require_state_read, require_value
 from orch.gh import adapter_of
 from orch.git import Git
-from orch.handoff import (handoff_check, handoff_dir, handoff_file_for, handoff_store,
-                          phase_next, phase_writer)
+from orch.handoff import handoff_check, handoff_dir, handoff_file_for, handoff_store
 from orch.host import print_next_block
+from orch.phases import phase_next, phase_writer
 from orch.repo import RepoPin
 
 OPS = "advance|boundary"

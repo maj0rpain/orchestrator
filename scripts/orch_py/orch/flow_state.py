@@ -6,8 +6,9 @@ new flow's seed - built from the key table's seed column, created, and stamped
 with its spec phase - the multi-key writer (state_write_many, and
 state_write_many_try for a caller that words its own failure) sets several
 keys in one write, each value coerced by flow_state_json unless its pair is
-marked a string, the phase writers (phase_write and phase_write_try) record a
-phase, with any further keys in the same write, and the state noun's `state
+marked a string, the phase writers (phase_write and phase_write_try) check a
+phase against the phases module's table (orch/phases.py's PHASES) and record
+it, with any further keys in the same write, and the state noun's `state
 set` (orch.state) writes one settable key, the key table's owner column
 saying which. The golden state.json files of tests/flow_state/ pin the format
 (ADR-0067): those under read/ and refused/ the readers, and those under seed/
@@ -41,6 +42,7 @@ from orch.base import LookupAdapters, default_branch
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, jq_tostring,
                          plain_number)
 from orch.host import flow_cmd
+from orch.phases import PHASES
 
 # Every flow state key, in the order init seeds them into state.json, with its
 # default, seed and owner: the one key table, which pytest's golden tests pin.
@@ -194,8 +196,6 @@ def state_write_many(path: str, pairs: Sequence[Pair],
 def _phase_pairs(phase: str, pairs: Sequence[Pair]) -> List[Pair]:
     """The pairs a phase write records: phase first, then <pairs>. Dies
     unless <phase> is a flow phase, as bash's require_flow_phase did."""
-    # Imported here: the handoff module reads this one at its own import.
-    from orch.handoff import PHASES
     if phase not in PHASES:
         die("not a flow phase: %s (want one of: %s)" % (phase, " ".join(PHASES)))
     return [("phase", phase, True)] + list(pairs)

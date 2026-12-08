@@ -53,12 +53,13 @@ from orch.flow_state import (flow_state_file, flow_state_get_many, require_issue
 from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
                      gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
 from orch.git import Git
-from orch.handoff import (PHASES, autopilot_block_values, handoff_check, handoff_comment_missing,
+from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required)
 from orch.host import host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
+from orch.phases import PHASES
 from orch.pr import close_missed_issues, prs_by_prefix
 from orch.repo import REPO_REMEDY, RepoPin, owner_name
 from orch.session_log import log_append, session_log_read
