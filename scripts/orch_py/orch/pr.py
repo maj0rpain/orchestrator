@@ -102,14 +102,14 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
     branch = current_branch_or_die(git, code)
     if not gh.pin():
         die(REPO_REMEDY, code)
-    lines = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code)
     try:
-        kept = trust_filter_prs(branch, lines)
+        prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code)
     except Unparsed:
         die("the open PRs from %s could not be read" % branch, code)
+    kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
-    return int(kept[0].split("\t", 1)[0])
+    return kept[0].number
 
 
 # --- one run ------------------------------------------------------------------
@@ -676,14 +676,14 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
-    open_prs = gh_or_die("list the open PRs from %s into %s" % (base, default),
-                         cmd.gh().prs_open, base, default)
     try:
-        kept = trust_filter_prs(base, open_prs)
+        open_prs = gh_or_die("list the open PRs from %s into %s" % (base, default),
+                             cmd.gh().prs_open, base, default)
     except Unparsed:
         die("the open PRs from %s into %s could not be read" % (base, default))
+    kept = trust_filter_prs(base, open_prs)
     if kept:
-        die("a release PR from %s into %s is already open: #%s" % (base, default, kept[0]))
+        die("a release PR from %s into %s is already open: #%d" % (base, default, kept[0].number))
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.

@@ -96,8 +96,10 @@ kept:
   prs/<n>/comments/<k>/{author,created,association,body}
                     the PR's k-th comment, its files as an issue comment's
   prs/<n>/cross_repository
-                    true when the PR comes from a fork, the flag the open-PR
-                    reads answer as stored; absent, false
+                    true when the PR comes from a fork; absent, false. The
+                    PR listings answering records read it as a bool and
+                    raise Unparsed on a flag neither true nor false; the
+                    others answer it as stored
   next_pr           the number the next opened PR takes; absent, one past
                     the highest issue or PR number the store holds
   subs/<parent>     the parent's sub-issues, one number per line, in the
@@ -208,7 +210,8 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (file_lines, file_write, plain_number, read_raw, read_text,
                          rm_f_or_raise, rm_rf_or_raise, stderr_write)
-from orch.gh import Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, StateRow
+from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
+                     MergedPrHead, StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
@@ -669,6 +672,16 @@ def _cross_repository(store: str, n: int) -> str:
     false where it is absent."""
     cross = read_text(_pr_path(store, n, "cross_repository"))
     return "false" if cross is None else cross
+
+
+def _cross_repository_flag(store: str, n: int) -> bool:
+    """PR #n's cross-repository flag in the store at <store> as a bool,
+    false where it is absent. Unparsed where it is stored as neither `true`
+    nor `false`, as the adapter's parser refuses such a flag."""
+    cross = _cross_repository(store, n)
+    if cross not in ("true", "false"):
+        raise Unparsed("PR #%d's stored cross_repository flag is %r" % (n, cross))
+    return cross == "true"
 
 
 def _no_base_ref_write(store: str, n: int) -> None:
@@ -1363,12 +1376,12 @@ class FakeGh:
 
     # --- PR operations ---
 
-    def prs_open(self, head: str, base: str = "") -> List[str]:
+    def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
         """The open PRs from <head>, into <base> where one is named, newest
-        first, each `<number><TAB><flag>`, the flag the stored
-        cross_repository file as stored, false where unset."""
+        first, as ListedPr records, the flag read by _cross_repository_flag
+        (Unparsed on one stored as neither `true` nor `false`)."""
         self._failing("adapter_prs_open")
-        return ["%d\t%s" % (n, _cross_repository(self.store, n)) for n in self._prs("OPEN")
+        return [ListedPr(n, _cross_repository_flag(self.store, n)) for n in self._prs("OPEN")
                 if _pr_head(self.store, n) == head
                 and (not base or _pr_base(self.store, n) == base)]
 
@@ -1381,7 +1394,8 @@ class FakeGh:
     def prs_open_bodies(self) -> List[str]:
         """Every open PR, newest first, each `<number><TAB><body><TAB><flag>`,
         the stored body JSON-encoded as jq -Rs encodes it (an empty string
-        where unset), the flag as prs_open answers it."""
+        where unset), the flag the stored cross_repository file as stored
+        (_cross_repository)."""
         self._failing("adapter_prs_open_bodies")
         return ["%d\t%s\t%s" % (n, json.dumps(_pr_body(self.store, n) or "", ensure_ascii=False),
                                _cross_repository(self.store, n))
@@ -1390,19 +1404,19 @@ class FakeGh:
     def prs_open_mergeability(self) -> List[str]:
         """Every open PR, newest first, each `<number><TAB><head><TAB>
         <mergeable><TAB><flag>`, the mergeable the stored mergeable file
-        (UNKNOWN where unset), the flag as prs_open answers it."""
+        (UNKNOWN where unset), the flag as stored (_cross_repository)."""
         self._failing("adapter_prs_open_mergeability")
         return ["\t".join([str(n), _pr_head(self.store, n) or "",
                            _mergeable(self.store, n),
                            _cross_repository(self.store, n)])
                 for n in self._prs("OPEN")]
 
-    def prs_merged(self, head: str, base: str) -> List[str]:
-        """The merged PRs from <head> into <base>, newest first, each
-        `<number><TAB><head SHA><TAB><flag>`, the head SHA as _head_oid
-        reads it, the flag as prs_open answers it."""
+    def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
+        """The merged PRs from <head> into <base>, newest first, as
+        MergedPrHead records, the head SHA as _head_oid reads it, the flag
+        as prs_open reads it."""
         self._failing("adapter_prs_merged")
-        return ["%d\t%s\t%s" % (n, _head_oid(self.store, n), _cross_repository(self.store, n))
+        return [MergedPrHead(n, _head_oid(self.store, n), _cross_repository_flag(self.store, n))
                 for n in self._prs("MERGED")
                 if _pr_head(self.store, n) == head
                 and _pr_base(self.store, n) == base]
@@ -1411,7 +1425,8 @@ class FakeGh:
         """The merged PRs into <base> merged at or after <since>, newest
         first, each `<number><TAB><head><TAB><mergedAt><TAB><closing><TAB>
         <flag>` - the stored merged_at (the epoch where unset), the stored
-        closing numbers comma-joined, the flag as prs_open answers it."""
+        closing numbers comma-joined, the flag as stored
+        (_cross_repository)."""
         self._failing("adapter_prs_merged_closing")
         rows = []
         for n in self._prs("MERGED"):

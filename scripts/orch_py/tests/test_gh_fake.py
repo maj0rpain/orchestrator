@@ -10,7 +10,8 @@ import threading
 import pytest
 
 from conftest import snapshot, until, writable_after, write, write_files
-from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
+from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPrHead,
+                     StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -494,7 +495,7 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     seed.pr(9, "open", "topic", "trunk")
     seed.pr_cross(9)
     seed.pr(12, "open", "topic", "main")
-    seed.pr_cross(12, "maybe")
+    seed.pr_cross(12, "false")
     seed.pr(7, "closed", "topic", "main")
     seed.pr(8, "open", "other", "main")
     seed.pr_body(4, "Body\r\nline\n")
@@ -502,8 +503,8 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     seed.pr_comment(4, "bob", "2026-03-02T00:00:00Z", "Second\n", "NONE")
     gh = fake(store)
 
-    assert gh.prs_open("topic") == ["12\tmaybe", "9\ttrue", "4\tfalse"]
-    assert gh.prs_open("topic", "main") == ["12\tmaybe", "4\tfalse"]
+    assert gh.prs_open("topic") == [ListedPr(12, False), ListedPr(9, True), ListedPr(4, False)]
+    assert gh.prs_open("topic", "main") == [ListedPr(12, False), ListedPr(4, False)]
     assert gh.pr_body(4) == "Body\r\nline\n"
     assert gh.pr_body(9) == ""
     assert gh.pr_comments(4) == [
@@ -527,7 +528,19 @@ def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
     seed.pr(8, "merged", "other", "main")
 
     assert fake(store).prs_merged("topic", "main") == [
-        "9\tabc123\ttrue", "4\t%s\tfalse" % ("0" * 40)]
+        MergedPrHead(9, "abc123", True), MergedPrHead(4, "0" * 40, False)]
+
+
+@pytest.mark.parametrize("state, read", [
+    ("open", lambda gh: gh.prs_open("topic")),
+    ("merged", lambda gh: gh.prs_merged("topic", "main")),
+], ids=["open", "merged"])
+def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, state, read):
+    seed.pr(4, state, "topic", "main")
+    seed.pr_cross(4, "maybe")
+
+    with pytest.raises(Unparsed):
+        read(fake(store))
 
 
 def test_a_pr_number_the_store_does_not_hold_fails_as_gh_does(store):
@@ -758,7 +771,14 @@ def test_the_store_pr_numbers_skip_a_zero_padded_pr_and_keep_pr_zero(seed, store
 def test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero(seed, store):
     seed_open_prs_beside_a_padded_one(seed, store)
 
-    assert fake(store).prs_open("topic") == ["7\tfalse", "0\tfalse"]
+    assert fake(store).prs_open("topic") == [ListedPr(7, False), ListedPr(0, False)]
+
+
+def test_the_merged_pr_listing_keeps_pr_zero(seed, store):
+    seed.pr(0, "merged", "topic", "main")
+    seed.pr_head(0, "abc123")
+
+    assert fake(store).prs_merged("topic", "main") == [MergedPrHead(0, "abc123", False)]
 
 
 def test_the_claim_listing_skips_a_zero_padded_claim_and_keeps_claim_zero(seed, store):

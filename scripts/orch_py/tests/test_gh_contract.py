@@ -11,8 +11,8 @@ import os
 
 import pytest
 
-from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Pool, StateRow,
-                     SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
+from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
+                     MergedPrHead, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
                      parse_user, pools_parse)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -980,9 +980,24 @@ def test_prs_open_lists_each_open_pr_from_the_head_with_its_fork_flag_unfiltered
     fixture_gh.reply(prs_open_argv("none"), "")
     gh = real_gh(fixture_gh)
 
-    assert gh.prs_open("topic") == ["12\ttrue", "4\tfalse"]
-    assert gh.prs_open("topic", "main") == ["4\tfalse"]
+    assert gh.prs_open("topic") == [ListedPr(12, True), ListedPr(4, False)]
+    assert gh.prs_open("topic", "main") == [ListedPr(4, False)]
     assert gh.prs_open("none") == []
+
+
+def test_an_open_prs_line_with_a_field_too_many_drops_the_field_before_its_flag(fixture_gh):
+    fixture_gh.reply(prs_open_argv("topic"), "12\textra\ttrue\n\n0\tfalse\n")
+
+    assert real_gh(fixture_gh).prs_open("topic") == [ListedPr(12, True), ListedPr(0, False)]
+
+
+@pytest.mark.parametrize("line", ["12", "\t", "\t\t", "x12\tfalse", "12\tmaybe",
+                                  "12\tfalse\textra"])
+def test_an_open_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(prs_open_argv("topic"), "4\tfalse\n%s\n" % line)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_open("topic")
 
 
 def prs_merged_argv(head, base):
@@ -997,8 +1012,27 @@ def test_prs_merged_lists_each_merged_pr_from_the_head_into_the_base_unfiltered(
     fixture_gh.reply(prs_merged_argv("none", "main"), "")
     gh = real_gh(fixture_gh)
 
-    assert gh.prs_merged("quick/12-foo", "main") == ["61\tabc123\ttrue", "62\tdef456\tfalse"]
+    assert gh.prs_merged("quick/12-foo", "main") == [
+        MergedPrHead(61, "abc123", True), MergedPrHead(62, "def456", False)]
     assert gh.prs_merged("none", "main") == []
+
+
+def test_a_merged_prs_line_reads_a_missing_head_as_empty_and_drops_a_field_too_many(fixture_gh):
+    fixture_gh.reply(prs_merged_argv("topic", "main"),
+                     "61\ttrue\n\n62\tdef456\textra\tfalse\n0\tabc123\tfalse\n")
+
+    assert real_gh(fixture_gh).prs_merged("topic", "main") == [
+        MergedPrHead(61, "", True), MergedPrHead(62, "def456", False),
+        MergedPrHead(0, "abc123", False)]
+
+
+@pytest.mark.parametrize("line", ["61", "\t\t", "x61\tabc123\tfalse", "61\tabc123\tmaybe",
+                                  "61\tabc123\tfalse\textra"])
+def test_a_merged_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(prs_merged_argv("topic", "main"), "62\tdef456\tfalse\n%s\n" % line)
+
+    with pytest.raises(Unparsed):
+        real_gh(fixture_gh).prs_merged("topic", "main")
 
 
 PR_BODY = ["pr", "view", "4", "--json", "body", "--jq", ".body"]
