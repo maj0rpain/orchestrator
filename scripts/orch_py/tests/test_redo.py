@@ -8,8 +8,8 @@ ticket reopen. `redo spec`: each refusal in its guard order, a clean redo and
 --new-issue, the markers moved aside, the breakdown retire (#334) and the
 implement-attempt retire (#1910). Both redos per handoff mode (#1820), the
 single closing write and its failure, the single state read, a resumed
-rerun after a death at each step, and a recorded issue or PR that is no
-number reaching gh as it is."""
+rerun after a death at one of four steps, and a recorded issue or PR that
+is no number reaching gh as it is."""
 from __future__ import annotations
 
 import json
@@ -276,7 +276,7 @@ def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, capsys)
 def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
         root, seed, capsys):
     # The retry that finishes it is the pr-close case of
-    # test_redo_review_resumed_after_a_death_at_any_step_finishes_once.
+    # test_redo_review_resumed_after_a_death_at_one_of_four_steps_finishes_once.
     reviewing(root, seed, iteration=1, budget=1)
     flat = record(root, 1, *STOPPED)
     git = checkout(root, BRANCH)
@@ -922,7 +922,7 @@ def test_redo_spec_opens_the_state_file_once_before_its_last_refusal(
     assert opens.count == 1
 
 
-# --- a resumed rerun after a death at each step -------------------------------
+# --- a resumed rerun after a death at one of four steps -----------------------
 # Four of redo review's steps in order - the PR close, the branch retire's
 # push, the ticket reopen, the review records' move - each made to die once;
 # the rerun then finishes the redo as a clean one would.
@@ -949,7 +949,7 @@ def _rejected_push(root, seed, git):
     _failing("adapter_pr_close"), _rejected_push, _failing("adapter_issue_reopen"),
     _taken_review_folder,
 ], ids=["pr-close", "branch-push", "ticket-reopen", "review-retire"])
-def test_redo_review_resumed_after_a_death_at_any_step_finishes_once(
+def test_redo_review_resumed_after_a_death_at_one_of_four_steps_finishes_once(
         root, seed, capsys, death):
     reviewing(root, seed)
     record(root, 5, *STOPPED)
