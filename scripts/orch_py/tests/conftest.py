@@ -590,6 +590,21 @@ def origin_main_clone(tmp_path, files):
     return root, first
 
 
+def copied_origin(template, tmp_path, *clones):
+    """<template>'s bare origin.git and each of its <clones> copied to the
+    same relative path under <tmp_path>, each copied clone's origin the
+    copied origin, its index refreshed so git reads a clean copy as clean:
+    the copied origin's path."""
+    origin = tmp_path / "origin.git"
+    shutil.copytree(str(template / "origin.git"), str(origin), symlinks=True)
+    for clone in clones:
+        root = tmp_path / clone
+        shutil.copytree(str(template / clone), str(root), symlinks=True)
+        run_git(root, "config", "remote.origin.url", str(origin))
+        run_git(root, "update-index", "-q", "--refresh")
+    return origin
+
+
 def writable_after(request, path):
     """<path>, a directory a test leaves read-only, made writable again at
     the test's teardown, so the run's temp directory can be removed."""
@@ -1505,9 +1520,18 @@ def fixture_gh(tmp_path):
     root.mkdir()
     return FixtureGh(root)
 
+# git's own repository overrides: a test started from a git hook inherits them.
+REPOSITORY_OVERRIDES = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+)
+
 # The variables that would change what a test resolves or runs against: the
 # caller's repo and host, the gh fake's knobs, its limit wait, git's own
-# repository overrides (a test started from a git hook inherits them).
+# repository overrides.
 CLEARED = (
     "GH_REPO",
     "GH_HOST",
@@ -1522,12 +1546,19 @@ CLEARED = (
     "JUNIE_SHIM_PATH",
     "ANTIGRAVITY_AGENT",
     "ANTIGRAVITY_CONVERSATION_ID",
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_COMMON_DIR",
-    "GIT_OBJECT_DIRECTORY",
+    *REPOSITORY_OVERRIDES,
 )
+
+
+@contextlib.contextmanager
+def repository_overrides_cleared():
+    """git's repository overrides deleted for the block's span: a
+    module-scoped template's build, which runs before clean_env deletes
+    them for each test."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in REPOSITORY_OVERRIDES:
+            patch.delenv(name, raising=False)
+        yield
 
 
 @pytest.fixture(scope="session")
