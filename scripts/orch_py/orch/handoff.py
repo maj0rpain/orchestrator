@@ -17,7 +17,8 @@ one it is part of the body.
 The phase table, the one statement of the flow's phases' order and of what
 each one consumes, and its queries live in orch/phases.py; this module reads
 a row's handoff and sections from it for the required sections, the handoff
-name check and handoff_file_for.
+name check and handoff_file_for, and the handoffs due from it
+(handoffs_due) for the comment store's fetch of them.
 
 The Handoff store is an adapter pair, picked once by handoff_store, the one
 place the choice is made: FileStore, the handoff directory's files, and in
