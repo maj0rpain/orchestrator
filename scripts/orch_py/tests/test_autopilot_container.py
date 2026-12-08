@@ -684,29 +684,29 @@ def start_shadowed(container, capsys):
                  ORCH_GIT_EMAIL="bot@example.com", ORCH_PERMISSION_MODE=None)
 
 
-def test_stale_local_keys_are_removed_junie_s_kept_and_the_start_succeeds(container, capsys):
+def test_a_shadowed_start_removes_stale_local_keys_warns_and_writes_the_globals_before_show(
+        container, capsys):
     started = start_shadowed(container, capsys)
 
     assert started.code == 0
     assert ([local(container, key) for key, _ in SHADOWS], local(container, JUNIE_KEY[0])) == (
         [None] * len(SHADOWS), "keepme")
-
-
-def test_with_stale_local_keys_gone_the_globals_follow_env(container, capsys):
-    start_shadowed(container, capsys)
-
     assert (container.cfg("orchestrator.autopilot.cap"),
             container.cfg("orchestrator.autopilot.permission-mode")) == ("2", "bypassPermissions")
     assert [clone_config(container, key) for key in ("user.name", "user.email")] == [
         "Bot", "bot@example.com"]
-
-
-def test_each_removed_local_key_warns_once_naming_its_value(container, capsys):
-    started = start_shadowed(container, capsys)
-
     assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
         == ["orch: removed local %s (%s) - docker/.env is the one source of truth" % pair
             for pair in SHADOWS]
+    lines = started.err.splitlines()
+    last_removal = max(i for i, line in enumerate(lines) if line.startswith("orch: removed local "))
+    assert last_removal < lines.index("orchestrator.autopilot.cap 2 (global)")
+    assert [argv for argv in container.argvs() if argv.startswith("agent show")
+            or argv.startswith("agent clear") and not argv.endswith(" --global")] == []
+    names = [getattr(event, "argv", "watch") for event in container.events]
+    first_write = min(i for i, name in enumerate(names) if name.startswith("agent set")
+                      or name.startswith("agent clear"))
+    assert first_write < names.index("autopilot show") < names.index("watch")
 
 
 def test_a_removal_warning_trims_the_value_s_outer_blanks_as_bash_s_read_did(container, capsys):
@@ -717,20 +717,6 @@ def test_a_removal_warning_trims_the_value_s_outer_blanks_as_bash_s_read_did(con
 
     assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
         == ["orch: removed local user.name (Spaced  out) - docker/.env is the one source of truth"]
-
-
-def test_the_removal_lines_come_before_the_autopilot_show_output(container, capsys):
-    lines = start_shadowed(container, capsys).err.splitlines()
-
-    last_removal = max(i for i, line in enumerate(lines) if line.startswith("orch: removed local "))
-    assert last_removal < lines.index("orchestrator.autopilot.cap 2 (global)")
-
-
-def test_the_removal_makes_no_agent_show_and_no_local_agent_clear(container, capsys):
-    start_shadowed(container, capsys)
-
-    assert [argv for argv in container.argvs() if argv.startswith("agent show")
-            or argv.startswith("agent clear") and not argv.endswith(" --global")] == []
 
 
 def test_no_shadowing_local_key_is_left_at_any_global_agent_write(container, capsys):
@@ -745,15 +731,6 @@ def test_no_shadowing_local_key_is_left_at_any_global_agent_write(container, cap
     start_shadowed(container, capsys)
 
     assert left == [0] * ROLE_CALLS
-
-
-def test_the_global_agent_writes_precede_autopilot_show_and_the_watcher(container, capsys):
-    start_shadowed(container, capsys)
-
-    names = [getattr(event, "argv", "watch") for event in container.events]
-    first_write = min(i for i, name in enumerate(names) if name.startswith("agent set")
-                      or name.startswith("agent clear"))
-    assert first_write < names.index("autopilot show") < names.index("watch")
 
 
 def test_a_local_parallel_cap_is_removed_with_one_warning_naming_its_value(container, capsys):
