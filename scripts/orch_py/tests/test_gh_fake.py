@@ -10,7 +10,8 @@ import threading
 import pytest
 
 from conftest import snapshot, until, writable_after, write, write_files
-from orch.gh import Check, Gh, GhFailed, IssueRow, LabelledBody, StateRow, SubIssue, adapter
+from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
+                     MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -494,7 +495,7 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     seed.pr(9, "open", "topic", "trunk")
     seed.pr_cross(9)
     seed.pr(12, "open", "topic", "main")
-    seed.pr_cross(12, "maybe")
+    seed.pr_cross(12, "false")
     seed.pr(7, "closed", "topic", "main")
     seed.pr(8, "open", "other", "main")
     seed.pr_body(4, "Body\r\nline\n")
@@ -502,8 +503,8 @@ def test_the_prs_seeded_in_the_store_read_as_gh_answers_them(seed, store):
     seed.pr_comment(4, "bob", "2026-03-02T00:00:00Z", "Second\n", "NONE")
     gh = fake(store)
 
-    assert gh.prs_open("topic") == ["12\tmaybe", "9\ttrue", "4\tfalse"]
-    assert gh.prs_open("topic", "main") == ["12\tmaybe", "4\tfalse"]
+    assert gh.prs_open("topic") == [ListedPr(12, False), ListedPr(9, True), ListedPr(4, False)]
+    assert gh.prs_open("topic", "main") == [ListedPr(12, False), ListedPr(4, False)]
     assert gh.pr_body(4) == "Body\r\nline\n"
     assert gh.pr_body(9) == ""
     assert gh.pr_comments(4) == [
@@ -527,7 +528,22 @@ def test_the_merged_prs_read_newest_first_with_their_heads(seed, store):
     seed.pr(8, "merged", "other", "main")
 
     assert fake(store).prs_merged("topic", "main") == [
-        "9\tabc123\ttrue", "4\t%s\tfalse" % ("0" * 40)]
+        MergedPrHead(9, "abc123", True), MergedPrHead(4, "0" * 40, False)]
+
+
+@pytest.mark.parametrize("state, read", [
+    ("open", lambda gh: gh.prs_open("topic")),
+    ("merged", lambda gh: gh.prs_merged("topic", "main")),
+    ("open", lambda gh: gh.prs_open_mergeability()),
+    ("merged", lambda gh: gh.prs_merged_closing("main", "1970-01-01T00:00:00Z")),
+    ("open", lambda gh: gh.prs_open_bodies()),
+], ids=["open", "merged", "open-mergeability", "merged-closing", "open-bodies"])
+def test_a_stored_fork_flag_neither_true_nor_false_is_unparsed(seed, store, state, read):
+    seed.pr(4, state, "topic", "main")
+    seed.pr_cross(4, "maybe")
+
+    with pytest.raises(Unparsed):
+        read(fake(store))
 
 
 def test_a_pr_number_the_store_does_not_hold_fails_as_gh_does(store):
@@ -758,7 +774,21 @@ def test_the_store_pr_numbers_skip_a_zero_padded_pr_and_keep_pr_zero(seed, store
 def test_the_open_pr_listing_skips_a_zero_padded_pr_and_keeps_pr_zero(seed, store):
     seed_open_prs_beside_a_padded_one(seed, store)
 
-    assert fake(store).prs_open("topic") == ["7\tfalse", "0\tfalse"]
+    assert fake(store).prs_open("topic") == [ListedPr(7, False), ListedPr(0, False)]
+
+
+def test_the_open_bodies_listing_holding_pr_zero_is_unparsed(seed, store):
+    seed_open_prs_beside_a_padded_one(seed, store)
+
+    with pytest.raises(Unparsed):
+        fake(store).prs_open_bodies()
+
+
+def test_the_merged_pr_listing_keeps_pr_zero(seed, store):
+    seed.pr(0, "merged", "topic", "main")
+    seed.pr_head(0, "abc123")
+
+    assert fake(store).prs_merged("topic", "main") == [MergedPrHead(0, "abc123", False)]
 
 
 def test_the_claim_listing_skips_a_zero_padded_claim_and_keeps_claim_zero(seed, store):
@@ -993,7 +1023,7 @@ def test_the_pr_reads_of_a_seeded_store_read_as_gh_answers_them(seed, store):
 
 def test_the_pr_listings_of_a_seeded_store_read_as_gh_lists_them(seed, store):
     seed.pr(4, "open", "topic", "main")
-    seed.pr_body(4, 'Refs #3\r\n\nBody\t"q"')
+    seed.pr_body(4, 'Refs #3\r\n\nBody\t"q"\n\n')
     seed.pr(9, "open", "fork", "main")
     seed.pr_cross(9)
     seed.pr(6, "closed", "old", "main")
@@ -1009,10 +1039,11 @@ def test_the_pr_listings_of_a_seeded_store_read_as_gh_lists_them(seed, store):
     seed.pr(13, "merged", "orch/9-w", "next")
     gh = fake(store)
 
-    assert gh.prs_open_bodies() == ['9\t""\ttrue', '4\t"Refs #3\\r\\n\\nBody\\t\\"q\\""\tfalse']
+    assert gh.prs_open_bodies() == [OpenPrBody(9, "", True),
+                                    OpenPrBody(4, 'Refs #3\r\n\nBody\t"q"', False)]
     assert gh.prs_merged_closing("main", "2026-03-01T00:00:00Z") == [
-        "11\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue",
-        "10\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse"]
+        MergedPr(11, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
+        MergedPr(10, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False)]
     assert gh.prs_merged_bodies("main") == "Refs #8\n\nCloses #5\n"
 
 
@@ -1029,8 +1060,8 @@ def test_the_label_details_and_open_mergeability_of_a_seeded_store(seed, store):
 
     one = [("Bug", "d73a4a", "Something is wrong")]
     assert (gh.labels_detail(1), gh.labels_detail(1000)) == (one, one + [("bare", "ededed", "")])
-    assert gh.prs_open_mergeability() == ["9\tfork\tUNKNOWN\ttrue",
-                                          "4\torch/3-x\tCONFLICTING\tfalse"]
+    assert gh.prs_open_mergeability() == [OpenPr(9, "fork", "UNKNOWN", True),
+                                          OpenPr(4, "orch/3-x", "CONFLICTING", False)]
     assert (held(store, "labels"), held(store, "prs", 4, "mergeable")) == (
         "Bug\td73a4a\tSomething is wrong\nbare\tededed\t\n", "CONFLICTING\n")
 

@@ -43,12 +43,11 @@ the CI module's ci_ready_gate (orch/ci.py).
 """
 from __future__ import annotations
 
-import json
 import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set,
+from typing import (Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Set,
                     Tuple, TypeVar)
 
 from orch import comments
@@ -57,12 +56,13 @@ from orch.base import LookupAdapters, base_branch_into, default_branch, recorded
 from orch.branch import branch_name_flow, branch_pr_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
-from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, jq_tostring,
-                         lines_of, plain_number, read_raw, stdout_write, temp_text_file, warn)
+from orch.common import (die, fenced, file_write_atomic, first_line, is_positive_int, lines_of,
+                         plain_number, read_raw, stdout_write, temp_text_file, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import GhFailed, Unparsed, adapter_of, gh_or_die, gh_reason, label_listed
+from orch.gh import (GhFailed, MergedPr, OpenPr, Unparsed, adapter_of, gh_or_die, gh_reason,
+                     label_listed)
 from orch.git import Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket import require_no_open_tickets
@@ -102,14 +102,14 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
     branch = current_branch_or_die(git, code)
     if not gh.pin():
         die(REPO_REMEDY, code)
-    lines = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code)
     try:
-        kept = trust_filter_prs(branch, lines)
+        prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code)
     except Unparsed:
         die("the open PRs from %s could not be read" % branch, code)
+    kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
-    return int(kept[0].split("\t", 1)[0])
+    return kept[0].number
 
 
 # --- one run ------------------------------------------------------------------
@@ -174,92 +174,45 @@ class _Run:
 PR_CLOSE_GRACE = 300
 
 
-class MergedPr(NamedTuple):
-    """A PR merged into the default branch, as a trust-filtered line of the
-    merged-PR read names it: its number, head branch, merge time (a UTC
-    timestamp) and closing issues, the numbers of its
-    closingIssuesReferences - empty for none."""
-
-    number: str
-    head: str
-    merged_at: str
-    closing: Tuple[str, ...]
-
-
-class OpenPr(NamedTuple):
-    """An open PR, as a trust-filtered line of sync detection's read names
-    it: its number, head branch and mergeability - gh's MERGEABLE,
-    CONFLICTING or UNKNOWN."""
-
-    number: str
-    head: str
-    mergeable: str
-
-
-def _pr_fields(line: str, count: int) -> List[str]:
-    """The first <count> tab-separated fields of a trust-filtered PR
-    <line>, each one the line lacks read as ""."""
-    return (line.split("\t") + [""] * count)[:count]
-
-
-def merged_prs_parse(lines: Sequence[str]) -> List[MergedPr]:
-    """The merged-PR read's trust-filtered <lines>, each `<number><TAB>
-    <head branch><TAB><mergedAt><TAB><closing issues>`, the closing issues
-    comma-separated, as MergedPr records in their order. A field a line
-    lacks reads as "", and its closing issues as none."""
-    prs = []
-    for text in lines:
-        number, head, merged_at, closing = _pr_fields(text, 4)
-        issues = tuple(issue for issue in closing.split(",") if issue)
-        prs.append(MergedPr(number, head, merged_at, issues))
-    return prs
-
-
-def open_prs_parse(lines: Sequence[str]) -> List[OpenPr]:
-    """Sync detection's trust-filtered open-PR <lines>, each `<number><TAB>
-    <head branch><TAB><mergeable>`, as OpenPr records in their order. A
-    field a line lacks reads as ""."""
-    return [OpenPr(*_pr_fields(text, 3)) for text in lines]
-
-
 _Pr = TypeVar("_Pr", MergedPr, OpenPr)
 
 
 def prs_by_prefix(prs: Sequence[_Pr], prefix: str) -> List[_Pr]:
-    """The records of <prs>, merged or open, whose head branch starts with
-    <prefix>, in their order; a record with no head branch never matches a
-    non-empty prefix."""
+    """The adapter's records of <prs>, merged or open, whose head branch
+    starts with <prefix>, in their order; a record with no head branch
+    never matches a non-empty prefix."""
     return [record for record in prs if record.head.startswith(prefix)]
 
 
-def pr_close_missed(gh, issue: str, pr: str, merged_at: str, closing: Sequence[str],
-                    default: str, now: float) -> int:
+def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) -> int:
     """The backstop for GitHub's auto-close (#2477). <issue> is open and its
-    work finished - the caller checked both - and PR <pr> merged into
-    <default>, the default branch, at <merged_at>, a UTC timestamp. Closes
-    the issue as completed, with a comment naming the PR and the default
-    branch, when the merge is at least PR_CLOSE_GRACE seconds old at <now>,
-    epoch seconds, and <closing> - the numbers of its
-    closingIssuesReferences - lists <issue>. Labels are left as they are.
+    work finished - the caller checked both - and the PR of <merged>, the
+    adapter's record, merged into <default>, the default branch, at its
+    merge time, a UTC timestamp. Closes the issue as completed, with a
+    comment naming the PR and the default branch, when the merge is at
+    least PR_CLOSE_GRACE seconds old at <now>, epoch seconds, and its
+    closing issues - the numbers of its closingIssuesReferences - list
+    <issue>, compared as the digits each is written as. Labels are left as
+    they are.
     Returns 0 when it closed the issue, 1 on a silent skip, 2 when the close
     failed, after a warning that skips this issue only, 3 when every other
     condition held but the merge is inside the grace period (the caller may
     warn)."""
-    if issue not in closing:
+    if issue not in [str(closing) for closing in merged.closing]:
         return 1
-    merged = iso_epoch(merged_at)
-    if merged is None:
+    merged_epoch = iso_epoch(merged.merged_at)
+    if merged_epoch is None:
         return 1
-    if int(now) - merged < PR_CLOSE_GRACE:
+    if int(now) - merged_epoch < PR_CLOSE_GRACE:
         return 3
     try:
         gh.issue_close(int(issue), reason="completed",
-                       comment="Closed by the orchestrator: PR #%s merged into `%s` with"
+                       comment="Closed by the orchestrator: PR #%d merged into `%s` with"
                                " `Closes #%s`, but GitHub did not close this issue."
-                               % (pr, default, issue))
+                               % (merged.number, default, issue))
     except GhFailed as failed:
-        warn("could not close issue #%s after PR #%s merged: %s"
-             % (issue, pr, gh_reason(failed.stderr)))
+        warn("could not close issue #%s after PR #%d merged: %s"
+             % (issue, merged.number, gh_reason(failed.stderr)))
         return 2
     return 0
 
@@ -277,25 +230,24 @@ def newest_merge(prs: Sequence[MergedPr]) -> Optional[MergedPr]:
 
 
 def pr_close_newest(gh, issue: str, default: str, prs: Sequence[MergedPr],
-                    now: float) -> Tuple[int, str]:
+                    now: float) -> Tuple[int, Optional[int]]:
     """pr_close_missed's status on the newest merge among <prs> - the
     caller's pick of the merged PRs, the ones that may close <issue> - and
-    that merge's PR number; 1 and "" when none has a merge time."""
+    that merge's PR number; 1 and None when none has a merge time."""
     newest = newest_merge(prs)
     if newest is None:
-        return 1, ""
-    status = pr_close_missed(gh, issue, newest.number, newest.merged_at, newest.closing,
-                             default, now)
-    return status, newest.number
+        return 1, None
+    return pr_close_missed(gh, issue, newest, default, now), newest.number
 
 
 def pr_merged_closing_read(cmd: _Run, skip: str,
                            issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The backstop's one read: the default branch, then the PRs merged
     into it since <issue> - the oldest the caller may close - was created,
-    fork PRs dropped (trust_filter_prs), as MergedPr records. None after a
-    warning ending in <skip>, the caller's words for what it gives up, when
-    any read fails."""
+    fork PRs dropped (trust_filter_prs), as the adapter's MergedPr
+    records. None after a warning ending in <skip>, the caller's words for
+    what it gives up, when any read fails or the merged PRs do not
+    parse."""
     default = cmd.default()
     try:
         since = cmd.gh().issue_created_at(int(issue))
@@ -304,16 +256,14 @@ def pr_merged_closing_read(cmd: _Run, skip: str,
              % (issue, gh_reason(failed.stderr), skip))
         return None
     try:
-        raw = cmd.gh().prs_merged_closing(default, since)
+        prs = cmd.gh().prs_merged_closing(default, since)
     except GhFailed as failed:
         warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
         return None
-    try:
-        lines = trust_filter_prs("the merged PRs", raw)
     except Unparsed:
         warn("the merged PRs could not be read: a malformed line - %s" % skip)
         return None
-    return default, merged_prs_parse(lines)
+    return default, trust_filter_prs("the merged PRs", prs)
 
 
 def close_missed_issues(issues: Sequence[str], gh=None, git=None,
@@ -372,12 +322,12 @@ def close_missed_finish(
         return
     default, prs = read
     if number:
-        picked = [merged for merged in prs if merged.number == number]
+        picked = [merged for merged in prs if str(merged.number) == number]
     else:
         picked = [merged for merged in prs if merged.head == branch]
     status, closed = pr_close_newest(cmd.gh(), issue, default, picked, now())
     if status == 3:
-        warn("issue #%s is still open: PR #%s merged less than %d minutes ago - GitHub may yet"
+        warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"
              " close it, and no later sweep will check" % (issue, closed, PR_CLOSE_GRACE // 60))
 
 
@@ -676,14 +626,14 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
-    open_prs = gh_or_die("list the open PRs from %s into %s" % (base, default),
-                         cmd.gh().prs_open, base, default)
     try:
-        kept = trust_filter_prs(base, open_prs)
+        open_prs = gh_or_die("list the open PRs from %s into %s" % (base, default),
+                             cmd.gh().prs_open, base, default)
     except Unparsed:
         die("the open PRs from %s into %s could not be read" % (base, default))
+    kept = trust_filter_prs(base, open_prs)
     if kept:
-        die("a release PR from %s into %s is already open: #%s" % (base, default, kept[0]))
+        die("a release PR from %s into %s is already open: #%d" % (base, default, kept[0].number))
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
@@ -802,25 +752,12 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     return None
 
 
-def listed_body(encoded: str) -> str:
-    """A PR body as the open-PR listing carries it, a JSON string, decoded
-    as `jq -r .` decodes it under a `$(...)` capture: every trailing newline
-    dropped. A body that decodes to an array or object is written as jq's
-    tostring writes it, compact on one line, where `jq -r` would pretty-print
-    it: GitHub answers neither here. Unparsed when it is no JSON."""
-    try:
-        value = json.loads(encoded)
-    except ValueError:
-        raise Unparsed("a body that is no JSON") from None
-    return jq_tostring(value).rstrip("\n")
-
-
 def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     """`pr read <issue> <file>`: writes the body of the open PR whose body
     opens with the issue line `Closes #<issue>` or `Refs #<issue>` (the
     newest, where several do), a `---` line, then its diff, to <file>. One
-    listing carries every body; only the winner's diff is read apart. Every
-    listed line must read, whichever issue its body names. A fork PR is
+    listing carries every body; only the winner's diff is read apart. The
+    whole listing must parse, whichever issue each body names. A fork PR is
     ignored, with one stderr line, as the Trust module's PR filter words
     it."""
     if len(args) != 2:
@@ -830,33 +767,18 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         die("not an issue number: " + issue_text)
     # The number without its leading zeros: 012 is issue 12, never octal.
     issue = int(issue_text)
-    unread = "the open PRs for issue #%d could not be read" % issue
-    lines = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies)
-    named: List[str] = []
-    bodies: Dict[int, str] = {}
+    try:
+        prs = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies)
+    except Unparsed:
+        die("the open PRs for issue #%d could not be read" % issue)
     wanted = ("Closes #%d" % issue, "Refs #%d" % issue)
-    for line in lines:
-        # As bash's `IFS=$'\t' read -r pr enc flag` splits it: a run of tabs
-        # is one separator, the last field takes the rest.
-        fields = re.split(r"\t+", line.strip("\t"), maxsplit=2) + ["", ""]
-        number, encoded, flag = fields[:3]
-        if not number:
-            continue
-        if not is_positive_int(number) or flag not in ("true", "false"):
-            die(unread)
-        try:
-            body = listed_body(encoded)
-        except Unparsed:
-            die(unread)
-        if first_line(body) in wanted:
-            named.append("%d\t%s" % (int(number), flag))
-            bodies[int(number)] = body
+    named = [pr for pr in prs if first_line(pr.body) in wanted]
     kept = trust_filter_prs("#%d" % issue, named)
     if not kept:
         die("no open PR closes or refers to issue #%d" % issue)
-    found = int(kept[0])
-    diff = gh_or_die("read the diff of PR #%d" % found, cmd.gh().pr_diff, found)
-    text = (bodies[found] + "\n\n---\n" + diff).rstrip("\n") + "\n"
+    found = kept[0]
+    diff = gh_or_die("read the diff of PR #%d" % found.number, cmd.gh().pr_diff, found.number)
+    text = (found.body + "\n\n---\n" + diff).rstrip("\n") + "\n"
     if not file_write_atomic(path, text):
         die("could not write " + path)
     return None
