@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.60
+
+The git-backed branch-noun, branch-sync and git-adapter tests now copy repositories built once per module, with no behaviour change.
+
 ## 7.3.59
 
 The phase table and its pure queries move out of the handoff module into a new leaf module, `orch.phases`, which imports nothing from the `orch` package. Its rows are a `PhaseRow` named tuple read by field, and a new `phase_row` lookup returns a phase's row. Flow state and the autopilot noun now import the phase list at the top of their modules, dropping the function-local imports that dodged an import cycle. Every command's output, message and exit code is unchanged.
