@@ -328,7 +328,7 @@ def _fence_measure(line: str) -> Tuple[str, str, int]:
     return text, char, _run_of(text, char)
 
 
-def _opens(char: str, run: int) -> bool:
+def _opener_shaped(char: str, run: int) -> bool:
     """Whether a measured line of first character <char> and leading run
     <run> is shaped as a fence opener: a run of at least three backticks or
     tildes."""
@@ -355,7 +355,7 @@ def fenced(lines: Iterable[str]) -> List[int]:
                 states.append(FENCE_DELIMITER)
             else:
                 states.append(IN_FENCE)
-        elif _opens(char, run):
+        elif _opener_shaped(char, run):
             fence_char, fence_len = char, run
             states.append(FENCE_DELIMITER)
         else:
@@ -369,7 +369,7 @@ def fence_info(line: str) -> str:
     run; "" for a line not shaped as an opener. It reads the line alone, so
     pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
     text, char, run = _fence_measure(line)
-    return trim(text[run:]) if _opens(char, run) else ""
+    return trim(text[run:]) if _opener_shaped(char, run) else ""
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:
