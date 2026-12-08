@@ -24,6 +24,7 @@ from orch.common import (
     die,
     exclude_line,
     file_lines,
+    frontmatter_end,
     lines_of,
     lines_print,
     mkdir_p_or_die,
@@ -446,15 +447,6 @@ def agent_role_of(name: str) -> Optional[str]:
     return None
 
 
-def _frontmatter_end(lines: List[str]) -> int:
-    """The index of the line closing the frontmatter of an agent file of
-    <lines>, or len(lines) when none closes it; 0 when <lines> opens with no
-    frontmatter."""
-    if not lines or lines[0] != "---":
-        return 0
-    return next((i for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
-
-
 # The host whose subagent types agent definition prints: only Antigravity
 # defines an agent at call time.
 DEFINITION_HOST = "antigravity"
@@ -469,7 +461,7 @@ def _description(lines: List[str]) -> Optional[str]:
     """The description: value in the frontmatter of an agent file of
     <lines>; None unless exactly one description: line holds it, non-empty
     and whole - no block scalar, no indented line carrying it on."""
-    frontmatter = lines[1:_frontmatter_end(lines)]
+    frontmatter = lines[1:frontmatter_end(lines)]
     at = [i for i, line in enumerate(frontmatter) if line.startswith("description:")]
     if len(at) != 1:
         return None
@@ -569,7 +561,7 @@ def _translate_tools_in_place(lines: List[str]) -> None:
     order; raises UntranslatableAgentError when there is no such line, it holds no
     flow list, or the list names a tool ANTIGRAVITY_TOOL_MAP has no name
     for."""
-    end = _frontmatter_end(lines)
+    end = frontmatter_end(lines)
     at = next((i for i in range(1, end) if lines[i].startswith("tools:")), None)
     if at is None:
         raise UntranslatableAgentError("has no tools: line (%s)" % _TOOLS_WANT, _TOOLS_PART)
