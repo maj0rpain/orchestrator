@@ -276,7 +276,7 @@ def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, capsys)
 def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
         root, seed, capsys):
     # The retry that finishes it is the pr-close case of
-    # test_redo_review_resumed_after_a_death_at_one_of_four_steps_finishes_once.
+    # test_redo_review_resumed_after_a_death_at_any_step_finishes_once.
     reviewing(root, seed, iteration=1, budget=1)
     flat = record(root, 1, *STOPPED)
     git = checkout(root, BRANCH)
@@ -949,7 +949,7 @@ def _rejected_push(root, seed, git):
     _failing("adapter_pr_close"), _rejected_push, _failing("adapter_issue_reopen"),
     _taken_review_folder,
 ], ids=["pr-close", "branch-push", "ticket-reopen", "review-retire"])
-def test_redo_review_resumed_after_a_death_at_one_of_four_steps_finishes_once(
+def test_redo_review_resumed_after_a_death_at_any_step_finishes_once(
         root, seed, capsys, death):
     reviewing(root, seed)
     record(root, 5, *STOPPED)
