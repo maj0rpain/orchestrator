@@ -901,10 +901,10 @@ def archived(main, slug):
 
 
 def archived_clash(main, slug, n):
-    """The <n>-th clash directory of <slug>'s flow under the archive of the
-    main checkout at <main>: archived's directory with -<n> appended, the
-    name an archive takes when that directory, and each clash before it, is
-    already taken."""
+    """The clash directory suffixed -<n> of <slug>'s flow under the archive
+    of the main checkout at <main>: archived's directory with -<n> appended,
+    the name an archive takes when that directory, and each lower suffix
+    from -2, is already taken."""
     base = archived(main, slug)
     return base.with_name("%s-%d" % (base.name, n))
 
