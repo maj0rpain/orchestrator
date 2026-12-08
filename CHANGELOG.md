@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.62
+
+Eight of `ticket reclaim`'s guard cases, and its detached-checkout and unreadable-state refusals, now run on FakeGit through the ticket noun's entry, each asserting its exact exit code, stdout and stderr, instead of building a real repository and a ticket worktree only to watch reclaim refuse. Two guard cases, one per arm of the guard, stay on real git to prove a refusal discards nothing. This saves about 0.4 s per suite run. No behaviour change.
+
+Corrected nineteen comments, docstrings and `orch.sh help` entries that had
+drifted from the code. The `issue comments`, `pr comments` and `spec comments`
+help entries now say they write every trusted comment, dropping other
+authors' comments with an `orch:` line on stderr, and the `spec-review apply`
+entry says where the issue comes from in each mode.
+
 ## 7.3.61
 
 The dispatch tests no longer re-run each noun's behaviour through `orch.sh`: they keep only the end-to-end checks of `orch.sh`'s python3 check and its handoff of every argument to the package, saving about 3.4 s of suite CPU. An in-process routing table in the entry-point tests now runs the package's entry `main` for every noun `cli.main` routes, plus `health`, and checks each noun's own line; the removed nouns `mp-skill` and `suite-cost` are proven unknown commands in-process, and the git adapter's tests read a padded config value back trimmed and a local value over a global one against a real repository. No behaviour change.
