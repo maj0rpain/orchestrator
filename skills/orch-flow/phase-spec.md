@@ -127,8 +127,8 @@ prints `spec`.
    The fresh session's round check runs round k+1. Round n runs to
    completion in its session, and the phase goes on to step 5 there.
 5. Run `bash "$ORCH" breakdown state <spec issue>` first, with the spec issue
-   from `bash "$ORCH" state get issue`. It prints one word, and exits non-zero
-   when it cannot answer (relay its message and stop).
+   from `bash "$ORCH" state get issue`. It prints one word, and exits 2 when
+   GitHub cannot be read (relay its message and stop).
 
    **`complete`** means the issue already has a whole ticket breakdown - as for
    a blueprint adopted at init, one a step-0c rewrite kept, or one published
@@ -152,9 +152,8 @@ prints `spec`.
    A step-0c rewrite or a step-4 review that retired the breakdown also
    lands here.
 
-   **Any other exit** means GitHub could not be read, or the command was
-   misused: stop, leaving the state where it is, say what blocked, and offer
-   `/orchestrator:abort`.
+   **Exit 2** means GitHub could not be read: stop, leaving the state
+   where it is, say what blocked, and offer `/orchestrator:abort`.
 6. Invoke the `orch-handoff` skill for `02-spec.md`; validate it with
    `bash "$ORCH" handoff validate "$(bash "$ORCH" handoff path implement)"`,
    fixing and re-validating until it passes.
