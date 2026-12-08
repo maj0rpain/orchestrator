@@ -588,8 +588,8 @@ class Git:
             line = run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
             return line or COULD_NOT["dirty_paths_at"]
         paths: List[str] = []
-        for path, source in _status_records(run.stdout):
-            paths.append(path)
+        for dirty, source in _status_records(run.stdout):
+            paths.append(dirty)
             if source is not None:
                 paths.append(source)
         return paths
