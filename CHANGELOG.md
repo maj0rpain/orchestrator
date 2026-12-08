@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.51
+
+The autopilot concept that other modules read when they load - whether this is an autopilot session, the autopilot directory, the UTC stamps, every Limit pause file and the GitHub limit record - now lives in its own concept module, `orch.autopilot_session`. The plan's `## Autopilot` block report moved into `orch.handoff`, and the session log append moved into `orch.session_log`. Importing gh, liveness, trust, checkout, pr, phase, spec, spec review, doctor or handoff no longer loads the 2000-line autopilot noun, and the noun now imports its collaborators at module top, with no function-local imports and no `TYPE_CHECKING` block. Every command's output, exit codes, messages and pause files are unchanged.
+
 ## 7.3.50
 
 The gh adapter's five PR listings - the open PRs from a branch, with their bodies and with their mergeability, the merged PRs from a branch and with their closing issues - now answer typed records (`ListedPr`, `OpenPrBody`, `OpenPr`, `MergedPrHead`, `MergedPr`) instead of tab-joined lines. Each listing's one parser sits beside its `--jq` expression, the gh fake builds the same records straight from its store without emulating jq, the fork-PR filter takes and returns records, and callers read named fields. ADR-0033 is amended to say adapter operations answer typed records where their callers read fields. Every `orch.sh` command's output, exit codes and messages are unchanged.
