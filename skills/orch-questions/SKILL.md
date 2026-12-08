@@ -99,11 +99,11 @@ next issue.
 
 After the last batch:
 
-- For each `stop` issue, show the stop comment (read with `bash "$ORCH" issue
-  comments <issue> <file>`; its URL is on the listing line), including the
-  detail it holds, the session log path when it names one. Offer to run
-  `bash "$ORCH" autopilot resume <issue>`, which lets the watcher retry the
-  phase, confirmed per issue.
+- For each `stop` issue whose URL field is not empty, show the stop comment
+  (read with `bash "$ORCH" issue comments <issue> <file>`; its URL is on the
+  listing line), including the detail it holds, the session log path when it
+  names one. Offer to run `bash "$ORCH" autopilot resume <issue>`, which lets
+  the watcher retry the phase, confirmed per issue.
 - For each `stop` issue whose URL field is empty, there is no stop comment
   to show - for example, its stop's relabel landed but its comment post
   failed. Say so, show the phase alone, and still offer `bash "$ORCH"
