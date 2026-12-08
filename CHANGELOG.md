@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.64
+
+Five skill passages now say what the code does: the spec review's "A retire holds for every later round" bullet says a later round with no edit applied records **Not checked - no edit applied**; the review termination reference's `failing` bullet gives the **Required check** meaning, every check on the PR's head commit when the base branch's protection names none; the `03-implement.md` handoff template says `pr open` writes `Closes #<issue>` into the default branch and `Refs #<issue>` into any other base; the spec-phase reference says step 5 sees `breakdown state` print `none` after a retire; and `/orchestrator:questions` handles a `stop` line with an empty URL field, showing the phase alone and still offering `autopilot resume`. No behaviour change.
+
 ## 7.3.63
 
 A quick implementation rerun after a ticket breakdown that failed partway now finishes it: the quick-implement skill's step 3 reads `breakdown state` first, as the flow's spec phase does, and on `partial` publishes the rest of the saved draft rather than working a partial ticket frontier. On `complete` it still reads `ticket exists` for a published or collapsed breakdown, and, when a retire died before removing the save point, stops and names `ticket retire` as the repair. Step 2 now says truthfully what a rerun does after the spec review retired the breakdown and the new one failed.
