@@ -1,22 +1,20 @@
-"""orch.sh's handoff of a noun to the orch package, run as `python3 -m orch`
-would be, through the entry script orch_entry.py (ADR-0067), end to end: each
-check runs `orch.sh issue <verb>`, `orch.sh finding-triage <verb>`, `orch.sh
-verification <verb>`, `orch.sh audit <verb>`, `orch.sh review-pass <verb>`,
-`orch.sh spec-review <verb>`, `orch.sh breakdown <verb>`, `orch.sh spec
-<verb>`, `orch.sh glossary <verb>`, `orch.sh parallel show`, `orch.sh route
-show`, `orch.sh agent <verb>`, `orch.sh slug <text>`, `orch.sh status`,
-`orch.sh init <slug>`, `orch.sh archive`, `orch.sh phase <verb>`, `orch.sh
-handoff <verb>`, `orch.sh redo <op>`, `orch.sh ticket <verb>`, `orch.sh
-ticket-worktree <verb>`, `orch.sh pr <verb>`, `orch.sh autopilot <verb>`,
-`orch.sh side-checkout <verb>`, `orch.sh repo show`, `orch.sh default-branch`,
-`orch.sh base <verb>` or `orch.sh help` (and its spellings) as a command, in a
-checkout under tmp_path, against a fake store seeded in the layout
-orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set."""
+"""orch.sh end to end, run through a real bash and python3: its python3
+check, and its handoff of every argument to the orch package, run as `python3
+-m orch` would be, through the entry script orch_entry.py (ADR-0067) - the
+exit status passed through, the PATH python3 with site-packages disabled, a
+caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
+colon, a symlinked install, help's text and the deaths outside a checkout. Each
+noun's own behaviour is asserted in-process in its own test module, and
+test_entry_point.py routes every noun; the few checks here that need a real
+process ride on a noun: a real git history, two streams interleaved, a live
+run stopped, SIGPIPE. The other Python entry scripts' below-3.9 refusals run
+here too. Each run is in a checkout under tmp_path, against a fake store
+seeded in the layout orch.gh_fake's module docstring states, with
+ORCH_GH_FAKE_STORE set."""
 from __future__ import annotations
 
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -25,16 +23,12 @@ from pathlib import Path
 import pytest
 
 from conftest import (
-    AUDIT_FIXTURES,
-    CLAUDE,
     GLOBAL_CONFIG,
     VERIFICATION_KNOBS,
     both_markers,
     committed,
-    flow_state,
     git_repo,
     gone,
-    hold_flow,
     origin_clone,
     path_without,
     run_git,
@@ -43,9 +37,7 @@ from conftest import (
     verification_records,
     verification_store,
     worktree_add,
-    wt_path,
 )
-from test_agent import sync_report
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -86,31 +78,6 @@ def orch_sh(tmp_path, cwd, seed, *args, path=None, knobs=None, unset=(), joined=
         path=path, knobs={"ORCH_GH_FAKE_STORE": seed.store, **(knobs or {})}, unset=unset,
         joined=joined,
     )
-
-
-
-
-
-def test_issue_fetch_writes_the_body_through_the_dispatch(tmp_path, repo, seed):
-    seed.issue(12, "open", "bug")
-    seed.body(12, "# Spec\r\n\r\nThe body.")
-    out = tmp_path / "body.md"
-
-    answer = orch_sh(tmp_path, repo, seed, "issue", "fetch", "12", str(out))
-
-    assert answer == ("", "", 0)
-    assert out.read_text() == "# Spec\n\nThe body.\n"
-
-
-def test_issue_comment_posts_the_file_through_the_dispatch(tmp_path, repo, seed):
-    seed.issue(12, "open")
-    note = tmp_path / "note.md"
-    note.write_text("A note.\n")
-
-    answer = orch_sh(tmp_path, repo, seed, "issue", "comment", "12", str(note))
-
-    assert answer == ("", "", 0)
-    assert seed.comments_of(12) == ["A note.\n"]
 
 
 def test_issue_ready_exits_2_when_github_cannot_answer(tmp_path, repo, seed):
@@ -179,18 +146,6 @@ OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh 
 GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 
 
-def test_an_unknown_noun_dies_naming_help(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "bogus", "verb") == (
-        "", "orch: unknown command: bogus (run 'orch.sh help')\n", 1)
-
-
-@pytest.mark.parametrize("argv", [("mp-skill", "to-spec"), ("suite-cost", "run", "--", "true")],
-                         ids=["mp-skill", "suite-cost"])
-def test_a_removed_noun_is_an_unknown_command(tmp_path, repo, seed, argv):
-    assert orch_sh(tmp_path, repo, seed, *argv) == (
-        "", "orch: unknown command: %s (run 'orch.sh help')\n" % argv[0], 1)
-
-
 def test_help_names_no_suite_cost(tmp_path, repo, seed):
     out, _, code = orch_sh(tmp_path, repo, seed, "help")
 
@@ -203,14 +158,6 @@ def outside(tmp_path):
     path = tmp_path / "outside"
     path.mkdir()
     return os.path.realpath(str(path))
-
-
-@pytest.mark.parametrize("argv", [("status",), ("help",), ("bogus",), ()],
-                         ids=["noun", "help", "unknown-noun", "no-noun"])
-def test_outside_a_checkout_every_run_dies_with_the_not_in_a_repo_line(
-        tmp_path, outside, seed, argv):
-    assert orch_sh(tmp_path, outside, seed, *argv, knobs={"OLDPWD": ""}) == (
-        "", OUTSIDE % (outside, GENERIC_REMEDY), 1)
 
 
 def test_an_oldpwd_inside_a_linked_worktree_names_that_worktree_s_toplevel(
@@ -251,22 +198,6 @@ def test_without_python3_a_run_outside_a_checkout_gets_the_python3_refusal(
 
 
 # --- finding-triage ----------------------------------------------------------
-
-
-def test_finding_triage_apply_closes_the_finding_through_the_dispatch(tmp_path, repo, seed):
-    seed.issue(5, "open", "review:nit", "needs-triage", "bug")
-    seed.body(5, "**Axis:** Spec\n")
-    note = tmp_path / "note.md"
-    note.write_text("Fixed by abc1234 on main.\n")
-
-    answer = orch_sh(tmp_path, repo, seed, "finding-triage", "apply", "5", "close-fixed",
-                     "--comment-file", str(note))
-
-    assert answer == ("", "", 0)
-    assert seed.comments_of(5) == [
-        "> *This was generated by AI during triage.*\n\nFixed by abc1234 on main.\n"]
-    assert (seed.state_of(5), seed.reason_of(5)) == ("CLOSED", "completed")
-    assert sorted(seed.labels_of(5)) == ["bug", "review:nit"]
 
 
 def test_finding_triage_scan_reads_a_real_history_fetched_from_a_bare_origin(tmp_path, seed):
@@ -371,93 +302,7 @@ def test_help_lists_both_verification_verbs_and_no_runner_entry_point(tmp_path, 
         assert name not in out
 
 
-# --- audit -------------------------------------------------------------------
-
-
-
-def test_audit_begin_makes_the_run_directory_recording_head_through_the_dispatch(
-        tmp_path, repo, seed):
-    head = committed(repo, {"README.md": "readme\n"}, "first")
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "audit", "begin", "docs")
-
-    run = Path(out.rstrip("\n"))
-    assert (err, code) == ("", 0)
-    assert run.parent == repo / ".orchestrator" / "audit" and run.name.startswith("docs-")
-    assert (run / "record").read_text() == "kind docs\ncommit %s\n" % head
-
-
-def test_audit_report_writes_the_golden_page_through_the_dispatch(tmp_path, repo, seed):
-    page = tmp_path / "report.html"
-
-    answer = orch_sh(tmp_path, repo, seed, "audit", "report",
-                     str(AUDIT_FIXTURES / "none"), str(page))
-
-    assert answer == ("%s\n" % page, "", 0)
-    assert page.read_bytes() == (AUDIT_FIXTURES / "none.html").read_bytes()
-
-
-def test_audit_file_files_one_finding_through_the_dispatch(tmp_path, repo, seed):
-    committed(repo, {"README.md": "readme\n"}, "first")
-    seed.next_issue(31)
-    finding = tmp_path / "finding.md"
-    finding.write_text("The README names a flag that is gone.\n")
-
-    answer = orch_sh(tmp_path, repo, seed, "audit", "file", "README names a gone flag",
-                     "--category", "documentation", "--finding-file", str(finding),
-                     "--location", "README.md:1")
-
-    assert answer == ("31\n", "", 0)
-    assert seed.title_of(31) == "README names a gone flag"
-    assert sorted(seed.labels_of(31)) == ["documentation", "needs-triage"]
-
-
-def test_audit_file_run_files_a_run_s_pick_through_the_dispatch(tmp_path, repo, seed, full_run):
-    seed.next_issue(40)
-
-    answer = orch_sh(tmp_path, repo, seed, "audit", "file", "--run", str(full_run), "2")
-
-    assert answer == ("2\t40\tfiled\n", "", 0)
-    assert seed.title_of(40) == "Deepen d.sh"
-
-
 # --- review-pass -------------------------------------------------------------
-
-
-@pytest.fixture
-def review_branch(repo, seed):
-    """The repository, committed, on quick/12-foo, its default branch main."""
-    committed(repo, {"README.md": "readme\n"}, "first")
-    run_git(repo, "checkout", "-q", "-b", "quick/12-foo")
-    seed.default_branch("main")
-    return repo
-
-
-def test_review_pass_begin_prints_the_first_prefix_through_the_python_noun(
-        tmp_path, review_branch, seed):
-    answer = orch_sh(tmp_path, review_branch, seed, "review-pass", "begin", "12",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("%s/iteration-01\n" % (
-        review_branch / ".orchestrator" / "review-pass" / "quick" / "12-foo"), "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_review_pass_known_items_writes_the_file_through_the_python_noun(
-        tmp_path, review_branch, seed):
-    seed.issue(12, "open")
-    seed.comment(12, "pat", "2026-10-01T09:00:00Z", "Spec ruling: Retry once.")
-    seed.pr(57, "open", "quick/12-foo", "main")
-    seed.pr_body(57, "Closes #12\n\n## Deviations\n\n- Kept the old cache\n")
-    known = tmp_path / "known.md"
-
-    answer = orch_sh(tmp_path, review_branch, seed, "review-pass", "known-items", "12",
-                     str(known), path=python3_shim(tmp_path))
-
-    assert answer == ("", "", 0)
-    assert known.read_text() == ("## Deviations\n- Kept the old cache\n"
-                                 "## Known items\n- Retry once. - spec ruling\n")
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
 def test_help_lists_both_review_pass_verbs(tmp_path, repo, seed):
@@ -471,101 +316,6 @@ def test_help_lists_both_review_pass_verbs(tmp_path, repo, seed):
 
 # --- spec-review -------------------------------------------------------------
 
-# A one-item round: the Fidelity lens's one finding, its one minor edit.
-SPEC_REVIEW_BATCH = """@@ lens fidelity ran
-@@ lens consistency not-run skipped
-@@ lens testability not-run skipped
-@@ lens implementability not-run skipped
-
-@@ item 1 fidelity apply minor
-@@ finding fidelity 1
-@@ summary Alpha primed
-@@ anchor
-Alpha line.
-@@ replace
-Alpha prime line.
-@@ end
-"""
-
-
-def spec_round(repo):
-    """A standalone review's round directory for issue #14 under <repo>,
-    holding the body, the comments, the one-item batch and its lens file."""
-    d = repo.resolve() / ".orchestrator" / "spec-review" / "14"
-    d.mkdir(parents=True)
-    (d / "spec.md").write_text("Alpha line.\n")
-    (d / "comments.md").write_text("")
-    (d / "batch.md").write_text(SPEC_REVIEW_BATCH)
-    (d / "lens-fidelity.md").write_text("@@ finding 1\nAlpha is stale.\n")
-    return d
-
-
-def test_spec_review_begin_resets_the_round_directory_through_the_python_noun(
-        tmp_path, repo, seed):
-    d = spec_round(repo)
-
-    answer = orch_sh(tmp_path, repo, seed, "spec-review", "begin", "14",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("%s/\n" % d, "", 0)
-    assert list(d.iterdir()) == []
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_review_check_saves_the_view_through_the_python_noun(tmp_path, repo, seed):
-    d = spec_round(repo)
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "spec-review", "check", str(d),
-                             path=python3_shim(tmp_path))
-
-    assert code == 0
-    assert out.endswith("### Minor edits\n\n- **1** - Fidelity: Alpha primed\n")
-    assert (d / "view.md").read_text() == out
-    assert err.startswith("batch.md passes: 1 items, 1 anchors")
-    assert err.endswith("; it is saved in %s/view.md\n" % d)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_review_apply_publishes_the_round_through_the_python_noun(tmp_path, repo, seed):
-    d = spec_round(repo)
-    seed.issue(14, "open")
-    seed.body(14, "Alpha line.\n")
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "spec-review", "apply", str(d),
-                             "recommended", "--round", "1/1", "--issue", "14",
-                             path=python3_shim(tmp_path))
-
-    assert (code, err) == (0, "")
-    assert seed.body_of(14) == "Alpha prime line.\n"
-    assert seed.comments_of(14) == [(d / "changelog.md").read_text()]
-    assert (d / "round-complete").exists()
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_review_wait_counts_the_lenses_back_through_the_python_noun(
-        tmp_path, repo, seed):
-    d = spec_round(repo)
-
-    answer = orch_sh(tmp_path, repo, seed, "spec-review", "wait", str(d), "fidelity",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("lenses back: fidelity 1\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_review_prompt_prints_the_lens_s_lines_through_the_python_noun(
-        tmp_path, repo, seed):
-    d = spec_round(repo)
-
-    answer = orch_sh(tmp_path, repo, seed, "spec-review", "prompt", str(d), "consistency",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("Spec body: {d}/spec.md\nComments: {d}/comments.md\n"
-                      "Glossary: none\nADR directory: none\nSettled: none\n"
-                      "Findings file: {d}/lens-consistency.md\n".format(d=d),
-                      "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
 
 def test_help_lists_all_five_spec_review_verbs(tmp_path, repo, seed):
     out, err, code = orch_sh(tmp_path, repo, seed, "help")
@@ -576,131 +326,7 @@ def test_help_lists_all_five_spec_review_verbs(tmp_path, repo, seed):
         "begin", "check", "wait", "prompt", "apply", "apply"]
 
 
-# --- breakdown ---------------------------------------------------------------
-
-def test_breakdown_state_reads_the_spec_s_tickets_through_the_python_noun(tmp_path, repo, seed):
-    seed.issue(50, "open")
-    seed.issue(60, "open")
-    seed.sub_issue(50, 60)
-
-    answer = orch_sh(tmp_path, repo, seed, "breakdown", "state", "50",
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("complete\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
 # --- spec --------------------------------------------------------------------
-
-@pytest.fixture
-def spec_flow(repo, seed):
-    """The repository, a flow at the spec phase on issue #14, its issue open
-    with a body: the repository's resolved path."""
-    flow_state(repo, "spec", 14)
-    seed.issue(14, "open")
-    seed.body(14, "The spec.")
-    return repo.resolve()
-
-
-def test_spec_fetch_writes_the_flow_issue_s_body_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    out = tmp_path / "spec.md"
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "fetch", str(out),
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("", "", 0)
-    assert out.read_text() == "The spec.\n"
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_update_replaces_the_flow_issue_s_body_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    body = tmp_path / "spec.md"
-    body.write_text("The new spec.\n")
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "update", str(body),
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("", "", 0)
-    assert seed.body_of(14) == "The new spec.\n"
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_comment_posts_on_the_flow_issue_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    note = tmp_path / "note.md"
-    note.write_text("A note.\n")
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "comment", str(note),
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("", "", 0)
-    assert seed.comments_of(14) == ["A note.\n"]
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_comments_writes_the_flow_issue_s_comments_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    seed.comment(14, "pat", "2026-09-02T11:30:00Z", "A follow-up.")
-    out = tmp_path / "comments.md"
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "comments", str(out),
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("", "", 0)
-    assert out.read_text() == "<!-- comment @pat 2026-09-02T11:30:00Z -->\nA follow-up.\n"
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_pause_writes_the_marker_and_the_block_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "pause", knobs=CLAUDE,
-                     path=python3_shim(tmp_path))
-
-    assert answer == ("Spec #14 written. The spec review runs in a fresh session.\n\n"
-                      "  Next: /clear, then /orchestrator:next\n", "", 0)
-    assert (spec_flow / ".orchestrator" / "handoff" / "spec-paused").read_text() == "14\n"
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_round_dir_makes_the_round_ready_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "round-dir", "1/2",
-                     path=python3_shim(tmp_path))
-
-    rounds = spec_flow / ".orchestrator" / "spec-rounds"
-    assert answer == ("%s/1/\n" % rounds, "", 0)
-    assert list((rounds / "1").iterdir()) == []
-    assert (spec_flow / ".orchestrator" / "handoff" / "spec-round").read_text() == "14 1 2\n"
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_round_reads_the_round_marker_through_the_python_noun(tmp_path, spec_flow, seed):
-    handoff = spec_flow / ".orchestrator" / "handoff"
-    handoff.mkdir()
-    (handoff / "spec-round").write_text("14 2 3\n")
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "round", path=python3_shim(tmp_path))
-
-    assert answer == ("2 3\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_spec_pause_round_in_an_autopilot_flow_frees_the_claim_through_the_python_noun(
-        tmp_path, spec_flow, seed):
-    seed.issue(14, "open", "orch:spec", "orch:running")
-    seed.claim(14)
-
-    answer = orch_sh(tmp_path, spec_flow, seed, "spec", "pause", "--round", "1/2",
-                     knobs=dict(CLAUDE, ORCH_AUTOPILOT="1"), path=python3_shim(tmp_path))
-
-    assert answer == ("Spec review round 1 of 2 applied. Round 2 runs in a fresh session.\n\n"
-                      "  Next: /clear, then /orchestrator:next\n", "", 0)
-    assert (spec_flow / ".orchestrator" / "handoff" / "spec-round").read_text() == "14 2 2\n"
-    assert seed.labels_of(14) == ["orch:spec"]
-    assert seed.claim_held(14) is False
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
 def test_help_lists_every_spec_verb(tmp_path, repo, seed):
@@ -722,42 +348,6 @@ def git_config(tmp_path, repo, *args):
     run_git(repo, "config", *args, env=env)
 
 
-def test_parallel_show_prints_the_default_cap_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "parallel", "show", path=python3_shim(tmp_path),
-                     unset=GLOBAL_CONFIG)
-
-    assert answer == ("3\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_parallel_show_prints_a_padded_cap_trimmed_through_the_python_noun(
-        tmp_path, repo, seed):
-    git_config(tmp_path, repo, "orchestrator.parallel", " 5")
-
-    assert orch_sh(tmp_path, repo, seed, "parallel", "show", unset=GLOBAL_CONFIG) == (
-        "5\n", "", 0)
-
-
-def test_route_show_reads_the_global_route_and_the_local_one_over_it(tmp_path, repo, seed):
-    git_config(tmp_path, repo, "--global", "orchestrator.route", "quick")
-    global_only = orch_sh(tmp_path, repo, seed, "route", "show", path=python3_shim(tmp_path),
-                          unset=GLOBAL_CONFIG)
-    git_config(tmp_path, repo, "orchestrator.route", "blueprint")
-
-    assert global_only == ("quick\n", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "route", "show", unset=GLOBAL_CONFIG) == (
-        "blueprint\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_route_show_prints_a_padded_route_trimmed_through_the_python_noun(
-        tmp_path, repo, seed):
-    git_config(tmp_path, repo, "orchestrator.route", "flow ")
-
-    assert orch_sh(tmp_path, repo, seed, "route", "show", unset=GLOBAL_CONFIG) == (
-        "flow\n", "", 0)
-
-
 def test_help_lists_parallel_show_beside_base_and_route_show(tmp_path, repo, seed):
     out, err, code = orch_sh(tmp_path, repo, seed, "help")
     lines = out.splitlines()
@@ -777,16 +367,6 @@ FLOW_ENTRY = "**Flow**:\nOne run of the pipeline.\n"
 ROUND_ENTRY = "- **Round**: One review of the spec.\n  _Avoid_: pass.\n"
 
 
-def test_glossary_terms_lists_the_root_glossary_s_terms_through_the_python_noun(
-        tmp_path, repo, seed):
-    (repo / "GLOSSARY.md").write_text(GLOSSARY)
-
-    answer = orch_sh(tmp_path, repo, seed, "glossary", "terms", path=python3_shim(tmp_path))
-
-    assert answer == ("Flow\nRound\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
 def test_glossary_show_warns_of_a_missing_term_after_the_entries_it_found(
         tmp_path, repo, seed):
     (repo / "GLOSSARY.md").write_text(GLOSSARY)
@@ -797,19 +377,6 @@ def test_glossary_show_warns_of_a_missing_term_after_the_entries_it_found(
     assert answer == (FLOW_ENTRY + "\n" + ROUND_ENTRY
                       + "orch: no glossary entry for 'Nonesuch'\n"
                       "orch: no glossary entry for 'Other'\n", "", 1)
-
-
-def test_glossary_match_prints_the_entries_a_file_mentions_through_the_python_noun(
-        tmp_path, repo, seed):
-    (repo / "GLOSSARY.md").write_text(GLOSSARY)
-    text = tmp_path / "text.md"
-    text.write_text("Each\nPASS of the review.\n")
-
-    answer = orch_sh(tmp_path, repo, seed, "glossary", "match", str(text),
-                     path=python3_shim(tmp_path))
-
-    assert answer == (ROUND_ENTRY, "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
 def test_help_lists_the_glossary_verbs_and_the_entry_grammar(tmp_path, repo, seed):
@@ -881,172 +448,6 @@ def test_autopilot_up_py_below_python_3_9_refuses_before_any_docker_call(tmp_pat
     assert not store.exists()
 
 
-def test_agent_roles_prints_the_canonical_roles_through_the_python_noun(tmp_path, repo, seed):
-    answer = orch_sh(tmp_path, repo, seed, "agent", "roles", path=python3_shim(tmp_path),
-                     unset=GLOBAL_CONFIG)
-
-    assert answer == (
-        "implementer\nlens\nreviewer\nfixer\ncloser\nresolver\nauditor\n", "", 0
-    )
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_agent_set_get_show_and_clear_round_trip_through_the_python_noun(tmp_path, repo, seed):
-    path = python3_shim(tmp_path)
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "set", "implementer",
-                   "--model", "sonnet", "--effort", "high",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "set", "lens",
-                   "--model", "opus", "--global",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "get", "implementer",
-                   path=path, unset=GLOBAL_CONFIG) == ("model sonnet\neffort high\n", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "get", "lens",
-                   path=path, unset=GLOBAL_CONFIG) == ("model opus\neffort inherit\n", "", 0)
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "agent", "show",
-                             path=path, unset=GLOBAL_CONFIG)
-    assert (err, code) == ("", 0)
-    lines = out.splitlines()
-    assert "implementer model sonnet (local) effort high (local)" in lines
-    assert "lens model opus (global) effort inherit (inherit)" in lines
-    assert "junie implementer model inherit (inherit) effort inherit (inherit)" in lines
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "clear", "lens", "--global",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "get", "implementer",
-                   path=path, unset=GLOBAL_CONFIG) == ("model inherit\neffort inherit\n", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "agent", "get", "lens",
-                   path=path, unset=GLOBAL_CONFIG) == ("model inherit\neffort inherit\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n" * 9
-
-
-def test_agent_sync_writes_and_prunes_junie_copies_through_the_python_noun(tmp_path, repo, seed):
-    git_config(tmp_path, repo, "orchestrator.junie.model.implementer", "claude-sonnet-4-5")
-    git_config(tmp_path, repo, "orchestrator.junie.effort.implementer", "high")
-    path = python3_shim(tmp_path)
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "sync",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    copy = repo / ".junie" / "agents" / "orch-implementer.md"
-    assert copy.is_file()
-    assert copy.read_text().startswith(
-        "---\n# written by orch.sh agent sync\nmodel: claude-sonnet-4-5\nreasoningLevel: high\n"
-    )
-    assert ".junie/agents/orch-*.md" in (repo / ".git" / "info" / "exclude").read_text().splitlines()
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer", "--host", "junie",
-                   path=path, unset=GLOBAL_CONFIG) == ("", "", 0)
-    assert not copy.exists()
-    assert (tmp_path / "shim.log").read_text() == "ran\nran\n"
-
-
-# The Antigravity copies agent sync writes from the real plugin: one per
-# role-mapped agent, the Claude-only autopilot planner left out.
-ANTIGRAVITY_COPIES = [
-    "orch-closer.md", "orch-code-auditor.md", "orch-doc-auditor.md", "orch-fixer.md",
-    "orch-implementer.md", "orch-lens-consistency.md", "orch-lens-fidelity.md",
-    "orch-lens-implementability.md", "orch-lens-testability.md", "orch-resolver.md",
-    "orch-reviewer-spec.md", "orch-reviewer-standards.md", "orch-test-auditor.md",
-]
-
-
-# What the first sync of the real plugin's Antigravity copies reports.
-FIRST_ANTIGRAVITY_REPORT = sync_report(
-    new=[name.removesuffix(".md") for name in ANTIGRAVITY_COPIES]
-)
-
-
-def local_config(repo):
-    """<repo>'s local git config, as `git config --local --list` prints it:
-    its key=value lines."""
-    return run_git(repo, "config", "--local", "--list").splitlines()
-
-
-def test_agent_set_get_show_and_clear_antigravity_copies_through_the_python_noun(
-        tmp_path, repo, seed):
-    path = python3_shim(tmp_path)
-    copies_dir = repo / ".agents" / "agents"
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "set", "implementer", "--host", "antigravity",
-                   "--model", "pro", path=path, unset=GLOBAL_CONFIG) == (
-        "", FIRST_ANTIGRAVITY_REPORT, 0
-    )
-    assert "orchestrator.antigravity.model.implementer=pro" in local_config(repo)
-    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
-    copy = copies_dir / "orch-implementer.md"
-    assert copy.read_text().startswith(
-        "---\n# written by orch.sh agent sync\nmainAgent: false\nmodel: pro\n"
-    )
-    assert "tools: [read_file, edit_file, write_file, grep_search, find_by_name, run_command]\n" \
-        in copy.read_text()
-    assert ".agents/agents/orch-*.md" in (repo / ".git" / "info" / "exclude").read_text().splitlines()
-    assert orch_sh(tmp_path, repo, seed, "agent", "get", "implementer", "--host", "antigravity",
-                   path=path, unset=GLOBAL_CONFIG) == ("model pro\n", "", 0)
-    out, err, code = orch_sh(tmp_path, repo, seed, "agent", "show",
-                             path=path, unset=GLOBAL_CONFIG)
-    assert (err, code) == ("", 0)
-    assert "antigravity implementer model pro (local)" in out.splitlines()
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "clear", "implementer", "--host", "antigravity",
-                   path=path, unset=GLOBAL_CONFIG) == (
-        "", sync_report(updated=["orch-implementer"]), 0
-    )
-    assert not any(line.startswith("orchestrator.antigravity.") for line in local_config(repo))
-    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
-    assert copy.read_text().startswith(
-        "---\n# written by orch.sh agent sync\nmainAgent: false\nname: orch-implementer\n"
-    )
-    assert (tmp_path / "shim.log").read_text() == "ran\n" * 4
-
-
-@pytest.mark.parametrize("knobs", [
-    {"ORCHESTRATOR_HOST": "antigravity"},
-    {"ANTIGRAVITY_AGENT": "1"},
-])
-def test_bare_agent_sync_on_antigravity_writes_only_antigravity_copies_through_the_python_noun(
-        tmp_path, repo, seed, knobs):
-    git_config(tmp_path, repo, "orchestrator.junie.model.closer", "gpt-5")
-    git_config(tmp_path, repo, "orchestrator.antigravity.model.closer", "flash")
-
-    assert orch_sh(tmp_path, repo, seed, "agent", "sync", path=python3_shim(tmp_path),
-                   knobs=knobs, unset=GLOBAL_CONFIG) == ("", FIRST_ANTIGRAVITY_REPORT, 0)
-    copies_dir = repo / ".agents" / "agents"
-    assert sorted(p.name for p in copies_dir.iterdir()) == ANTIGRAVITY_COPIES
-    assert (copies_dir / "orch-closer.md").read_text().startswith(
-        "---\n# written by orch.sh agent sync\nmainAgent: false\nmodel: flash\n"
-    )
-    assert not (repo / ".junie").exists()
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_doctor_names_each_syncing_hosts_copy_drift_with_its_host_remedy_through_the_python_noun(
-        tmp_path, repo, seed):
-    git_config(tmp_path, repo, "orchestrator.junie.model.closer", "gpt-5")
-    git_config(tmp_path, repo, "orchestrator.antigravity.model.fixer", "pro")
-    root = os.path.realpath(str(repo))
-
-    out, _, _ = orch_sh(tmp_path, repo, seed, "doctor", "--env", unset=GLOBAL_CONFIG)
-
-    lines = out.splitlines()
-    assert "ok    agent antigravity fixer: model pro (local)" in lines
-    junie = lines.index(
-        "warn  Junie agent copies in %s/.junie/agents are not what agent sync would leave:"
-        " missing orch-closer.md" % root
-    )
-    assert lines[junie + 1] == "      orch.sh agent sync --host junie"
-    antigravity = lines.index(
-        "warn  Antigravity agent copies in %s/.agents/agents are not what agent sync would"
-        " leave: missing %s" % (root, " ".join(ANTIGRAVITY_COPIES))
-    )
-    assert lines[antigravity + 1] == (
-        "      orch.sh agent sync --host antigravity, then start a new agy session"
-    )
-
-
 def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install(
         tmp_path, repo, seed):
     # Install directory with symlinked scripts/ and no local agents/ proves
@@ -1069,60 +470,9 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-# --- slug, status, init, archive and help --------------------------------
+# --- help ------------------------------------------------------------------
 
 HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
-
-
-def test_slug_prints_the_normalized_slug_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "slug", "My Feature!!", path=python3_shim(tmp_path)) == (
-        "my-feature\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_status_prints_the_flow_lines_through_the_python_noun(tmp_path, repo, seed):
-    flow_state(repo, "spec", 12, "orch/12-x")
-    (repo / ".orchestrator" / "handoff").mkdir()
-    (repo / ".orchestrator" / "handoff" / "01-plan.md").write_text("")
-
-    assert orch_sh(tmp_path, repo, seed, "status", path=python3_shim(tmp_path),
-                   knobs={"CLAUDECODE": "1"}) == (
-        "flow:      x\n"
-        "phase:     spec\n"
-        "issue:     12\n"
-        "base:      main\n"
-        "branch:    orch/12-x\n"
-        "PR:        -\n"
-        "review:    iteration 0 of 5\n"
-        "redo:      0\n"
-        "\n"
-        "handoffs:\n"
-        "  .orchestrator/handoff/01-plan.md\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_archive_moves_the_flow_into_the_archive_through_the_python_noun(tmp_path, repo, seed):
-    flow_state(repo, "done", 12)
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "archive", path=python3_shim(tmp_path))
-
-    assert (err, code) == ("", 0)
-    assert re.fullmatch(r"\.orchestrator/archive/[0-9]{8}-[0-9]{6}-x\n", out)
-    assert (repo / out.strip() / "state.json").is_file()
-    assert not (repo / ".orchestrator" / "state.json").exists()
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_init_starts_a_flow_on_an_adopted_issue_through_the_python_noun(tmp_path, repo, seed):
-    seed.issue(12, "open", "ready-for-agent")
-    run_git(repo, "config", "orchestrator.base", "main")
-
-    assert orch_sh(tmp_path, repo, seed, "init", "My Feature!!", "--issue", "12",
-                   path=python3_shim(tmp_path)) == ("my-feature\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-    state = json.loads((repo / ".orchestrator" / "state.json").read_text())
-    assert (state["slug"], state["phase"], state["issue"], state["base"]) == \
-        ("my-feature", "spec", 12, "main")
 
 
 @pytest.mark.parametrize("argv", [("help",), ("-h",), ("--help",), ()],
@@ -1132,76 +482,6 @@ def test_every_help_spelling_prints_the_golden_text_through_the_python_noun(
     out, err, code = orch_sh(tmp_path, repo, seed, *argv, path=python3_shim(tmp_path))
 
     assert (out.encode("utf-8"), err, code) == (HELP_GOLDEN.read_bytes(), "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- phase -----------------------------------------------------------------
-
-
-def test_phase_advance_records_the_next_phase_and_prints_the_boundary_through_the_python_noun(
-        tmp_path, repo, seed):
-    flow_state(repo, "spec", 12)
-    spec = repo / ".orchestrator" / "handoff" / "02-spec.md"
-    spec.parent.mkdir()
-    spec.write_text("## Spec issue\n#12.\n")
-
-    assert orch_sh(tmp_path, repo, seed, "phase", "advance", path=python3_shim(tmp_path),
-                   knobs={"ORCHESTRATOR_HOST": "junie"}) == (
-        "Phase spec complete. Handoff written to %s.\n\n"
-        "  Next: /new, then ask for the next phase with /orch-flow\n" % spec, "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-    assert json.loads((repo / ".orchestrator" / "state.json").read_text())["phase"] == "implement"
-
-
-# --- handoff ---------------------------------------------------------------
-
-
-def test_handoff_section_prints_the_body_through_the_python_noun(tmp_path, repo, seed):
-    handoff = repo / "h.md"
-    handoff.write_text("## Decisions\n\nUse X.\n\n## Constraints\nNone.\n")
-
-    assert orch_sh(tmp_path, repo, seed, "handoff", "section", str(handoff), "Decisions",
-                   path=python3_shim(tmp_path)) == ("Use X.\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- state -----------------------------------------------------------------
-
-
-def test_state_set_then_get_round_trips_through_the_python_noun(tmp_path, repo, seed):
-    hold_flow(repo, slug="s", phase="review", issue=None)
-
-    assert orch_sh(tmp_path, repo, seed, "state", "set", "budget", "3",
-                   path=python3_shim(tmp_path)) == ("", "", 0)
-    assert orch_sh(tmp_path, repo, seed, "state", "get", "budget") == ("3\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- repo and default-branch ------------------------------------------------
-
-
-def test_repo_show_prints_the_origin_s_repo_through_the_python_noun(tmp_path, repo, seed):
-    assert orch_sh(tmp_path, repo, seed, "repo", "show", path=python3_shim(tmp_path),
-                   unset=("GH_REPO",)) == ("acme/widgets (origin)\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_default_branch_prints_github_s_answer_through_the_python_noun(tmp_path, repo, seed):
-    seed.default_branch("trunk\n")
-
-    assert orch_sh(tmp_path, repo, seed, "default-branch", path=python3_shim(tmp_path),
-                   unset=("GH_REPO",)) == ("trunk\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- base ------------------------------------------------------------------
-
-
-def test_base_show_runs_through_the_python_noun(tmp_path, repo, seed):
-    run_git(repo, "config", "orchestrator.base", "uat")
-
-    assert orch_sh(tmp_path, repo, seed, "base", "show", path=python3_shim(tmp_path)) == (
-        "uat (set)\n", "", 0)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
@@ -1224,72 +504,6 @@ def test_side_checkout_list_into_a_pipe_already_closed_dies_of_sigpipe(tmp_path,
         os.close(writer)
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, b"")
-
-
-# --- redo ------------------------------------------------------------------
-
-
-def test_redo_review_steps_the_flow_back_through_the_python_noun(tmp_path, repo, seed):
-    committed(repo, {"a.txt": "a\n"}, "first")
-    run_git(repo, "checkout", "-q", "-b", "orch/21-redo")
-    hold_flow(repo, slug="redo", phase="review", issue=21, branch="orch/21-redo", pr=30,
-              iteration=1, budget=1, redo_count=0)
-    record = repo / ".orchestrator" / "review" / "iteration-01.md"
-    record.parent.mkdir()
-    record.write_text("## Terminal state\nstop\nCI failed twice.\n")
-    seed.issue(21, "open")
-    seed.pr(30, "open", "orch/21-redo", "main")
-
-    assert orch_sh(tmp_path, repo, seed, "redo", "review", path=python3_shim(tmp_path)) == (
-        "1\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-    assert run_git(repo, "branch", "--show-current") == "orch/21-redo-redo-1"
-    assert json.loads((repo / ".orchestrator" / "state.json").read_text())["phase"] == "implement"
-    assert seed.pr_state_of(30) == "CLOSED"
-
-
-# --- ticket and ticket-worktree ---------------------------------------------
-
-
-def test_ticket_next_prints_the_open_unblocked_tickets_through_the_python_noun(
-        tmp_path, repo, seed):
-    for n in (90, 450, 451, 452):
-        seed.issue(n, "open")
-    for n in (452, 450, 451):
-        seed.sub_issue(90, n)
-    seed.blocked_by(450, 451)
-
-    assert orch_sh(tmp_path, repo, seed, "ticket", "next", "90", path=python3_shim(tmp_path)) \
-        == ("452\n451\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-def test_ticket_worktree_add_checks_the_ticket_branch_out_through_the_python_noun(
-        tmp_path, repo, seed):
-    committed(repo, {"a.txt": "a\n"}, "first")
-    run_git(repo, "checkout", "-q", "-b", "orch/5-feature")
-    path = wt_path(repo.resolve(), 7)
-
-    assert orch_sh(tmp_path, repo, seed, "ticket-worktree", "add", "7",
-                   path=python3_shim(tmp_path)) == (path + "\n", "", 0)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-    assert run_git(path, "branch", "--show-current") == "orch/5-feature--t7"
-
-
-# --- pr ----------------------------------------------------------------------
-
-
-def test_pr_comments_with_no_open_pr_exits_1_through_the_python_noun(tmp_path, repo, seed):
-    committed(repo, {"a.txt": "a\n"}, "first")
-    run_git(repo, "checkout", "-q", "-b", "quick/12-foo")
-    seed.pr(50, "open", "quick/99-other", "main")
-    out = tmp_path / "comments.md"
-    out.write_text("known content\n")
-
-    assert orch_sh(tmp_path, repo, seed, "pr", "comments", str(out),
-                   path=python3_shim(tmp_path)) == ("", "", 1)
-    assert (tmp_path / "shim.log").read_text() == "ran\n"
-    assert out.read_text() == "known content\n"
 
 
 # --- doctor and health -------------------------------------------------------
@@ -1315,48 +529,3 @@ def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
     ]
 
 
-# --- autopilot ---------------------------------------------------------------
-
-# A valid value for each autopilot setting, in `autopilot settings` order.
-AUTOPILOT_VALUES = {
-    "permission-mode": "bypassPermissions", "cap": "2", "handle": "octo", "rounds": "4",
-    "budget": "5", "model": "opus", "effort": "high", "auto-sync": "false",
-    "github-reserve": "15",
-}
-
-
-def test_autopilot_settings_and_show_round_trip_through_the_python_noun(tmp_path, repo, seed):
-    """The autopilot container's entrypoint (orch.autopilot_container)
-    writes one git config key per name `autopilot settings` prints, then has
-    `autopilot show` validate them:
-    each name settings prints is a key show reads back, from the local
-    config, in the same order."""
-    path = python3_shim(tmp_path)
-    names, err, code = orch_sh(tmp_path, repo, seed, "autopilot", "settings", path=path,
-                               unset=GLOBAL_CONFIG)
-    assert (err, code) == ("", 0)
-    for name in names.split():
-        run_git(repo, "config", "orchestrator.autopilot." + name, AUTOPILOT_VALUES[name])
-
-    shown = orch_sh(tmp_path, repo, seed, "autopilot", "show", path=path, unset=GLOBAL_CONFIG)
-
-    assert shown == ("".join("orchestrator.autopilot.%s %s (local)\n" % (name, value)
-                             for name, value in AUTOPILOT_VALUES.items()), "", 0)
-    assert names.split() == list(AUTOPILOT_VALUES)
-    assert (tmp_path / "shim.log").read_text() == "ran\nran\n"
-
-
-def test_autopilot_show_refuses_an_invalid_setting_through_the_python_noun(tmp_path, repo, seed):
-    run_git(repo, "config", "orchestrator.autopilot.cap", "zero")
-
-    out, err, code = orch_sh(tmp_path, repo, seed, "autopilot", "show", unset=GLOBAL_CONFIG)
-
-    assert (err, code) == ("orch: orchestrator.autopilot.cap is zero - it must be a positive"
-                           " integer (git config orchestrator.autopilot.cap <n>)\n", 1)
-    assert out == "orchestrator.autopilot.permission-mode (none) (unset)\n"
-
-
-@pytest.mark.parametrize("given, code", [("1", 0), ("", 1)], ids=["autopilot", "plain"])
-def test_autopilot_active_answers_through_the_python_noun(tmp_path, repo, seed, given, code):
-    assert orch_sh(tmp_path, repo, seed, "autopilot", "active",
-                   knobs={"ORCH_AUTOPILOT": given}) == ("", "", code)
