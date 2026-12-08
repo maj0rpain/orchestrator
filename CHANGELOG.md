@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.106
+
+The shared fixtures' clean-copy test turns git's background maintenance off in its template's pusher clone, as the branch-sync tests do for theirs, so every template clone made outside `origin_clone` has maintenance off before a test copies it.
+
 ## 7.3.105
 
 The `autopilot up` tests match docker calls on their argv alone, so a word in the checkout path no longer mis-filters them.
