@@ -19,7 +19,7 @@ from conftest import (GH_502, SideCheckouts, died_of, exclude_orchestrator, git_
                       labels_doc, linked_worktree, outcome, record, run_git, sha_of, write,
                       write_files, write_labels_doc)
 from orch import cli, doctor
-from orch.autopilot import epoch_iso
+from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Worktree
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin

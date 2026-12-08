@@ -33,7 +33,7 @@ import os
 from typing import Callable, List, Mapping, NamedTuple, Optional, Tuple
 
 from orch import spec_round
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import (die, mkdir_p_or_die, plain_number, plain_positive_number, read_raw,
                          read_words, stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_state_read, require_value

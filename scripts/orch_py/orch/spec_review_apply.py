@@ -42,7 +42,7 @@ import re
 from typing import Callable, Dict, List, Mapping, Tuple
 
 from orch import ticket
-from orch.autopilot import autopilot_active
+from orch.autopilot_session import autopilot_active
 from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_raw,
                          stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
