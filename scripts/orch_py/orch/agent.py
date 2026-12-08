@@ -400,8 +400,8 @@ def _show(args: List[str], cache: ConfigCache) -> int:
     lines: List[str] = []
     for host, spec in HOST_SPECS.items():
         for role in AGENT_ROLES:
-            lines.append("%s%s %s\n" % (spec.line_prefix, role, agent_role_values(cache, host, role, "")))
-    stdout_write("".join(lines))
+            lines.append("%s%s %s" % (spec.line_prefix, role, agent_role_values(cache, host, role, "")))
+    lines_print(lines)
     return 0
 
 
@@ -413,11 +413,10 @@ def _get(args: List[str], cache: ConfigCache) -> int:
     else:
         die(usage)
     agent_require_role(role)
-    lines = [
-        "%s %s\n" % (kind, agent_effective(cache, kind, role, host))
+    lines_print([
+        "%s %s" % (kind, agent_effective(cache, kind, role, host))
         for kind in HOST_SPECS[host].kinds
-    ]
-    sys.stdout.write("".join(lines))
+    ])
     return 0
 
 

@@ -33,9 +33,9 @@ import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
 
 from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, canonical_number, die,
-                         file_lines, file_write_atomic, is_at_line, lines_of, mkdir_p_or_die, plain_number,
-                         read_raw, read_words, temp_text_file, text_file_append,
-                         text_file_write, without_cr)
+                         file_lines, file_write_atomic, is_at_line, lines_of, lines_print,
+                         mkdir_p_or_die, plain_number, read_raw, read_words, temp_text_file,
+                         text_file_append, text_file_write, without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -278,8 +278,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
         breakdown_record(numbers, k, n, "linked")
     text_file_write(directory + "/published", "",
                     "could not write the published marker %s/published" % directory)
-    for n in _first_numbers(numbers):
-        print(n)
+    lines_print(_first_numbers(numbers))
     return 0
 
 

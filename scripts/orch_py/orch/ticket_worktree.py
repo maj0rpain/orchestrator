@@ -34,8 +34,8 @@ from typing import List, NamedTuple, Tuple
 from orch.branch import branch_name_ticket, forked_from_branch, forked_from_set
 from orch.checkout import (current_branch_or_die, discard_work_in, rebase_in_progress,
                            ticket_worktrees_dir, ticket_worktrees_under, worktree_list_or_die)
-from orch.common import (die, exclude_orch_dirs, plain_positive_number, require_clean_tree,
-                         stdout_write, warn)
+from orch.common import (die, exclude_orch_dirs, lines_print, plain_positive_number,
+                         require_clean_tree, stdout_write, warn)
 from orch.git import Git, git_failed
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
@@ -231,7 +231,7 @@ def ticket_worktree_teardown(git, facts: TicketFacts, unmerged: bool = False,
 def _listing(git, root: str) -> None:
     """Prints <n> <path> for every ticket worktree under the checkout at
     <root>, and nothing else."""
-    stdout_write("".join("%s %s\n" % pair for pair in ticket_worktrees_under(git, root)))
+    lines_print(["%s %s" % pair for pair in ticket_worktrees_under(git, root)])
 
 
 def list_(args: List[str], git, root: str) -> None:
