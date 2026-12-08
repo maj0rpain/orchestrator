@@ -18,7 +18,7 @@ from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
 from conftest import (GITHUB_LIMIT_LINE, copied_origin, died_of, git_identity, origin_clone,
-                      repository_overrides_cleared, run_git)
+                      run_git)
 
 FORK = "https://github.com/fork/widgets.git"
 BODY = ["issue", "view", "5", "--json", "body", "--jq", ".body"]
@@ -1888,11 +1888,10 @@ def claim_template_repositories(base):
 def claimed_template(tmp_path_factory):
     """The claimed fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("claimed")
-        root = claim_template_repositories(base)
-        run_git(root, "commit", "-q", "--allow-empty", "-m", "claim")
-        run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/5")
+    base = tmp_path_factory.mktemp("claimed")
+    root = claim_template_repositories(base)
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "claim")
+    run_git(root, "push", "-q", "origin", "HEAD:refs/orch/claims/5")
     return base
 
 
@@ -1955,12 +1954,11 @@ def claim_pushed(root, n, host, pid, phase, started):
 def claims_template(tmp_path_factory):
     """The claims fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("claims")
-        root = claim_template_repositories(base)
-        claim_pushed(root, 12, "thirdhost", 7, "review", "2020-01-01T00:00:00Z")
-        claim_pushed(root, 5, "otherhost", 5, "spec", "2021-01-01T00:00:00Z")
-        claim_pushed(root, 9, "myhost", 1, "implement", "2022-01-01T00:00:00Z")
+    base = tmp_path_factory.mktemp("claims")
+    root = claim_template_repositories(base)
+    claim_pushed(root, 12, "thirdhost", 7, "review", "2020-01-01T00:00:00Z")
+    claim_pushed(root, 5, "otherhost", 5, "spec", "2021-01-01T00:00:00Z")
+    claim_pushed(root, 9, "myhost", 1, "implement", "2022-01-01T00:00:00Z")
     return base
 
 

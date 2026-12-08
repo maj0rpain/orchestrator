@@ -11,8 +11,8 @@ import subprocess
 import pytest
 
 from conftest import (GLOBAL_CONFIG, committed, conflict_edits, copied_origin, git_identity,
-                      git_repo, origin_clone, repository_overrides_cleared, run_git,
-                      run_git_failing, ticket_t5, tip, worktree_add, write_staged)
+                      git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
+                      worktree_add, write_staged)
 from orch.git import FakeGit, Git, GitFailure, Worktree, git_push_reason
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -1068,17 +1068,16 @@ def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_stderr():
 def pushed_template(tmp_path_factory):
     """The pushed fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("pushed")
-        origin, root = base / "origin.git", base / "pushing"
-        origin_clone(origin, root, "main")
-        run_git(root, "checkout", "-qb", "main")
-        run_git(root, "commit", "-q", "--allow-empty", "-m", "one")
-        run_git(root, "branch", "b")
-        run_git(root, "push", "-q", "origin", "main", "b")
-        run_git(root, "commit", "-q", "--amend", "--allow-empty", "-m", "two")
-        run_git(root, "checkout", "-q", "b")
-        run_git(root, "commit", "-q", "--amend", "--allow-empty", "-m", "three")
+    base = tmp_path_factory.mktemp("pushed")
+    origin, root = base / "origin.git", base / "pushing"
+    origin_clone(origin, root, "main")
+    run_git(root, "checkout", "-qb", "main")
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "one")
+    run_git(root, "branch", "b")
+    run_git(root, "push", "-q", "origin", "main", "b")
+    run_git(root, "commit", "-q", "--amend", "--allow-empty", "-m", "two")
+    run_git(root, "checkout", "-q", "b")
+    run_git(root, "commit", "-q", "--amend", "--allow-empty", "-m", "three")
     return base
 
 
@@ -1148,14 +1147,13 @@ def test_an_unseeded_claim_commit_and_lease_push_on_the_fake_fail():
 def retiring_template(tmp_path_factory):
     """The retiring fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("retiring")
-        origin, root = base / "origin.git", base / "retiring"
-        origin_clone(origin, root, "main")
-        run_git(root, "checkout", "-qb", "main")
-        run_git(root, "commit", "-q", "--allow-empty", "-m", "one")
-        run_git(root, "push", "-q", "-u", "origin", "main")
-        run_git(root, "branch", "gone")
+    base = tmp_path_factory.mktemp("retiring")
+    origin, root = base / "origin.git", base / "retiring"
+    origin_clone(origin, root, "main")
+    run_git(root, "checkout", "-qb", "main")
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "one")
+    run_git(root, "push", "-q", "-u", "origin", "main")
+    run_git(root, "branch", "gone")
     return base
 
 
@@ -1523,14 +1521,13 @@ FORKED_KEY = "branch.%s.orchestrator-ticket-parent" % TICKET
 def forking_template(tmp_path_factory):
     """The forking fixture's repositories, built once for the module, with no
     worktree: their directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("forking")
-        origin, root = base / "origin.git", base.resolve() / "forking"
-        origin_clone(origin, root, PARENT)
-        run_git(root, "checkout", "-qb", PARENT)
-        committed(root, {"a.txt": "a\n"}, "one")
-        run_git(root, "push", "-q", "-u", "origin", PARENT)
-        run_git(root, "config", "branch.autoSetupMerge", "always")
+    base = tmp_path_factory.mktemp("forking")
+    origin, root = base / "origin.git", base.resolve() / "forking"
+    origin_clone(origin, root, PARENT)
+    run_git(root, "checkout", "-qb", PARENT)
+    committed(root, {"a.txt": "a\n"}, "one")
+    run_git(root, "push", "-q", "-u", "origin", PARENT)
+    run_git(root, "config", "branch.autoSetupMerge", "always")
     return base
 
 

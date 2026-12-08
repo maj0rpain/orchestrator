@@ -16,7 +16,7 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_of, hold_flow, origin_main_clone, outcome,
-                      record_base, repository_overrides_cleared, run_git, state_json, tip)
+                      record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, Worktree
 from orch.repo import RepoPin
@@ -247,14 +247,13 @@ def test_a_record_git_refuses_ends_off_with_git_s_status_and_stderr(tmp_path, se
 def off_repo_template(tmp_path_factory):
     """The off_repo fixture's repositories, built once for the module:
     (their directory, origin's tip, the local tip)."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("off_repo")
-        root, local_tip = origin_main_clone(base, {"docs/agents/notes.md": "one\n"})
-        committed(root, {"docs/agents/notes.md": "two\n"}, "origin moves notes")
-        run_git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
-        run_git(root, "reset", "-q", "--hard", "HEAD~1")
-        run_git(root, "fetch", "-q", "origin")
-        origin_tip = commit_of(root, "refs/remotes/origin/main")
+    base = tmp_path_factory.mktemp("off_repo")
+    root, local_tip = origin_main_clone(base, {"docs/agents/notes.md": "one\n"})
+    committed(root, {"docs/agents/notes.md": "two\n"}, "origin moves notes")
+    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
+    run_git(root, "reset", "-q", "--hard", "HEAD~1")
+    run_git(root, "fetch", "-q", "origin")
+    origin_tip = commit_of(root, "refs/remotes/origin/main")
     return base, origin_tip, local_tip
 
 
@@ -839,11 +838,10 @@ BASE_SHA_USAGE = "orch: usage: orch.sh branch base-sha\n"
 def sha_repo_template(tmp_path_factory):
     """The sha_repo fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("sha_repo")
-        root, _ = origin_main_clone(base, {"a.txt": "a\n"})
-        run_git(root, "checkout", "-q", "--no-track", "-b", QUICK, "refs/remotes/origin/main")
-        run_git(root, "commit", "-q", "--allow-empty", "-m", "work on the branch")
+    base = tmp_path_factory.mktemp("sha_repo")
+    root, _ = origin_main_clone(base, {"a.txt": "a\n"})
+    run_git(root, "checkout", "-q", "--no-track", "-b", QUICK, "refs/remotes/origin/main")
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "work on the branch")
     return base
 
 
@@ -964,15 +962,14 @@ def test_retire_with_the_wrong_number_of_arguments_is_a_usage_error(capsys, argv
 def tagged_template(tmp_path_factory):
     """The tagged fixture's repositories, built once for the module: their
     directory."""
-    with repository_overrides_cleared():
-        base = tmp_path_factory.mktemp("tagged")
-        root, _ = origin_main_clone(base, {"a.txt": "a\n"})
-        run_git(root, "commit", "-q", "--allow-empty", "-m", "later")
-        run_git(root, "checkout", "-q", "-b", OLD)
-        run_git(root, "push", "-q", "-u", "origin", OLD)
-        for tag in (OLD, NEW):
-            run_git(root, "tag", tag, "HEAD~1")
-        run_git(root, "push", "-q", "origin", "refs/tags/" + OLD)
+    base = tmp_path_factory.mktemp("tagged")
+    root, _ = origin_main_clone(base, {"a.txt": "a\n"})
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "later")
+    run_git(root, "checkout", "-q", "-b", OLD)
+    run_git(root, "push", "-q", "-u", "origin", OLD)
+    for tag in (OLD, NEW):
+        run_git(root, "tag", tag, "HEAD~1")
+    run_git(root, "push", "-q", "origin", "refs/tags/" + OLD)
     return base
 
 
