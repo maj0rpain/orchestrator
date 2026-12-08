@@ -1111,8 +1111,10 @@ def check_flow_issue(d: Doctor) -> None:
     if state == "OPEN":
         d.ok("issue #%s open" % issue)
     elif state == "CLOSED":
-        # pr open always writes `Closes #<issue>`, so a done flow's issue
-        # being closed is the expected result of merging.
+        # pr open writes `Closes #<issue>` into the default branch and
+        # `Refs #<issue>` into any other base (ADR-0015), so a done flow's
+        # issue being closed is expected: the merge into the default branch
+        # closes it, or the release PR does.
         if d.flow["phase"] == "done":
             d.ok("issue #%s closed" % issue)
         else:

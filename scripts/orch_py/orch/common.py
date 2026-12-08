@@ -26,7 +26,8 @@ jq's `.<key>` (jq_field) and the JqUnreadable it raises, jq's `//`
 (jq_alternative) and the White_Space characters jq's regexes read \\s as
 (JQ_WHITESPACE).
 
-Every `orch: ` message a noun prints goes through die or warn: die(message, 2) is the
+Every `orch: ` message a noun prints, but for the entry point's version check
+(orch/__main__.py's require_python), goes through die or warn: die(message, 2) is the
 exit-2 death, for a command that reserves exit 1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
 the message comes ahead of it, as bash's unbuffered output does. Both build
 the line with message_line, which a message handed on rather than printed -

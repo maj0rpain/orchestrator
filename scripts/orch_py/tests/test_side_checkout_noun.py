@@ -1,10 +1,12 @@
 """`orch.sh side-checkout list|issue|remove` and the noun's dispatch, called
 in-process through the side-checkout module's run against real repositories
 under tmp_path: a side checkout is a git worktree and its marker lives in its
-git folder, git's own semantics, which a fake would only restate. The
-refusals that read no real git state - list's and remove's on an unreadable
-checkout list, remove's usage before that read, and the unknown-op refusal -
-run on a FakeGit at tmp_path instead, building no repository. Each
+git folder, git's own semantics, which a fake would only restate. Four of
+the refusals that read no real git state - list's and remove's on an
+unreadable checkout list, remove's usage before that read, and the unknown-op
+refusal - run on a FakeGit at tmp_path instead, building no repository;
+list's and issue's usage refusals and remove's exactly-one-slug refusal stay
+on real repositories. Each
 expected message, exit code and order of checks is the noun's contract,
 verbatim. add and prune through run are test_side_checkout_add_prune.py's."""
 from __future__ import annotations
