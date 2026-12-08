@@ -11,6 +11,11 @@ marker records. A side checkout is a worktree the plugin makes under the main
 checkout's .orchestrator/checkouts/; the marker in the worktree's own git
 folder - which git deletes with the worktree - is what makes it one, never a
 flow's state file, since a hand-made worktree can hold a flow too.
+The verbs run as the bash noun ran them, save one departure: an issue number
+is read in canonical form (canonical_number), so `add --issue 012` writes 12
+into the marker, `list` and `issue` print a marker an older version wrote as
+012 as 12, and the side checkout for issue 12 is found by a 012 marker, where
+bash kept each as written.
 """
 from __future__ import annotations
 
