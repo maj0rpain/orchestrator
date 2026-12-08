@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.95
+
+The spec review's round directory code is tidied with no change to any output: `Round.state()` now answers a `RoundState` enum member whose value is the printed word, compared as a member by `spec round` and by `spec-review apply`'s `--resume` check and unrunnable-round refusal; round k's carry and the `spec-review prompt` build every round-directory path through `Round.path`; two locals no longer share a name with a `Round` method; and the apply machinery's docstrings say only the complete and stranded refusals' messages are new since the bash cutover.
+
 ## 7.3.94
 
 Where a markdown file's frontmatter ends now has one definition, `orch.common`'s `frontmatter_end`, which both the 80-column width rule and agent translation call: the width rule decodes a markdown file's lines once with surrogateescape and judges its frontmatter and fenced code on them. The width rule's per-call repo-root memo is a nested `functools.cache` function, and its tests write their loose files under the test's temporary directory, share one `looked_up` recorder fixture, build their padded byte lines with `ljust` and widen the hook test's files inline after Pre. Nothing the rule flags or spares changes.
