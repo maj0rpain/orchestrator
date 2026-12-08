@@ -53,6 +53,16 @@ def repo(tmp_path):
     return root
 
 
+@pytest.fixture(scope="module")
+def no_python3_path(tmp_path_factory, real_gh_guard):
+    """The test PATH with no python3 on it, built once for the module: its
+    commands depend only on the process PATH, and no test writes into its
+    link directories. It is built before clean_env runs, so the real-gh
+    guard's bin is put first here, as clean_env puts it on every test's."""
+    return "%s%s%s" % (real_gh_guard / "bin", os.pathsep,
+                       path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
+
+
 def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=(), joined=False):
     """bash <argv> run in <cwd>, HOME tmp_path, PATH <path> (the test's own
     when None), with the variables <knobs> set and those named in <unset>
@@ -91,13 +101,14 @@ def test_issue_ready_exits_2_when_github_cannot_answer(tmp_path, repo, seed):
         "", "orch: gh could not read issue #12: HTTP 502: Bad Gateway\n", 2)
 
 
-def test_a_converted_verb_dies_before_doing_anything_without_python3(tmp_path, repo, seed):
+def test_a_converted_verb_dies_before_doing_anything_without_python3(
+        tmp_path, repo, seed, no_python3_path):
     seed.issue(12, "open")
     note = tmp_path / "note.md"
     note.write_text("A note.\n")
 
     answer = orch_sh(tmp_path, repo, seed, "issue", "comment", "12", str(note),
-                     path=path_without(tmp_path, "python3"))
+                     path=no_python3_path)
 
     assert answer == ("", "orch: orch.sh issue needs python3 3.9 or newer (found none)"
                           " - run orch.sh doctor\n", 1)
@@ -181,15 +192,16 @@ def test_an_oldpwd_in_no_checkout_gives_the_generic_remedy(tmp_path, outside, se
 
 @pytest.mark.parametrize("argv, named", [((), "help"), (("bogus",), "bogus")],
                          ids=["no-noun", "unknown-noun"])
-def test_without_python3_a_run_is_refused_naming_its_noun(tmp_path, repo, seed, argv, named):
-    assert orch_sh(tmp_path, repo, seed, *argv, path=path_without(tmp_path, "python3")) == (
+def test_without_python3_a_run_is_refused_naming_its_noun(
+        tmp_path, repo, seed, no_python3_path, argv, named):
+    assert orch_sh(tmp_path, repo, seed, *argv, path=no_python3_path) == (
         "", "orch: orch.sh %s needs python3 3.9 or newer (found none) - run orch.sh doctor\n"
         % named, 1)
 
 
 def test_without_python3_a_run_outside_a_checkout_gets_the_python3_refusal(
-        tmp_path, outside, seed):
-    assert orch_sh(tmp_path, outside, seed, "status", path=path_without(tmp_path, "python3")) == (
+        tmp_path, outside, seed, no_python3_path):
+    assert orch_sh(tmp_path, outside, seed, "status", path=no_python3_path) == (
         "", "orch: orch.sh status needs python3 3.9 or newer (found none) - run orch.sh doctor\n",
         1)
 
@@ -428,12 +440,12 @@ INSTALL_PYTHON3 = "install it: brew install python3, or your platform's package 
 
 
 @pytest.mark.parametrize("path_of, found", [
-    (lambda tmp_path: path_without(tmp_path, "python3"), "none"),
-    (py38_script_path, "3.8.10"),
+    (lambda tmp_path, no_python3_path: no_python3_path, "none"),
+    (lambda tmp_path, no_python3_path: py38_script_path(tmp_path), "3.8.10"),
 ], ids=["missing", "below-3.9"])
 def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
-        tmp_path, repo, seed, path_of, found):
-    path = path_of(tmp_path)
+        tmp_path, repo, seed, no_python3_path, path_of, found):
+    path = path_of(tmp_path, no_python3_path)
 
     answers = [orch_sh(tmp_path, repo, seed, noun, path=path) for noun in ("doctor", "health")]
 
