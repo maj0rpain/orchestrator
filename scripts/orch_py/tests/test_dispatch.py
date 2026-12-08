@@ -527,5 +527,3 @@ def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
         ("", "orch: orch.sh health needs python3 3.9 or newer (found %s) - %s\n"
              % (found, INSTALL_PYTHON3), 1),
     ]
-
-
