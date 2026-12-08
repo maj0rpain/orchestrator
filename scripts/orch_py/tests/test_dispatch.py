@@ -340,14 +340,6 @@ def test_help_lists_every_spec_verb(tmp_path, repo, seed):
 # --- parallel and route ------------------------------------------------------
 
 
-def git_config(tmp_path, repo, *args):
-    """`git config <args>` in <repo>, HOME tmp_path, as orch_sh runs."""
-    env = dict(os.environ, HOME=str(tmp_path))
-    for name in GLOBAL_CONFIG:
-        env.pop(name, None)
-    run_git(repo, "config", *args, env=env)
-
-
 def test_help_lists_parallel_show_beside_base_and_route_show(tmp_path, repo, seed):
     out, err, code = orch_sh(tmp_path, repo, seed, "help")
     lines = out.splitlines()
@@ -446,6 +438,14 @@ def test_autopilot_up_py_below_python_3_9_refuses_before_any_docker_call(tmp_pat
     assert (run.stdout, run.stderr, run.returncode) == (
         b"", b"orch: autopilot-up.py needs python3 3.9 or newer\n", 1)
     assert not store.exists()
+
+
+def git_config(tmp_path, repo, *args):
+    """`git config <args>` in <repo>, HOME tmp_path, as orch_sh runs."""
+    env = dict(os.environ, HOME=str(tmp_path))
+    for name in GLOBAL_CONFIG:
+        env.pop(name, None)
+    run_git(repo, "config", *args, env=env)
 
 
 def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install(

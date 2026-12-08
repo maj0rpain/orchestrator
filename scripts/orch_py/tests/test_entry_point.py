@@ -72,7 +72,10 @@ def unknown(line):
 DOCTOR_FLAG = unknown("unknown doctor flag: --bogus (want --env or --flow)")
 
 # Each routed name, its arguments, and the (exit code, stdout, stderr) only
-# its own module gives them in a checkout holding no flow.
+# its own module gives them in a checkout holding no flow. archive is the one
+# exception: with no flow, the only line it reaches is the no-active-flow
+# death every flow-needing noun shares, so its row proves it routes to a
+# module that needs a flow, not to archive's own.
 ROUTES = {
     "agent": unknown("unknown agent op: --bogus (want set|show|clear|get|definition|sync|roles)"),
     "archive": (["stray"], (1, "", "orch: no active flow (.orchestrator/state.json not found)."
