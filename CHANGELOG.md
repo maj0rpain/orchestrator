@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.84
+
+The branch-sync tests no longer assert the `branch sync extra` usage error twice: the parametrized usage-error test drops its `extra` case, which the dedicated detached-HEAD test already asserts.
+
 ## 7.3.83
 
 Fold the review-record tests' duplicate one-read test into the terminal-record
