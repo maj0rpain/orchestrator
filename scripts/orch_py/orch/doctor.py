@@ -52,7 +52,8 @@ from orch.liveness import issue_alive
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review import review_budget_fallback, review_terminal_report, standards_resolve_source
+from orch.review import standards_resolve_source
+from orch.review_record import review_budget_fallback, review_terminal_report
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
@@ -1185,9 +1186,10 @@ def check_flow_pr(d: Doctor) -> None:
 def check_flow_review_terminal(d: Doctor) -> None:
     """The proactive surface for the classification `redo review` refuses
     on: a human sees "this loop looks interrupted" before wondering why redo
-    won't run. The classification is the review module's, handed the
-    iteration and budget the probe read: a TerminalReport, read by field -
-    the word, its detail and, for malformed, the record path."""
+    won't run. The classification is the review-record module's
+    (orch.review_record), handed the iteration and budget the probe read: a
+    TerminalReport, read by field - the word, its detail and, for malformed,
+    the record path."""
     i, budget = d.flow["iteration"], d.flow["budget"]
     report = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
     if report is None:
@@ -1389,7 +1391,7 @@ def check_flow_worktree_clean(d: Doctor) -> None:
     the phase that left it - caught here, at the top of /orchestrator:next.
     Silent on a clean tree; a git status that cannot run is this check's
     FAIL, never the end of the report."""
-    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git))
+    dirty = d.answer_or_fail(lambda: dirty_outside_allowlist(d.git, d.root))
     if not dirty:
         return
     d.fail("the working tree has changes outside the planning allowlist: " + list_join(dirty))

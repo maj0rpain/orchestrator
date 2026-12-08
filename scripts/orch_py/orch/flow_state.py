@@ -27,7 +27,8 @@ require_state_read, a command's entry read of the keys it needs,
 require_value, the refusal of a required field left empty, and require_issue,
 the entry read of the flow's issue a command that needs one makes; then what
 the base reads as when a flow never recorded it, flow_base_fallback_into, its
-one copy. The review budget's fallback is the review noun's (orch.review).
+one copy. The review budget's fallback is the review-record module's
+(orch.review_record).
 """
 from __future__ import annotations
 

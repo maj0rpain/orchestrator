@@ -21,7 +21,7 @@ from orch.flow_state import flow_base_fallback_into, flow_state_file, require_st
 from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.host import flow_cmd
-from orch.review import review_budget_fallback
+from orch.review_record import review_budget_fallback
 
 # The keys the flow lines read, in one read.
 FLOW_KEYS = ("slug", "phase", "issue", "branch", "pr", "iteration", "redo_count", "base",

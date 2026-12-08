@@ -723,20 +723,23 @@ def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, t
 # --- the planning allowlist's dirty-path scan's operation -----------------------
 
 
-def test_the_dirty_paths_read_the_same_from_a_real_repo_and_the_fake(worked, where):
-    assert alike(adapter(worked, where), "dirty_paths") == [
+def test_the_dirty_paths_at_a_checkout_read_the_same_from_a_real_repo_and_the_fake(
+        worked, where, tmp_path):
+    path = worked if where == "top" else worked / "sub"
+
+    assert alike(Git(cwd=str(tmp_path)), "dirty_paths_at", str(path)) == [
         "a.txt", "b.txt", ".orchestrator/x", "bin.dat", "sub/new.txt",
     ]
 
 
-def test_outside_a_repository_the_dirty_paths_are_git_s_error_line(tmp_path):
-    answer = Git(cwd=str(tmp_path)).dirty_paths()
+def test_outside_a_repository_the_dirty_paths_at_it_are_git_s_error_line(tmp_path):
+    answer = Git(cwd=str(tmp_path)).dirty_paths_at(str(tmp_path))
 
     assert answer.startswith("fatal: not a git repository")
 
 
-def test_an_unseeded_fake_answers_the_dirty_paths_with_no_reason():
-    assert FakeGit().dirty_paths() == "git gave no reason"
+def test_an_unseeded_fake_answers_the_dirty_paths_at_a_checkout_with_no_reason(tmp_path):
+    assert FakeGit().dirty_paths_at(str(tmp_path)) == "git gave no reason"
 
 
 # --- the dev width hook's operation -------------------------------------------
