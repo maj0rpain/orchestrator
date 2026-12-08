@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.98
+
+Finding triage's per-member bundle close reads in the order it runs: one flat guard calls a new `bundle_member_marked` helper that reads the member's trusted comments and finds the `Bundled into #<bundle>` marker, and the `fresh` flag is now a required keyword on both the member close loop and the per-member close, so `--into`'s resume names the mode it closes members under. The scan tests' line helper is renamed `unreachable_line`, and the no-head PR is the named constant `NO_HEAD_PR`. No behaviour changes.
+
 ## 7.3.97
 
 The ticket reclaim tests read more clearly: the ticket noun tests' FakeGit helper is renamed `fake_on_branch`, the active and done reclaim flow states are shared from conftest as `RECLAIM_ACTIVE` and `RECLAIM_DONE`, the noun module's docstring says the detached-checkout refusal runs on a FakeGit answering no branch, and that test passes its detached FakeGit explicitly. No behaviour changes.
