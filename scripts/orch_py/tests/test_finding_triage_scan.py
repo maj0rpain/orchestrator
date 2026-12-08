@@ -140,15 +140,20 @@ def test_a_body_with_no_pr_line_is_unknown_naming_the_missing_line(seed, capsys)
         " pull request URL\tneeds-triage\n")
 
 
+def unreachable(n, pr):
+    """Finding #n's scan line: unknown, its SHA unreachable even after
+    fetching PR <pr>'s head ref."""
+    return ("%s\t%s\tsrc/app.sh:3\tunknown\thead SHA %s is unreachable, even after fetching"
+            " refs/pull/%s/head\tneeds-triage\n" % (n, pr, UNREACHABLE, pr))
+
+
 def test_a_sha_still_unreachable_after_fetching_the_pr_head_is_unknown(seed, capsys):
     finding(seed, 5, ["review:major", "needs-triage"], "`src/app.sh:3` at " + UNREACHABLE)
     fate = Fates()
 
     assert scan(seed, fate=fate) == 0
     assert fate.calls == []
-    assert capsys.readouterr().out == (
-        "5\t7\tsrc/app.sh:3\tunknown\thead SHA %s is unreachable, even after fetching"
-        " refs/pull/7/head\tneeds-triage\n" % UNREACHABLE)
+    assert capsys.readouterr().out == unreachable(5, 7)
 
 
 class PrHeadGit(FakeGit):
@@ -178,30 +183,12 @@ def pr_head_repo(pr, sha):
     return repo(git=PrHeadGit(pr, sha, remotes=GITHUB_ORIGIN, toplevel=CHECKOUT))
 
 
-def unreachable(n, pr):
-    """Finding #n's scan line: unknown, its SHA unreachable even after
-    fetching PR <pr>'s head ref."""
-    return ("%s\t%s\tsrc/app.sh:3\tunknown\thead SHA %s is unreachable, even after fetching"
-            " refs/pull/%s/head\tneeds-triage\n" % (n, pr, UNREACHABLE, pr))
-
-
-def test_two_findings_of_one_pr_fetch_its_head_once_when_the_fetch_succeeds(seed, capsys):
+@pytest.mark.parametrize("head_pr", ["8", "99"], ids=["fetch-succeeds", "fetch-fails"])
+def test_two_findings_of_one_pr_fetch_its_head_once(seed, capsys, head_pr):
     for n in (5, 6):
         finding(seed, n, ["review:major", "needs-triage"], "`src/app.sh:3` at " + UNREACHABLE,
                 pr="8")
-    git = pr_head_repo("8", "b" * 40)
-
-    assert scan(seed, git=git) == 0
-    assert git.fetched == ["8"]
-    assert git.resolved == [UNREACHABLE] * 3
-    assert capsys.readouterr().out == unreachable(5, 8) + unreachable(6, 8)
-
-
-def test_two_findings_of_one_pr_fetch_its_head_once_when_the_fetch_fails(seed, capsys):
-    for n in (5, 6):
-        finding(seed, n, ["review:major", "needs-triage"], "`src/app.sh:3` at " + UNREACHABLE,
-                pr="8")
-    git = pr_head_repo("99", "b" * 40)
+    git = pr_head_repo(head_pr, "b" * 40)
 
     assert scan(seed, git=git) == 0
     assert git.fetched == ["8"]
