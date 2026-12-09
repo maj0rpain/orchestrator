@@ -103,9 +103,28 @@ def test_a_pgrep_poll_is_denied_under_every_mode(mode):
     "/usr/local/bin/pkill x", "grep -n pgrep file", "echo a\npgrep x", "pgrep",
     "while a; do\n  pgrep x\ndone < file", "{ echo a; pgrep x; } < file",
     "echo a\\\n# pgrep", "echo \\;#x; pgrep y",
+    "gh pr create --body \"$(cat <<'EOF'\ncase in point\nEOF\n)\"\npgrep x",
 ], ids=shown)
 def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     assert decision(guard(command)) == "deny"
+
+
+# A substitution inside double quotes is run as code, so its pgrep or pkill
+# word counts as unquoted (#5077).
+@pytest.mark.parametrize("command", [
+    '[ -n "$(pgrep -f x)" ]', '[ -n "`pgrep -f x`" ]',
+    'while [ -n "$(pgrep -f worker)" ]; do sleep 5; done', 'x="${y:-$(pgrep z)}"',
+    'echo "$(echo "a b") $(pkill x)"', 'x="$(echo a\npgrep -f b)"',
+    'echo "$(( $(pgrep -c x) + 1 ))"', 'x="$(cat <<EOF\npgrep x\nEOF\n)"',
+    'x="$(case $a in a) pgrep x;; esac)"',
+], ids=shown)
+def test_a_pgrep_or_pkill_word_in_a_double_quoted_substitution_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
+def test_autopilot_denies_a_pkill_word_in_a_double_quoted_substitution():
+    assert decision(guard('echo "$(pkill x)"', "default", None, {"ORCH_AUTOPILOT": "1"})) \
+        == "deny"
 
 
 def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
@@ -127,9 +146,9 @@ def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
 
 @pytest.mark.parametrize("command", [
     'grep "pgrep -f" file', "cat <<EOF\npgrep x\nEOF", "ls -l", "killall x", "bash -c 'pgrep x'",
-    '[ -n "$(pgrep -f x)" ]', '[ -n "`pgrep -f x`" ]', "sleep 5 # pgrep",
+    "sleep 5 # pgrep",
     "ps aux |\n# pgrep\ngrep x", "ls|# pgrep", "true &# pgrep", "(# pgrep\ntrue)",
-    "(true)# pgrep",
+    "(true)# pgrep", 'echo "a \\$(pgrep x)"', "echo \"$(echo 'pgrep')\"", 'echo "$(echo "pgrep")"',
 ], ids=shown)
 def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     assert guard(command) == ("", "", 0)
@@ -149,6 +168,8 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     "node --test-only", "node --print=1+1", "node -p", "node --print", "node -e1", "node -p1",
     "node -pe1", "python3 -ic1", "python3 -Wc1", "python3 -Xc1", "python3 - -c1",
     "python3 - --help", "node - --test",
+    'echo "$(date)" if; cat', 'echo "`date`" if; cat', 'echo "$(a)" { ; cat',
+    "echo $(date) if; cat", "echo $((1)) if; cat", "diff <(a) if; cat",
 ], ids=shown)
 @pytest.mark.parametrize("mode", ["default", "acceptEdits"])
 def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command, mode):
@@ -204,6 +225,7 @@ def test_node_test_passes_and_cat_is_denied_for_every_in_scope_caller(agent, env
 # Heredoc delimiters are bash's whole word; << in arithmetic shifts (#2575).
 @pytest.mark.parametrize("command", [
     "x=$((1<<n))\ncat", "x=$((1 +\n1<<n))\ncat", "cat <<'END-NOTES'\nx\nEND-NOTES\ncat",
+    'x="$((1<<n))"\ncat',
 ], ids=shown)
 def test_a_reader_after_an_arithmetic_shift_or_a_quoted_heredoc_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -273,7 +295,11 @@ def test_a_reader_inside_an_open_compound_passes(command):
     "echo ${x}; cat", "echo {a,b}; cat", "echo $(date); cat", "arr=(a b); cat",
     "find . -exec echo {} \\; ; cat", "echo if; cat", "for x in if fi; do :; done; cat",
     "echo \\(; cat", "echo '('; cat", "echo a # (\ncat", "cat <<EOF\n{\nEOF\ncat",
-    "cat | { read a; }", "echo x | ( y=${z%)}; cat",
+    "cat | { read a; }", "echo x | ( y=${z%)}; cat", 'x="$(if a; then b; fi)"; cat',
+    'x="`a; if b; then c; fi`"; cat', 'x="$(case $a in a) echo;; esac)"; cat',
+    "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
+    "gh pr create --body \"$(cat <<'EOF'\nif needed\nEOF\n)\"; cat",
+    "git commit -m \"$(cat <<'EOF'\n{ note\nEOF\n)\" && cat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
