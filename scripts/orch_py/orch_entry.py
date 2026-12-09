@@ -1,6 +1,6 @@
 """`python3 orch_entry.py <noun> <verb> ...`: the file orch.sh execs, which
-runs the `orch` package as __main__, as `python3 -m orch` would, so
-orch/__main__.py's version check stays the single Python 3.9+ gate.
+imports the `orch` package's __main__ and runs its main, as `python3 -m orch`
+would, so orch/__main__.py's version check stays the single Python 3.9+ gate.
 
 Python puts this script's own directory first on sys.path, never the caller's
 working directory, so `orch` is the package beside it and nothing in the
@@ -15,7 +15,9 @@ This file is in syntax every python3 compiles - no annotations, f-strings or
 `from __future__` imports - as hook.py and orch's __main__.py are, so an older
 Python reaches the version check's message, never a syntax error.
 """
-import runpy
+import sys
 
 if __name__ == "__main__":
-    runpy.run_module("orch", run_name="__main__", alter_sys=True)
+    from orch.__main__ import main
+
+    sys.exit(main(sys.argv[1:]))

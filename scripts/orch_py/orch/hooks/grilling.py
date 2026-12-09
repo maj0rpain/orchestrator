@@ -46,12 +46,14 @@ absolute path.
 from __future__ import annotations
 
 import os
-from typing import Mapping, Optional
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY, JUNIE
-from orch.planning_allowlist import planning_allowlist_text, planning_records_text
 
 # The plugin's own planning interview skill, named once.
 ORCH_INTERVIEW_SKILL = "orch-interview"
@@ -325,7 +327,9 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     <plan_confirmed>, Junie's closing question again; pointed at the
     `## Closing` section by absolute path on <point_to_closing>."""
     # Imported only here, as the message is built only once it is sent: a
-    # call that sends nothing pays for none of the triage labels' reads.
+    # call that sends nothing pays for none of the planning allowlist's or the
+    # triage labels' reads.
+    from orch.planning_allowlist import planning_allowlist_text, planning_records_text
     from orch.triage_labels import TriageLabels
 
     # Beside an active flow (#640): the planning may be re-planning that

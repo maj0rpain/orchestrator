@@ -17,25 +17,47 @@ agy reads `{}` from a PreToolUse hook as a deny.
 """
 from __future__ import annotations
 
-import json
 import os
 import re
-from pathlib import Path
-from typing import Mapping, NamedTuple, Optional, Pattern
+from collections import namedtuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional, Pattern
 
 from orch.common import SPACE_CLASS, jq_alternative, jq_tostring
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
 
 
-class Result(NamedTuple):
+Result = namedtuple("Result", ("out", "err", "status"), defaults=("", "", 0))
+Result.__doc__ = (
     """What a hook's main returns: its stdout, its stderr and its exit
     status."""
-    out: str = ""
-    err: str = ""
-    status: int = 0
+)
 
-
-class Payload(NamedTuple):
+Payload = namedtuple(
+    "Payload",
+    (
+        "session",
+        "cwd",
+        "event",
+        "tool",
+        "skill",
+        "tool_path",
+        "transcript",
+        "stop_active",
+        "start_source",
+        "prompt",
+        "host",
+        "subagent",
+        "tool_args",
+        "workspaces",
+        "invocation",
+        "execution",
+        "continuation_active",
+    ),
+)
+Payload.__doc__ = (
     """Every payload field the hooks that use read_payload read - the Bash
     hook reads its payload itself but on Antigravity - each a string ("" when
     missing or null), but stop_active and continuation_active, True only
@@ -43,23 +65,7 @@ class Payload(NamedTuple):
     the tool call's arguments object ({} when it is none); workspaces, a
     tuple of strings; and invocation and execution, Antigravity's counts,
     each an int, or None when missing or no JSON integer."""
-    session: str
-    cwd: str
-    event: str
-    tool: str
-    skill: str
-    tool_path: str
-    transcript: str
-    stop_active: bool
-    start_source: str
-    prompt: str
-    host: str
-    subagent: bool
-    tool_args: dict
-    workspaces: tuple
-    invocation: Optional[int]
-    execution: Optional[int]
-    continuation_active: bool
+)
 
 
 def jq_text_or_empty(value) -> str:
@@ -78,6 +84,10 @@ def _fields(stdin_text: str) -> dict:
     """The payload's object, or {} for one that is not a JSON object - and
     for one whose tool_input is neither an object nor null, which the bash
     reader's one jq filter failed on as a whole."""
+    if not stdin_text:
+        return {}
+    import json
+
     try:
         data = json.loads(stdin_text)
     except ValueError:
@@ -196,6 +206,8 @@ def _count(value) -> Optional[int]:
 
 def _json(obj) -> str:
     """<obj> as the one JSON object a hook writes, ending in a newline."""
+    import json
+
     return json.dumps(obj, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -394,7 +406,10 @@ def plugin_root(env: Mapping[str, str]) -> str:
     package's own location."""
     entry = env.get(ENTRY_KEY, "")
     if not entry:
-        return str(Path(os.path.realpath(__file__)).parents[4])
+        here = os.path.realpath(__file__)
+        for _ in range(5):
+            here = os.path.dirname(here)
+        return here
     if not entry.startswith("/"):
         entry = os.getcwd() + "/" + entry
     return normalize_path(entry + "/../../..")

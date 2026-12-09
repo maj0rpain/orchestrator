@@ -84,6 +84,18 @@ def test_a_payload_with_no_string_command_or_not_an_object_passes_with_no_output
     assert bash_guard.main(stdin_text, {"ORCH_AUTOPILOT": ""}) == ("", "", 0)
 
 
+# The early return before the payload is decoded looks for a plugin agent's
+# prefix in the payload's text, so a JSON escape that hides it must leave the
+# payload to the JSON reader.
+@pytest.mark.parametrize("agent", ["\\u006frch-implementer", "orch\\u002dimplementer",
+                                   "orchestrator:orch\\u002dimplementer"])
+def test_a_plugin_agent_named_through_a_json_escape_is_still_in_scope(agent):
+    payload = ('{"tool_name":"Bash","agent_type":"%s","tool_input":{"command":"pgrep -f x"}}'
+               % agent)
+
+    assert decision(bash_guard.main(payload, {})) == "deny"
+
+
 def test_autopilot_takes_only_the_exact_value_1():
     assert guard("cat", "default", None, {"ORCH_AUTOPILOT": "true"}) == ("", "", 0)
 

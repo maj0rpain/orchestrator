@@ -8,7 +8,10 @@ into a mktemp directory still has OLDPWD (#1523).
 from __future__ import annotations
 
 import os
-from typing import Mapping
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
 from orch.common import die
 

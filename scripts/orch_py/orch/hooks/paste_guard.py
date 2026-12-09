@@ -83,11 +83,12 @@ transcript the guard fails open like any unreadable input
 """
 from __future__ import annotations
 
-import json
 import os
-import re
 import time
-from typing import Callable, List, Mapping, Optional, Tuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, List, Mapping, Optional, Tuple
 
 from orch.common import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
 from orch.hooks import core
@@ -120,8 +121,40 @@ BLOCK_LEAD = ("Blocked by the orchestrator: the human has not seen this round's 
               " final reply. ")
 
 # The whitespace a view and a paste are normalised on: what the bash guard's
-# jq took for \s, Unicode's White_Space characters.
-_WHITESPACE = re.compile("[%s]+" % JQ_WHITESPACE)
+# jq took for \s, Unicode's White_Space characters (compiled lazily so unarmed
+# hook invocations avoid importing `re`).
+_WHITESPACE = None
+_SCAN_CHUNK = 4 << 20  # 4 MiB chunk size for single-read C-level needle pre-scan
+
+
+def _file_contains(handle, needle: bytes) -> Optional[bytes]:
+    """Checks whether <handle> (positioned at 0) holds <needle> using large
+    reads and C-level substring search. Returns the full bytes when the file
+    fits in one chunk and matches (avoiding a second read), b"" when it is
+    larger and matches, or None when <needle> is absent."""
+    first = handle.read(_SCAN_CHUNK)
+    if len(first) < _SCAN_CHUNK:
+        return first if needle in first else None
+    if needle in first:
+        return b""
+    overlap = len(needle) - 1
+    tail = first[-overlap:] if overlap > 0 else b""
+    while True:
+        chunk = handle.read(_SCAN_CHUNK)
+        if not chunk:
+            return None
+        if needle in (tail + chunk):
+            return b""
+        tail = chunk[-overlap:] if overlap > 0 else b""
+
+
+def _newline_lines(data: bytes):
+    """<data>'s lines as a file opened in binary gives them: each ending on
+    its newline, a lone CR ending none - so a transcript read whole and one
+    read from the file split alike."""
+    import io
+
+    return io.BytesIO(data)
 
 
 def _content(entry):
@@ -167,10 +200,22 @@ def _result_text(content) -> str:
                      for block in _objects(content, "text"))
 
 
+# Lazily populated stdlib `json` module (kept as a module attribute so tests
+# may monkeypatch paste_guard.json to count decodes without paying for `json`
+# import on unarmed hook calls).
+json = None
+
+
 def _decode(raw: bytes):
     """One transcript line's entry, or None when it is not a JSON object."""
+    global json
+    mod = json
+    if mod is None:
+        import json as _json
+
+        json = mod = _json
     try:
-        entry = json.loads(raw.decode("utf-8", "replace"))
+        entry = mod.loads(raw.decode("utf-8", "replace"))
     except (ValueError, RecursionError):
         return None
     return entry if isinstance(entry, dict) else None
@@ -179,6 +224,8 @@ def _decode(raw: bytes):
 def _pass_line():
     """An arming pass line's pattern, its group the view.md path it names,
     built on NEEDLE as it stands at the scan."""
+    import re
+
     return re.compile(r"\.md passes: .*" + re.escape(NEEDLE) + r"(/.*/view\.md)\Z")
 
 
@@ -211,14 +258,22 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     then only the entries after that line, up to the first human message or
     apply call."""
     needle, apply = _json_escaped(NEEDLE), _json_escaped(APPLY)
-    pass_line = _pass_line()
-    applied: list = []
-    pending: List[Tuple[int, bytes]] = []
-    seen_needle = False
-    pass_end, view, disarmed = None, "", False
     with open(transcript, "rb") as lines:
+        whole = _file_contains(lines, needle)
+        if whole is None:
+            return None
+        pass_line = _pass_line()
+        applied: list = []
+        pending: List[Tuple[int, bytes]] = []
+        seen_needle = False
+        pass_end, view, disarmed = None, "", False
+        if whole:
+            raw_lines = _newline_lines(whole)
+        else:
+            lines.seek(0)
+            raw_lines = lines
         offset = 0
-        for raw in lines:
+        for raw in raw_lines:
             offset += len(raw)
             if needle in raw:
                 seen_needle = True
@@ -251,9 +306,13 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
             pending = []
         if pass_end is None or disarmed:
             return None
-        lines.seek(pass_end)
+        if whole:
+            tail_lines = _newline_lines(whole[pass_end:])
+        else:
+            lines.seek(pass_end)
+            tail_lines = lines
         blocks: List[str] = []
-        for raw in lines:
+        for raw in tail_lines:
             entry = _decode(raw)
             if entry is None:
                 continue
@@ -306,15 +365,21 @@ def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
     Bounded only as far as positions allow: a transcript no line of which
     holds the needle is decoded not at all, else every step is, since
     counting a result's position takes every step before it."""
-    needle, pass_line = _json_escaped(NEEDLE), _pass_line()
+    needle = _json_escaped(NEEDLE)
     with open(transcript, "rb") as lines:
-        if not any(needle in raw for raw in lines):
+        whole = _file_contains(lines, needle)
+        if whole is None:
             return None
-        lines.seek(0)
+        pass_line = _pass_line()
+        if whole:
+            raw_lines = _newline_lines(whole)
+        else:
+            lines.seek(0)
+            raw_lines = lines
         view, blocks, disarmed = "", [], False
         calls: list = []
         answered = 0
-        for raw in lines:
+        for raw in raw_lines:
             step = _decode(raw)
             if step is None:
                 continue
@@ -340,6 +405,11 @@ def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
 
 
 def _norm(text: str) -> str:
+    global _WHITESPACE
+    if _WHITESPACE is None:
+        import re
+
+        _WHITESPACE = re.compile("[%s]+" % JQ_WHITESPACE)
     return _WHITESPACE.sub(" ", text).strip(" ")
 
 
@@ -442,6 +512,9 @@ def main(stdin_text: str, env: Mapping[str, str],
     """PreToolUse on the ask tool, AskUserQuestion or Antigravity's
     ask_question: denies the ask while the guard is armed and the view is
     not pasted."""
+    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
+            and "\\u" not in stdin_text):
+        return core.Result()
     payload = core.read_payload(stdin_text, env)
     # Not on Junie, whose pass line's nudge is the whole enforcement there.
     if payload.host == JUNIE or payload.tool != core.ASK_TOOLS[payload.host]:
@@ -456,6 +529,9 @@ def stop_main(stdin_text: str, env: Mapping[str, str],
               sleep: Callable[[float], None] = time.sleep) -> core.Result:
     """Stop: blocks the turn's end while the guard is armed and the final
     reply does not hold the view."""
+    if ("transcript_path" not in stdin_text and "transcriptPath" not in stdin_text
+            and "\\u" not in stdin_text):
+        return core.Result()
     payload = core.read_payload(stdin_text, env)
     if _going_on(payload):
         return core.Result()

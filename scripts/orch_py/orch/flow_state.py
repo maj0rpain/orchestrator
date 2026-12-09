@@ -32,17 +32,19 @@ one copy. The review budget's fallback is the review-record module's
 """
 from __future__ import annotations
 
-import json
 import os
 import time
-from typing import (Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple,
-                    Union)
+from collections import namedtuple
 
-from orch.base import LookupAdapters, default_branch
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import (Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple,
+                        Union)
+    from orch.base import LookupAdapters
+
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, jq_tostring,
                          plain_number)
 from orch.host import flow_cmd
-from orch.phases import PHASES
 
 # Every flow state key, in the order init seeds them into state.json, with its
 # default, seed and owner: the one key table, which pytest's golden tests pin.
@@ -113,6 +115,8 @@ def now(clock: Callable[[], float] = time.time) -> str:
 def _state_text(state: Mapping[str, Any]) -> str:
     """<state> as jq prints a state file: two-space indented, non-ASCII
     kept, and a trailing newline."""
+    import json
+
     return json.dumps(state, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -124,6 +128,8 @@ def flow_state_seed(slug: str, issue: str, base: str,
     stamped with the time <clock> reads. An empty <issue> seeds null, any
     other a number. An arg row with no arg_values value raises KeyError: a
     programming error, never a seed of null."""
+    import json
+
     stamp = now(clock)
     arg_values = {"slug": slug, "issue": int(issue) if issue else None, "base": base,
                   "created": stamp, "updated": stamp}
@@ -143,7 +149,10 @@ def flow_state_create(path: str, state: Mapping[str, Any]) -> bool:
 # A state write's pairs: each (key, value), value a string coerced as
 # flow_state_json coerces it, or (key, value, True) to store the value as a
 # JSON string, as bash's --string before a pair marked it.
-Pair = Union[Tuple[str, str], Tuple[str, str, bool]]
+if TYPE_CHECKING:
+    Pair = Union[Tuple[str, str], Tuple[str, str, bool]]
+else:
+    Pair = object
 
 # The words flow_state_json stores as JSON literals.
 _JSON_WORDS = {"null": None, "true": True, "false": False}
@@ -197,6 +206,8 @@ def state_write_many(path: str, pairs: Sequence[Pair],
 def _phase_pairs(phase: str, pairs: Sequence[Pair]) -> List[Pair]:
     """The pairs a phase write records: phase first, then <pairs>. Dies
     unless <phase> is a flow phase, as bash's require_flow_phase did."""
+    from orch.phases import PHASES
+
     if phase not in PHASES:
         die("not a flow phase: %s (want one of: %s)" % (phase, " ".join(PHASES)))
     return [("phase", phase, True)] + list(pairs)
@@ -233,6 +244,8 @@ def _state_object(path: str) -> Optional[Dict[str, Any]]:
     or it cannot be read, or when it is not exactly one JSON object (null,
     an array, truncated JSON, trailing text, a second value or a NaN or
     Infinity included)."""
+    import json
+
     try:
         with open(path, "rb") as f:
             state = json.loads(f.read().decode("utf-8", "replace"), parse_constant=_refuse_constant)
@@ -302,12 +315,11 @@ def flow_state_active(path: str) -> bool:
     return flow_state_running(flow_state_get_many(path, ("phase",)))
 
 
-class Hold(NamedTuple):
+Hold = namedtuple("Hold", ("phase", "issue"))
+Hold.__doc__ = (
     """An active flow's hold on a branch or issue: its phase, and the issue
     it holds, both from the one read that found the hold."""
-
-    phase: str
-    issue: str
+)
 
 
 class StateUnreadable(Exception):
@@ -421,5 +433,7 @@ def flow_base_fallback_into(raw: str, adapters: LookupAdapters) -> str:
     branch is looked up. Never fails."""
     if raw:
         return raw
+    from orch.base import default_branch
+
     return default_branch(adapters).name
 

@@ -13,13 +13,16 @@ started through stop.
 from __future__ import annotations
 
 import ast
+import atexit
 import calendar
 import contextlib
 import errno
+import hashlib
 import io
 import json
 import locale
 import os
+import shlex
 import shutil
 import signal
 import stat
@@ -110,6 +113,27 @@ def kill_recorded(*pids, group=False):
             kill(pid, signal.SIGKILL)
         except OSError:
             pass
+
+
+_TMP_SEQ = 0
+
+
+@pytest.fixture(scope="session")
+def _worker_basetemp(tmp_path_factory):
+    return tmp_path_factory.getbasetemp()
+
+
+@pytest.fixture
+def tmp_path(_worker_basetemp):
+    """O(1) per-test temporary directory under pytest's basetemp, avoiding
+    pytest's O(N^2) os.scandir(basetemp) and `current` symlink churn across
+    7,336 tests."""
+    global _TMP_SEQ
+    idx = _TMP_SEQ
+    _TMP_SEQ += 1
+    path = _worker_basetemp / ("t%d" % idx)
+    path.mkdir(mode=0o700)
+    return path
 
 
 @pytest.fixture
@@ -389,21 +413,115 @@ def has_locale(name):
     return True
 
 
+# Process-local templates for fresh git init repositories (keyed by
+# (bare, object_format, branch)), copied with shutil.copytree to avoid spawning
+# `git init` hundreds of times across tests. Cleaned up at worker exit.
+_GIT_TEMPLATES: dict = {}
+_GIT_TEMPLATE_ROOT: str | None = None
+
+
+def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
+    global _GIT_TEMPLATE_ROOT
+    key = (bare, object_format, branch)
+    cached = _GIT_TEMPLATES.get(key)
+    if cached is not None and os.path.isdir(cached):
+        return cached
+    if _GIT_TEMPLATE_ROOT is None:
+        _GIT_TEMPLATE_ROOT = tempfile.mkdtemp(prefix="orch-git-tpl-")
+        atexit.register(shutil.rmtree, _GIT_TEMPLATE_ROOT, True)
+    dest = os.path.join(_GIT_TEMPLATE_ROOT, "t%d" % len(_GIT_TEMPLATES))
+    args = ["git", "init", "-q", "--template="]
+    if bare:
+        args.append("--bare")
+    if branch:
+        args += ["-b", branch]
+    if object_format:
+        args.append("--object-format=" + object_format)
+    args.append(dest)
+    subprocess.run(args, check=True, stdin=subprocess.DEVNULL)
+    git_root = dest if bare else os.path.join(dest, ".git")
+    info_dir = os.path.join(git_root, "info")
+    os.makedirs(info_dir, exist_ok=True)
+    os.makedirs(os.path.join(git_root, "hooks"), exist_ok=True)
+    open(os.path.join(info_dir, "exclude"), "ab").close()
+    if not bare:
+        with open(os.path.join(git_root, "config"), "a", encoding="utf-8") as fh:
+            fh.write("\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
+    _GIT_TEMPLATES[key] = dest
+    return dest
+
+
+def _resolve_git_dir(root: Path) -> Path | None:
+    """The git directory of <root> (a checkout, linked worktree or bare repo),
+    resolved without spawning git; None when it cannot be resolved cleanly."""
+    dotgit = root / ".git"
+    if dotgit.is_dir():
+        return dotgit
+    if dotgit.is_file():
+        first = dotgit.read_text(encoding="utf-8", errors="surrogateescape").split("\n", 1)[0]
+        if first.startswith("gitdir:"):
+            target = first[7:].strip()
+            p = Path(target)
+            return p if p.is_absolute() else (root / p)
+        return None
+    if (root / "HEAD").is_file() and (root / "config").is_file():
+        return root
+    return None
+
+
+def _resolve_common_dir(gitdir: Path) -> Path:
+    common = gitdir / "commondir"
+    if common.is_file():
+        rel = common.read_text(encoding="utf-8", errors="surrogateescape").strip()
+        if rel:
+            p = Path(rel)
+            return p if p.is_absolute() else (gitdir / p)
+    return gitdir
+
+
+def _append_git_config(repository: Path, block: str) -> None:
+    """Appends a raw git-config snippet to <repository>'s common config."""
+    gitdir = _resolve_git_dir(repository)
+    assert gitdir is not None, "no git dir in %s" % repository
+    cfg = _resolve_common_dir(gitdir) / "config"
+    with open(str(cfg), "a", encoding="utf-8", errors="surrogateescape") as fh:
+        fh.write(block)
+
+
+def _loose_ref(root: Path, ref: str) -> str | None:
+    """Resolves a loose ref (HEAD or refs/...) in <root> without spawning git;
+    None when packed, detached-symbolic or absent."""
+    gitdir = _resolve_git_dir(root)
+    if gitdir is None:
+        return None
+    commondir = _resolve_common_dir(gitdir)
+    current = ref
+    for _ in range(8):
+        path = (gitdir / current) if current == "HEAD" or not current.startswith("refs/") else (commondir / current)
+        if not path.is_file():
+            return None
+        val = path.read_text(encoding="utf-8", errors="surrogateescape").strip()
+        if val.startswith("ref: "):
+            current = val[5:].strip()
+            continue
+        return val or None
+    return None
+
+
 def git_repo(path, origin=None, object_format=None):
     """A fresh repository at <path>, with <origin> as its origin remote when
     one is given, its objects named by <object_format> (sha1 or sha256) when
     one is given, else git's default: its Git adapter."""
-    formats = ["--object-format=" + object_format] if object_format else []
-    subprocess.run(
-        ["git", "init", "-q", *formats, str(path)], check=True, stdin=subprocess.DEVNULL
-    )
+    target = Path(path)
+    tpl = _git_template(bare=False, object_format=object_format)
+    shutil.copytree(tpl, str(target), symlinks=True, dirs_exist_ok=True)
     if origin is not None:
-        subprocess.run(
-            ["git", "-C", str(path), "remote", "add", "origin", origin],
-            check=True,
-            stdin=subprocess.DEVNULL,
+        _append_git_config(
+            target,
+            '\n[remote "origin"]\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n'
+            % origin,
         )
-    return Git(cwd=str(path))
+    return Git(cwd=str(target))
 
 
 @pytest.fixture
@@ -584,8 +702,7 @@ def maintenance_off(repository):
     --auto - turned off in the repository at <repository>'s own config, so
     none is still writing in it after a push, commit or fetch returns, while
     a test copies it file by file. A failed set raises."""
-    run_git(repository, "config", "maintenance.auto", "false")
-    run_git(repository, "config", "gc.auto", "0")
+    _append_git_config(Path(repository), "\n[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
 
 
 def origin_clone(origin, root, branch=None):
@@ -593,13 +710,11 @@ def origin_clone(origin, root, branch=None):
     one is given, else git's default, and a fresh repository at <root> with
     it as origin, git's background maintenance off in both: the Git adapter
     on <root>."""
-    initial = ["-b", branch] if branch else []
-    subprocess.run(
-        ["git", "init", "-q", "--bare", *initial, str(origin)], check=True,
-        stdin=subprocess.DEVNULL,
-    )
-    adapter = git_repo(root, str(origin))
-    maintenance_off(origin)
+    origin_path = Path(origin)
+    tpl = _git_template(bare=True, branch=branch)
+    shutil.copytree(tpl, str(origin_path), symlinks=True, dirs_exist_ok=True)
+    adapter = git_repo(root, str(origin_path))
+    maintenance_off(origin_path)
     maintenance_off(root)
     return adapter
 
@@ -624,12 +739,18 @@ def copied_origin(template, tmp_path, *clones):
     copied origin, its index refreshed so git reads a clean copy as clean:
     the copied origin's path."""
     origin = tmp_path / "origin.git"
-    shutil.copytree(str(template / "origin.git"), str(origin), symlinks=True)
+    old_origin = str(template / "origin.git")
+    shutil.copytree(old_origin, str(origin), symlinks=True)
     for clone in clones:
         root = tmp_path / clone
         shutil.copytree(str(template / clone), str(root), symlinks=True)
-        run_git(root, "config", "remote.origin.url", str(origin))
-        run_git(root, "update-index", "-q", "--refresh")
+        cfg = root / ".git" / "config"
+        text = cfg.read_text(encoding="utf-8", errors="surrogateescape")
+        if old_origin in text:
+            cfg.write_text(text.replace(old_origin, str(origin)),
+                           encoding="utf-8", errors="surrogateescape")
+        else:
+            run_git(root, "config", "remote.origin.url", str(origin))
     return origin
 
 
@@ -670,8 +791,9 @@ def git_identity(root):
     """The test author t with signing off, set in the repository at <root>'s
     own config, for the commits git makes there outside run_git - a rebase
     the code under test runs."""
-    for key, value in (("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")):
-        run_git(root, "config", key, value)
+    _append_git_config(
+        Path(root), "\n[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
+    )
 
 
 def exclude_orchestrator(root):
@@ -813,18 +935,30 @@ def git_of(root, *args):
 
 def has_branch(root, branch):
     """Whether local branch <branch> exists in the repository at <root>."""
+    if _loose_ref(Path(root), "refs/heads/" + branch) is not None:
+        return True
     return git_of(root, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch) != ""
 
 
 def tip(root, branch):
     """The commit local branch <branch> of the repository at <root> is at,
     named in full so a same-named tag is never read."""
+    sha = _loose_ref(Path(root), "refs/heads/" + branch)
+    if sha is not None:
+        return sha
     return run_git(root, "rev-parse", "refs/heads/" + branch)
 
 
 def commit_of(root, rev="HEAD"):
     """The commit <rev> names in the repository at <root>; "" when it names
     none."""
+    if rev in ("HEAD", "MERGE_HEAD"):
+        sha = _loose_ref(Path(root), rev)
+        if sha is not None:
+            return sha
+        gitdir = _resolve_git_dir(Path(root))
+        if rev == "MERGE_HEAD" and gitdir is not None and not (gitdir / "MERGE_HEAD").exists():
+            return ""
     return git_of(root, "rev-parse", rev)
 
 
@@ -852,13 +986,19 @@ def lock_ref(repo, branch):
 
 def rebasing(path):
     """Whether a rebase is in progress in the checkout at <path>."""
+    gitdir = _resolve_git_dir(Path(path))
+    if gitdir is not None:
+        return (gitdir / "rebase-merge").is_dir()
     return os.path.isdir(run_git(path, "rev-parse", "--absolute-git-dir") + "/rebase-merge")
 
 
 def mark_side(path, content=""):
     """Writes <content> (empty by default) as the side-checkout ownership
     marker in the git folder of the checkout at <path>: the marker's path."""
-    marker = Path(run_git(path, "rev-parse", "--absolute-git-dir")) / "orchestrator-side-checkout"
+    gitdir = _resolve_git_dir(Path(path))
+    if gitdir is None:
+        gitdir = Path(run_git(path, "rev-parse", "--absolute-git-dir"))
+    marker = gitdir / "orchestrator-side-checkout"
     marker.write_bytes(content.encode())
     return marker
 
@@ -1014,13 +1154,14 @@ def committed(root, files, message):
     new commit's SHA."""
     write_staged(root, files)
     run_git(root, "commit", "-qm", message)
-    return run_git(root, "rev-parse", "HEAD")
+    sha = _loose_ref(Path(root), "HEAD")
+    return sha if sha is not None else run_git(root, "rev-parse", "HEAD")
 
 
 # The verification knobs every verification call runs under unless a test
 # sets its own: a short grace and a fast poll, so a stop and a delivery take a
 # fraction of a second.
-VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "0.3", "ORCH_VERIFICATION_INTERVAL": "0.02"}
+VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "0.3", "ORCH_VERIFICATION_INTERVAL": "0.005"}
 
 
 def verification_store(root):
@@ -1045,7 +1186,7 @@ def until(check, bound=5.0):
     while not check():
         if time.monotonic() > deadline:
             return False
-        time.sleep(0.02)
+        time.sleep(0.005)
     return True
 
 
@@ -1477,31 +1618,35 @@ def edit(path, old, new):
     path.write_text(text.replace(old, new), encoding="utf-8")
 
 
-# The fixture gh's program: it holds no logic and parses no flags. It logs
-# each call - GH_REPO, GH_HOST and the argv, as one JSON line - then looks the
-# whole argv up among the replies, exactly, and answers that reply's stdout,
-# stderr and exit status: its n-th call of an argv the reply's n-th answer, the
-# last repeating. An argv with no reply fails, exit 127, naming it.
-FIXTURE_GH = r'''
-import json, os, sys
-root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-argv = sys.argv[1:]
-log = os.path.join(root, "calls.log")
-with open(log, encoding="utf-8") as f:
-    seen = sum(1 for line in f if json.loads(line)[2] == argv)
-with open(log, "a", encoding="utf-8") as f:
-    f.write(json.dumps([os.environ.get("GH_REPO"), os.environ.get("GH_HOST"), argv]) + "\n")
-with open(os.path.join(root, "replies.json"), encoding="utf-8") as f:
-    replies = json.load(f)
-for reply in replies:
-    if reply["argv"] == argv:
-        answer = reply["answers"][min(seen, len(reply["answers"]) - 1)]
-        sys.stdout.buffer.write(answer["stdout"].encode("utf-8"))
-        sys.stderr.buffer.write(answer["stderr"].encode("utf-8"))
-        sys.exit(answer["exit"])
-sys.stderr.write("fixture gh: no reply for: %r\n" % (argv,))
-sys.exit(127)
+# Pure POSIX /bin/sh fixture gh: logs GH_REPO, GH_HOST and argv as NUL-delimited
+# records to calls.log, then sources replies.sh which matches exact argv via
+# shell builtins and emits the registered stdout/stderr/exit with zero Python
+# startup overhead.
+FIXTURE_GH_SH = r'''#!/bin/sh
+ROOT=${0%/bin/gh}
+{
+  printf '%s\0%s\0%s\0' "${GH_REPO+S}${GH_REPO-}" "${GH_HOST+S}${GH_HOST-}" "$#"
+  for _a in "$@"; do printf '%s\0' "$_a"; done
+} >>"$ROOT/calls.log"
+. "$ROOT/replies.sh"
+printf 'fixture gh: no reply for: %s\n' "$*" >&2
+exit 127
 '''
+
+
+def _sh_emit(root: Path, tag: str, text: str, fd_suffix: str) -> str:
+    """Shell snippet printing <text> byte-for-byte (with <fd_suffix> like '' or
+    '>&2'): uses inline `printf '%s'` for short NUL-free strings (zero forks)
+    and falls back to a pre-written file + `cat` otherwise."""
+    if not text:
+        return ""
+    if "\x00" not in text and len(text) <= 8192:
+        return "printf '%%s' %s%s; " % (shlex.quote(text), fd_suffix)
+    ans_dir = root / "ans"
+    ans_dir.mkdir(exist_ok=True)
+    dest = ans_dir / tag
+    dest.write_bytes(text.encode("utf-8"))
+    return "cat %s%s; " % (shlex.quote(str(dest)), fd_suffix)
 
 
 class FixtureGh:
@@ -1515,13 +1660,56 @@ class FixtureGh:
         (root / "bin").mkdir()
         self._replies = []
         self._save()
-        (root / "calls.log").write_text("")
+        (root / "calls.log").write_bytes(b"")
         gh = root / "bin" / "gh"
-        gh.write_text("#!%s -IS\n%s" % (sys.executable, FIXTURE_GH))
+        gh.write_text(FIXTURE_GH_SH)
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
     def _save(self):
-        (self.root / "replies.json").write_text(json.dumps(self._replies))
+        lines = []
+        for idx, reply in enumerate(self._replies):
+            argv = reply["argv"]
+            cond = ['[ "$#" -eq %d ]' % len(argv)]
+            for pos, arg in enumerate(argv, 1):
+                cond.append('[ "${%d}" = %s ]' % (pos, shlex.quote(arg)))
+            head = ("if " if idx == 0 else "elif ") + " && ".join(cond) + "; then\n"
+            answers = reply["answers"]
+            if len(answers) == 1:
+                ans = answers[0]
+                body = (
+                    "  "
+                    + _sh_emit(self.root, "r%d_0.out" % idx, ans["stdout"], "")
+                    + _sh_emit(self.root, "r%d_0.err" % idx, ans["stderr"], " >&2")
+                    + "exit %d\n" % ans["exit"]
+                )
+            else:
+                key = hashlib.sha256("\0".join(argv).encode("utf-8")).hexdigest()[:16]
+                cnt = shlex.quote(str(self.root / ("cnt_" + key)))
+                cases = []
+                last_k = len(answers) - 1
+                for k, ans in enumerate(answers):
+                    pat = "*" if k == last_k else str(k)
+                    cases.append(
+                        "    %s) %s%sexit %d ;;\n"
+                        % (
+                            pat,
+                            _sh_emit(self.root, "r%d_%d.out" % (idx, k), ans["stdout"], ""),
+                            _sh_emit(self.root, "r%d_%d.err" % (idx, k), ans["stderr"], " >&2"),
+                            ans["exit"],
+                        )
+                    )
+                body = (
+                    "  _c=0\n"
+                    "  [ -f %s ] && read -r _c <%s\n"
+                    "  echo $((_c + 1)) >%s\n"
+                    '  case "$_c" in\n'
+                    "%s"
+                    "  esac\n" % (cnt, cnt, cnt, "".join(cases))
+                )
+            lines.append(head + body)
+        if lines:
+            lines.append("fi\n")
+        (self.root / "replies.sh").write_text("".join(lines), encoding="utf-8")
 
     def reply(self, argv, stdout="", stderr="", exit=0, then=()):
         """Registers the answer to <argv>, then each answer in <then>, a
@@ -1534,8 +1722,22 @@ class FixtureGh:
         self._save()
 
     def calls(self):
-        logged = (self.root / "calls.log").read_text().splitlines()
-        return [tuple(json.loads(line)[:2]) + (json.loads(line)[2],) for line in logged]
+        raw = (self.root / "calls.log").read_bytes()
+        if not raw:
+            return []
+        fields = raw.split(b"\0")
+        out = []
+        i = 0
+        limit = len(fields) - 1
+        while i + 2 < limit:
+            repo_b, host_b, argc_b = fields[i], fields[i + 1], fields[i + 2]
+            argc = int(argc_b)
+            argv = [b.decode("utf-8", "surrogateescape") for b in fields[i + 3:i + 3 + argc]]
+            repo = None if not repo_b else repo_b[1:].decode("utf-8", "surrogateescape")
+            host = None if not host_b else host_b[1:].decode("utf-8", "surrogateescape")
+            out.append((repo, host, argv))
+            i += 3 + argc
+        return out
 
     def argvs(self):
         return [argv for _, _, argv in self.calls()]
@@ -1607,16 +1809,52 @@ def real_gh_guard(tmp_path_factory):
     return root
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _base_clean_env(real_gh_guard):
+    """Session-level baseline environment so per-test clean_env only touches
+    keys that a test actually modified."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in CLEARED:
+            patch.delenv(name, raising=False)
+        patch.setenv("GIT_TERMINAL_PROMPT", "0")
+        base_path = "%s%s%s" % (real_gh_guard / "bin", os.pathsep, os.environ["PATH"])
+        patch.setenv("PATH", base_path)
+        yield base_path, str(real_gh_guard / "calls.log")
+
+
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch, real_gh_guard):
+def clean_env(_base_clean_env):
+    base_path, log_path = _base_clean_env
+    env = os.environ
+    saved = None
     for name in CLEARED:
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("GIT_TERMINAL_PROMPT", "0")
-    monkeypatch.setenv(
-        "PATH", "%s%s%s" % (real_gh_guard / "bin", os.pathsep, os.environ["PATH"])
-    )
-    log = real_gh_guard / "calls.log"
-    log.write_text("")
-    yield
-    calls = log.read_text()
-    assert calls == "", "the test reached the real gh:\n" + calls
+        if name in env:
+            if saved is None:
+                saved = {}
+            saved[name] = env.pop(name)
+    if env.get("GIT_TERMINAL_PROMPT") != "0":
+        if saved is None:
+            saved = {}
+        saved["GIT_TERMINAL_PROMPT"] = env.get("GIT_TERMINAL_PROMPT")
+        env["GIT_TERMINAL_PROMPT"] = "0"
+    if env.get("PATH") != base_path:
+        if saved is None:
+            saved = {}
+        saved["PATH"] = env.get("PATH")
+        env["PATH"] = base_path
+    if os.path.exists(log_path):
+        os.unlink(log_path)
+    try:
+        yield
+    finally:
+        if saved is not None:
+            for name, old in saved.items():
+                if old is None:
+                    env.pop(name, None)
+                else:
+                    env[name] = old
+    if os.path.exists(log_path):
+        with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+            calls = f.read()
+        os.unlink(log_path)
+        assert calls == "", "the test reached the real gh:\n" + calls
