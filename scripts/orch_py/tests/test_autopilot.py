@@ -27,11 +27,13 @@ VERBS = ("show|settings|active|rounds|budget|start|candidates|tick|watch|run|ask
          "|questions|reply|resume|sync|sync-finish|sync-dropped|sync-fail")
 
 
-def checkout(root, local=None, global_=None, origin=ORIGIN):
+def checkout(root, local=None, global_=None, origin=ORIGIN, unreadable=()):
     """A FakeGit checkout at <root>, origin <origin> (none when None), its
-    local and global git config <local> and <global_>."""
+    local and global git config <local> and <global_>, git unable to read
+    the config of each scope in <unreadable>."""
     remotes = {} if origin is None else {"origin": origin}
-    return FakeGit(remotes, toplevel=str(root), local_config=local, global_config=global_)
+    return FakeGit(remotes, toplevel=str(root), local_config=local, global_config=global_,
+                   config_read_fails=unreadable)
 
 
 # --- dispatch -------------------------------------------------------------------
@@ -224,6 +226,46 @@ def test_show_dies_on_a_value_out_of_range_naming_the_key_and_the_value(
     assert (code, err) == (1, "orch: orchestrator.autopilot.%s is %s - %s\n" % (name, value, why))
     assert [line.split(" ")[0] for line in out.splitlines()] == [
         key(before) for before in SETTING_NAMES[:SETTING_NAMES.index(name)]]
+
+
+@SESSIONS
+def test_show_dies_where_git_cannot_read_the_local_config(root, seed, capsys, env):
+    git = checkout(root, {key("cap"): "5"}, unreadable={"local"})
+
+    assert (orch_autopilot(seed, git, env, "show"), capsys.readouterr()) == (
+        1, ("", "orch: cannot read local git config\n"))
+
+
+@SESSIONS
+def test_show_dies_where_git_cannot_read_the_global_config_at_a_key_local_lacks(
+        root, seed, capsys, env):
+    git = checkout(root, {key("permission-mode"): "plan"}, {key("cap"): "5"},
+                   unreadable={"global"})
+
+    assert (orch_autopilot(seed, git, env, "show"), capsys.readouterr()) == (
+        1, (shown("permission-mode", "plan", "local"), "orch: cannot read global git config\n"))
+
+
+@SESSIONS
+def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_config(
+        root, seed, capsys, env):
+    local = {key("permission-mode"): "plan", key("cap"): "4", key("handle"): "octo",
+             key("rounds"): "2", key("budget"): "6", key("model"): "opus",
+             key("effort"): "high", key("auto-sync"): "false", key("github-reserve"): "10"}
+    git = checkout(root, local, unreadable={"global"})
+
+    assert (orch_autopilot(seed, git, env, "show"), capsys.readouterr()) == (
+        0, ("".join([
+            shown("permission-mode", "plan", "local"),
+            shown("cap", "4", "local"),
+            shown("handle", "octo", "local"),
+            shown("rounds", "2", "local"),
+            shown("budget", "6", "local"),
+            shown("model", "opus", "local"),
+            shown("effort", "high", "local"),
+            shown("auto-sync", "false", "local"),
+            shown("github-reserve", "10", "local"),
+        ]), ""))
 
 
 @SESSIONS

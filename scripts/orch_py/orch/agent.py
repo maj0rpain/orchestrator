@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
+    config_scope_read_or_die,
     die,
     exclude_line,
     file_lines,
@@ -320,7 +321,8 @@ def agent_require_role(role: str) -> None:
 
 class ConfigCache:
     """Scoped git config cache for agent settings: loads local and global keys
-    once lazily via git.config_regexp and drops them on write or unset."""
+    once lazily via git.config_regexp and drops them on write or unset. Its
+    load dies, naming the scope, where git cannot read a scope's config."""
 
     def __init__(self, git) -> None:
         self.git = git
@@ -337,8 +339,8 @@ class ConfigCache:
         if self._loaded:
             return
         pattern = _config_pattern()
-        self._local = self.git.config_regexp("local", pattern)
-        self._global = self.git.config_regexp("global", pattern)
+        self._local = config_scope_read_or_die(self.git, "local", pattern)
+        self._global = config_scope_read_or_die(self.git, "global", pattern)
         self._loaded = True
 
     def scoped(self, scope: str, key: str) -> Optional[str]:
@@ -673,7 +675,10 @@ def agent_sync_plan(context: SyncContext, host: str) -> SyncPlan:
     cannot be read is listed, by full path, in unreadable, and one the host's
     writer cannot translate in untranslatable, with the writer's reason:
     either stays wanted, so a marked copy of it is not deleted, and no
-    write is planned for it."""
+    write is planned for it. Loads the cache first, so a git config scope
+    git cannot read dies before any plan is built, whatever the plugin's
+    agents listing holds."""
+    context.cache.load()
     spec = HOST_SPECS[host]
     copies = _copies(host)
     plan_dir = os.path.join(context.root, copies.directory)

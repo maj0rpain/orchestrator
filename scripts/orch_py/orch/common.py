@@ -20,8 +20,9 @@ makes, the directory bash's mkdir -p makes, the removals bash's rm -f and
 rm -rf make, the move of named files aside into a folder, every name
 checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
-copy gone), the capture of a call's stderr and death that bash's capture
-made, with the first-line quote bash's err_line made (its bash copy gone),
+copy gone), the keys a git config scope holds, dying where git cannot read
+it (config_scope_read_or_die), the capture of a call's stderr and death
+that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
 the status a call ends with that bash's subshell gives (subshell), a
 JSON value as jq's tostring and string interpolation write it (jq_tostring),
 jq's `.<key>` (jq_field) and the JqUnreadable it raises, jq's `//`
@@ -46,8 +47,8 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager, redirect_stderr
-from typing import (Any, Callable, Iterable, Iterator, List, NoReturn, Optional, Sequence, Tuple,
-                    Union)
+from typing import (Any, Callable, Dict, Iterable, Iterator, List, NoReturn, Optional, Sequence,
+                    Tuple, Union)
 
 # The directory every checkout keeps the orchestrator's own files in.
 ORCH_DIR_NAME = ".orchestrator"
@@ -707,6 +708,16 @@ def require_clean_tree(git, path: str, dirty: str) -> None:
         die(why)
     if status:
         die(dirty)
+
+
+def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
+    """The keys at <scope> matching <pattern>, through the git adapter
+    <git>'s config_regexp; dies with `cannot read <scope> git config` where
+    git cannot read that scope's config, so it never reads as no keys."""
+    keys = git.config_regexp(scope, pattern)
+    if keys is None:
+        die("cannot read %s git config" % scope)
+    return keys
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

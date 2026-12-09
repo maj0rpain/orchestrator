@@ -43,10 +43,10 @@ from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, 
                                     pause_held, pause_put, usage_pause_file)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
-                         file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
-                         read_raw, read_text, rm_f, stderr_write, stdout_write, subshell,
-                         temp_text_file, warn)
+from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
+                         die, exit_status, file_write_atomic, is_positive_int, lines_of,
+                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, subshell, temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -140,11 +140,13 @@ class Autopilot:
     def lookup(self, name: str) -> Tuple[str, str]:
         """The key orchestrator.autopilot.<name> - local config, then global
         - and where it came from, local, global or unset: ("", "unset") when
-        neither holds it. Never validates. Each scope is read once."""
+        neither holds it. Never validates. Each scope is read once, global
+        only once local lacks a key, and a scope git cannot read dies
+        naming it."""
         key = SETTING_PREFIX + name
         for scope in ("local", "global"):
             if scope not in self._config:
-                self._config[scope] = self.git.config_regexp(scope, SETTING_PATTERN)
+                self._config[scope] = config_scope_read_or_die(self.git, scope, SETTING_PATTERN)
             if key in self._config[scope]:
                 return self._config[scope][key], scope
         return "", "unset"
@@ -560,8 +562,8 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     """`autopilot sync-dropped <file>`: the dropped-intent stop, <file>
     listing the intents the resolver dropped. The auto-sync setting picks
     the comment's what-happens-next wording; the merge is pushed, so a bad
-    value never kills the stop: its refusal is the warning, and the stop
-    takes false."""
+    value, or a config scope git cannot read, never kills the stop: its
+    refusal is the warning, and the stop takes false."""
     text = file_text("dropped-intents", path)
     issue = flow_issue(ap)
     try:
