@@ -2,16 +2,16 @@
 with its unknown-op refusal and every usage line the bash noun had;
 `review begin`, `path`, `terminal`, `resume` and `retire`; `review file`, built
 on orch/filed_finding.py; `review known-items`, built on
-orch/known_items.py; `review standards`, with the Standards resolution
-under it (standards_resolve_source); `review ci`, its argument parse
-here and its wait in orch/ci.py, the CI module; `review rerun` and
-`review ci-log`, over the failing counted checks' Actions links; and
-`review ready`, the CI module's gate, the PR marked ready, then
+orch/known_items.py; `review standards`, which prints the Standards
+resolution it reads from orch/standards.py, the Standards module; `review
+ci`, its argument parse here and its wait in orch/ci.py, the CI module;
+`review rerun` and `review ci-log`, over the failing counted checks' Actions
+links; and `review ready`, the CI module's gate, the PR marked ready, then
 orch/phase.py's finish called in process.
 
-Doctor reads one of its review checks' answers here in process:
-standards_resolve_source, the Standards declaration check's resolution. Its
-terminal-state check reads review_terminal_report, the classification as a
+Doctor reads none of its review checks' answers here: its Standards
+declaration check reads the Standards module's Resolution record, its
+terminal-state check review_terminal_report, the classification as a
 TerminalReport of its word, detail and record path, and its budget check
 review_budget_fallback, both from the review-record module
 (orch/review_record.py).
@@ -36,11 +36,10 @@ import glob
 import os
 import re
 import time
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
-from orch.common import (FENCE_DELIMITER, IN_FENCE, SPACE, SPACE_CLASS, canonical_number, die,
-                         fenced, file_lines, int_as_test_reads, lines_of, lines_print, list_join,
-                         plain_number, read_raw, rm_f_or_die, stdout_write, trim, warn)
+from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
+                         plain_number, read_raw, rm_f_or_die, stdout_write, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
@@ -62,6 +61,7 @@ from orch.repo import REPO_REMEDY, RepoPin
 from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_dir,
                                 review_record_path, review_record_terminal, review_retire,
                                 review_terminal_state)
+from orch.standards import standards_resolution
 from orch.triage_labels import TriageLabels
 
 
@@ -409,224 +409,18 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
 
 # --- review standards (#1532) ----------------------------------------------------
 
-# A URL's scheme: a letter, then any letters, digits, +, . or -, then a colon.
-URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
-# A backticked span, or a Markdown link's target, as grep -oE finds them.
-MENTION = re.compile(r"`[^`]+`|\]\([^)]+\)")
-SPAN = re.compile(r"`[^`]+`")
-# Where a link's target ends: its first whitespace, a title after it.
-BLANK_RUN = re.compile(SPACE_CLASS)
-# A heading's closing #s, after whitespace, then any trailing whitespace.
-CLOSING_HASHES = re.compile(r"%s+#+%s*$" % (SPACE_CLASS, SPACE_CLASS))
-# The root files the resolution reads, the second pair only when the repo has
-# neither of the first.
-ROOT_FILES = (("CLAUDE.md", "AGENTS.md"), ("CODING_STANDARDS.md", "CONTRIBUTING.md"))
-
-
-def standards_is_heading(line: str) -> bool:
-    """The one ATX heading rule: 1 to 6 #s, at most 3 spaces in, then a
-    space, a tab or the line's end."""
-    if not re.match(r" {0,3}#", line):
-        return False
-    h = line.lstrip(" ")
-    hashes = len(h) - len(h.lstrip("#"))
-    return hashes <= 6 and (len(h) == hashes or h[hashes] in " \t")
-
-
-def standards_heading_text(line: str) -> str:
-    """A heading's text: surrounding whitespace and closing #s trimmed."""
-    h = line.lstrip(" ").lstrip("#")
-    return trim(CLOSING_HASHES.sub("", h, count=1))
-
-
-def standards_paragraphs(root: str, relative: str) -> List[Tuple[bool, str]]:
-    """The paragraphs of the repo file <relative>, each (fenced, its lines
-    joined by spaces), none when it cannot be read. A paragraph ends at a
-    blank line (inside a fence or out), an ATX heading outside a fence or a
-    fence delimiter line; a heading is a paragraph of its own; lines inside
-    a fence join into fenced paragraphs; delimiter lines are in no
-    paragraph. Each line's one trailing CR is dropped."""
-    text = read_raw(os.path.join(root, relative))
-    found: List[Tuple[bool, str]] = []
-    joined: List[str] = []
-    kind = False
-
-    def flush() -> None:
-        if joined:
-            found.append((kind, " ".join(joined)))
-        del joined[:]
-
-    rows = [line[:-1] if line.endswith("\r") else line for line in lines_of(text or "")]
-    for line, fence in zip(rows, fenced(rows)):
-        if fence == FENCE_DELIMITER or (fence == IN_FENCE and not trim(line)):
-            flush()
-        elif fence == IN_FENCE:
-            kind = True
-            joined.append(line)
-        elif standards_is_heading(line):
-            flush()
-            found.append((False, line))
-        elif not trim(line):
-            flush()
-        else:
-            kind = False
-            joined.append(line)
-    flush()
-    return found
-
-
-def standards_heading_count(root: str, relative: str, heading: str) -> int:
-    """How many ATX headings of the repo file <relative> read exactly
-    <heading>. Lines inside a fenced code block, blank ones and its
-    delimiters too, are no headings."""
-    rows = file_lines(os.path.join(root, relative))
-    return sum(1 for line, fence in zip(rows, fenced(rows))
-               if not fence and standards_is_heading(line)
-               and standards_heading_text(line) == heading)
-
-
-def standards_resolve(base: str, target: str) -> Optional[str]:
-    """The repo-relative path <target> names, taken against <base> (a
-    repo-relative directory, "" for the repo root), its # fragment dropped;
-    None for a URL, an absolute path, a path holding whitespace, one that
-    leaves the repo, or one not ending in .md."""
-    target = target.partition("#")[0]
-    if not target or target.startswith("/") or any(c in SPACE for c in target):
-        return None
-    if URL_SCHEME.match(target) or not target.endswith(".md"):
-        return None
-    out: List[str] = []
-    for seg in ("%s/%s" % (base, target)).split("/"):
-        if seg in ("", "."):
-            continue
-        if seg == "..":
-            if not out:
-                return None
-            out.pop()
-        else:
-            out.append(seg)
-    return "/".join(out) or None
-
-
-def standards_mentions(root: str, relative: str) -> List[str]:
-    """The repo-relative .md paths the repo file <relative> mentions, in
-    backticks (against the repo root) or as Markdown links (against its
-    directory), in the order they appear. Backticks pair per paragraph, so a
-    span may wrap a line break and a stray backtick never pairs across a
-    blank line."""
-    directory = relative.rpartition("/")[0]
-    found = []
-    for _, paragraph in standards_paragraphs(root, relative):
-        for mention in MENTION.findall(paragraph):
-            if mention.startswith("`"):
-                path = standards_resolve("", mention[1:-1])
-            else:
-                link = BLANK_RUN.split(mention[2:-1], maxsplit=1)[0]
-                link = link[1:] if link.startswith("<") else link
-                link = link[:-1] if link.endswith(">") else link
-                path = standards_resolve(directory, link)
-            if path is not None:
-                found.append(path)
-    return found
-
-
-def standards_inside(root: str, relative: str) -> bool:
-    """Whether the repo path <relative> is an existing file that, every
-    symlink followed, lies under the repo's physical root."""
-    path = os.path.join(root, relative)
-    if not os.path.isfile(path):
-        return False
-    return os.path.realpath(path).startswith(os.path.realpath(root) + "/")
-
-
-def standards_declared(root: str, entry: str) -> None:
-    """Dies unless the declared <entry> is a repo-relative path naming a
-    regular file inside the repo, optionally with a #Heading naming one
-    section that must match exactly once."""
-    named = "Standards entry `%s`" % entry
-    if entry.startswith("/"):
-        die("%s is an absolute path (want a repo-relative path)" % named)
-    if URL_SCHEME.match(entry):
-        die("%s is a URL (want a repo-relative path)" % named)
-    path, hashed, heading = entry.partition("#")
-    depth = 0
-    for seg in path.split("/"):
-        if seg == "..":
-            depth -= 1
-            if depth < 0:
-                die("%s leaves the repo (want a path inside it)" % named)
-        elif seg not in ("", "."):
-            depth += 1
-    full = "%s/%s" % (root, path)
-    if not os.path.exists(full):
-        die("%s names a missing file" % named)
-    if not os.path.isfile(full):
-        die("%s is not a regular file" % named)
-    if not standards_inside(root, path):
-        die("%s leaves the repo (want a path inside it)" % named)
-    if not hashed:
-        return
-    n = standards_heading_count(root, path, heading)
-    if n < 1:
-        die("%s names a missing heading" % named)
-    if n != 1:
-        die("%s names an ambiguous heading (matches %d times)" % (named, n))
-
-
-def standards_resolve_source(root: str, emit: Callable[[str], None]) -> None:
-    """The Standards resolution of the checkout at <root>, and the path it
-    took, each line handed to <emit>: a declaration in the root files when
-    one exists, else the crawl - CLAUDE.md and AGENTS.md, or with neither
-    CODING_STANDARDS.md and CONTRIBUTING.md, then the .md paths they
-    mention, then the ones those mention: two hops, never a third, each path
-    listed once at its first place and only when it lies inside the repo.
-    The first line is `declared <file>` or `crawled`, then the list, one
-    path a line. A declaration the resolution rejects dies with its message,
-    after emitting the first line and the entries up to the rejected one,
-    last, for doctor to read as data."""
-    listed: List[str] = []
-    for names in ROOT_FILES:
-        listed = [name for name in names if standards_inside(root, name)]
-        if listed:
-            break
-    for name in listed:
-        declaration = next((text for fence, text in standards_paragraphs(root, name)
-                            if not fence and text.startswith("Standards:")), None)
-        if declaration is None:
-            continue
-        emit("declared " + name)
-        entries = [span[1:-1] for span in SPAN.findall(declaration)]
-        if not entries:
-            die("%s declares Standards: with no entries (want backticked paths)" % name)
-        for entry in entries:
-            emit(entry)
-            standards_declared(root, entry)
-        return
-    hop = list(listed)
-    for _ in range(2):
-        found: List[str] = []
-        for name in hop:
-            for path in standards_mentions(root, name):
-                if path not in listed and standards_inside(root, path):
-                    listed.append(path)
-                    found.append(path)
-        hop = found
-    emit("crawled")
-    for path in listed:
-        emit(path)
-
 
 def _standards(args: List[str], call: ReviewCall) -> None:
     """`review standards`: the one Standards: line both reviewers' prompts
-    end with, from the resolution's list - `Standards: none` when it is
-    empty. A rejected declaration dies with its message and prints nothing
-    on stdout."""
+    end with, from the Standards module's resolution - `Standards: none`
+    when its list is empty. A rejected declaration dies with its reason and
+    prints nothing on stdout."""
     if args:
         die("usage: orch.sh review standards")
-    resolved: List[str] = []
-    standards_resolve_source(call.root, resolved.append)
-    listed = list_join(resolved[1:])
-    stdout_write("Standards: %s\n" % (listed or "none"))
+    resolution = standards_resolution(call.root)
+    if resolution.rejected is not None:
+        die(resolution.rejected.reason)
+    stdout_write("Standards: %s\n" % (list_join(resolution.paths) or "none"))
 
 
 # --- review rerun and review ci-log ---------------------------------------------
