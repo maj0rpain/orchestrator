@@ -17,7 +17,7 @@ from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_
                       git_identity, git_of, hold_flow, maintenance_off, origin_main_clone, outcome,
                       record_base, run_git, state_json, tip)
 from orch import branch as module
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"
@@ -279,6 +279,30 @@ def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(repo, seed, 
     assert origin_tip(repo, FLOW) == pushed
 
 
+DECLINED = GitFailure(1, "To origin\n ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
+                         "error: failed to push some refs to 'origin'\n" % (FLOW, FLOW))
+
+
+class PushDeclined(Git):
+    """The real adapter whose push to origin answers DECLINED, git's failure
+    for a push origin's hook refused, its ` ! ` ref line among git's lines."""
+
+    def push(self, remote, refspec):
+        return DECLINED
+
+
+def test_a_declined_push_s_message_carries_the_reason_of_its_ref_line(repo, seed, capsys):
+    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    advance(repo, "declined.txt", "declined\n")
+
+    assert outcome(capsys, lambda: module.run(
+        ["sync"], str(repo.root), gh=fake(seed), git=PushDeclined(cwd=str(repo.root)),
+        env={})) == (1, "", (
+            "orch: could not push %s - the merge and base SHA are recorded; rerun orch.sh branch"
+            " sync to push: ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
+            % (FLOW, FLOW, FLOW)))
+
+
 # --- a conflict ------------------------------------------------------------------------
 
 
@@ -454,15 +478,19 @@ def test_a_dirty_tree_is_refused_moving_nothing(repo, seed, capsys):
     assert (repo.root / "a.txt").read_text() == "dirty\n"
 
 
-def test_a_failed_fetch_is_refused_never_merging_the_local_base(repo, seed, capsys, tmp_path):
+def test_a_failed_fetch_is_refused_with_git_s_stderr_never_merging_the_local_base(
+        repo, seed, capsys, tmp_path):
     run_git(repo.root, "checkout", "-q", "main")
     committed(repo.root, {"local.txt": "local\n"}, "local main only")
     run_git(repo.root, "checkout", "-q", FLOW)
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
-    run_git(repo.root, "config", "remote.origin.url", str(tmp_path / "missing.git"))
+    missing = tmp_path / "missing.git"
+    run_git(repo.root, "config", "remote.origin.url", str(missing))
 
-    assert sync(capsys, repo, seed) == (
-        1, "", "orch: could not fetch main from origin - nothing was synced\n")
+    code, out, err = sync(capsys, repo, seed)
+    assert (code, out) == (1, "")
+    assert err.startswith("fatal: '%s' does not appear to be a git repository\n" % missing)
+    assert err.endswith("\norch: could not fetch main from origin - nothing was synced\n")
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
 
 

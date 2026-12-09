@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from conftest import hold_flow, write
+from orch.git import GitFailure
 from orch.side_checkout import short_slug
 from test_autopilot_tick import API_LIMIT, NOW, ClaimListingCountingGh, Ticker
 
@@ -43,7 +44,7 @@ class Picker(Ticker):
         path."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = Path(self.main) / "git-dir" / "worktrees" / name
-        self.git.seed("fetch_branch_at", self.main, "main", answer=True)
+        self.git.seed("fetch_branch_at", self.main, "main", answer=None)
         self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/main",
                       answer=None)
         self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
@@ -471,7 +472,7 @@ def test_a_failed_title_read_is_a_failed_side_checkout_add(p):
 def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr(p, capsys):
     p.seed.issue(8, "open", *READY_SPEC)
     p.seed.title(8, "Blocked add")
-    p.git.seed("fetch_branch_at", p.main, "main", answer=False)
+    p.git.seed("fetch_branch_at", p.main, "main", answer=GitFailure(1, ""))
 
     assert p.tick() == 0
     comment = p.seed.comments_of(8)[-1]

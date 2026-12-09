@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.142
+
+Every git adapter command - an operation run for its effect - now answers
+`Optional[GitFailure]`: None when done, else git's exit status and stderr. The
+bool-answering commands and the push and fetch-prune commands join the ones that
+already did, and each push caller derives its reason with `git_push_reason` at
+the call site, so every message reads as before. The discard sequence, branch
+sync's and side-checkout add's base fetch and the finding triage scan's
+default-branch fetch now print git's stderr before their unchanged die line.
+
 ## 7.3.141
 
 A command's gh adapter maker (`adapter_of`) now makes the adapter once, at its first call, and answers that same adapter at every later call, so a GitHub limit setting and the repo pin live in one place. The copies of that memo in spec-review and the default-branch lookup are gone, and pr's and side-checkout's default branch is still asked of GitHub at most once per command. No GitHub call, exit code or output changes.
