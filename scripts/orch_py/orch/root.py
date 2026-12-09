@@ -13,14 +13,22 @@ from typing import Mapping
 from orch.common import die
 
 GENERIC_TARGET = "the repo's checkout (its root or a worktree)"
+DELETED_DIRECTORY = "a deleted directory"
 
 
 def working_directory(env: Mapping[str, str]) -> str:
     """The working directory as bash's $PWD names it: PWD from <env> when it
     is an absolute path to the process's working directory, else that
-    directory itself."""
-    here = os.getcwd()
+    directory itself. When that directory cannot be read - it was removed -
+    PWD as it stands when absolute, since nothing is left to compare it with,
+    else the stand-in DELETED_DIRECTORY."""
     pwd = env.get("PWD", "")
+    try:
+        here = os.getcwd()
+    except OSError:
+        # A removed directory has no path left to read: name what is known,
+        # so the caller's line stays well formed instead of a traceback.
+        return pwd if os.path.isabs(pwd) else DELETED_DIRECTORY
     try:
         if os.path.isabs(pwd) and os.path.samefile(pwd, here):
             return pwd

@@ -187,6 +187,49 @@ def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
         " directory\n" % os.getcwd())
 
 
+def removed_directory(monkeypatch, tmp_path):
+    """A directory under <tmp_path> this process changed into and then
+    removed: its path."""
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    return str(gone)
+
+
+def test_from_a_removed_directory_the_line_names_it_as_pwd_does(capsys, monkeypatch, tmp_path):
+    gone = removed_directory(monkeypatch, tmp_path)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
+        1, "", "orch: not inside a git repository (%s) - cd into the repo's checkout (its root"
+        " or a worktree) and run orch.sh there; a mktemp path is for files, not the working"
+        " directory\n" % gone)
+
+
+@pytest.mark.parametrize("env", [{}, {"PWD": "gone"}], ids=["no-pwd", "relative-pwd"])
+def test_from_a_removed_directory_without_an_absolute_pwd_the_line_names_a_stand_in(
+        capsys, monkeypatch, tmp_path, env):
+    removed_directory(monkeypatch, tmp_path)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
+        1, "", "orch: not inside a git repository (a deleted directory) - cd into the repo's"
+        " checkout (its root or a worktree) and run orch.sh there; a mktemp path is for"
+        " files, not the working directory\n")
+
+
+def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
+        capsys, monkeypatch, tmp_path):
+    checkout = tmp_path / "checkout"
+    git_repo(checkout)
+    gone = removed_directory(monkeypatch, tmp_path)
+    env = {"PWD": gone, "OLDPWD": str(checkout)}
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
+        1, "", "orch: not inside a git repository (%s) - cd into the checkout you came from,"
+        " %s, and run orch.sh there; a mktemp path is for files, not the working directory\n"
+        % (gone, os.path.realpath(str(checkout))))
+
+
 @pytest.mark.parametrize("noun", ["state", "route"], ids=["sigpipe-noun", "other-noun"])
 def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun):
     """The root cli.main resolved reaches the noun it dispatches, through the
