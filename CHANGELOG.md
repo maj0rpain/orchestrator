@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.127
+
+`orch.sh audit report` and `orch.sh audit file` now refuse an audit run when an area file a ranked finding's `From:` names holds a second `@@ finding <k>` block under a number already used in that file, with `orch: area-<n>.md line <L>: a second @@ finding <k>`, before writing anything. Previously the later block silently replaced the earlier one, so a ranked finding could carry another finding's Evidence and Location.
+
 ## 7.3.126
 
 `orch.shell_code` no longer lets an unquoted heredoc body line leak scanner state past it: a `<<` or a trailing backslash inside a `$(` or a backtick on a body line now ends with that line, so the lines after the heredoc keep their top-level flags and words views, and the width rule and the docs linter's early-exit-pipe rule keep reading them.
