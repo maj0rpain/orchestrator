@@ -121,6 +121,13 @@ def failed_ticks(tmp_path, count):
     return path.is_file() and path.read_text().count("the tick failed") >= count
 
 
+def asleep(pid):
+    """Whether the live process <pid> is blocked in a call, read from /proc
+    as conftest's alive reads it."""
+    stat = Path("/proc/%d/stat" % pid).read_text()
+    return stat.rsplit(") ", 1)[-1].split()[0] == "S"
+
+
 # --- watch ---------------------------------------------------------------------
 
 
@@ -151,6 +158,11 @@ def test_a_watch_stopped_in_its_sleep_after_a_failed_tick_exits_0_at_once(
     seed.fail("adapter_label_upsert", "HTTP 500 label")
     watcher = watch(procs, clone, env, tmp_path, "--every", "300")
     assert until(lambda: failed_ticks(tmp_path, 1), TICK_BOUND)
+    # The watch reports the failed tick before it sleeps, and Python acts on
+    # a signal that lands between the two only once the sleep ends, so the
+    # signal waits for the sleep: with the tick over, the next call the watch
+    # blocks in.
+    assert until(lambda: asleep(watcher.pid))
 
     watcher.send_signal(signum)
 
