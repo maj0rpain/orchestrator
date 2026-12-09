@@ -1,17 +1,23 @@
-"""The host orch.sh runs under (host_detect) and the host a hook serves
-(hook_host: Antigravity when hook.py's `--host` names it, else
-host_from_project_path, the payload rule that tells Junie from Claude Code),
-the one definition of each, kept to what the nouns and hooks use: the plugin commands a
-message names for it (plugin_cmd), a flow command's among them (flow_cmd),
-their bash copies gone, and the block that ends a session
-naming the fresh one to start
-in the host's own words (next_phase_cmd and print_next_block, whose bash
-copies went with the bash phase noun), which the phase noun's boundary and
-the spec noun's pause and pause --round print.
+"""The host table and the host orch.sh runs under. The host table, HOSTS,
+holds one frozen Host row per host, keyed by CLAUDE, JUNIE and ANTIGRAVITY:
+every per-host fact the plugin uses, beside the no-host defaults for when no
+host is known. host_detect gives the host orch.sh runs under as its raw
+value, and its known-host companion, known_host, that host's row, or None
+when no host is detected or ORCHESTRATOR_HOST names no row. hook_host gives
+the host a hook serves: Antigravity when hook.py's `--host` names it, else
+host_from_project_path, the payload rule that tells Junie from Claude Code.
+Each is the one definition, kept to what the nouns and hooks use, beside the
+plugin commands a message names for the host (plugin_cmd), a flow command's
+among them (flow_cmd), and the block that ends a session naming the fresh
+one to start in the host's own words (next_phase_cmd and print_next_block),
+which the phase noun's boundary and the spec noun's pause and pause --round
+print.
 """
 from __future__ import annotations
 
-from typing import Mapping
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Mapping, Optional, Tuple
 
 from orch.common import die
 
@@ -21,6 +27,89 @@ from orch.common import die
 CLAUDE = "claude"
 JUNIE = "junie"
 ANTIGRAVITY = "antigravity"
+
+
+@dataclass(frozen=True)
+class Host:
+    """One host's row of the host table: every per-host fact the plugin
+    uses. No field has a default, so a row missing one is a TypeError where
+    it is defined."""
+
+    key: str
+    # How agent show and sync name the host.
+    name: str
+    # The host's column header in docs/host-capabilities.md, which doctor
+    # matches.
+    capabilities_column: str
+    # The command that starts a fresh session on the host.
+    fresh_session: str
+    # How to ask for the next phase in that session, or None for flow_cmd's
+    # name for the next command.
+    next_phase_ask: Optional[str]
+    # Whether the host sets CLAUDE_PLUGIN_ROOT outside hooks.
+    sets_plugin_root: bool
+    # Doctor's note when CLAUDE_PLUGIN_ROOT is unset, "" on a host that
+    # sets it.
+    plugin_root_unset: str
+    # The host's skills-only install remedy lines.
+    install_lines: Tuple[str, ...]
+
+
+_ASK_FOR_NEXT_PHASE = "ask for the next phase with /orch-flow"
+
+# The host table, in Claude Code, Junie, Antigravity order.
+HOSTS: Mapping[str, Host] = MappingProxyType({
+    CLAUDE: Host(
+        key=CLAUDE,
+        name="Claude Code",
+        capabilities_column="Claude Code",
+        fresh_session="/clear",
+        next_phase_ask=None,
+        sets_plugin_root=True,
+        plugin_root_unset="",
+        install_lines=(
+            "Claude Code: /plugin marketplace add maj0rpain/orchestrator",
+            "             /plugin install orchestrator@orchestrator",
+        ),
+    ),
+    JUNIE: Host(
+        key=JUNIE,
+        name="Junie",
+        capabilities_column="Junie CLI",
+        fresh_session="/new",
+        next_phase_ask=_ASK_FOR_NEXT_PHASE,
+        sets_plugin_root=False,
+        plugin_root_unset="CLAUDE_PLUGIN_ROOT unset - Junie expands it only in"
+                          " hooks; skills use the relative path.",
+        install_lines=(
+            "Junie:       install maj0rpain/orchestrator as a Junie extension"
+            " (unverified)",
+        ),
+    ),
+    ANTIGRAVITY: Host(
+        key=ANTIGRAVITY,
+        name="Antigravity",
+        capabilities_column="Antigravity CLI",
+        fresh_session="/clear",
+        next_phase_ask=_ASK_FOR_NEXT_PHASE,
+        sets_plugin_root=False,
+        plugin_root_unset="CLAUDE_PLUGIN_ROOT unset - Antigravity sets"
+                          " PLUGIN_ROOT only in hooks; skills use the"
+                          " relative path.",
+        install_lines=(
+            "Antigravity: agy plugin install <path-to-orchestrator-clone>",
+        ),
+    ),
+})
+
+# The no-host defaults, for when no host is detected or ORCHESTRATOR_HOST
+# names no row: never a row keyed by "", which would make "" look like a
+# known host.
+NO_HOST_FRESH_SESSION = "a fresh session"
+NO_HOST_PLUGIN_ROOT_UNSET = ("CLAUDE_PLUGIN_ROOT unset - only Claude Code sets"
+                             " it; skills use the relative path.")
+ALL_HOSTS_INSTALL_LINES: Tuple[str, ...] = tuple(
+    line for row in HOSTS.values() for line in row.install_lines)
 
 # Each flow command's fallback: the orch-flow section it routes to.
 FLOW_SECTIONS = {
@@ -46,6 +135,13 @@ def host_detect(env: Mapping[str, str]) -> str:
     if env.get("CLAUDECODE", "") == "1" or env.get("CLAUDE_PLUGIN_ROOT", ""):
         return CLAUDE
     return ""
+
+
+def known_host(env: Mapping[str, str]) -> Optional[Host]:
+    """The detected host's row of HOSTS, or None when no host is detected
+    or ORCHESTRATOR_HOST names no row: the one place that tells a known
+    host from an unknown value, which host_detect returns raw."""
+    return HOSTS.get(host_detect(env))
 
 
 def host_from_project_path(project_path: str) -> str:
@@ -93,18 +189,14 @@ def finding_triage_cmd(env: Mapping[str, str]) -> str:
 
 def next_phase_cmd(env: Mapping[str, str]) -> str:
     """How to start the next phase in a fresh session, in the host's own
-    words: the Next line of a block that ends a session. Junie's and
-    Antigravity's fresh-session wordings are their own, not a flow_cmd name
-    (docs/host-capabilities.md, "Start a fresh session"); every other host
-    gets flow_cmd's."""
-    host = host_detect(env)
-    if host == CLAUDE:
-        return "/clear, then " + flow_cmd(env, "next")
-    if host == JUNIE:
-        return "/new, then ask for the next phase with /orch-flow"
-    if host == ANTIGRAVITY:
-        return "/clear, then ask for the next phase with /orch-flow"
-    return "a fresh session, then " + flow_cmd(env, "next")
+    words: the Next line of a block that ends a session. The known host's
+    row gives its fresh session and its ask, or flow_cmd's name for the next
+    command when it has none (docs/host-capabilities.md, "Start a fresh
+    session"); with no known host it is the no-host wording."""
+    row = known_host(env)
+    if row is None:
+        return NO_HOST_FRESH_SESSION + ", then " + flow_cmd(env, "next")
+    return row.fresh_session + ", then " + (row.next_phase_ask or flow_cmd(env, "next"))
 
 
 def print_next_block(env: Mapping[str, str], headline: str) -> None:

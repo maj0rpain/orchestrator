@@ -386,7 +386,8 @@ def test_the_github_reserve_is_read_after_the_github_pause_check(t, capsys):
     assert "github-reserve is abc" not in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("host,path", [("junie", None), ("claude", "empty")])
+@pytest.mark.parametrize("host,path", [("junie", None), ("vim", None), ("claude", "empty")],
+                         ids=["junie", "unknown-host", "claude-not-on-path"])
 def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_github_call(
         t, tmp_path, capsys, host, path):
     t.env["ORCHESTRATOR_HOST"] = host
