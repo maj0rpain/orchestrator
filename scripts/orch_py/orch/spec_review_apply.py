@@ -244,10 +244,10 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     if flow:
         issue = _flow_issue(root, env)
 
+    changelog_file = this_round.path("changelog.md")
     # The changelog comment landed: only the local tail is left.
     if resume and this_round.logged(label_changelog(issue)):
         round_file_required(directory, "changelog.md")
-        changelog_file = this_round.path("changelog.md")
         settled_log = read_raw(changelog_file)
         if settled_log is None:
             die("could not read %s - every GitHub write landed: %s"
@@ -256,9 +256,10 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         return 0
     round_file_required(directory, "spec.md")
     round_file_required(directory, "batch.md")
+    spec_file = this_round.path("spec.md")
     fetched_spec_file = this_round.path("spec.fetched.md")
     if not os.path.exists(fetched_spec_file):
-        copy_or_die(this_round.path("spec.md"), fetched_spec_file,
+        copy_or_die(spec_file, fetched_spec_file,
                     "could not copy spec.md to %s - nothing written" % fetched_spec_file)
     # Each ticket file's fetched copy, taken by the first run that finds the
     # file - the --tickets rerun, as the session fetches tickets after the
@@ -307,7 +308,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         if not ticket_answer:
             # The pause: the session drafts the ticket items and runs apply
             # again.
-            local_write(this_round.path("spec.md"), text)
+            local_write(spec_file, text)
             this_round.clear_answer()
             stdout_write(kind + "\n")
             return 3
@@ -327,7 +328,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue)
         text, copies = followed.body.text, followed.copies
         tickets_section = tickets_lines(ticket_items, taken, ticket_reasons)
-    local_write(this_round.path("spec.md"), text)
+    local_write(spec_file, text)
     for t, copy in copies.items():
         local_write(this_round.path("ticket-%s.md" % t), copy.text)
 
@@ -336,7 +337,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     if not resume:
         this_round.save_answer(FILE_OPTIONS, options.saved)
     log = changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
-    local_write(this_round.path("changelog.md"), log + "\n")
+    local_write(changelog_file, log + "\n")
 
     issues = Issue(gh_of(), git, env)
     # Ticket text edits, then edges, then the body, then the retire: a ticket's
@@ -357,10 +358,10 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                              lambda item=item, change=change: change(gh_of(), item.t, item.b))
     if changed:
         this_round.write("the body of issue #" + issue,
-                         lambda: issues.update([issue, this_round.path("spec.md")]))
+                         lambda: issues.update([issue, spec_file]))
     if ticket_items is not None and taken.retire:
         this_round.write(label_retire(issue), lambda: ticket.ticket_retire(gh_of(), issue, root))
     this_round.write(label_changelog(issue),
-                     lambda: issues.comment([issue, this_round.path("changelog.md")]))
+                     lambda: issues.comment([issue, changelog_file]))
     this_round.complete(log)
     return 0
