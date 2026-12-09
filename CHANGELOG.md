@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.124
+
+`orch.sh` run from a working directory that has been removed now dies with its usual exit-1 `orch: not inside a git repository (...)` line instead of a `FileNotFoundError` traceback. The parentheses name the removed directory as the shell's absolute `PWD` still names it, or `a deleted directory` when there is none, and the remedy still names the checkout OLDPWD is in when it is in one.
+
 ## 7.3.123
 
 `orch.sh issue publish` and `orch.sh audit file` now trim a title's leading and trailing ASCII whitespace before they check, file and match it, as GitHub trims the title it stores. A padded title no longer makes publish die unverified after filing the issue, and `audit file` finds the open issue already filed under the trimmed title instead of filing a duplicate. A title that is only whitespace dies "the title is empty" before any GitHub read or write. The gh fake stores a created issue's title trimmed, as GitHub does.
