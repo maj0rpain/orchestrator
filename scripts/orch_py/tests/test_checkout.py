@@ -48,7 +48,7 @@ from orch.checkout import (
     ticket_worktrees_under,
     work_to_discard,
 )
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 
 UNREADABLE = "orch: could not read the checkouts - git worktree list failed\n"
 
@@ -502,28 +502,29 @@ def test_nothing_to_discard_changes_nothing(stuck):
     assert run_git(wt, "log", "-1", "--format=%s") == "ticket edit"
 
 
-@pytest.mark.parametrize("seeds, step", [
-    ({"merge_in_progress_at": True}, "git merge --abort"),
-    ({"reset_hard_at": False}, "git reset --hard"),
-    ({"reset_hard_at": True}, "git clean"),
-], ids=["merge-abort", "reset", "clean"])
-def test_a_failed_discard_step_dies_naming_it_and_the_checkout(capsys, seeds, step):
+# A discard step's failure as git gives it: a status and its stderr.
+REFUSED = GitFailure(128, "fatal: the step's own reason\n")
+
+
+@pytest.mark.parametrize("seeds, rebasing, step", [
+    ({"merge_in_progress_at": True, "merge_abort_at": REFUSED}, False, "git merge --abort"),
+    ({"rebase_abort_at": REFUSED}, True, "git rebase --abort"),
+    ({"reset_hard_at": REFUSED}, False, "git reset --hard"),
+    ({"reset_hard_at": None, "clean_at": REFUSED}, False, "git clean"),
+], ids=["merge-abort", "rebase-abort", "reset", "clean"])
+def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_checkout(
+        tmp_path, capsys, seeds, rebasing, step):
+    if rebasing:
+        # A git folder holding a rebase's record, read from the file system.
+        (tmp_path / ".git" / "rebase-merge").mkdir(parents=True)
+        (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
     git = FakeGit()
     for name, answer in seeds.items():
-        git.seed(name, "/wt", answer=answer)
+        git.seed(name, str(tmp_path), answer=answer)
 
-    assert died_of(capsys, lambda: discard_work_in(git, "/wt", "ticket #5")) == (
-        1, "", "orch: ticket #5: %s failed in /wt\n" % step)
-
-
-def test_a_failed_rebase_abort_dies_naming_it_and_the_checkout(tmp_path, capsys):
-    # A git folder holding a rebase's record, read from the file system; the
-    # FakeGit's abort, unseeded, fails.
-    (tmp_path / ".git" / "rebase-merge").mkdir(parents=True)
-    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
-
-    assert died_of(capsys, lambda: discard_work_in(FakeGit(), str(tmp_path), "ticket #5")) == (
-        1, "", "orch: ticket #5: git rebase --abort failed in %s\n" % tmp_path)
+    assert died_of(capsys, lambda: discard_work_in(git, str(tmp_path), "ticket #5")) == (
+        1, "", "fatal: the step's own reason\norch: ticket #5: %s failed in %s\n"
+        % (step, tmp_path))
 
 
 # --- the flow-branch proof -------------------------------------------------------------

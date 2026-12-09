@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import CHECKOUT, GH_502, GITHUB_ORIGIN, checkout, labels_doc, orch_finding_triage
-from orch.git import FakeGit
+from orch.git import FakeGit, GitFailure
 from orch.lines_fate import Fate
 
 HEAD = "a" * 40
@@ -42,7 +42,7 @@ def repo(toplevel=CHECKOUT, git=None):
     git = FakeGit(GITHUB_ORIGIN, toplevel=toplevel) if git is None else git
     git.seed("is_branch_name", "main", answer=True)
     git.seed("origin_head_branch", answer="main")
-    git.seed("fetch_branch", "main", answer=True)
+    git.seed("fetch_branch", "main", answer=None)
     git.seed("resolve_commit", HEAD, answer=HEAD)
     return git
 
@@ -103,7 +103,7 @@ def test_the_default_branch_is_github_s_answer_when_it_names_one(seed, capsys):
     finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
     git = repo()
     git.seed("is_branch_name", "trunk", answer=True)
-    git.seed("fetch_branch", "trunk", answer=True)
+    git.seed("fetch_branch", "trunk", answer=None)
     fate = Fates()
 
     assert scan(seed, git=git, fate=fate) == 0
@@ -173,7 +173,7 @@ class PrHeadGit(FakeGit):
         self.fetched.append(pr)
         if pr == self.pr:
             self.seed("resolve_commit", self.sha, answer=self.sha)
-        return pr == self.pr
+        return None if pr == self.pr else GitFailure(1, "")
 
     def resolve_commit(self, rev):
         self.resolved.append(rev)
@@ -377,13 +377,16 @@ def test_a_bad_call_is_a_usage_error_before_any_read(seed, capsys, argv):
     assert capsys.readouterr() == ("", USAGE)
 
 
-def test_a_failed_fetch_of_the_default_branch_dies_before_any_line(seed, capsys):
+def test_a_failed_fetch_of_the_default_branch_dies_with_git_s_stderr_before_any_line(
+        seed, capsys):
     finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
     git = repo()
-    git.seed("fetch_branch", "main", answer=False)
+    git.seed("fetch_branch", "main",
+             answer=GitFailure(128, "fatal: Could not read from remote repository.\n"))
 
     assert scan(seed, git=git) == 1
-    assert capsys.readouterr() == ("", "orch: could not fetch origin/main\n")
+    assert capsys.readouterr() == (
+        "", "fatal: Could not read from remote repository.\norch: could not fetch origin/main\n")
 
 
 @pytest.mark.parametrize("argv", [[], ["prune"]])

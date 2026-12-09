@@ -665,11 +665,15 @@ def test_a_discard_failing_before_any_removal_gets_the_worktree_line(ticket_repo
     reclaim_setup(ticket_repo, seed, capsys, 1)
     wt = wt_path(ticket_repo, 7)
     # A git run holding the ticket worktree's index, so its reset cannot run.
-    Path(run_git(wt, "rev-parse", "--absolute-git-dir"), "index.lock").write_text("")
+    lock = Path(run_git(wt, "rev-parse", "--absolute-git-dir"), "index.lock")
+    lock.write_text("")
 
-    assert died_of(capsys, lambda: reclaim(seed)) == (
-        1, "", "orch: ticket #7: git reset --hard failed in %s\norch: ticket #7: could not"
-               " remove its worktree %s\n" % (wt, wt))
+    code, out, err = died_of(capsys, lambda: reclaim(seed))
+    assert (code, out) == (1, "")
+    assert err.startswith("fatal: Unable to create '%s': File exists.\n" % lock)
+    assert err.endswith(
+        "\norch: ticket #7: git reset --hard failed in %s\norch: ticket #7: could not"
+        " remove its worktree %s\n" % (wt, wt))
     assert (has_worktree(ticket_repo, 7), has_branch(ticket_repo, TICKET7)) == (True, True)
 
 

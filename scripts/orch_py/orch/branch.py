@@ -27,7 +27,7 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
 from orch.common import die, plain_number, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
-from orch.git import Git, GitFailure, exit_on_failure, git_failed
+from orch.git import Git, GitFailure, exit_on_failure, git_failed, git_push_reason
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -188,17 +188,18 @@ def branch_retire(git, old: str, new: str) -> None:
     # implement attempt will reuse, and its plain push is not a force-push -
     # so the old ref's delete is not optional, and both failures die.
     if on_origin:
-        why = git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (new, new))
-        if why is not None:
+        push_failure = git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (new, new))
+        if push_failure is not None:
             # The fresh arm's rename is local-only and free to undo, which
             # keeps <old> a branch a retry can find; the resume arm made none.
             # An undo git refuses ends the run as bash's `set -e` did, before
             # the line below.
             if not resumed:
                 exit_on_failure(git.branch_rename(new, old))
-            die("could not push %s to origin: %s" % (new, why))
-        why = git.remote_delete("origin", "refs/heads/" + old)
-        if why is not None:
+            die("could not push %s to origin: %s" % (new, git_push_reason(push_failure.stderr)))
+        delete_failure = git.remote_delete("origin", "refs/heads/" + old)
+        if delete_failure is not None:
+            why = git_push_reason(delete_failure.stderr)
             # Answered no - a previous call's delete already landed: carry
             # on. Still there - die. Not answered - die unrecorded, so a
             # rerun takes the resume arm and asks again.
@@ -235,7 +236,9 @@ def new_branch_start(git, name: str, base: str, remedy: str = GONE_BASE_REMEDY) 
     if git.branch_exists(name):
         die("branch %s already exists" % name)
     tracking = "refs/remotes/origin/" + base
-    if git.fetch_branch(base):
+    # A failed fetch prints none of git's stderr: it is handled below, by
+    # asking origin, so it must not read as an error.
+    if git.fetch_branch(base) is None:
         return tracking
     # Only an origin that could not be asked earns the local fallback: one
     # that answered "no such branch" means the base is gone, and forking from
@@ -504,10 +507,11 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     # passed --no-track (#1152) may still track its base until its first push.
     if git.config_value("branch.%s.merge" % branch) == "refs/heads/" + branch:
         remote = git.config_value("branch.%s.remote" % branch) or "origin"
-        why = git.push(remote, "refs/heads/%s:refs/heads/%s" % (branch, branch))
-        if why is not None:
+        failure = git.push(remote, "refs/heads/%s:refs/heads/%s" % (branch, branch))
+        if failure is not None:
             die("could not push %s - the merge and base SHA are recorded; rerun orch.sh branch"
-                " sync%s to push: %s" % (branch, " --finish" if finish else "", why))
+                " sync%s to push: %s" % (branch, " --finish" if finish else "",
+                                         git_push_reason(failure.stderr)))
     stdout_write("%s synced with origin/%s at %s\n" % (branch, base, tip))
     return 0
 
@@ -526,7 +530,7 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
             " orch.sh branch sync" % branch)
     require_clean_tree(git, root, "the working tree is dirty - commit or discard its changes"
                        " first; nothing was synced")
-    if not git.fetch_branch_at(root, base):
+    if git_failed(git.fetch_branch_at(root, base)):
         die("could not fetch %s from origin - nothing was synced" % base)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
     if git.merge_no_edit_at(root, "refs/remotes/origin/" + base) is not None:
