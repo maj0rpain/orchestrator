@@ -14,7 +14,7 @@ from typing import List
 
 from orch.common import file_lines
 from orch.docs_lint.markdown import (file_text, files_present, flat_lines, flat_text, md_section,
-                                     step_section)
+                                     step_section, unfenced_lines)
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 
 AUDIT_SKILLS = (AUDIT_DOCS_SKILL, AUDIT_CODE_SKILL, AUDIT_TESTS_SKILL)
@@ -89,19 +89,19 @@ def scan_audit_rank_report(root: str) -> List[str]:
 
 def scan_quality_rule_home(root: str) -> List[str]:
     """One line when orch-audit-tests' opening - its text before the first
-    numbered step heading - does not name agents/orch-test-auditor.md, and
-    one when that agent's Brief section lacks the bolded label **The quality
-    rule.** (#2528); a "<file>: missing" line for either file absent."""
+    numbered step heading outside a fence (unfenced_lines) - does not name
+    agents/orch-test-auditor.md, and one when that agent's Brief section
+    lacks the bolded label **The quality rule.** (#2528); a "<file>: missing"
+    line for either file absent."""
     found: List[str] = []
     skill = root + "/" + AUDIT_TESTS_SKILL
     if not os.path.isfile(skill):
         found.append(AUDIT_TESTS_SKILL + ": missing")
     else:
-        opening: List[str] = []
-        for line in file_lines(skill):
-            if _NUMBERED_STEP.match(line):
-                break
-            opening.append(line)
+        lines = file_lines(skill)
+        step = next((number for number, line in unfenced_lines(lines)
+                     if _NUMBERED_STEP.match(line)), len(lines) + 1)
+        opening = lines[:step - 1]
         if TEST_AUDITOR not in flat_lines(opening):
             found.append(AUDIT_TESTS_SKILL + ": the opening does not name " + TEST_AUDITOR)
     agent = root + "/" + TEST_AUDITOR

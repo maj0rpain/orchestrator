@@ -90,6 +90,14 @@ def test_an_entry_holding_only_a_deeper_heading_is_not_empty(tmp_path):
     assert scan_changelog(str(root)) == []
 
 
+@pytest.mark.parametrize("changelog", [
+    ("# Changelog", "", "```markdown", "## 3.1.0", "```", "", "## 3.2.0", "", "New."),
+    ("# Changelog", "", "## 3.2.0", "", "New.", "", "```markdown", "## 3.2.0", "```"),
+], ids=["above the top entry", "a second copy of it"])
+def test_a_fenced_version_heading_is_no_changelog_entry(tmp_path, changelog):
+    assert scan_changelog(str(changelog_root(tmp_path, "3.2.0", *changelog))) == []
+
+
 # --- the fragment rule ---------------------------------------------------------
 
 BUMPED_BY_HAND = "; the version-bump Action bumps it on merge"
@@ -239,6 +247,14 @@ def test_added_headings_are_flagged_in_byte_order(repo, gh):
 
 def test_an_edit_to_an_older_changelog_entry_is_spared(repo, gh):
     text = (repo / "CHANGELOG.md").read_text().replace("Older.", "Older, reworded.")
+    commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
+
+    assert fragments(repo, gh) == []
+
+
+def test_a_fenced_heading_added_to_the_changelog_is_spared(repo, gh):
+    text = (repo / "CHANGELOG.md").read_text().replace(
+        "Older.\n", "Older.\n\n```markdown\n## 4.5.7\n```\n")
     commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
 
     assert fragments(repo, gh) == []

@@ -110,6 +110,33 @@ def test_the_agent_settings_check_accepts_the_section_before_fallbacks_and_a_lin
     assert scan_agent_settings_section(str(tmp_path)) == []
 
 
+LINKED_ROW = ("| Start a fresh subagent | The Agent tool, on its [setting](#agent-settings)."
+              " | Ignored. |")
+
+
+def test_the_agent_settings_check_flags_a_section_present_only_inside_a_fence(tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, LINKED_ROW, "", "```markdown", "## Agent settings", "```",
+          "", "## Fallbacks")
+
+    assert scan_agent_settings_section(str(tmp_path)) == [
+        "docs/host-capabilities.md: has no ## Agent settings section"]
+
+
+def test_the_agent_settings_check_reads_no_order_fault_from_a_fenced_fallbacks_above_it(
+        tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, LINKED_ROW, "", "```markdown", "## Fallbacks", "```", "",
+          "## Agent settings", "", "## Fallbacks")
+
+    assert scan_agent_settings_section(str(tmp_path)) == []
+
+
+def test_the_agent_settings_check_counts_a_start_a_fresh_subagent_row_inside_a_fence(tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, "```markdown", LINKED_ROW, "```", "",
+          "## Agent settings", "", "## Fallbacks")
+
+    assert scan_agent_settings_section(str(tmp_path)) == []
+
+
 def test_the_agent_settings_check_finds_nothing_in_a_root_with_no_reference(tmp_path):
     assert scan_agent_settings_section(str(tmp_path)) == []
 
