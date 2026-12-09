@@ -1,6 +1,6 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-skill listers, the files-present reader and the whitespace-flattening
+numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
 helper, each reading a file as awk, grep, sed and tr read one. The markdown
 section reader's self-tests live here."""
 from __future__ import annotations
