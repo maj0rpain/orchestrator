@@ -25,8 +25,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: main
-      # The script exiting 1 (a malformed fragment, version line or CHANGELOG)
-      # fails the job with nothing committed or pushed; the fragments stay on
+      # The script exiting 1 (a malformed fragment, version line or CHANGELOG,
+      # or a changelog.d/ that cannot be listed) fails the job with nothing committed or pushed; the fragments stay on
       # main for the next run, after the fault is fixed.
       - name: Bump
         id: bump
