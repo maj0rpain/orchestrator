@@ -2500,6 +2500,104 @@ def test_antigravity_set_and_clear_keep_the_config_change_when_a_trailing_sync_w
     assert git.config_regexp(scope, r".") == {}
 
 
+# --- a git config scope git cannot read -----------------------------------------
+
+
+# A marked Junie copy of orch-closer, as agent sync wrote it for model gpt-5.
+JUNIE_CLOSER_COPY = (
+    "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
+    "Body of orch-closer.\n"
+)
+
+
+def unreadable_scope_git(root, scope, **config):
+    """A FakeGit at <root>, its common dir seeded, whose <scope> config git
+    cannot read; <config> goes to FakeGit."""
+    git, _ = git_with_exclude(root, config_read_fails={scope}, **config)
+    return git
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+@pytest.mark.parametrize("argv", [
+    ("get", "implementer"),
+    ("get", "implementer", "--host", "junie"),
+    ("show",),
+    ("definition", "orch-lens-fidelity"),
+])
+def test_get_show_and_definition_refuse_a_config_scope_git_cannot_read(
+    root, tmp_path, capsys, scope, argv
+):
+    plugin = tooled_plugin(tmp_path)
+    git = unreadable_scope_git(root, scope)
+
+    assert orch_agent(git, *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_junie_sync_refuses_an_unreadable_scope_and_leaves_its_marked_copy(
+    root, tmp_path, capsys, scope
+):
+    plugin = fake_plugin(tmp_path)
+    git = unreadable_scope_git(
+        root, scope, **{scope + "_config": {"orchestrator.junie.model.closer": "gpt-5"}}
+    )
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_antigravity_sync_refuses_an_unreadable_scope_and_keeps_its_copy_s_model_line(
+    root, tmp_path, capsys, scope
+):
+    plugin = tooled_plugin(tmp_path)
+    git = unreadable_scope_git(
+        root, scope, **{scope + "_config": {"orchestrator.antigravity.model.implementer": "pro"}}
+    )
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    copy = antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
+    (copies_dir / "orch-implementer.md").write_text(copy, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
+    assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == copy
+
+
+@pytest.mark.parametrize("written, unreadable", [("local", "global"), ("global", "local")])
+def test_junie_set_and_clear_keep_their_write_then_refuse_an_unreadable_scope(
+    root, tmp_path, capsys, written, unreadable
+):
+    plugin = fake_plugin(tmp_path)
+    git = unreadable_scope_git(root, unreadable)
+    scope_args = ("--global",) if written == "global" else ()
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    refusal = ("", "orch: cannot read %s git config\n" % unreadable)
+
+    assert orch_agent(
+        git, "set", "fixer", "--host", "junie", "--model", "gpt-5", *scope_args,
+        plugin_root=str(plugin),
+    ) == 1
+    assert capsys.readouterr() == refusal
+    assert git.config_regexp(written, r".") == {"orchestrator.junie.model.fixer": "gpt-5"}
+    assert copy_names(copies_dir) == ["orch-closer.md"]
+
+    assert orch_agent(
+        git, "clear", "fixer", "--host", "junie", *scope_args, plugin_root=str(plugin)
+    ) == 1
+    assert capsys.readouterr() == refusal
+    assert git.config_regexp(written, r".") == {}
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
+
+
 # --- in-process reads: autopilot; doctor's settings report --------------------
 
 

@@ -37,7 +37,7 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch import liveness
-from orch.agent import autopilot_setting_check, default_plugin_root
+from orch.agent import autopilot_setting_check, config_scope_read, default_plugin_root
 from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, github_early_file,
                                     github_pause_file, github_reset_cap, iso_epoch, pause_extend,
                                     pause_held, pause_put, usage_pause_file)
@@ -138,11 +138,13 @@ class Autopilot:
     def lookup(self, name: str) -> Tuple[str, str]:
         """The key orchestrator.autopilot.<name> - local config, then global
         - and where it came from, local, global or unset: ("", "unset") when
-        neither holds it. Never validates. Each scope is read once."""
+        neither holds it. Never validates. Each scope is read once, global
+        only once local lacks a key, and a scope git cannot read dies
+        naming it."""
         key = SETTING_PREFIX + name
         for scope in ("local", "global"):
             if scope not in self._config:
-                self._config[scope] = self.git.config_regexp(scope, SETTING_PATTERN)
+                self._config[scope] = config_scope_read(self.git, scope, SETTING_PATTERN)
             if key in self._config[scope]:
                 return self._config[scope][key], scope
         return "", "unset"
@@ -535,8 +537,8 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     """`autopilot sync-dropped <file>`: the dropped-intent stop, <file>
     listing the intents the resolver dropped. The auto-sync setting picks
     the comment's what-happens-next wording; the merge is pushed, so a bad
-    value never kills the stop: its refusal is the warning, and the stop
-    takes false."""
+    value, or a config scope git cannot read, never kills the stop: its
+    refusal is the warning, and the stop takes false."""
     text = file_text("dropped-intents", path)
     issue = flow_issue(ap)
     try:

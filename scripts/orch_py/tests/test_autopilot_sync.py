@@ -177,6 +177,16 @@ def test_sync_dropped_with_a_bad_auto_sync_warns_and_still_lands_the_manual_stop
     assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
 
 
+def test_sync_dropped_where_git_cannot_read_the_local_config_warns_and_still_lands_the_stop(
+        root, seed, capsys, syncing, dropped):
+    git = checkout(root, local={AUTO_SYNC: "true"}, unreadable={"local"})
+
+    assert (orch_autopilot(seed, git, AUTOPILOT, "sync-dropped", dropped),
+            capsys.readouterr()) == (0, ("", "orch: cannot read local git config\n"))
+    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
+    assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
+
+
 def test_sync_dropped_failing_partway_dies_naming_the_writes_that_landed(
         root, seed, capsys, syncing, dropped):
     seed.fail("adapter_issue_comment", "HTTP 500")
