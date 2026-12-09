@@ -29,7 +29,7 @@ from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Seq
                     Tuple)
 
 from orch.base import LookupAdapters, base_in_effect, default_branch, recorded_base_of
-from orch.branch import branch_issue_of
+from orch.branch_record import branch_issue_of
 from orch.checkout import (checkout_branch, checkout_gitdir_into, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, refuse_ticket_worktrees)

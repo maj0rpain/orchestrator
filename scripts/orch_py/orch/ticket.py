@@ -52,7 +52,8 @@ import sys
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from orch import comments
-from orch.branch import branch_issue_of, branch_kind, discard_own_branch_work, forked_from_branch
+from orch.branch import branch_kind, discard_own_branch_work, forked_from_branch
+from orch.branch_record import branch_issue_of
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_write_atomic,

@@ -8,9 +8,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, origin_clone, run_git
-from orch.branch import (branch_is_retired, branch_issue_of, branch_kind, branch_pr_get,
-                         branch_pr_set, branch_records_base, branch_retire,
-                         discard_own_branch_work, forked_from_branch, forked_from_set)
+from orch.branch import (branch_is_retired, branch_kind, branch_pr_get, branch_pr_set,
+                         branch_records_base, branch_retire, discard_own_branch_work,
+                         forked_from_branch, forked_from_set)
 from orch.git import FakeGit, Git
 
 B = "orch/12-foo"
@@ -82,15 +82,6 @@ def test_a_branch_s_kind_is_read_from_its_config_and_its_name(name, keys, kind):
                  answer=value)
 
     assert branch_kind(git, name) == kind
-
-
-@pytest.mark.parametrize("name, issue", [
-    ("orch/12-foo", "12"), ("quick/7-bar-baz", "7"), ("orch/12-foo-redo-1", "12"),
-    ("orch/12", None), ("orch/12-", None), ("orch/-foo", None), ("orch/1x-foo", None),
-    ("quick/", None), ("feature/12-foo", None), ("12-foo", None),
-])
-def test_a_flow_or_quick_branch_name_gives_its_issue(name, issue):
-    assert branch_issue_of(name) == issue
 
 
 def test_a_ticket_branch_s_forked_from_branch_is_recorded_under_its_key_and_read_back():

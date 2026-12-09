@@ -4,11 +4,11 @@ and forked-from keys spelled for a branch, read through the git adapter's
 config_value, and the PR and forked-from ones written through its
 config_set, the branch kinds and whether a branch is a plugin-made branch
 that records a base, the flow's branch name and its redo form, a ticket
-branch's name, the issue a flow or quick branch name gives, the discard
-rule's own-branch proof and discard (as bash's discard_own_branch_work was),
-branch_retire, every arm of `branch retire <old> <new>`, the start-point
-decision and the fork branch off and branch create share, branch create's
-own discard-rule decision, and the noun's run: its dispatch over the six
+branch's name, the discard rule's own-branch proof and discard (as bash's
+discard_own_branch_work was), branch_retire, every arm of `branch retire
+<old> <new>`, the start-point decision and the fork branch off and branch
+create share, branch create's own discard-rule decision, and the noun's
+run: its dispatch over the six
 verbs and its create, off, busy, base-sha, sync and retire verbs, each with
 the bash noun's usage line, output, exit codes and `orch: ` messages, its
 bash body gone.
@@ -20,11 +20,12 @@ from typing import List, Mapping, NamedTuple, Optional
 
 from orch.base import (LookupAdapters, base_branch_into, branch_base_get, branch_base_sha_get,
                        branch_base_sha_set, record_branch_base, recorded_base_into)
+from orch.branch_record import branch_issue_of
 from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_rebasing,
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
                            merge_in_progress, refuse_busy_checkout, require_flow_branch,
                            work_to_discard)
-from orch.common import die, plain_number, require_clean_tree, stdout_write
+from orch.common import die, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
 from orch.git import Git, GitFailure, exit_on_failure, git_failed
@@ -45,20 +46,6 @@ def branch_name_redo(issue: str, slug: str, redo_count: str) -> str:
 def branch_name_ticket(parent: str, n: str) -> str:
     """Ticket <n>'s ticket branch, forked from <parent>: `<parent>--t<n>`."""
     return "%s--t%s" % (parent, n)
-
-
-def branch_issue_of(name: str) -> Optional[str]:
-    """The issue number of a flow or quick branch name: the digits after
-    orch/ or quick/ up to the first `-`.
-    None unless that run is non-empty, all digits and followed by a
-    non-empty slug."""
-    for prefix in ("orch/", "quick/"):
-        if name.startswith(prefix):
-            issue, dash, slug = name[len(prefix):].partition("-")
-            if dash and slug and plain_number(issue):
-                return issue
-            return None
-    return None
 
 
 def branch_pr_key(branch: str) -> str:
