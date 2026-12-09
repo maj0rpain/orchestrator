@@ -54,6 +54,12 @@ NBSP = "\u00a0"
 # The root of the checkout a test runs in when it needs no file there: no
 # triage-labels doc, so every role is its own label.
 CHECKOUT = "/nonexistent/checkout"
+# The line orch.sh dies with outside a checkout: its directory, then its
+# remedy, the place to cd into.
+OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
+           " a mktemp path is for files, not the working directory\n")
+# OUTSIDE's remedy when no checkout is known to send the caller back to.
+GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 # The variables naming a git config file other than $HOME's, unset so a test's
 # HOME holds the only global config git reads or writes.
 GLOBAL_CONFIG = ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME")
