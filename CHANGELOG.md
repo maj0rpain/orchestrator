@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.108
+
+The docs linter's old-names scans now report a failed `git ls-files` as one could-not-list finding each, `./: git could not list its tracked files, so the old skill or command name scan is unchecked` and `skills/ agents/: git could not list its tracked files, so the old glossary name scan is unchecked`, never reading the failure as an empty listing that silently passed. A root in no repository is reported the same way. The old command file and old skill directory checks still run after it.
+
 ## 7.3.107
 
 CONTRIBUTING.md's Develop section now lists the Autopilot session module among the concept modules the `orch.hooks` package reads, each the one definition it shares with the nouns: the Bash guard hook reads it to tell whether a session is an autopilot session.
