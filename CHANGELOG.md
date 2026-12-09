@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.145
+
+Every hook call and `orch.sh status` start as fast as they did at 7.3.135
+again: the host table's row is a named tuple, not a dataclass, and the hooks'
+shared module imports `re` only when a hook builds an entry-point pattern.
+Since 7.3.144 a guard hook that allows a call at once took about 23 ms where
+it had taken 11 ms. A test now pins what those hook calls load.
+
 ## 7.3.144
 
 The host module is now the one host table: a frozen row per host (Claude
