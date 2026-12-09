@@ -755,6 +755,68 @@ def test_a_runner_whose_identity_token_is_rewritten_stops_and_its_waiting_call_d
         [1], "orch: the run ended without a status - run the same command again\n")
 
 
+def identity(root):
+    """The identity token of the checkout at <root>, as a run asks for it."""
+    return verification.Verification(Git(cwd=str(root)), {}, str(root)).identity()
+
+
+def verification_entries(root):
+    """The names in the checkout <root>'s verification directory."""
+    return sorted(path.name for path in verification_store(root).iterdir())
+
+
+def test_a_call_losing_the_race_to_make_the_token_takes_the_rival_s(
+        repo, monkeypatch):
+    token_file = verification_store(repo) / "id"
+    read_text = verification.read_text
+    reads = []
+
+    def no_token_then_a_rival_planted(path):
+        reads.append(path)
+        if len(reads) > 1:
+            return read_text(path)
+        write(token_file.parent, token_file.name, raw="rival-token\n")
+        return None
+
+    monkeypatch.setattr(verification, "read_text", no_token_then_a_rival_planted)
+
+    assert (identity(repo), token_file.read_text(), verification_entries(repo)) == (
+        "rival-token", "rival-token\n", ["id"])
+
+
+def identity_failure(root):
+    """The stderr of an identity method that could not record <root>'s
+    token."""
+    return "orch: could not record this checkout's identity in %s/.orchestrator\n" % root
+
+
+def test_a_fresh_checkout_gets_one_token_every_call_returns(repo):
+    token = identity(repo)
+
+    assert (token != "", identity(repo), verification_entries(repo)) == (True, token, ["id"])
+
+
+def test_a_link_failing_other_than_on_a_taken_path_dies_leaving_no_token(
+        repo, monkeypatch, capsys):
+    def refused(source, target):
+        raise PermissionError("refused")
+
+    monkeypatch.setattr(os, "link", refused)
+
+    with pytest.raises(SystemExit):
+        identity(repo)
+    assert (capsys.readouterr().err, verification_entries(repo)) == (identity_failure(repo), [])
+
+
+def test_an_empty_token_file_dies_and_is_left_as_it_was(repo, capsys):
+    write(verification_store(repo), "id", raw="")
+
+    with pytest.raises(SystemExit):
+        identity(repo)
+    assert (capsys.readouterr().err, verification_entries(repo),
+            (verification_store(repo) / "id").read_text()) == (identity_failure(repo), ["id"], "")
+
+
 def test_a_record_removed_mid_run_never_reads_as_a_changed_token(repo, tmp_path, capsys):
     record = started(capsys, repo, tmp_path, gated(tmp_path, ': >"%s"; sleep 0.3; : >"%s"'
                                                    % (tmp_path / "gated", tmp_path / "ended")),
