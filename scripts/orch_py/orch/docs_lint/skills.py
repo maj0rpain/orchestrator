@@ -17,7 +17,8 @@ from typing import List, Sequence, Tuple
 from orch import glossary
 from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
-                                     skill_description, skill_entry_files, skill_top_files)
+                                     skill_description, skill_entry_files, skill_top_files,
+                                     unfenced_lines)
 from orch.docs_lint.phrases import Site, scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
@@ -95,7 +96,9 @@ REQUIRED_HEADINGS: Tuple[Tuple[str, str], ...] = (
 def scan_required_headings(root: str,
                            pairs: Sequence[Tuple[str, str]] = REQUIRED_HEADINGS) -> List[str]:
     """Each heading of <pairs> missing from its file, or found above the
-    heading listed before it in that file."""
+    heading listed before it in that file. A heading counts only on a line
+    outside a fenced code block (unfenced_lines): a fenced copy is no
+    heading."""
     found: List[str] = []
     last, prev = "", 0
     for name, heading in pairs:
@@ -104,7 +107,7 @@ def scan_required_headings(root: str,
         if name != last:
             last, prev = name, 0
         lines = file_lines(root + "/" + name)
-        number = next((n for n, line in enumerate(lines, 1) if line == heading), 0)
+        number = next((n for n, line in unfenced_lines(lines) if line == heading), 0)
         if not number:
             found.append("%s: missing required heading: %s" % (name, heading))
         elif number < prev:
