@@ -13,6 +13,8 @@ canned files, keyed by project (`default` for a compose call with no -p):
   info, info-fail     `info`'s answer, or its failure
   config.<k>          `compose config`'s answer, else `name: <k>`
   psa.<k>, ps.<k>     `ps -a -q` and `ps -q`
+  psa-fail.<k>, ps-fail.<k>
+                      `ps -a -q` or `ps -q` failing, with no output
   probe.<k>, probe-fail.<k>
                       the `exec` probe's output, or its failure
   up-fail.<k>, build-fail.<k>
@@ -110,7 +112,10 @@ class FakeDocker(Docker):
                 "name: %s\n" % key
             return 0, answer, ""
         if verb == "ps":
-            return 0, self._canned(("psa." if "-a" in rest else "ps.") + key), ""
+            read = "psa" if "-a" in rest else "ps"
+            if self._has("%s-fail.%s" % (read, key)):
+                return 1, "", ""
+            return 0, self._canned("%s.%s" % (read, key)), ""
         if verb == "exec":
             if self._has("probe-fail." + key):
                 return 1, "", ""
@@ -183,7 +188,8 @@ class DockerStore:
         self._put("probe." + key, *lines)
 
     def fail(self, what: str, key: str) -> None:
-        """Project <key>'s <what> - probe, up or build - fails."""
+        """Project <key>'s <what> - probe, up, build, ps (`ps -q`, its
+        ps-fail.<key>) or psa (`ps -a -q`, its psa-fail.<key>) - fails."""
         self._put("%s-fail.%s" % (what, key))
 
     def images(self, key: str, *names: str) -> None:

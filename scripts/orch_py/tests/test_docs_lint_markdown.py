@@ -1,6 +1,6 @@
 """The docs linter's shared readers, orch.docs_lint.markdown, in process on
 tmp_path files: the Markdown section reader and its first-block form, the
-skill listers, the files-present reader and the whitespace-flattening
+numbered-step reader, the skill listers, the files-present reader and the whitespace-flattening
 helper, each reading a file as awk, grep, sed and tr read one. The markdown
 section reader's self-tests live here."""
 from __future__ import annotations
@@ -10,7 +10,8 @@ import pytest
 from conftest import write
 from orch.common import file_lines
 from orch.docs_lint.markdown import (file_text, files_present, flat_text, md_section,
-                                     md_section_first_block, skill_entry_files, skill_top_files)
+                                     md_section_first_block, skill_entry_files, skill_top_files,
+                                     step_section)
 
 DOC = ("# Doc", "", "## Brief  ", "", "Body.", "", "### Detail", "", "Deeper.", "",
        "## Next", "", "Other.", "", "## Empty", "# Top")
@@ -37,6 +38,29 @@ def test_md_section_tells_a_missing_heading_from_an_empty_section(doc):
 
 def test_md_section_matches_the_heading_line_exactly_never_a_prefix(doc):
     assert md_section(doc, "## Brie") is None
+
+
+@pytest.mark.parametrize("fenced_line", ["# x", "## Filed"], ids=["a bash comment", "a template"])
+def test_md_section_keeps_a_fenced_heading_shaped_line_in_its_body_never_ending_there(
+        tmp_path, fenced_line):
+    lines = file_lines(str(write(tmp_path, "doc.md", "## Usage", "", "```bash", fenced_line,
+                                 "```", "", "After.", "", "## Next")))
+
+    assert md_section(lines, "## Usage") == ["", "```bash", fenced_line, "```", "", "After.", ""]
+
+
+def test_md_section_of_a_heading_present_only_inside_a_fence_is_missing(tmp_path):
+    lines = file_lines(str(write(tmp_path, "doc.md", "# Doc", "", "```markdown", "## Filed",
+                                 "", "Template.", "```", "", "## Next")))
+
+    assert md_section(lines, "## Filed") is None
+
+
+def test_step_section_skips_a_fenced_step_heading_and_reads_the_real_one(tmp_path):
+    path = write(tmp_path, "skill.md", "# S", "", "```markdown", "## 2. Hunt", "Fenced.", "```",
+                 "", "## 4. Hunt", "", "Real.", "", "## 5. Rank")
+
+    assert step_section(str(path), "Hunt") == " Real. "
 
 
 def test_md_section_first_block_gives_the_first_fenced_block_its_indent_stripped(tmp_path):

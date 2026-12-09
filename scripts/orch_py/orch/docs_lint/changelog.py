@@ -18,7 +18,7 @@ from typing import List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import md_section
+from orch.docs_lint.markdown import md_section, unfenced_lines
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
 from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGMENTS, KEEP,
@@ -41,7 +41,8 @@ def version_field(lines: List[str]) -> str:
 def scan_changelog(root: str) -> List[str]:
     """.antigravity-plugin/plugin.json matches .claude-plugin/plugin.json,
     the CHANGELOG's first ## heading is exactly ## <version>, its section is
-    non-empty, and no other ## <version> heading for that version exists."""
+    non-empty, and no other ## <version> heading for that version exists. A
+    line inside a fenced code block is no heading (unfenced_lines)."""
     version = version_field(file_lines(os.path.join(root, PLUGIN_JSON)))
     if not version:
         return [PLUGIN_JSON + ": no version"]
@@ -57,12 +58,13 @@ def scan_changelog(root: str) -> List[str]:
     if not os.path.isfile(path):
         return found + ["%s: missing, so it has no %s entry" % (CHANGELOG, heading)]
     log = file_lines(path)
-    top = next((line.rstrip(SPACE) for line in log if line.startswith("## ")), "")
+    headings = [line.rstrip(SPACE) for _, line in unfenced_lines(log) if line.startswith("## ")]
+    top = headings[0] if headings else ""
     if top != heading:
         return found + ["%s: top entry is '%s', not '%s'" % (CHANGELOG, top or "none", heading)]
     if not any(_NOT_BLANK.search(line) for line in md_section(log, heading) or []):
         found.append("%s: the %s entry is empty" % (CHANGELOG, heading))
-    if sum(1 for line in log if line.rstrip(SPACE) == heading) > 1:
+    if headings.count(heading) > 1:
         found.append("%s: more than one %s entry" % (CHANGELOG, heading))
     return found
 
@@ -150,8 +152,9 @@ def _changed(status: str) -> str:
 
 
 def _headings(lines: List[str]) -> Counter:
-    """The ## heading lines of a CHANGELOG's <lines>, each with its count."""
-    return Counter(line for line in lines if line.startswith("## "))
+    """The ## heading lines of a CHANGELOG's <lines>, each with its count; a
+    line inside a fenced code block is no heading (unfenced_lines)."""
+    return Counter(line for _, line in unfenced_lines(lines) if line.startswith("## "))
 
 
 def _fragments(git: Git, root: str, changes: List[Tuple[str, str]], no_bump: str,

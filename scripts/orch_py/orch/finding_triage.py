@@ -5,14 +5,16 @@ run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with three exceptions. A new bundle reads every member before
+`orch:` messages, with four exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
-count - and dies on none of its failures. And scan and bundle read their issue
+count - and dies on none of its failures. Scan and bundle read their issue
 and PR number arguments in canonical form (canonical_number), so `scan 05`
 prints the finding as 5, where bash printed 05; apply keeps its issue as
-written.
+written. And apply dies on an issue that is not open, and on one carrying no
+filed severity's review label, both before it reads the issue's comments,
+where bash went on to write to either.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
@@ -57,6 +59,9 @@ from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 OPS = "scan|apply|bundle"
 
 SCAN_USAGE = "usage: orch.sh finding-triage scan [--all] [<issue> | --pr <n>]"
+
+# The death of scan and apply on an issue that is not open, its number filled in.
+NOT_OPEN = "issue #%s is not open - finding triage takes open filed findings only"
 
 NO_LOCATION = "body does not parse: no **Location:** line naming `<file>:<line>` at <SHA>"
 NO_PR = "body does not parse: no **PR:** line ending in a pull request URL"
@@ -141,10 +146,7 @@ class FindingTriage:
         # scan_args, leading zeros dropped, so it prints as GitHub's number.
         found: Dict[str, Tuple[List[str], str]] = {}
         if issue:
-            labels, body = open_issue_read(
-                self.gh, issue,
-                "issue #%s is not open - finding triage takes open filed findings only" % issue,
-                body=True)
+            labels, body = open_issue_read(self.gh, issue, NOT_OPEN % issue, body=True)
             filed_severity_label_or_die(issue, labels)
             if not every and not label_listed(labels, triage):
                 die("issue #%s is not in triage - it carries no '%s' label" % (issue, triage))
@@ -212,10 +214,13 @@ class FindingTriage:
 
     def apply(self, args: List[str]) -> int:
         """`apply <issue> <outcome> [--category <bug|enhancement>]
-        --comment-file <file>`: finding triage's one write to GitHub. Posts
-        the comment under the AI disclaimer (skipped when an identical
-        trusted comment is already on the issue, so a re-run after a failed
-        relabel or close posts it once), removes every triage-role label the
+        --comment-file <file>`: finding triage's one write to GitHub. Dies,
+        before it reads the issue's comments or writes anything, unless the
+        issue is open and carries a filed severity's review label - scan's
+        checks, made by the same helpers. Posts the comment under the AI
+        disclaimer (skipped when an identical trusted comment is already on
+        the issue, so a re-run after a failed relabel or close posts it
+        once), removes every triage-role label the
         issue carries other than the one the outcome sets, and either closes
         it (close-fixed: completed; wontfix: not planned, labelled wontfix)
         or labels it with its state, keeping review:<severity> and leaving
@@ -223,7 +228,8 @@ class FindingTriage:
         create is forgiven; any other failed gh call dies."""
         issue, outcome, category, path = apply_args(args)
         n = int(issue)
-        _, labels = gh_or_die("read issue #" + issue, self.gh.issue_state_labels, n)
+        labels, _ = open_issue_read(self.gh, issue, NOT_OPEN % issue)
+        filed_severity_label_or_die(issue, labels)
         # Remove only what the issue carries: gh refuses to remove a label
         # the repo does not have at all.
         remove = [label for label in (self.triage_labels.label(role) for role in TRIAGE_ROLES

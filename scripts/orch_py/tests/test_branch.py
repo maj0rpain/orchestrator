@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, run_git
+from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, origin_clone, run_git
 from orch.branch import (branch_is_retired, branch_issue_of, branch_kind, branch_name_ticket,
                          branch_pr_get, branch_pr_set, branch_records_base, branch_retire,
                          discard_own_branch_work, forked_from_branch, forked_from_set)
@@ -163,12 +163,41 @@ REJECTED = "! [remote rejected] %s (pre-receive hook declined)" % B
 RERUN = "rerun orch.sh branch retire %s %s" % (B, NEW)
 
 
+class Sent(FakeGit):
+    """FakeGit keeping in <sent>, in order, each remote step sent to origin:
+    origin is the boundary, so what reached it is the retire's behaviour."""
+
+    def __init__(self, **fake):
+        super().__init__(**fake)
+        self.sent = []
+
+    def push_set_upstream(self, remote, refspec):
+        self.sent.append((remote, refspec))
+        return super().push_set_upstream(remote, refspec)
+
+    def remote_delete(self, remote, ref):
+        self.sent.append((remote, ref))
+        return super().remote_delete(remote, ref)
+
+
+class ReCheckedAfterDelete(Sent):
+    """Sent whose delete of B seeds origin's answer for B to <recheck> before
+    it answers, so the retire's up-front ask and its re-check after a failed
+    delete each read their own answer."""
+
+    recheck = None
+
+    def remote_delete(self, remote, ref):
+        self.seed("origin_has_branch", B, answer=self.recheck)
+        return super().remote_delete(remote, ref)
+
+
 def retiring(*names, upstream="refs/remotes/origin/" + B, origin=None, push=None,
-             delete=None, **fake):
-    """A FakeGit holding local branches <names>, B tracking <upstream>, origin
+             delete=None, kind=Sent, **fake):
+    """A <kind> holding local branches <names>, B tracking <upstream>, origin
     answering <origin> for B, the tracking push of NEW <push> and the delete
     of B <delete>, each answer seeded only when given."""
-    git = FakeGit(branches={name: upstream if name == B else None for name in names}, **fake)
+    git = kind(branches={name: upstream if name == B else None for name in names}, **fake)
     for op, args, answer in (("origin_has_branch", (B,), origin), ("push_set_upstream", PUSH, push),
                              ("remote_delete", DELETE, delete)):
         if answer is not None:
@@ -195,20 +224,48 @@ def after(git):
 
 
 def test_a_fresh_retire_renames_pushes_deletes_and_records_printing_the_new_name(capsys):
-    git = landed(B)
+    git = landed(B, origin=True)
+
+    branch_retire(git, B, NEW)
+
+    assert (after(git), git.sent, capsys.readouterr()) == (
+        (False, True, "true"), [PUSH, DELETE], (NEW + "\n", ""))
+
+
+def test_a_local_only_branch_is_renamed_and_recorded_with_no_remote_step(capsys):
+    # Neither push is seeded: a remote step tried would die on it.
+    git = retiring(B, upstream=None, origin=False)
+
+    branch_retire(git, B, NEW)
+
+    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+
+
+def test_a_fresh_retire_of_a_base_tracking_branch_origin_lacks_makes_no_remote_step(capsys):
+    # Neither remote step is seeded: one tried would die on it.
+    git = retiring(B, upstream="refs/remotes/origin/main", origin=False)
 
     branch_retire(git, B, NEW)
 
     assert (after(git), capsys.readouterr()) == ((False, True, "true"), (NEW + "\n", ""))
 
 
-def test_a_local_only_branch_is_renamed_and_recorded_with_no_remote_step(capsys):
-    # Neither push is seeded: a remote step tried would die on it.
-    git = retiring(B, upstream=None)
+def test_a_fresh_retire_of_an_untracked_branch_origin_has_moves_it_on_origin(capsys):
+    git = landed(B, upstream=None, origin=True)
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+    assert (after(git), git.sent, capsys.readouterr()) == (
+        (False, True, "true"), [PUSH, DELETE], (NEW + "\n", ""))
+
+
+def test_a_fresh_retire_origin_cannot_answer_for_dies_before_its_rename(capsys):
+    git = retiring(B, upstream=None)
+
+    assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (1, "", (
+        "orch: could not reach origin to check whether %s is still there - nothing was"
+        " changed; %s\n" % (B, RERUN)))
+    assert after(git) == (True, False, None)
 
 
 @pytest.mark.parametrize("names, message", [
@@ -227,7 +284,8 @@ def test_a_resumed_retire_whose_old_name_origin_still_has_finishes_its_remote_st
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+    assert (after(git), git.sent, capsys.readouterr().out) == (
+        (False, True, "true"), [PUSH, DELETE], NEW + "\n")
 
 
 def test_a_resumed_retire_whose_old_name_origin_lacks_only_records(capsys):
@@ -248,7 +306,7 @@ def test_a_resumed_retire_origin_cannot_answer_for_dies_changing_nothing(capsys)
 
 
 def test_a_fresh_retire_whose_push_fails_undoes_its_rename_and_dies(capsys):
-    git = retiring(B, push=REJECTED)
+    git = retiring(B, origin=True, push=REJECTED)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
         1, "", "orch: could not push %s to origin: %s\n" % (NEW, REJECTED))
@@ -268,6 +326,7 @@ def test_a_fresh_retire_whose_rename_back_git_refuses_ends_with_git_s_status_and
     # Bash's `set -e` ended the run on the failed `git branch -m` there,
     # before its could-not-push line.
     git = TakenWhilePushing(branches={B: "refs/remotes/origin/" + B})
+    git.seed("origin_has_branch", B, answer=True)
     git.seed("push_set_upstream", *PUSH, answer=REJECTED)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
@@ -283,25 +342,34 @@ def test_a_resumed_retire_whose_push_fails_dies_leaving_the_rename_be(capsys):
     assert after(git) == (False, True, None)
 
 
-def test_a_failed_delete_of_an_old_name_origin_no_longer_has_carries_on(capsys):
-    git = landed(B, origin=False)
+def failed_delete(recheck):
+    """landed's fresh retire of B, which origin holds, through a
+    ReCheckedAfterDelete whose delete of B is rejected and after which origin
+    answers <recheck> for B."""
+    git = landed(B, origin=True, kind=ReCheckedAfterDelete)
     git.seed("remote_delete", *DELETE, answer=REJECTED)
+    git.recheck = recheck
+    return git
+
+
+def test_a_failed_delete_of_an_old_name_origin_no_longer_has_carries_on(capsys):
+    git = failed_delete(False)
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+    assert (after(git), git.sent, capsys.readouterr().out) == (
+        (False, True, "true"), [PUSH, DELETE], NEW + "\n")
 
 
-@pytest.mark.parametrize("origin, message", [
+@pytest.mark.parametrize("recheck, message", [
     (True, "could not delete origin/%s: %s" % (B, REJECTED)),
     (None, "could not confirm origin/%s is gone: could not ask origin whether it is still there"
            " after its delete failed (%s); %s is pushed but its retirement is not recorded; %s"
            % (B, REJECTED, NEW, RERUN)),
 ], ids=["still-there", "not-answered"])
 def test_a_failed_delete_origin_still_has_or_cannot_answer_for_dies_unrecorded(
-        capsys, origin, message):
-    git = landed(B, origin=origin)
-    git.seed("remote_delete", *DELETE, answer=REJECTED)
+        capsys, recheck, message):
+    git = failed_delete(recheck)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (1, "", "orch: %s\n" % message)
     assert after(git) == (False, True, None)
@@ -311,7 +379,7 @@ def test_a_retirement_record_git_refuses_dies_after_git_s_own_refusal_naming_key
         capsys):
     # The fake's blocked write answers git's lock refusal, which bash's
     # branch retire let through to stderr ahead of its own orch: line.
-    git = retiring(B, upstream=None, config_write_fails=[("local", RETIRED_KEY)])
+    git = retiring(B, upstream=None, origin=False, config_write_fails=[("local", RETIRED_KEY)])
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (1, "", (
         "error: could not lock config file .git/config: File exists\n"
@@ -320,7 +388,8 @@ def test_a_retirement_record_git_refuses_dies_after_git_s_own_refusal_naming_key
 
 
 def test_a_rename_git_refuses_ends_the_retire_with_git_s_status_and_stderr(capsys, tmp_path):
-    git = git_repo(tmp_path / "repo")
+    # An empty origin answers that it lacks B, so the retire reaches its rename.
+    git = origin_clone(tmp_path / "origin.git", tmp_path / "repo")
     run_git(tmp_path / "repo", "commit", "-q", "--allow-empty", "-m", "one")
     run_git(tmp_path / "repo", "branch", "-m", B)
 

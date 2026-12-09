@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (CLAUDE, GENERIC_REMEDY, OUTSIDE, TICKET_PARENT, added, committed, died_of,
-                      fake, git_repo, hold_flow, outcome, record_base, run_git, wt_path)
+                      fake, git_repo, hold_flow, origin_clone, outcome, record_base, run_git,
+                      wt_path)
 from orch import cli, ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeStore
@@ -339,7 +340,7 @@ def test_redo_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, monk
     seed.issue(21, "open")
     seed.pr(30, "open", "orch/21-redo", "main")
     root = tmp_path / "repo"
-    git_repo(root, "https://github.com/acme/widgets.git")
+    origin_clone(tmp_path / "origin.git", root)
     run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
     run_git(root, "checkout", "-q", "-b", "orch/21-redo")
     hold_flow(root, slug="redo", phase="review", issue=21, branch="orch/21-redo", pr=30,

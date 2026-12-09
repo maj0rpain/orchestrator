@@ -18,7 +18,7 @@ from typing import Iterator, List, Optional, Pattern, Tuple
 from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, relative, skill_and_agent_top_files,
-                                     skill_entry_files, step_section)
+                                     skill_entry_files, step_section, unfenced_lines)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -98,18 +98,18 @@ FALLBACKS = re.compile("## Fallbacks" + SPACE_CLASS + "*")
 def scan_agent_settings_section(root: str) -> List[str]:
     """One line when the reference has no ## Agent settings heading or has
     it after ## Fallbacks, and one when it has no Start a fresh subagent row
-    or that row's Claude Code cell does not link to #agent-settings.
+    or that row's Claude Code cell does not link to #agent-settings. Only a
+    line outside a fence is read as either heading (unfenced_lines); the row
+    is read on any line, fenced or not.
     Structure only (ADR-0027): the rule's wording is left to review."""
     lines = reference_lines(root)
     if lines is None:
         return []
-    settings = fallbacks = 0
+    headings = list(unfenced_lines(lines))
+    settings = next((number for number, line in headings if AGENT_SETTINGS.fullmatch(line)), 0)
+    fallbacks = next((number for number, line in headings if FALLBACKS.fullmatch(line)), 0)
     row = linked = False
-    for number, line in enumerate(lines, 1):
-        if AGENT_SETTINGS.fullmatch(line) and not settings:
-            settings = number
-        if FALLBACKS.fullmatch(line) and not fallbacks:
-            fallbacks = number
+    for line in lines:
         if line.startswith("| Start a fresh subagent |"):
             row = True
             linked = linked or "(#agent-settings)" in cell(line, 3)
