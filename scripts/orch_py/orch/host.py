@@ -36,7 +36,8 @@ class Host:
     it is defined."""
 
     key: str
-    # How agent show and sync name the host.
+    # How agent sync's reports and doctor's agent sync-drift and plugin-root
+    # checks name the host.
     name: str
     # The host's column header in docs/host-capabilities.md, which doctor
     # matches.

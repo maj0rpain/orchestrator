@@ -164,9 +164,9 @@ class HostSpec:
         return self.copies is not None
 
 
-# The host table, in the order agent show prints hosts: Claude Code, Junie
-# and Antigravity. Every verb reads this table rather than branching on host
-# names. The syncing rows' writers and Junie's doctor check are defined
+# The agent host table, in the order agent show prints hosts: Claude Code,
+# Junie and Antigravity. Every verb reads this table rather than branching on
+# host names. The syncing rows' writers and Junie's doctor check are defined
 # further down, so each is reached through a lambda that resolves it at call
 # time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
