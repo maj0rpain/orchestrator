@@ -37,7 +37,7 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch import liveness
-from orch.agent import autopilot_setting_check, config_scope_read, default_plugin_root
+from orch.agent import autopilot_setting_check, config_scope_read_or_die, default_plugin_root
 from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, github_early_file,
                                     github_pause_file, github_reset_cap, iso_epoch, pause_extend,
                                     pause_held, pause_put, usage_pause_file)
@@ -144,7 +144,7 @@ class Autopilot:
         key = SETTING_PREFIX + name
         for scope in ("local", "global"):
             if scope not in self._config:
-                self._config[scope] = config_scope_read(self.git, scope, SETTING_PATTERN)
+                self._config[scope] = config_scope_read_or_die(self.git, scope, SETTING_PATTERN)
             if key in self._config[scope]:
                 return self._config[scope][key], scope
         return "", "unset"

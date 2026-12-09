@@ -318,7 +318,7 @@ def agent_require_role(role: str) -> None:
         die("unknown role %s (want %s)" % (role or "<none>", "|".join(AGENT_ROLES)))
 
 
-def config_scope_read(git, scope: str, pattern: str) -> Dict[str, str]:
+def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
     """The keys at <scope> matching <pattern>, through the git adapter
     <git>'s config_regexp; dies with `cannot read <scope> git config` where
     git cannot read that scope's config, so it never reads as no keys."""
@@ -348,8 +348,8 @@ class ConfigCache:
         if self._loaded:
             return
         pattern = _config_pattern()
-        self._local = config_scope_read(self.git, "local", pattern)
-        self._global = config_scope_read(self.git, "global", pattern)
+        self._local = config_scope_read_or_die(self.git, "local", pattern)
+        self._global = config_scope_read_or_die(self.git, "global", pattern)
         self._loaded = True
 
     def scoped(self, scope: str, key: str) -> Optional[str]:
