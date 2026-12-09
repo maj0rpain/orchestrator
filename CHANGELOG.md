@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.109
+
+The gh fake's tests seed a parent, its sub-issue's blockers and its
+sub-issue list through one seeder, `seed_parent_and_child`, in place of two
+seeders and raw `subs/9` overrides.
+
 ## 7.3.108
 
 The docs linter's old-names scans now report a failed `git ls-files` as one could-not-list finding each, `./: git could not list its tracked files, so the old skill or command name scan is unchecked` and `skills/ agents/: git could not list its tracked files, so the old glossary name scan is unchecked`, never reading the failure as an empty listing that silently passed. A root in no repository is reported the same way. The old command file and old skill directory checks still run after it.
