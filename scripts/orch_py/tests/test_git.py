@@ -1250,6 +1250,12 @@ def test_a_tracking_push_lands_and_sets_the_upstream(retiring):
         True, "refs/remotes/origin/gone")
 
 
+def test_a_tracking_push_to_no_repository_gives_its_first_fatal_line(retiring):
+    assert push_reason_alike(Git(cwd=str(retiring)), "push_set_upstream", "nope",
+                             "refs/heads/gone:refs/heads/gone") == (
+        "fatal: 'nope' does not appear to be a git repository")
+
+
 def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_reason(
         retiring):
     git = Git(cwd=str(retiring))
