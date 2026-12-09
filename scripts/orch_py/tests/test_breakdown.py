@@ -806,8 +806,8 @@ def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_ma
     blocked = unreadable(monkeypatch)
     record = BreakdownSavePoint.record
 
-    def record_then_lose_numbers(save_point, k, n, status):
-        record(save_point, k, n, status)
+    def record_then_lose_numbers(this, k, n, status):
+        record(this, k, n, status)
         if (k, status) == ("3", "linked"):
             blocked.add(numbers)
 
