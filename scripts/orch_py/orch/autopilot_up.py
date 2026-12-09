@@ -107,9 +107,10 @@ def plugin_version(root: str) -> str:
 
 class Target(NamedTuple):
     """A project to bring up: its env <file> under docker/, its compose
-    <project> name (None for docker/.env's default project), the <label> its
-    failure lines start with, and the <refusal> that keeps it from coming up
-    at all (None when it may)."""
+    <project> name (None for docker/.env's default project, and for a refused
+    target, whose project is never read), the <label> its failure lines start
+    with, and the <refusal> that keeps it from coming up at all (None when it
+    may)."""
     file: str
     project: Optional[str]
     label: str
