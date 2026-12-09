@@ -46,13 +46,12 @@ absolute path.
 from __future__ import annotations
 
 import os
-import re
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern
+    from typing import Mapping, Optional
 
-from orch.common import SPACE_CLASS, rm_f_or_raise
+from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY, JUNIE
 
@@ -66,23 +65,8 @@ PLAN_CONFIRMED = "Implement the suggested plan"
 ENTRY_POINTS = "|".join((GRILLING_SKILL, "grill-me", "grill-with-docs", "wayfinder",
                          "improve-codebase-architecture", ORCH_INTERVIEW_SKILL))
 
-
-def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
-    """The pattern of a "/" or "$" reference to an entry point, standing as
-    its own word: "$grill-me x" matches, "$grilling-notes" and prose do not.
-    <names> is an alternation of names, each matched under any scope;
-    <exact>, when given, is one more alternative matched only as written,
-    for a command such as orchestrator:interview, because a bare /interview
-    is not ours. One grammar for the trigger and the pointer check, so they
-    cannot drift."""
-    alt = "([a-z-]+:)?(%s)" % names
-    if exact:
-        alt += "|" + exact
-    return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (SPACE_CLASS, alt, SPACE_CLASS))
-
-
-TRIGGER = entry_pattern(ENTRY_POINTS, "orchestrator:interview")
-ORCH_INTERVIEW = entry_pattern(ORCH_INTERVIEW_SKILL)
+TRIGGER = core.entry_pattern(ENTRY_POINTS, "orchestrator:interview")
+ORCH_INTERVIEW = core.entry_pattern(ORCH_INTERVIEW_SKILL)
 
 
 class Flow:
@@ -93,6 +77,9 @@ class Flow:
     unnamed."""
 
     def __init__(self, root: str) -> None:
+        # Imported only here, as a Flow is read only once there is a message
+        # to build: orch.flow_state reaches most of the package, and a call
+        # that sends nothing pays for none of it.
         from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
 
         self.active = False
@@ -324,6 +311,8 @@ def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     directory: nothing is sent."""
     if not payload.cwd:
         return None
+    # Imported only here, as the repo root is looked up only once there is a
+    # message to send: a call that sends nothing pays for no adapter import.
     from orch.git import Git
 
     try:
@@ -337,6 +326,9 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     """The planning message for the repo at <root> in <host>'s words, or, on
     <plan_confirmed>, Junie's closing question again; pointed at the
     `## Closing` section by absolute path on <point_to_closing>."""
+    # Imported only here, as the message is built only once it is sent: a
+    # call that sends nothing pays for none of the planning allowlist's or the
+    # triage labels' reads.
     from orch.planning_allowlist import planning_allowlist_text, planning_records_text
     from orch.triage_labels import TriageLabels
 

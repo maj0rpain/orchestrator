@@ -760,9 +760,9 @@ def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
 
 class TickRun(NamedTuple):
     """What the tick and run helpers share: the run's Autopilot <ap>, the
-    main checkout <main> its verb resolved, and the gh adapter <gh> from one
-    ap.gh_of() call - made by tick_run_of, which tick_verb and run_verb each
-    call once, with the adapter's GitHub limit record on <main>."""
+    main checkout <main> its verb resolved, and the gh adapter <gh> - the
+    one every ap.gh_of() call answers, its GitHub limit record set on <main>
+    by tick_run_of, which tick_verb and run_verb each call once."""
 
     ap: Autopilot
     main: str
@@ -771,9 +771,10 @@ class TickRun(NamedTuple):
 
 def tick_run_of(ap: Autopilot, main: str) -> TickRun:
     """The TickRun of a tick or a run on the main checkout <main> its verb
-    resolved: the one gh adapter, its limit record answered <main>, so a
-    GitHub limit it meets starts no git process. Making the adapter makes
-    no GitHub call."""
+    resolved: the gh adapter every ap.gh_of() call answers, its limit
+    record answered <main> from then on, so a GitHub limit met anywhere in
+    the run starts no git process. Making the adapter makes no GitHub
+    call."""
     gh = ap.gh_of()
     gh.limits.main_checkout = lambda: main
     return TickRun(ap, main, gh)

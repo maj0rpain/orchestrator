@@ -1,7 +1,8 @@
 """What every hook shares: the payload reader, the hook-host rule
 (payload_host), the deny, block and context output each host reads, the Bash
 hook's rewriting allow, each host's ask tool, agy's read and shell tools,
-marker paths, the tool-path handling, the plugin root and its skill files.
+marker paths, the tool-path handling, the plugin root and its skill files,
+and the entry-point grammar of the grilling and quick-implementation hooks.
 
 Every hook reads the same JSON payload from stdin and, when it decides or
 injects context, writes one JSON object. Hosts differ in both: Junie's
@@ -17,13 +18,14 @@ agy reads `{}` from a PreToolUse hook as a deny.
 from __future__ import annotations
 
 import os
+import re
 from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional
+    from typing import Mapping, Optional, Pattern
 
-from orch.common import jq_alternative, jq_tostring
+from orch.common import SPACE_CLASS, jq_alternative, jq_tostring
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
 
 
@@ -260,6 +262,20 @@ def context(event: str, text: str, host: str = "") -> str:
         "hookSpecificOutput": {"hookEventName": event, "additionalContext": text},
         "additionalContext": text,
     })
+
+
+def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
+    """The pattern of a "/" or "$" reference to an entry point, standing as
+    its own word: "$grill-me x" matches, "$grilling-notes" and prose do not.
+    <names> is an alternation of names, each matched under any scope;
+    <exact>, when given, is one more alternative matched only as written,
+    for a command such as orchestrator:interview, because a bare /interview
+    is not ours. One grammar for the grilling trigger, the orch-interview
+    pointer check and the quick-implementation lift, so they cannot drift."""
+    alt = "([a-z-]+:)?(%s)" % names
+    if exact:
+        alt += "|" + exact
+    return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (SPACE_CLASS, alt, SPACE_CLASS))
 
 
 # The tool each host asks the human a question with, by read_payload's host
