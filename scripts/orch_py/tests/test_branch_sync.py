@@ -279,16 +279,16 @@ def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(repo, seed, 
     assert origin_tip(repo, FLOW) == pushed
 
 
+DECLINED = GitFailure(1, "To origin\n ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
+                         "error: failed to push some refs to 'origin'\n" % (FLOW, FLOW))
+
+
 class PushDeclined(Git):
     """The real adapter whose push to origin answers DECLINED, git's failure
     for a push origin's hook refused, its ` ! ` ref line among git's lines."""
 
     def push(self, remote, refspec):
         return DECLINED
-
-
-DECLINED = GitFailure(1, "To origin\n ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
-                         "error: failed to push some refs to 'origin'\n" % (FLOW, FLOW))
 
 
 def test_a_declined_push_s_message_carries_the_reason_of_its_ref_line(repo, seed, capsys):

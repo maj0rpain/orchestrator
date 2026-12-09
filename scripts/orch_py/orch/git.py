@@ -66,9 +66,10 @@ for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read_at,
 show_at and status_at answer a GitFailure with git's status and stderr, and
-dirty_paths_at git's first stderr line. An operation's COULD_NOT entry is what
-FakeGit answers for a call nothing was seeded for: GitFailure(1, "") for a
-command.
+dirty_paths_at git's first stderr line. Each operation's COULD_NOT entry holds
+its "could not" value, what FakeGit answers for a call nothing was seeded for:
+a command's "could not" value is GitFailure(1, ""), a read's is the value its
+entry holds.
 """
 from __future__ import annotations
 
