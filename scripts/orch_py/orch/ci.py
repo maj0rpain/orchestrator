@@ -71,8 +71,8 @@ def ci_classify(checks: Optional[List[Check]], stderr: str) -> List[str]:
 def ci_read_classify(read: Callable[[], List[Check]]) -> List[str]:
     """One read of a PR's checks, <read>, made and classified (ci_classify):
     a read that raises GhFailed is unreachable, naming gh's reason. The one
-    shape of ci_probe and ci_counted_probe, which differ only in the read
-    they hand it."""
+    shape of ci_probe, ci_counted_probe and CiCall.probe's counted read
+    (CiCall.counted_read), which differ only in the read they hand it."""
     try:
         checks = read()
     except GhFailed as failed:
