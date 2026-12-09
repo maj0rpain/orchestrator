@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.114
+
+Common's private fence-opener predicate is renamed `_opener_shaped`, for the shape it checks rather than a decision only `fenced` makes; the fence rule's behaviour does not change.
+
+The lines-fate tests' call-recording adapter, `Asked`, now names the closure its `__getattr__` returns `recorded`, so it no longer shares the name `asked` with the list it appends to and with the class.
+
 ## 7.3.113
 
 The docs linter's changelog fragment rule tests drop the duplicated "plugin.json at HEAD" could-not-show row: the Antigravity initial-version test already asserts that Claude Code's plugin.json, when git cannot show it at HEAD, is flagged and its version check skipped, so the suite no longer pays for a repo copy that adds no coverage.
