@@ -66,10 +66,11 @@ entry script imports `orch/__main__.py`'s `main` and runs it. Being a file, not
 a `-c` program held in a bash string, it is the very file the tests run.
 `orch.sh` and every hook line start it as `python3 -S`, which skips the `site`
 import the standard-library-only package has no use for. For the same start
-time, a module the entry or a hook imports on every run keeps `typing` out
-(its names are imported under `TYPE_CHECKING = False`, and a named tuple is
-`collections.namedtuple`'s) and imports what only one branch needs inside
-that branch. The package
+time, a module the entry or a hook imports on every run keeps `typing` and
+`dataclasses` out (`typing`'s names are imported under `TYPE_CHECKING =
+False`, and a record is a `collections.namedtuple`) and imports what only one
+branch needs inside that branch; `tests/test_hooks_import_cost.py` pins it for
+the guard hooks. The package
 directory never goes on `PYTHONPATH`, which would split a plugin path holding a
 colon and hand the directory on to every command the noun starts; the caller's
 own `PYTHONPATH` is left as given. `help`'s option spellings, `-h` and

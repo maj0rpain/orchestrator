@@ -18,7 +18,6 @@ agy reads `{}` from a PreToolUse hook as a deny.
 from __future__ import annotations
 
 import os
-import re
 from collections import namedtuple
 
 TYPE_CHECKING = False
@@ -272,6 +271,10 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     for a command such as orchestrator:interview, because a bare /interview
     is not ours. One grammar for the grilling trigger, the orch-interview
     pointer check and the quick-implementation lift, so they cannot drift."""
+    # Imported here: only a hook that names an entry point builds a pattern,
+    # and every hook imports this module.
+    import re
+
     alt = "([a-z-]+:)?(%s)" % names
     if exact:
         alt += "|" + exact

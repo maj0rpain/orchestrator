@@ -15,7 +15,7 @@ print.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import namedtuple
 from types import MappingProxyType
 
 TYPE_CHECKING = False
@@ -31,31 +31,35 @@ JUNIE = "junie"
 ANTIGRAVITY = "antigravity"
 
 
-@dataclass(frozen=True)
-class Host:
+# A collections.namedtuple, not a dataclass: every hook call and `orch.sh
+# status` import this module, and dataclasses brings inspect, ast and re with
+# it.
+Host = namedtuple("Host", (
+    "key",
+    # How agent sync's reports and doctor's agent sync-drift and plugin-root
+    # checks name the host.
+    "name",
+    # The host's column header in docs/host-capabilities.md, which doctor
+    # matches.
+    "capabilities_column",
+    # The command that starts a fresh session on the host.
+    "fresh_session",
+    # How to ask for the next phase in that session, or None for flow_cmd's
+    # name for the next command.
+    "next_phase_ask",
+    # Whether the host sets CLAUDE_PLUGIN_ROOT outside hooks.
+    "sets_plugin_root",
+    # Doctor's note when CLAUDE_PLUGIN_ROOT is unset, "" on a host that
+    # sets it.
+    "plugin_root_unset",
+    # The host's skills-only install remedy lines.
+    "install_lines",
+))
+Host.__doc__ = (
     """One host's row of the host table: every per-host fact the plugin
     uses. No field has a default, so a row missing one is a TypeError where
     it is defined."""
-
-    key: str
-    # How agent sync's reports and doctor's agent sync-drift and plugin-root
-    # checks name the host.
-    name: str
-    # The host's column header in docs/host-capabilities.md, which doctor
-    # matches.
-    capabilities_column: str
-    # The command that starts a fresh session on the host.
-    fresh_session: str
-    # How to ask for the next phase in that session, or None for flow_cmd's
-    # name for the next command.
-    next_phase_ask: Optional[str]
-    # Whether the host sets CLAUDE_PLUGIN_ROOT outside hooks.
-    sets_plugin_root: bool
-    # Doctor's note when CLAUDE_PLUGIN_ROOT is unset, "" on a host that
-    # sets it.
-    plugin_root_unset: str
-    # The host's skills-only install remedy lines.
-    install_lines: Tuple[str, ...]
+)
 
 
 _ASK_FOR_NEXT_PHASE = "ask for the next phase with /orch-flow"
