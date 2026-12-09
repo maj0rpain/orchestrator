@@ -324,15 +324,15 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     """The planning message for the repo at <root> in <host>'s words, or, on
     <plan_confirmed>, Junie's closing question again; pointed at the
     `## Closing` section by absolute path on <point_to_closing>."""
+    # Imported only here, as the message is built only once it is sent: a
+    # call that sends nothing pays for none of the triage labels' reads.
+    from orch.triage_labels import TriageLabels
+
     # Beside an active flow (#640): the planning may be re-planning that
     # flow, or a different change planned in another terminal on the same
     # checkout. The hook cannot tell which - the skill's arguments are free
     # text - so it states both cases, and the model picks one. A done flow is
     # finished work, so planning beside it gets the ordinary message.
-    # Imported only here, as the message is built only once it is sent: a
-    # call that sends nothing pays for none of the triage labels' reads.
-    from orch.triage_labels import TriageLabels
-
     flow = Flow(root)
     labels = TriageLabels(lambda: root)
     plugin_root = core.plugin_root(env)

@@ -566,6 +566,12 @@ def agy_read(path, conversation, cwd=None, root=None, tool="read_file"):
     return agy_tool_call("PostToolUse", conversation, tool, {"Path": str(path)}, root, cwd)
 
 
+def claude_prompt_event(prompt, session, cwd):
+    """A Claude Code UserPromptSubmit payload: no project_path."""
+    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
+                       "cwd": str(cwd), "prompt": prompt})
+
+
 def prompt_event(prompt, session, project):
     """A Junie UserPromptSubmit hook payload: the repo in project_path, its
     cwd ~/.junie, not the project."""

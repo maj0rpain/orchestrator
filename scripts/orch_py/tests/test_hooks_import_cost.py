@@ -12,7 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import agy_prompt, agy_read, hook_marker, prompt_event, skill_event
+from conftest import (agy_prompt, agy_read, claude_prompt_event, hook_marker, prompt_event,
+                      skill_event)
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -44,30 +45,27 @@ def run_hook(module, payload, env, watched):
     return ran["result"], ran["loaded"]
 
 
-AGY = {"ORCH_HOOK_HOST": "antigravity"}
-
-
-@pytest.mark.parametrize("payload, host_env", [
-    pytest.param(json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": "s1",
-                             "cwd": "/", "prompt": "hello"}), {},
-                 id="claude-user-prompt"),
-    pytest.param(skill_event("mattpocock-skills:tdd", "s1", "/"), {},
+@pytest.mark.parametrize("payload, env_fixture", [
+    pytest.param(claude_prompt_event("hello", "s1", "/"), "hook_env", id="claude-user-prompt"),
+    pytest.param(skill_event("mattpocock-skills:tdd", "s1", "/"), "hook_env",
                  id="claude-other-skill"),
-    pytest.param(agy_prompt("hello", "c1", "/"), AGY, id="agy-prompt-naming-no-entry-point"),
-    pytest.param(agy_read("/etc/hostname", "c1", "/"), AGY, id="agy-read-of-no-planning-skill"),
-    pytest.param(prompt_event("hello", "s1", "/"), {}, id="junie-prompt-naming-no-entry-point"),
-    pytest.param(skill_event("mattpocock-skills:grilling", "sent", "/"), {},
+    pytest.param(agy_prompt("hello", "c1", "/"), "agy_env",
+                 id="agy-prompt-naming-no-entry-point"),
+    pytest.param(agy_read("/etc/hostname", "c1", "/"), "agy_env",
+                 id="agy-read-of-no-planning-skill"),
+    pytest.param(prompt_event("hello", "s1", "/"), "hook_env",
+                 id="junie-prompt-naming-no-entry-point"),
+    pytest.param(skill_event("mattpocock-skills:grilling", "sent", "/"), "hook_env",
                  id="claude-grilling-already-sent"),
 ])
 def test_a_grilling_call_with_nothing_to_send_leaves_the_message_stack_unloaded(
-        hook_env, payload, host_env):
-    hook_marker(hook_env["TMPDIR"], "grilling", "sent").write_text("")
+        request, payload, env_fixture):
+    env = request.getfixturevalue(env_fixture)
+    hook_marker(env["TMPDIR"], "grilling", "sent").write_text("")
 
-    assert run_hook("orch.hooks.grilling", payload, dict(hook_env, **host_env),
-                    MESSAGE_STACK) == (["", "", 0], [])
+    assert run_hook("orch.hooks.grilling", payload, env, MESSAGE_STACK) == (["", "", 0], [])
 
 
-def test_quick_implement_s_prompt_check_loads_neither_the_grilling_hook_nor_its_stack(hook_env):
-    assert run_hook("orch.hooks.quick_implement", agy_prompt("hello", "c1", "/"),
-                    dict(hook_env, **AGY), ("orch.hooks.grilling",) + MESSAGE_STACK) \
-        == (["", "", 0], [])
+def test_quick_implement_s_prompt_check_loads_neither_the_grilling_hook_nor_its_stack(agy_env):
+    assert run_hook("orch.hooks.quick_implement", agy_prompt("hello", "c1", "/"), agy_env,
+                    ("orch.hooks.grilling",) + MESSAGE_STACK) == (["", "", 0], [])
