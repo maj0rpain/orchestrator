@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.146
+
+The import-cost test now pins every early-return call's start-up cost: each
+guard hook that allows a call at once, `paste_stop_guard` included, leaves
+`json` and the modules only its later branches need unloaded, and
+`orch.sh help` leaves `typing` and `dataclasses` unloaded. The coding standards
+gain a section on where a deferred import must not go: inside a stop's grace, a
+signal handler or a teardown.
+
 ## 7.3.145
 
 Every hook call and `orch.sh status` start as fast as they did at 7.3.135
