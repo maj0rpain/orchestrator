@@ -3,9 +3,10 @@ through review.run in a FakeGit checkout under tmp_path, with flow state and
 the wait store there, the gh fake on its store and a FakeClock - its sleep
 advancing its clock, so no test sleeps - each call checked by its stdout,
 stderr, exit code and the files it leaves: the cases of the bash review ci,
-grace-from-the-push (#475), --no-wait, no-CI-evidence (#476) and review ci
-<pr> sections, and the rate limits met inside it. Cases run again in an
-autopilot session print what the plain one prints."""
+required-scope-asked-no-more-after-none (#5085), grace-from-the-push (#475),
+--no-wait, no-CI-evidence (#476) and review ci <pr> sections, and the rate
+limits met inside it. Cases run again in an autopilot session print what the
+plain one prints."""
 from __future__ import annotations
 
 import os
