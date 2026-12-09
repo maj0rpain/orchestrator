@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.116
+
+autopilot-up no longer reads a failed `docker compose ps` as "nothing there". A project whose `ps -q` fails is skipped as `busy: unknown (ps failed)`, as a failed busy probe is, so a transient docker error cannot end a live phase session; `--force` still recreates it and its summary ends `forced: killed unknown (ps failed)`. A failed `ps -a -q` still brings the project up, labelled `rebuilt` rather than `created`.
+
 ## 7.3.115
 
 The docs linter now reads a Markdown line as a heading only outside a fenced code block. A `#`-led line in a fence - a bash comment, or a template line such as `## Filed` - no longer ends a section early, opens a section that does not exist, or stands in for a required heading that was deleted. This holds for the section and numbered-step readers, the required-headings rule and the audit skills' step headings, orch-audit-tests' opening, the host-capabilities `## Agent settings` and `## Fallbacks` search, and the CHANGELOG and changelog fragment rules' `## ` headings.
