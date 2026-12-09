@@ -94,18 +94,19 @@ KILL keeps its record and makes the call exit 1 after the other runs.
 from __future__ import annotations
 
 import os
+import secrets
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
-from collections import namedtuple
+from dataclasses import dataclass
 from subprocess import DEVNULL, Popen
-
-TYPE_CHECKING = False
-if TYPE_CHECKING:
-    from typing import Dict, List, Mapping, Optional, Sequence, Set
+from typing import Dict, List, Mapping, Optional, Sequence, Set
 
 import orch
+from orch.checkout import main_checkout_or_die, ticket_path
 from orch.common import (
     ORCH_DIR_NAME,
     die,
@@ -119,6 +120,9 @@ from orch.common import (
     rm_f,
     warn,
 )
+from orch.git import Git
+from orch.liveness import record_alive, record_of, record_pid
+from orch.wait import still_running, wait_block
 
 # The verbs, each a Verification method of its name.
 OPS = "run|stop"
@@ -142,7 +146,7 @@ CEILING_DEFAULT = "3600"
 LEFTOVER_AGE = 60
 
 # How often a stop looks whether its groups are gone, in seconds.
-STOP_TURN = 0.01
+STOP_TURN = 0.05
 
 ENDED = "the run ended without a status - run the same command again"
 
@@ -157,8 +161,8 @@ import sys
 if sys.path and sys.path[0] == "":
     del sys.path[0]
 sys.path.insert(0, sys.argv.pop(1))
-from orch.verification import runner_main
-sys.exit(runner_main(sys.argv[1:]))
+import runpy
+runpy.run_module("orch.verification", run_name="__main__", alter_sys=True)
 '''
 
 # The runners this process started, each kept until it is reaped.
@@ -226,13 +230,14 @@ def stop_batch(groups: Sequence[int], grace: float) -> Set[int]:
     return set(left)
 
 
-class RunRecord(namedtuple("RunRecord", "path")):
+@dataclass(frozen=True)
+class RunRecord:
     """A verification record: one run's directory in the store, at <path>,
     or a temporary directory one is built in. Every file name is joined onto
     <path> here. A record is its directory: two for the same path are
     equal, and hash alike as dict keys."""
 
-    __slots__ = ()
+    path: str
 
     def file(self, name: str) -> str:
         """The path of the file <name> in the record."""
@@ -253,13 +258,11 @@ class RunRecord(namedtuple("RunRecord", "path")):
         return file_write_atomic(self.file(name), text, make_directory=False)
 
     def remove(self) -> None:
-        import shutil
         shutil.rmtree(self.path, ignore_errors=True)
 
     def group(self) -> Optional[int]:
         """The process group the record names: its pid's; None when it names
         none it could signal alone."""
-        from orch.liveness import record_pid
         pid = record_pid(self.read("pid") or "")
         return pid if pid is not None and pid > 1 else None
 
@@ -294,9 +297,6 @@ class Verification:
     def begin(self) -> None:
         """The setup a verb that stops runs starts with: the block and the
         poll knobs checked, the store found."""
-        from orch.checkout import main_checkout_or_die
-        from orch.wait import wait_block
-
         self.block_text = wait_block(self.env)
         grace = self.env.get("ORCH_VERIFICATION_GRACE", "") or GRACE_DEFAULT
         interval = self.env.get("ORCH_VERIFICATION_INTERVAL", "") or INTERVAL_DEFAULT
@@ -312,7 +312,6 @@ class Verification:
         self.store = os.path.join(main_checkout_or_die(self.git), ORCH_DIR_NAME, "verification")
 
     def alive(self, record: RunRecord) -> bool:
-        from orch.liveness import record_alive
         reap_runners()
         return record_alive(record.read("pid") or "", self.env)
 
@@ -364,8 +363,6 @@ class Verification:
             self.root, ORCH_DIR_NAME)
         token = read_text(path)
         if token is None:
-            import secrets
-            import tempfile
             directory = os.path.dirname(path)
             try:
                 os.makedirs(directory, exist_ok=True)
@@ -416,7 +413,6 @@ class Verification:
             record.remove()
 
     def run(self, args: List[str]) -> int:
-        from orch.checkout import ticket_path
         if len(args) != 1 or not args[0]:
             die(RUN_USAGE)
         command = args[0]
@@ -451,7 +447,6 @@ class Verification:
             if not self.died(record):
                 return True
         elif not self.wait_for_pids([record]):
-            from orch.wait import still_running
             sys.exit(still_running(self.block_text))
         elif self.stoppable(record):
             group = record.group()
@@ -467,7 +462,6 @@ class Verification:
         place and starts its runner: True. False when another call's record
         took the name first: the temporary directory is removed, for the
         call to attach to the winner."""
-        import tempfile
         try:
             temporary = RunRecord(tempfile.mkdtemp(prefix=".", dir=self.store))
         except OSError:
@@ -495,7 +489,7 @@ class Verification:
         saying the run ended."""
         try:
             runner = Popen(
-                [sys.executable, "-S", "-c", RUNNER_BOOTSTRAP, package_dir(), record.path,
+                [sys.executable, "-c", RUNNER_BOOTSTRAP, package_dir(), record.path,
                  command, ceiling, self.grace_text, self.watch_text],
                 stdin=DEVNULL, stdout=DEVNULL, stderr=DEVNULL, start_new_session=True,
                 env=dict(self.env), cwd="/",
@@ -503,7 +497,6 @@ class Verification:
         except (OSError, subprocess.SubprocessError) as failed:
             record.remove()
             die("could not start the run in %s: %s" % (self.root, failed))
-        from orch.liveness import record_of
         RUNNERS.append(runner)
         pid_line = record_of(runner.pid, self.env)
         if pid_line is None or not record.write("pid", pid_line):
@@ -527,7 +520,6 @@ class Verification:
                 die(ENDED)
             left = self.left()
             if left <= 0:
-                from orch.wait import still_running
                 return still_running(self.block_text)
             time.sleep(min(self.interval, left))
 
@@ -574,7 +566,6 @@ class Verification:
         return code
 
     def stop(self, args: List[str]) -> int:
-        from orch.checkout import ticket_path
         if len(args) != 1 or not args[0]:
             die(STOP_USAGE)
         checkout = args[0][:-1] if args[0].endswith("/") else args[0]
@@ -607,7 +598,6 @@ def run(argv: List[str], root: str, git=None,
     """`orch.sh verification <op> ...` in the checkout root <root> cli.main
     resolved: the real git adapter and the process's environment unless a
     test hands in others."""
-    from orch.git import Git
     env = os.environ if env is None else env
     git = Git() if git is None else git
     noun = Verification(git, env, root)
