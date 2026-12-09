@@ -56,7 +56,7 @@ from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
 from orch.git import Git
 from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required, recorded_issue)
-from orch.host import host_detect, plugin_cmd
+from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
                                  timeline_replied, timeline_stop, timeline_url)
@@ -632,7 +632,7 @@ def gate(ap: Autopilot) -> None:
     claude on PATH, then with no permission mode set, naming the key, then
     on a model or effort outside its list - before any issue is claimed."""
     host = host_detect(ap.env)
-    if (host and host != "claude") or shutil.which("claude", path=ap.env.get("PATH")) is None:
+    if (host and host != CLAUDE) or shutil.which("claude", path=ap.env.get("PATH")) is None:
         die("autopilot is Claude Code only (no headless-session fallback on this host;"
             " see docs/host-capabilities.md)")
     mode_require(ap)

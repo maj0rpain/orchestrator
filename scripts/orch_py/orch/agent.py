@@ -6,10 +6,11 @@ plugin's agents into each syncing host's copy directory: .junie/agents/ for
 Junie (ADR-0052), carrying the role's setting, and .agents/agents/ for
 Antigravity (ADR-0069), carrying Antigravity CLI tool names, mainAgent: false
 and the role's tier, and the definition an Antigravity skill starts an
-agent from when the session has no current copy of it. Every host
-difference - setting kinds, copy fields, display name, host-only doctor
-checks - lives in that table's rows, but for the one host agent definition
-serves, DEFINITION_HOST."""
+agent from when the session has no current copy of it. Every agent-only
+host difference - setting kinds, copy fields, host-only doctor checks -
+lives in that table's rows, keyed by the host constants, but for the one
+host agent definition serves, DEFINITION_HOST; each host's display name is
+the host table's (orch.host.HOSTS)."""
 from __future__ import annotations
 
 import json
@@ -35,7 +36,7 @@ from orch.common import (
     warn,
 )
 from orch.git import Git
-from orch.host import host_detect
+from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"
@@ -67,7 +68,7 @@ AGENT_NAME_SHAPES: Tuple[Tuple[str, str], ...] = (
 AGENT_KINDS: Tuple[str, ...] = ("model", "effort")
 
 # The host meant when no --host flag names one.
-AGENT_DEFAULT_HOST = "claude"
+AGENT_DEFAULT_HOST = CLAUDE
 
 # The marker sync puts on the line right after a copy's opening ---, the same
 # for every syncing host.
@@ -141,11 +142,11 @@ class CopySpec:
 
 @dataclass(frozen=True)
 class HostSpec:
-    """Immutable specification of one host in the agent host table. Its
-    setting kinds are the keys of its rules, in the order show and doctor
-    print them. A host with copies is a syncing host."""
+    """Immutable specification of one host's agent-only settings in the
+    agent host table; its display name is its host row's name. Its setting
+    kinds are the keys of its rules, in the order show and doctor print
+    them. A host with copies is a syncing host."""
 
-    display_name: str
     key_prefix: str
     line_prefix: str
     clear_flag: str
@@ -163,14 +164,13 @@ class HostSpec:
         return self.copies is not None
 
 
-# The host table, in the order agent show prints hosts: Claude Code, Junie
-# and Antigravity. Every verb reads this table rather than branching on host
-# names. The syncing rows' writers and Junie's doctor check are defined
+# The agent host table, in the order agent show prints hosts: Claude Code,
+# Junie and Antigravity. Every verb reads this table rather than branching on
+# host names. The syncing rows' writers and Junie's doctor check are defined
 # further down, so each is reached through a lambda that resolves it at call
 # time.
 HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
-    "claude": HostSpec(
-        display_name="Claude Code",
+    CLAUDE: HostSpec(
         key_prefix="orchestrator",
         line_prefix="",
         clear_flag="",
@@ -180,8 +180,7 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             "effort": KindRule(allowed=("low", "medium", "high", "xhigh", "max", "inherit")),
         }),
     ),
-    "junie": HostSpec(
-        display_name="Junie",
+    JUNIE: HostSpec(
         key_prefix="orchestrator.junie",
         line_prefix="junie ",
         clear_flag=" --host junie",
@@ -211,8 +210,7 @@ HOST_SPECS: Mapping[str, HostSpec] = MappingProxyType({
             cache, root, home, records
         ),
     ),
-    "antigravity": HostSpec(
-        display_name="Antigravity",
+    ANTIGRAVITY: HostSpec(
         key_prefix="orchestrator.antigravity",
         line_prefix="antigravity ",
         clear_flag=" --host antigravity",
@@ -451,7 +449,7 @@ def agent_role_of(name: str) -> Optional[str]:
 
 # The host whose subagent types agent definition prints: only Antigravity
 # defines an agent at call time.
-DEFINITION_HOST = "antigravity"
+DEFINITION_HOST = ANTIGRAVITY
 
 
 # A description: value that opens a YAML block scalar, whose text is on the
@@ -814,7 +812,7 @@ def _sync_report(plan: SyncPlan, host: str) -> Optional[str]:
         "%s agent copies changed in %s (%s) - %s may read them only when a session"
         " starts, so this session may not see new copies and may run updated ones"
         " as they were; start a new %s session to run them as synced"
-        % (HOST_SPECS[host].display_name, copies.directory, "; ".join(kinds), cli, cli)
+        % (HOSTS[host].name, copies.directory, "; ".join(kinds), cli, cli)
     )
 
 
@@ -833,7 +831,7 @@ def _apply_sync(context: SyncContext, hosts: Sequence[str]) -> None:
         message, names_host = refusal
         if len(plans) > 1 and not names_host:
             message += " - %s's copies refused, so no host was synced" % (
-                HOST_SPECS[host].display_name
+                HOSTS[host].name
             )
         die(message)
     for host, plan in plans:
@@ -873,9 +871,9 @@ def agent_bare_sync_hosts(context: SyncContext, env: Mapping[str, str]) -> Tuple
     <context>, in table order: the host detected from <env> alone when it
     syncs copies, else every host planned in every checkout, then each other
     syncing host the checkout opted into."""
-    detected = host_detect(env)
-    if detected in SYNC_HOSTS:
-        return (detected,)
+    detected = known_host(env)
+    if detected is not None and detected.key in SYNC_HOSTS:
+        return (detected.key,)
     return tuple(
         host for host in SYNC_HOSTS
         if _copies(host).always_planned or agent_opted_in(context, host)
@@ -1279,8 +1277,8 @@ def _check_junie_session(
                 break
         role = agent_role_of(agent_name)
         if role is not None:
-            set_model, _ = cache.lookup("model", role, "junie")
-            set_effort, _ = cache.lookup("effort", role, "junie")
+            set_model, _ = cache.lookup("model", role, JUNIE)
+            set_effort, _ = cache.lookup("effort", role, JUNIE)
         else:
             set_model, set_effort = "inherit", "inherit"
         mismatch = False
@@ -1328,7 +1326,7 @@ def _check_junie_unrecognized(
         names_match = _JUNIE_ALLOWED_NAMES_RE.match(last)
         names = names_match.group(1) if names_match is not None else ""
         for role in AGENT_ROLES:
-            effective, src = cache.lookup("model", role, "junie")
+            effective, src = cache.lookup("model", role, JUNIE)
             if effective != val:
                 continue
             records.append((
@@ -1365,7 +1363,7 @@ def _check_sync_drift(
     cannot read). Every remedy names the sync, then any new session the
     host's CLI needs before it reads the copies."""
     plan = agent_sync_plan(context, host)
-    display_name = HOST_SPECS[host].display_name
+    display_name = HOSTS[host].name
     cli = _copies(host).session_start_cli
     sync_remedy = "orch.sh agent sync --host %s" % host
     if cli is not None:
