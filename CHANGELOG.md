@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.137
+
+The gh adapter's failure contract now has one path for an answer gh gave that does not parse. `Unparsed` is a kind of `GhFailed`, and every parse refusal in the adapter and its store-backed fake raises it. `gh_or_die` takes an optional `unparsed` message, so the callers that read an issue object or a branch's open PRs no longer need a second try block. An unparsed answer that no caller handles now dies with an `orch:` message instead of a Python traceback. No `orch:` message or exit code changes.
+
 ## 7.3.136
 
 The Standards resolution moves out of the review noun into a concept module
