@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.120
+
+An audit finding whose ranked block spreads its own `Location:` value over several lines, with a blank line between two locations, no longer records an empty location: the report page lists only the real locations, and `audit file --run` files no empty `**Location:**` line. A finding's recorded locations are now exactly the list its location check validates.
+
 ## 7.3.119
 
 Two `orch.sh verification run` calls started together in a fresh checkout no longer kill one another over the checkout's identity token: the token is now made once and never replaced, by hard-linking a whole token into place, so a call that loses the race to make it takes the token the other call made, and both runs are delivered. An identity token file that exists but is empty now stops the call with the existing "could not record this checkout's identity" message instead of being replaced.
