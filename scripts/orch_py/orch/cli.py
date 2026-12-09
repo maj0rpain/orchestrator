@@ -116,7 +116,7 @@ def main(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> 
     through the git adapter <git> (a real one when None) and the environment
     <env> (os.environ when None): outside a checkout every noun dies first,
     help and an unknown noun included, as the bash orch.sh made it. The noun
-    is handed the arguments after it and that root."""
+    is handed the arguments after it, and that root when its row takes it."""
     root = checkout_root(Git() if git is None else git, os.environ if env is None else env)
     noun = (argv[0] if argv else "") or "help"
     name = ALIASES.get(noun, noun)
