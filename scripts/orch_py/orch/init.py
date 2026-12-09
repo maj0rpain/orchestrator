@@ -16,7 +16,7 @@ from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import refuse_busy_checkout
 from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, normalize_slug, plain_number,
                          stderr_write, stdout_write)
-from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed, phase_write
+from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed
 from orch.gh import label_listed, open_issue_read
 from orch.git import Git
 from orch.handoff import handoff_dir
@@ -193,7 +193,6 @@ def run(
     exclude_orch_dirs(git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)
-    phase_write(state_file, "spec", clock)
     if archive_note:
         stdout_write(archive_note + "\n")
     stdout_write(slug + "\n")
