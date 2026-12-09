@@ -290,12 +290,12 @@ NOT_OPEN = "orch: issue #2 is not open - finding triage takes open filed finding
 @pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
 def test_apply_refuses_a_closed_finding_before_any_write(orch, seed, store, comment, outcome):
     triaged(seed, 2, "review:major", "needs-triage", "bug", state="closed")
+    seed.fail("adapter_issue_comments", GH_502)
     before = snapshot(store)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment)) == (1, "", NOT_OPEN)
     assert snapshot(store) == before
-    assert seed.comment_reads() == 0
 
 
 NOT_A_FINDING = (
@@ -314,12 +314,12 @@ def test_apply_refuses_an_issue_that_is_not_a_filed_finding_before_any_write(
     orch, seed, store, comment, labels, outcome
 ):
     triaged(seed, 2, *labels)
+    seed.fail("adapter_issue_comments", GH_502)
     before = snapshot(store)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment)) == (1, "", NOT_A_FINDING)
     assert snapshot(store) == before
-    assert seed.comment_reads() == 0
 
 
 def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, comment):
