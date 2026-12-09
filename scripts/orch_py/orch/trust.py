@@ -4,6 +4,14 @@ use: the Trusted comment filter, the fork-PR filter, the attended reads'
 trusted-issue warning, and the issue check and writer text autopilot's pickup
 trust step and candidates verdict read.
 
+The issue trust rule has one copy, authorship_check: a pure rule over an
+issue's four authorship fields - its author's login and association, its
+body's last editor and its title's latest renamer - that answers trusted or
+who made the issue untrusted, and starts no `gh` process. The issue check,
+issue_check, reads those fields through the gh adapter's issue_authorship and
+applies that rule; the attended reads' warning and autopilot's pickup trust
+step call the issue check.
+
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before
 anything is read from it. An issue is trusted when its body and its title both
@@ -57,11 +65,13 @@ class Untrusted(NamedTuple):
     what: str
 
 
-def issue_check(gh, n: int) -> Optional[Untrusted]:
-    """None when issue #n is trusted, else who made it untrusted. Raises
-    GhFailed when the authorship read fails: a failed read is never
-    trusted."""
-    author, association, editor, renamer = gh.issue_authorship(n)
+def authorship_check(author: str, association: str, editor: str,
+                     renamer: str) -> Optional[Untrusted]:
+    """The trust rule over an issue's authorship, reading nothing: None when
+    it is trusted, else who made it untrusted. <author> and <association> are
+    its author's login and association, <editor> its body's last editor and
+    <renamer> its title's latest renamer, each "" where GitHub answers
+    none."""
     if association in ASSOCIATIONS:
         return None
     body_ok = bool(editor) and editor != author
@@ -75,6 +85,15 @@ def issue_check(gh, n: int) -> Optional[Untrusted]:
     else:
         what = "title and body"
     return Untrusted(author, what)
+
+
+def issue_check(gh, n: int) -> Optional[Untrusted]:
+    """None when issue #n is trusted, else who made it untrusted, by
+    authorship_check over its authorship as the gh adapter reads it. Raises
+    GhFailed when the authorship read fails: a failed read is never
+    trusted."""
+    author, association, editor, renamer = gh.issue_authorship(n)
+    return authorship_check(author, association, editor, renamer)
 
 
 def writer_text(subject: str, untrusted: Untrusted) -> str:
