@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.140
+
+The planning-message hook no longer imports the flow state, git and
+triage-label modules on a call with nothing to send: every Claude Code
+prompt, a Skill call for a skill that is no planning entry point, and every
+Antigravity model call now skip them, and so does the quick-implementation
+hook's Antigravity prompt check, which no longer loads the planning-message
+hook. What the hooks send is unchanged.
+
 ## 7.3.139
 
 The breakdown save point - its `draft.md`, `numbers` and `published` files, the numbers
