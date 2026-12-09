@@ -1,6 +1,6 @@
 """`python3 orch_entry.py <noun> <verb> ...`: the file orch.sh execs, which
-runs the `orch` package as __main__, as `python3 -m orch` would, so
-orch/__main__.py's version check stays the single Python 3.9+ gate.
+imports the `orch` package's __main__ and runs its main, as `python3 -m orch`
+would, so orch/__main__.py's version check stays the single Python 3.9+ gate.
 
 Python puts this script's own directory first on sys.path, never the caller's
 working directory, so `orch` is the package beside it and nothing in the

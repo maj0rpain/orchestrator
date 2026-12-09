@@ -10,9 +10,9 @@ import re
 from typing import List, Pattern
 
 from orch.common import SPACE, SPACE_CLASS, file_lines
-from orch.docs_lint.markdown import (file_text, matching_lines, md_section,
-                                     md_section_first_block, relative, skill_and_agent_tree_files,
-                                     sorted_glob, text_lines, tree_files)
+from orch.docs_lint.markdown import (file_text, md_section, md_section_first_block, relative,
+                                     skill_and_agent_tree_files, sorted_glob, text_lines,
+                                     tree_files)
 
 # --- docs/ paths resolve (#901) -----------------------------------------------
 

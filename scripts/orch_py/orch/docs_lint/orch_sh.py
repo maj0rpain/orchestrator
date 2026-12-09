@@ -10,7 +10,6 @@ and no Junie lookup or skills-only stop text. A command is never marked, so one
 whose description ends so is still held to the cross-host form."""
 from __future__ import annotations
 
-import glob
 import os
 import re
 from typing import List

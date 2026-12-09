@@ -108,10 +108,6 @@ _RUNS = {
     _PAREN: re.compile(r"""[^'"\\`()]+"""),
     _BACKTICK: re.compile(r"""[^'"\\`]+"""),
 }
-# A trailing lone `|`, which continues the pipeline on the next line.
-_PIPE_AT_END = re.compile(r"\|" + SPACE_CLASS + r"*\Z")
-# The characters of a word in the compound scan.
-_WORD_RUN = re.compile(r"[^\\" + re.escape(SPACE) + r";&|<>()]+")
 
 # The reserved words that open a compound, each with its letter on the open
 # compounds; the closers, each with the letter it closes; the words after

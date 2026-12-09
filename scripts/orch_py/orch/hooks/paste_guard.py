@@ -148,6 +148,15 @@ def _file_contains(handle, needle: bytes) -> Optional[bytes]:
         tail = chunk[-overlap:] if overlap > 0 else b""
 
 
+def _newline_lines(data: bytes):
+    """<data>'s lines as a file opened in binary gives them: each ending on
+    its newline, a lone CR ending none - so a transcript read whole and one
+    read from the file split alike."""
+    import io
+
+    return io.BytesIO(data)
+
+
 def _content(entry):
     return jq_field(jq_field(entry, "message"), "content")
 
@@ -259,7 +268,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
         seen_needle = False
         pass_end, view, disarmed = None, "", False
         if whole:
-            raw_lines = whole.splitlines(keepends=True)
+            raw_lines = _newline_lines(whole)
         else:
             lines.seek(0)
             raw_lines = lines
@@ -298,7 +307,7 @@ def scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
         if pass_end is None or disarmed:
             return None
         if whole:
-            tail_lines = whole[pass_end:].splitlines(keepends=True)
+            tail_lines = _newline_lines(whole[pass_end:])
         else:
             lines.seek(pass_end)
             tail_lines = lines
@@ -363,7 +372,7 @@ def agy_scan(transcript: str) -> Optional[Tuple[str, List[str]]]:
             return None
         pass_line = _pass_line()
         if whole:
-            raw_lines = whole.splitlines(keepends=True)
+            raw_lines = _newline_lines(whole)
         else:
             lines.seek(0)
             raw_lines = lines

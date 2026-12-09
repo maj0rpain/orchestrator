@@ -30,10 +30,10 @@ from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Seq
 
 from orch.base import LookupAdapters, base_in_effect, default_branch, recorded_base_of
 from orch.branch import branch_issue_of
-from orch.checkout import (SIDE_CHECKOUT_MARKER, checkout_branch, checkout_gitdir_into,
-                           checkout_has_flow, checkout_holding, checkout_kind, checkouts,
-                           checkouts_or_die, main_checkout_or_die, refuse_ticket_worktrees,
-                           side_checkout_marked, side_checkout_marker)
+from orch.checkout import (SIDE_CHECKOUT_MARKER, checkout_branch, checkout_has_flow,
+                           checkout_holding, checkout_kind, checkouts, checkouts_or_die,
+                           main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
+                           side_checkout_marker)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
                          exclude_orch_dirs, file_write_atomic, first_line, mkdir_p_or_die,
                          normalize_slug, plain_number, read_text, require_clean_tree, state_word,

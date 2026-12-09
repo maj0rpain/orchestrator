@@ -63,12 +63,19 @@ def lint_cache() -> _LintCacheContext:
     return _LintCacheContext()
 
 
+# What a pattern may hold that lets it match a line read alone and miss the
+# same line in its file's whole text: the text's own ends, and what can fail
+# on the next line's characters - a negative lookaround, an atomic group or a
+# possessive quantifier.
+_READS_PAST_A_LINE = (r"\A", r"\Z", "(?!", "(?<!", "(?>", "*+", "++", "?+", "}+")
+
+
 @functools.lru_cache(maxsize=128)
 def _multiline_precheck(pattern_str: str, flags: int) -> Optional[Pattern[str]]:
     """A re.MULTILINE copy of <pattern_str> for whole-file fast skipping, or
     None when the pattern uses features whose whole-file match semantics could
     miss a per-line match."""
-    if (flags & re.DOTALL) or r"\A" in pattern_str or r"\Z" in pattern_str:
+    if (flags & re.DOTALL) or any(part in pattern_str for part in _READS_PAST_A_LINE):
         return None
     return re.compile(pattern_str, flags | re.MULTILINE)
 

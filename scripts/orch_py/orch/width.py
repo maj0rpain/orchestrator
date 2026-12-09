@@ -36,7 +36,6 @@ import functools
 import locale
 import os
 import re
-import stat
 from typing import List, Optional, Sequence, Union
 
 from orch.common import (SPACE, byte_lines, fenced, frontmatter_end, join_lines, read_bytes,
