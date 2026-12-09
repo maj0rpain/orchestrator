@@ -1898,13 +1898,11 @@ def unparsed_answer(*_args, **_kwargs):
 
 
 def test_an_unparsed_answer_is_a_gh_failure_carrying_its_message_as_stderr():
-    try:
+    with pytest.raises(GhFailed) as failed:
         unparsed_answer()
-    except GhFailed as failed:
-        caught = failed
 
-    assert isinstance(caught, Unparsed)
-    assert (caught.stderr, caught.stdout) == ("not an issue object", "")
+    assert isinstance(failed.value, Unparsed)
+    assert (failed.value.stderr, failed.value.stdout) == ("not an issue object", "")
 
 
 @pytest.mark.parametrize("message", ADAPTER_UNPARSED_MESSAGES)
@@ -1937,12 +1935,13 @@ def test_an_unparsed_answer_dies_with_the_unparsed_message_and_the_given_code(ca
     assert (code, out, err) == (2, "", "orch: could not read issue #5: it did not parse\n")
 
 
-def test_a_plain_gh_failure_ignores_the_unparsed_message(fixture_gh, capsys):
-    fixture_gh.reply(BODY, stderr="HTTP 502: Bad Gateway\n", exit=1)
-    gh = real_gh(fixture_gh)
+def bad_gateway(*_args, **_kwargs):
+    raise GhFailed("HTTP 502: Bad Gateway\n")
 
+
+def test_a_plain_gh_failure_ignores_the_unparsed_message(capsys):
     code, out, err = died_of(capsys, lambda: gh_or_die(
-        "read the body of issue #5", gh.issue_body, 5, code=2,
+        "read the body of issue #5", bad_gateway, 5, code=2,
         unparsed="could not read issue #5: it did not parse"))
 
     assert (code, out, err) == (
