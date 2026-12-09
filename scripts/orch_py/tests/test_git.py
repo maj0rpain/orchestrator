@@ -368,15 +368,6 @@ def fails_alike(git, name, *args):
     return answer
 
 
-def push_reason_alike(git, name, *args):
-    """<name>(*args), a push git refuses, on the real adapter <git> and on a
-    FakeGit seeded with its answer, asserted the same GitFailure with a
-    non-zero status: the reason git_push_reason derives from its stderr."""
-    answer = alike(git, name, *args)
-    assert isinstance(answer, GitFailure) and answer.code != 0
-    return git_push_reason(answer.stderr)
-
-
 def command_fails_alike(git, name, *args):
     """Command <name>(*args) on the real adapter <git>, a run git refuses,
     asserted a GitFailure with a non-zero status and git's stderr; a FakeGit
@@ -387,6 +378,13 @@ def command_fails_alike(git, name, *args):
     assert failure.code != 0 and failure.stderr
     assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
     return failure
+
+
+def push_reason_alike(git, name, *args):
+    """<name>(*args), a push git refuses, failing alike on the real adapter
+    <git> and the fake, as command_fails_alike asserts: the reason
+    git_push_reason derives from its stderr."""
+    return git_push_reason(command_fails_alike(git, name, *args).stderr)
 
 
 # The commands the one failure shape moved from a bool or a reason string,
@@ -1192,8 +1190,8 @@ def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_
     refspec = "+refs/heads/*:refs/remotes/origin/*"
 
     assert alike(git, "fetch_prune", "origin", refspec) is None
-    failure = alike(git, "fetch_prune", "nope", refspec)
-    assert failure.code != 0 and failure.stderr.startswith("fatal: ")
+    failure = command_fails_alike(git, "fetch_prune", "nope", refspec)
+    assert failure.stderr.startswith("fatal: ")
 
 
 def test_an_unseeded_claim_commit_and_lease_push_on_the_fake_fail():
