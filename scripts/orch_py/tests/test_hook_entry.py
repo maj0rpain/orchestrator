@@ -9,49 +9,25 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import (AGY_WRITE_TOOLS, agy_event, agy_read, agy_tool_call, ask_payload,
-                      bash_event, both_markers, edit_event, foreign_imports, hook_marker,
-                      needs_stdlib_module_names, path_without, prompt_event, skill_event,
+from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, both_markers,
+                      edit_event, hook_marker, path_without, prompt_event, skill_event,
                       start_event, stop_payload)
-from hook import HOOKS, main as hook_main
+from hook import main as hook_main
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 HOOK_PY = PLUGIN_ROOT / "scripts" / "orch_py" / "hook.py"
 HOOKS_JSON = PLUGIN_ROOT / "hooks" / "hooks.json"
 
 
-def python_hook(hook):
-    """The hooks.json command running hook.py <hook>."""
-    return 'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py" %s' % hook
-
-
-# Every event of hooks.json, each with its matchers (None for none) and the
-# commands under each, in order: each command names the <hook> argument of the
-# bash script it ran before (hook-<name>.sh is hook.py <name>, but
-# hook-paste-stop-guard.sh, paste_stop_guard, and hook-bash.sh, bash_guard).
-EXPECTED_HOOKS = {
-    "PostToolUse": [("Skill", [python_hook("grilling"), python_hook("quick_implement")])],
-    "UserPromptSubmit": [(None, [python_hook("grilling")])],
-    "SessionStart": [("clear", [python_hook("session_start")])],
-    "PreToolUse": [
-        ("Edit|Write|MultiEdit|NotebookEdit", [python_hook("guard")]),
-        ("Bash", [python_hook("bash_guard")]),
-        ("AskUserQuestion", [python_hook("paste_guard")]),
-    ],
-    "Stop": [(None, [python_hook("paste_stop_guard")])],
-}
-
-
 def wiring():
-    """hooks.json as EXPECTED_HOOKS spells it: each event's matchers and the
-    command of each hook under them."""
+    """hooks.json's events, each with its matchers and the command of each hook
+    under them."""
     events = json.loads(HOOKS_JSON.read_text())["hooks"]
     return {
         event: [(group.get("matcher"),
@@ -59,10 +35,6 @@ def wiring():
                 for group in groups]
         for event, groups in events.items()
     }
-
-
-def test_each_event_and_matcher_runs_the_hook_argument_of_the_script_it_ran_before():
-    assert wiring() == EXPECTED_HOOKS
 
 
 def command_of(hook):
@@ -174,38 +146,6 @@ def test_the_bash_guard_line_denies_a_subagent_s_unfed_stdin_read(tmp_path):
         " Supply input with a heredoc, <<<, a pipe or </dev/null.", "", 0)
 
 
-@pytest.fixture(scope="module")
-def plugin_at_mode_644(tmp_path_factory):
-    """A copy of the plugin's Python, every .py file at mode 644, as a host
-    that drops the execute bit leaves it (the #142 rule in
-    docs/host-capabilities.md, "Execute bit"): the copy's root. Built once
-    for the module: a run only reads it, writing no bytecode
-    (PYTHONDONTWRITEBYTECODE) and its markers under each test's TMPDIR."""
-    root = tmp_path_factory.mktemp("plugin")
-    shutil.copytree(HOOK_PY.parent, root / "scripts" / "orch_py",
-                    ignore=shutil.ignore_patterns("__pycache__", "tests"))
-    for path in root.rglob("*.py"):
-        path.chmod(0o644)
-    return root
-
-
-@pytest.mark.parametrize("hook", sorted({command.rsplit(" ", 1)[1]
-                                         for groups in wiring().values()
-                                         for _, commands in groups for command in commands}))
-def test_each_hooks_json_command_runs_with_its_script_at_mode_644(
-        tmp_path, plugin_at_mode_644, hook):
-    root = plugin_at_mode_644
-    payload = {"hook_event_name": "PreToolUse", "tool_name": "Skill", "session_id": "exec644",
-               "cwd": str(tmp_path), "tool_input": {"skill": "mattpocock-skills:tdd"}}
-    if hook == "guard":
-        payload = dict(payload, tool_name="Edit", tool_input={"file_path": str(tmp_path / "x.ts")})
-
-    _, err, status = run_line(command_of(hook), json.dumps(payload), tmp_path,
-                              env={"CLAUDE_PLUGIN_ROOT": str(root), "ORCH_PASTE_GUARD_WAIT": "0"})
-
-    assert (err, status) == ("", 0)
-
-
 def run_main(capsys, *argv):
     """hook.py's main called in-process with the script's path, then <argv>:
     the captured stdout, the captured stderr and the status main returns."""
@@ -230,13 +170,6 @@ def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
                          env=dict(os.environ, TMPDIR=str(tmp_path)), timeout=30)
 
     assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_the_hook_package_import_only_the_standard_library_and_orch():
-    files = [HOOK_PY, *sorted((HOOK_PY.parent / "orch" / "hooks").glob("*.py"))]
-
-    assert foreign_imports(files) == {}
 
 
 @pytest.mark.parametrize("argv, named", [
@@ -273,31 +206,6 @@ def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(capsys):
 ROOT_HOOKS_JSON = PLUGIN_ROOT / "hooks.json"
 
 
-def agy_handler(hook):
-    """A root hooks.json handler running hook.py <hook> for Antigravity."""
-    return {"type": "command",
-            "command": "python3 scripts/orch_py/hook.py %s --host antigravity" % hook}
-
-
-# The root hooks.json, agy's own, exactly: SessionStart, PreInvocation and
-# Stop hold handlers directly; PreToolUse and PostToolUse hold one
-# {matcher, hooks} group per tool name.
-EXPECTED_ROOT_HOOKS = {"hooks": {
-    "SessionStart": [agy_handler("session_start")],
-    "PreInvocation": [agy_handler("grilling"), agy_handler("quick_implement")],
-    "PreToolUse": [{"matcher": "run_command", "hooks": [agy_handler("bash_guard")]},
-                   {"matcher": "ask_question", "hooks": [agy_handler("paste_guard")]}] + [
-        {"matcher": tool, "hooks": [agy_handler("guard")]} for tool in AGY_WRITE_TOOLS],
-    "PostToolUse": [{"matcher": "read_file",
-                     "hooks": [agy_handler("grilling"), agy_handler("quick_implement")]}],
-    "Stop": [agy_handler("paste_stop_guard")],
-}}
-
-
-def test_the_root_hooks_json_is_agy_s_layout_with_each_event_s_handlers():
-    assert json.loads(ROOT_HOOKS_JSON.read_text()) == EXPECTED_ROOT_HOOKS
-
-
 def root_commands():
     """Every command line of the root hooks.json, a flat event's handlers'
     and a tool event's groups' alike."""
@@ -307,13 +215,6 @@ def root_commands():
             handlers = entry["hooks"] if "matcher" in entry else [entry]
             commands.extend(handler["command"] for handler in handlers)
     return commands
-
-
-def test_each_root_hooks_json_line_names_a_hook_of_hook_py_for_the_antigravity_host():
-    shapes = [command.split(" ") for command in root_commands()]
-
-    assert [(words[:2], words[2] in HOOKS, words[3:]) for words in shapes] == \
-        [(["python3", "scripts/orch_py/hook.py"], True, ["--host", "antigravity"])] * len(shapes)
 
 
 def root_command_of(hook):

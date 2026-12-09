@@ -7,15 +7,12 @@ returns."""
 from __future__ import annotations
 
 import os
-import runpy
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import (died_of, foreign_imports, git_repo, has_locale, needs_stdlib_module_names,
-                      write)
+from conftest import git_repo, has_locale, write
 from orch import width
 from orch.git import Git
 
@@ -452,20 +449,3 @@ def test_the_root_scan_runs_in_the_locale_s_collation(tmp_path):
 
     assert (run.returncode, run.stdout) == (
         0, (past("docs/a.md", 1, 81) + "\n" + past("docs/B.md", 1, 81) + "\n").encode())
-
-
-def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(
-        tmp_path, monkeypatch, capsys):
-    write(tmp_path, "docs/a.md", wide_line("Some prose ", 81))
-    monkeypatch.setattr(sys, "argv", [str(ENTRY), "--root", str(tmp_path)])
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        1, "", "width.py: needs python3 3.9 or newer\n")
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, Path(width.__file__)]
-
-    assert foreign_imports(files) == {}

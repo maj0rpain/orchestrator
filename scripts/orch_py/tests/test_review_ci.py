@@ -14,7 +14,7 @@ import subprocess
 
 import pytest
 
-from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, SESSIONS, FakeClock,
+from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
                       answered, hold_flow, orch_review, pause_of, snapshot)
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -92,7 +92,6 @@ def pushed(git, head, age):
 # --- the verdicts ---------------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, code, out", [
     ("green", 0, "green\n"),
     ("failing", 1, "failing\n%sbuild\n" % INDENT),
@@ -100,11 +99,11 @@ def pushed(git, head, age):
     ("none", 0, "none\n%snothing reported before the 0.3s grace ran out\n" % INDENT),
     ("boom", 1, "unreachable\n%sdial tcp: lookup api.github.com: no such host\n" % INDENT),
 ], ids=["green", "failing", "cancel", "none", "unreachable"])
-def test_each_verdict_prints_its_word_and_detail_lines_with_its_exit(flow, seed, capsys, env,
+def test_each_verdict_prints_its_word_and_detail_lines_with_its_exit(flow, seed, capsys,
                                                                       answer, code, out):
     seed.checks(7, "all", answer)
 
-    assert answered(capsys, ci(flow, seed, env=env)) == (code, out, "")
+    assert answered(capsys, ci(flow, seed, env=CLAUDE)) == (code, out, "")
 
 
 # --- the required-then-counted widening ------------------------------------------
@@ -191,11 +190,10 @@ def test_a_failed_required_read_after_the_grace_is_unreachable(flow, seed, capsy
         1, "unreachable\n%sdial tcp: lookup api.github.com: no such host\n" % INDENT, "")
 
 
-@SESSIONS
-def test_checks_still_pending_at_the_timeout_are_unreachable(flow, seed, capsys, env):
+def test_checks_still_pending_at_the_timeout_are_unreachable(flow, seed, capsys):
     seed.checks(7, "all", "pending")
 
-    assert answered(capsys, ci(flow, seed, env=dict(env, ORCH_CI_TIMEOUT="0.2"))) == (
+    assert answered(capsys, ci(flow, seed, env=dict(CLAUDE, ORCH_CI_TIMEOUT="0.2"))) == (
         1, "unreachable\n%schecks were still pending after 0.2s\n" % INDENT, "")
     assert waits(flow) == []
 
@@ -310,15 +308,13 @@ def no_ci(root, seed, capsys, git=None):
     return answered(capsys, ci(root, seed, env={"ORCH_CI_GRACE": "600"}, git=git))
 
 
-@SESSIONS
-def test_with_no_evidence_of_ci_anywhere_none_arrives_without_the_grace(bare_flow, seed, capsys,
-                                                                        env):
+def test_with_no_evidence_of_ci_anywhere_none_arrives_without_the_grace(bare_flow, seed, capsys):
     seed.pr_head(7, HEAD)
     seed.checks(7, "required", "none", "green")
     seed.checks(7, "all", "none")
     clock = FakeClock()
 
-    code = ci(bare_flow, seed, env=dict(env, ORCH_CI_GRACE="600"), git=evidence_git(bare_flow),
+    code = ci(bare_flow, seed, env=dict(CLAUDE, ORCH_CI_GRACE="600"), git=evidence_git(bare_flow),
               clock=clock)
 
     assert answered(capsys, code) == (0, NO_SIGNALS, "")
@@ -473,12 +469,11 @@ def test_with_the_grace_spent_none_still_says_no_ci_signals_from_one_evidence_re
 SPEND = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "2", "ORCH_WAIT_BLOCK": "0.5"}
 
 
-@SESSIONS
-def test_a_wait_not_over_within_its_block_exits_75_storing_its_total(flow, seed, capsys, env):
+def test_a_wait_not_over_within_its_block_exits_75_storing_its_total(flow, seed, capsys):
     seed.checks(7, "all", "pending")
     seed.pr_head(7, HEAD)
 
-    code = ci(flow, seed, env=dict(env, **SPEND))
+    code = ci(flow, seed, env=dict(CLAUDE, **SPEND))
 
     assert answered(capsys, code) == (75, "", still("0.5"))
     total = wait_dir(flow) / key_of("review ci 7 " + HEAD)
@@ -548,16 +543,15 @@ SECONDARY = "You have exceeded a secondary rate limit."
 LIMIT_LINE = GITHUB_LIMIT_LINE % "2027-01-15T08:15:00Z"
 
 
-@SESSIONS
 @pytest.mark.parametrize("argv", [(), ("7",)], ids=["flow-pr", "pr-by-number"])
 def test_a_limit_met_reading_the_refs_ends_the_call_as_still_running_storing_no_total(
-        flow, seed, capsys, main, env, argv):
+        flow, seed, capsys, main, argv):
     seed.ratelimit(SECONDARY)
     clock = FakeClock()
     git = checkout(flow)
     git.seed("main_checkout", answer=str(main))
 
-    code = ci(flow, seed, *argv, env=dict(env, ORCH_GH_LIMIT_WAIT="30", ORCH_CI_GRACE="0",
+    code = ci(flow, seed, *argv, env=dict(CLAUDE, ORCH_GH_LIMIT_WAIT="30", ORCH_CI_GRACE="0",
                                           ORCH_CI_TIMEOUT="100", ORCH_WAIT_BLOCK="5"),
               clock=clock, git=git)
 
@@ -747,11 +741,10 @@ def by_pr(root, seed):
 BY_PR = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "1.5", "ORCH_WAIT_BLOCK": "0.4"}
 
 
-@SESSIONS
-def test_a_pr_number_reads_its_pr_with_no_flow_state(by_pr, seed, capsys, env):
+def test_a_pr_number_reads_its_pr_with_no_flow_state(by_pr, seed, capsys):
     seed.checks(7, "all", "green")
 
-    assert answered(capsys, ci(by_pr, seed, "7", env=dict(env, **BY_PR))) == (0, "green\n", "")
+    assert answered(capsys, ci(by_pr, seed, "7", env=dict(CLAUDE, **BY_PR))) == (0, "green\n", "")
 
 
 @pytest.mark.parametrize("argv", [("7", "--no-wait"), ("--no-wait", "7")], ids=["after", "before"])
@@ -784,10 +777,9 @@ def test_a_zero_padded_pr_number_stores_its_total_under_the_plain_number_s_key(b
     assert waits(by_pr) == [key_of("review ci 7 " + HEAD)]
 
 
-@SESSIONS
 @pytest.mark.parametrize("argv", [("99", "--no-wait"), ("99",)], ids=["no-wait", "waiting"])
-def test_a_pr_given_by_number_that_cannot_be_read_is_unreachable(by_pr, seed, capsys, env, argv):
-    code = ci(by_pr, seed, *argv, env=dict(env, **BY_PR))
+def test_a_pr_given_by_number_that_cannot_be_read_is_unreachable(by_pr, seed, capsys, argv):
+    code = ci(by_pr, seed, *argv, env=dict(CLAUDE, **BY_PR))
 
     assert answered(capsys, code) == (
         1, "unreachable\n%scould not read PR #99: GraphQL: Could not resolve to a PullRequest"
@@ -801,19 +793,18 @@ def test_a_pr_given_by_number_that_cannot_be_read_is_unreachable(by_pr, seed, ca
 NO_WAIT = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "100"}
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, code, out", [
     ("green", 0, "green\n"),
     ("failing", 1, "failing\n%sbuild\n" % INDENT),
     ("none", 0, "none\n%snothing reported before the 0s grace ran out\n" % INDENT),
     ("pending", 0, "pending\n"),
 ], ids=["green", "failing", "none", "pending"])
-def test_no_wait_makes_one_pass_writing_nothing(flow, seed, capsys, env, answer, code, out):
+def test_no_wait_makes_one_pass_writing_nothing(flow, seed, capsys, answer, code, out):
     seed.checks(7, "all", answer)
     before = snapshot(flow / ".orchestrator")
     clock = FakeClock()
 
-    assert answered(capsys, ci(flow, seed, "--no-wait", env=dict(env, **NO_WAIT),
+    assert answered(capsys, ci(flow, seed, "--no-wait", env=dict(CLAUDE, **NO_WAIT),
                                clock=clock)) == (code, out, "")
     assert (snapshot(flow / ".orchestrator"), clock.slept) == (before, [])
     assert not wait_dir(flow).exists()

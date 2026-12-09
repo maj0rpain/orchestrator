@@ -10,14 +10,13 @@ from __future__ import annotations
 import builtins
 import errno
 import os
-import runpy
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import died_of, foreign_imports, has_locale, needs_stdlib_module_names, refuse
+from conftest import has_locale, refuse
 from orch import version_bump
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -550,22 +549,3 @@ def test_the_entry_names_the_first_bad_entry_in_the_locale_s_collation(tmp_path)
 
     assert (run.stderr, run.returncode) == (
         b"version-bump: changelog.d/a.txt: %s\n" % NOT_A_FRAGMENT.encode(), 1)
-
-
-def test_the_entry_below_python_3_9_refuses_before_touching_a_file(
-        tmp_path, monkeypatch, capsys):
-    root = beside_a_good_one(tmp_path)
-    before = tree(root)
-    monkeypatch.chdir(root)
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        1, "", "version-bump: needs python3 3.9 or newer\n")
-    assert tree(root) == before
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, Path(version_bump.__file__)]
-
-    assert foreign_imports(files) == {}

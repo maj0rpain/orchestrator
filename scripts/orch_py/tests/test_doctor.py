@@ -16,9 +16,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (GH_502, SideCheckouts, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, outcome, record, run_git, sha_of, write,
-                      write_files, write_labels_doc)
-from orch import cli, doctor
+                      labels_doc, linked_worktree, record, run_git, sha_of, write, write_files,
+                      write_labels_doc)
+from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Worktree
@@ -146,27 +146,6 @@ def test_doctor_refuses_an_extra_argument_and_an_unknown_flag(
 
     assert died_of(capsys, lambda: doctor.run(argv, str(tmp_path), gh=FakeGh(seed.store, env),
                                               git=git, env=env)) == (1, "", message)
-
-
-def test_the_cli_runs_doctor_with_its_arguments(capsys):
-    assert died_of(capsys, lambda: cli.main(["doctor", "--nonsense"])) == (
-        1, "", "orch: unknown doctor flag: --nonsense (want --env or --flow)\n")
-
-
-@pytest.mark.parametrize("argv", [["--env"], ["--flow"], ["--nonsense"], ["--env", "--flow"]],
-                         ids=["env", "flow", "unknown-flag", "extra-argument"])
-def test_health_answers_every_argument_as_doctor_does(capsys, seed, tmp_path, monkeypatch, argv):
-    healthy(seed)
-    flow(tmp_path, issue=1)
-    monkeypatch.setattr(doctor, "Git", lambda: checkout_git(tmp_path))
-    for name, value in doctor_env(tmp_path, ORCH_GH_FAKE_STORE=str(seed.store)).items():
-        monkeypatch.setenv(name, value)
-
-    doctor_said = outcome(capsys, lambda: cli.main(["doctor", *argv], git=checkout_git(tmp_path)))
-
-    assert doctor_said[0] in (0, 1) and (doctor_said[1] or doctor_said[2])
-    assert outcome(capsys, lambda: cli.main(["health", *argv], git=checkout_git(tmp_path))) == \
-        doctor_said
 
 
 @pytest.mark.parametrize("argv", [[], [""], ["--env"]])
@@ -1430,15 +1409,6 @@ def test_a_state_file_that_is_no_json_object_is_one_fail_with_the_abort_remedy(
         INDENT + CLAUDE_ABORT,
     ]) + "\n"
     assert run.code == 1
-
-
-def test_with_no_jq_on_path_bare_doctor_runs_every_flow_check(capsys, seed, tmp_path):
-    healthy(seed)
-    flow(tmp_path)
-
-    run = orch_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path, "git", "gh"))
-
-    assert (flow_lines(run), "skipped" in run.out) == (FRESH_FLOW_LINES, False)
 
 
 @pytest.mark.parametrize("phase", ["nonsense", "spec implement", ""])

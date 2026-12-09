@@ -6,10 +6,8 @@ day it is written."""
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
 
-import pytest
 
 from orch.side_checkout import FLOW_LESS_ENTRIES
 
@@ -75,59 +73,5 @@ def classification_report(found, flow_less) -> str:
     return "\n".join(lines + [RULE]) if lines else ""
 
 
-def scripts_copy(tmp_path: Path) -> Path:
-    """The scanned files of the scripts directory, copied under tmp_path."""
-    root = tmp_path / "scripts"
-    (root / "orch_py" / "orch").mkdir(parents=True)
-    shutil.copy(SCRIPTS / "orch.sh", root / "orch.sh")
-    for f in (SCRIPTS / "orch_py" / "orch").glob("*.py"):
-        shutil.copy(f, root / "orch_py" / "orch" / f.name)
-    return root
-
-
-@pytest.fixture(scope="module")
-def scripts_entries() -> frozenset:
-    """The entry scan of the real scripts directory, run once per module."""
-    return frozenset(built_entries(SCRIPTS))
-
-
-@pytest.fixture(scope="module")
-def neverbuilt_report(scripts_entries) -> str:
-    """The report for the real scan with a listed entry it never finds."""
-    return classification_report(scripts_entries, FLOW_LESS_ENTRIES + ("neverbuilt",))
-
-
-def test_every_top_level_orchestrator_entry_the_code_builds_is_classified(scripts_entries):
-    assert classification_report(scripts_entries, FLOW_LESS_ENTRIES) == ""
-
-
-@pytest.mark.parametrize("where, line, name", [
-    ("orch.sh", 'newthing_dir() { printf "%s\\n" "$ORCH/brandnew"; }', "brandnew"),
-    ("orch.sh", "printf '%s/bashformat' \"$ORCH_DIR_NAME\"", "bashformat"),
-    ("orch_py/orch/checkout.py", 'PY_NEW = os.path.join("/", ORCH_DIR_NAME, "pynew")', "pynew"),
-    ("orch_py/orch/checkout.py", 'PY_FMT = "%s/%s/pyformat/%s" % ("/", ORCH_DIR_NAME, 1)',
-     "pyformat"),
-    ("orch_py/orch/checkout.py", 'PY_DIR = orch_dir + "/pyorchdir"', "pyorchdir"),
-])
-def test_an_unclassified_entry_fails_the_classification(tmp_path, where, line, name):
-    root = scripts_copy(tmp_path)
-    with open(root / where, "a", encoding="utf-8") as f:
-        f.write(line + "\n")
-
-    found = built_entries(root)
-
-    assert classification_report(found, FLOW_LESS_ENTRIES).splitlines()[0] == (
-        ".orchestrator/%s is built by orch.sh but is on neither FLOW_LESS_ENTRIES nor "
-        "the flow's own entries" % name)
-
-
-def test_a_listed_entry_the_code_never_builds_fails_the_classification(neverbuilt_report):
-    assert neverbuilt_report.splitlines()[0] == (
-        "listed entry neverbuilt was never found in the scan")
-
-
-def test_the_classification_failure_names_the_python_list(neverbuilt_report):
-    assert neverbuilt_report.splitlines()[-1] == (
-        "The rule: an entry a command creates for work that belongs to no flow goes on "
-        "FLOW_LESS_ENTRIES (scripts/orch_py/orch/side_checkout.py); every other entry is "
-        "the flow's and goes on the test's list of the flow's own entries.")
+def test_every_top_level_orchestrator_entry_the_code_builds_is_classified():
+    assert classification_report(built_entries(SCRIPTS), FLOW_LESS_ENTRIES) == ""

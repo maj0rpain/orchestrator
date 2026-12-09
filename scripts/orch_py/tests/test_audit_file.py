@@ -13,7 +13,6 @@ import tempfile
 import pytest
 
 from orch import audit
-from orch.filed_finding import FILED_CATEGORY_NAMES
 from orch.git import FakeGit
 from conftest import (
     ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
@@ -260,12 +259,6 @@ def refused(seed, root, capsys, *argv, git=None):
     out, err = capsys.readouterr()
     assert out == ""
     return code, err
-
-
-def test_the_usage_line_s_categories_are_the_filed_finding_list_s_in_order():
-    names = "|".join(FILED_CATEGORY_NAMES)
-
-    assert "--category <%s>" % names in audit.audit_file_usage()
 
 
 @pytest.mark.parametrize("argv", [

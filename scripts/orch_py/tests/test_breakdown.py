@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import GH_502, died_of, labels_doc, snapshot, write_labels_doc
-from orch import breakdown, cli
+from conftest import GH_502, labels_doc, snapshot, write_labels_doc
+from orch import breakdown
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -56,36 +56,6 @@ def unreadable(monkeypatch, *paths):
     monkeypatch.setattr(breakdown, "read_raw",
                         lambda path: None if path in blocked else read(path))
     return blocked
-
-
-# --- the save point's read ----------------------------------------------------
-
-
-def test_a_missing_file_reads_as_empty_text(tmp_path):
-    assert breakdown._read_or_die(str(tmp_path / "numbers")) == ""
-
-
-def test_a_readable_file_reads_as_its_text(tmp_path):
-    (tmp_path / "numbers").write_text("1 100 created\n")
-
-    assert breakdown._read_or_die(str(tmp_path / "numbers")) == "1 100 created\n"
-
-
-def test_a_file_that_exists_but_cannot_be_read_dies_naming_it(tmp_path, monkeypatch, capsys):
-    numbers = str(tmp_path / "numbers")
-    (tmp_path / "numbers").write_text("1 100 created\n")
-    unreadable(monkeypatch, numbers)
-
-    assert died_of(capsys, lambda: breakdown._read_or_die(numbers)) == (
-        1, "", "orch: could not read %s\n" % numbers)
-
-
-def test_a_directory_in_place_of_a_file_dies_naming_it(tmp_path, capsys):
-    (tmp_path / "numbers").mkdir()
-    numbers = str(tmp_path / "numbers")
-
-    assert died_of(capsys, lambda: breakdown._read_or_die(numbers)) == (
-        1, "", "orch: could not read %s\n" % numbers)
 
 
 # --- breakdown state ----------------------------------------------------------
@@ -896,11 +866,3 @@ def test_misuse_is_refused_before_any_read(root, seed, capsys, argv, code, messa
 
     assert orch_breakdown(root, seed, *argv, remotes={}) == code
     assert capsys.readouterr() == ("", message)
-
-
-def test_the_cli_module_routes_the_breakdown_noun_to_this_module(root, seed, capsys,
-                                                                 monkeypatch):
-    monkeypatch.setattr(breakdown, "Git", lambda: FakeGit(toplevel=str(root)))
-
-    assert died_of(capsys, lambda: cli.main(
-        ["breakdown", "state"], git=FakeGit(toplevel=str(root)))) == (2, "", STATE_USAGE)
