@@ -2,7 +2,9 @@
 hook, and the quick-implementation hook's Antigravity PreInvocation check,
 each run in a fresh interpreter, since this pytest process has already
 imported every module. A call that returns before it looks up the repo root
-leaves the planning message's whole stack unloaded (#5083)."""
+leaves the planning message's whole stack unloaded (#5083). And what every
+hook call loads before its hook says anything: hook.py run as a hook line
+runs it leaves the standard library's slow starters unloaded (#5224)."""
 from __future__ import annotations
 
 import json
@@ -12,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (agy_prompt, agy_read, claude_prompt_event, hook_marker, prompt_event,
-                      skill_event)
+from conftest import (agy_prompt, agy_read, bash_event, claude_prompt_event, edit_event,
+                      hook_marker, prompt_event, skill_event)
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
@@ -69,3 +71,39 @@ def test_a_grilling_call_with_nothing_to_send_leaves_the_message_stack_unloaded(
 def test_quick_implement_s_prompt_check_loads_neither_the_grilling_hook_nor_its_stack(agy_env):
     assert run_hook("orch.hooks.quick_implement", agy_prompt("hello", "c1", "/"), agy_env,
                     ("orch.hooks.grilling",) + MESSAGE_STACK) == (["", "", 0], [])
+
+
+# The standard-library modules slow to import that no hook needs before its
+# own work: dataclasses brings inspect, ast and re with it.
+SLOW_STARTERS = ("dataclasses", "re", "typing")
+
+# Runs hook.py, the file argv[1], as its own program with the hook name
+# argv[2], its directory first on sys.path as Python puts a script's, then
+# writes to stderr which of the modules named after them were loaded. It
+# imports nothing itself, so what is loaded is the hook call's.
+RUN_ENTRY = """
+import sys
+entry, hook, watched = sys.argv[1], sys.argv[2], sys.argv[3:]
+sys.path[0] = entry.rpartition("/")[0]
+sys.argv = [entry, hook]
+try:
+    exec(compile(open(entry).read(), entry, "exec"), {"__name__": "__main__", "__file__": entry})
+finally:
+    sys.stderr.write(" ".join(m for m in watched if m in sys.modules))
+"""
+
+
+@pytest.mark.parametrize("hook, payload", [
+    pytest.param("bash_guard", bash_event("git status", agent=None), id="bash-guard-main-session"),
+    pytest.param("guard", edit_event("/tmp/a.py", "/"), id="guard-unarmed"),
+    pytest.param("paste_guard", json.dumps({"hook_event_name": "PreToolUse",
+                                            "tool_name": "AskUserQuestion"}),
+                 id="paste-guard-naming-no-transcript"),
+])
+def test_a_guard_call_that_allows_at_once_loads_no_slow_starter(hook_env, hook, payload):
+    run = subprocess.run(
+        [sys.executable, "-S", "-c", RUN_ENTRY, str(PACKAGE_ROOT / "hook.py"), hook,
+         *SLOW_STARTERS],
+        input=payload, env=hook_env, capture_output=True, text=True, timeout=30)
+
+    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
