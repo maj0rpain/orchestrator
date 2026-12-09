@@ -91,14 +91,6 @@ def top_heading(root):
 
 # --- what a bump leaves -----------------------------------------------------------
 
-def test_no_fragment_prints_nothing_and_changes_nothing(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    before = tree(root)
-
-    assert bump(root, capsysbinary) == (0, b"", b"")
-    assert tree(root) == before
-
-
 @pytest.mark.parametrize("level, want", [("patch", "4.5.7"), ("minor", "4.6.0"),
                                          ("major", "5.0.0")])
 def test_one_fragment_bumps_both_manifests_and_the_changelog_at_its_level(
@@ -179,6 +171,17 @@ def test_only_gitkeep_prints_nothing_and_changes_nothing(tmp_path, capsysbinary)
 
     assert bump(root, capsysbinary) == (0, b"", b"")
     assert tree(root) == before
+
+
+def test_an_empty_changelog_d_without_gitkeep_prints_nothing_and_changes_nothing(
+        tmp_path, capsysbinary):
+    root = checkout(tmp_path)
+    (root / "changelog.d").mkdir()
+    before = tree(root)
+
+    assert bump(root, capsysbinary) == (0, b"", b"")
+    assert tree(root) == before
+    assert (root / "changelog.d").is_dir()
 
 
 def test_prose_lines_that_only_look_like_headings_bump_rendered_as_written(
@@ -289,6 +292,28 @@ def test_a_malformed_fragment_beside_gitkeep_is_refused(tmp_path, capsysbinary):
     fragment(root, "12.md", "A change with no bump line.")
 
     refused(root, capsysbinary, "changelog.d/12.md", BAD_FIRST_LINE)
+
+
+def test_a_missing_changelog_d_is_refused(tmp_path, capsysbinary):
+    # The checkout's root is the working directory: run from anywhere else,
+    # changelog.d/ is missing there.
+    root = checkout(tmp_path)
+
+    refused(root, capsysbinary, "changelog.d", "No such file or directory")
+
+
+def test_a_changelog_d_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
+    root = beside_a_good_one(tmp_path)
+    refuse(monkeypatch, "listdir", os.path.join(str(root), "changelog.d"))
+
+    refused(root, capsysbinary, "changelog.d", "Permission denied")
+
+
+def test_a_file_at_changelog_d_is_refused(tmp_path, capsysbinary):
+    root = checkout(tmp_path)
+    put(root, "changelog.d", b"bump: patch\n\nNot a directory.\n")
+
+    refused(root, capsysbinary, "changelog.d", "Not a directory")
 
 
 @pytest.mark.parametrize("name", MANIFESTS)

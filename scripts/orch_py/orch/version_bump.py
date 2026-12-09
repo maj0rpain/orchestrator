@@ -10,8 +10,11 @@ changelog.d/.gitkeep, tracked so the directory survives a release, is not a
 fragment: it is never refused, read or deleted, and the directory is never
 removed. Any other entry under changelog.d/, dotfiles included, is refused.
 
-With no fragment it changes nothing, prints nothing and exits 0. Otherwise it
-bumps .claude-plugin/plugin.json and .antigravity-plugin/plugin.json in
+A changelog.d/ that cannot be listed - missing, as it is when the run starts
+anywhere but the checkout's root, not a directory or unreadable - is refused
+naming changelog.d and the operating system's reason, before any other check.
+With an existing changelog.d/ holding no fragment it changes nothing, prints
+nothing and exits 0. Otherwise it bumps .claude-plugin/plugin.json and .antigravity-plugin/plugin.json in
 lockstep by the highest level among the fragments, editing only each file's
 "version" line; inserts "## <new version>", a blank line and the fragments'
 prose, in ascending issue-number order and each followed by a blank line,
@@ -20,7 +23,9 @@ version. It does not commit.
 
 A port of the deleted version-bump.sh, byte for byte: files are read and
 written as bytes, the lines split on newlines alone as awk and sed split them,
-and a blank line is one holding nothing outside awk's POSIX [[:space:]].
+and a blank line is one holding nothing outside awk's POSIX [[:space:]]. Its
+one departure is the refusal of a changelog.d/ that cannot be listed, where
+that script's glob matched nothing and it exited 0.
 """
 from __future__ import annotations
 
@@ -113,11 +118,13 @@ def fragment_problem(data: bytes) -> Optional[bytes]:
 def fragment_entries(root: str) -> List[str]:
     """The names of the entries under <root>'s changelog.d/ but .gitkeep, in
     the order bash's glob gave them: the collation of the process's
-    LC_COLLATE, which the entry script takes from the environment."""
+    LC_COLLATE, which the entry script takes from the environment. Stops the
+    run naming changelog.d and the error when it cannot be listed - missing,
+    not a directory or unreadable - since a checkout always holds it."""
     try:
         entries = os.listdir(os.path.join(root, FRAGMENTS))
-    except OSError:
-        return []
+    except OSError as error:
+        raise Stopped(FRAGMENTS, os.fsencode(error.strerror or str(error))) from error
     return sorted((name for name in entries if name != KEEP), key=locale.strxfrm)
 
 
@@ -239,12 +246,14 @@ def bump(root: str, entries: List[str]) -> str:
 
 def main(root: str) -> int:
     """Bumps the version of the checkout at <root> from its fragments, printing
-    the new version: the exit status. With no fragment it prints nothing and
-    exits 0; a stopped run prints its one line on stderr and exits 1."""
-    entries = fragment_entries(root)
-    if not entries:
-        return 0
+    the new version: the exit status. With changelog.d/ listed and holding no
+    fragment it prints nothing and exits 0; a stopped run - a changelog.d/
+    that cannot be listed among them - prints its one line on stderr and
+    exits 1."""
     try:
+        entries = fragment_entries(root)
+        if not entries:
+            return 0
         new = bump(root, entries)
     except Stopped as stopped:
         stderr_write(stopped.line.decode("utf-8", "surrogateescape"))
