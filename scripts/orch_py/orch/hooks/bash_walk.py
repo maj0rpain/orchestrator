@@ -5,12 +5,23 @@ walk splits a command into parts - on `;`, `&&`, `||` and newlines, outside
 single and double quotes and outside heredoc bodies; an unquoted `#` at a word
 start (a line's start that no backslash continuation joined, the part's
 start, or right after an unescaped blank or one of `;&|()`; the part, and so
-its last character, carries over a line continuation) ends its line - and calls a test with each part, its unquoted text (the part with
-every quoted span, quotes included, replaced by a space), its head and whether
-it starts inside an open compound command. The head is the part's
-text before its first unquoted single `|` (a `|&` counts as that `|`; the head
-holds neither), or the whole part when it holds none, also across a
-trailing-`|` line continuation.
+its last character, carries over a line continuation) ends its line - and
+calls a test with each part, its unquoted text (the part with every quoted
+span, quotes included, replaced by a space, except that the text of a command
+substitution inside double quotes is kept as code, as bash runs it), its head
+and whether it starts inside an open compound command. The head
+is the part's text before its first unquoted single `|` (a `|&` counts as that
+`|`; the head holds neither), or the whole part when it holds none, also across
+a trailing-`|` line continuation.
+
+An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
+included, opens a substitution frame, closed by its matching `)` or the next
+unescaped backtick, after which the double quote resumes (#5077). The frame's
+characters go into the unquoted text, its backticks as `(` and `)` and each
+newline as `;`, while a quoted span inside it is replaced by a space, its own
+substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
+and `|` are plain characters, so a heredoc body or a comment inside a
+double-quoted substitution is read as code: an accepted false deny.
 
 The walker carries the open compounds across its part splits (#3049): they
 open at `{`, `(`, `if`, `while`, `until`, `for`, `select` and `case` and close
@@ -55,12 +66,23 @@ _COMMENT_AFTER = BLANK + ";&|()"
 # A test: (part, unquoted text, head, inside) to True, which ends the walk.
 Test = Callable[[str, str, str, bool], bool]
 
-# The run of characters each quoting state takes whole: unquoted, inside
-# single quotes, inside double quotes.
+# The quote frames: a single- or double-quoted span, whose characters stay
+# out of the unquoted text.
+_QUOTES = ("'", '"')
+# The substitution frames, opened inside double quotes: a `(` for a `$(` and
+# for each `(` inside it, a backtick for a backtick substitution. Their
+# characters are code, kept in the unquoted text.
+_PAREN = "("
+_BACKTICK = "`"
+
+# The run of characters each frame takes whole: unquoted (no frame), inside
+# single quotes, inside double quotes, inside a `$(` and inside backticks.
 _RUNS = {
     "": re.compile(r"""[^'"\\#;&|<]+"""),
     "'": re.compile(r"[^']+"),
-    '"': re.compile(r'[^"\\]+'),
+    '"': re.compile(r'[^"\\$`]+'),
+    _PAREN: re.compile(r"""[^'"\\`()]+"""),
+    _BACKTICK: re.compile(r"""[^'"\\`]+"""),
 }
 # A trailing lone `|`, which continues the pipeline on the next line.
 _PIPE_AT_END = re.compile(r"\|" + SPACE_CLASS + r"*\Z")
@@ -138,8 +160,9 @@ class _Compounds:
     def scan(self, text: str) -> None:
         """Updates the open compounds with the unquoted text of one part. A
         part starts in command position; so does the word after `|`, `&`,
-        `(`, `)` or a reserved word. An unquoted `(` or `)` counts wherever it
-        stands."""
+        `;`, `(`, `)` or a reserved word (the walker splits parts on `;`, so
+        an unescaped one comes only from a substitution walked inside double
+        quotes). An unquoted `(` or `)` counts wherever it stands."""
         self._word = ""
         self._command_position = True
         # The `function` keyword: 0, none pending; 1, seen, its name next; 2,
@@ -162,7 +185,7 @@ class _Compounds:
                 self.open += "("
             elif ch == ")" and self.open.endswith("("):
                 self.open = self.open[:-1]
-            if ch in "()&|":
+            if ch in "()&|;":
                 self._command_position = True
                 self._function = 0
             k += 1
@@ -203,8 +226,8 @@ class _Compounds:
 class _Walk:
     """One walk's state: the part being read, its unquoted text and head,
     where the part's last backslash escape ended, the arithmetic depth and the
-    open compounds carried across parts, and the quote and heredoc being
-    read."""
+    open compounds carried across parts, and the frames open, innermost
+    last: quotes, and the substitutions inside double quotes."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -214,7 +237,7 @@ class _Walk:
         self.escape_end = None
         self.arith = 0
         self.compounds = _Compounds()
-        self.quote = ""
+        self.frames = []
 
     def call(self) -> bool:
         """Calls the test with the part, its unquoted text, its head (the
@@ -236,6 +259,59 @@ class _Walk:
         """Adds unquoted <text> to the part and its unquoted text."""
         self.part += text
         self.unquoted += text
+
+    def frame(self) -> str:
+        """The innermost open frame, or "" outside every frame."""
+        return self.frames[-1] if self.frames else ""
+
+    def open_frame(self, frame: str, text: str, code: str) -> None:
+        """Opens <frame>, adding its opener <text> to the part and <code> to
+        the unquoted text."""
+        self.frames.append(frame)
+        self.part += text
+        self.unquoted += code
+
+    def close_frame(self, text: str, code: str) -> None:
+        """Closes the innermost frame, adding its closer <text> to the part
+        and <code> to the unquoted text."""
+        self.frames.pop()
+        self.part += text
+        self.unquoted += code
+
+    def read_quoted(self, line: str, i: int) -> int:
+        """Reads the character at <i> of <line> that no run took inside a
+        quote frame, and returns the index after what it took: a backslash
+        escape inside double quotes, the closing quote, a `$(` or backtick
+        inside double quotes, which opens a substitution frame, or a `$`
+        that opens none."""
+        c = line[i]
+        if c == "\\":
+            self.part += line[i:i + 2]
+            return i + 2
+        if c == self.frame():
+            self.close_frame(c, "")
+        elif line.startswith("$(", i):
+            self.open_frame(_PAREN, "$(", "$(")
+            return i + 2
+        elif c == _BACKTICK:
+            self.open_frame(_BACKTICK, c, "(")
+        else:
+            self.part += c
+        return i + 1
+
+    def read_substitution(self, c: str) -> None:
+        """Reads <c>, a backtick, `(` or `)` that no run took inside a
+        substitution frame: a backtick closes a backtick frame, or opens one
+        inside a `$(`, written to the unquoted text as `)` and `(`; a `(`
+        opens a frame and a `)` closes one."""
+        if c == _BACKTICK and self.frame() == _BACKTICK:
+            self.close_frame(c, ")")
+        elif c == _BACKTICK:
+            self.open_frame(_BACKTICK, c, "(")
+        elif c == "(":
+            self.open_frame(_PAREN, c, c)
+        else:
+            self.close_frame(c, c)
 
     def comment_starts(self, line_start: bool) -> bool:
         """Whether an unquoted `#` read now starts a comment: it is at
@@ -265,26 +341,20 @@ class _Walk:
             i = 0
             continued = False
             while i < n:
-                run = _RUNS[self.quote].match(line, i)
+                frame = self.frame()
+                run = _RUNS[frame].match(line, i)
                 if run:
                     self.part += run.group()
-                    if not self.quote:
+                    if frame not in _QUOTES:
                         self.unquoted += run.group()
                     i = run.end()
                     continue
                 c = line[i]
-                if self.quote:
-                    if self.quote == '"' and c == "\\":
-                        self.part += line[i:i + 2]
-                        i += 2
-                        continue
-                    if c == self.quote:
-                        self.quote = ""
-                    self.part += c
-                elif c in "'\"":
-                    self.quote = c
-                    self.part += c
-                    self.unquoted += " "
+                if frame in _QUOTES:
+                    i = self.read_quoted(line, i)
+                    continue
+                if c in _QUOTES:
+                    self.open_frame(c, c, " ")
                 elif c == "\\":
                     if i + 1 >= n:
                         continued = True
@@ -294,6 +364,8 @@ class _Walk:
                     self.escape_end = len(self.part)
                     i += 2
                     continue
+                elif frame:
+                    self.read_substitution(c)
                 elif c == "#":
                     if self.comment_starts(i == 0 and not joined):
                         break
@@ -330,13 +402,17 @@ class _Walk:
                     self.add(c)
                 i += 1
             joined = continued
-            if continued or (not self.quote and _PIPE_AT_END.search(self.part)):
+            if continued or (not self.frames and _PIPE_AT_END.search(self.part)):
                 continue
-            if not self.quote:
+            if not self.frames:
                 if self.call():
                     return True
             else:
+                # A newline inside a substitution is a separator, written as
+                # `;` so the whole substitution reads as one line of code.
                 self.part += "\n"
+                if self.frame() not in _QUOTES:
+                    self.unquoted += ";"
         return self.call()
 
 
