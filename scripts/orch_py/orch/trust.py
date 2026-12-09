@@ -1,16 +1,18 @@
 """The Trust module, its one copy since the bash one went, kept to what the
 issue, init, pr, side-checkout and autopilot nouns and the Comments module
 use: the Trusted comment filter, the fork-PR filter, the attended reads'
-trusted-issue warning, and the issue check and writer text autopilot's pickup
-trust step and candidates verdict read.
+trusted-issue warning, and the issue trust rule, issue check and writer text
+autopilot's pickup trust step and candidates verdict read.
 
 The issue trust rule has one copy, authorship_check: a pure rule over an
 issue's four authorship fields - its author's login and association, its
 body's last editor and its title's latest renamer - that answers trusted or
 who made the issue untrusted, and starts no `gh` process. The issue check,
 issue_check, reads those fields through the gh adapter's issue_authorship and
-applies that rule; the attended reads' warning and autopilot's pickup trust
-step call the issue check.
+applies that rule; the attended reads' warning, autopilot's pickup trust step
+and the candidates verdict on a named issue call the issue check, and the
+candidates verdict on a listed issue applies the rule to the fields its
+listing row carries.
 
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before

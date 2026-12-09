@@ -100,6 +100,24 @@ class StateRow(NamedTuple):
     labels: List[str]
 
 
+class CandidateRow(NamedTuple):
+    """One open issue of the candidates listing, carrying every field the
+    quick autopilot's verdict reads: its number, its state as GitHub answered
+    it, its labels, its author's login and authorAssociation, the login of
+    its body's last editor and of its title's latest renamer - each "" where
+    GitHub answers none - and the number of the issue it is a sub-issue of,
+    None where it has no parent."""
+
+    number: int
+    state: str
+    labels: List[str]
+    author: str
+    association: str
+    editor: str
+    renamer: str
+    parent: Optional[int]
+
+
 class LabelledBody(NamedTuple):
     """One issue of a listing with bodies: its number, its labels, and its
     body, carriage returns kept and trailing newlines dropped."""
@@ -427,6 +445,56 @@ def parse_state_rows(text: str) -> List[StateRow]:
     count, then one label per line. Raises GhFailed "gh answered a listing
     that does not parse" on a record that is not."""
     return [StateRow(*row) for row in _field_rows(text)]
+
+
+# The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
+# oldest first, 100 a page, each with what the quick autopilot's verdict reads;
+# one line, so a logged argv stays one line. The --jq writes each issue as one
+# JSON array on its own line, in CandidateRow's field order.
+CANDIDATE_ROWS_QUERY = (
+    "query($owner: String!, $name: String!, $endCursor: String) { repository(owner:"
+    " $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
+    " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
+    " nodes { number state labels(first: 100) { nodes { name } } author { login }"
+    " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
+    " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
+    " parent { number } } } } }"
+)
+CANDIDATE_ROWS_JQ = (
+    '.data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name],'
+    ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+    ' (.timelineItems.nodes[0].actor.login // ""), .parent.number] | tojson'
+)
+
+
+def _candidate_row(line: str) -> CandidateRow:
+    """One line of CANDIDATE_ROWS_JQ's answer as its CandidateRow. Raises
+    GhFailed "gh answered a listing that does not parse" on a line that is
+    not one."""
+    try:
+        fields = json.loads(line)
+    except ValueError:
+        raise GhFailed(LISTING_UNPARSED) from None
+    if not (isinstance(fields, list) and len(fields) == len(CandidateRow._fields)):
+        raise GhFailed(LISTING_UNPARSED)
+    number, state, labels, *authorship, parent = fields
+    if not (isinstance(number, int) and isinstance(state, str)
+            and isinstance(labels, list) and _all_text(labels + authorship)
+            and (parent is None or isinstance(parent, int))):
+        raise GhFailed(LISTING_UNPARSED)
+    return CandidateRow(number, state, labels, *authorship, parent)
+
+
+def _all_text(values: List[object]) -> bool:
+    """Whether every one of <values> is a string."""
+    return all(isinstance(value, str) for value in values)
+
+
+def parse_candidate_rows(text: str) -> List[CandidateRow]:
+    """The lines of CANDIDATE_ROWS_JQ's answer, every page's in turn, as
+    CandidateRow records in order, an empty line skipped. Raises GhFailed
+    "gh answered a listing that does not parse" on a line that is not one."""
+    return [_candidate_row(line) for line in _captured_lines(text) if line]
 
 
 def parse_labelled_bodies(text: str) -> List[LabelledBody]:
@@ -1083,25 +1151,32 @@ class Gh:
                     "--jq", ".[] | .number, .state, (.labels | length), (.labels[].name)"]
         ))
 
-    def issues_open_rows(self) -> List[StateRow]:
-        """Every open issue, oldest first and cut at the issue-list limit
-        (the newest dropped), with its state and labels, warning when the cut
-        is reached."""
-        rows = self._state_rows(())
+    def issues_open_candidate_rows(self) -> List[CandidateRow]:
+        """Every open issue, oldest first and cut at the issue-list limit -
+        the lesser of it and GitHub's search cap, the newest dropped - each
+        with everything the quick autopilot's verdict reads, in one paged
+        GraphQL read; warns when the cut is reached."""
+        rows = parse_candidate_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-f", "query=" + CANDIDATE_ROWS_QUERY, "--jq", CANDIDATE_ROWS_JQ]
+        ))
+        rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
         issue_list_limit_warn(self.env, len(rows), "the open issues")
         return rows
 
     def issues_labelled_rows(self, *labels: str) -> List[StateRow]:
-        """The open issues carrying every label named, as issues_open_rows
-        lists them, warning, naming the labels, when the cut is reached."""
+        """The open issues carrying every label named, oldest first and cut
+        at the issue-list limit (the newest dropped), with their state and
+        labels, warning, naming the labels, when the cut is reached."""
         rows = self._state_rows(labels)
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
     def issues_any_labelled_rows(self, *labels: str) -> List[StateRow]:
-        """The open issues carrying any of the labels named, as
-        issues_open_rows lists them, one cut across all, warning, naming the
-        labels joined by "or", when the cut is reached."""
+        """The open issues carrying any of the labels named, oldest first and
+        cut at the issue-list limit (the newest dropped), one cut across all,
+        with their state and labels, warning, naming the labels joined by
+        "or", when the cut is reached."""
         rows = self._state_rows((), "label:" + ",".join('"%s"' % label for label in labels))
         any_labelled_limit_warn(self.env, len(rows), *labels)
         return rows

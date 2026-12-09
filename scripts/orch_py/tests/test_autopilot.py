@@ -523,20 +523,35 @@ def test_a_failed_label_add_dies_naming_the_comment_posted_and_a_re_run_labels_i
 
 class OpenListingCountingGh(FakeGh):
     """The gh fake, counting its open-issue listings and its per-issue
-    state-and-labels reads."""
+    state-and-labels, authorship and parent reads."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.listings = 0
         self.issue_reads = 0
+        self.authorship_reads = 0
+        self.parent_reads = 0
 
-    def issues_open_rows(self):
+    def reads(self):
+        """The listings, then the state-and-labels, authorship and parent
+        reads, counted so far."""
+        return (self.listings, self.issue_reads, self.authorship_reads, self.parent_reads)
+
+    def issues_open_candidate_rows(self):
         self.listings += 1
-        return super().issues_open_rows()
+        return super().issues_open_candidate_rows()
 
     def issue_state_labels(self, n):
         self.issue_reads += 1
         return super().issue_state_labels(n)
+
+    def issue_authorship(self, n):
+        self.authorship_reads += 1
+        return super().issue_authorship(n)
+
+    def issue_parent(self, n):
+        self.parent_reads += 1
+        return super().issue_parent(n)
 
 
 def candidates(seed, root, env, *args, gh=None):
@@ -591,12 +606,21 @@ def test_all_walks_the_open_issues_oldest_first_in_one_listing(
     gh = OpenListingCountingGh(seed.store, dict(env, ORCH_ISSUE_LIST_LIMIT="14"), sleep=lambda _: None)
     before = snapshot(store)
 
-    assert candidates(seed, root, env, "--all", gh=gh) == 0
-    out, err = capsys.readouterr()
-    assert [line.split(" ")[0] for line in out.splitlines()] == [
-        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "13", "14"]
-    assert err == ""
-    assert (gh.listings, gh.issue_reads) == (1, 0)
+    assert (candidates(seed, root, env, "--all", gh=gh), capsys.readouterr()) == (0, (
+        "1 eligible none\n"
+        "2 eligible move\n"
+        "3 eligible override\n"
+        "4 skip phase review\n"
+        "5 skip wontfix\n"
+        "6 skip needs-info\n"
+        "7 skip ticket #1\n"
+        "8 skip untriaged-finding\n"
+        "9 skip untriaged-finding\n"
+        "10 eligible override\n"
+        "12 skip untrusted stranger\n"
+        "13 skip phase spec\n"
+        "14 eligible move\n", ""))
+    assert gh.reads() == (1, 0, 0, 0)
     assert snapshot(store) == before
 
 
@@ -616,15 +640,33 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
         "8 skip untriaged-finding\n"
         "9 skip untriaged-finding\n"
         "10 eligible override\n", ""))
-    assert (gh.listings, gh.issue_reads) == (1, 0)
+    assert gh.reads() == (1, 0, 0, 0)
 
 
 @SESSIONS
-def test_named_issues_each_keep_one_direct_read(root, seed, capsys, env, pool):
+@pytest.mark.parametrize("editor, renamer, verdict", [
+    ("maintainer", "", "eligible none"),
+    ("", "maintainer", "skip untrusted stranger"),
+    ("maintainer", "stranger", "skip untrusted stranger"),
+], ids=["edited body, title never renamed", "renamed title alone", "renamed back"])
+def test_a_listed_stranger_s_issue_is_judged_on_its_editor_and_renamer(
+        root, seed, capsys, env, editor, renamer, verdict):
+    seed.issue(1, "open", "ready-for-agent")
+    seed.authorship(1, "stranger", "NONE", editor, renamer)
     gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
 
-    assert candidates(seed, root, env, "1", "99", gh=gh) == 0
-    assert (gh.listings, gh.issue_reads) == (0, 2)
+    assert (candidates(seed, root, env, "--all", gh=gh), capsys.readouterr()) == (
+        0, ("1 %s\n" % verdict, ""))
+    assert gh.reads() == (1, 0, 0, 0)
+
+
+@SESSIONS
+def test_named_issues_each_keep_their_own_reads(root, seed, capsys, env, pool):
+    gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
+
+    assert (candidates(seed, root, env, "1", "99", gh=gh), capsys.readouterr()) == (0, (
+        "1 eligible none\n99 skip missing\n", ""))
+    assert gh.reads() == (0, 2, 1, 1)
 
 
 @SESSIONS
@@ -659,7 +701,7 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, env
 
     assert (candidates(seed, root, env, *args, gh=gh), capsys.readouterr()) == (
         1, ("", "orch: %s\n" % message))
-    assert (gh.listings, gh.issue_reads) == (0, 0)
+    assert gh.reads() == (0, 0, 0, 0)
 
 
 @SESSIONS
@@ -667,7 +709,8 @@ def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, env
     ("adapter_issue_state_labels", ["1", "2"], "could not read issue #1: HTTP 502: Bad Gateway"),
     ("adapter_issue_authorship", ["1"],
      "could not check the trust of issue #1: HTTP 502: Bad Gateway"),
-    ("adapter_issues_open_rows", ["--all"], "gh could not list the open issues: HTTP 502: Bad Gateway"),
+    ("adapter_issues_open_candidate_rows", ["--all"],
+     "gh could not list the open issues: HTTP 502: Bad Gateway"),
     ("adapter_issue_parent", ["5", "2"], "gh could not read issue #2's parent: HTTP 502: Bad Gateway"),
 ], ids=["issue read", "trust read", "listing", "parent read after an earlier verdict"])
 def test_a_failed_read_dies_printing_no_partial_list(root, seed, capsys, env, pool,
