@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.110
+
+The shared test conftest's `SideCheckouts.add` names its commit parameter `sha`, no longer `tip`, the name of a file-level helper in the same module.
+
 ## 7.3.109
 
 The gh fake's tests seed a parent, its sub-issue's blockers and its
