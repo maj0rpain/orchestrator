@@ -69,30 +69,30 @@ class BreakdownSavePoint:
         self.parent = parent
         self.directory = "%s/%s/breakdown/%s" % (root, ORCH_DIR_NAME, parent)
 
-    def path(self, name: str) -> str:
+    def _path(self, name: str) -> str:
         """The save point file <name>'s path, `<directory>/<name>`."""
         return "%s/%s" % (self.directory, name)
 
     def draft(self) -> Optional[str]:
         """The saved draft's text, None when no draft is saved; dies when it
         exists but cannot be read (read_or_die)."""
-        if not os.path.isfile(self.path(DRAFT)):
+        if not os.path.isfile(self._path(DRAFT)):
             return None
-        return read_or_die(self.path(DRAFT))
+        return read_or_die(self._path(DRAFT))
 
     def save_draft(self, text: str) -> None:
         """The given draft's <text> saved as draft.md, the directory made
         first, written atomically (file_write_atomic)."""
         mkdir_p_or_die(self.directory, "could not create " + self.directory)
-        if not file_write_atomic(self.path(DRAFT), text, make_directory=False):
-            die("could not save the breakdown draft to " + self.path(DRAFT))
+        if not file_write_atomic(self._path(DRAFT), text, make_directory=False):
+            die("could not save the breakdown draft to " + self._path(DRAFT))
 
     def _records(self) -> List[Tuple[str, str, str]]:
         """Each numbers line's position, number and status, in file order;
         none when the file is missing. Dies when it exists but cannot be read
         (read_or_die)."""
         records = []
-        for line in lines_of(read_or_die(self.path(NUMBERS))):
+        for line in lines_of(read_or_die(self._path(NUMBERS))):
             field, n, status = read_words(line, 3)
             records.append((_position(field), n, status))
         return records
@@ -110,7 +110,7 @@ class BreakdownSavePoint:
     def record(self, k: str, n: str, status: str) -> None:
         """One `<k> <n> <status>` line appended to the numbers file; a failed
         write dies."""
-        numbers = self.path(NUMBERS)
+        numbers = self._path(NUMBERS)
         text_file_append(numbers, "%s %s %s" % (k, n, status),
                          "could not write ticket #%s's %s record to %s" % (n, status, numbers))
 
@@ -129,16 +129,16 @@ class BreakdownSavePoint:
     def mark_published(self) -> None:
         """The published marker written, the save point's last write; a
         failed write dies."""
-        text_file_write(self.path(PUBLISHED), "",
-                        "could not write the published marker " + self.path(PUBLISHED))
+        text_file_write(self._path(PUBLISHED), "",
+                        "could not write the published marker " + self._path(PUBLISHED))
 
     def state(self) -> Optional[str]:
         """What the save point says of the breakdown: "complete" when the
         published marker exists, else "partial" when a saved draft exists,
         else None - it says nothing."""
-        if os.path.isfile(self.path(PUBLISHED)):
+        if os.path.isfile(self._path(PUBLISHED)):
             return "complete"
-        if os.path.isfile(self.path(DRAFT)):
+        if os.path.isfile(self._path(DRAFT)):
             return "partial"
         return None
 
