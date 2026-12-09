@@ -360,8 +360,9 @@ PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
-    """The most issues one listing asks gh for: ORCH_ISSUE_LIST_LIMIT, a
-    test's knob, else 1000."""
+    """The most issues one listing answers - the --limit it asks gh for, or
+    the cut a paged listing makes on its parsed rows: ORCH_ISSUE_LIST_LIMIT,
+    a test's knob, else 1000."""
     return int(env.get("ORCH_ISSUE_LIST_LIMIT", "") or 1000)
 
 
