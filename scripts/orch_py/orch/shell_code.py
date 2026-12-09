@@ -57,7 +57,9 @@ class _Scanner:
         self.heredocs: List[Tuple[bytes, bool, bool]] = []
         self.current = 0      # the 1-based queued heredoc being read, 0 none
         self.prev = b""       # the character before a continuation backslash
-        self.cont = False     # whether the last line scanned ended in one
+        # Whether the last code line ended in a continuation backslash; a
+        # heredoc body line is no code line and leaves it as it was.
+        self.cont = False
         self.out = bytearray()  # the words view of the line being scanned
         self.words = b""      # the last line's words view
 
