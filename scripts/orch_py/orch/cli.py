@@ -9,11 +9,11 @@ runs help, as a bare orch.sh always has. A noun not in NOUNS dies
 option spellings, run help, and `health` runs doctor, through ALIASES rather
 than NOUNS.
 
-main ends a run of a noun whose NOUNS row has sigpipe set (an alias by the
-noun it runs) whose stdout pipe is closed before it is all written as SIGPIPE
-ended bash's printf and cat: silently, with no Python traceback or flush
-warning. A noun whose row has sigpipe unset ends such a run as it did before
-those nouns were converted.
+When stdout's pipe is closed before a noun's output is all written, main
+ends the run silently if the noun's NOUNS row says sigpipe=True (an alias by
+the row of the noun it runs), as SIGPIPE ended bash's printf and cat: with no
+Python traceback or flush warning. A noun whose row says sigpipe=False keeps
+its flush failure on a closed pipe.
 """
 from __future__ import annotations
 
