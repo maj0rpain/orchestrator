@@ -1,5 +1,22 @@
 # Changelog
 
+## 7.3.127
+
+`orch.sh audit report` and `orch.sh audit file` now refuse an audit run when an area file a ranked finding's `From:` names holds a second `@@ finding <k>` block under a number already used in that file, with `orch: area-<n>.md line <L>: a second @@ finding <k>`, before writing anything. Previously the later block silently replaced the earlier one, so a ranked finding could carry another finding's Evidence and Location.
+
+## 7.3.126
+
+`orch.shell_code` no longer lets an unquoted heredoc body line leak scanner state past it: a `<<` or a trailing backslash inside a `$(` or a backtick on a body line now ends with that line, so the lines after the heredoc keep their top-level flags and words views, and the width rule and the docs linter's early-exit-pipe rule keep reading them.
+
+## 7.3.125
+
+`scripts/autopilot-up.py` no longer reads a `docker/.env.default` file as
+`docker/.env`: discovery refuses it with its own failed line, `default is
+reserved for docker/.env; rename docker/.env.default`, and the run exits
+non-zero while the other projects still come up, where before the default
+project was built twice, or a false `no env file docker/.env` line was
+printed.
+
 ## 7.3.124
 
 `orch.sh` run from a working directory that has been removed now dies with its usual exit-1 `orch: not inside a git repository (...)` line instead of a `FileNotFoundError` traceback. The parentheses name the removed directory as the shell's absolute `PWD` still names it, or `a deleted directory` when there is none, and the remedy still names the checkout OLDPWD is in when it is in one.

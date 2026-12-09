@@ -402,7 +402,9 @@ AreaBlocks = Dict[str, Tuple[str, int]]
 
 def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
     """<directory>/<name>.md's `@@ finding <k>` blocks, each its text and its
-    first line under the key <name>:<k>; None when there is no such file."""
+    first line under the key <name>:<k>; None when there is no such file. Dies
+    on a second block under a number already seen, compared as written, so
+    no block shadows another."""
     path = directory + "/" + name + ".md"
     if not os.path.isfile(path):
         return None
@@ -412,6 +414,9 @@ def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
         match = _AREA_BLOCK.fullmatch(line)
         if match:
             key = "%s:%s" % (name, match.group(1))
+            if key in blocks:
+                die("%s.md line %d: a second @@ finding %s"
+                    % (name, number, match.group(1)))
             blocks[key] = ["", number + 1]
         elif line.startswith("@@"):
             key = ""

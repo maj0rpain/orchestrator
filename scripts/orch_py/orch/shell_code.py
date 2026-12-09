@@ -57,7 +57,9 @@ class _Scanner:
         self.heredocs: List[Tuple[bytes, bool, bool]] = []
         self.current = 0      # the 1-based queued heredoc being read, 0 none
         self.prev = b""       # the character before a continuation backslash
-        self.cont = False     # whether the last line scanned ended in one
+        # Whether the last code line ended in a continuation backslash; a
+        # heredoc body line is no code line and leaves it as it was.
+        self.cont = False
         self.out = bytearray()  # the words view of the line being scanned
         self.words = b""      # the last line's words view
 
@@ -254,11 +256,19 @@ class _Scanner:
                 if not self.current:
                     self.heredocs = []
             elif not quoted:
+                # The body line is scanned for its $(...) and backticks, then
+                # the stack, the heredoc queue and the continuation flag are
+                # put back and the previous character cleared: a << or a
+                # trailing \ inside them ends with the line, as bash reads it.
                 base = len(self.stack)
+                queued = len(self.heredocs)
+                cont = self.cont
                 self.push(HEREDOC)
                 self.scan(line)
                 del self.stack[base:], self.depth[base:]
+                del self.heredocs[queued:]
                 self.prev = b""
+                self.cont = cont
                 self.words = bytes(self.out)
             return False
         top = len(self.stack) == 1
