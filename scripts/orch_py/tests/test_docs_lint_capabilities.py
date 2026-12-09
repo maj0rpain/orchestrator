@@ -79,6 +79,8 @@ def test_the_ask_tool_check_flags_each_host_ask_tool_name_in_a_skill_an_agent_an
 # --- start sites read the agent setting (#1359) -------------------------------
 
 TABLE = ("| Capability | Claude Code | Junie CLI |", "| --- | --- | --- |")
+LINKED_ROW = ("| Start a fresh subagent | The Agent tool, on its [setting](#agent-settings)."
+              " | Ignored. |")
 
 
 def test_the_agent_settings_check_flags_a_section_after_fallbacks_and_an_unlinked_claude_code_cell(
@@ -102,16 +104,10 @@ def test_the_agent_settings_check_flags_a_reference_with_no_section_and_no_row(t
 
 
 def test_the_agent_settings_check_accepts_the_section_before_fallbacks_and_a_linked_cell(tmp_path):
-    write(tmp_path, REFERENCE, *TABLE,
-          "| Start a fresh subagent | The Agent tool, on its [setting](#agent-settings)."
-          " | Ignored. |",
-          "", "## Agent settings  ", "", "## Fallbacks")
+    write(tmp_path, REFERENCE, *TABLE, LINKED_ROW, "", "## Agent settings  ", "",
+          "## Fallbacks")
 
     assert scan_agent_settings_section(str(tmp_path)) == []
-
-
-LINKED_ROW = ("| Start a fresh subagent | The Agent tool, on its [setting](#agent-settings)."
-              " | Ignored. |")
 
 
 def test_the_agent_settings_check_flags_a_section_present_only_inside_a_fence(tmp_path):
