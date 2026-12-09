@@ -259,6 +259,20 @@ def test_report_keeps_a_repeated_area_label_and_a_later_sources_locations(tmp_pa
         '<li><code>e.sh:7</code></li>\n<li><code>f.sh:1-2</code></li>\n</ul>\n')
 
 
+def test_report_lists_no_empty_location_for_a_blank_line_between_two_locations(tmp_path,
+                                                                                capsys):
+    run = bare_run(
+        tmp_path,
+        "@@ scope s\n@@ areas 1\n@@ top 1\nWhy.\n@@ finding 1\n"
+        "Title: Two sites\nCategory: bug\nLocation: a.py:1\n\nb.py:2\n")
+    out = tmp_path / "report.html"
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report", str(run), str(out)) == 0
+    article = out.read_text().split('<article id="finding-1"', 1)[1].split("</article>", 1)[0]
+    assert article.split('<h3 class="mt-3 font-semibold">Location</h3>\n', 1)[1] == (
+        '<ul class="list-disc ml-6">\n'
+        '<li><code>a.py:1</code></li>\n<li><code>b.py:2</code></li>\n</ul>\n')
+
+
 CODE = '<pre class="overflow-x-auto bg-gray-100 p-3 rounded text-sm"><code>%s</code></pre>\n'
 MERMAID = '<pre class="mermaid">%s</pre>\n'
 

@@ -438,6 +438,17 @@ def test_the_body_is_the_resolved_fields_each_location_the_recorded_commit_and_r
     assert seed.body_of(40) == BODY_1
 
 
+def test_a_blank_line_between_two_locations_files_no_empty_location_line(
+        seed, root, batch):
+    edit(batch / "ranked.md", "Location: z.sh:4\n", "Location: a.py:1\n\nb.py:2\n")
+
+    file_run(seed, root, batch, "3")
+
+    assert [line for line in seed.body_of(40).split("\n")
+            if line.startswith("**Location:**")] == [
+        "**Location:** `a.py:1`", "**Location:** `b.py:2`"]
+
+
 # Fences the old column-0 three-backtick toggle misread, each holding a
 # field-shaped line.
 INNER_FENCES = {
