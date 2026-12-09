@@ -64,19 +64,29 @@ ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
                  '\\(.issue_dependencies_summary.blocked_by // "")"')
 
+# An issue's authorship as the trust rule reads it - its author's login and
+# authorAssociation, its body's last editor and its title's latest renamer -
+# selected once, so the named and listed trust paths read the same fields: the
+# GraphQL selection, and the --jq fields that read each, "" where GitHub
+# answers none.
+AUTHORSHIP_SELECTION = (
+    "author { login } authorAssociation editor { login } timelineItems(last: 1,"
+    " itemTypes: [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent {"
+    " actor { login } } } }"
+)
+AUTHORSHIP_JQ_FIELDS = (
+    '(.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+    ' (.timelineItems.nodes[0].actor.login // "")'
+)
+
 # The GraphQL query and --jq behind issue_authorship, the bash adapter's: one
 # line, so a logged argv stays one line.
 ISSUE_AUTHORSHIP_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner:"
-    " $owner, name: $name) { issue(number: $number) { author { login }"
-    " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
-    " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login"
-    " } } } } } } }"
+    " $owner, name: $name) { issue(number: $number) { " + AUTHORSHIP_SELECTION
+    + " } } }"
 )
-ISSUE_AUTHORSHIP_JQ = (
-    '.data.repository.issue | (.author.login // ""), (.authorAssociation // ""),'
-    ' (.editor.login // ""), (.timelineItems.nodes[0].actor.login // "")'
-)
+ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
 
 
 class IssueRow(NamedTuple):
@@ -455,15 +465,12 @@ CANDIDATE_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $endCursor: String) { repository(owner:"
     " $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
     " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
-    " nodes { number state labels(first: 100) { nodes { name } } author { login }"
-    " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
-    " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
-    " parent { number } } } } }"
+    " nodes { number state labels(first: 100) { nodes { name } } "
+    + AUTHORSHIP_SELECTION + " parent { number } } } } }"
 )
 CANDIDATE_ROWS_JQ = (
-    '.data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name],'
-    ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
-    ' (.timelineItems.nodes[0].actor.login // ""), .parent.number] | tojson'
+    ".data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name], "
+    + AUTHORSHIP_JQ_FIELDS + ", .parent.number] | tojson"
 )
 
 
@@ -479,15 +486,11 @@ def _candidate_row(line: str) -> CandidateRow:
         raise GhFailed(LISTING_UNPARSED)
     number, state, labels, *authorship, parent = fields
     if not (isinstance(number, int) and isinstance(state, str)
-            and isinstance(labels, list) and _all_text(labels + authorship)
+            and isinstance(labels, list)
+            and all(isinstance(value, str) for value in labels + authorship)
             and (parent is None or isinstance(parent, int))):
         raise GhFailed(LISTING_UNPARSED)
     return CandidateRow(number, state, labels, *authorship, parent)
-
-
-def _all_text(values: List[object]) -> bool:
-    """Whether every one of <values> is a string."""
-    return all(isinstance(value, str) for value in values)
 
 
 def parse_candidate_rows(text: str) -> List[CandidateRow]:

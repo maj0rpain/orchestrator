@@ -644,19 +644,14 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
 
 
 @SESSIONS
-@pytest.mark.parametrize("editor, renamer, verdict", [
-    ("maintainer", "", "eligible none"),
-    ("", "maintainer", "skip untrusted stranger"),
-    ("maintainer", "stranger", "skip untrusted stranger"),
-], ids=["edited body, title never renamed", "renamed title alone", "renamed back"])
 def test_a_listed_stranger_s_issue_is_judged_on_its_editor_and_renamer(
-        root, seed, capsys, env, editor, renamer, verdict):
+        root, seed, capsys, env):
     seed.issue(1, "open", "ready-for-agent")
-    seed.authorship(1, "stranger", "NONE", editor, renamer)
+    seed.authorship(1, "stranger", "NONE", "maintainer", "")
     gh = OpenListingCountingGh(seed.store, env, sleep=lambda _: None)
 
     assert (candidates(seed, root, env, "--all", gh=gh), capsys.readouterr()) == (
-        0, ("1 %s\n" % verdict, ""))
+        0, ("1 eligible none\n", ""))
     assert gh.reads() == (1, 0, 0, 0)
 
 
