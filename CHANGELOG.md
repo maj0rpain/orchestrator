@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.139
+
+The breakdown save point - its `draft.md`, `numbers` and `published` files, the numbers
+file's rules, the state it says and its removal - has a module of its own,
+`breakdown_save_point.py`, which `breakdown publish`, `breakdown state` and `ticket retire`
+all go through, so the breakdown and ticket modules no longer import each other in a
+cycle. Nothing a user or a skill sees changes.
+
 ## 7.3.138
 
 The `orch.sh` noun dispatch now registers each noun with one row of a noun table, which names its module and states whether a closed stdout pipe ends its run silently; the 32 hand-written lazy-import wrappers and the separate SIGPIPE noun set are gone. A run still loads only the noun it runs, and no noun's arguments, output, exit codes, messages or closed-pipe behaviour change.
