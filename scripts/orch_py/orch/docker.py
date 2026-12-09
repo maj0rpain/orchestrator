@@ -102,17 +102,23 @@ class Docker:
                 return NAME_LINE.sub("", line, count=1)
         return ""
 
-    def has_containers(self, compose: Compose) -> bool:
-        """Whether `compose ps -a -q` lists a container of the project,
-        running or not."""
-        run = self._run(compose.argv("ps", "-a", "-q"), compose.cwd, compose.env, capture=True)
+    def _lists(self, compose: Compose, *args: str) -> Optional[bool]:
+        """Whether `compose <args>` lists anything; None when it fails, so
+        a failed read is never taken for an empty one."""
+        run = self._run(compose.argv(*args), compose.cwd, compose.env, capture=True)
+        if run.status != 0:
+            return None
         return run.out.rstrip("\n") != ""
 
-    def has_running(self, compose: Compose) -> bool:
+    def has_containers(self, compose: Compose) -> Optional[bool]:
+        """Whether `compose ps -a -q` lists a container of the project,
+        running or not; None when it fails."""
+        return self._lists(compose, "ps", "-a", "-q")
+
+    def has_running(self, compose: Compose) -> Optional[bool]:
         """Whether `compose ps -q` lists a running container of the
-        project."""
-        run = self._run(compose.argv("ps", "-q"), compose.cwd, compose.env, capture=True)
-        return run.out.rstrip("\n") != ""
+        project; None when it fails."""
+        return self._lists(compose, "ps", "-q")
 
     def probe(self, compose: Compose, script: str) -> Optional[str]:
         """What `sh -c <script>` prints in the project's autopilot container,
