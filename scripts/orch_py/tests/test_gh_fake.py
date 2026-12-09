@@ -698,6 +698,16 @@ def test_the_fake_s_issue_writes_land_in_the_store_layout(seed, store, tmp_path)
     assert held(store, "next_issue") == "41\n"
 
 
+def test_the_fake_s_issue_create_stores_a_padded_title_trimmed_as_github_does(
+        seed, store, tmp_path):
+    body = tmp_path / "body.md"
+    body.write_text("Body\n")
+
+    n = fake(store).issue_create(" \t\n\r\v\fNew issue \t\n\r\v\f", str(body), [])
+
+    assert seed.title_of(n) == "New issue"
+
+
 def test_a_seeded_issue_and_one_the_fake_creates_hold_identical_files(tmp_path):
     seeded, created = tmp_path / "seeded", tmp_path / "created"
     body = tmp_path / "body.md"

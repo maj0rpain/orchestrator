@@ -215,7 +215,7 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
-                         read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write)
+                         read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
 from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
@@ -1127,7 +1127,8 @@ class FakeGh:
         self._failing("adapter_issue_create")
         n = self._next_number()
         _state_write(self.store, n, "OPEN")
-        _title_write(self.store, n, title)
+        # GitHub stores an issue's title with its surrounding whitespace trimmed.
+        _title_write(self.store, n, trim(title))
         _body_write(self.store, n, read_raw(body_file) or "")
         kept: List[str] = []
         for label in labels:
