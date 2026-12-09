@@ -273,7 +273,7 @@ def test_report_lists_no_empty_location_for_a_blank_line_between_two_locations(t
         '<li><code>a.py:1</code></li>\n<li><code>b.py:2</code></li>\n</ul>\n')
 
 
-CODE ='<pre class="overflow-x-auto bg-gray-100 p-3 rounded text-sm"><code>%s</code></pre>\n'
+CODE = '<pre class="overflow-x-auto bg-gray-100 p-3 rounded text-sm"><code>%s</code></pre>\n'
 MERMAID = '<pre class="mermaid">%s</pre>\n'
 
 
