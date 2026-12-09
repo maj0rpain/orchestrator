@@ -115,8 +115,8 @@ class FindingTriage:
 
     @property
     def gh(self):
-        """The gh adapter the lookup's adapters hold, made at the first
-        use."""
+        """The gh adapter the lookup's memoised maker answers, made at the
+        first use."""
         return self.adapters.gh()
 
     @property

@@ -42,7 +42,6 @@ which saves the answer and records each write in applied.log.
 """
 from __future__ import annotations
 
-import functools
 import os
 import re
 import sys
@@ -690,9 +689,8 @@ def run(
         die("unknown spec-review op: %s (want %s)" % (op or "<none>", OPS))
     # The gh adapter, made at the first GitHub call: apply's refusals before
     # it make none, and prompt makes one only for the Fidelity lens, the one
-    # whose plan handoff may be read from a comment. adapter_of makes one at
-    # each call, so it is cached: every later call answers the same one.
-    gh_of = functools.cache(adapter_of(gh, env, pin=pin))
+    # whose plan handoff may be read from a comment.
+    gh_of = adapter_of(gh, env, pin=pin)
     if op == "apply":
         return apply(argv[1:], gh_of, git, env, root)
     if op == "check":

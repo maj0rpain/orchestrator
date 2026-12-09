@@ -464,30 +464,6 @@ def test_a_first_loop_review_run_records_the_plan_s_budget_and_starts_its_sessio
     assert len(w.starter.sessions()) == 1
 
 
-def test_a_first_loop_review_run_makes_one_gh_adapter(budgeted, monkeypatch):
-    w = budgeted
-    w.state(phase="review", iteration=0, budget=4)
-    w.seed.labels(7, "ready-for-agent", "orch:review", "orch:running")
-    made = []
-    adapter_of = autopilot.adapter_of
-
-    def counting_adapter_of(*args, **kwargs):
-        gh_of = adapter_of(*args, **kwargs)
-
-        def counted():
-            made.append(1)
-            return gh_of()
-
-        return counted
-
-    monkeypatch.setattr(autopilot, "adapter_of", counting_adapter_of)
-
-    w.run()
-
-    assert budget_of(w) == 6
-    assert len(made) == 1
-
-
 def test_an_unreadable_plan_budget_stops_the_issue_with_the_reader_s_own_cause(budgeted):
     w = budgeted
     w.seed.comment(7, "alice", "2026-01-01T00:00:01Z",

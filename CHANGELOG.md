@@ -1,5 +1,26 @@
 # Changelog
 
+## 7.3.141
+
+A command's gh adapter maker (`adapter_of`) now makes the adapter once, at its first call, and answers that same adapter at every later call, so a GitHub limit setting and the repo pin live in one place. The copies of that memo in spec-review and the default-branch lookup are gone, and pr's and side-checkout's default branch is still asked of GitHub at most once per command. No GitHub call, exit code or output changes.
+
+## 7.3.140
+
+The planning-message hook no longer imports the flow state, git and
+triage-label modules on a call with nothing to send: every Claude Code
+prompt, a Skill call for a skill that is no planning entry point, and every
+Antigravity model call now skip them, and so does the quick-implementation
+hook's Antigravity prompt check, which no longer loads the planning-message
+hook. What the hooks send is unchanged.
+
+## 7.3.139
+
+The breakdown save point - its `draft.md`, `numbers` and `published` files, the numbers
+file's rules, the state it says and its removal - has a module of its own,
+`breakdown_save_point.py`, which `breakdown publish`, `breakdown state` and `ticket retire`
+all go through, so the breakdown and ticket modules no longer import each other in a
+cycle. Nothing a user or a skill sees changes.
+
 ## 7.3.138
 
 The `orch.sh` noun dispatch now registers each noun with one row of a noun table, which names its module and states whether a closed stdout pipe ends its run silently; the 32 hand-written lazy-import wrappers and the separate SIGPIPE noun set are gone. A run still loads only the noun it runs, and no noun's arguments, output, exit codes, messages or closed-pipe behaviour change.

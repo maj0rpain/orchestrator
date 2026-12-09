@@ -518,7 +518,7 @@ def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, Callable[
     its merged-PR closes and add share."""
     from orch.pr import DefaultOnce
 
-    once = DefaultOnce(side_run.gh)
+    once = DefaultOnce(lambda: side_run.gh)
     adapters = LookupAdapters(lambda: once, side_run.git, RepoPin(side_run.env, side_run.git))
     return side_run._replace(gh=once), lambda: default_branch(adapters).name
 
