@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.119
+
+Two `orch.sh verification run` calls started together in a fresh checkout no longer kill one another over the checkout's identity token: the token is now made once and never replaced, by hard-linking a whole token into place, so a call that loses the race to make it takes the token the other call made, and both runs are delivered. An identity token file that exists but is empty now stops the call with the existing "could not record this checkout's identity" message instead of being replaced.
+
 ## 7.3.118
 
 `orch.sh finding-triage apply` now refuses, before it writes anything, an issue that is not an open filed finding: a closed issue dies with `scan`'s own "is not open" message, and an issue with no `review:major` or `review:nit` label - a mistyped number, the spec issue, a bundle issue - dies saying it is not a filed finding. A mistyped issue number can no longer be commented on, relabelled or closed by finding triage.
