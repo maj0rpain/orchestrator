@@ -106,8 +106,8 @@ def has_filed_severity_label(labels: Sequence[str]) -> bool:
 
 def filed_severity_label_or_die(n: str, labels: Sequence[str]) -> None:
     """Dies, naming issue #<n>, unless its <labels> carry a filed
-    severity's review label: the check finding triage's scan and bundle
-    make of an issue they take as a filed finding."""
+    severity's review label: the check finding triage's scan, apply and
+    bundle make of an issue they take as a filed finding."""
     if not has_filed_severity_label(labels):
         die("issue #%s is not a filed finding - it carries no review:<severity> label"
             " for a filed severity (%s)"
