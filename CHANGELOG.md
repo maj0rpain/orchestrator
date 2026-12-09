@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.113
+
+The docs linter's changelog fragment rule tests drop the duplicated "plugin.json at HEAD" could-not-show row: the Antigravity initial-version test already asserts that Claude Code's plugin.json, when git cannot show it at HEAD, is flagged and its version check skipped, so the suite no longer pays for a repo copy that adds no coverage.
+
 ## 7.3.112
 
 The `autopilot up` tests name each recorded call's argv cut as its own `argvs` step, so the fresh-build and fresh-force asserts each hold one comprehension.
