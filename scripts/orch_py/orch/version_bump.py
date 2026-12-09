@@ -24,8 +24,10 @@ version. It does not commit.
 A port of the deleted version-bump.sh, byte for byte: files are read and
 written as bytes, the lines split on newlines alone as awk and sed split them,
 and a blank line is one holding nothing outside awk's POSIX [[:space:]]. Its
-one departure is the refusal of a changelog.d/ that cannot be listed, where
-that script's glob matched nothing and it exited 0.
+departures are a write or delete that fails after the checks, which stops the
+run at once with exit 1 where that script carried on and exited 0, and the
+refusal of a changelog.d/ that cannot be listed, where that script's glob
+matched nothing and it exited 0.
 """
 from __future__ import annotations
 
