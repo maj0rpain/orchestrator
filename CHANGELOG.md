@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.112
+
+The `autopilot up` tests name each recorded call's argv cut as its own `argvs` step, so the fresh-build and fresh-force asserts each hold one comprehension.
+
 ## 7.3.111
 
 Spec-review apply's answer function binds the round's spec file and changelog file paths once each and reuses them at every site, in place of building them again at each use. Nothing the command writes, prints or exits with changes.
