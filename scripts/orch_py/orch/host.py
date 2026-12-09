@@ -17,9 +17,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Mapping, Optional, Tuple
 
-from orch.common import die
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional, Tuple
 
 # The host names, each named once here: the one name every host comparison in
 # the plugin reads - the host table's keys, the hooks, the agent noun, doctor
@@ -179,6 +180,8 @@ def flow_cmd(env: Mapping[str, str], command: str) -> str:
     orch-flow section it routes to; dies on a command that is none."""
     section = FLOW_SECTIONS.get(command)
     if section is None:
+        from orch.common import die
+
         die("flow_cmd: unknown command: " + command)
     return plugin_cmd(env, command, "orch-flow's %s section" % section)
 

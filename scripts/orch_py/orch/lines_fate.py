@@ -106,15 +106,24 @@ def lines_differ(rows: Sequence[Hunk], start: int, end: int) -> bool:
 
 def range_segments(start: int, end: int, ranges: Iterable[Range]) -> List[Range]:
     """The runs of lines <start>-<end> the <ranges> leave out, in order."""
-    taken = list(ranges)
+    if start > end:
+        return []
+    clipped = sorted(
+        (max(start, lo), min(end, hi))
+        for lo, hi in ranges
+        if lo <= hi and lo <= end and hi >= start
+    )
     runs: List[Range] = []
-    for line in range(start, end + 1):
-        if any(lo <= line <= hi for lo, hi in taken):
-            continue
-        if runs and runs[-1][1] == line - 1:
-            runs[-1] = (runs[-1][0], line)
-        else:
-            runs.append((line, line))
+    cur = start
+    for lo, hi in clipped:
+        if lo > cur:
+            runs.append((cur, lo - 1))
+        if hi >= cur:
+            cur = hi + 1
+            if cur > end:
+                break
+    if cur <= end:
+        runs.append((cur, end))
     return runs
 
 

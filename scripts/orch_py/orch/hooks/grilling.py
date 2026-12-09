@@ -47,15 +47,14 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Mapping, Optional, Pattern
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional, Pattern
 
 from orch.common import SPACE_CLASS, rm_f_or_raise
-from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
-from orch.git import Git
 from orch.hooks import core
 from orch.host import ANTIGRAVITY, JUNIE
-from orch.planning_allowlist import planning_allowlist_text, planning_records_text
-from orch.triage_labels import TriageLabels
 
 # The plugin's own planning interview skill, named once.
 ORCH_INTERVIEW_SKILL = "orch-interview"
@@ -94,6 +93,8 @@ class Flow:
     unnamed."""
 
     def __init__(self, root: str) -> None:
+        from orch.flow_state import flow_state_file, flow_state_get_many, flow_state_running
+
         self.active = False
         self.readable = False
         self.issue = self.slug = self.phase = ""
@@ -323,6 +324,8 @@ def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     directory: nothing is sent."""
     if not payload.cwd:
         return None
+    from orch.git import Git
+
     try:
         return Git(env=env).toplevel_at(payload.cwd)
     except OSError:
@@ -334,6 +337,9 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     """The planning message for the repo at <root> in <host>'s words, or, on
     <plan_confirmed>, Junie's closing question again; pointed at the
     `## Closing` section by absolute path on <point_to_closing>."""
+    from orch.planning_allowlist import planning_allowlist_text, planning_records_text
+    from orch.triage_labels import TriageLabels
+
     # Beside an active flow (#640): the planning may be re-planning that
     # flow, or a different change planned in another terminal on the same
     # checkout. The hook cannot tell which - the skill's arguments are free

@@ -9,7 +9,9 @@ ends the process as SIGPIPE ended cat, through orch.cli's main.
 """
 from __future__ import annotations
 
-from typing import List
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import List
 
 from orch.common import stdout_write
 

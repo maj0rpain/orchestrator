@@ -48,14 +48,23 @@ approve the call past agy's own permission check, so step 3 never applies.
 """
 from __future__ import annotations
 
-import json
-import re
-from typing import Mapping
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
-from orch.autopilot_session import autopilot_active
 from orch.common import SPACE
-from orch.hooks import bash_walk, core
+from orch.hooks import core
 from orch.host import ANTIGRAVITY
+
+
+def _autopilot_active(env: Mapping[str, str]) -> bool:
+    """Fast check for ORCH_AUTOPILOT=1, delegating to orch.autopilot_session
+    only when ORCH_AUTOPILOT is present so unguarded calls avoid importing it."""
+    if not env.get("ORCH_AUTOPILOT"):
+        return False
+    from orch.autopilot_session import autopilot_active
+
+    return autopilot_active(env)
 
 # The line a bypassPermissions rewrite puts before the command.
 STDIN_CLOSE = "exec </dev/null\n"
@@ -74,20 +83,52 @@ POLL_REASON = (
     " notice and use its exit code, never starting a second copy (host capability *Run a"
     " long command*). If the word is only an argument, such as a grep pattern, quote it.")
 
-# The characters a pgrep or pkill word is split on, besides whitespace.
-_POLL_SPLIT = re.compile(r"[;&|()$`]")
+# Lazily compiled regexes for in-scope command scanning so out-of-scope calls
+# (root session Bash tool calls) pay no `re` import or compilation cost.
+_POLL_SPLIT = None
+_REDIRECT_ALONE = None
+_REDIRECT = None
+_ASSIGNMENT = None
+_PYTHON_CODE = None
+
+
+def _ensure_regexes() -> None:
+    global _POLL_SPLIT, _REDIRECT_ALONE, _REDIRECT, _ASSIGNMENT, _PYTHON_CODE
+    if _POLL_SPLIT is not None:
+        return
+    import re
+
+    # The characters a pgrep or pkill word is split on, besides whitespace.
+    _POLL_SPLIT = re.compile(r"[;&|()$`]")
+    # An output redirection word: alone (its target the next word), or joined
+    # to its target.
+    _REDIRECT_ALONE = re.compile(r"([0-9]*|&)>(>|&)?\Z")
+    _REDIRECT = re.compile(r"([0-9]*|&)>")
+    # A leading VAR=value word.
+    _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+    # A python single-dash word giving it its code or module (-c, -m, -c<code>,
+    # -Ic1, -Bmpytest): c or m after zero or more no-argument flag letters. `i`
+    # is left out (python then reads stdin after the code); W and X are left out
+    # (they take the rest of the word as their value).
+    _PYTHON_CODE = re.compile(r"-[bBdEIOPqRsSuvx]*[cm]")
 
 
 def read_words(text: str) -> list:
     """The words bash's `read -ra` splits <text> into under the default IFS:
     its first line, split on spaces and tabs."""
-    return [word for word in re.split(r"[ \t]+", text.split("\n", 1)[0]) if word]
+    first = text.split("\n", 1)[0]
+    if "\t" in first:
+        first = first.replace("\t", " ")
+    return [word for word in first.split(" ") if word]
 
 
 def is_poll(unquoted: str) -> bool:
     """Whether the unquoted text of a command part holds a word equal to
     pgrep or pkill, or a path ending in /pgrep or /pkill (#2085). Words split
     on whitespace and on `;`, `&`, `|`, `(`, `)`, `$` and backtick."""
+    if "pgrep" not in unquoted and "pkill" not in unquoted:
+        return False
+    _ensure_regexes()
     return any(word in ("pgrep", "pkill") or word.endswith(("/pgrep", "/pkill"))
                for word in read_words(_POLL_SPLIT.sub(" ", unquoted)))
 
@@ -96,17 +137,6 @@ def is_poll(unquoted: str) -> bool:
 READER_REASON = ("This Bash call reads stdin, which nothing will feed, so it would hang: '%s'."
                  " Supply input with a heredoc, <<<, a pipe or </dev/null.")
 
-# An output redirection word: alone (its target the next word), or joined
-# to its target.
-_REDIRECT_ALONE = re.compile(r"([0-9]*|&)>(>|&)?\Z")
-_REDIRECT = re.compile(r"([0-9]*|&)>")
-# A leading VAR=value word.
-_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-# A python single-dash word giving it its code or module (-c, -m, -c<code>,
-# -Ic1, -Bmpytest): c or m after zero or more no-argument flag letters. `i`
-# is left out (python then reads stdin after the code); W and X are left out
-# (they take the rest of the word as their value).
-_PYTHON_CODE = re.compile(r"-[bBdEIOPqRsSuvx]*[cm]")
 _PYTHON_NO_READ = ("-h", "-V", "-VV", "-?", "--help", "--version", "--help-all", "--help-env",
                    "--help-xoptions")
 # node's no-read options, besides a word starting --eval= or --run=. Not
@@ -123,6 +153,7 @@ def is_no_read_option(interpreter: str, word: str) -> bool:
     makes it print and exit."""
     if interpreter == "node":
         return word in _NODE_NO_READ or word.startswith(("--eval=", "--run="))
+    _ensure_regexes()
     return word in _PYTHON_NO_READ or bool(_PYTHON_CODE.match(word))
 
 
@@ -154,6 +185,7 @@ def is_reader(head: str) -> bool:
     only."""
     if "<" in head:
         return False
+    _ensure_regexes()
     words = []
     skip = False
     for word in read_words(head):
@@ -204,6 +236,14 @@ def _scoped_command(stdin_text: str, env: Mapping[str, str]):
     """The payload object and its command, when the payload is in scope: an
     object whose tool_input.command is a string, from a plugin subagent or
     under env's ORCH_AUTOPILOT=1. None otherwise."""
+    autopilot = _autopilot_active(env)
+    # Fast-path out-of-scope root-session calls without importing `json`:
+    # every in-scope non-autopilot agent_type starts with "orch-" or
+    # "orchestrator:orch-", so both contain "orch-" (unless JSON \u-escaped).
+    if not autopilot and "orch-" not in stdin_text and "\\u" not in stdin_text:
+        return None
+    import json
+
     try:
         data = json.loads(stdin_text)
     except ValueError:
@@ -214,7 +254,7 @@ def _scoped_command(stdin_text: str, env: Mapping[str, str]):
     if not isinstance(command, str):
         return None
     agent = data.get("agent_type")
-    if not autopilot_active(env) and not (
+    if not autopilot and not (
             isinstance(agent, str) and agent.startswith(AGENT_PREFIXES)):
         return None
     return data, command
@@ -224,6 +264,8 @@ def _deny_reason(command: str, readers_wanted: bool) -> str:
     """The reason <command> is denied, from one walk: POLL_REASON for a
     pgrep or pkill word, else, when <readers_wanted>, READER_REASON naming
     its first plain stdin read; "" when it is not denied."""
+    from orch.hooks import bash_walk
+
     scan = _Scan(readers_wanted)
     # The command as the bash hook walked it, read through `$(...)`: its
     # trailing newlines and any NUL gone.
@@ -243,7 +285,7 @@ def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Res
     one decision that carries a rewritten command, also approves the call
     past agy's own permission check."""
     command = payload.tool_args.get("CommandLine")
-    in_scope = payload.subagent or autopilot_active(env)
+    in_scope = payload.subagent or _autopilot_active(env)
     if payload.tool != core.ANTIGRAVITY_SHELL_TOOL or not isinstance(command, str) or not in_scope:
         return core.Result()
     reason = _deny_reason(command, readers_wanted=True)

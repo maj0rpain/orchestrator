@@ -43,7 +43,14 @@ if ! (cd "$pkg" && "$python" -c 'import pytest, xdist, pytest_timeout') \
 fi
 
 tmp="$(mktemp -d)" || exit 1
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+  for d in "$tmp"/basetemp/*; do
+    [ -e "$d" ] && rm -rf "$d" &
+  done
+  wait
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

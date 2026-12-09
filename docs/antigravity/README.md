@@ -155,11 +155,11 @@ remedy.
 `agy` loads a native plugin's hooks only from a `hooks.json` at the plugin
 root, in its own format, so the plugin ships one there beside Claude Code's
 and Junie's `hooks/hooks.json`, which `agy` ignores (ADR-0072). Each of its
-commands runs `python3 scripts/orch_py/hook.py <hook> --host antigravity` from
-the plugin's directory; the hooks are the same `orch.hooks` modules the other
-hosts run, reading `agy`'s payload and writing `agy`'s output shapes. Markers
-are keyed on the session's `rootConversationId`, so a subagent shares its root
-session's planning. On Antigravity:
+commands runs `python3 -S scripts/orch_py/hook.py <hook> --host antigravity`
+from the plugin's directory; the hooks are the same `orch.hooks` modules the
+other hosts run, reading `agy`'s payload and writing `agy`'s output shapes.
+Markers are keyed on the session's `rootConversationId`, so a subagent shares
+its root session's planning. On Antigravity:
 
 - **Planning message** (`grilling`, on `PreInvocation` and on `PostToolUse`
   for `read_file`): a root session's turn whose prompt names a planning entry
