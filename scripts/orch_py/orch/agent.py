@@ -684,7 +684,10 @@ def agent_sync_plan(context: SyncContext, host: str) -> SyncPlan:
     cannot be read is listed, by full path, in unreadable, and one the host's
     writer cannot translate in untranslatable, with the writer's reason:
     either stays wanted, so a marked copy of it is not deleted, and no
-    write is planned for it."""
+    write is planned for it. Loads the cache first, so a git config scope
+    git cannot read dies before any plan is built, whatever the plugin's
+    agents listing holds."""
+    context.cache.load()
     spec = HOST_SPECS[host]
     copies = _copies(host)
     plan_dir = os.path.join(context.root, copies.directory)

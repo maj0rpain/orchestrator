@@ -2551,6 +2551,22 @@ def test_junie_sync_refuses_an_unreadable_scope_and_leaves_its_marked_copy(
 
 
 @pytest.mark.parametrize("scope", ["local", "global"])
+def test_sync_refuses_an_unreadable_scope_before_deleting_when_the_plugin_has_no_role_agent(
+    root, tmp_path, capsys, scope
+):
+    plugin = tmp_path / "plugin"
+    (plugin / "agents").mkdir(parents=True)
+    git = unreadable_scope_git(root, scope)
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
 def test_antigravity_sync_refuses_an_unreadable_scope_and_keeps_its_copy_s_model_line(
     root, tmp_path, capsys, scope
 ):
