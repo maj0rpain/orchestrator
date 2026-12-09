@@ -878,7 +878,7 @@ def audit_report(argv: List[str]) -> int:
         die(audit_usage())
     directory, out = argv
     audit_run = ranked_read(directory)
-    outdir = out.rpartition("/")[0] if "/" in out else "."
+    outdir = os.path.dirname(out) or "."
     if not os.path.isdir(outdir):
         die("the directory for the report does not exist: %s" % outdir)
     if os.path.isdir(out):
