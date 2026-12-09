@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import answered, lint_section, write
+from literal_runs import uncovered
 from orch import agent, docs_lint
 from orch.docs_lint import agents
 from orch.docs_lint.agents import (scan_agent_frontmatter, scan_agent_settings,
@@ -195,6 +196,23 @@ def test_the_settings_scan_takes_each_name_at_its_longest_shape(tmp_path, monkey
     assert scan_agent_settings(str(tmp_path)) == [
         "skills/a/SKILL.md" + NO_POINTER, "skills/a/SKILL.md" + no_read("auditor")]
 
+
+
+@pytest.mark.parametrize("pattern", [agents.SCOPED_START]
+                         + [pointer for pointer, _ in agents.SECTION_POINTERS])
+def test_every_start_branch_holds_a_start_marker(pattern):
+    assert uncovered(pattern, agents._START_MARKERS) == []
+
+
+def test_every_scoped_start_branch_holds_a_literal_of_the_start_gate():
+    assert uncovered(agents.SCOPED_START, agents.START_GATE) == []
+
+
+def test_no_start_marker_holds_whitespace():
+    # The markers are sought in a file's raw text, where a line break can
+    # stand for the space its flattened text holds.
+    assert [marker for marker in agents._START_MARKERS
+            if any(char.isspace() for char in marker)] == []
 
 # --- spec-review lenses run as plugin agents (#177) ---------------------------
 

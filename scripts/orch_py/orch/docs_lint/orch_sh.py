@@ -74,13 +74,16 @@ ROOT_JUNIE = "two directories above the `orch.sh` that `ls` printed"
 # file's text with every run of whitespace collapsed to one space.
 ORCH_STEPS = " ".join((ORCH_RELATIVE, ORCH_RELATIVE_TAIL, ORCH_JUNIE, "(the Junie CLI install).",
                        ORCH_JUNIE_ONE, ORCH_JUNIE_MANY))
-USES_ORCH = re.compile(r"orch\.sh|\$ORCH")
+# The spellings that name orch.sh: the one source of USES_ORCH, which the
+# commands rule reads line by line, and of uses_orch's whole-file check.
+ORCH_SPELLINGS = ("orch.sh", "$ORCH")
+USES_ORCH = re.compile("|".join(map(re.escape, ORCH_SPELLINGS)))
 
 
 def uses_orch(path: str) -> bool:
     """Whether the file at <path> names orch.sh or `$ORCH`."""
     text = file_text(path)
-    return "orch.sh" in text or "$ORCH" in text
+    return any(spelling in text for spelling in ORCH_SPELLINGS)
 
 
 def skill_uses_orch(path: str) -> bool:

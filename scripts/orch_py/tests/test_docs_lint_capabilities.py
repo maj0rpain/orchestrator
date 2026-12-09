@@ -76,6 +76,22 @@ def test_the_ask_tool_check_flags_each_host_ask_tool_name_in_a_skill_an_agent_an
         "agents/orch-z.md:1" + hardcodes]
 
 
+
+@pytest.mark.parametrize("literal", capabilities.CLAUDE_SCOPED_PREFIXES)
+def test_the_scoped_names_check_flags_each_of_its_literals_alone(tmp_path, literal):
+    write(tmp_path, "skills/orch-a/SKILL.md", literal)
+
+    assert scan_claude_scoped_names(str(tmp_path)) == [
+        "skills/orch-a/SKILL.md: names a skill by its Claude-scoped name: 1:" + literal]
+
+
+@pytest.mark.parametrize("literal", capabilities.ASK_TOOL_NAMES)
+def test_the_ask_tool_check_flags_each_of_its_literals_alone(tmp_path, literal):
+    write(tmp_path, "skills/orch-a/SKILL.md", literal)
+
+    assert scan_ask_tool_names(str(tmp_path)) == [
+        "skills/orch-a/SKILL.md:1: hardcodes host ask-tool name (use %s)" % REFERENCE]
+
 # --- start sites read the agent setting (#1359) -------------------------------
 
 TABLE = ("| Capability | Claude Code | Junie CLI |", "| --- | --- | --- |")

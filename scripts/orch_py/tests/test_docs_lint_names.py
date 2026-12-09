@@ -9,7 +9,9 @@ from __future__ import annotations
 import pytest
 
 from conftest import answered, git_repo, lint_section, write, write_files, write_staged
+from literal_runs import uncovered
 from orch import docs_lint
+from orch.docs_lint import names
 from orch.docs_lint.names import (scan_builtin_command_names, scan_old_glossary_names,
                                   scan_old_names, scan_orch_names, scan_skill_names)
 
@@ -153,6 +155,10 @@ def test_a_root_in_no_repository_is_flagged_unchecked_and_the_file_checks_still_
 
 def test_a_root_with_no_old_name_is_spared(tmp_path):
     assert scan_old_names(tracked(tmp_path / "root", LIVE)) == []
+
+
+def test_every_old_name_branch_holds_one_of_its_needles():
+    assert uncovered(names.OLD_NAMES, names._OLD_NAME_NEEDLES) == []
 
 
 # --- command names against host built-ins (#374) -----------------------------

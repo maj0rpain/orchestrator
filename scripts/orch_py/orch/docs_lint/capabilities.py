@@ -50,28 +50,31 @@ def skill_and_agent_lines(root: str, pattern: Pattern[str],
 
 
 # Junie has no plugin scope, so a skill names its siblings bare (orch-flow); the
-# Claude-scoped form is only ever the generic orchestrator:<name>.
-CLAUDE_SCOPED = re.compile("orchestrator:orch-")
+# Claude-scoped form is only ever the generic orchestrator:<name>. The literals
+# are the one source of both the pattern and the scan's needles.
+CLAUDE_SCOPED_PREFIXES = ("orchestrator:orch-",)
+CLAUDE_SCOPED = re.compile("|".join(map(re.escape, CLAUDE_SCOPED_PREFIXES)))
 
 
 def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
     Claude-scoped name, with its number and text."""
     return ["%s: names a skill by its Claude-scoped name: %d:%s" % found
-            for found in skill_and_agent_lines(root, CLAUDE_SCOPED, ("orchestrator:orch-",))]
+            for found in skill_and_agent_lines(root, CLAUDE_SCOPED, CLAUDE_SCOPED_PREFIXES)]
 
 
 # Skills and agents describe the ask capability and point at the reference,
-# never naming a host's ask tool.
-ASK_TOOL = re.compile(r"\b(AskUserQuestion|ask_user|ask_question)\b")
+# never naming a host's ask tool. The names are the one source of both the
+# pattern and the scan's needles.
+ASK_TOOL_NAMES = ("AskUserQuestion", "ask_user", "ask_question")
+ASK_TOOL = re.compile(r"\b(%s)\b" % "|".join(map(re.escape, ASK_TOOL_NAMES)))
 
 
 def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
     (AskUserQuestion, ask_user, ask_question), with its number."""
     return ["%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
-            for path, number, _ in skill_and_agent_lines(
-                root, ASK_TOOL, ("AskUserQuestion", "ask_user", "ask_question"))]
+            for path, number, _ in skill_and_agent_lines(root, ASK_TOOL, ASK_TOOL_NAMES)]
 
 
 def reference_lines(root: str) -> Optional[List[str]]:

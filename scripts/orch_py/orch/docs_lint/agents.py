@@ -61,7 +61,14 @@ def scan_dispatch_copies(root: str) -> List[str]:
 # name, such as `orchestrator:orch-flow`, is not a start, and a **Start a fresh
 # subagent** pointer is not a read.
 SCOPED_START = re.compile("`orchestrator:` plugin scope|subagent_type|orchestrator:<agent>")
-DRIVER_RESOLVER = re.compile(r"\*\*A driver's (base sync|ticket resolution)\*\*")
+# The literals a file's context holds one of before its scoped starts are
+# read: every SCOPED_START branch holds one, and every scoped agent name
+# holds orchestrator:.
+START_GATE = ("orchestrator:", "subagent_type")
+# Each shared section pointer, with the role of the agent its section starts.
+SECTION_POINTERS = ((re.compile(re.escape("**Dispatching a subagent**")), "implementer"),
+                    (re.compile(r"\*\*A driver's (base sync|ticket resolution)\*\*"),
+                     "resolver"))
 SETTINGS_POINTER = re.compile(r"\*\*Agent settings\*\*|#agent-settings\)")
 SHAPES_MODULE = "scripts/orch_py/orch/agent.py"
 
@@ -131,7 +138,7 @@ def started_roles(text: str, context: str,
     starts, read in <context>, sorted and each once."""
     roles: List[str] = []
     _, _, scoped, _ = _compiled_shape_patterns(tuple(shape.pattern for _, shape in shapes))
-    if (("orchestrator:" in context or "subagent_type" in context)
+    if (any(literal in context for literal in START_GATE)
             and (SCOPED_START.search(context) or scoped.search(context))):
         for name in agent_names(text, shapes):
             if name.startswith("/") or name.endswith(".md"):
@@ -140,10 +147,7 @@ def started_roles(text: str, context: str,
             # Truthiness, not `is not None`: a role-less shape's "" names no role.
             if role:
                 roles.append(role)
-    if "**Dispatching a subagent**" in text:
-        roles.append("implementer")
-    if DRIVER_RESOLVER.search(text):
-        roles.append("resolver")
+    roles += [role for pointer, role in SECTION_POINTERS if pointer.search(text)]
     return sorted(set(roles))
 
 

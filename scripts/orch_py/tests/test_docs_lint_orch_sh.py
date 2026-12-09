@@ -12,7 +12,7 @@ import pytest
 from conftest import answered, lint_section, write
 from orch import docs_lint
 from orch.docs_lint.orch_sh import (scan_orch_bash, scan_orch_resolution,
-                                    scan_plugin_root_placeholder, scan_stop_text)
+                                    scan_plugin_root_placeholder, scan_stop_text, uses_orch)
 
 ORCH_LINE = 'ORCH="${CLAUDE_PLUGIN_ROOT}/scripts/orch.sh"'
 CC_DESC = "Does a thing. Claude Code only."
@@ -179,6 +179,12 @@ def test_a_command_whose_description_ends_in_the_marker_is_held_to_the_cross_hos
     assert "commands/orch.md: uses orch.sh without the Junie step" in (
         scan_orch_resolution(str(tmp_path)))
 
+
+
+@pytest.mark.parametrize("text, uses", [("orch.sh", True), ("$ORCH", True),
+                                        ("orch dot sh, or ORCH", False)])
+def test_a_file_uses_orch_when_it_holds_either_spelling_alone(tmp_path, text, uses):
+    assert uses_orch(str(write(tmp_path, "a.md", text))) is uses
 
 # --- orch.sh run through bash (#142) ------------------------------------------
 
