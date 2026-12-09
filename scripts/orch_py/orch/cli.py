@@ -9,15 +9,18 @@ runs help, as a bare orch.sh always has. A noun not in NOUNS dies
 option spellings, run help, and `health` runs doctor, through ALIASES rather
 than NOUNS.
 
-main ends a run of a noun in SIGPIPE_NOUNS (an alias by the noun it runs)
-whose stdout pipe is closed before it is all written as SIGPIPE ended bash's
-printf and cat: silently, with no Python traceback or flush warning. Every other
-noun ends such a run as it did before those nouns were converted.
+When stdout's pipe is closed before a noun's output is all written, main
+ends the run silently if the noun's NOUNS row says sigpipe=True (an alias by
+the row of the noun it runs), as SIGPIPE ended bash's printf and cat: with no
+Python traceback or flush warning. A noun whose row says sigpipe=False keeps
+its flush failure on a closed pipe.
 """
 from __future__ import annotations
 
+import importlib
 import os
 import sys
+from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -28,247 +31,70 @@ from orch.git import Git
 from orch.root import checkout_root
 
 
-def _issue(argv: List[str], root: str) -> int:
-    # Imported on call, so a run loads only the noun it runs.
-    from orch.issue import run
-
-    return run(argv, root)
-
-
-def _finding_triage(argv: List[str], root: str) -> int:
-    from orch.finding_triage import run
-
-    return run(argv, root)
-
-
-def _verification(argv: List[str], root: str) -> int:
-    from orch.verification import run
-
-    return run(argv, root)
-
-
-def _audit(argv: List[str], root: str) -> int:
-    from orch.audit import run
-
-    return run(argv, root)
-
-
-def _review_pass(argv: List[str], root: str) -> int:
-    from orch.review_pass import run
-
-    return run(argv, root)
-
-
-def _spec(argv: List[str], root: str) -> int:
-    from orch.spec import run
-
-    return run(argv, root)
-
-
-def _spec_review(argv: List[str], root: str) -> int:
-    from orch.spec_review import run
-
-    return run(argv, root)
-
-
-def _breakdown(argv: List[str], root: str) -> int:
-    from orch.breakdown import run
-
-    return run(argv, root)
-
-
-def _glossary(argv: List[str], root: str) -> int:
-    from orch.glossary import run
-
-    return run(argv, root)
-
-
-def _parallel(argv: List[str], root: str) -> int:
-    from orch.parallel import run
-
-    return run(argv, root)
-
-
-def _route(argv: List[str], root: str) -> int:
-    from orch.route import run
-
-    return run(argv, root)
-
-
-def _agent(argv: List[str], root: str) -> int:
-    from orch.agent import run
-
-    return run(argv, root)
-
-
-def _slug(argv: List[str], root: str) -> int:
-    from orch.slug import run
-
-    return run(argv)
-
-
-def _status(argv: List[str], root: str) -> int:
-    from orch.status import run
-
-    return run(argv, root)
-
-
-def _archive(argv: List[str], root: str) -> int:
-    from orch.archive import run
-
-    return run(argv, root)
-
-
-def _init(argv: List[str], root: str) -> int:
-    from orch.init import run
-
-    return run(argv, root)
-
-
-def _phase(argv: List[str], root: str) -> int:
-    from orch.phase import run
-
-    return run(argv, root)
-
-
-def _handoff(argv: List[str], root: str) -> int:
-    from orch.handoff import run
-
-    return run(argv, root)
-
-
-def _redo(argv: List[str], root: str) -> int:
-    from orch.redo import run
-
-    return run(argv, root)
-
-
-def _ticket(argv: List[str], root: str) -> int:
-    from orch.ticket import run
-
-    return run(argv, root)
-
-
-def _ticket_worktree(argv: List[str], root: str) -> int:
-    from orch.ticket_worktree import run
-
-    return run(argv, root)
-
-
-def _pr(argv: List[str], root: str) -> int:
-    from orch.pr import run
-
-    return run(argv, root)
-
-
-def _review(argv: List[str], root: str) -> int:
-    from orch.review import run
-
-    return run(argv, root)
-
-
-def _doctor(argv: List[str], root: str) -> int:
-    from orch.doctor import run
-
-    return run(argv, root)
-
-
-def _help(argv: List[str], root: str) -> int:
-    from orch.help import run
-
-    return run(argv)
-
-
-def _autopilot(argv: List[str], root: str) -> int:
-    from orch.autopilot import run
-
-    return run(argv, root)
-
-
-def _side_checkout(argv: List[str], root: str) -> int:
-    from orch.side_checkout import run
-
-    return run(argv, root)
-
-
-def _branch(argv: List[str], root: str) -> int:
-    from orch.branch import run
-
-    return run(argv, root)
-
-
-def _repo(argv: List[str], root: str) -> int:
-    from orch.repo import run
-
-    return run(argv, root)
-
-
-def _default_branch(argv: List[str], root: str) -> int:
-    from orch.base import run_default_branch
-
-    return run_default_branch(argv, root)
-
-
-def _base(argv: List[str], root: str) -> int:
-    from orch.base import run
-
-    return run(argv, root)
-
-
-def _state(argv: List[str], root: str) -> int:
-    from orch.state import run
-
-    return run(argv, root)
-
-
-# The nouns: each takes the arguments after the noun and the checkout
-# root main resolved, and returns its exit code.
-NOUNS: Dict[str, Callable[[List[str], str], int]] = {
-    "issue": _issue,
-    "finding-triage": _finding_triage,
-    "verification": _verification,
-    "audit": _audit,
-    "review-pass": _review_pass,
-    "spec-review": _spec_review,
-    "spec": _spec,
-    "breakdown": _breakdown,
-    "glossary": _glossary,
-    "parallel": _parallel,
-    "route": _route,
-    "agent": _agent,
-    "slug": _slug,
-    "status": _status,
-    "archive": _archive,
-    "init": _init,
-    "phase": _phase,
-    "handoff": _handoff,
-    "redo": _redo,
-    "ticket": _ticket,
-    "ticket-worktree": _ticket_worktree,
-    "pr": _pr,
-    "review": _review,
-    "doctor": _doctor,
-    "help": _help,
-    "autopilot": _autopilot,
-    "side-checkout": _side_checkout,
-    "branch": _branch,
-    "repo": _repo,
-    "default-branch": _default_branch,
-    "base": _base,
-    "state": _state,
+# A collections.namedtuple rather than typing.NamedTuple, so a run imports no
+# typing (TYPE_CHECKING above).
+class Noun(namedtuple("Noun", ["module", "sigpipe", "entry", "takes_root"], defaults=["run", True])):
+    """One noun's row: the module holding its entry function <entry> (a str,
+    "run" by default), whether a closed stdout pipe ends its run silently
+    (<sigpipe>, a bool stated on every row), and whether <entry> is handed the
+    checkout root after the arguments (<takes_root>, True by default)."""
+
+    __slots__ = ()
+
+
+# The nouns, each by its row: main hands its entry the arguments after the
+# noun, and the checkout root it resolved when the row takes it. A new noun
+# takes sigpipe=True, the silent death of every noun converted since init;
+# the nouns converted before init keep sigpipe=False, their flush failure on
+# a closed pipe, as they always ended.
+NOUNS: Dict[str, Noun] = {
+    "issue": Noun("orch.issue", sigpipe=False),
+    "finding-triage": Noun("orch.finding_triage", sigpipe=False),
+    "verification": Noun("orch.verification", sigpipe=False),
+    "audit": Noun("orch.audit", sigpipe=False),
+    "review-pass": Noun("orch.review_pass", sigpipe=False),
+    "spec-review": Noun("orch.spec_review", sigpipe=False),
+    "spec": Noun("orch.spec", sigpipe=False),
+    "breakdown": Noun("orch.breakdown", sigpipe=False),
+    "glossary": Noun("orch.glossary", sigpipe=False),
+    "parallel": Noun("orch.parallel", sigpipe=False),
+    "route": Noun("orch.route", sigpipe=False),
+    "agent": Noun("orch.agent", sigpipe=False),
+    "slug": Noun("orch.slug", sigpipe=True, takes_root=False),
+    "status": Noun("orch.status", sigpipe=True),
+    "archive": Noun("orch.archive", sigpipe=True),
+    "init": Noun("orch.init", sigpipe=True),
+    "phase": Noun("orch.phase", sigpipe=True),
+    "handoff": Noun("orch.handoff", sigpipe=True),
+    "redo": Noun("orch.redo", sigpipe=True),
+    "ticket": Noun("orch.ticket", sigpipe=True),
+    "ticket-worktree": Noun("orch.ticket_worktree", sigpipe=True),
+    "pr": Noun("orch.pr", sigpipe=True),
+    "review": Noun("orch.review", sigpipe=True),
+    "doctor": Noun("orch.doctor", sigpipe=True),
+    "help": Noun("orch.help", sigpipe=True, takes_root=False),
+    "autopilot": Noun("orch.autopilot", sigpipe=True),
+    "side-checkout": Noun("orch.side_checkout", sigpipe=True),
+    "branch": Noun("orch.branch", sigpipe=True),
+    "repo": Noun("orch.repo", sigpipe=True),
+    # default-branch's entry lives in the base module, beside base's own.
+    "default-branch": Noun("orch.base", sigpipe=True, entry="run_default_branch"),
+    "base": Noun("orch.base", sigpipe=True),
+    "state": Noun("orch.state", sigpipe=True),
 }
 
 # The other spellings main runs as a noun - help's option spellings and
 # doctor's alias health: orch.sh hands them on as given.
 ALIASES: Dict[str, str] = {"-h": "help", "--help": "help", "health": "doctor"}
 
-# The nouns converted with init and after it, each keeping its bash noun's
-# silent SIGPIPE death on a closed stdout pipe; a noun converted before them
-# keeps its flush failure there, as it always ended.
-SIGPIPE_NOUNS = frozenset({"init", "slug", "status", "archive", "help", "phase", "handoff",
-                           "redo", "ticket", "ticket-worktree", "pr", "review", "doctor",
-                           "autopilot", "side-checkout", "branch", "repo",
-                           "default-branch", "base", "state"})
+
+def _entry(row: Noun) -> Callable[[List[str], str], int]:
+    """<row>'s entry, taking the arguments and the checkout root. Its module
+    is imported on call, so a run loads only the noun it runs."""
+    entry = getattr(importlib.import_module(row.module), row.entry)
+    if row.takes_root:
+        return entry
+    return lambda argv, root: entry(argv)
 
 
 def _sigpipe_as_bash(run: Callable[[List[str], str], int], argv: List[str], root: str) -> int:
@@ -294,14 +120,15 @@ def main(argv: List[str], git=None, env: Optional[Mapping[str, str]] = None) -> 
     through the git adapter <git> (a real one when None) and the environment
     <env> (os.environ when None): outside a checkout every noun dies first,
     help and an unknown noun included, as the bash orch.sh made it. The noun
-    is handed the arguments after it and that root."""
+    is handed the arguments after it, and that root when its row takes it."""
     root = checkout_root(Git() if git is None else git, os.environ if env is None else env)
     noun = (argv[0] if argv else "") or "help"
     name = ALIASES.get(noun, noun)
-    run = NOUNS.get(name)
-    if run is None:
+    row = NOUNS.get(name)
+    if row is None:
         die("unknown command: %s (run 'orch.sh help')" % noun)
-    if name in SIGPIPE_NOUNS:
+    run = _entry(row)
+    if row.sigpipe:
         return _sigpipe_as_bash(run, argv[1:], root)
     return run(argv[1:], root)
 
