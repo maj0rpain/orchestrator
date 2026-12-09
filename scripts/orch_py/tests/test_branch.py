@@ -228,7 +228,8 @@ def test_a_fresh_retire_renames_pushes_deletes_and_records_printing_the_new_name
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr()) == ((False, True, "true"), (NEW + "\n", ""))
+    assert (after(git), git.sent, capsys.readouterr()) == (
+        (False, True, "true"), [PUSH, DELETE], (NEW + "\n", ""))
 
 
 def test_a_local_only_branch_is_renamed_and_recorded_with_no_remote_step(capsys):
@@ -283,7 +284,8 @@ def test_a_resumed_retire_whose_old_name_origin_still_has_finishes_its_remote_st
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+    assert (after(git), git.sent, capsys.readouterr().out) == (
+        (False, True, "true"), [PUSH, DELETE], NEW + "\n")
 
 
 def test_a_resumed_retire_whose_old_name_origin_lacks_only_records(capsys):
@@ -355,7 +357,8 @@ def test_a_failed_delete_of_an_old_name_origin_no_longer_has_carries_on(capsys):
 
     branch_retire(git, B, NEW)
 
-    assert (after(git), capsys.readouterr().out) == ((False, True, "true"), NEW + "\n")
+    assert (after(git), git.sent, capsys.readouterr().out) == (
+        (False, True, "true"), [PUSH, DELETE], NEW + "\n")
 
 
 @pytest.mark.parametrize("recheck, message", [

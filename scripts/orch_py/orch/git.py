@@ -839,12 +839,8 @@ class Git:
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
 
-    # Branch retire's operations (orch.branch), run where the adapter runs.
-
-    def branch_exists(self, name: str) -> bool:
-        """Whether local branch <name> exists: `rev-parse --verify --quiet
-        refs/heads/<name>`."""
-        return self._run(["rev-parse", "--verify", "--quiet", "refs/heads/" + name]).returncode == 0
+    # Doctor's flow-upstream check's operation (orch.doctor), run where the
+    # adapter runs.
 
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
@@ -852,6 +848,13 @@ class Git:
         return self._output(
             ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
         ) or None
+
+    # Branch retire's operations (orch.branch), run where the adapter runs.
+
+    def branch_exists(self, name: str) -> bool:
+        """Whether local branch <name> exists: `rev-parse --verify --quiet
+        refs/heads/<name>`."""
+        return self._run(["rev-parse", "--verify", "--quiet", "refs/heads/" + name]).returncode == 0
 
     def branch_rename(self, old: str, new: str) -> Optional[GitFailure]:
         """`git branch -m <old> <new>`, its upstream moving with it: None when
