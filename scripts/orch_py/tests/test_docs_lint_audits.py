@@ -161,6 +161,14 @@ def test_an_opening_naming_the_brief_wrapped_and_a_brief_holding_the_rule_wrappe
     assert scan_quality_rule_home(str(tmp_path)) == []
 
 
+def test_an_opening_naming_the_brief_after_a_fenced_step_heading_is_spared(tmp_path):
+    write(tmp_path, TESTS, "# A", "", "```markdown", "## 1. Example", "```", "",
+          "Apply agents/orch-test-auditor.md.", "", "## 1. Scope")
+    write(tmp_path, AUDITOR, *BRIEF)
+
+    assert scan_quality_rule_home(str(tmp_path)) == []
+
+
 def test_a_brief_whose_brief_section_lacks_the_quality_rule_is_flagged(tmp_path):
     write(tmp_path, TESTS, "# A", "", "Apply agents/orch-test-auditor.md.", "", "## 1. Scope")
     write(tmp_path, AUDITOR, "# B", "", "## Brief", "", "Read the tests.", "",

@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.117
+
+`orch.sh branch retire <old> <new>` now asks origin whether it holds `<old>` before it renames anything, and runs its remote steps exactly when origin says yes. A never-pushed branch that tracks its base is no longer pushed to origin under its `-redo-<n>` name, and a branch pushed without `-u` is now moved on origin instead of leaving its old remote ref behind. When origin cannot be asked, a fresh retire now dies before the rename, with nothing changed, and names the rerun.
+
+## 7.3.116
+
+autopilot-up no longer reads a failed `docker compose ps` as "nothing there". A project whose `ps -q` fails is skipped as `busy: unknown (ps failed)`, as a failed busy probe is, so a transient docker error cannot end a live phase session; `--force` still recreates it and its summary ends `forced: killed unknown (ps failed)`. A failed `ps -a -q` still brings the project up, labelled `rebuilt` rather than `created`.
+
+## 7.3.115
+
+The docs linter now reads a Markdown line as a heading only outside a fenced code block. A `#`-led line in a fence - a bash comment, or a template line such as `## Filed` - no longer ends a section early, opens a section that does not exist, or stands in for a required heading that was deleted. This holds for the section and numbered-step readers, the required-headings rule and the audit skills' step headings, orch-audit-tests' opening, the host-capabilities `## Agent settings` and `## Fallbacks` search, and the CHANGELOG and changelog fragment rules' `## ` headings.
+
 ## 7.3.114
 
 Common's private fence-opener predicate is renamed `_opener_shaped`, for the shape it checks rather than a decision only `fenced` makes; the fence rule's behaviour does not change.
