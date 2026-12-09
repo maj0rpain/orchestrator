@@ -255,8 +255,9 @@ class _Scanner:
                     self.heredocs = []
             elif not quoted:
                 # The body line is scanned for its $(...) and backticks, then
-                # every piece of state the scan can write is put back: a << or
-                # a trailing \ inside them ends with the line, as bash reads it.
+                # the stack, the heredoc queue and the continuation flag are
+                # put back and the previous character cleared: a << or a
+                # trailing \ inside them ends with the line, as bash reads it.
                 base = len(self.stack)
                 queued = len(self.heredocs)
                 cont = self.cont
