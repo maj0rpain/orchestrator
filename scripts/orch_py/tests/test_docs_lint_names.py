@@ -1,6 +1,6 @@
 """The docs linter's names rules, orch.docs_lint.names, in process on
-tmp_path roots - git repos where a rule reads the tracked files: old skill and
-command names, commands named after a host built-in, old glossary names, the
+tmp_path roots - git repos where a rule reads the tracked files, save the one
+in no repository that makes the listing fail: old skill and command names, commands named after a host built-in, old glossary names, the
 skill directories' prefix and name lines, and backticked orch- names that
 resolve. Each test asserts only what a rule returns, or what a run of their
 registry checks prints and exits with."""
@@ -117,6 +117,7 @@ def test_history_tests_out_of_scope_notes_and_untracked_files_may_name_the_old_o
 
 def test_each_old_command_file_and_skill_directory_is_flagged_in_turn(tmp_path):
     root = tmp_path / "root"
+    git_repo(root)
     for path in ("commands/review-spec.md", "commands/plan.md", "commands/review.md",
                  "commands/status.md", "commands/doctor.md", "commands/improve-tests.md",
                  "commands/spec-review.md"):
@@ -131,6 +132,23 @@ def test_each_old_command_file_and_skill_directory_is_flagged_in_turn(tmp_path):
         "commands/doctor.md: old command file", "commands/improve-tests.md: old command file",
         "skills/orch-review-spec/: old skill directory", "skills/orch-plan/: old skill directory",
         "skills/orch-improve-tests/: old skill directory"]
+
+
+def test_a_root_in_no_repository_is_flagged_unchecked_and_the_file_checks_still_run(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    root = tmp_path / "root"
+    write(root, "commands/plan.md", raw="")
+    write(root, "skills/orch-x/SKILL.md", "Read `CONTEXT.md` first.")
+    (root / "skills/orch-plan").mkdir(parents=True)
+
+    assert scan_old_names(str(root)) == [
+        "./: git could not list its tracked files, so the old skill or command name scan is"
+        " unchecked",
+        "commands/plan.md: old command file", "skills/orch-plan/: old skill directory"]
+    assert scan_old_glossary_names(str(root)) == [
+        "skills/ agents/: git could not list its tracked files, so the old glossary name scan"
+        " is unchecked"]
 
 
 def test_a_root_with_no_old_name_is_spared(tmp_path):
