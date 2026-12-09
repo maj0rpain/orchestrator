@@ -2483,7 +2483,7 @@ def test_finished_side_checkouts_warn_with_their_remove_command_and_others_say_n
     dflow = sides.add("dflow", "orch/dflow-flow")
     hold_flow(Path(dflow), slug="dflow-flow", phase="done", branch="orch/dflow-flow", pr="62")
     sides.merged(seed, 62, "orch/dflow-flow", sha_of("dflow"))
-    sides.add("dun", "quick/22-dun", tip=sha_of("dun-follow-up"))
+    sides.add("dun", "quick/22-dun", sha=sha_of("dun-follow-up"))
     sides.merged(seed, 63, "quick/22-dun", sha_of("dun"))
     sides.git.seed("ancestry", sha_of("dun-follow-up"), sha_of("dun"), answer=False)
     dnd = sides.add("dnd", "orch/dnd-flow")
