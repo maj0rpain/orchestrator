@@ -645,6 +645,7 @@ def test_skills_only_copies_warn_once_per_store_with_every_host_s_install(
     ({"CLAUDECODE": "1"}, [ALL_INSTALLS[0], ALL_INSTALLS[1], ALL_INSTALLS[4]]),
     ({"JUNIE_EXTENSION_ROOT": "/j"}, [ALL_INSTALLS[2], ALL_INSTALLS[4]]),
     ({"ANTIGRAVITY_AGENT": "1"}, [ALL_INSTALLS[3], ALL_INSTALLS[4]]),
+    ({"ORCHESTRATOR_HOST": "vim", "CLAUDECODE": "1"}, ALL_INSTALLS),
 ])
 def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
         capsys, seed, tmp_path, extra, installs):

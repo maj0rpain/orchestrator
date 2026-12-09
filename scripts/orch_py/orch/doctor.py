@@ -47,7 +47,8 @@ from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
 from orch.git import Git
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store)
-from orch.host import flow_cmd, host_detect
+from orch.host import (ALL_HOSTS_INSTALL_LINES, HOSTS, NO_HOST_PLUGIN_ROOT_UNSET, Host, flow_cmd,
+                       host_detect, known_host)
 from orch.liveness import issue_alive
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
@@ -95,8 +96,8 @@ class Doctor:
         self.root = root
         self.pin = pin
         self.plugin = plugin
-        # The host check_host detected; "" for none, or one it does not know.
-        self.host = ""
+        # The known host check_host detected; None for none, or one it does not know.
+        self.host: Optional[Host] = None
         self._gh_of = gh_of
         self._gh_adapter = None
         self.oks = self.warns = self.fails = self.groups = 0
@@ -464,9 +465,10 @@ def check_default_branch(d: Doctor) -> None:
 # --- plugin environment ---------------------------------------------------------
 
 HOST_REF = "docs/host-capabilities.md"
-# Each host's column header in the capabilities reference.
-HOST_NAMES = {"claude": "Claude Code", "junie": "Junie CLI", "antigravity": "Antigravity CLI"}
-HOST_REMEDY = "export ORCHESTRATOR_HOST=claude    # or junie, antigravity"
+# The remedy that names the hosts: the first in table order set, the rest
+# offered after it.
+_FIRST_HOST, *_OTHER_HOSTS = HOSTS
+HOST_REMEDY = "export ORCHESTRATOR_HOST=%s    # or %s" % (_FIRST_HOST, ", ".join(_OTHER_HOSTS))
 CAPABILITY_HEADER = re.compile(r"\| *Capability *\|")
 
 
@@ -504,12 +506,13 @@ def check_host(d: Doctor) -> None:
         d.warn("host not detected - which capabilities are missing is unknown.")
         d.remedy(HOST_REMEDY)
         return
-    name = HOST_NAMES.get(detected)
-    if name is None:
+    row = known_host(d.env)
+    if row is None:
         d.warn("ORCHESTRATOR_HOST=%s names no supported host." % detected)
         d.remedy(HOST_REMEDY)
         return
-    d.host = detected
+    d.host = row
+    name = row.capabilities_column
     lacks = host_marked(d.plugin, name, "Fallback")
     unverified = host_marked(d.plugin, name, "Unverified")
     if not lacks + unverified:
@@ -523,28 +526,21 @@ def check_host(d: Doctor) -> None:
     d.warn("host: %s %s - fallbacks in %s" % (name, "; ".join(detail), HOST_REF))
 
 
-# What an unset CLAUDE_PLUGIN_ROOT means on each host: no remedy on any,
-# because nothing is broken - every skill falls back to the orch.sh two
-# directories above its own.
-PLUGIN_ROOT_UNSET = {
-    "junie": "CLAUDE_PLUGIN_ROOT unset - Junie expands it only in hooks; skills use the"
-             " relative path.",
-    "antigravity": "CLAUDE_PLUGIN_ROOT unset - Antigravity sets PLUGIN_ROOT only in hooks;"
-                   " skills use the relative path.",
-    "": "CLAUDE_PLUGIN_ROOT unset - only Claude Code sets it; skills use the relative path.",
-}
-
-
 def check_plugin_root(d: Doctor) -> None:
     """Only Claude Code sets CLAUDE_PLUGIN_ROOT, so whether its absence means
-    anything depends on the host check, which runs first."""
+    anything depends on the host check, which runs first. An unset one is
+    warned of on a host that sets it; elsewhere it is the host's note, with
+    no remedy, because nothing is broken - every skill falls back to the
+    orch.sh two directories above its own."""
     if d.env.get("CLAUDE_PLUGIN_ROOT", ""):
         d.ok("CLAUDE_PLUGIN_ROOT set")
-    elif d.host == "claude":
-        d.warn("CLAUDE_PLUGIN_ROOT is not set under Claude Code - orch.sh was run by hand, not"
-               " through a plugin command.")
+    elif d.host is None:
+        d.ok(NO_HOST_PLUGIN_ROOT_UNSET)
+    elif d.host.sets_plugin_root:
+        d.warn("CLAUDE_PLUGIN_ROOT is not set under %s - orch.sh was run by hand, not"
+               " through a plugin command." % d.host.name)
     else:
-        d.ok(PLUGIN_ROOT_UNSET.get(d.host, PLUGIN_ROOT_UNSET[""]))
+        d.ok(d.host.plugin_root_unset)
 
 
 # The user-level skill stores scanned whatever the host: the one the skills
@@ -617,23 +613,10 @@ def check_orch_sh(d: Doctor) -> None:
     if not found:
         d.ok("orch.sh: %s/scripts/orch.sh" % tilde(d.plugin, home))
         return
-    d.remedy(*ORCH_INSTALLS.get(d.host, ORCH_INSTALLS[""]))
-
-
-# The install remedy of a skills-only copy, naming only the detected host's
-# install method - every method with no host detected.
-_CLAUDE_INSTALL = ("Claude Code: /plugin marketplace add maj0rpain/orchestrator",
-                   "             /plugin install orchestrator@orchestrator")
-_JUNIE_INSTALL = ("Junie:       install maj0rpain/orchestrator as a Junie extension"
-                  " (unverified)",)
-_AGY_INSTALL = ("Antigravity: agy plugin install <path-to-orchestrator-clone>",)
-_AFTER_INSTALL = ("then remove the skills-only copy named above.",)
-ORCH_INSTALLS = {
-    "claude": _CLAUDE_INSTALL + _AFTER_INSTALL,
-    "junie": _JUNIE_INSTALL + _AFTER_INSTALL,
-    "antigravity": _AGY_INSTALL + _AFTER_INSTALL,
-    "": _CLAUDE_INSTALL + _JUNIE_INSTALL + _AGY_INSTALL + _AFTER_INSTALL,
-}
+    # The install remedy names only the known host's install method, every
+    # method with no known host.
+    installs = ALL_HOSTS_INSTALL_LINES if d.host is None else d.host.install_lines
+    d.remedy(*installs, "then remove the skills-only copy named above.")
 
 
 # --- repo config ----------------------------------------------------------------
