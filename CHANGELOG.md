@@ -1,5 +1,33 @@
 # Changelog
 
+## 7.3.138
+
+The `orch.sh` noun dispatch now registers each noun with one row of a noun table, which names its module and states whether a closed stdout pipe ends its run silently; the 32 hand-written lazy-import wrappers and the separate SIGPIPE noun set are gone. A run still loads only the noun it runs, and no noun's arguments, output, exit codes, messages or closed-pipe behaviour change.
+
+## 7.3.137
+
+The gh adapter's failure contract now has one path for an answer gh gave that does not parse. `Unparsed` is a kind of `GhFailed`, and every parse refusal in the adapter and its store-backed fake raises it. `gh_or_die` takes an optional `unparsed` message, so the callers that read an issue object or a branch's open PRs no longer need a second try block. An unparsed answer that no caller handles now dies with an `orch:` message instead of a Python traceback. No `orch:` message or exit code changes.
+
+## 7.3.136
+
+The Standards resolution moves out of the review noun into a concept module
+of its own, `orch.standards`, whose `standards_resolution` returns a record
+of the declaring file, the list and any rejected entry with its reason.
+`review standards` and doctor's Standards declaration check read that record,
+and doctor no longer imports the review noun. Every line either prints is
+unchanged.
+
+## 7.3.135
+
+`orch.sh`, the hooks and the docs linter start faster, with no change to any
+command's arguments, output, exit codes or `orch:` messages. `orch.sh` and
+every hook line run `python3 -S` and import only what the call uses; a hook
+call that is plainly out of scope returns before it decodes its payload; and
+one docs-lint run reads and lists each file once. On the machine measured, a
+hook call fell from about 30 ms to 11-17 ms, `orch.sh status` from 49 ms to
+26 ms, and the docs linter from 440 ms to 200 ms. The test suite's
+`scripts/test/all.sh` runs in about half the time.
+
 ## 7.3.134
 
 The version bump refuses a changelog.d/ it cannot list - missing (as when

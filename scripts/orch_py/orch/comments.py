@@ -58,10 +58,10 @@ def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]],
     try:
         raw = read(recorded_number(n))
         comments = normalised(raw)
-    except GhFailed as failed:
-        return None, gh_reason(failed.stderr)
     except Unparsed:
         return None, ""
+    except GhFailed as failed:
+        return None, gh_reason(failed.stderr)
     kept = trust.filter_comments(n, comments)
     for comment in kept:
         del comment["authorAssociation"]

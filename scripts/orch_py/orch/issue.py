@@ -36,7 +36,6 @@ from orch.common import (
 from orch.filed_finding import finding_untriaged, review_labels
 from orch.gh import (
     GhFailed,
-    Unparsed,
     adapter,
     gh_or_die,
     gh_reason,
@@ -119,10 +118,8 @@ class Issue:
     def published_json(self, n: str) -> str:
         """Issue #n as `fetch --json` publishes it, on one line, escaped as
         jq -c escapes it."""
-        try:
-            published = dict(gh_or_die("read issue #%s" % n, self.gh.issue_json, int(n)))
-        except Unparsed:
-            die("could not read issue #%s: it did not parse" % n)
+        published = dict(gh_or_die("read issue #%s" % n, self.gh.issue_json, int(n),
+                                   unparsed="could not read issue #%s: it did not parse" % n))
         kept = comments.trusted(self.gh, "read the comments of issue #%s" % n, n)
         published["comments"] = [
             {field: c.get(field) for field in ("author", "createdAt", "body")} for c in kept

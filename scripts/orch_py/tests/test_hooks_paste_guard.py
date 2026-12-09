@@ -505,6 +505,53 @@ def test_no_transcript_path_or_a_missing_transcript_allows(tmp_path, decide, ref
     assert decide(tmp_path / transcript if transcript else "") == "allow"
 
 
+# The early return before the payload is decoded looks for the transcript's
+# key in the payload's text, so a JSON escape that hides it must leave the
+# payload to the JSON reader.
+@pytest.mark.parametrize("leg, payload, refused", [
+    (paste_guard.main, ask_payload, "deny"), (paste_guard.stop_main, stop_payload, "block")],
+    ids=["ask", "stop"])
+def test_a_transcript_named_through_a_json_escaped_key_is_still_read(armed, leg, payload,
+                                                                     refused):
+    escaped = payload(armed).replace('"transcript_path"', '"transcript\\u005fpath"')
+
+    assert "transcript_path" not in escaped
+    assert decided(leg(escaped, NO_WAIT))[0] == refused
+
+
+@pytest.mark.parametrize("data, found", [
+    (b"abcdefgh", b"abcdefgh"), (b"abcd", b"abcd"), (b"xxxxxxxxabcd", b""),
+    (b"xxxxxxabcdxxxxxxxx", b""), (b"xxxxxxxxxxxxxabcd", b""), (b"xxxxxxxxabcx", None),
+    (b"xxxxxxxxxxxxxxxxxxxxabc", None), (b"abc", None), (b"", None),
+], ids=["one-full-chunk", "one-short-chunk", "second-chunk", "across-a-boundary",
+        "across-the-last-boundary", "absent-in-a-short-chunk", "absent", "absent-small", "empty"])
+def test_the_needle_search_finds_a_needle_wherever_the_chunks_cut_it(tmp_path, monkeypatch,
+                                                                     data, found):
+    monkeypatch.setattr(paste_guard, "_SCAN_CHUNK", 8)
+    (tmp_path / "t").write_bytes(data)
+    # A file shorter than one chunk comes back whole, to be scanned from
+    # memory; a longer one answers b"", to be scanned from the file.
+    expected = found if len(data) < 8 or found is None else b""
+
+    with open(tmp_path / "t", "rb") as handle:
+        assert paste_guard._file_contains(handle, b"abcd") == expected
+
+
+@pytest.mark.parametrize("decide, refused", LEGS)
+@pytest.mark.parametrize("chunk", [16, 1 << 30], ids=["from-the-file", "from-memory"])
+def test_a_transcript_scans_the_same_from_memory_and_from_the_file(
+        tmp_path, monkeypatch, views, decide, refused, chunk):
+    monkeypatch.setattr(paste_guard, "_SCAN_CHUNK", chunk)
+    armed = Transcript(tmp_path / "armed.jsonl").text("Running the lenses.").check(
+        "toolu_c1", "batch", views["batch"])
+    # A lone CR between an entry's tokens is JSON whitespace, and ends no line.
+    armed.path.write_bytes(armed.path.read_bytes().replace(b'{"type": ', b'{"type":\r'))
+    assert b"\r" in armed.path.read_bytes()
+    pasted = Transcript(tmp_path / "pasted.jsonl", copy_of=armed).text(BATCH_VIEW)
+
+    assert (decide(armed), decide(pasted)) == (refused, "allow")
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
 def test_an_unreadable_transcript_allows(armed):
     armed.path.chmod(0)

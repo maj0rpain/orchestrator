@@ -38,17 +38,14 @@ the gh adapter's rate-limit failure - uses alone.
 """
 from __future__ import annotations
 
-import io
-import json
 import os
-import re
-import shutil
 import sys
-import tempfile
 import time
-from contextlib import contextmanager, redirect_stderr
-from typing import (Any, Callable, Dict, Iterable, Iterator, List, NoReturn, Optional, Sequence,
-                    Tuple, Union)
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import (Any, Callable, Dict, Iterable, Iterator, List, NoReturn, Optional, Sequence,
+                        Tuple, Union)
 
 # The directory every checkout keeps the orchestrator's own files in.
 ORCH_DIR_NAME = ".orchestrator"
@@ -148,20 +145,22 @@ def canonical_number(text: str) -> str:
 
 # bash's [:space:], the ASCII whitespace set: the characters trim drops.
 SPACE = " \t\n\r\v\f"
-# SPACE as one regex character class.
-SPACE_CLASS = "[%s]" % re.escape(SPACE)
-
-# An integer as bash's test reads one for -eq, -gt and -lt: any run of
-# whitespace, a sign and ASCII digits, then any run of whitespace.
-_TEST_INTEGER = re.compile(SPACE_CLASS + "*([+-]?[0-9]+)" + SPACE_CLASS + "*")
+# SPACE as one regex character class (identical to "[%s]" % re.escape(SPACE),
+# spelled literally so importing orch.common does not pull in `re`).
+SPACE_CLASS = "[\\ \\\t\\\n\\\r\\\x0b\\\x0c]"
 
 
 def int_as_test_reads(text: str) -> Optional[int]:
     """<text> as bash's test reads an integer for -eq, -gt and -lt; None where
     test would refuse it ("integer expected"), as for an empty text, a word or
     a Python-only spelling such as `1_0`."""
-    match = _TEST_INTEGER.fullmatch(text)
-    return int(match.group(1), 10) if match else None
+    stripped = text.strip(SPACE)
+    if not stripped:
+        return None
+    digits = stripped[1:] if stripped[0] in "+-" else stripped
+    if not (digits.isdigit() and digits.isascii()):
+        return None
+    return int(stripped, 10)
 
 
 def plain_positive_number(text: str) -> bool:
@@ -193,20 +192,27 @@ def read_words(text: str, count: int) -> List[str]:
     rest = text.strip(IFS)
     words = []
     for _ in range(count - 1):
-        word = re.match(r"[^ \t\n]*", rest).group()
-        words.append(word)
-        rest = rest[len(word):].lstrip(IFS)
+        i = 0
+        n = len(rest)
+        while i < n and rest[i] not in IFS:
+            i += 1
+        words.append(rest[:i])
+        rest = rest[i:].lstrip(IFS)
     words.append(rest)
     return words
-
-
-_NUMBER = re.compile(r"[0-9]+\.?[0-9]*|\.[0-9]+")
 
 
 def is_number(text: str) -> bool:
     """Whether <text> is a non-negative decimal number: digits with at most
     one point, and not the point alone."""
-    return _NUMBER.fullmatch(text) is not None
+    if not text or not text.isascii():
+        return False
+    left, dot, right = text.partition(".")
+    if not dot:
+        return left.isdigit()
+    if "." in right:
+        return False
+    return bool(left or right) and (not left or left.isdigit()) and (not right or right.isdigit())
 
 
 def is_positive_number(text: str) -> bool:
@@ -244,6 +250,8 @@ def file_write_atomic(path: str, text: str, make_directory: bool = True) -> bool
     reader never sees half a file, and a failed write leaves the file as it
     was and no temporary file behind. Whether it succeeded - False, with
     <make_directory> False, when the directory is gone."""
+    import tempfile
+
     directory = os.path.dirname(path) or "."
     try:
         if make_directory:
@@ -261,9 +269,73 @@ def file_write_atomic(path: str, text: str, make_directory: bool = True) -> bool
     return True
 
 
+# Active run-scoped file read caches (bytes, raw text, lines), populated only
+# inside `with read_cache():` (e.g. a single docs_lint run). None otherwise, so
+# normal commands never retain stale reads across mutations.
+_READ_CACHE: Optional[Tuple[Dict[bytes, Optional[bytes]], Dict[bytes, Optional[str]],
+                            Dict[bytes, List[str]]]] = None
+
+
+class _ReadCacheContext:
+    """Context manager enabling a run-scoped cache for read_bytes, read_raw and
+    file_lines. Nested entries preserve the outer cache on exit."""
+
+    def __init__(self) -> None:
+        self._prev = None
+
+    def __enter__(self) -> "_ReadCacheContext":
+        global _READ_CACHE
+        self._prev = _READ_CACHE
+        _READ_CACHE = ({}, {}, {})
+        return self
+
+    def __exit__(self, *exc) -> None:
+        global _READ_CACHE
+        _READ_CACHE = self._prev
+
+
+def read_cache() -> _ReadCacheContext:
+    """Returns a context manager that caches read_bytes, read_raw and
+    file_lines for the duration of a read-only scan."""
+    return _ReadCacheContext()
+
+
+def _read_bytes_opt(path: Union[str, bytes]) -> Optional[bytes]:
+    """The file's raw bytes, or None on OSError; cached when read_cache() is
+    active."""
+    cache = _READ_CACHE
+    if cache is not None:
+        key = os.fsencode(path)
+        bytes_cache = cache[0]
+        if key in bytes_cache:
+            return bytes_cache[key]
+        try:
+            with open(path, "rb") as f:
+                data: Optional[bytes] = f.read()
+        except OSError:
+            data = None
+        bytes_cache[key] = data
+        return data
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
 def read_raw(path: str) -> Optional[str]:
     """The file's whole text, decoded as UTF-8 with surrogateescape so bytes
     that are not UTF-8 survive; None when it cannot be read."""
+    cache = _READ_CACHE
+    if cache is not None:
+        key = os.fsencode(path)
+        raw_cache = cache[1]
+        if key in raw_cache:
+            return raw_cache[key]
+        data = _read_bytes_opt(path)
+        text = None if data is None else data.decode("utf-8", "surrogateescape")
+        raw_cache[key] = text
+        return text
     try:
         with open(path, "rb") as f:
             return f.read().decode("utf-8", "surrogateescape")
@@ -299,11 +371,8 @@ def join_lines(lines: List[bytes]) -> bytes:
 def read_bytes(path: Union[str, bytes]) -> bytes:
     """The bytes of the file at <path>; none when it cannot be read, as head,
     grep and awk read no line of it."""
-    try:
-        with open(path, "rb") as f:
-            return f.read()
-    except OSError:
-        return b""
+    data = _read_bytes_opt(path)
+    return b"" if data is None else data
 
 
 def _run_of(text: str, char: str) -> int:
@@ -346,21 +415,32 @@ def fenced(lines: Iterable[str]) -> List[int]:
     is a bare run of the same character at least as long. Each line's CR and
     trailing blanks are ignored."""
     states = []
+    append = states.append
     fence_char = ""
     fence_len = 0
     for line in lines:
-        text, char, run = _fence_measure(line)
         if fence_char:
+            # A closer must begin with 0-3 spaces followed by fence_char.
+            if fence_char not in line[:4]:
+                append(IN_FENCE)
+                continue
+            text, char, run = _fence_measure(line)
             if char == fence_char and run >= fence_len and run == len(text):
                 fence_char = ""
-                states.append(FENCE_DELIMITER)
+                append(FENCE_DELIMITER)
             else:
-                states.append(IN_FENCE)
-        elif _opener_shaped(char, run):
-            fence_char, fence_len = char, run
-            states.append(FENCE_DELIMITER)
+                append(IN_FENCE)
         else:
-            states.append(0)
+            # An opener must contain at least three backticks or tildes.
+            if "```" not in line and "~~~" not in line:
+                append(0)
+                continue
+            text, char, run = _fence_measure(line)
+            if _opener_shaped(char, run):
+                fence_char, fence_len = char, run
+                append(FENCE_DELIMITER)
+            else:
+                append(0)
     return states
 
 
@@ -385,6 +465,16 @@ def frontmatter_end(lines: Sequence[str]) -> int:
 def file_lines(path: str) -> List[str]:
     """The lines of the file at <path> as bash's `read -r` loop reads them,
     a last line with no newline included; none when it cannot be read."""
+    cache = _READ_CACHE
+    if cache is not None:
+        key = os.fsencode(path)
+        lines_cache = cache[2]
+        cached = lines_cache.get(key)
+        if cached is not None:
+            return list(cached)
+        lines = lines_of(read_raw(path) or "")
+        lines_cache[key] = lines
+        return list(lines)
     return lines_of(read_raw(path) or "")
 
 
@@ -447,6 +537,8 @@ def text_file_append(path: str, text: str, unappended: str) -> None:
 def copy_or_die(source: str, target: str, uncopied: str) -> None:
     """cp <source> <target>: the file's bytes copied over whatever <target>
     held. Dies with <uncopied> when it cannot be copied."""
+    import shutil
+
     try:
         shutil.copyfile(source, target)
     except OSError:
@@ -485,6 +577,8 @@ def rm_rf_or_raise(path: str) -> None:
     holds; nothing there is no failure, but a path there that cannot be
     removed raises its OSError - unlike rm_rf_or_die, which dies."""
     if os.path.isdir(path) and not os.path.islink(path):
+        import shutil
+
         shutil.rmtree(path)
     else:
         rm_f_or_raise(path)
@@ -521,6 +615,8 @@ def move_files_aside(directory: str, dest: str, what: str, names: Sequence[str])
     if any(os.path.exists(os.path.join(dest, name)) for name in names):
         die("%s already holds %s - refusing to overwrite it" % (dest, what))
     mkdir_p_or_die(dest, "could not create " + dest)
+    import shutil
+
     for name in names:
         source = os.path.join(directory, name)
         if os.path.exists(source):
@@ -530,27 +626,57 @@ def move_files_aside(directory: str, dest: str, what: str, names: Sequence[str])
                 die("could not move %s into %s" % (source, dest))
 
 
-@contextmanager
+class _TempTextFile:
+    """Context manager backing temp_text_file without importing contextlib or
+    tempfile at module load."""
+
+    def __init__(
+        self,
+        text: str,
+        unmade: str,
+        unwritten: str,
+        mkstemp: Optional[Callable[[], Tuple[int, str]]] = None,
+    ) -> None:
+        self._text = text
+        self._unmade = unmade
+        self._unwritten = unwritten
+        self._mkstemp = mkstemp
+        self._path = ""
+
+    def __enter__(self) -> str:
+        mkstemp = self._mkstemp
+        if mkstemp is None:
+            import tempfile
+
+            mkstemp = tempfile.mkstemp
+        try:
+            fd, path = mkstemp()
+        except OSError:
+            die(self._unmade)
+        self._path = path
+        try:
+            text_file_write(fd, self._text, self._unwritten)
+        except BaseException:
+            os.remove(path)
+            raise
+        return path
+
+    def __exit__(self, *exc) -> None:
+        os.remove(self._path)
+
+
 def temp_text_file(
     text: str,
     unmade: str,
     unwritten: str,
-    mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp,
-) -> Iterator[str]:
+    mkstemp: Optional[Callable[[], Tuple[int, str]]] = None,
+) -> _TempTextFile:
     """Yields the path of a temporary file, made by <mkstemp>, holding
     <text> as UTF-8 - surrogateescape, so bytes read that way come back as
     they were - and removes it on exit, a death included. Dies with <unmade>
     when the file cannot be made, and with <unwritten> when it cannot be
     written."""
-    try:
-        fd, path = mkstemp()
-    except OSError:
-        die(unmade)
-    try:
-        text_file_write(fd, text, unwritten)
-        yield path
-    finally:
-        os.remove(path)
+    return _TempTextFile(text, unmade, unwritten, mkstemp)
 
 
 def jq_tostring(value: Any) -> str:
@@ -560,6 +686,8 @@ def jq_tostring(value: Any) -> str:
     escaped, as jq escapes it."""
     if isinstance(value, str):
         return value
+    import json
+
     # Python's encoder leaves DEL as it is; a DEL can only stand inside a
     # string.
     text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
@@ -607,8 +735,9 @@ def state_word(state: str) -> str:
 
 # bash's tr '[:upper:]' '[:lower:]', which lowercases ASCII letters alone.
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-# A run of anything but a slug's characters, one hyphen in a slug.
-_SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
+# A run of anything but a slug's characters, one hyphen in a slug (compiled on
+# first use so importing orch.common does not pull in `re`).
+_SLUG_SEPARATORS = None
 
 
 def normalize_slug(text: str) -> str:
@@ -617,6 +746,11 @@ def normalize_slug(text: str) -> str:
     hyphen, hyphens trimmed. Like bash's sed it reads <text> a line at a time,
     so a newline survives, and trailing newlines go as $(...) drops them. Dies
     when nothing survives."""
+    global _SLUG_SEPARATORS
+    if _SLUG_SEPARATORS is None:
+        import re
+
+        _SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
     lines = [_SLUG_SEPARATORS.sub("-", line.translate(_ASCII_LOWER)).strip("-")
              for line in text.split("\n")]
     slug = "\n".join(lines).rstrip("\n")
@@ -657,10 +791,10 @@ def exclude_line(lines: Sequence[str], git) -> None:
     first, so the first line added is never glued onto the user's pattern.
     Does nothing when none is missing; dies naming the missing lines and the
     file when the write fails."""
-    missing = exclude_missing(lines, git)
+    path = _exclude_file(git)
+    missing = _exclude_missing_at(lines, path)
     if not missing:
         return
-    path = _exclude_file(git)
     added = "".join(line + "\n" for line in missing).encode("utf-8", "surrogateescape")
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -675,13 +809,17 @@ def exclude_line(lines: Sequence[str], git) -> None:
         die("cannot add %s to the git exclude file %s" % (list_join(missing), path))
 
 
+def _exclude_missing_at(lines: Sequence[str], path: str) -> List[str]:
+    text = read_raw(path)
+    present = set() if text is None else set(text.split("\n"))
+    return [line for line in lines if line and line not in present]
+
+
 def exclude_missing(lines: Sequence[str], git) -> List[str]:
     """Each of the non-empty <lines> the clone's shared info/exclude, read
     through the git adapter <git>, lacks as a whole line, in order: every one
     when the file cannot be read."""
-    text = read_raw(_exclude_file(git))
-    present = set() if text is None else set(text.split("\n"))
-    return [line for line in lines if line and line not in present]
+    return _exclude_missing_at(lines, _exclude_file(git))
 
 
 def tree_status(git, path: str) -> Tuple[Optional[str], str]:
@@ -725,6 +863,9 @@ def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:
     (its answer, or None when it died; its stderr, byte for byte; 0, or the
     exit it died with). For a caller that words a callee's failure as its
     own, its message quoted through err_line."""
+    import io
+    from contextlib import redirect_stderr
+
     err = io.StringIO()
     try:
         with redirect_stderr(err):

@@ -168,22 +168,28 @@ def bare_bullet(exceptions: List[str]) -> str:
     return "\n".join(found)
 
 
+_TABLE_NOUN = re.compile(SPACE_CLASS + r"*\|" + SPACE_CLASS + r"*`([^`]+)`")
+
+
 def scan_cli_nouns(root: str) -> List[str]:
     """Each routed noun in neither the Current nouns table nor the Exceptions
     section, and each verb out of step with its noun's row or Exceptions."""
     lines = file_lines(root + "/" + CONVENTIONS)
-    table = [line for line in md_section(lines, "## Current nouns") or []
-             if TABLE_ROW.match(line)]
+    rows_by_noun = {}
+    for line in md_section(lines, "## Current nouns") or []:
+        if TABLE_ROW.match(line):
+            match = _TABLE_NOUN.match(line)
+            if match and match.group(1) not in rows_by_noun:
+                rows_by_noun[match.group(1)] = line
     exception_lines = md_section(lines, "## Exceptions") or []
     exceptions = "\n".join(exception_lines)
     bare = bare_bullet(exception_lines)
     found: List[str] = []
     for noun in routed_nouns():
         verbs = noun_verbs(noun)
-        head = re.compile(SPACE_CLASS + "*\\|" + SPACE_CLASS + "*`" + re.escape(noun) + "`")
-        row = next((line for line in table if head.match(line)), "")
+        row = rows_by_noun.get(noun, "")
         if not row:
-            if not re.search("`" + re.escape(noun) + "[` ]", exceptions):
+            if not ("`%s`" % noun in exceptions or "`%s " % noun in exceptions):
                 found.append("%s: routed noun %s is in neither the Current nouns table nor"
                              " Exceptions" % (CONVENTIONS, noun))
                 continue

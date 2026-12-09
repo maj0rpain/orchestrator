@@ -30,9 +30,10 @@ from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Seq
 
 from orch.base import LookupAdapters, base_in_effect, default_branch, recorded_base_of
 from orch.branch import branch_issue_of
-from orch.checkout import (checkout_branch, checkout_gitdir_into, checkout_has_flow,
+from orch.checkout import (SIDE_CHECKOUT_MARKER, checkout_branch, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
-                           main_checkout_or_die, refuse_ticket_worktrees)
+                           main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
+                           side_checkout_marker)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
                          exclude_orch_dirs, file_write_atomic, first_line, mkdir_p_or_die,
                          normalize_slug, plain_number, read_text, require_clean_tree, state_word,
@@ -43,8 +44,9 @@ from orch.git import Git, git_failed
 from orch.repo import RepoPin
 from orch.trust import trust_filter_prs
 
-# The ownership marker's file name, in the worktree's own git folder.
-SIDE_CHECKOUT_MARKER = "orchestrator-side-checkout"
+# SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
+# defined in orch.checkout and re-exported here so checkout_classify does not
+# import this module.
 
 # The top-level entries under .orchestrator/ that belong to no flow, which
 # archive_flow leaves in place: the archive itself, the side checkouts, the
@@ -66,24 +68,6 @@ SIDE_CHECKOUT_MARKER = "orchestrator-side-checkout"
 # classified by it.
 FLOW_LESS_ENTRIES = ("archive", "checkouts", "spec-review", "review-pass", "audit",
                      "autopilot", "breakdown", "reports", "verification", "wait")
-
-
-def side_checkout_marked(gitdir: str) -> bool:
-    """Whether the git folder <gitdir> holds the ownership marker - the one
-    place the marker's presence is tested."""
-    return os.path.isfile(os.path.join(gitdir, SIDE_CHECKOUT_MARKER))
-
-
-def side_checkout_marker(git, path: str) -> Optional[str]:
-    """The ownership marker's path for the worktree at <path>; None when it
-    carries none. The git folder comes from the worktree's own git pointer
-    (checkout_gitdir_into), so a worktree costs no git process; only a
-    pointer that cannot be read that way asks git, through the adapter
-    <git>."""
-    gitdir = checkout_gitdir_into(git, path)
-    if gitdir is None or not side_checkout_marked(gitdir):
-        return None
-    return os.path.join(gitdir, SIDE_CHECKOUT_MARKER)
 
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
@@ -283,11 +267,11 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
     base = recorded_base_of(git, branch, default)
     try:
         listed = gh.prs_merged(branch, base)
-    except GhFailed as failed:
-        return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     except Unparsed:
         return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
                        % (branch, base)), branch
+    except GhFailed as failed:
+        return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     prs = trust_filter_prs(branch, listed)
     if not prs:
         return Verdict(NOT_FINISHED, "no merged PR from %s into %s" % (branch, base)), branch

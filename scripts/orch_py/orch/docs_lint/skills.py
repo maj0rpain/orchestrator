@@ -101,13 +101,17 @@ def scan_required_headings(root: str,
     heading."""
     found: List[str] = []
     last, prev = "", 0
+    heading_lines: dict = {}
     for name, heading in pairs:
         if not name:
             continue
         if name != last:
             last, prev = name, 0
-        lines = file_lines(root + "/" + name)
-        number = next((n for n, line in unfenced_lines(lines) if line == heading), 0)
+            heading_lines = {}
+            for n, line in unfenced_lines(file_lines(root + "/" + name)):
+                if line.startswith("#") and line not in heading_lines:
+                    heading_lines[line] = n
+        number = heading_lines.get(heading, 0)
         if not number:
             found.append("%s: missing required heading: %s" % (name, heading))
         elif number < prev:
