@@ -16,12 +16,16 @@ a trailing-`|` line continuation.
 
 An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
 included, opens a substitution frame, closed by its matching `)` or the next
-unescaped backtick, after which the double quote resumes (#5077). The frame's
-characters go into the unquoted text, its backticks as `(` and `)` and each
-newline as `;`, while a quoted span inside it is replaced by a space, its own
-substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
-and `|` are plain characters, so a heredoc body or a comment inside a
-double-quoted substitution is read as code: an accepted false deny.
+unescaped backtick, after which the double quote resumes (#5077); a `)` that
+ends a case pattern closes no frame. The frame's characters go into the
+unquoted text, its backticks as `( ` and ` )` and each newline as `;`, while a
+quoted span inside it is replaced by a space, its own substitutions walked in
+turn. A frame splits no part, and inside it `#`, `<<` and `|` are plain
+characters, so a heredoc body or a comment inside a double-quoted substitution
+is read as code: an accepted false deny. An accepted false negative beside it:
+a `)` in such a comment or heredoc body closes the frame early, so the double
+quote resumes and the code after it reads as quoted text (`echo "$(echo a # )`
+newline `pgrep x)"`).
 
 The walker carries the open compounds across its part splits (#3049): they
 open at `{`, `(`, `if`, `while`, `until`, `for`, `select` and `case` and close
@@ -41,9 +45,10 @@ or `<<-`, quotes removed), and a `<<` inside arithmetic - while the depth
 carried across parts (each one's `((` minus `))`, stopped at 0 at a split)
 plus the current part's count is above 0 - is a shift and opens no heredoc.
 
-This is a faithful port of the bash walker, character by character: it is not
-built on shlex, which knows no heredocs or compound commands and would change
-which commands the hook denies. No external command.
+The walker began as a port of the bash walker, character by character, and
+now also reads double-quoted substitutions as code (#5077). It is not built on
+shlex, which knows no heredocs or compound commands and would change which
+commands the hook denies. No external command.
 """
 from __future__ import annotations
 
@@ -74,6 +79,11 @@ _QUOTES = ("'", '"')
 # characters are code, kept in the unquoted text.
 _PAREN = "("
 _BACKTICK = "`"
+# A backtick frame's opener and closer in the unquoted text, padded so they
+# never join a neighbouring parenthesis into a `((` or `))`, which reads as
+# arithmetic.
+_BACKTICK_OPENER = "( "
+_BACKTICK_CLOSER = " )"
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
 # single quotes, inside double quotes, inside a `$(` and inside backticks.
@@ -226,8 +236,9 @@ class _Compounds:
 class _Walk:
     """One walk's state: the part being read, its unquoted text and head,
     where the part's last backslash escape ended, the arithmetic depth and the
-    open compounds carried across parts, and the frames open, innermost
-    last: quotes, and the substitutions inside double quotes."""
+    open compounds carried across parts, the frames open, innermost last:
+    quotes, and the substitutions inside double quotes, and the open
+    compounds of the part's unquoted text read so far."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -238,6 +249,8 @@ class _Walk:
         self.arith = 0
         self.compounds = _Compounds()
         self.frames = []
+        self.code = _Compounds()
+        self.code_read = 0
 
     def call(self) -> bool:
         """Calls the test with the part, its unquoted text, its head (the
@@ -253,6 +266,8 @@ class _Walk:
         self.arith = max(0, self.arith + arith_count(self.unquoted))
         self.part = self.unquoted = ""
         self.escape_end = None
+        self.code = _Compounds()
+        self.code_read = 0
         return hit
 
     def add(self, text: str) -> None:
@@ -294,7 +309,7 @@ class _Walk:
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
         elif c == _BACKTICK:
-            self.open_frame(_BACKTICK, c, "(")
+            self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         else:
             self.part += c
         return i + 1
@@ -302,16 +317,30 @@ class _Walk:
     def read_substitution(self, c: str) -> None:
         """Reads <c>, a backtick, `(` or `)` that no run took inside a
         substitution frame: a backtick closes a backtick frame, or opens one
-        inside a `$(`, written to the unquoted text as `)` and `(`; a `(`
-        opens a frame and a `)` closes one."""
+        inside a `$(`, written to the unquoted text as `)` and `(`, padded; a
+        `(` opens a frame and a `)` closes one, unless it ends a case
+        pattern."""
         if c == _BACKTICK and self.frame() == _BACKTICK:
-            self.close_frame(c, ")")
+            self.close_frame(c, _BACKTICK_CLOSER)
         elif c == _BACKTICK:
-            self.open_frame(_BACKTICK, c, "(")
+            self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         elif c == "(":
             self.open_frame(_PAREN, c, c)
+        elif self.ends_case_pattern():
+            self.add(c)
         else:
             self.close_frame(c, c)
+
+    def ends_case_pattern(self) -> bool:
+        """Whether a `)` read now inside a `(` frame ends a case pattern
+        rather than closing the frame: the part's unquoted text so far leaves
+        a `case` as its innermost open compound. The text is read on from the
+        last such `)`, so the walk stays linear; a `)` ends a word and puts
+        the next in command position, so reading from one reads as one scan
+        would."""
+        self.code.scan(self.unquoted[self.code_read:])
+        self.code_read = len(self.unquoted)
+        return self.code.open.endswith(_OPENERS["case"])
 
     def comment_starts(self, line_start: bool) -> bool:
         """Whether an unquoted `#` read now starts a comment: it is at

@@ -115,6 +115,7 @@ def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     'while [ -n "$(pgrep -f worker)" ]; do sleep 5; done', 'x="${y:-$(pgrep z)}"',
     'echo "$(echo "a b") $(pkill x)"', 'x="$(echo a\npgrep -f b)"',
     'echo "$(( $(pgrep -c x) + 1 ))"', 'x="$(cat <<EOF\npgrep x\nEOF\n)"',
+    'x="$(case $a in a) pgrep x;; esac)"',
 ], ids=shown)
 def test_a_pgrep_or_pkill_word_in_a_double_quoted_substitution_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -292,7 +293,7 @@ def test_a_reader_inside_an_open_compound_passes(command):
     "find . -exec echo {} \\; ; cat", "echo if; cat", "for x in if fi; do :; done; cat",
     "echo \\(; cat", "echo '('; cat", "echo a # (\ncat", "cat <<EOF\n{\nEOF\ncat",
     "cat | { read a; }", "echo x | ( y=${z%)}; cat", 'x="$(if a; then b; fi)"; cat',
-    'x="`a; if b; then c; fi`"; cat',
+    'x="`a; if b; then c; fi`"; cat', 'x="$(case $a in a) echo;; esac)"; cat',
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
