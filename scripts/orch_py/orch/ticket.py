@@ -54,11 +54,12 @@ from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 from orch import comments
 from orch.branch import discard_own_branch_work
 from orch.branch_record import branch_issue_of, branch_record
+from orch.breakdown_save_point import BreakdownSavePoint
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_write_atomic,
                          lines_of, lines_print, mkdir_p_or_die, nonempty_file, plain_number,
-                         read_raw, require_clean_tree, rm_f_or_die, rm_rf_or_die, state_word,
+                         read_raw, require_clean_tree, rm_f_or_die, state_word,
                          stdout_write, subshell, temp_text_file, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
@@ -461,10 +462,6 @@ def ticket_retire(gh, parent: str, root: str) -> None:
     parent's own saved report dropped, every `## Ticket` section cut from its
     body and its breakdown save point removed. A breakdown already retired
     writes nothing. Any GitHub failure dies."""
-    # Imported here, not at the top: the breakdown noun imports this module,
-    # and only this one path lookup reaches back.
-    from orch.breakdown import breakdown_dir
-
     subs = ticket_sub_issues(gh, parent)
     parent = canonical_number(parent)
     message, old_message = RETIRED % parent, RETIRED_BY_REDO % parent
@@ -489,8 +486,7 @@ def ticket_retire(gh, parent: str, root: str) -> None:
                        "remove the ## Ticket section from #" + parent, strip_ticket_sections)
     # The save point goes with it, so `breakdown state` never reads a retired
     # breakdown as complete.
-    rm_rf_or_die(breakdown_dir(root, parent),
-                 "could not remove the breakdown save point of #" + parent)
+    BreakdownSavePoint(root, parent).remove()
 
 
 def flag_value_once(usage: str, given: bool, left: int) -> None:

@@ -49,13 +49,12 @@ class DefaultBranch(NamedTuple):
 
 class LookupAdapters:
     """The default-branch lookup's adapters, carried whole through it and
-    every reader on it: the gh adapter, which the maker <gh_of> makes at the
-    first gh() call and which is kept from then on, the git adapter <git>
-    and the repo pin <pin>."""
+    every reader on it: the gh adapter's maker <gh_of>, memoised, so it makes
+    the adapter at the first gh() call and answers that one from then on, the
+    git adapter <git> and the repo pin <pin>."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
-        self._gh: Any = None
         self.git = git
         self.pin = pin
 
@@ -69,10 +68,9 @@ class LookupAdapters:
         return cls(adapter_of(gh, env, pin), git, pin)
 
     def gh(self) -> Any:
-        """The gh adapter, made at the first call and kept."""
-        if self._gh is None:
-            self._gh = self._gh_of()
-        return self._gh
+        """The gh adapter, as the memoised maker answers it: made at the
+        first call, the same one at every later call."""
+        return self._gh_of()
 
 
 def default_branch(adapters: LookupAdapters) -> DefaultBranch:

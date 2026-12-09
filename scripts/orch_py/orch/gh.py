@@ -31,6 +31,7 @@ is set, else the real adapter.
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -1856,9 +1857,11 @@ def adapter(
 def adapter_of(gh, env: Mapping[str, str], pin: Optional[RepoPin] = None) -> Callable[[], object]:
     """A noun's gh adapter, made at its first GitHub call: a callable
     answering <gh> when a test handed one in, else adapter(<env>, pin=<pin>)
-    - made afresh at each call, so an op that makes no GitHub call makes
-    none."""
+    - made at the first call and answered from then on, so a limit setting
+    made through one call is seen through every later one, and an op that
+    makes no GitHub call makes none."""
 
+    @functools.cache
     def gh_of():
         return gh if gh is not None else adapter(env, pin=pin)
 

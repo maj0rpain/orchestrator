@@ -52,7 +52,7 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Callable, Iterator, List, Mapping, Optional, Sequence, Set,
+from typing import (Any, Callable, Iterator, List, Mapping, Optional, Sequence, Set,
                     Tuple, TypeVar)
 
 from orch import comments
@@ -121,20 +121,22 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
 
 
 class DefaultOnce:
-    """The gh adapter <gh>, its default-branch answer - or failure - asked
-    of GitHub once and kept, as the bash lookup kept it for the process. Every other operation is <gh>'s own."""
+    """The gh adapter its maker <gh_of> answers, called at each use, its
+    default-branch answer - or failure - asked of GitHub once and kept, as
+    the bash lookup kept it for the process. Every other operation is the
+    adapter's own."""
 
-    def __init__(self, gh) -> None:
-        self._gh = gh
+    def __init__(self, gh_of: Callable[[], Any]) -> None:
+        self._gh_of = gh_of
         self._answer: Optional[Tuple[str, Optional[GhFailed]]] = None
 
     def __getattr__(self, name: str):
-        return getattr(self._gh, name)
+        return getattr(self._gh_of(), name)
 
     def repo_default_branch(self, repo: str) -> str:
         if self._answer is None:
             try:
-                self._answer = (self._gh.repo_default_branch(repo), None)
+                self._answer = (self._gh_of().repo_default_branch(repo), None)
             except GhFailed as failed:
                 self._answer = ("", failed)
         answer, failed = self._answer
@@ -146,15 +148,15 @@ class DefaultOnce:
 class _Run:
     """One pr command's adapters and environment: adapters, the
     default-branch lookup's (LookupAdapters) - the git adapter, the repo pin
-    resolved once, and the gh adapter, made at its first call and kept, its
-    default-branch answer asked once (DefaultOnce) - and env, the
-    environment."""
+    resolved once, and the gh adapter, made at its first call by its
+    memoised maker, its default-branch answer asked once (one DefaultOnce)
+    - and env, the environment."""
 
     def __init__(self, gh, git, env: Mapping[str, str]) -> None:
         self.env = env
         pin = RepoPin(env, git)
-        gh_of = adapter_of(gh, env, pin=pin)
-        self.adapters = LookupAdapters(lambda: DefaultOnce(gh_of()), git, pin)
+        once = DefaultOnce(adapter_of(gh, env, pin=pin))
+        self.adapters = LookupAdapters(lambda: once, git, pin)
 
     @property
     def git(self):
@@ -162,8 +164,8 @@ class _Run:
         return self.adapters.git
 
     def gh(self):
-        """The gh adapter the lookup's adapters hold, made at the first
-        call."""
+        """The gh adapter the lookup's memoised maker answers, made at the
+        first call."""
         return self.adapters.gh()
 
     def default(self) -> str:
