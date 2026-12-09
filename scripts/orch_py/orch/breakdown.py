@@ -1,13 +1,10 @@
 """The breakdown concept's module: the breakdown noun (ADR-0067), a spec's
 approved ticket breakdown kept as a save point so a spec phase that died
-mid-publish finishes it on restart, and where that save point lives, which the
-ticket module's retire reaches too.
+mid-publish finishes it on restart. The save point - its layout, its numbers
+file's rules, the state it says and its removal - lives in
+orch/breakdown_save_point.py, which this module reads and writes it through.
 
-The save point is .orchestrator/breakdown/<parent>/: draft.md, the approved
-draft; numbers, one `<k> <number> created|linked` line per ticket, the last
-line for <k> winning; and published, the marker written last - the layout
-the bash noun wrote, so a save point it left mid-publish is finished here. The
-draft has one block per ticket, in draft order:
+The draft has one block per ticket, in draft order:
 
     @@ ticket <k> <title>
     @@ blocked-by <k>,<k>,...      (optional; blockers by draft position)
@@ -17,11 +14,8 @@ draft has one block per ticket, in draft order:
 It is parsed in memory by a copy of the awk parser the bash noun had, gone
 since the noun's cutover, with its messages and line numbers. Positions are
 text, in their canonical form (canonical_number) from the moment they are
-read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike.
-The save point's numbers file positions are read in canonical form too, when
-they are plain numbers, so a record an older version wrote as 01 is found for
-position 1; a position field that is not a plain number is kept as written and
-matches no draft position.
+read, so 01 and 1 are one position in `@@ ticket` and `@@ blocked-by` alike,
+as they are in the save point's numbers file.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
 and `orch:` messages: publish dies with 1, state with 2, an unknown op with
@@ -31,8 +25,9 @@ against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
 numbers record `01 <n> created` for position 1 and prints <n> once. The other
 is a save point file or draft file that exists but cannot be read: where bash
-read it as empty, publish dies `could not read <path>` before any GitHub call
-(_read_or_die), so a rerun never creates a ticket twice.
+read it as empty, publish dies `could not read <path>` before any GitHub call.
+Publish's read of the given draft file follows the save point module's rule
+for that (read_or_die).
 """
 from __future__ import annotations
 
@@ -40,10 +35,9 @@ import os
 import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
 
-from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, canonical_number, die,
-                         file_write_atomic, is_at_line, lines_of, lines_print, mkdir_p_or_die,
-                         plain_number, read_raw, read_words, temp_text_file, text_file_append,
-                         text_file_write, without_cr)
+from orch.breakdown_save_point import BreakdownSavePoint, read_or_die
+from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line, lines_of,
+                         lines_print, plain_number, temp_text_file, without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -55,11 +49,6 @@ from orch.triage_labels import TriageLabels
 OPS = "publish|state"
 
 MALFORMED = "the breakdown draft is malformed: "
-
-
-def breakdown_dir(root: str, n: str) -> str:
-    """Spec issue <n>'s breakdown save point under the checkout at <root>."""
-    return "%s/%s/breakdown/%s" % (root, ORCH_DIR_NAME, n)
 
 
 class DraftTicket(NamedTuple):
@@ -174,69 +163,6 @@ def breakdown_order(tickets: List[DraftTicket]) -> Tuple[List[str], Dict[str, Li
     return order, blockers
 
 
-def _read_or_die(path: str) -> str:
-    """The text of the save point file or draft file at <path>; "" when it
-    does not exist. Dies `could not read <path>` when it exists but cannot
-    be read, as the Round directory's applied-log read does, so a rerun
-    never takes an unreadable record for none and creates a ticket twice."""
-    text = read_raw(path)
-    if text is not None:
-        return text
-    if os.path.exists(path):
-        die("could not read " + path)
-    return ""
-
-
-def breakdown_number(numbers: str, k: str) -> Tuple[str, str]:
-    """The number and status of the last line for position <k> in the
-    numbers file, both "" when there is none or the file is missing; dies
-    when it exists but cannot be read (_read_or_die). A
-    line's position field is read in canonical form when it is a plain
-    number, so a record an older version wrote as 01 is position 1; any
-    other field is kept as written and matches no draft position. Read
-    afresh at each call: a ticket's publish appends to it mid-loop."""
-    found = ("", "")
-    for line in lines_of(_read_or_die(numbers)):
-        field, n, status = read_words(line, 3)
-        position = canonical_number(field) if plain_number(field) else field
-        if position == k:
-            found = (n, status)
-    return found
-
-
-def breakdown_record(numbers: str, k: str, n: str, status: str) -> None:
-    """One `<k> <n> <status>` line appended to the numbers file; a failed
-    write dies."""
-    text_file_append(numbers, "%s %s %s" % (k, n, status),
-                     "could not write ticket #%s's %s record to %s" % (n, status, numbers))
-
-
-def _save_draft(text: str, directory: str, saved: str) -> None:
-    """The given draft's <text> saved as the save point's draft.md, written
-    atomically (file_write_atomic)."""
-    mkdir_p_or_die(directory, "could not create " + directory)
-    if not file_write_atomic(saved, text, make_directory=False):
-        die("could not save the breakdown draft to " + saved)
-
-
-def _first_numbers(numbers: str) -> List[str]:
-    """The first number recorded for each position, in the order the
-    positions first appear in the numbers file, as bash's
-    `awk '!seen[$1]++ { print $2 }'` prints them. A line's position field
-    is read in canonical form when it is a plain number, so 01 and 1 are one
-    position; any other field is kept as written and matches no draft
-    position. Dies when the file exists but cannot be read (_read_or_die)."""
-    seen = set()
-    out = []
-    for line in lines_of(_read_or_die(numbers)):
-        field, n, _ = read_words(line, 3)
-        position = canonical_number(field) if plain_number(field) else field
-        if position not in seen:
-            seen.add(position)
-            out.append(n)
-    return out
-
-
 _T = TypeVar("_T")
 
 
@@ -254,33 +180,33 @@ def publish(args: List[str], gh_of, root: str) -> int:
     created, linked as a sub-issue of <parent> with its blocking edges, and
     verified, in publishing order; then the published marker, and the
     numbers printed in the order the numbers file first records them
-    (_first_numbers). A saved draft wins over the one given; with none, the
-    given draft is parsed and ordered before it is saved, so a malformed or
-    cyclic draft saves nothing. Every failure dies with 1."""
+    (BreakdownSavePoint.first_numbers). A saved draft wins over the one
+    given; with none, the given draft is parsed and ordered before it is
+    saved, so a malformed or cyclic draft saves nothing. Every failure dies
+    with 1."""
     if len(args) != 2:
         die("usage: orch.sh breakdown publish <parent> <draft-file>")
     parent, draft = args
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
     parent = canonical_number(parent)
-    directory = breakdown_dir(root, parent)
-    saved = directory + "/draft.md"
-    if not os.path.isfile(saved):
+    save_point = BreakdownSavePoint(root, parent)
+    text = save_point.draft()
+    if text is None:
         if not os.path.isfile(draft):
             die("draft file not found: " + draft)
-        text = _read_or_die(draft)
+        text = read_or_die(draft)
         breakdown_order(breakdown_parse(text))
-        _save_draft(text, directory, saved)
-    tickets = {ticket.position: ticket for ticket in breakdown_parse(_read_or_die(saved))}
+        save_point.save_draft(text)
+    tickets = {ticket.position: ticket for ticket in breakdown_parse(text)}
     order, blockers = breakdown_order(list(tickets.values()))
-    numbers = directory + "/numbers"
     labels = TriageLabels(lambda: root)
     gh = None
     for k in order:
-        n, status = breakdown_number(numbers, k)
+        n, status = save_point.number(k)
         if status == "linked":
             continue
-        want = blockers_set(breakdown_number(numbers, b)[0] for b in blockers[k])
+        want = blockers_set(save_point.number(b)[0] for b in blockers[k])
         if gh is None:
             # The first GitHub call: a Repo that does not resolve dies here,
             # with the draft saved and nothing created, as every adapter
@@ -298,27 +224,26 @@ def publish(args: List[str], gh_of, root: str) -> int:
                     lambda: ticket_create(gh, labels, ticket.title, body_file)))
             # Recorded before the link, so a rerun can tell "created,
             # unlinked" from "not created". A failed write dies here.
-            breakdown_record(numbers, k, n, "created")
+            save_point.record(k, n, "created")
         # A ticket created just now holds no link yet: link it and add every
         # edge with nothing read first. One resumed from its created record
         # may hold some from a run that died: link only what is not yet
         # linked and add only the edges it lacks. Both are read back.
         _or_die_naming("ticket %s of the draft (#%s): the link failed" % (k, n),
                        lambda: ticket_link(gh, parent, n, want, fresh=fresh))
-        breakdown_record(numbers, k, n, "linked")
+        save_point.record(k, n, "linked")
     # Read before the marker, so a read that dies leaves no marker to answer
     # complete for a run that failed.
-    first_numbers = _first_numbers(numbers)
-    text_file_write(directory + "/published", "",
-                    "could not write the published marker %s/published" % directory)
+    first_numbers = save_point.first_numbers()
+    save_point.mark_published()
     lines_print(first_numbers)
     return 0
 
 
 def state(args: List[str], gh_of, root: str) -> int:
-    """`breakdown state <parent>`: complete, partial or none. The published
-    marker answers first, then a saved draft, reading nothing from GitHub;
-    with neither, `ticket exists` decides. Misuse, a failed read and a Repo
+    """`breakdown state <parent>`: complete, partial or none. The save point
+    answers first (BreakdownSavePoint.state), reading nothing from GitHub;
+    when it says nothing, `ticket exists` decides. Misuse, a failed read and a Repo
     that does not resolve exit 2, never read as none."""
     if len(args) != 1:
         die("usage: orch.sh breakdown state <parent>", 2)
@@ -326,13 +251,10 @@ def state(args: List[str], gh_of, root: str) -> int:
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent, 2)
     parent = canonical_number(parent)
-    directory = breakdown_dir(root, parent)
-    if os.path.isfile(directory + "/published"):
-        print("complete")
-    elif os.path.isfile(directory + "/draft.md"):
-        print("partial")
-    else:
-        print("none" if ticket_exists(gh_of(), parent) is None else "complete")
+    said = BreakdownSavePoint(root, parent).state()
+    if said is None:
+        said = "none" if ticket_exists(gh_of(), parent) is None else "complete"
+    print(said)
     return 0
 
 

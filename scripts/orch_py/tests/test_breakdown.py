@@ -13,7 +13,8 @@ import os
 import pytest
 
 from conftest import GH_502, labels_doc, snapshot, write_labels_doc
-from orch import breakdown
+from orch import breakdown, breakdown_save_point
+from orch.breakdown_save_point import BreakdownSavePoint
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -47,13 +48,13 @@ def save_point(root, parent, *names):
 
 
 def unreadable(monkeypatch, *paths):
-    """The breakdown module's raw read made to answer no text for each of
+    """The save point module's raw read made to answer no text for each of
     <paths>, as for a file that exists but cannot be read - a mode change
     would not do, as root reads any file: the set of those paths, which a
     test may add to mid-run."""
     blocked = set(paths)
-    read = breakdown.read_raw
-    monkeypatch.setattr(breakdown, "read_raw",
+    read = breakdown_save_point.read_raw
+    monkeypatch.setattr(breakdown_save_point, "read_raw",
                         lambda path: None if path in blocked else read(path))
     return blocked
 
@@ -803,14 +804,14 @@ def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_ma
         root, spec, tmp_path, capsys, monkeypatch):
     numbers = "%s/.orchestrator/breakdown/50/numbers" % root
     blocked = unreadable(monkeypatch)
-    record = breakdown.breakdown_record
+    record = BreakdownSavePoint.record
 
-    def record_then_lose_numbers(path, k, n, status):
-        record(path, k, n, status)
+    def record_then_lose_numbers(save_point, k, n, status):
+        record(save_point, k, n, status)
         if (k, status) == ("3", "linked"):
             blocked.add(numbers)
 
-    monkeypatch.setattr(breakdown, "breakdown_record", record_then_lose_numbers)
+    monkeypatch.setattr(BreakdownSavePoint, "record", record_then_lose_numbers)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
