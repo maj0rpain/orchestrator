@@ -1,8 +1,9 @@
 """The Trust module's comment filter, by the comment's author association,
 pinned on orch/trust.py's filter_comments - which associations it keeps,
 which it drops, a lower-case and an empty association among them, and its
-one message - and its fork-PR filter, trust_filter_prs, on the gh adapter's
-PR records."""
+one message - its fork-PR filter, trust_filter_prs, on the gh adapter's
+PR records, and its pure issue trust rule, authorship_check, over an issue's
+author, association, body editor and title renamer."""
 from __future__ import annotations
 
 import pytest
@@ -57,3 +58,26 @@ def test_records_with_no_fork_pr_are_kept_in_order_saying_nothing(capsys):
 
     assert (trust.trust_filter_prs("#7", prs), capsys.readouterr()) == (prs, ("", ""))
 
+
+
+def test_a_role_holding_author_s_issue_is_trusted_whoever_wrote_it_last():
+    assert trust.authorship_check("ann", "MEMBER", "ann", "ann") is None
+
+
+def test_a_stranger_s_body_another_user_edited_with_a_title_never_renamed_is_trusted():
+    assert trust.authorship_check("eve", "NONE", "ann", "") is None
+
+
+def test_a_stranger_s_issue_whose_title_another_user_renamed_is_untrusted_by_its_body():
+    assert trust.authorship_check("eve", "CONTRIBUTOR", "", "ann") == trust.Untrusted(
+        "eve", "body")
+
+
+def test_a_stranger_s_issue_nobody_else_edited_or_renamed_is_untrusted_by_both():
+    assert trust.authorship_check("eve", "NONE", "", "") == trust.Untrusted(
+        "eve", "title and body")
+
+
+def test_a_stranger_s_edited_body_under_a_title_the_stranger_renamed_is_untrusted_by_its_title():
+    assert trust.authorship_check("eve", "NONE", "ann", "eve") == trust.Untrusted(
+        "eve", "title")

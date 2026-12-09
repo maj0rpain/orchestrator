@@ -216,7 +216,7 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
+from orch.gh import (CandidateRow, Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
 from orch.git import Git
 
@@ -1016,10 +1016,13 @@ class FakeGh:
         return _comments(n, _issue_comments_path(self.store, n))
 
     def issue_authorship(self, n: int) -> Tuple[str, str, str, str]:
-        """The stored authorship; absent, fake-gh as OWNER, the body never
-        edited nor the title renamed."""
         self._failing("adapter_issue_authorship")
         self._known(n)
+        return self._authorship_of(n)
+
+    def _authorship_of(self, n: int) -> Tuple[str, str, str, str]:
+        """Issue #n's stored author, association, editor and renamer; absent,
+        fake-gh as OWNER, the body never edited nor the title renamed."""
 
         def stored(field: str, absent: str) -> str:
             value = _authorship(self.store, n, field)
@@ -1093,8 +1096,13 @@ class FakeGh:
         return [StateRow(n, _state(self.store, n), _labels(self.store, n))
                 for n in self._labelled_open(*labels, match=match)]
 
-    def issues_open_rows(self) -> List[StateRow]:
-        rows = self._state_rows("adapter_issues_open_rows", ())
+    def issues_open_candidate_rows(self) -> List[CandidateRow]:
+        """The open issues, cut as a labelled listing is, each built from its
+        stored state, labels, authorship and parent."""
+        self._failing("adapter_issues_open_candidate_rows")
+        rows = [CandidateRow(n, _state(self.store, n), _labels(self.store, n),
+                             *self._authorship_of(n), self._parent_of(n))
+                for n in self._labelled_open()]
         real.issue_list_limit_warn(self.env, len(rows), "the open issues")
         return rows
 

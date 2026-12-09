@@ -10,7 +10,7 @@ import threading
 import pytest
 
 from conftest import ASCII_SPACE, snapshot, until, writable_after, write, write_files
-from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
+from orch.gh import (CandidateRow, Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
                      MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
@@ -1544,15 +1544,29 @@ def test_issue_comment_url_answers_the_posted_comment_s_url(seed, store, tmp_pat
     assert seed.comments_of(5) == ["first", "A note.", "A note."]
 
 
-def test_issues_open_rows_lists_the_open_issues_oldest_first(seed, store, capsys):
+def test_issues_open_candidate_rows_builds_each_record_from_the_store(seed, store, capsys):
     seed.issue(3, "open", "bug")
+    seed.authorship(3, "stranger", "NONE", "bob", "cid")
     seed.issue(1, "open")
     seed.issue(2, "closed")
+    seed.issue(4, "open")
+    seed.sub_issue(1, 4)
 
-    assert fake(store).issues_open_rows() == [StateRow(1, "OPEN", []),
-                                              StateRow(3, "OPEN", ["bug"])]
-    assert fake(store, ORCH_ISSUE_LIST_LIMIT="1").issues_open_rows() == [StateRow(1, "OPEN", [])]
-    assert capsys.readouterr().err == ("orch: the open issues reached the issue-list limit of 1"
+    assert fake(store).issues_open_candidate_rows() == [
+        CandidateRow(1, "OPEN", [], "fake-gh", "OWNER", "", "", None),
+        CandidateRow(3, "OPEN", ["bug"], "stranger", "NONE", "bob", "cid", None),
+        CandidateRow(4, "OPEN", [], "fake-gh", "OWNER", "", "", 1),
+    ]
+    assert capsys.readouterr().err == ""
+
+
+def test_issues_open_candidate_rows_honours_the_issue_list_limit(seed, store, capsys):
+    for n in (1, 2, 3):
+        seed.issue(n, "open")
+
+    assert [row.number for row in
+            fake(store, ORCH_ISSUE_LIST_LIMIT="2").issues_open_candidate_rows()] == [1, 2]
+    assert capsys.readouterr().err == ("orch: the open issues reached the issue-list limit of 2"
                                        " - the newest past it are missing from this list\n")
 
 
