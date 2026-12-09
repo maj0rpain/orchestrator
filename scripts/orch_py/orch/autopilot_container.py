@@ -155,10 +155,10 @@ def _identity(env: Mapping[str, str], gh, git) -> None:
     if not name or not email:
         try:
             login, user_id = gh.api_user()
-        except GhFailed:
-            die("commit identity: gh api user failed")
         except Unparsed:
             login, user_id = "", ""
+        except GhFailed:
+            die("commit identity: gh api user failed")
         if not login or not user_id:
             die("commit identity: gh api user returned no login or id")
         name = name or login

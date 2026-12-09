@@ -109,10 +109,8 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
     branch = current_branch_or_die(git, code)
     if not gh.pin():
         die(REPO_REMEDY, code)
-    try:
-        prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code)
-    except Unparsed:
-        die("the open PRs from %s could not be read" % branch, code)
+    prs = gh_or_die("list the open PRs from " + branch, gh.prs_open, branch, code=code,
+                    unparsed="the open PRs from %s could not be read" % branch)
     kept = trust_filter_prs(branch, prs)
     if not kept:
         return None
@@ -264,11 +262,11 @@ def pr_merged_closing_read(cmd: _Run, skip: str,
         return None
     try:
         prs = cmd.gh().prs_merged_closing(default, since)
-    except GhFailed as failed:
-        warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
-        return None
     except Unparsed:
         warn("the merged PRs could not be read: a malformed line - %s" % skip)
+        return None
+    except GhFailed as failed:
+        warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
         return None
     return default, trust_filter_prs("the merged PRs", prs)
 
@@ -635,11 +633,9 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
-    try:
-        open_prs = gh_or_die("list the open PRs from %s into %s" % (base, default),
-                             cmd.gh().prs_open, base, default)
-    except Unparsed:
-        die("the open PRs from %s into %s could not be read" % (base, default))
+    pair = "%s into %s" % (base, default)
+    open_prs = gh_or_die("list the open PRs from " + pair, cmd.gh().prs_open, base, default,
+                         unparsed="the open PRs from %s could not be read" % pair)
     kept = trust_filter_prs(base, open_prs)
     if kept:
         die("a release PR from %s into %s is already open: #%d" % (base, default, kept[0].number))
@@ -776,10 +772,8 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         die("not an issue number: " + issue_text)
     # The number without its leading zeros: 012 is issue 12, never octal.
     issue = int(issue_text)
-    try:
-        prs = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies)
-    except Unparsed:
-        die("the open PRs for issue #%d could not be read" % issue)
+    prs = gh_or_die("list the open PRs", cmd.gh().prs_open_bodies,
+                    unparsed="the open PRs for issue #%d could not be read" % issue)
     wanted = ("Closes #%d" % issue, "Refs #%d" % issue)
     named = [pr for pr in prs if first_line(pr.body) in wanted]
     kept = trust_filter_prs("#%d" % issue, named)

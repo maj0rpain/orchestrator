@@ -70,8 +70,10 @@ across the board, and issue #60 retired it everywhere else.
 A new noun is Python (ADR-0067): a module of the `orch` package,
 `scripts/orch_py/orch/<noun>.py`, its file name the noun's with each `-` as
 `_` (`finding_triage.py` for `finding-triage`), with its one
-`OPS = "<verb>|..."` line and its entry in `orch/cli.py`'s `NOUNS`; `orch.sh`
-hands every argument to the package, so it needs no edit. Its tests are
+`OPS = "<verb>|..."` line, and its one `Noun` row in `orch/cli.py`'s `NOUNS`,
+naming its module and stating its `sigpipe`, which is `True` for a new noun
+(`Noun("orch.<module>", sigpipe=True)`); `orch.sh` hands every argument to the
+package, so it needs no edit. Its tests are
 pytest, in `scripts/orch_py/tests/`. A new verb on an existing noun goes in that
 noun's Python module.
 
@@ -79,4 +81,6 @@ A new bare global command is a Python noun module, as `init`, `slug`,
 `status`, `archive` and `help` are, with pytest tests in
 `scripts/orch_py/tests/`, unless its job belongs to an existing concept, as
 `default-branch` belongs to the base concept, when it goes in that concept's
-module (`run_default_branch`, in `orch/base.py`).
+module as its own `run_<name>` function (`run_default_branch`, in
+`orch/base.py`), and its row names that function as its entry
+(`Noun("orch.base", sigpipe=True, entry="run_default_branch")`).
