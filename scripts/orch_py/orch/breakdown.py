@@ -192,14 +192,15 @@ def publish(args: List[str], gh_of, root: str) -> int:
     parent = canonical_number(parent)
     save_point = BreakdownSavePoint(root, parent)
     text = save_point.draft()
-    if text is None:
+    unsaved = text is None
+    if unsaved:
         if not os.path.isfile(draft):
             die("draft file not found: " + draft)
         text = read_or_die(draft)
-        breakdown_order(breakdown_parse(text))
-        save_point.save_draft(text)
     tickets = {ticket.position: ticket for ticket in breakdown_parse(text)}
     order, blockers = breakdown_order(list(tickets.values()))
+    if unsaved:
+        save_point.save_draft(text)
     labels = TriageLabels(lambda: root)
     gh = None
     for k in order:
