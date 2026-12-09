@@ -121,6 +121,45 @@ def test_discovery_runs_the_default_and_each_named_project_never_example(tmp_pat
     assert not has(calls, "--pull")
 
 
+REFUSED_DEFAULT = (".env.default  failed  default is reserved for docker/.env; "
+                   "rename docker/.env.default\n")
+
+
+def test_discovery_refuses_env_default_in_its_place_and_brings_the_default_up_once(
+        tmp_path, up):
+    commit = plugin_tree(tmp_path / "plugin", ".env", ".env.default", ".env.work")
+
+    out, _, status, calls = up()
+
+    assert (out, status) == (
+        "engine: test-engine\n"
+        ".env          (default)  created  orchestrator %s @ %s\n"
+        "%s"
+        ".env.work     (work)  created  orchestrator %s @ %s\n"
+        % (VERSION, commit, REFUSED_DEFAULT, VERSION, commit), 1)
+    assert [call for call in calls if "--env-file .env up" in call] == [
+        "compose --env-file .env up -d --build | %s | .env" % (tmp_path / "plugin" / "docker")]
+
+
+def test_a_lone_env_default_is_refused_with_no_false_missing_env_line(tmp_path, up):
+    plugin_tree(tmp_path / "plugin", ".env.default")
+
+    out, _, status, calls = up()
+
+    assert (out, status) == ("engine: test-engine\n" + REFUSED_DEFAULT, 1)
+    assert not has(calls, "compose")
+
+
+def test_default_named_with_no_env_file_fails_naming_docker_env(tmp_path, up):
+    plugin_tree(tmp_path / "plugin", ".env.work")
+
+    out, _, status, calls = up("default")
+
+    assert (out, status) == ("engine: test-engine\n"
+                             "default  failed  no env file docker/.env\n", 1)
+    assert not has(calls, "compose")
+
+
 # --- selection ------------------------------------------------------------------
 
 

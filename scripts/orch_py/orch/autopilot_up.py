@@ -1,9 +1,10 @@
 """autopilot-up: `scripts/autopilot-up.py [--fresh] [--force] [name...]`
 brings the autopilot compose projects up from the plugin checkout: docker/.env
 as the default project and each docker/.env.<name> as project <name> (never
-.env.example). It creates a project not yet created and rebuilds one that
-exists, which is how a plugin update reaches autopilot: the plugin is baked
-into the image at build.
+.env.example). A docker/.env.default is refused with a failed line of its
+own, because `default` means docker/.env. It creates a project not yet
+created and rebuilds one that exists, which is how a plugin update reaches
+autopilot: the plugin is baked into the image at build.
 
   name     only these projects; `default` means docker/.env
   --fresh  build with --pull --no-cache, refreshing the base image and
@@ -30,7 +31,7 @@ from __future__ import annotations
 import locale
 import os
 import re
-from typing import List, Mapping, Sequence
+from typing import List, Mapping, NamedTuple, Optional, Sequence
 
 from orch import docker as docker_adapter
 from orch.common import SPACE_CLASS, die, read_raw, stdout_write, subshell, warn
@@ -104,22 +105,62 @@ def plugin_version(root: str) -> str:
     return ""
 
 
-def project_names(docker_dir: str) -> List[str]:
-    """The projects docker/ holds: `default` for .env, then <name> for each
-    .env.<name> but .env.example, in the order autopilot-up.sh's .env.* glob
-    gave: the collation of the process's LC_COLLATE, which the entry script
-    takes from the environment (code points in the C locale)."""
-    names = ["default"] if os.path.isfile(os.path.join(docker_dir, ".env")) else []
+class Target(NamedTuple):
+    """A project to bring up: its env <file> under docker/, its compose
+    <project> name (None for docker/.env's default project), the <label> its
+    failure lines start with, and the <refusal> that keeps it from coming up
+    at all (None when it may)."""
+    file: str
+    project: Optional[str]
+    label: str
+    refusal: Optional[str] = None
+
+
+# docker/.env's project: the argument `default` names it, and discovery
+# brings it up when docker/.env exists.
+DEFAULT_TARGET = Target(".env", None, "default")
+# The env file discovery leaves out, and the one it refuses: `default` is the
+# argument's word for docker/.env, so a .env.default could never be named.
+EXAMPLE_FILE = ".env.example"
+RESERVED_FILE = ".env.default"
+
+
+def discovered_targets(docker_dir: str) -> List[Target]:
+    """The projects docker/ holds: the default project for .env, then one
+    per .env.<name> but .env.example, in the order autopilot-up.sh's .env.*
+    glob gave: the collation of the process's LC_COLLATE, which the entry
+    script takes from the environment (code points in the C locale). A
+    .env.default is a refused target at its place in that order."""
+    has_env = os.path.isfile(os.path.join(docker_dir, DEFAULT_TARGET.file))
+    targets = [DEFAULT_TARGET] if has_env else []
     try:
         entries = sorted(os.listdir(docker_dir), key=locale.strxfrm)
     except OSError:
         entries = []
     for entry in entries:
-        if entry.startswith(".env.") and os.path.isfile(os.path.join(docker_dir, entry)):
+        if not entry.startswith(".env.") or entry == EXAMPLE_FILE:
+            continue
+        if not os.path.isfile(os.path.join(docker_dir, entry)):
+            continue
+        if entry == RESERVED_FILE:
+            targets.append(Target(entry, None, entry,
+                                  "default is reserved for docker/.env; rename docker/%s"
+                                  % entry))
+        else:
             name = entry[len(".env."):]
-            if name != "example":
-                names.append(name)
-    return names
+            targets.append(Target(entry, name, name))
+    return targets
+
+
+def named_target(name: str) -> Target:
+    """The project the argument <name> names: `default` is docker/.env's,
+    `example` is refused whether or not docker/.env.example exists, and any
+    other <name> is docker/.env.<name>'s project <name>."""
+    if name == "default":
+        return DEFAULT_TARGET
+    if name == "example":
+        return Target(EXAMPLE_FILE, None, name, "no env file docker/" + EXAMPLE_FILE)
+    return Target(".env." + name, name, name)
 
 
 def busy_list(live: str) -> str:
@@ -177,14 +218,15 @@ class Up:
             if not self.docker.image_rm(image_id, self.env):
                 warn("warning: could not remove image %s" % image_id)
 
-    def project(self, name: str) -> bool:
-        """Brings project <name> up: whether it did not fail."""
-        if name == "default":
-            file, project = ".env", None
-        else:
-            file, project = ".env." + name, name
-        if not os.path.isfile(os.path.join(self.docker_dir, file)) or name == "example":
-            stdout_write("%s  failed  no env file docker/%s\n" % (name, file))
+    def project(self, target: Target) -> bool:
+        """Brings <target> up: whether it did not fail. A refused target, or
+        one whose env file is missing, fails with its label's line."""
+        file, project = target.file, target.project
+        if target.refusal is not None:
+            stdout_write("%s  failed  %s\n" % (target.label, target.refusal))
+            return False
+        if not os.path.isfile(os.path.join(self.docker_dir, file)):
+            stdout_write("%s  failed  no env file docker/%s\n" % (target.label, file))
             return False
         compose = compose_of(self.docker_dir, self.env, file, project)
         pname = self.docker.project_name(compose) or project or "docker"
@@ -222,7 +264,7 @@ class Up:
 
 def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     fresh = force = False
-    names: List[str] = []
+    named: List[Target] = []
     for arg in argv:
         if arg == "--fresh":
             fresh = True
@@ -231,7 +273,7 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
         elif arg.startswith("-"):
             die("unknown option " + arg, 2)
         else:
-            names.append(arg)
+            named.append(named_target(arg))
     docker = docker_adapter.adapter(env)
     engine = docker.engine(env)
     if engine is None:
@@ -246,8 +288,8 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     docker_dir = os.path.join(root, "docker")
     up = Up(docker, docker_dir, env, baked, fresh, force)
     failed = False
-    for name in names or project_names(docker_dir):
-        if not up.project(name):
+    for target in named or discovered_targets(docker_dir):
+        if not up.project(target):
             failed = True
     return 1 if failed else 0
 
