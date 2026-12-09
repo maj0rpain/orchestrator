@@ -718,6 +718,20 @@ def test_with_home_empty_or_unset_the_plugin_root_is_written_after_a_tilde(
     assert "ok    orch.sh: ~%s/%s/scripts/orch.sh\n" % (tmp_path, PLUGIN) in run.out
 
 
+@pytest.mark.parametrize("path, home, written", [
+    ("/home/patrick/orchestrator", "/home/pat", "/home/patrick/orchestrator"),
+    ("/opt/orchestrator", "/", "~/opt/orchestrator"),
+    ("/home/pat/orchestrator", "/home/pat", "~/orchestrator"),
+    ("/home/pat", "/home/pat", "~"),
+    ("/home/pat/orchestrator", "/home/pat/", "~/orchestrator"),
+    ("/home/pat", "/home/pat/", "~"),
+    ("//.agents/skills", "/", "~/.agents/skills"),
+    ("/home/pat//.agents/skills", "/home/pat/", "~/.agents/skills"),
+])
+def test_only_home_itself_or_a_path_under_it_is_written_with_a_tilde(path, home, written):
+    assert doctor.tilde(path, home) == written
+
+
 # --- repo config: triage labels -------------------------------------------------
 
 def repo_config(run):
