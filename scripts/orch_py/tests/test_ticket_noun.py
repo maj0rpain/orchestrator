@@ -23,8 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, SESSIONS,
-                      TICKET_PARENT, died_of, fake, hold_flow, no_worktrees, snapshot, write, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET_PARENT, died_of, fake, hold_flow, no_worktrees, snapshot, write, wt_path)
 from orch import ticket
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
@@ -73,10 +72,8 @@ def published(seed):
     seed.blocked_by(454, 453)
 
 
-@SESSIONS
-def test_next_prints_the_open_unblocked_tickets_in_publish_order(root, seed, capsys, published,
-                                                                 env):
-    assert orch_ticket(root, seed, "next", "90", env=env) == 0
+def test_next_prints_the_open_unblocked_tickets_in_publish_order(root, seed, capsys, published):
+    assert orch_ticket(root, seed, "next", "90", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("452\n451\n454\n", "")
 

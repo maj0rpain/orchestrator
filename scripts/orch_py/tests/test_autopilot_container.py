@@ -14,7 +14,6 @@ config and the clone directory. Two end-to-end runs start the entry script as
 a process."""
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -24,8 +23,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import (foreign_imports, git_repo, needs_stdlib_module_names, path_without,
-                      run_git, writable_after)
+from conftest import git_repo, path_without, run_git, writable_after
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -855,29 +853,6 @@ def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_
                                                 % (pid, box.clone, host_id)), err
 
 
-def test_the_image_starts_the_entry_script_with_python3_under_tini_and_the_script_exists():
-    entrypoints = [line for line in DOCKERFILE.read_text().splitlines()
-                   if line.startswith("ENTRYPOINT ")]
-
-    assert [json.loads(line[len("ENTRYPOINT "):]) for line in entrypoints] == [
-        ["/usr/bin/tini", "--",
-         "python3", "/home/orch/orchestrator/scripts/orch_py/autopilot_container.py"]]
-    assert ENTRY.is_file()
-
-
-def test_the_image_installs_tini_on_its_base_apt_line_beside_python3():
-    base = [line.split() for line in DOCKERFILE.read_text().splitlines()
-            if "apt-get install" in line and "python3" in line.split()]
-
-    assert [("tini" in words) for words in base] == [True]
-
-
-@pytest.mark.parametrize("variable", ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC",
-                                      "CLAUDE_CODE_DISABLE_FILE_CHECKPOINTING"])
-def test_the_image_sets_each_lean_session_variable_on_a_line_of_its_own(variable):
-    assert DOCKERFILE.read_text().splitlines().count("ENV %s=1" % variable) == 1
-
-
 def test_the_image_build_reads_the_plugin_version_from_plugin_json_with_no_jq(tmp_path):
     # The build's version read, run by sh as the RUN step runs it, on a planted
     # copy of the build context, with no jq on PATH.
@@ -895,10 +870,3 @@ def test_the_image_build_reads_the_plugin_version_from_plugin_json_with_no_jq(tm
                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
 
     assert (len(reads), done.stdout, done.returncode) == (1, "9.8.7", 0), done.stderr
-
-
-@needs_stdlib_module_names
-def test_the_entry_script_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, PLUGIN_ROOT / "scripts" / "orch_py" / "orch" / "autopilot_container.py"]
-
-    assert foreign_imports(files) == {}

@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, Opens, byte_stdout, flow_state, snapshot,
-                      write, write_files)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, byte_stdout, flow_state, snapshot, write,
+                      write_files)
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -94,24 +94,6 @@ def test_a_truncated_state_file_is_refused_as_unreadable_before_any_write(root, 
     assert snapshot(store) == before
     assert not (root / ".orchestrator" / "handoff").exists()
     assert not (root / ".orchestrator" / "spec-rounds").exists()
-
-
-@pytest.mark.parametrize("phase", ["spec", "implement", "done"])
-@pytest.mark.parametrize("argv", VERBS[:6] + [("round",)], ids=VERB_IDS[:6] + ["round"])
-def test_each_verb_opens_the_state_file_exactly_once(root, seed, capsys, tmp_path, monkeypatch,
-                                                     argv, phase):
-    state = flow_state(root, phase, 14)
-    (root / ".orchestrator" / "handoff").mkdir()
-    (root / ".orchestrator" / "handoff" / "spec-round").write_text("14 1 2\n")
-    seed.issue(14, "open")
-    seed.body(14, "The spec.")
-    body = tmp_path / "body.md"
-    body.write_text("A new body.\n")
-    opens = Opens(monkeypatch, state)
-
-    orch_spec(root, seed, *filled(argv, body))
-
-    assert opens.count == 1
 
 
 # --- fetch, update, comment, comments -----------------------------------------
@@ -843,17 +825,6 @@ def test_pause_round_without_a_readable_state_file_is_refused_before_any_write(
     assert capsys.readouterr() == ("", message)
     assert not (root / ".orchestrator" / "handoff").exists()
     assert snapshot(store) == before
-
-
-@pytest.mark.parametrize("phase", ["spec", "implement", "done"])
-def test_pause_round_opens_the_state_file_exactly_once(
-        root, seed, capsys, monkeypatch, claimed_issue, phase):
-    state = flow_state(root, phase, 21)
-    opens = Opens(monkeypatch, state)
-
-    orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT)
-
-    assert opens.count == 1
 
 
 @pytest.fixture

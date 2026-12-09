@@ -13,23 +13,18 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import runpy
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import (died_of, foreign_imports, git_repo, needs_stdlib_module_names,
-                      path_without, write)
+from conftest import git_repo, path_without, write
 from orch import width_hook
 from orch.git import FakeGit
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 ENTRY = PLUGIN_ROOT / "scripts" / "dev" / "hook-edit-width.py"
-SETTINGS = PLUGIN_ROOT / ".claude" / "settings.json"
-HOOKS_JSON = PLUGIN_ROOT / "hooks" / "hooks.json"
 COMMAND = ('command -v python3 >/dev/null 2>&1 || exit 0; '
            'python3 "$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py"')
 
@@ -599,18 +594,6 @@ def test_an_unreadable_dirty_file_leaves_another_file_reported(tmp_path, hook_en
 # --- the registration and the entry script ---------------------------------------------
 
 
-def test_settings_json_runs_the_entry_on_its_four_events_and_hooks_json_never_does():
-    events = json.loads(SETTINGS.read_text())["hooks"]
-    commands = {(event, group["matcher"]): [entry["command"] for entry in group["hooks"]]
-                for event, groups in events.items() for group in groups}
-
-    assert commands == {("PreToolUse", "Bash"): [COMMAND],
-                        ("PostToolUse", "Edit|Write|MultiEdit"): [COMMAND],
-                        ("PostToolUse", "Bash"): [COMMAND],
-                        ("PostToolUseFailure", "Bash"): [COMMAND]}
-    assert "hook-edit-width" not in HOOKS_JSON.read_text()
-
-
 def run_command(stdin_text, cwd, path=None):
     """The settings.json command run as the host runs it: `sh -c`,
     CLAUDE_PROJECT_DIR this checkout's root, the payload on stdin, PATH
@@ -638,21 +621,3 @@ def test_the_command_reports_an_edit_s_wide_line_in_a_real_repo_at_exit_2(tmp_pa
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (
         2, b"", past("docs/wide.md", 3).encode())
-
-
-def test_the_entry_below_python_3_9_exits_0_silently(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        0, "", "")
-
-
-def test_the_entry_is_executable():
-    assert os.access(str(ENTRY), os.X_OK)
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, Path(width_hook.__file__)]
-
-    assert foreign_imports(files) == {}

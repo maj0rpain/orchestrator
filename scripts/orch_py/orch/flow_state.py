@@ -2,8 +2,8 @@
 .orchestrator/state.json: its keys, defaults and reading, read by the nouns
 and the hooks alike (the edit guard and the planning message), and every write
 of the file. Its bash copy, the hooks' readers, is gone. Python init writes a
-new flow's seed - built from the key table's seed column, created, and stamped
-with its spec phase - the multi-key writer (state_write_many, and
+new flow's seed - built from the key table's seed column, which holds its spec
+phase, and created in one write - the multi-key writer (state_write_many, and
 state_write_many_try for a caller that words its own failure) sets several
 keys in one write, each value coerced by flow_state_json unless its pair is
 marked a string, the phase writers (phase_write and phase_write_try) check a
@@ -60,8 +60,9 @@ from orch.phases import PHASES
 # here would skip the handoff phase advance validates.
 STATE_KEYS = (
     ("slug", "", "arg", "init seeds it"),
-    # init records the spec phase straight after it seeds the file.
-    ("phase", "", "null", "use phase advance (review ready and redo also move it)"),
+    # The seed holds the spec phase, the phase table's first, so init writes
+    # a new flow's state file once.
+    ("phase", "", '"spec"', "use phase advance (review ready and redo also move it)"),
     # Seeded from --issue when given; state.json carries no field for whether
     # it was adopted or published - nothing downstream needs that distinction
     # recorded (ADR-0005).

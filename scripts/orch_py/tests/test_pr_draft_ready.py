@@ -10,7 +10,7 @@ import pytest
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
-from conftest import GH_502, GITHUB_ORIGIN, SESSIONS, hold_flow, orch_pr, snapshot, write
+from conftest import GH_502, GITHUB_ORIGIN, CLAUDE, hold_flow, orch_pr, snapshot, write
 
 BRANCH = "quick/12-foo"
 # Both verbs, each case of their shared front run through each; every one of
@@ -53,9 +53,8 @@ def starting(seed, verb, n):
 # --- pr draft ----------------------------------------------------------------
 
 
-@SESSIONS
-def test_draft_turns_the_branch_s_open_pr_into_a_draft(seed, git, mine, capsys, env):
-    assert orch_pr(seed, git, "draft", env=env) == 0
+def test_draft_turns_the_branch_s_open_pr_into_a_draft(seed, git, mine, capsys):
+    assert orch_pr(seed, git, "draft", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("PR #57 is now a draft\n", "")
     assert seed.draft_of(57)
@@ -84,33 +83,30 @@ def test_a_failed_conversion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
 # --- pr ready ----------------------------------------------------------------
 
 
-@SESSIONS
-def test_ready_marks_the_branch_s_open_draft_pr_ready(seed, git, mine, capsys, env):
+def test_ready_marks_the_branch_s_open_draft_pr_ready(seed, git, mine, capsys):
     seed.pr_draft(57)
 
-    assert orch_pr(seed, git, "ready", env=env) == 0
+    assert orch_pr(seed, git, "ready", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("PR #57 is now ready\n", "")
     assert not seed.draft_of(57)
     assert seed.draft_of(50)
 
 
-@SESSIONS
-def test_ready_leaves_a_pr_already_ready_reading_no_checks(seed, git, mine, capsys, env):
+def test_ready_leaves_a_pr_already_ready_reading_no_checks(seed, git, mine, capsys):
     seed.checks(57, "required", "failing")
 
-    assert orch_pr(seed, git, "ready", env=env) == 0
+    assert orch_pr(seed, git, "ready", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("PR #57 is already ready\n", "")
     assert seed.checks_reads(57) == 0
 
 
-@SESSIONS
-def test_a_failed_promotion_exits_2_with_gh_s_reason(seed, git, mine, capsys, env):
+def test_a_failed_promotion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
     seed.pr_draft(57)
     seed.fail("adapter_pr_ready", "HTTP 403: Resource not accessible by integration\nsecond line")
 
-    assert orch_pr(seed, git, "ready", env=env) == 2
+    assert orch_pr(seed, git, "ready", env=CLAUDE) == 2
 
     assert capsys.readouterr() == (
         "", "orch: gh could not mark PR #57 ready: HTTP 403: Resource not accessible by"
@@ -148,29 +144,26 @@ GATE = [
 ]
 
 
-@SESSIONS
 @pytest.mark.parametrize("required, every, code, err, reads", GATE)
-def test_the_ci_gate(seed, git, mine, capsys, env, required, every, code, err, reads):
+def test_the_ci_gate(seed, git, mine, capsys, required, every, code, err, reads):
     for scope, answer in (("required", required), ("all", every)):
         if answer is not None:
             seed.checks(57, scope, answer)
     seed.pr_draft(57)
 
-    assert orch_pr(seed, git, "ready", env=env) == code
+    assert orch_pr(seed, git, "ready", env=CLAUDE) == code
 
     assert capsys.readouterr() == ("" if code else "PR #57 is now ready\n", err)
     assert seed.draft_of(57) == bool(code)
     assert seed.checks_reads(57) == reads
 
 
-@SESSIONS
-def test_a_done_flow_s_branch_gets_past_the_guard_to_the_gate(seed, git, root, mine, capsys,
-                                                              env):
+def test_a_done_flow_s_branch_gets_past_the_guard_to_the_gate(seed, git, root, mine, capsys):
     hold_flow(root, slug="x", phase="done", issue=30, branch=BRANCH)
     seed.checks(57, "required", "failing")
     seed.pr_draft(57)
 
-    assert orch_pr(seed, git, "ready", env=env) == 2
+    assert orch_pr(seed, git, "ready", env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: PR #57 has failed checks: build\n")
     assert seed.draft_of(57)
@@ -179,52 +172,48 @@ def test_a_done_flow_s_branch_gets_past_the_guard_to_the_gate(seed, git, root, m
 # --- both verbs' shared front ------------------------------------------------
 
 
-@SESSIONS
 @VERBS
-def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, verb, env, capsys):
+def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, verb, capsys):
     seed.pr(50, "open", "quick/99-other", "main")
     seed.pr(51, "closed", BRANCH, "main")
     seed.pr(52, "merged", BRANCH, "main")
     starting(seed, verb, 51)
     before = snapshot(seed.store)
 
-    assert orch_pr(seed, git, verb, env=env) == 1
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 1
 
     assert capsys.readouterr() == ("", "")
     assert snapshot(seed.store) == before
 
 
-@SESSIONS
 @VERBS
-def test_an_unreadable_pr_exits_2(seed, git, mine, verb, env, capsys):
+def test_an_unreadable_pr_exits_2(seed, git, mine, verb, capsys):
     starting(seed, verb, 57)
     seed.fail("adapter_pr_state_draft", GH_502)
 
-    assert orch_pr(seed, git, verb, env=env) == 2
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: gh could not read PR #57: HTTP 502: Bad Gateway\n")
 
 
-@SESSIONS
 @VERBS
-def test_an_unreadable_pr_list_exits_2(seed, git, mine, verb, env, capsys):
+def test_an_unreadable_pr_list_exits_2(seed, git, mine, verb, capsys):
     seed.fail("adapter_prs_open", GH_502)
 
-    assert orch_pr(seed, git, verb, env=env) == 2
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == (
         "", "orch: gh could not list the open PRs from %s: HTTP 502: Bad Gateway\n" % BRANCH)
 
 
-@SESSIONS
 @VERBS
 @ACTIVE
-def test_a_branch_an_active_flow_holds_is_refused(seed, git, root, mine, verb, env, phase, capsys):
+def test_a_branch_an_active_flow_holds_is_refused(seed, git, root, mine, verb, phase, capsys):
     starting(seed, verb, 57)
     hold_flow(root, slug="x", phase=phase, issue=30, branch=BRANCH)
     before = snapshot(seed.store)
 
-    assert orch_pr(seed, git, verb, env=env) == 2
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == (
         "", "orch: the active flow holds %s at phase %s - its PR changes state only through"
@@ -236,70 +225,64 @@ def test_a_branch_an_active_flow_holds_is_refused(seed, git, root, mine, verb, e
     {"slug": "x", "phase": "done", "issue": 30, "branch": BRANCH},
     {"slug": "x", "phase": "review", "issue": 12, "branch": "orch/12-x"},
 ], ids=["a done flow on the branch", "an active flow on another branch"])
-@SESSIONS
 @VERBS
-def test_a_flow_that_does_not_hold_the_branch_lets_it_through(seed, git, root, mine, verb, env,
+def test_a_flow_that_does_not_hold_the_branch_lets_it_through(seed, git, root, mine, verb,
                                                               state, capsys):
     starting(seed, verb, 57)
     hold_flow(root, **state)
 
-    assert orch_pr(seed, git, verb, env=env) == 0
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("PR #57 is now %s\n" % ("a draft" if verb == "draft"
                                                           else "ready"), "")
 
 
-@SESSIONS
 @VERBS
-def test_a_state_json_that_cannot_be_read_exits_2(seed, git, root, mine, verb, env, capsys):
+def test_a_state_json_that_cannot_be_read_exits_2(seed, git, root, mine, verb, capsys):
     starting(seed, verb, 57)
     write(root, ".orchestrator/state.json", raw="{\n")
     before = snapshot(seed.store)
 
-    assert orch_pr(seed, git, verb, env=env) == 2
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: %s\n" % STATE_UNREADABLE_MSG)
     assert snapshot(seed.store) == before
 
 
-@SESSIONS
 @VERBS
-def test_an_argument_exits_2_with_the_usage(seed, git, mine, verb, env, capsys):
-    assert orch_pr(seed, git, verb, "extra", env=env) == 2
+def test_an_argument_exits_2_with_the_usage(seed, git, mine, verb, capsys):
+    assert orch_pr(seed, git, verb, "extra", env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: usage: orch.sh pr %s\n" % verb)
 
 
-@SESSIONS
 @VERBS
-def test_a_detached_head_exits_2(seed, root, mine, verb, env, capsys):
+def test_a_detached_head_exits_2(seed, root, mine, verb, capsys):
     detached = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
 
-    assert orch_pr(seed, detached, verb, env=env) == 2
+    assert orch_pr(seed, detached, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: not on a branch (detached HEAD)\n")
 
 
-@SESSIONS
 @VERBS
-def test_no_repo_exits_2_with_the_remedy_calling_no_gh(seed, root, mine, verb, env, capsys):
+def test_no_repo_exits_2_with_the_remedy_calling_no_gh(seed, root, mine, verb, capsys):
     unpinned = FakeGit(toplevel=str(root))
     unpinned.seed("current_branch", answer=BRANCH)
     seed.offline()
 
-    assert orch_pr(seed, unpinned, verb, env=env) == 2
+    assert orch_pr(seed, unpinned, verb, env=CLAUDE) == 2
 
     assert capsys.readouterr() == ("", "orch: %s\n" % REPO_REMEDY)
 
 
-@SESSIONS
 @VERBS
-def test_with_no_repo_a_flow_held_branch_is_still_refused_first(seed, root, verb, env, capsys):
+def test_with_no_repo_a_flow_held_branch_is_still_refused_first(seed, root, verb, capsys):
     unpinned = FakeGit(toplevel=str(root))
     unpinned.seed("current_branch", answer=BRANCH)
     hold_flow(root, slug="x", phase="review", issue=30, branch=BRANCH)
 
-    assert orch_pr(seed, unpinned, verb, env=env) == 2
+    assert orch_pr(seed, unpinned, verb, env=CLAUDE) == 2
 
     assert "the active flow holds %s at phase review" % BRANCH in capsys.readouterr().err
 
@@ -307,29 +290,27 @@ def test_with_no_repo_a_flow_held_branch_is_still_refused_first(seed, root, verb
 # --- fork PRs (#1977) --------------------------------------------------------
 
 
-@SESSIONS
 @VERBS
-def test_only_a_fork_pr_exits_1_leaving_it_untouched(seed, git, verb, env, capsys):
+def test_only_a_fork_pr_exits_1_leaving_it_untouched(seed, git, verb, capsys):
     seed.pr(60, "open", BRANCH, "main")
     seed.pr_cross(60)
     starting(seed, verb, 60)
     before = snapshot(seed.store)
 
-    assert orch_pr(seed, git, verb, env=env) == 1
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 1
 
     assert capsys.readouterr() == ("", FORK_LINE)
     assert snapshot(seed.store) == before
 
 
-@SESSIONS
 @VERBS
-def test_beside_a_newer_fork_pr_the_same_repo_pr_is_acted_on(seed, git, mine, verb, env, capsys):
+def test_beside_a_newer_fork_pr_the_same_repo_pr_is_acted_on(seed, git, mine, verb, capsys):
     seed.pr(60, "open", BRANCH, "main")
     seed.pr_cross(60)
     starting(seed, verb, 57)
     starting(seed, verb, 60)
 
-    assert orch_pr(seed, git, verb, env=env) == 0
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 0
 
     assert capsys.readouterr()[1] == FORK_LINE
     assert seed.draft_of(57) == (verb == "draft")

@@ -25,11 +25,14 @@ matches no draft position.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes
 and `orch:` messages: publish dies with 1, state with 2, an unknown op with
-1. The one departure is those canonical positions, and the parent number read
+1. One departure is those canonical positions, and the parent number read
 the same way: where bash kept them as written, a draft with `@@ blocked-by 01`
 against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
-numbers record `01 <n> created` for position 1 and prints <n> once.
+numbers record `01 <n> created` for position 1 and prints <n> once. The other
+is a save point file or draft file that exists but cannot be read: where bash
+read it as empty, publish dies `could not read <path>` before any GitHub call
+(_read_or_die), so a rerun never creates a ticket twice.
 """
 from __future__ import annotations
 
@@ -38,9 +41,9 @@ import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
 
 from orch.common import (AT_LINE_ESCAPE_HINT, ORCH_DIR_NAME, canonical_number, die,
-                         file_lines, file_write_atomic, is_at_line, lines_of, lines_print,
-                         mkdir_p_or_die, plain_number, read_raw, read_words, temp_text_file,
-                         text_file_append, text_file_write, without_cr)
+                         file_write_atomic, is_at_line, lines_of, lines_print, mkdir_p_or_die,
+                         plain_number, read_raw, read_words, temp_text_file, text_file_append,
+                         text_file_write, without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -171,15 +174,29 @@ def breakdown_order(tickets: List[DraftTicket]) -> Tuple[List[str], Dict[str, Li
     return order, blockers
 
 
+def _read_or_die(path: str) -> str:
+    """The text of the save point file or draft file at <path>; "" when it
+    does not exist. Dies `could not read <path>` when it exists but cannot
+    be read, as the Round directory's applied-log read does, so a rerun
+    never takes an unreadable record for none and creates a ticket twice."""
+    text = read_raw(path)
+    if text is not None:
+        return text
+    if os.path.exists(path):
+        die("could not read " + path)
+    return ""
+
+
 def breakdown_number(numbers: str, k: str) -> Tuple[str, str]:
     """The number and status of the last line for position <k> in the
-    numbers file, both "" when there is none or the file is missing. A
+    numbers file, both "" when there is none or the file is missing; dies
+    when it exists but cannot be read (_read_or_die). A
     line's position field is read in canonical form when it is a plain
     number, so a record an older version wrote as 01 is position 1; any
     other field is kept as written and matches no draft position. Read
     afresh at each call: a ticket's publish appends to it mid-loop."""
     found = ("", "")
-    for line in file_lines(numbers):
+    for line in lines_of(_read_or_die(numbers)):
         field, n, status = read_words(line, 3)
         position = canonical_number(field) if plain_number(field) else field
         if position == k:
@@ -208,10 +225,10 @@ def _first_numbers(numbers: str) -> List[str]:
     `awk '!seen[$1]++ { print $2 }'` prints them. A line's position field
     is read in canonical form when it is a plain number, so 01 and 1 are one
     position; any other field is kept as written and matches no draft
-    position."""
+    position. Dies when the file exists but cannot be read (_read_or_die)."""
     seen = set()
     out = []
-    for line in file_lines(numbers):
+    for line in lines_of(_read_or_die(numbers)):
         field, n, _ = read_words(line, 3)
         position = canonical_number(field) if plain_number(field) else field
         if position not in seen:
@@ -251,10 +268,10 @@ def publish(args: List[str], gh_of, root: str) -> int:
     if not os.path.isfile(saved):
         if not os.path.isfile(draft):
             die("draft file not found: " + draft)
-        text = read_raw(draft) or ""
+        text = _read_or_die(draft)
         breakdown_order(breakdown_parse(text))
         _save_draft(text, directory, saved)
-    tickets = {ticket.position: ticket for ticket in breakdown_parse(read_raw(saved) or "")}
+    tickets = {ticket.position: ticket for ticket in breakdown_parse(_read_or_die(saved))}
     order, blockers = breakdown_order(list(tickets.values()))
     numbers = directory + "/numbers"
     labels = TriageLabels(lambda: root)
@@ -289,9 +306,12 @@ def publish(args: List[str], gh_of, root: str) -> int:
         _or_die_naming("ticket %s of the draft (#%s): the link failed" % (k, n),
                        lambda: ticket_link(gh, parent, n, want, fresh=fresh))
         breakdown_record(numbers, k, n, "linked")
+    # Read before the marker, so a read that dies leaves no marker to answer
+    # complete for a run that failed.
+    first_numbers = _first_numbers(numbers)
     text_file_write(directory + "/published", "",
                     "could not write the published marker %s/published" % directory)
-    lines_print(_first_numbers(numbers))
+    lines_print(first_numbers)
     return 0
 
 

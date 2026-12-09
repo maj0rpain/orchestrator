@@ -1,5 +1,37 @@
 # Changelog
 
+## 7.3.134
+
+The version bump refuses a changelog.d/ it cannot list - missing (as when
+run from a directory other than the checkout's root), not a directory or
+unreadable - with `version-bump: changelog.d: <reason>` and exit 1, instead of
+exiting 0 silently and skipping the release. An existing changelog.d/ holding
+no fragment stays the silent no-op.
+
+## 7.3.133
+
+`orch.sh init` now writes a new flow's state file in one atomic write, from a seed that already holds the spec phase, so a failed write can no longer leave a half-seeded flow that the next `init` refuses as busy.
+
+## 7.3.132
+
+The Bash hook now denies a plugin subagent's or an autopilot session's command whose `pgrep` or `pkill` word sits inside a command substitution within double quotes, such as `while [ -n "$(pgrep -f worker)" ]; do sleep 5; done`, which bash runs and which would never end; a plain double-quoted word, an escaped `\$(` and a single-quoted span still pass (#5077).
+
+## 7.3.131
+
+`orch.sh review ci` now makes one gh read per poll, not two, while it waits on a repo with no required checks: once the grace is spent or skipped and the required scope has answered none, the rest of that call reads every check alone. Each new call of the wait asks the required scope afresh, so a required check that registers later still narrows the counted checks from the next call on. `review rerun`, `review ci-log`, the CI gate of `pr ready` and `review ready`, and `review ci --no-wait` read as before.
+
+## 7.3.130
+
+`orch.sh breakdown publish` now refuses a save point file (`numbers` or the saved `draft.md`), or a given draft file, that exists but cannot be read: it dies `orch: could not read <path>` before any GitHub call, and creates nothing. Previously such a file read as empty, so a rerun after a failed publish created a ticket already on GitHub - one more duplicate per rerun - and an unreadable draft was reported as malformed. Publish also reads the numbers it prints before writing its `published` marker, so a failed read leaves no marker. A missing `numbers` file or saved draft still reads as empty.
+
+## 7.3.129
+
+`orch.sh agent` and `orch.sh autopilot` now refuse a git config scope git cannot read, such as a broken `.git/config`, with `orch: cannot read <scope> git config`, and doctor's agent settings check reports that line as its one FAIL. Previously such a scope read as one with no settings: `agent get` printed `inherit`, `agent sync` deleted marked Junie agent copies and rewrote Antigravity copies without their `model:` line, and autopilot quietly took its default settings. `autopilot sync-dropped` warns with the line and still posts its stop.
+
+## 7.3.128
+
+`orch.sh autopilot candidates --all` and `--limit <k>` now read every open issue's state, labels, authorship and parent in one paged GraphQL listing, so the verdict on each listed issue starts no `gh` process of its own. Previously the selection cost one listing plus up to two `gh` reads per open issue (its authorship for the trust check and its parent). Named issues keep their per-issue reads, and the output, warnings, failure messages and exit codes are unchanged. The listed path, the named path and the watcher's pickup trust step now share one trust rule.
+
 ## 7.3.127
 
 `orch.sh audit report` and `orch.sh audit file` now refuse an audit run when an area file a ranked finding's `From:` names holds a second `@@ finding <k>` block under a number already used in that file, with `orch: area-<n>.md line <L>: a second @@ finding <k>`, before writing anything. Previously the later block silently replaced the earlier one, so a ranked finding could carry another finding's Evidence and Location.

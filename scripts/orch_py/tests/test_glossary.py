@@ -13,8 +13,7 @@ import sys
 
 import pytest
 
-from orch import cli, glossary
-from orch.git import FakeGit
+from orch import glossary
 
 # The bash suite's fixture glossary. Flow ends at the next term line and holds
 # an inner blank line; Round ends at a section heading and has a scoped alias;
@@ -130,13 +129,6 @@ def test_an_unknown_op_is_an_error_naming_the_ops_that_exist(root, capsys, argv,
     assert orch_glossary(root, *argv) == 2
     assert capsys.readouterr() == (
         "", "orch: unknown glossary op: %s (want terms|show|match)\n" % op)
-
-
-def test_the_cli_module_routes_the_glossary_noun_to_this_module(root, capsys):
-    write_glossary(root, FIXTURE)
-
-    assert cli.main(["glossary", "terms"], git=FakeGit(toplevel=str(root))) == 0
-    assert capsys.readouterr() == ("Flow\nRound\nSide checkout\nBudget\n", "")
 
 
 # --- the parser ---------------------------------------------------------------

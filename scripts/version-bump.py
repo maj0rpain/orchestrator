@@ -2,8 +2,9 @@
 """scripts/version-bump.py: gathers the changelog fragments of the checkout it
 runs from into one version bump (orch.version_bump, which documents the
 fragments, the files it edits and its output). Run it from the checkout's root,
-as it is or as `python3 scripts/version-bump.py`; it reads no argument and
-ignores any given. The version-bump Action runs it on every push to main. It
+as it is or as `python3 scripts/version-bump.py`; run from elsewhere, it finds
+no changelog.d/ there and stops naming it. It reads no argument and ignores
+any given. The version-bump Action runs it on every push to main. It
 needs Python 3.9 or newer and no bash.
 
 Below Python 3.9 it prints its one `version-bump:` line and exits 1 before it

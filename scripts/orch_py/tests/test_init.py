@@ -35,15 +35,16 @@ def checkout_git(root, dirty=(), base="main"):
     return git
 
 
-def orch_init(seed, git, *argv, env=None):
+def orch_init(seed, git, *argv, env=None, clock=lambda: PINNED_CLOCK):
     """`orch.sh init <argv>` in-process, on the gh fake over <seed>'s store,
-    at PINNED_CLOCK: its exit code, a SystemExit's included."""
+    at the time <clock> reads, PINNED_CLOCK unless given: its exit code, a
+    SystemExit's included."""
     env = dict(CLAUDE_DETECTED) if env is None else env
     pin = RepoPin(env, git)
     gh = FakeGh(seed.store, env, pin=pin, sleep=lambda _: None)
     try:
         return init.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin,
-                        clock=lambda: PINNED_CLOCK)
+                        clock=clock)
     except SystemExit as died:
         return died.code
 
@@ -76,15 +77,25 @@ def test_a_usage_error_dies_exit_1_writing_nothing(root, seed, capsys, argv, err
 SEED_GOLDEN = Path(__file__).resolve().parent / "flow_state" / "seed"
 
 
+def later_after_first():
+    """A clock that reads PINNED_CLOCK on its first call and a whole minute
+    later on every call after: a second state write, which restamps updated
+    to the second, stamps a time the first did not."""
+    readings = iter([PINNED_CLOCK])
+    return lambda: next(readings, PINNED_CLOCK + 60)
+
+
 @pytest.mark.parametrize("name, argv", [("no-issue", ()), ("issue", ("--issue", "42"))])
 def test_init_writes_bash_init_s_state_file_byte_for_byte_and_prints_the_slug(
         root, seed, capsys, name, argv):
     """The seed golden files are the state.json the deleted bash init wrote
     for slug seed-golden, base rélease/2.0 and PINNED_CLOCK (see
-    test_flow_state)."""
+    test_flow_state). Its clock reads later after its first call, so the
+    match also says init wrote the state file once."""
     seed.issue(42, "open", "ready-for-agent")
 
-    assert orch_init(seed, checkout_git(root, base="rélease/2.0"), "Seed Golden", *argv) == 0
+    assert orch_init(seed, checkout_git(root, base="rélease/2.0"), "Seed Golden", *argv,
+                     clock=later_after_first()) == 0
 
     assert capsys.readouterr() == ("seed-golden\n", "")
     assert (root / ".orchestrator" / "state.json").read_bytes() == \

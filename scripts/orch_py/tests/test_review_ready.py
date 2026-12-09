@@ -45,7 +45,6 @@ def flow(root, seed):
 # --- the CI gate ------------------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, err", [
     ("failing", "orch: PR #7 has failed checks: build" + HINT + "\n"),
     ("tworuns", "orch: PR #7 has failed checks: build, test" + HINT + "\n"),
@@ -53,11 +52,11 @@ def flow(root, seed):
              + HINT + "\n"),
 ], ids=["failing", "two-failing", "unreachable"])
 def test_a_refusing_gate_exits_1_leaving_the_pr_a_draft_and_the_phase_review(flow, seed, capsys,
-                                                                             env, answer, err):
+                                                                             answer, err):
     seed.checks(7, "required", answer)
     before = seed.settled()
 
-    assert answered(capsys, ready(seed, flow, env=env)) == (1, "", err)
+    assert answered(capsys, ready(seed, flow, env=CLAUDE)) == (1, "", err)
     assert (phase_of(flow), seed.draft_of(7)) == ("review", True)
     assert seed.settled() == before
 
@@ -82,16 +81,15 @@ def test_a_passing_gate_marks_the_pr_ready_and_records_done_printing_its_number(
 # --- GitHub before state ----------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("stderr, reason", [("HTTP 502: Bad Gateway\nsecond", "HTTP 502: Bad Gateway"),
                                             ("", "gh gave no reason")],
                          ids=["gh-s-first-line", "silent"])
-def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, capsys, env,
+def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, capsys,
                                                                     stderr, reason):
     seed.fail("adapter_pr_ready", stderr)
     before = state_json(flow).read_text()
 
-    assert answered(capsys, ready(seed, flow, env=env)) == (
+    assert answered(capsys, ready(seed, flow, env=CLAUDE)) == (
         1, "", "orch: gh could not mark PR #7 ready: %s%s\n" % (reason, HINT))
     assert state_json(flow).read_text() == before
     assert seed.draft_of(7)
@@ -148,12 +146,11 @@ def test_an_autopilot_finish_failing_partway_dies_with_the_writes_that_landed(fl
 # --- refusals before the gate -------------------------------------------------------
 
 
-@SESSIONS
-def test_no_pr_recorded_is_refused_before_any_github_call(root, seed, capsys, env):
+def test_no_pr_recorded_is_refused_before_any_github_call(root, seed, capsys):
     hold_flow(root, slug="x", phase="review", issue=3, pr=None)
     before = snapshot(seed.store)
 
-    assert answered(capsys, ready(seed, root, env=env)) == (
+    assert answered(capsys, ready(seed, root, env=CLAUDE)) == (
         1, "", "orch: no PR recorded in state - the implement phase opens it\n")
     assert snapshot(seed.store) == before
 

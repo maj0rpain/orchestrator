@@ -13,7 +13,9 @@ exactly one decision, in this order:
   1. deny, when the command holds an unquoted pgrep or pkill word, under
      every permission mode. `pgrep -f x` in a wait loop matches the polling
      shell's own command line, so the loop never ends; `pkill -f x` kills
-     that shell. The walk goes on past a stdin reader looking for one.
+     that shell. A word inside a `$(...)` or backtick substitution within
+     double quotes counts as unquoted, as bash runs it (#5077). The walk
+     goes on past a stdin reader looking for one.
   2. else deny, when a part is a plain stdin read (is_reader), naming the
      first such part, under any mode but bypassPermissions: nothing will feed
      it, so it would hang. A part that starts inside an open compound command

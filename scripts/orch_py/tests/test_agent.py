@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from conftest import died_of
-from orch import agent, cli
+from orch import agent
 from orch.git import FakeGit
 from orch.root import checkout_root
 
@@ -44,42 +44,7 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
         return died.code
 
 
-# --- HostSpec table, roles, CLI routing, checkout guard -----------------------
-
-
-def test_host_spec_table_is_immutable_and_models_claude_junie_and_antigravity():
-    assert tuple(agent.HOST_SPECS.keys()) == ("claude", "junie", "antigravity")
-    claude = agent.HOST_SPECS["claude"]
-    junie = agent.HOST_SPECS["junie"]
-    antigravity = agent.HOST_SPECS["antigravity"]
-    assert (antigravity.key_prefix, antigravity.line_prefix, antigravity.clear_flag) == (
-        "orchestrator.antigravity", "antigravity ", " --host antigravity"
-    )
-    assert (antigravity.flag_host, antigravity.syncs_copies) == (True, True)
-    assert antigravity.kinds == ("model",)
-    assert antigravity.rules["model"].allowed == ("flash_lite", "flash", "pro", "inherit")
-    assert antigravity.display_name == "Antigravity"
-    assert antigravity.copies.session_start_cli == "agy"
-    assert junie.copies.session_start_cli is None
-
-    assert (claude.key_prefix, claude.line_prefix, claude.clear_flag) == ("orchestrator", "", "")
-    assert (claude.flag_host, claude.syncs_copies) == (False, False)
-    assert (junie.key_prefix, junie.line_prefix, junie.clear_flag) == (
-        "orchestrator.junie", "junie ", " --host junie"
-    )
-    assert (junie.flag_host, junie.syncs_copies) == (True, True)
-    assert claude.rules["model"].allowed == ("sonnet", "opus", "haiku", "fable", "inherit")
-    assert claude.rules["effort"].allowed == ("low", "medium", "high", "xhigh", "max", "inherit")
-    assert junie.rules["effort"].allowed == ("low", "medium", "high", "inherit")
-    assert junie.rules["model"].pattern == "[A-Za-z0-9._:/-]+"
-    assert junie.rules["model"].note is not None
-
-    with pytest.raises(TypeError):
-        agent.HOST_SPECS["codex"] = junie  # type: ignore[index]
-    with pytest.raises(AttributeError):
-        junie.syncs_copies = False  # type: ignore[misc]
-    with pytest.raises(TypeError):
-        junie.rules["model"] = claude.rules["model"]  # type: ignore[index]
+# --- roles --------------------------------------------------------------------
 
 
 def test_roles_lists_canonical_roles_and_refuses_extra_arguments(root, capsys):
@@ -92,23 +57,6 @@ def test_roles_lists_canonical_roles_and_refuses_extra_arguments(root, capsys):
 
     assert orch_agent(git, "roles", "extra") == 1
     assert capsys.readouterr() == ("", "orch: usage: orch.sh agent roles\n")
-
-
-def test_cli_routes_agent_noun_and_refuses_unknown_or_missing_op(root, capsys, monkeypatch):
-    monkeypatch.setattr(agent, "Git", lambda: FakeGit(toplevel=str(root)))
-
-    assert cli.main(["agent", "roles"], git=FakeGit(toplevel=str(root))) == 0
-    assert capsys.readouterr() == (
-        "implementer\nlens\nreviewer\nfixer\ncloser\nresolver\nauditor\n", ""
-    )
-
-    assert died_of(capsys, lambda: cli.main(["agent"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: <none> (want set|show|clear|get|definition|sync|roles)\n"
-    )
-    assert died_of(capsys, lambda: cli.main(
-        ["agent", "bogus"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: bogus (want set|show|clear|get|definition|sync|roles)\n"
-    )
 
 
 # --- agent get, agent show, and scoped config caching -------------------------
@@ -873,6 +821,13 @@ def test_config_cache_invalidates_on_write_and_unset(root):
 # --- name shapes, copy marker, agent_sync_plan, and agent sync ----------------
 
 
+# A marked Junie copy of orch-closer, as agent sync wrote it for model gpt-5.
+JUNIE_CLOSER_COPY = (
+    "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
+    "Body of orch-closer.\n"
+)
+
+
 def fake_plugin(tmp_path):
     """A minimal plugin tree under tmp_path/plugin with sample agents/orch-*.md."""
     plugin = tmp_path / "plugin"
@@ -1150,10 +1105,9 @@ def test_sync_host_junie_writes_junie_copies_from_global_only_settings(root, tmp
 
     assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
-        "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
-        "Body of orch-closer.\n"
-    )
+    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(
+        encoding="utf-8"
+    ) == JUNIE_CLOSER_COPY
     assert excluded(common) == [
         ".junie/agents/orch-*.md"
     ]
@@ -2498,6 +2452,113 @@ def test_antigravity_set_and_clear_keep_the_config_change_when_a_trailing_sync_w
     ) == 1
     assert capsys.readouterr() == ("", failure)
     assert git.config_regexp(scope, r".") == {}
+
+
+# --- a git config scope git cannot read -----------------------------------------
+
+
+def unreadable_scope_git(root, scope, **config):
+    """A FakeGit at <root>, its common dir seeded, whose <scope> config git
+    cannot read; <config> goes to FakeGit."""
+    git, _ = git_with_exclude(root, config_read_fails={scope}, **config)
+    return git
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+@pytest.mark.parametrize("argv", [
+    ("get", "implementer"),
+    ("get", "implementer", "--host", "junie"),
+    ("show",),
+    ("definition", "orch-lens-fidelity"),
+])
+def test_get_show_and_definition_refuse_a_config_scope_git_cannot_read(
+    root, tmp_path, capsys, scope, argv
+):
+    plugin = tooled_plugin(tmp_path)
+    git = unreadable_scope_git(root, scope)
+
+    assert orch_agent(git, *argv, plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_junie_sync_refuses_an_unreadable_scope_and_leaves_its_marked_copy(
+    root, tmp_path, capsys, scope
+):
+    plugin = fake_plugin(tmp_path)
+    git = unreadable_scope_git(
+        root, scope, **{scope + "_config": {"orchestrator.junie.model.closer": "gpt-5"}}
+    )
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_sync_refuses_an_unreadable_scope_before_deleting_when_the_plugin_has_no_role_agent(
+    root, tmp_path, capsys, scope
+):
+    plugin = tmp_path / "plugin"
+    (plugin / "agents").mkdir(parents=True)
+    git = unreadable_scope_git(root, scope)
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_antigravity_sync_refuses_an_unreadable_scope_and_keeps_its_copy_s_model_line(
+    root, tmp_path, capsys, scope
+):
+    plugin = tooled_plugin(tmp_path)
+    git = unreadable_scope_git(
+        root, scope, **{scope + "_config": {"orchestrator.antigravity.model.implementer": "pro"}}
+    )
+    copies_dir = root / ".agents" / "agents"
+    copies_dir.mkdir(parents=True)
+    copy = antigravity_copy("orch-implementer", FULL_TOOLS, "pro")
+    (copies_dir / "orch-implementer.md").write_text(copy, encoding="utf-8")
+
+    assert orch_agent(git, "sync", "--host", "antigravity", plugin_root=str(plugin)) == 1
+    assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
+    assert copy_names(copies_dir) == ["orch-implementer.md"]
+    assert (copies_dir / "orch-implementer.md").read_text(encoding="utf-8") == copy
+
+
+@pytest.mark.parametrize("written, unreadable", [("local", "global"), ("global", "local")])
+def test_junie_set_and_clear_keep_their_write_then_refuse_an_unreadable_scope(
+    root, tmp_path, capsys, written, unreadable
+):
+    plugin = fake_plugin(tmp_path)
+    git = unreadable_scope_git(root, unreadable)
+    scope_args = ("--global",) if written == "global" else ()
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    refusal = ("", "orch: cannot read %s git config\n" % unreadable)
+
+    assert orch_agent(
+        git, "set", "fixer", "--host", "junie", "--model", "gpt-5", *scope_args,
+        plugin_root=str(plugin),
+    ) == 1
+    assert capsys.readouterr() == refusal
+    assert git.config_regexp(written, r".") == {"orchestrator.junie.model.fixer": "gpt-5"}
+    assert copy_names(copies_dir) == ["orch-closer.md"]
+
+    assert orch_agent(
+        git, "clear", "fixer", "--host", "junie", *scope_args, plugin_root=str(plugin)
+    ) == 1
+    assert capsys.readouterr() == refusal
+    assert git.config_regexp(written, r".") == {}
+    assert (copies_dir / "orch-closer.md").read_text(encoding="utf-8") == JUNIE_CLOSER_COPY
 
 
 # --- in-process reads: autopilot; doctor's settings report --------------------

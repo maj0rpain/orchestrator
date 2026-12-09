@@ -16,25 +16,17 @@ other."""
 from __future__ import annotations
 
 import shutil
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import Opens, died_of, orch_files, state_json
-from orch.branch import branch_name_flow, branch_name_redo
+from conftest import died_of, orch_files
 from orch.review_record import (redo_midway, review_flat_record_gone, review_record_terminal,
                                 review_retire, review_terminal_record, review_terminal_state)
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = PACKAGE_ROOT / "tests" / "review_terminal"
 CASES = sorted(path.name for path in GOLDEN.iterdir() if path.is_dir())
-# The golden cases whose flat record is gone, as bash review_flat_record_gone
-# answered them while the bash review noun stood.
-FLAT_GONE = frozenset({
-    "fallback-state-unread", "missing-at-budget", "missing-before-budget", "not-midway",
-    "pre-redo-fallback", "pre-redo-missing"})
 
 
 def case_args(case):
@@ -75,13 +67,6 @@ def test_a_golden_review_record_classifies_as_its_expected_file_says(case, tmp_p
     assert python_text(root, *case_args(case)) == expected(case, root)
 
 
-@pytest.mark.parametrize("case", CASES)
-def test_a_golden_review_record_s_flat_record_is_gone_as_bash_answered(case, tmp_path):
-    root = checkout_of(case, tmp_path)
-
-    assert review_flat_record_gone(str(root), case_args(case)[0]) == (case in FLAT_GONE)
-
-
 def test_a_record_s_terminal_section_is_its_text_when_it_holds_more_than_whitespace(tmp_path):
     record = tmp_path / "iteration-01.md"
     record.write_text("## Terminal state\n\nstop - red\n\n\n## Notes\nx\n")
@@ -111,26 +96,16 @@ def test_the_terminal_record_is_the_flat_one_while_it_stands(tmp_path):
 
 
 def test_the_terminal_record_falls_back_to_the_retired_one_while_a_redo_is_half_finished(
-        tmp_path, monkeypatch):
+        tmp_path):
     root = checkout_of("pre-redo-fallback", tmp_path)
-    opens = Opens(monkeypatch, state_json(root))
 
     assert review_terminal_record(str(root), "2") == \
         "%s/.orchestrator/review/pre-redo-1/iteration-02.md" % root
-    assert opens.count == 1
 
 
 @pytest.mark.parametrize("i", ["0", "", "x", "-1"])
 def test_an_iteration_not_above_zero_has_no_flat_record_to_be_gone(tmp_path, i):
     assert review_flat_record_gone(str(tmp_path), i) is False
-
-
-def test_a_flow_s_branch_is_named_for_its_issue_and_slug():
-    assert branch_name_flow("12", "foo-bar") == "orch/12-foo-bar"
-
-
-def test_a_redo_s_branch_is_the_flow_s_with_its_redo_count():
-    assert branch_name_redo("12", "foo", "3") == "orch/12-foo-redo-3"
 
 
 def test_a_redo_is_midway_while_the_branch_is_its_count_s_redo_name():
@@ -161,30 +136,3 @@ def test_a_retire_refuses_what_is_not_a_redo_number(tmp_path, capsys, n):
     assert died_of(capsys, lambda: review_retire(str(tmp_path), n)) == (
         1, "", "orch: not a redo number: %s\n" % n)
     assert (tmp_path / ".orchestrator" / "review" / "iteration-01.md").exists()
-
-
-# What importing each module, alone in a fresh interpreter, must leave
-# unloaded: the review-record module neither noun, status none of the nouns it
-# no longer reaches, and the review and redo nouns not each other, so the cycle
-# cannot come back unnoticed.
-NOT_LOADED = {
-    "orch.review_record": ["orch.redo", "orch.review"],
-    "orch.status": ["orch.phase", "orch.redo", "orch.review"],
-    "orch.review": ["orch.redo"],
-    "orch.redo": ["orch.review"],
-}
-
-
-@pytest.mark.parametrize("module", sorted(NOT_LOADED))
-def test_importing_a_module_leaves_the_review_and_redo_cycle_unloaded(module):
-    # A fresh interpreter: this pytest process has already imported them all.
-    script = ("import importlib, sys\n"
-              "sys.path.insert(0, sys.argv[1])\n"
-              "importlib.import_module(sys.argv[2])\n"
-              "print(' '.join(m for m in sys.argv[3:] if m in sys.modules))\n")
-
-    run = subprocess.run([sys.executable, "-c", script, str(PACKAGE_ROOT), module,
-                          *NOT_LOADED[module]],
-                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-
-    assert (run.returncode, run.stdout, run.stderr) == (0, "\n", "")

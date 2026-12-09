@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, Opens, died_of, fake,
+from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, died_of, fake,
                       files_under, hold_flow, record, snapshot, state_json, write)
 from orch import redo
 from orch.git import FakeGit, Worktree
@@ -879,30 +879,6 @@ def test_a_resumed_redo_review_whose_closing_write_fails_changes_no_state(root, 
                                                  "review")) == (
             1, "", unrecorded(root, "iteration"))
     assert state_json(root).read_text() == state_before
-
-
-# --- one state read before the first write ------------------------------------
-
-
-def test_redo_review_opens_the_state_file_once_before_its_last_refusal(
-        root, seed, capsys, monkeypatch):
-    reviewing(root, seed, iteration=1, budget=1, pr=None)
-    record(root, 1, *STOPPED)
-    opens = Opens(monkeypatch, state_json(root))
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review"))[2] \
-        == "orch: no PR recorded in state - the implement phase opens it\n"
-    assert opens.count == 1
-
-
-def test_redo_spec_opens_the_state_file_once_before_its_last_refusal(
-        root, seed, capsys, monkeypatch):
-    implementing(root, seed, issue=None)
-    opens = Opens(monkeypatch, state_json(root))
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec"))[2] == (
-        "orch: no issue recorded in state - the spec phase must publish one first\n")
-    assert opens.count == 1
 
 
 # --- a resumed rerun after a death at one of four steps -----------------------

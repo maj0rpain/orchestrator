@@ -9,8 +9,9 @@ noun's `pr ready`, read the rest here, and doctor's CI check reads ci_probe.
 grace counted from the push, read from the head's remote-tracking reflog
 (ci_push_time, #475), skipped when the repo shows no evidence of CI
 (no_ci_evidence, #476, ADR-0032); the required checks while the grace
-remains, then the counted ones; the total stored from the first call
-(orch/wait.py's StoredTotal, a provisional Guard before its key is known),
+remains, then the counted ones - within one call, the required scope is asked
+no more once it has answered none after the grace; the total stored from the
+first call (orch/wait.py's StoredTotal, a provisional Guard before its key is known),
 each call blocking at most ORCH_WAIT_BLOCK seconds and exiting 75 while the
 wait is not over. `--no-wait` is one pass of it that writes nothing. The
 rate limits it meets go through the gh adapter's Limits, handed the open
@@ -19,7 +20,8 @@ what doctor's CI check reads.
 
 It also holds the CI gate `pr ready` and `review ready` run before they
 mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
-(ci_counted), one look at them (ci_counted_probe), its classification
+(ci_counted_scopes, and ci_counted, its one look that always asks the
+required scope), one look at them (ci_counted_probe), its classification
 (ci_classify) and the unreachable verdict (ci_unreachable) - each as the
 bash noun's were, messages included.
 """
@@ -69,8 +71,8 @@ def ci_classify(checks: Optional[List[Check]], stderr: str) -> List[str]:
 def ci_read_classify(read: Callable[[], List[Check]]) -> List[str]:
     """One read of a PR's checks, <read>, made and classified (ci_classify):
     a read that raises GhFailed is unreachable, naming gh's reason. The one
-    shape of ci_probe and ci_counted_probe, which differ only in the read
-    they hand it."""
+    shape of ci_probe, ci_counted_probe and CiCall.probe's counted read
+    (CiCall.counted_read), which differ only in the read they hand it."""
     try:
         checks = read()
     except GhFailed as failed:
@@ -78,12 +80,27 @@ def ci_read_classify(read: Callable[[], List[Check]]) -> List[str]:
     return ci_classify(checks, "")
 
 
-def ci_counted(gh, pr: int) -> List[Check]:
+def ci_counted_scopes(gh, pr: int, required_none: bool) -> Tuple[List[Check], bool]:
     """The one owner of which checks count for a PR: the required checks
-    where any are reported, else every check. A failed read raises GhFailed,
-    so it stays apart from an empty answer. No grace: a caller that waits
-    does so before calling it."""
-    return gh.pr_checks(pr, "required") or gh.pr_checks(pr, "all")
+    where any are reported, else every check. <required_none> True says the
+    required scope is already known to answer none, so it is not asked
+    again and every check is read alone. Returns the counted checks and
+    whether the required scope answered none - True when its read was
+    skipped - for a caller that keeps that answer. A failed read raises
+    GhFailed, so it stays apart from an empty answer. No grace: a caller
+    that waits does so before calling it."""
+    if not required_none:
+        required = gh.pr_checks(pr, "required")
+        if required:
+            return required, False
+    return gh.pr_checks(pr, "all"), True
+
+
+def ci_counted(gh, pr: int) -> List[Check]:
+    """The checks that count for a PR, in one look: ci_counted_scopes with
+    the required scope always asked, for the callers that read once and keep
+    nothing."""
+    return ci_counted_scopes(gh, pr, False)[0]
 
 
 def ci_counted_probe(gh, pr: int) -> List[str]:
@@ -213,7 +230,12 @@ class CiCall:
     read, the PR's head SHA ("" when the read failed), head branch and base
     branch, how long before the wait's first call the head was pushed
     (push_age, 0 when unknown). Whether the repo shows no evidence of CI
-    anywhere is read lazily, by no_ci(), only from probe."""
+    anywhere is read lazily, by no_ci(), only from probe. The required-none
+    memo, False when the call starts, says the required scope answered none
+    to a read made after the grace, so this call need not ask it again; like
+    no_ci()'s evidence it lasts for this one call only and is never stored
+    with the wait's total, so each new call asks the required scope
+    afresh."""
 
     def __init__(self, gh, git, pr: str, given: bool, env: Mapping[str, str]) -> None:
         self.gh = gh
@@ -229,6 +251,7 @@ class CiCall:
         self.unread: Optional[str] = None
         self.push_age = 0
         self._no_ci: Optional[bool] = None
+        self._required_none = False
 
     def refs_read(self) -> None:
         """The PR's refs read; a failed read leaves the head "" and gh's
@@ -275,8 +298,12 @@ class CiCall:
         cannot tell "this repo requires nothing" from "what it requires has
         not registered yet", so the grace is spent waiting on the required
         set, and only once it is spent or skipped does the read widen to
-        every check (ci_counted). Widening sooner is how an unrelated green
-        check gets mistaken for a required one that never arrived. The
+        every check (counted_read). Widening sooner is how an unrelated green
+        check gets mistaken for a required one that never arrived. Once a
+        widened read's required scope answers none, the call's later probes
+        read every check alone, so a required check first registering after
+        that is seen from the next call on; the reads inside the grace never
+        set that memo. The
         evidence of CI is read only while the grace remains, or for a widened
         `none`, which only a spent or skipped grace reaches: its lines carry
         the detail line saying which, so every gh read of a waiting pass is
@@ -285,7 +312,7 @@ class CiCall:
         if self.push_age + elapsed < float(self.grace) and not self.no_ci():
             lines = ci_probe(self.gh, self.n, "required")
             return lines, lines[0] == "none"
-        lines = ci_counted_probe(self.gh, self.n)
+        lines = ci_read_classify(self.counted_read)
         if lines[0] != "none":
             return lines, False
         if self.no_ci():
@@ -293,6 +320,15 @@ class CiCall:
         else:
             detail = "nothing reported before the %ss grace ran out" % self.grace
         return lines + [CI_DETAIL_INDENT + detail], False
+
+    def counted_read(self) -> List[Check]:
+        """The PR's counted checks (ci_counted_scopes), the required scope
+        skipped once it has answered none after the grace in this call: the
+        answer is kept for the rest of this call only, so each new call asks
+        the required scope afresh. A failed read raises GhFailed, keeping
+        nothing."""
+        checks, self._required_none = ci_counted_scopes(self.gh, self.n, self._required_none)
+        return checks
 
     def deliver(self, lines: List[str]) -> Optional[int]:
         """Prints a terminal verdict's <lines> and returns its status; None,
