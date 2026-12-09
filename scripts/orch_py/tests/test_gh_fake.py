@@ -10,8 +10,10 @@ import threading
 import pytest
 
 from conftest import ASCII_SPACE, snapshot, until, writable_after, write, write_files
+from orch import gh as gh_module
 from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
-                     MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter)
+                     MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter,
+                     adapter_of)
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -1520,6 +1522,50 @@ def test_the_adapter_pins_by_the_repo_pin_handed_in(store, tmp_path):
     assert adapter({"ORCH_GH_FAKE_STORE": str(store)}, pin=none).pin() is False
     assert adapter({}, cwd=str(tmp_path), pin=origin).pin() is True
     assert adapter({}, cwd=str(tmp_path), pin=none).pin() is False
+
+
+def counted_adapters(monkeypatch):
+    """The adapters the gh module's constructor makes from now on, each
+    appended as it is made."""
+    made = []
+    real = gh_module.adapter
+
+    def counting(*args, **kwargs):
+        made.append(real(*args, **kwargs))
+        return made[-1]
+
+    monkeypatch.setattr(gh_module, "adapter", counting)
+    return made
+
+
+def test_every_maker_call_answers_one_adapter_carrying_its_limit_settings(store):
+    gh_of = adapter_of(None, {"ORCH_GH_FAKE_STORE": str(store)})
+
+    first = gh_of()
+    first.limits.no_wait = True
+    second = gh_of()
+
+    assert (second is first, second.limits.no_wait) == (True, True)
+
+
+def test_a_maker_makes_no_adapter_until_called_and_one_however_often_called(
+        store, monkeypatch):
+    made = counted_adapters(monkeypatch)
+    gh_of = adapter_of(None, {"ORCH_GH_FAKE_STORE": str(store)})
+    assert made == []
+
+    gh_of()
+    gh_of()
+
+    assert len(made) == 1
+
+
+def test_a_maker_answers_the_handed_in_adapter_and_makes_none(store, monkeypatch):
+    made = counted_adapters(monkeypatch)
+    handed = fake(store)
+    gh_of = adapter_of(handed, {"ORCH_GH_FAKE_STORE": str(store)})
+
+    assert (gh_of() is handed, gh_of() is handed, made) == (True, True, [])
 
 
 def test_the_fake_pins_as_the_repo_pin_it_is_given(store):
