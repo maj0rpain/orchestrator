@@ -58,6 +58,9 @@ OPS = "scan|apply|bundle"
 
 SCAN_USAGE = "usage: orch.sh finding-triage scan [--all] [<issue> | --pr <n>]"
 
+# The death of scan and apply on an issue that is not open, its number filled in.
+NOT_OPEN = "issue #%s is not open - finding triage takes open filed findings only"
+
 NO_LOCATION = "body does not parse: no **Location:** line naming `<file>:<line>` at <SHA>"
 NO_PR = "body does not parse: no **PR:** line ending in a pull request URL"
 
@@ -141,10 +144,7 @@ class FindingTriage:
         # scan_args, leading zeros dropped, so it prints as GitHub's number.
         found: Dict[str, Tuple[List[str], str]] = {}
         if issue:
-            labels, body = open_issue_read(
-                self.gh, issue,
-                "issue #%s is not open - finding triage takes open filed findings only" % issue,
-                body=True)
+            labels, body = open_issue_read(self.gh, issue, NOT_OPEN % issue, body=True)
             filed_severity_label_or_die(issue, labels)
             if not every and not label_listed(labels, triage):
                 die("issue #%s is not in triage - it carries no '%s' label" % (issue, triage))
@@ -212,10 +212,13 @@ class FindingTriage:
 
     def apply(self, args: List[str]) -> int:
         """`apply <issue> <outcome> [--category <bug|enhancement>]
-        --comment-file <file>`: finding triage's one write to GitHub. Posts
-        the comment under the AI disclaimer (skipped when an identical
-        trusted comment is already on the issue, so a re-run after a failed
-        relabel or close posts it once), removes every triage-role label the
+        --comment-file <file>`: finding triage's one write to GitHub. Dies,
+        before it reads the issue's comments or writes anything, unless the
+        issue is open and carries a filed severity's review label - scan's
+        checks, made by the same helpers. Posts the comment under the AI
+        disclaimer (skipped when an identical trusted comment is already on
+        the issue, so a re-run after a failed relabel or close posts it
+        once), removes every triage-role label the
         issue carries other than the one the outcome sets, and either closes
         it (close-fixed: completed; wontfix: not planned, labelled wontfix)
         or labels it with its state, keeping review:<severity> and leaving
@@ -223,7 +226,8 @@ class FindingTriage:
         create is forgiven; any other failed gh call dies."""
         issue, outcome, category, path = apply_args(args)
         n = int(issue)
-        _, labels = gh_or_die("read issue #" + issue, self.gh.issue_state_labels, n)
+        labels, _ = open_issue_read(self.gh, issue, NOT_OPEN % issue)
+        filed_severity_label_or_die(issue, labels)
         # Remove only what the issue carries: gh refuses to remove a label
         # the repo does not have at all.
         remove = [label for label in (self.triage_labels.label(role) for role in TRIAGE_ROLES

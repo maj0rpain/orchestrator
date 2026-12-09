@@ -203,7 +203,7 @@ class RelabelLog(FakeGh):
 def test_apply_removes_only_the_triage_labels_the_finding_carries(
     orch, seed, comment, outcome, labels, removed
 ):
-    triaged(seed, 7, "review:minor", *labels, "bug")
+    triaged(seed, 7, "review:nit", *labels, "bug")
     orch.gh_class = RelabelLog
     RelabelLog.removed = []
 
@@ -215,12 +215,12 @@ def test_apply_removes_only_the_triage_labels_the_finding_carries(
 def test_a_finding_already_out_of_triage_closes_fixed_with_no_relabel(
     orch, seed, comment
 ):
-    triaged(seed, 5, "review:minor", "bug")
+    triaged(seed, 5, "review:nit", "bug")
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("apply", "5", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
     assert state_and_reason(seed, 5) == ("CLOSED", "completed")
-    assert sorted(seed.labels_of(5)) == ["bug", "review:minor"]
+    assert sorted(seed.labels_of(5)) == ["bug", "review:nit"]
 
 
 @pytest.mark.parametrize(
@@ -279,6 +279,70 @@ def test_apply_refuses_a_bad_call_before_any_gh_call(orch, seed, store, comment,
 
     assert orch("apply", *(a.format(c=comment) for a in args)) == (1, "", message)
     assert snapshot(store) == before
+
+
+CLOSING_AND_OPEN = ["close-fixed", "ready-for-agent"]
+
+
+@pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
+def test_apply_refuses_a_closed_finding_before_any_write(orch, seed, store, comment, outcome):
+    triaged(seed, 2, "review:major", "needs-triage", "bug", state="closed")
+    before = snapshot(store)
+
+    assert orch("apply", "2", outcome, *outcome_args(outcome),
+                "--comment-file", str(comment)) == (
+        1, "", "orch: issue #2 is not open - finding triage takes open filed findings only\n")
+    assert snapshot(store) == before
+
+
+NOT_A_FINDING = (
+    "orch: issue #2 is not a filed finding - it carries no review:<severity> label for a filed"
+    " severity (review:major or review:nit)\n")
+
+
+@pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
+@pytest.mark.parametrize(
+    "labels",
+    [("needs-triage", "bug"), ("finding-bundle", "ready-for-agent", "bug"),
+     ("review:minor", "needs-triage", "bug")],
+    ids=["no-review-label", "bundle", "minor"],
+)
+def test_apply_refuses_an_issue_that_is_not_a_filed_finding_before_any_write(
+    orch, seed, store, comment, labels, outcome
+):
+    triaged(seed, 2, *labels)
+    before = snapshot(store)
+
+    assert orch("apply", "2", outcome, *outcome_args(outcome),
+                "--comment-file", str(comment)) == (1, "", NOT_A_FINDING)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize(
+    "labels, state, message",
+    [(("review:major", "needs-triage", "bug"), "closed",
+      "orch: issue #2 is not open - finding triage takes open filed findings only\n"),
+     (("finding-bundle", "ready-for-agent", "bug"), "open", NOT_A_FINDING)],
+    ids=["closed", "not-a-finding"],
+)
+def test_apply_checks_the_issue_before_reading_its_comments(
+    orch, seed, store, comment, labels, state, message
+):
+    triaged(seed, 2, *labels, state=state)
+    seed.fail("adapter_issue_comments", GH_502)
+    before = snapshot(store)
+
+    assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (1, "", message)
+    assert snapshot(store) == before
+
+
+def test_a_filed_severity_in_any_casing_is_applied(orch, seed, comment):
+    triaged(seed, 2, "Review:Major", "needs-triage", "bug")
+
+    assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
+    assert seed.comments_of(2) == [POSTED]
+    assert state_and_reason(seed, 2) == ("CLOSED", "completed")
+    assert sorted(seed.labels_of(2)) == ["Review:Major", "bug"]
 
 
 def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, comment):
@@ -352,14 +416,14 @@ def test_a_failed_comment_dies_before_the_relabel_or_the_close(orch, seed, comme
 
 
 def test_a_failed_relabel_dies_after_the_comment_leaving_the_labels(orch, seed, comment):
-    triaged(seed, 7, "review:minor", "ready-for-agent", "bug")
+    triaged(seed, 7, "review:nit", "ready-for-agent", "bug")
     seed.fail("adapter_issue_relabel", GH_502)
 
     assert orch("apply", "7", "ready-for-human", "--category", "bug",
                 "--comment-file", str(comment)) == (
         1, "", "orch: gh could not relabel issue #7: HTTP 502: Bad Gateway\n")
     assert seed.comments_of(7) == [POSTED]
-    assert sorted(seed.labels_of(7)) == ["bug", "ready-for-agent", "review:minor"]
+    assert sorted(seed.labels_of(7)) == ["bug", "ready-for-agent", "review:nit"]
 
 
 @pytest.mark.parametrize(
