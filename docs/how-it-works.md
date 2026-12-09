@@ -234,11 +234,11 @@ session that starts it, unless you choose an **agent setting** for its role:
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh agent set <role> [--model <m>] [--effort <e>] [--global]` | Set the role's model (`sonnet`, `opus`, `haiku` or `fable`) and/or effort (`low`, `medium`, `high`, `xhigh` or `max`), in the clone's local git config, or your global git config with `--global`. Refuses an unknown role, a value not in those lists, or neither flag, writing nothing. `inherit` clears the key at that scope. |
-| `orch.sh agent show` | Print every role's model and effort, each with its source: `local`, `global` or `inherit`. A value set by hand that is not allowed is shown marked `invalid`. |
-| `orch.sh agent clear <role> [--model] [--effort] [--global]` | Clear both keys, or only the one named, in local config, or global config with `--global`. Succeeds when nothing was set. |
+| `orch.sh agent set <role> [--model <m>] [--effort <e>] [--global]` | Set the role's model (`sonnet`, `opus`, `haiku` or `fable`) and/or effort (`low`, `medium`, `high`, `xhigh` or `max`), in the clone's local git config, or your global git config with `--global`. Refuses an unknown role, a value not in those lists, or neither flag, writing nothing. `inherit` clears the key at that scope. With `--host junie` or `--host antigravity`, a git config scope its trailing sync cannot read fails it with `cannot read <scope> git config` after the write, which is kept, and before any agent copy changes. |
+| `orch.sh agent show` | Print every role's model and effort, each with its source: `local`, `global` or `inherit`. A value set by hand that is not allowed is shown marked `invalid`. Refuses a git config scope it cannot read, with `cannot read <scope> git config`. |
+| `orch.sh agent clear <role> [--model] [--effort] [--global]` | Clear both keys, or only the one named, in local config, or global config with `--global`. Succeeds when nothing was set, save that with `--host junie` or `--host antigravity` a git config scope its trailing sync cannot read fails it with `cannot read <scope> git config` after the unset, which is kept, and before any agent copy changes. |
 | `orch.sh agent get <role>` | Print the role's effective `model <alias\|inherit>` and `effort <level\|inherit>`, the two lines a skill reads. Refuses a value that is not allowed, naming its key, and a git config scope it cannot read, with `cannot read <scope> git config`. |
-| `orch.sh agent definition <agent>` | Print the four lines a skill on Antigravity defines one of the plugin's agents with, as a defined agent: `name orch-<name>-defined`, its one-line `description`, `model` - the role's Antigravity tier, read as `agent get <role> --host antigravity` reads it - and a `system-prompt` naming the plugin's own `agents/<agent>.md` by absolute path, so it needs no agent copy. Refuses an unknown agent, `orch-autopilot-planner`, an agent file with no one-line description, or a stored tier that is not allowed. |
+| `orch.sh agent definition <agent>` | Print the four lines a skill on Antigravity defines one of the plugin's agents with, as a defined agent: `name orch-<name>-defined`, its one-line `description`, `model` - the role's Antigravity tier, read as `agent get <role> --host antigravity` reads it - and a `system-prompt` naming the plugin's own `agents/<agent>.md` by absolute path, so it needs no agent copy. Refuses an unknown agent, `orch-autopilot-planner`, an agent file with no one-line description, a stored tier that is not allowed, or a git config scope it cannot read, with `cannot read <scope> git config`. |
 
 Each key, `orchestrator.model.<role>` and `orchestrator.effort.<role>`, is
 looked up on its own: the clone's local git config first, then your global
@@ -275,13 +275,14 @@ once the checkout holds a local Antigravity setting or a marked copy in
 `.agents/agents/`, so a checkout that never used Antigravity gets no
 `.agents/agents/` files. A sync that would overwrite a hand-written
 `orch-*.md` without the sync marker refuses before writing anything, for every
-host it syncs. Since `agy` may read its copies only when a session starts, a
-sync that writes, updates or deletes an Antigravity copy says so in one
-`orch: ` line, naming the copies and the new `agy` session they need; Junie's
-copies are synced silently. `orch.sh doctor` lists every host's role settings
-and warns when a host's copies drift, its remedy naming the host: `orch.sh
-agent sync --host junie`, or `orch.sh agent sync --host antigravity, then
-start a new agy session`.
+host it syncs, and so does a sync that cannot read a git config scope, with
+`cannot read <scope> git config`. Since `agy` may read its copies only when a
+session starts, a sync that writes, updates or deletes an Antigravity copy
+says so in one `orch: ` line, naming the copies and the new `agy` session they
+need; Junie's copies are synced silently. `orch.sh doctor` lists every host's
+role settings and warns when a host's copies drift, its remedy naming the
+host: `orch.sh agent sync --host junie`, or `orch.sh agent sync --host
+antigravity, then start a new agy session`.
 
 ## Autopilot
 
