@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.118
+
+`orch.sh finding-triage apply` now refuses, before it writes anything, an issue that is not an open filed finding: a closed issue dies with `scan`'s own "is not open" message, and an issue with no `review:major` or `review:nit` label - a mistyped number, the spec issue, a bundle issue - dies saying it is not a filed finding. A mistyped issue number can no longer be commented on, relabelled or closed by finding triage.
+
 ## 7.3.117
 
 `orch.sh branch retire <old> <new>` now asks origin whether it holds `<old>` before it renames anything, and runs its remote steps exactly when origin says yes. A never-pushed branch that tracks its base is no longer pushed to origin under its `-redo-<n>` name, and a branch pushed without `-u` is now moved on origin instead of leaving its old remote ref behind. When origin cannot be asked, a fresh retire now dies before the rename, with nothing changed, and names the rerun.
