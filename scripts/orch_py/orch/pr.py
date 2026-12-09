@@ -165,8 +165,8 @@ class _Run:
         return self.adapters.git
 
     def gh(self):
-        """The gh adapter the lookup's adapters hold, made at the first
-        call."""
+        """The gh adapter the lookup's memoised maker answers, made at the
+        first call."""
         return self.adapters.gh()
 
     def default(self) -> str:
