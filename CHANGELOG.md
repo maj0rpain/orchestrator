@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.115
+
+The docs linter now reads a Markdown line as a heading only outside a fenced code block. A `#`-led line in a fence - a bash comment, or a template line such as `## Filed` - no longer ends a section early, opens a section that does not exist, or stands in for a required heading that was deleted. This holds for the section and numbered-step readers, the required-headings rule and the audit skills' step headings, orch-audit-tests' opening, the host-capabilities `## Agent settings` and `## Fallbacks` search, and the CHANGELOG and changelog fragment rules' `## ` headings.
+
 ## 7.3.114
 
 Common's private fence-opener predicate is renamed `_opener_shaped`, for the shape it checks rather than a decision only `fenced` makes; the fence rule's behaviour does not change.
