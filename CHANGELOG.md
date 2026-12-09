@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.134
+
+The version bump refuses a changelog.d/ it cannot list - missing (as when
+run from a directory other than the checkout's root), not a directory or
+unreadable - with `version-bump: changelog.d: <reason>` and exit 1, instead of
+exiting 0 silently and skipping the release. An existing changelog.d/ holding
+no fragment stays the silent no-op.
+
 ## 7.3.133
 
 `orch.sh init` now writes a new flow's state file in one atomic write, from a seed that already holds the spec phase, so a failed write can no longer leave a half-seeded flow that the next `init` refuses as busy.
