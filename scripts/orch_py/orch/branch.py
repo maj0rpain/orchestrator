@@ -166,33 +166,28 @@ def branch_retire(git, old: str, new: str) -> None:
     ends the run with git's own status and stderr, as bash's `set -e` did."""
     rerun = "rerun orch.sh branch retire %s %s" % (old, new)
     old_ok, new_ok = git.branch_exists(old), git.branch_exists(new)
-    resumed = False
     if old_ok and new_ok:
         die("branch %s already exists" % new)
-    elif not old_ok and not new_ok:
+    if not old_ok and not new_ok:
         die("branch %s does not exist" % old)
-    elif old_ok:
-        upstream = git.branch_upstream(old)
+    # Origin's own answer for <old>, in both arms, decides the remote steps:
+    # what <old> tracks does not say it, as a branch tracking its base or one
+    # pushed without -u shows (#5076). Not answered - guess neither way and
+    # die before any rename, so a rerun can ask again.
+    on_origin = git.origin_has_branch(old)
+    if on_origin is None:
+        die("could not reach origin to check whether %s is still there - nothing was"
+            " changed; %s" % (old, rerun))
+    # <old> gone and <new> there: a previous call renamed locally (issue #63),
+    # or a retire completed; origin's answer above tells which remote steps
+    # remain. This call makes no rename then, so it never rolls one back.
+    resumed = not old_ok
+    if not resumed:
         exit_on_failure(git.branch_rename(old, new))
-    else:
-        # <old> is already gone and <new> already exists: a previous call
-        # renamed locally (issue #63). That state is also what a completed
-        # retire leaves, local-only or not, so it does not say a remote step
-        # remains: origin's own answer for <old> does. Still there - resume the
-        # remote steps. Answered no - nothing remote is left, and the
-        # retirement key is still recorded. Not answered - guess neither way
-        # and die, so a rerun can ask again. This call made no rename, so it
-        # never rolls one back.
-        resumed = True
-        has = git.origin_has_branch(old)
-        if has is None:
-            die("could not reach origin to check whether %s is still there - nothing was"
-                " changed; %s" % (old, rerun))
-        upstream = "origin" if has else None
     # A leftover remote ref under the old name is exactly what the next
     # implement attempt will reuse, and its plain push is not a force-push -
     # so the old ref's delete is not optional, and both failures die.
-    if upstream:
+    if on_origin:
         why = git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (new, new))
         if why is not None:
             # The fresh arm's rename is local-only and free to undo, which
