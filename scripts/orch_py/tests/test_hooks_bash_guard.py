@@ -103,6 +103,7 @@ def test_a_pgrep_poll_is_denied_under_every_mode(mode):
     "/usr/local/bin/pkill x", "grep -n pgrep file", "echo a\npgrep x", "pgrep",
     "while a; do\n  pgrep x\ndone < file", "{ echo a; pgrep x; } < file",
     "echo a\\\n# pgrep", "echo \\;#x; pgrep y",
+    "gh pr create --body \"$(cat <<'EOF'\ncase in point\nEOF\n)\"\npgrep x",
 ], ids=shown)
 def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -294,6 +295,9 @@ def test_a_reader_inside_an_open_compound_passes(command):
     "echo \\(; cat", "echo '('; cat", "echo a # (\ncat", "cat <<EOF\n{\nEOF\ncat",
     "cat | { read a; }", "echo x | ( y=${z%)}; cat", 'x="$(if a; then b; fi)"; cat',
     'x="`a; if b; then c; fi`"; cat', 'x="$(case $a in a) echo;; esac)"; cat',
+    "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
+    "gh pr create --body \"$(cat <<'EOF'\nif needed\nEOF\n)\"; cat",
+    "git commit -m \"$(cat <<'EOF'\n{ note\nEOF\n)\" && cat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
