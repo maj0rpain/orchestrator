@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.121
+
+`orch.sh doctor --env` now writes a path with a leading `~` only when it is HOME itself or lies under `HOME/`. A HOME that is a string prefix of a sibling directory no longer turns the plugin root into a path such as `~rick/orchestrator`, HOME=/ writes /opt/orchestrator as `~/opt/orchestrator`, and a HOME with a trailing slash rewrites as its stripped form does.
+
 ## 7.3.120
 
 An audit finding whose ranked block spreads its own `Location:` value over several lines, with a blank line between two locations, no longer records an empty location: the report page lists only the real locations, and `audit file --run` files no empty `**Location:**` line. A finding's recorded locations are now exactly the list its location check validates.
