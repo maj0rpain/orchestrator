@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.132
+
+The Bash hook now denies a plugin subagent's or an autopilot session's command whose `pgrep` or `pkill` word sits inside a command substitution within double quotes, such as `while [ -n "$(pgrep -f worker)" ]; do sleep 5; done`, which bash runs and which would never end; a plain double-quoted word, an escaped `\$(` and a single-quoted span still pass (#5077).
+
 ## 7.3.131
 
 `orch.sh review ci` now makes one gh read per poll, not two, while it waits on a repo with no required checks: once the grace is spent or skipped and the required scope has answered none, the rest of that call reads every check alone. Each new call of the wait asks the required scope afresh, so a required check that registers later still narrows the counted checks from the next call on. `review rerun`, `review ci-log`, the CI gate of `pr ready` and `review ready`, and `review ci --no-wait` read as before.
