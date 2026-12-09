@@ -124,6 +124,11 @@ MALFORMED = [
      "area-1.md line 3: finding 1's location 'a.sh' " + NOT_SHAPE),
     ("area-1.md", "Evidence: it <breaks> when `x & y` runs\n", "Evidence: as finding 3 says\n",
      "area-1.md line 4: finding 1's Evidence: says 'finding 3' (line 1 of the field): " + ALONE),
+    ("area-1.md", "@@ finding 2\n", "@@ finding 1\n",
+     "area-1.md line 9: a second @@ finding 1"),
+    ("area-1.md", "Evidence: slow\n",
+     "Evidence: slow\n@@ finding 3\nKind: other\n@@ finding 3\nKind: other\n",
+     "area-1.md line 15: a second @@ finding 3"),
 ]
 
 
