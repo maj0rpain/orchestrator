@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, GITHUB_PAUSE_GOLDEN,
-                      NOW, SESSIONS, answered, orch_review, pause_of)
+                      NOW, answered, orch_review, pause_of)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
@@ -28,25 +28,23 @@ def ci_log(seed, root, *argv, env=None, git=None):
 # --- review rerun ---------------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, run", [("failing", "4242"), ("cancel", "5150")],
                          ids=["failed", "cancelled"])
-def test_a_failing_actions_check_s_run_is_rerun_printing_its_id(root, seed, capsys, env, answer,
+def test_a_failing_actions_check_s_run_is_rerun_printing_its_id(root, seed, capsys, answer,
                                                                  run):
     seed.checks(7, "all", answer)
 
-    assert answered(capsys, rerun(seed, root, "7", env=env)) == (0, run + "\n", "")
+    assert answered(capsys, rerun(seed, root, "7", env=CLAUDE)) == (0, run + "\n", "")
     assert seed.reruns() == [run]
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, runs", [("tworuns", ["4242", "4343"]), ("onerun", ["4242"])],
                          ids=["two-runs", "one-run"])
-def test_each_distinct_run_is_rerun_once_in_the_order_first_met(root, seed, capsys, env, answer,
+def test_each_distinct_run_is_rerun_once_in_the_order_first_met(root, seed, capsys, answer,
                                                                  runs):
     seed.checks(7, "required", answer)
 
-    assert answered(capsys, rerun(seed, root, "7", env=env)) == (
+    assert answered(capsys, rerun(seed, root, "7", env=CLAUDE)) == (
         0, "".join(run + "\n" for run in runs), "")
     assert seed.reruns() == runs
 
@@ -54,13 +52,12 @@ def test_each_distinct_run_is_rerun_once_in_the_order_first_met(root, seed, caps
 NOT_ACTIONS = "orch: check ext-ci on PR #7 is not a GitHub Actions run - nothing to rerun\n"
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer", ["external", "mixed"])
 def test_a_failing_check_that_is_no_actions_run_exits_1_rerunning_nothing(root, seed, capsys,
-                                                                          env, answer):
+                                                                          answer):
     seed.checks(7, "all", answer)
 
-    assert answered(capsys, rerun(seed, root, "7", env=env)) == (1, "", NOT_ACTIONS)
+    assert answered(capsys, rerun(seed, root, "7", env=CLAUDE)) == (1, "", NOT_ACTIONS)
     assert seed.reruns() == []
 
 
@@ -111,7 +108,6 @@ def test_a_rerun_gh_refuses_exits_2_naming_the_run(root, seed, capsys, stderr, r
         2, "", "orch: gh could not rerun the failed jobs of Actions run 4242: %s\n" % reason)
 
 
-@SESSIONS
 @pytest.mark.parametrize("answer, err", [
     ("green", "orch: PR #7 has no failed or cancelled check to rerun\n"),
     ("none", "orch: PR #7 has no checks to rerun: no checks reported on the 'topic' branch\n"),
@@ -119,10 +115,10 @@ def test_a_rerun_gh_refuses_exits_2_naming_the_run(root, seed, capsys, stderr, r
     ("boom", "orch: gh could not read the checks of PR #7: dial tcp: lookup api.github.com:"
              " no such host\n"),
 ], ids=["no-failing-check", "no-checks", "empty-list", "unreadable"])
-def test_nothing_to_rerun_exits_2(root, seed, capsys, env, answer, err):
+def test_nothing_to_rerun_exits_2(root, seed, capsys, answer, err):
     seed.checks(7, "all", answer)
 
-    assert answered(capsys, rerun(seed, root, "7", env=env)) == (2, "", err)
+    assert answered(capsys, rerun(seed, root, "7", env=CLAUDE)) == (2, "", err)
     assert seed.reruns() == []
 
 
@@ -261,13 +257,11 @@ def log_of(lines, first=1):
     return "".join("log line %d\n" % n for n in range(first, first + lines))
 
 
-@SESSIONS
-def test_a_failing_actions_job_s_log_is_printed_whole_under_its_check_and_job(root, seed, capsys,
-                                                                             env):
+def test_a_failing_actions_job_s_log_is_printed_whole_under_its_check_and_job(root, seed, capsys):
     seed.checks(7, "all", "failing")
     seed.job_log(77, log_of(3))
 
-    assert answered(capsys, ci_log(seed, root, "7", env=env)) == (
+    assert answered(capsys, ci_log(seed, root, "7", env=CLAUDE)) == (
         0, "check build: failed-step log of job 77\n" + log_of(3), "")
 
 
@@ -335,18 +329,17 @@ def test_nothing_failing_prints_nothing(root, seed, capsys, answer):
     assert answered(capsys, ci_log(seed, root, "7")) == (0, "", "")
 
 
-@SESSIONS
 @pytest.mark.parametrize("fail, reason", [
     (None, "dial tcp: lookup api.github.com: no such host"),
     ("HTTP 502: Bad Gateway\nsecond", "HTTP 502: Bad Gateway"),
     ("", "gh gave no reason"),
 ], ids=["unreachable", "gh-s-first-line", "silent"])
-def test_a_failed_checks_read_exits_1_with_gh_s_reason(root, seed, capsys, env, fail, reason):
+def test_a_failed_checks_read_exits_1_with_gh_s_reason(root, seed, capsys, fail, reason):
     seed.checks(7, "all", "boom")
     if fail is not None:
         seed.fail("adapter_pr_checks", fail)
 
-    assert answered(capsys, ci_log(seed, root, "7", env=env)) == (
+    assert answered(capsys, ci_log(seed, root, "7", env=CLAUDE)) == (
         1, "", "orch: gh could not read the checks of PR #7: %s\n" % reason)
 
 

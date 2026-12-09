@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
+from orch.gh import (CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
                      parse_user, pools_parse)
 from orch.git import FakeGit, Git
@@ -248,41 +248,84 @@ def test_the_issue_list_limit_stops_at_github_s_search_cap(fixture_gh, capsys):
     assert capsys.readouterr().err == ""
 
 
-OPEN_ROWS_JQ = ".[] | .number, .state, (.labels | length), (.labels[].name)"
+STATE_ROWS_JQ = ".[] | .number, .state, (.labels | length), (.labels[].name)"
+
+CANDIDATE_ROWS = [
+    "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+    "-f", "query=query($owner: String!, $name: String!, $endCursor: String) { repository("
+    "owner: $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
+    " direction: ASC}, first: 100, after: $endCursor) { pageInfo { hasNextPage endCursor }"
+    " nodes { number state labels(first: 100) { nodes { name } } author { login }"
+    " authorAssociation editor { login } timelineItems(last: 1, itemTypes:"
+    " [RENAMED_TITLE_EVENT]) { nodes { ... on RenamedTitleEvent { actor { login } } } }"
+    " parent { number } } } } }",
+    "--jq", '.data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name],'
+    ' (.author.login // ""), (.authorAssociation // ""), (.editor.login // ""),'
+    ' (.timelineItems.nodes[0].actor.login // ""), .parent.number] | tojson',
+]
 
 
-def open_rows_argv(limit="1000"):
-    return ["issue", "list", "--state", "open", "--search", "sort:created-asc", "--limit", limit,
-            "--json", "number,state,labels", "--jq", OPEN_ROWS_JQ]
+def candidate_lines(*numbers):
+    """The --jq answer for open issues <numbers>, each an owner's, unlabelled,
+    never edited, renamed or parented."""
+    return "".join('[%d,"OPEN",[],"ann","OWNER","","",null]\n' % n for n in numbers)
 
 
-def test_issues_open_rows_reads_each_count_marked_record(fixture_gh, capsys):
-    fixture_gh.reply(open_rows_argv(), "7\nOPEN\n2\nready-for-agent\nbug\n012\nCLOSED\n0\n")
+def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
+    page_one = '[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",12]\n'
+    page_two = '[9,"OPEN",[],"","OWNER","","cid",null]\n'
+    fixture_gh.reply(CANDIDATE_ROWS, page_one + page_two)
 
-    assert real_gh(fixture_gh).issues_open_rows() == [
-        StateRow(7, "OPEN", ["ready-for-agent", "bug"]),
-        StateRow(12, "CLOSED", []),
+    assert real_gh(fixture_gh).issues_open_candidate_rows() == [
+        CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], "ann", "NONE", "bob", "", 12),
+        CandidateRow(9, "OPEN", [], "", "OWNER", "", "cid", None),
     ]
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("answer", ["x\nOPEN\n0\n", "7\nOPEN\n3\na\n", "7\n"])
-def test_an_open_rows_listing_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(open_rows_argv(), answer)
+@pytest.mark.parametrize("answer", [
+    "x\n",
+    '[7,"OPEN",[],"ann","OWNER","",""]\n',
+    '["7","OPEN",[],"ann","OWNER","","",null]\n',
+    '[7,"OPEN","bug","ann","OWNER","","",null]\n',
+    '[7,"OPEN",[],null,"OWNER","","",null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","","12"]\n',
+    '{"number":7}\n',
+], ids=["not json", "short", "string number", "labels not a list", "null author",
+        "string parent", "object"])
+def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(CANDIDATE_ROWS, answer)
 
     with pytest.raises(GhFailed) as failed:
-        real_gh(fixture_gh).issues_open_rows()
+        real_gh(fixture_gh).issues_open_candidate_rows()
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
-def test_an_open_rows_listing_at_the_issue_list_limit_warns(fixture_gh, capsys):
-    fixture_gh.reply(open_rows_argv("2"), "1\nOPEN\n0\n2\nOPEN\n0\n")
+LIMIT_WARNING = ("orch: the open issues reached the issue-list limit of %d"
+                 " - the newest past it are missing from this list\n")
 
-    assert len(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_open_rows()) == 2
-    assert capsys.readouterr().err == (
-        "orch: the open issues reached the issue-list limit of 2"
-        " - the newest past it are missing from this list\n"
-    )
+
+@pytest.mark.parametrize("limit, listed, kept, err", [
+    ("2", (1, 2, 3), [1, 2], LIMIT_WARNING % 2),
+    ("2", (1, 2), [1, 2], LIMIT_WARNING % 2),
+    ("2", (1,), [1], ""),
+], ids=["past it", "at it", "one under it"])
+def test_a_candidate_listing_is_cut_at_the_issue_list_limit_the_newest_dropped(
+        fixture_gh, capsys, limit, listed, kept, err):
+    fixture_gh.reply(CANDIDATE_ROWS, candidate_lines(*listed))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT=limit).issues_open_candidate_rows()
+
+    assert ([row.number for row in rows], capsys.readouterr().err) == (kept, err)
+
+
+def test_a_candidate_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
+    fixture_gh.reply(CANDIDATE_ROWS, candidate_lines(*range(1, 1002)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="5000").issues_open_candidate_rows()
+
+    assert (len(rows), rows[-1].number, capsys.readouterr().err) == (
+        1000, 1000, LIMIT_WARNING % 1000)
 
 
 def labelled_rows_argv(*labels, limit="1000"):
@@ -290,7 +333,7 @@ def labelled_rows_argv(*labels, limit="1000"):
     for label in labels:
         argv += ["--label", label]
     return argv + ["--search", "sort:created-asc", "--limit", limit,
-                   "--json", "number,state,labels", "--jq", OPEN_ROWS_JQ]
+                   "--json", "number,state,labels", "--jq", STATE_ROWS_JQ]
 
 
 def test_issues_labelled_rows_lists_the_issues_carrying_every_label_named(fixture_gh, capsys):
@@ -325,7 +368,7 @@ def test_a_labelled_rows_listing_that_does_not_parse_fails(fixture_gh):
 def any_labelled_rows_argv(*labels, limit="1000"):
     return ["issue", "list", "--state", "open",
             "--search", "label:%s sort:created-asc" % ",".join('"%s"' % l for l in labels),
-            "--limit", limit, "--json", "number,state,labels", "--jq", OPEN_ROWS_JQ]
+            "--limit", limit, "--json", "number,state,labels", "--jq", STATE_ROWS_JQ]
 
 
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):

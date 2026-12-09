@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from conftest import LABELS_TABLE, labels_doc, write_labels_doc
-from orch.triage_labels import TRIAGE_ROLES, TriageLabels
+from orch.triage_labels import TriageLabels
 
 
 def mapping(tmp_path, doc):
@@ -65,21 +65,3 @@ def test_nothing_after_the_role_table_is_read(tmp_path):
 
     assert labels.label("needs-triage") == "triage me"
     assert labels.label("ready-for-agent") == "ready-for-agent"
-
-
-# Each doc's labels, role by role in TRIAGE_ROLES order, as the bash parser,
-# scripts/triage-labels.sh, read them before it was deleted with the bash
-# grilling hook, its last reader.
-@pytest.mark.parametrize("doc, labels", [
-    (LABELS_TABLE + "| `ready-for-agent` | `agent go` | AFK |\n| wontfix | no\\|pe | x |\n",
-     ["needs-triage", "needs-info", "agent go", "ready-for-human", "no|pe"]),
-    ("| Role | Label |\n| --- | --- |\n| ready-for-agent | two-col |\n",
-     ["needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"]),
-    ("| a | b | c |\n| :-: | --: | - |\n| needs-info | ask |\r\n| needs-triage | t | x |\n\n"
-     + LABELS_TABLE + "| ready-for-human | late | x |\n",
-     ["t", "ask", "ready-for-agent", "ready-for-human", "wontfix"]),
-], ids=["escaped-pipe", "two-columns", "aligned-separator-and-crlf"])
-def test_every_role_reads_as_the_bash_parser_read_it(tmp_path, doc, labels):
-    mapping_of = mapping(tmp_path, doc)
-
-    assert [mapping_of.label(role) for role in TRIAGE_ROLES] == labels

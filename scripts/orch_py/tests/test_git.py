@@ -1487,6 +1487,24 @@ def test_config_regexp_entries_answers_none_where_git_cannot_read_the_config(con
     assert real.config_regexp_entries("local", r"^orchestrator\.") is None
 
 
+def test_config_regexp_answers_none_where_git_cannot_read_the_config(config_env):
+    root, _, real = config_env
+    (root / ".git" / "config").write_text("[broken\n")
+
+    assert real.config_regexp("local", r"^orchestrator\.") is None
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_fake_git_config_read_fails_makes_a_scope_s_reads_answer_none(scope):
+    other = "global" if scope == "local" else "local"
+    held = {"orchestrator.model.closer": "haiku"}
+    fake = FakeGit(local_config=held, global_config=held, config_read_fails={scope})
+
+    assert (fake.config_regexp(scope, r"^orchestrator\."),
+            fake.config_regexp_entries(scope, r"^orchestrator\."),
+            fake.config_regexp(other, r"^orchestrator\.")) == (None, None, held)
+
+
 def test_init_with_origin_makes_a_repository_whose_origin_reads_back(tmp_path):
     path = tmp_path / "new"
 

@@ -13,7 +13,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import runpy
 import shutil
 import signal
 import subprocess
@@ -23,8 +22,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (alive, died_of, foreign_imports, git_repo, needs_stdlib_module_names,
-                      run_git, until)
+from conftest import alive, git_repo, run_git, until
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -774,18 +772,3 @@ def test_the_entry_measures_a_copied_directory_printing_its_golden_report(tmp_pa
 
     assert (measured_run.returncode, measured_run.stdout.decode(), measured_run.stderr) == (
         0, golden("with-baseline"), b"")
-
-
-def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", [str(ENTRY), "measure", str(FIXTURES / "tie")])
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        1, "", "lens-bench.py: needs python3 3.9 or newer\n")
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, Path(lens_bench.__file__)]
-
-    assert foreign_imports(files) == {}

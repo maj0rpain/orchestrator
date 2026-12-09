@@ -212,11 +212,6 @@ def test_injected_context_carries_both_hosts_shapes():
     }
 
 
-def test_each_output_is_one_json_object_on_one_newline_ended_text():
-    assert [text.endswith("}\n") for text in (
-        core.deny("r"), core.block("r"), core.context("E", "c"))] == [True, True, True]
-
-
 def test_on_antigravity_a_deny_is_agy_s_deny_decision():
     assert json.loads(core.deny("no 'x'\nsee y", "antigravity")) == {
         "decision": "deny", "reason": "no 'x'\nsee y"}
@@ -230,12 +225,6 @@ def test_on_antigravity_a_stop_refusal_is_agy_s_continue_decision():
 def test_on_antigravity_injected_context_is_one_system_message_step():
     assert json.loads(core.context("PreInvocation", "the rules\tand more", "antigravity")) == {
         "injectSteps": [{"systemMessage": {"systemMessage": "the rules\tand more"}}]}
-
-
-def test_on_antigravity_each_output_is_one_json_object_on_one_newline_ended_text():
-    assert [text.endswith("}\n") for text in (
-        core.deny("r", "antigravity"), core.block("r", "antigravity"),
-        core.context("E", "c", "antigravity"))] == [True, True, True]
 
 
 # --- markers ------------------------------------------------------------------

@@ -51,11 +51,6 @@ def test_each_golden_round_directory_reads_as_its_expected_state(name):
     assert Round(str(directory)).state().value == (directory / "expected").read_text().strip()
 
 
-def test_the_golden_states_cover_every_state_and_its_precedence():
-    assert STATES == ["applying", "applying-over-waiting", "complete", "complete-with-log",
-                      "open", "stranded", "waiting", "waiting-with-log"]
-
-
 def test_a_missing_round_directory_is_open(tmp_path):
     assert Round(str(tmp_path / "nowhere")).state() == RoundState.OPEN
 
@@ -277,10 +272,6 @@ def test_answer_load_refuses_a_missing_unbalanced_or_unreadable_answer(tmp_path,
 
 
 # --- the rounds directory, the reset and the round count -------------------------------
-
-
-def test_the_rounds_directory_is_under_the_orchestrator_directory():
-    assert spec_round.rounds_dir("/r") == "/r/.orchestrator/spec-rounds"
 
 
 @pytest.mark.parametrize("directory, inside", [

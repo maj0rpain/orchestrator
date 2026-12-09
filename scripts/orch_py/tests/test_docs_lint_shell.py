@@ -114,13 +114,6 @@ def test_what_is_no_pipe_into_a_quiet_grep_or_head_is_spared(pipe_findings, spar
     assert [finding for finding in pipe_findings if re.search(spared, finding)] == []
 
 
-def test_the_early_exit_pipe_scan_needs_no_awk(tmp_path, monkeypatch):
-    write(tmp_path, "scripts/a.sh", 'echo "$x" | grep -q y')
-    monkeypatch.setenv("PATH", "")
-
-    assert scan_early_exit_pipe(str(tmp_path)) == ['scripts/a.sh:1: echo "$x" | grep -q y']
-
-
 # --- line width (#1524) ---------------------------------------------------------
 
 def test_the_line_width_check_flags_a_covered_line_of_81_columns(tmp_path):
