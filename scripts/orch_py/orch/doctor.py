@@ -554,10 +554,18 @@ SKILL_STORES = (".agents/skills", ".claude/skills", ".gemini/config/skills")
 
 
 def tilde(path: str, home: str) -> str:
-    """<path> with a leading <home> written as ~, as bash's
-    ${path/#$HOME/\\~} writes it: an empty <home> leads every path, so the ~
-    goes in front of the whole of it."""
-    return "~" + path[len(home):] if path.startswith(home) else path
+    """<path> with a leading ~ when it is <home> itself or lies under
+    <home>/, its trailing slashes aside: <home> is written ~ and a path under
+    it ~/<rest>. Every other path is returned whole, and an empty <home> puts
+    the ~ in front of the whole path."""
+    if not home:
+        return "~" + path
+    base = home.rstrip("/")
+    if path in (home, base):
+        return "~"
+    if path.startswith(base + "/"):
+        return "~/" + path[len(base):].lstrip("/")
+    return path
 
 
 def skills_only_copies(store: str, seen: List[str]) -> List[str]:
