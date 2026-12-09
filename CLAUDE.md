@@ -47,8 +47,8 @@ retire <old> <new>`. See `docs/agents/cli-conventions.md`.
 ### Coding standards
 
 Judgement calls on reuse, `orch: ` messages, local names, variable meaning,
-reading a process substitution to EOF and per-item helpers that start no
-external command.
+reading a process substitution to EOF, per-item helpers that start no
+external command and deferred imports.
 See `docs/agents/coding-standards.md`.
 
 ## Testing

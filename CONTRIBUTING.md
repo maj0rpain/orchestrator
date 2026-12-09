@@ -70,7 +70,7 @@ time, a module the entry or a hook imports on every run keeps `typing` and
 `dataclasses` out (`typing`'s names are imported under `TYPE_CHECKING =
 False`, and a record is a `collections.namedtuple`) and imports what only one
 branch needs inside that branch; `tests/test_hooks_import_cost.py` pins it for
-the guard hooks. The package
+the guard hooks and `orch.sh help`. The package
 directory never goes on `PYTHONPATH`, which would split a plugin path holding a
 colon and hand the directory on to every command the noun starts; the caller's
 own `PYTHONPATH` is left as given. `help`'s option spellings, `-h` and
