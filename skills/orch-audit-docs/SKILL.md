@@ -133,9 +133,8 @@ Run `bash "$ORCH" audit report "<run>" "<run>/report.html"`,
 <run> being the run directory. It renders the self-contained HTML report from
 `ranked.md` and the area files: the scope, area count, notes and recorded
 commit in its head, the top recommendation first, then every finding in
-rank order. A refusal names the file and line that are wrong: fix it in the
-file it names and run the command again. Never write HTML or a script that
-writes it.
+rank order. A refusal names the line that is wrong: fix it in the ranked
+file and run the command again. Never write HTML or a script that writes it.
 
 Open it in the browser - `xdg-open <file>` on Linux, `open <file>` on macOS -
 and tell the user its path. On a host that cannot open it, write a Markdown
