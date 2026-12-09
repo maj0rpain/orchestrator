@@ -16,9 +16,9 @@ detached worktree add that side-checkout add makes, the git-dir probes
 the edit guard (orch.hooks.guard) makes at a file's directory - whether it
 is inside a git dir, whether the repo is bare, its absolute common
 directory - the push the gh adapter's claim delete makes, the empty commit
-and its lease push the claim create makes, branch retire's local branch reads
-and rename, origin probe, tracking push and remote delete (orch.branch), the
-dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
+and its lease push the claim create makes, branch retire's local branch check
+and rename, origin probe, tracking push and remote delete (orch.branch),
+doctor's flow-upstream read (branch_upstream, orch.doctor), the dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
 (`config_regexp`, `config_set`, `config_unset`) the agent noun uses, branch
 off's and branch create's fork (a new branch checked out with no tracking)
 and branch create's restart (an existing branch checked out), branch sync's
@@ -839,12 +839,8 @@ class Git:
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
 
-    # Branch retire's operations (orch.branch), run where the adapter runs.
-
-    def branch_exists(self, name: str) -> bool:
-        """Whether local branch <name> exists: `rev-parse --verify --quiet
-        refs/heads/<name>`."""
-        return self._run(["rev-parse", "--verify", "--quiet", "refs/heads/" + name]).returncode == 0
+    # Doctor's flow-upstream check's operation (orch.doctor), run where the
+    # adapter runs.
 
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
@@ -852,6 +848,13 @@ class Git:
         return self._output(
             ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
         ) or None
+
+    # Branch retire's operations (orch.branch), run where the adapter runs.
+
+    def branch_exists(self, name: str) -> bool:
+        """Whether local branch <name> exists: `rev-parse --verify --quiet
+        refs/heads/<name>`."""
+        return self._run(["rev-parse", "--verify", "--quiet", "refs/heads/" + name]).returncode == 0
 
     def branch_rename(self, old: str, new: str) -> Optional[GitFailure]:
         """`git branch -m <old> <new>`, its upstream moving with it: None when

@@ -36,10 +36,12 @@ def redone(n):
 def checkout(root, *branches, tracked=True, pushes=True):
     """The FakeGit of the checkout at <root>: its one worktree the main
     checkout on BRANCH, each of <branches> a local branch, tracking its
-    origin copy when <tracked>, and, when <pushes>, origin taking the
-    -redo-1 to -redo-3 pushes and the deletes of BRANCH."""
+    origin copy and on origin when <tracked>, and, when <pushes>, origin
+    taking the -redo-1 to -redo-3 pushes and the deletes of BRANCH."""
     git = FakeGit(toplevel=str(root), branches={
         name: "refs/remotes/origin/" + name if tracked else None for name in branches})
+    for name in branches:
+        git.seed("origin_has_branch", name, answer=tracked)
     git.seed("worktree_list", answer=[Worktree(str(root), BRANCH)])
     if pushes:
         for n in (1, 2, 3):

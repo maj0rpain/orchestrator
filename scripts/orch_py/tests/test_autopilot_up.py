@@ -218,6 +218,18 @@ def test_a_project_with_a_container_is_rebuilt_and_one_without_created(tmp_path,
     assert "(default)  created" in out
 
 
+def test_a_project_whose_container_list_cannot_be_read_is_still_brought_up_as_rebuilt(
+        tmp_path, up, docker):
+    commit = plugin_tree(tmp_path / "plugin", ".env")
+    docker.fail("psa", "default")
+
+    out, _, status, calls = up()
+
+    assert (out.split("\n")[1:], status) == (
+        [".env          (default)  rebuilt  orchestrator %s @ %s" % (VERSION, commit), ""], 0)
+    assert has(calls, "up -d --build")
+
+
 def test_the_project_name_comes_from_compose_config_s_name_line(tmp_path, up, docker):
     plugin_tree(tmp_path / "plugin", ".env")
     docker.config("default", "services:", "name:   custom")
@@ -407,6 +419,46 @@ def test_a_failed_probe_skips_the_project_unless_forced(tmp_path, up, docker):
     assert has(forced_calls, "up -d --build --force-recreate")
     assert "rebuilt  orchestrator %s" % VERSION in forced
     assert forced.endswith(" forced: killed unknown (probe failed)\n")
+
+
+@pytest.fixture
+def ps_fails(tmp_path, docker):
+    """A plugin checkout holding .env alone, whose project's container runs
+    but whose `compose ps -q` fails: its short commit."""
+    commit = plugin_tree(tmp_path / "plugin", ".env")
+    docker.containers("default", "cid")
+    docker.running("default", "cid")
+    docker.fail("ps", "default")
+    return commit
+
+
+def test_a_failed_ps_skips_the_project_as_busy_unknown_with_no_exec_or_up(up, ps_fails):
+    out, _, status, calls = up()
+
+    assert (out.split("\n")[1:], status) == (
+        [".env          (default)  skipped  busy: unknown (ps failed)", ""], 0)
+    assert not has(calls, " exec ")
+    assert not has(calls, "up -d")
+
+
+def test_force_recreates_a_project_whose_ps_failed_claiming_an_unknown_kill(up, ps_fails):
+    out, _, status, calls = up("--force")
+
+    assert (out.split("\n")[1:], status) == (
+        [".env          (default)  rebuilt  orchestrator %s @ %s forced: killed unknown "
+         "(ps failed)" % (VERSION, ps_fails), ""], 0)
+    assert has(calls, "up -d --build --force-recreate")
+    assert not has(calls, " exec ")
+
+
+def test_a_forced_up_failing_after_a_failed_ps_reads_failed_with_no_kill_claim(
+        up, ps_fails, docker):
+    docker.fail("up", "default")
+
+    out, _, status, _ = up("--force")
+
+    assert (out.split("\n")[1:], status) == (
+        [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, ps_fails), ""], 1)
 
 
 def test_a_container_not_running_is_not_probed_or_force_recreated(tmp_path, up, docker):
@@ -609,6 +661,15 @@ def test_a_busy_skip_removes_nothing_and_a_forced_recreate_removes_the_old_id(up
 
     assert ("skipped" in out, removed(calls)) == (True, [])
     assert removed(forced_calls) == ["old1"]
+
+
+def test_a_ps_failed_skip_removes_nothing(up, rebuilt):
+    rebuilt.running("default", "cid")
+    rebuilt.fail("ps", "default")
+
+    out, _, _, calls = up()
+
+    assert ("busy: unknown (ps failed)" in out, removed(calls)) == (True, [])
 
 
 def test_a_first_creation_removes_nothing_and_is_quiet(tmp_path, up, docker):

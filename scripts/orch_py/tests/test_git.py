@@ -1177,14 +1177,6 @@ def test_a_local_branch_exists_the_same_from_a_real_repo_and_the_fake(retiring):
         assert (git.branch_exists(name), fake.branch_exists(name)) == (exists, exists)
 
 
-def test_a_branch_s_upstream_reads_the_same_from_a_real_repo_and_the_fake(retiring):
-    git, fake = Git(cwd=str(retiring)), retiring_fake()
-
-    for name, upstream in (("main", "refs/remotes/origin/main"), ("gone", None),
-                           ("nope", None)):
-        assert (git.branch_upstream(name), fake.branch_upstream(name)) == (upstream, upstream)
-
-
 def test_a_rename_moves_the_branch_and_its_upstream_the_same_from_a_real_repo_and_the_fake(
         retiring):
     git, fake = Git(cwd=str(retiring)), retiring_fake()
@@ -1248,6 +1240,17 @@ def test_an_unseeded_tracking_push_or_remote_delete_on_the_fake_fails_with_no_re
     assert (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
             fake.remote_delete("origin", "refs/heads/a")) == (
         "git gave no reason", "git gave no reason")
+
+
+# --- doctor's flow-upstream check's operation ------------------------------
+
+
+def test_a_branch_s_upstream_reads_the_same_from_a_real_repo_and_the_fake(retiring):
+    git, fake = Git(cwd=str(retiring)), retiring_fake()
+
+    for name, upstream in (("main", "refs/remotes/origin/main"), ("gone", None),
+                           ("nope", None)):
+        assert (git.branch_upstream(name), fake.branch_upstream(name)) == (upstream, upstream)
 
 
 # --- scoped git config -------------------------------------------------------

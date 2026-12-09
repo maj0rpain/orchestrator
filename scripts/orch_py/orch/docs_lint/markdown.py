@@ -1,9 +1,10 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file-text and text-file line readers, the grep -n walk
-that keeps a file list's lines a pattern matches, the Markdown section
-reader and its first-block form, the sorted glob, the listers - each skill
-directory's top-level files and its SKILL.md alone, the agent files, the
-skill-and-agent top-level and whole-tree files and the command files - the
+that keeps a file list's lines a pattern matches, the unfenced-line reader
+every heading search but the section reader reads, the Markdown section
+reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
+and its SKILL.md alone, the agent files, the skill-and-agent top-level and
+whole-tree files and the command files - the
 file-tree walk, the grep -r walk, the root-relative path, a skill file's
 frontmatter description, its name: line and its body, the numbered-step
 reader, the files-present reader and the whitespace-flattening helpers. Each
@@ -72,20 +73,31 @@ def flat_lines(lines: Optional[List[str]]) -> str:
     return flat_text("".join(line + "\n" for line in lines or []))
 
 
+def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
+    """(line number, line) for each of <lines> outside a fenced code block,
+    by common's fenced rule - neither a fence delimiter nor inside a fence -
+    numbered from 1: the only lines a heading search reads as headings."""
+    for number, (line, state) in enumerate(zip(lines, fenced(lines)), 1):
+        if state == 0:
+            yield number, line
+
+
 def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
     """The lines after the first line that is exactly <heading> (trailing
     whitespace allowed), up to the next heading of the same or higher level;
     None when the heading is absent, so a missing section is told apart from
-    an empty one."""
+    an empty one. Only a line outside a fenced code block, by common's fenced
+    rule, is read as a heading: a fenced heading-shaped line neither opens
+    the section nor ends it, and is kept in its body."""
     level = len(heading) - len(heading.lstrip("#"))
     section: Optional[List[str]] = None
-    for line in lines:
+    for line, state in zip(lines, fenced(lines)):
         if section is not None:
-            match = _HEADING.match(line)
+            match = _HEADING.match(line) if state == 0 else None
             if match and len(match.group(1)) <= level:
                 break
             section.append(line)
-        elif line.rstrip(SPACE) == heading:
+        elif state == 0 and line.rstrip(SPACE) == heading:
             section = []
     return section
 
@@ -111,10 +123,11 @@ def step_section(path: str, step: str) -> str:
     """The section of the first "## <n>. <step>" heading of the file at
     <path> (trailing whitespace allowed), whatever number the step sits at,
     on one line as flat_text flattens its lines; "" when the file has no such
-    heading or cannot be read."""
+    heading or cannot be read. A line inside a fenced code block is no
+    heading (unfenced_lines)."""
     lines = file_lines(path)
     shape = re.compile("## [0-9]+\\. " + re.escape(step) + SPACE_CLASS + "*")
-    for line in lines:
+    for _, line in unfenced_lines(lines):
         if shape.fullmatch(line):
             section = md_section(lines, line.rstrip(SPACE)) or []
             return flat_lines(section)

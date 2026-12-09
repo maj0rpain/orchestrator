@@ -36,6 +36,23 @@ def test_a_missing_required_heading_and_one_out_of_order_are_flagged(tmp_path):
         "skills/c/SKILL.md: missing required heading: ## Two"]
 
 
+def test_a_required_heading_present_only_inside_a_fence_is_flagged_missing(tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", "# A", "", "## One", "", "```markdown", "## Two", "```")
+
+    assert scan_required_headings(str(tmp_path), (("skills/a/SKILL.md", "## One"),
+                                                  ("skills/a/SKILL.md", "## Two"))) == [
+        "skills/a/SKILL.md: missing required heading: ## Two"]
+
+
+def test_a_fenced_copy_of_a_later_required_heading_above_an_earlier_one_is_no_order_fault(
+        tmp_path):
+    write(tmp_path, "skills/a/SKILL.md", "# A", "", "```markdown", "## Two", "```", "", "## One",
+          "", "## Two")
+
+    assert scan_required_headings(str(tmp_path), (("skills/a/SKILL.md", "## One"),
+                                                  ("skills/a/SKILL.md", "## Two"))) == []
+
+
 def test_the_default_list_flags_each_heading_of_a_root_that_has_none(tmp_path):
     found = scan_required_headings(str(tmp_path))
 
@@ -86,6 +103,20 @@ def test_the_audit_tests_check_fails_a_command_file_routing_elsewhere(tmp_path, 
         1, "\naudit tests (#1309, #2499)\n"
            "  FAIL " + AUDIT_TESTS + "\n"
            "     commands/audit-tests.md: does not route to orch-audit-tests\n"
+           "\n0 passed, 1 failed\n", "")
+
+
+def test_the_audit_tests_check_fails_a_step_heading_present_only_inside_a_fence(
+        tmp_path, lint_env, capsys):
+    root = tmp_path / "root"
+    write(root, "commands/audit-tests.md", "Call the Skill tool with",
+          "`orchestrator:orch-audit-tests` and follow it.")
+    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS[:-1], "```markdown", "## 7. Hand off", "```")
+
+    assert audit_tests_run(root, capsys) == (
+        1, "\naudit tests (#1309, #2499)\n"
+           "  FAIL " + AUDIT_TESTS + "\n"
+           "     " + AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off\n"
            "\n0 passed, 1 failed\n", "")
 
 
