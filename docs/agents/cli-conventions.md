@@ -81,4 +81,6 @@ A new bare global command is a Python noun module, as `init`, `slug`,
 `status`, `archive` and `help` are, with pytest tests in
 `scripts/orch_py/tests/`, unless its job belongs to an existing concept, as
 `default-branch` belongs to the base concept, when it goes in that concept's
-module (`run_default_branch`, in `orch/base.py`).
+module as its own `run_<name>` function (`run_default_branch`, in
+`orch/base.py`), and its row names that function as its entry
+(`Noun("orch.base", sigpipe=True, entry="run_default_branch")`).
