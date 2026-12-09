@@ -12,6 +12,13 @@ Every string the pattern matches is matched by one combination - its first
 pass through each repeat picks it - so a needle in one of every combination's
 runs is in every match.
 
+The combinations are those of the pattern as the parser rewrites it, not as
+written: it factors a prefix every alternative shares out of the alternation,
+and turns an alternation of single characters into a class. So `ab|ac` is one
+combination, with the one run `a`, and `x|y` one with none. The runs stay
+mandatory, so a guard stays sound, but it can report a combination uncovered
+whose written alternatives each hold a needle.
+
 Any other construct (a lookaround, a backreference, a conditional) or an
 IGNORECASE flag raises ValueError naming it, so a guard reading a pattern it
 cannot judge fails loudly rather than passing quietly. The parser is a private

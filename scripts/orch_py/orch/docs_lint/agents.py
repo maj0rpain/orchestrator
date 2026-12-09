@@ -160,7 +160,7 @@ def with_newline(text: str) -> str:
 # Substrings that cannot wrap across lines and at least one of which must
 # appear in a file (or its sibling SKILL.md) for started_roles to return any
 # role; skipping flat_text on files lacking all four avoids regex work on ADRs.
-_START_MARKERS = ("orchestrator:", "subagent_type", "Dispatching", "driver's")
+_START_MARKERS = START_GATE + ("Dispatching", "driver's")
 
 
 def scan_agent_settings(root: str) -> List[str]:

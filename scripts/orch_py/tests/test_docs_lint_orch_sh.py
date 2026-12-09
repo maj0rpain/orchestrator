@@ -180,11 +180,11 @@ def test_a_command_whose_description_ends_in_the_marker_is_held_to_the_cross_hos
         scan_orch_resolution(str(tmp_path)))
 
 
-
 @pytest.mark.parametrize("text, uses", [("orch.sh", True), ("$ORCH", True),
                                         ("orch dot sh, or ORCH", False)])
 def test_a_file_uses_orch_when_it_holds_either_spelling_alone(tmp_path, text, uses):
     assert uses_orch(str(write(tmp_path, "a.md", text))) is uses
+
 
 # --- orch.sh run through bash (#142) ------------------------------------------
 

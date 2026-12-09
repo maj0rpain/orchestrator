@@ -197,7 +197,6 @@ def test_the_settings_scan_takes_each_name_at_its_longest_shape(tmp_path, monkey
         "skills/a/SKILL.md" + NO_POINTER, "skills/a/SKILL.md" + no_read("auditor")]
 
 
-
 @pytest.mark.parametrize("pattern", [agents.SCOPED_START]
                          + [pointer for pointer, _ in agents.SECTION_POINTERS])
 def test_every_start_branch_holds_a_start_marker(pattern):
@@ -213,6 +212,7 @@ def test_no_start_marker_holds_whitespace():
     # stand for the space its flattened text holds.
     assert [marker for marker in agents._START_MARKERS
             if any(char.isspace() for char in marker)] == []
+
 
 # --- spec-review lenses run as plugin agents (#177) ---------------------------
 

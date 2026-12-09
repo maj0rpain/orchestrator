@@ -1,5 +1,6 @@
 """The tests-only branch literal-run helper, tests/literal_runs.py: for each
-combination of a compiled pattern's branches, the runs of literal characters
+combination of a compiled pattern's branches, as the regex parser rewrites
+them, the runs of literal characters
 every string that combination matches must hold, and a loud refusal of any
 construct it cannot read that way."""
 from __future__ import annotations
@@ -21,6 +22,16 @@ from literal_runs import literal_runs, uncovered
     (r"ab.cd", [("ab", "cd")]),
 ])
 def test_the_runs_of_a_pattern_are_its_literals_split_at_every_non_literal(pattern, runs):
+    assert literal_runs(re.compile(pattern)) == runs
+
+
+@pytest.mark.parametrize("pattern, runs", [
+    ("ab|ac", [("a",)]),
+    ("x|y", [()]),
+])
+def test_the_combinations_are_those_of_the_parsers_rewritten_pattern(pattern, runs):
+    # The parser factors out a shared prefix and makes a class of single
+    # characters, so the written alternatives are not each a combination.
     assert literal_runs(re.compile(pattern)) == runs
 
 
