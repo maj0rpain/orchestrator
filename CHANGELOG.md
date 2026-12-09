@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.141
+
+A command's gh adapter maker (`adapter_of`) now makes the adapter once, at its first call, and answers that same adapter at every later call, so a GitHub limit setting and the repo pin live in one place. The copies of that memo in spec-review and the default-branch lookup are gone, and pr's and side-checkout's default branch is still asked of GitHub at most once per command. No GitHub call, exit code or output changes.
+
 ## 7.3.140
 
 The planning-message hook no longer imports the flow state, git and
