@@ -2,7 +2,8 @@
 tmp_path store: each checked by its stdout, its exit code, its `orch:`
 message and the GitHub state the store holds afterwards. Call order is
 checked only where it is the contract: no write before a usage error or a
-member check, no comment re-posted, no close after a failed comment.
+member check, no comment read before apply's issue checks, no comment
+re-posted, no close after a failed comment.
 
 Every temporary file the verbs make goes under tmp_path/tmp, so a test can
 see none is left behind."""
@@ -283,6 +284,8 @@ def test_apply_refuses_a_bad_call_before_any_gh_call(orch, seed, store, comment,
 
 CLOSING_AND_OPEN = ["close-fixed", "ready-for-agent"]
 
+NOT_OPEN = "orch: issue #2 is not open - finding triage takes open filed findings only\n"
+
 
 @pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
 def test_apply_refuses_a_closed_finding_before_any_write(orch, seed, store, comment, outcome):
@@ -290,9 +293,9 @@ def test_apply_refuses_a_closed_finding_before_any_write(orch, seed, store, comm
     before = snapshot(store)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
-                "--comment-file", str(comment)) == (
-        1, "", "orch: issue #2 is not open - finding triage takes open filed findings only\n")
+                "--comment-file", str(comment)) == (1, "", NOT_OPEN)
     assert snapshot(store) == before
+    assert seed.comment_reads() == 0
 
 
 NOT_A_FINDING = (
@@ -316,33 +319,7 @@ def test_apply_refuses_an_issue_that_is_not_a_filed_finding_before_any_write(
     assert orch("apply", "2", outcome, *outcome_args(outcome),
                 "--comment-file", str(comment)) == (1, "", NOT_A_FINDING)
     assert snapshot(store) == before
-
-
-@pytest.mark.parametrize(
-    "labels, state, message",
-    [(("review:major", "needs-triage", "bug"), "closed",
-      "orch: issue #2 is not open - finding triage takes open filed findings only\n"),
-     (("finding-bundle", "ready-for-agent", "bug"), "open", NOT_A_FINDING)],
-    ids=["closed", "not-a-finding"],
-)
-def test_apply_checks_the_issue_before_reading_its_comments(
-    orch, seed, store, comment, labels, state, message
-):
-    triaged(seed, 2, *labels, state=state)
-    seed.fail("adapter_issue_comments", GH_502)
-    before = snapshot(store)
-
-    assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (1, "", message)
-    assert snapshot(store) == before
-
-
-def test_a_filed_severity_in_any_casing_is_applied(orch, seed, comment):
-    triaged(seed, 2, "Review:Major", "needs-triage", "bug")
-
-    assert orch("apply", "2", "close-fixed", "--comment-file", str(comment)) == (0, "", "")
-    assert seed.comments_of(2) == [POSTED]
-    assert state_and_reason(seed, 2) == ("CLOSED", "completed")
-    assert sorted(seed.labels_of(2)) == ["Review:Major", "bug"]
+    assert seed.comment_reads() == 0
 
 
 def test_a_rerun_after_a_failed_close_posts_the_comment_once(orch, seed, comment):

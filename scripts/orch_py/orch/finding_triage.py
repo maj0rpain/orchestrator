@@ -5,14 +5,16 @@ run(argv, root) takes the arguments after `finding-triage`, as orch.sh hands
 them on, and returns the exit code; a usage error, a refusal or a failed gh call
 dies through orch.common.die, every death exit 1. Every verb keeps the bash
 noun's usage lines, the order it checks its arguments in, its stdout and its
-`orch:` messages, with three exceptions. A new bundle reads every member before
+`orch:` messages, with four exceptions. A new bundle reads every member before
 its stricter state and category checks, so of two failing members the later
 one's member check can be the error named. A new bundle reads no member's
 comments, so it prints none of that read's notices - the untrusted-authors
-count - and dies on none of its failures. And scan and bundle read their issue
+count - and dies on none of its failures. Scan and bundle read their issue
 and PR number arguments in canonical form (canonical_number), so `scan 05`
 prints the finding as 5, where bash printed 05; apply keeps its issue as
-written.
+written. And apply dies on an issue that is not open, and on one carrying no
+filed severity's review label, both before it reads the issue's comments,
+where bash went on to write to either.
 
 The scan reads what became of each finding's lines through a Lines fate
 function it is handed - orch.lines_fate's own unless a test hands in another -
