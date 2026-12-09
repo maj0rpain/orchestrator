@@ -2,6 +2,7 @@
 standard-library-only runtime."""
 from __future__ import annotations
 
+import importlib
 import os
 import signal
 import subprocess
@@ -12,7 +13,7 @@ import pytest
 
 from conftest import (GENERIC_REMEDY, OUTSIDE, died_of, foreign_imports, git_repo,
                       needs_stdlib_module_names, outcome)
-from orch import cli
+from orch import cli, route, state
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from orch.__main__ import main
@@ -207,16 +208,60 @@ def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
                           % os.path.realpath(str(checkout))))
 
 
-@pytest.mark.parametrize("noun", ["state", "route"], ids=["sigpipe-noun", "other-noun"])
-def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun):
+@pytest.mark.parametrize("noun, module", [("state", state), ("route", route)],
+                         ids=["sigpipe-noun", "other-noun"])
+def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun, module):
     """The root cli.main resolved reaches the noun it dispatches, through the
     SIGPIPE wrapper or directly: the fake toplevel, not the working
     directory."""
     calls = []
-    monkeypatch.setitem(cli.NOUNS, noun, lambda argv, root: calls.append((argv, root)) or 0)
+    monkeypatch.setattr(module, "run", lambda argv, root: calls.append((argv, root)) or 0)
 
     assert cli.main([noun, "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert calls == [(["get", "x"], "/the/checkout")]
+
+
+def test_a_noun_row_states_its_module_and_sigpipe_with_no_sigpipe_default():
+    assert cli.Noun._fields == ("module", "sigpipe", "entry", "takes_root")
+    assert "sigpipe" not in cli.Noun._field_defaults
+
+
+def test_the_nouns_converted_with_init_and_after_die_silently_of_sigpipe():
+    """Each noun keeps the closed-pipe end it had: the silent SIGPIPE death
+    for these, the flush failure for the nouns converted before init."""
+    assert {noun for noun, row in cli.NOUNS.items() if row.sigpipe} == {
+        "init", "slug", "status", "archive", "help", "phase", "handoff", "redo", "ticket",
+        "ticket-worktree", "pr", "review", "doctor", "autopilot", "side-checkout", "branch",
+        "repo", "default-branch", "base", "state"}
+
+
+@pytest.mark.parametrize("noun", sorted(cli.NOUNS))
+def test_every_noun_row_resolves_to_a_callable_entry(noun):
+    row = cli.NOUNS[noun]
+
+    assert callable(getattr(importlib.import_module(row.module), row.entry))
+
+
+def test_only_slug_and_help_take_no_checkout_root():
+    assert {noun for noun, row in cli.NOUNS.items() if not row.takes_root} == {"slug", "help"}
+
+
+# Imports orch.cli from the package under argv[1], then prints each noun
+# module of its table already loaded.
+LOADED_NOUN_MODULES = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from orch import cli
+print(sorted({row.module for row in cli.NOUNS.values()} & set(sys.modules)))
+"""
+
+
+def test_building_the_noun_table_loads_no_noun_module():
+    loaded = subprocess.run([sys.executable, "-I", "-c", LOADED_NOUN_MODULES, str(PACKAGE_ROOT)],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            universal_newlines=True, check=True, timeout=30)
+
+    assert loaded.stdout == "[]\n"
 
 
 def test_every_module_imports_with_site_packages_disabled():

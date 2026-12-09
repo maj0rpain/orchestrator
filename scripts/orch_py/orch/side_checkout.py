@@ -267,11 +267,11 @@ def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
     base = recorded_base_of(git, branch, default)
     try:
         listed = gh.prs_merged(branch, base)
-    except GhFailed as failed:
-        return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     except Unparsed:
         return Verdict(UNREAD, "could not read GitHub: the merged PRs from %s into %s"
                        % (branch, base)), branch
+    except GhFailed as failed:
+        return Verdict(UNREAD, "could not read GitHub: " + gh_reason(failed.stderr)), branch
     prs = trust_filter_prs(branch, listed)
     if not prs:
         return Verdict(NOT_FINISHED, "no merged PR from %s into %s" % (branch, base)), branch
