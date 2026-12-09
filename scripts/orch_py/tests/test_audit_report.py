@@ -310,6 +310,29 @@ def test_report_refuses_an_out_html_that_is_a_directory(tmp_path, capsys):
             "the report path is a directory: %s" % tmp_path)
 
 
+def test_report_writes_an_out_html_directly_under_the_filesystem_root(capsys, monkeypatch):
+    written = []
+
+    def record(path, text):
+        written.append(path)
+        return True
+
+    monkeypatch.setattr("orch.audit.file_write_atomic", record)
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report",
+                      os.path.join(AUDIT_FIXTURES, "full"), "/report.html") == 0
+    assert capsys.readouterr() == ("/report.html\n", "")
+    assert written == ["/report.html"]
+
+
+def test_report_writes_a_bare_out_html_name_in_the_current_directory(tmp_path, capsys,
+                                                                     monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert orch_audit(FakeGit(toplevel=CHECKOUT), "report",
+                      os.path.join(AUDIT_FIXTURES, "full"), "report.html") == 0
+    assert capsys.readouterr() == ("report.html\n", "")
+    assert (tmp_path / "report.html").read_bytes() == golden("full")
+
+
 def test_a_failed_page_write_leaves_no_page_and_no_temporary_file(tmp_path, capsys,
                                                                  monkeypatch):
     def fail(src, dst):
