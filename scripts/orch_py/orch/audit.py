@@ -626,10 +626,10 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
     if location_field is None:
         die("ranked.md line %d: finding %d has no Location:" % (line, n))
     location_at = finding.at("Location", line)
-    entries = list_split(location_field)
-    if not entries:
+    locations = list_lines(location_field)
+    if not locations:
         die("%s: finding %d has no location" % (location_at, n))
-    for location in list_lines(location_field):
+    for location in locations:
         if not finding_location_ok(location):
             die("%s: finding %d's location '%s' is not <file>:<line> or <file>:<start>-<end>"
                 % (finding.location_where.get(location) or location_at, n, location))
@@ -644,7 +644,7 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
                 " field in the ranked block" % (finding.at(label, line), n, label, found[0],
                                                 found[1], ALONE))
     finding.title, finding.category = title, category
-    finding.locations = [location for entry in entries for location in entry.split("\n")]
+    finding.locations = locations
     overlaps = finding.field("Overlaps")
     if overlaps is None:
         return
