@@ -1,26 +1,23 @@
 """The branch concept's module and the branch noun (ADR-0067), its one copy
-since the noun converted and the bash branch module went: the PR, retired
-and forked-from keys spelled for a branch, read through the git adapter's
-config_value, and the PR and forked-from ones written through its
-config_set, the branch kinds and whether a branch is a plugin-made branch
-that records a base, the flow's branch name and its redo form, a ticket
-branch's name, the discard rule's own-branch proof and discard (as bash's
-discard_own_branch_work was), branch_retire, every arm of `branch retire
-<old> <new>`, the start-point decision and the fork branch off and branch
-create share, branch create's own discard-rule decision, and the noun's
-run: its dispatch over the six
+since the noun converted and the bash branch module went: the flow's branch
+name and its redo form, a ticket branch's name, the discard rule's
+own-branch proof and discard (as bash's discard_own_branch_work was),
+branch_retire, every arm of `branch retire <old> <new>`, the start-point
+decision and the fork branch off and branch create share, branch create's
+own discard-rule decision, and the noun's run: its dispatch over the six
 verbs and its create, off, busy, base-sha, sync and retire verbs, each with
 the bash noun's usage line, output, exit codes and `orch: ` messages, its
-bash body gone.
+bash body gone. A branch's record - its base, base SHA, PR, retirement and
+ticket parent, and the branch kinds read off it - is the Branch record
+module's, which alone spells those keys; the verbs read and write it there.
 """
 from __future__ import annotations
 
 import os
 from typing import List, Mapping, NamedTuple, Optional
 
-from orch.base import (LookupAdapters, base_branch_into, branch_base_get, branch_base_sha_get,
-                       branch_base_sha_set, record_branch_base, recorded_base_into)
-from orch.branch_record import branch_issue_of
+from orch.base import LookupAdapters, base_branch_into, recorded_base_into
+from orch.branch_record import branch_record, branch_record_key, branch_record_set
 from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_rebasing,
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
                            merge_in_progress, refuse_busy_checkout, require_flow_branch,
@@ -28,7 +25,7 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
 from orch.common import die, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
-from orch.git import Git, GitFailure, exit_on_failure, git_failed
+from orch.git import Git, exit_on_failure, git_failed
 
 
 def branch_name_flow(issue: str, slug: str) -> str:
@@ -48,78 +45,6 @@ def branch_name_ticket(parent: str, n: str) -> str:
     return "%s--t%s" % (parent, n)
 
 
-def branch_pr_key(branch: str) -> str:
-    """The git config key recording the PR opened for <branch>."""
-    return "branch.%s.orchestrator-pr" % branch
-
-
-def branch_retired_key(branch: str) -> str:
-    """The git config key branch retire records on a branch a redo retired,
-    so no name says it (#2550)."""
-    return "branch.%s.orchestrator-retired" % branch
-
-
-def forked_from_key(branch: str) -> str:
-    """The git config key recording the branch ticket branch <branch> was
-    forked from."""
-    return "branch.%s.orchestrator-ticket-parent" % branch
-
-
-def branch_pr_get(git, branch: str) -> Optional[str]:
-    """The PR recorded for <branch>, read through the git adapter <git>;
-    None when none is recorded."""
-    return git.config_value(branch_pr_key(branch))
-
-
-def branch_pr_set(git, branch: str, pr: str) -> Optional[GitFailure]:
-    """Records PR <pr> as the one opened for <branch> (#1200), in the
-    repository's own config, so a busy check tells the branch's work is
-    handed off: None when it wrote, else git's status and stderr."""
-    return git.config_set("local", branch_pr_key(branch), pr)
-
-
-def branch_is_retired(git, branch: str) -> bool:
-    """Whether a redo retired <branch>: its retired key holds true."""
-    return git.config_value(branch_retired_key(branch)) == "true"
-
-
-def forked_from_branch(git, branch: str) -> Optional[str]:
-    """The forked-from branch recorded on ticket branch <branch> (its ticket
-    parent); None when none is recorded."""
-    return git.config_value(forked_from_key(branch))
-
-
-def forked_from_set(git, branch: str, parent: str) -> Optional[GitFailure]:
-    """Records <parent> as ticket branch <branch>'s forked-from branch, in
-    the repository's own config: None when it wrote, else git's status and
-    stderr."""
-    return git.config_set("local", forked_from_key(branch), parent)
-
-
-def branch_kind(git, branch: str) -> str:
-    """What kind of branch <branch> is - the one definition of branch
-    kinds - read from git config, through the git
-    adapter <git>, and the name only. A plugin-made branch is a `ticket` (a
-    ticket parent is recorded), a `flow` (a base is recorded and the name is
-    orch/<issue>-<slug>, redo form included) or a `quick` (a base is
-    recorded and the name is anything else); every other branch is
-    `foreign`."""
-    if forked_from_branch(git, branch) is not None:
-        return "ticket"
-    if branch_base_get(git, branch) is None:
-        return "foreign"
-    if branch.startswith("orch/") and branch_issue_of(branch) is not None:
-        return "flow"
-    return "quick"
-
-
-def branch_records_base(git, branch: str) -> bool:
-    """Whether <branch> is a plugin-made branch that records a base - a
-    flow's or a quick implementation's branch, never a ticket branch - as
-    branch_kind tells them."""
-    return branch_kind(git, branch) in ("flow", "quick")
-
-
 def discard_own_branch_work(git, root: str, env: Mapping[str, str], who: str, branch: str,
                             recorded: str, active: bool) -> None:
     """The discard rule's prelude and the discard in one, as bash's
@@ -134,16 +59,10 @@ def discard_own_branch_work(git, root: str, env: Mapping[str, str], who: str, br
     if recorded != branch:
         if active:
             require_flow_branch(who, branch, recorded)
-        elif branch_kind(git, branch) != "quick":
+        elif branch_record(git, branch).kind != "quick":
             die("%s: no active flow, and %s is not a quick implementation's branch - nothing"
                 " was discarded" % (who, branch))
     discard_flow_branch_work(git, root, env)
-
-
-def branch_retired_set(git, branch: str) -> Optional[GitFailure]:
-    """Records that a redo retired <branch>: None when it wrote, else git's
-    status and stderr."""
-    return git.config_set("local", branch_retired_key(branch), "true")
 
 
 def branch_retire(git, old: str, new: str) -> None:
@@ -197,9 +116,9 @@ def branch_retire(git, old: str, new: str) -> None:
                     " still there after its delete failed (%s); %s is pushed but its"
                     " retirement is not recorded; %s" % (old, why, new, rerun))
     # Bash let the record's write print git's own refusal, ahead of its line.
-    if git_failed(branch_retired_set(git, new)):
+    if git_failed(branch_record_set(git, new, retired=True)):
         die("could not record %s - %s is retired; %s to record it"
-            % (branch_retired_key(new), new, rerun))
+            % (branch_record_key(new, "retired"), new, rerun))
     stdout_write(new + "\n")
 
 
@@ -354,7 +273,7 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     fork_new_branch(git, name, start)
     sha = git.resolve_commit("HEAD") or ""
     state_write_many(state_file, [("branch", name, True), ("base_sha", sha, True)])
-    exit_on_failure(record_branch_base(git, name, base, sha))
+    exit_on_failure(branch_record_set(git, name, base=base, base_sha=sha))
     stdout_write(name + "\n")
     return 0
 
@@ -377,7 +296,8 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
     fork_new_branch(git, name, new_branch_start(git, name, base))
-    exit_on_failure(record_branch_base(git, name, base, git.resolve_commit("HEAD") or ""))
+    exit_on_failure(branch_record_set(git, name, base=base,
+                                      base_sha=git.resolve_commit("HEAD") or ""))
     stdout_write(name + "\n")
     return 0
 
@@ -411,7 +331,7 @@ def base_sha_verb(argv: List[str], cmd: _Run) -> int:
         die("usage: orch.sh branch base-sha")
     git = cmd.git
     branch = current_branch_or_die(git)
-    sha = branch_base_sha_get(git, branch)
+    sha = branch_record(git, branch).base_sha
     if sha:
         stdout_write(sha + "\n")
         return 0
@@ -463,11 +383,12 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     held = state["branch"] == branch
     if held:
         base = flow_base_fallback_into(state["base"], cmd.adapters)
-    elif branch_records_base(git, branch):
-        base = branch_base_get(git, branch) or ""
     else:
-        die("%s is not a branch the plugin made: no flow here holds it and it records no base"
-            " - nothing was synced" % branch)
+        record = branch_record(git, branch)
+        if not record.records_base:
+            die("%s is not a branch the plugin made: no flow here holds it and it records no"
+                " base - nothing was synced" % branch)
+        base = record.base or ""
     if branch == base:
         die("%s is its own base branch - nothing was synced" % branch)
     if finish:
@@ -484,7 +405,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
                 " finish; nothing was synced" % (branch, base))
     else:
         tip = _merged_base_tip(git, root, branch, base)
-    exit_on_failure(branch_base_sha_set(git, branch, tip))
+    exit_on_failure(branch_record_set(git, branch, base_sha=tip))
     if held:
         state_write_many(state_file, [("base_sha", tip, True)])
     # Its own upstream only: a branch made before branch create and branch off

@@ -1,8 +1,8 @@
 """The base concept's module and the base noun (ADR-0067), holding the
 default-branch lookup, the base branch in effect now, as base_branch_into
-reads it, the base a branch belongs to, and the base and base-SHA keys a branch records them under, with their getters, their setters
-and the record of both together - the one place those keys are spelled, the
-bash copies gone with the bash branch noun - the default-branch noun,
+reads it, and the base a branch belongs to, its recorded base read off the
+branch's record in the Branch record module, which alone spells the base
+and base-SHA keys and writes them - the default-branch noun,
 `orch.sh default-branch [--sha]`, run_default_branch, beside the lookup it
 prints, and the base noun's run: `base set` (its --flow form included),
 `base show` and `base clear`, with the base note, require_on_origin's checks
@@ -26,9 +26,10 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
+from orch.branch_record import branch_record
 from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
-from orch.git import Git, GitFailure, exit_on_failure
+from orch.git import Git, exit_on_failure
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 
@@ -102,50 +103,6 @@ def default_branch_local(git) -> DefaultBranch:
     return DefaultBranch("main", FALLBACK)
 
 
-def branch_base_key(branch: str) -> str:
-    """The git config key recording the base branch <branch> was made off."""
-    return "branch.%s.orchestrator-base" % branch
-
-
-def branch_base_get(git, branch: str) -> Optional[str]:
-    """The base recorded for <branch> in git config, read through the git
-    adapter <git>; None when none is recorded."""
-    return git.config_value(branch_base_key(branch))
-
-
-def branch_base_sha_key(branch: str) -> str:
-    """The git config key recording <branch>'s base SHA: its base branch's
-    tip when it branched, or at its latest base sync."""
-    return "branch.%s.orchestrator-base-sha" % branch
-
-
-def branch_base_sha_get(git, branch: str) -> Optional[str]:
-    """The base SHA recorded for <branch> in git config, read through the
-    git adapter <git>; None when none is recorded."""
-    return git.config_value(branch_base_sha_key(branch))
-
-
-def branch_base_set(git, branch: str, base: str) -> Optional[GitFailure]:
-    """Records <base> as the base branch <branch> was made off, in the
-    repository's own config: None when it wrote, else git's status and
-    stderr."""
-    return git.config_set("local", branch_base_key(branch), base)
-
-
-def branch_base_sha_set(git, branch: str, sha: str) -> Optional[GitFailure]:
-    """Records <sha> as <branch>'s base SHA, in the repository's own config:
-    None when it wrote, else git's status and stderr."""
-    return git.config_set("local", branch_base_sha_key(branch), sha)
-
-
-def record_branch_base(git, branch: str, base: str, sha: str) -> Optional[GitFailure]:
-    """Records <base> and <sha> as branch <branch>'s base and base SHA
-    together in its git config, where branch sync and branch base-sha read
-    them: None when both wrote, else the first write's failure, the base SHA
-    left unwritten when the base's write failed."""
-    return branch_base_set(git, branch, base) or branch_base_sha_set(git, branch, sha)
-
-
 def base_setting(git) -> str:
     """The checkout's orchestrator.base setting; empty when it is unset."""
     return git.config_value("orchestrator.base") or ""
@@ -179,7 +136,7 @@ def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
     callable <default> answers - for a caller that already holds it, such
     as a seeded default-branch memo, so the rule asks GitHub nothing of its
     own."""
-    recorded = branch_base_get(git, branch)
+    recorded = branch_record(git, branch).base
     if recorded is not None:
         return recorded
     return base_in_effect(git, default)

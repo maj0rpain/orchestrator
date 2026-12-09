@@ -52,8 +52,8 @@ import sys
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from orch import comments
-from orch.branch import branch_kind, discard_own_branch_work, forked_from_branch
-from orch.branch_record import branch_issue_of
+from orch.branch import discard_own_branch_work
+from orch.branch_record import branch_issue_of, branch_record
 from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, rebase_in_progress,
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_write_atomic,
@@ -711,7 +711,7 @@ def ticket_merge(git, root: str, text: str) -> None:
     ticket_facts_require_worktree(facts, WORKTREE)
     ticket_facts_require_wt_branch(facts)
     path, wt_branch = facts.path, facts.wt_branch
-    parent = forked_from_branch(git, wt_branch)
+    parent = branch_record(git, wt_branch).ticket_parent
     if parent is None:
         die("branch %s records no forked-from branch" % wt_branch)
     require_clean_tree(git, path,
@@ -796,7 +796,7 @@ def ticket_reclaim_guard(git, parent: str, branch: str, active: bool, recorded: 
             die("ticket reclaim: on %s, #%s is not the flow's issue #%s - nothing was discarded"
                 % (branch, parent, flow_issue))
         return
-    if branch_kind(git, branch) == "quick" and branch_issue_of(branch) == parent:
+    if branch_record(git, branch).kind == "quick" and branch_issue_of(branch) == parent:
         return
     die("ticket reclaim: no active flow, and %s is not a quick implementation's branch for #%s"
         " (quick/%s-<slug>, made by branch off) - nothing was discarded" % (branch, parent, parent))

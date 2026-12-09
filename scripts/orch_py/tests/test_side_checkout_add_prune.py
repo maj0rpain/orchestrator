@@ -15,7 +15,7 @@ import pytest
 from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, fake, hold_flow, linked_worktree,
                       outcome, sha_of)
 from orch import side_checkout
-from orch.base import branch_base_key
+from orch.branch_record import branch_record_key
 from orch.git import FakeGit, GitFailure, Worktree
 
 # The clock the sweep archives and closes at, 2026-06-01T12:00:00Z, and the
@@ -370,8 +370,8 @@ def test_a_cross_repository_flag_that_cannot_be_read_removes_nothing(capsys, clo
 
 def test_a_flow_less_checkout_is_held_to_the_base_recorded_for_its_branch(capsys, tmp_path, seed):
     configured = Clone(tmp_path, seed, local_config={
-        "orchestrator.base": "main", branch_base_key("quick/15-rb"): "uat",
-        branch_base_key("quick/16-rm2"): "uat"})
+        "orchestrator.base": "main", branch_record_key("quick/15-rb", "base"): "uat",
+        branch_record_key("quick/16-rm2", "base"): "uat"})
     rb = configured.add("rb", "quick/15-rb")
     configured.merged(seed, 54, "quick/15-rb", sha_of("rb"), base="uat")
     rm2 = configured.add("rm2", "quick/16-rm2")
@@ -420,7 +420,8 @@ def test_a_sweep_walking_no_side_checkout_never_asks_for_the_default_branch(caps
 
 
 def test_a_sweep_over_a_recorded_base_closed_issue_checkout_never_asks(capsys, tmp_path, seed):
-    configured = Clone(tmp_path, seed, local_config={branch_base_key("quick/21-d2"): "main"})
+    configured = Clone(tmp_path, seed,
+                       local_config={branch_record_key("quick/21-d2", "base"): "main"})
     d2 = configured.quick("d2", 21, 61)
     gh = CountingGh(configured.seed.store, {}, sleep=lambda _: None)
 
