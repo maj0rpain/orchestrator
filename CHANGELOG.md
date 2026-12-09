@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.130
+
+`orch.sh breakdown publish` now refuses a save point file (`numbers` or the saved `draft.md`), or a given draft file, that exists but cannot be read: it dies `orch: could not read <path>` before any GitHub call, and creates nothing. Previously such a file read as empty, so a rerun after a failed publish created a ticket already on GitHub - one more duplicate per rerun - and an unreadable draft was reported as malformed. Publish also reads the numbers it prints before writing its `published` marker, so a failed read leaves no marker. A missing `numbers` file or saved draft still reads as empty.
+
 ## 7.3.129
 
 `orch.sh agent` and `orch.sh autopilot` now refuse a git config scope git cannot read, such as a broken `.git/config`, with `orch: cannot read <scope> git config`, and doctor's agent settings check reports that line as its one FAIL. Previously such a scope read as one with no settings: `agent get` printed `inherit`, `agent sync` deleted marked Junie agent copies and rewrote Antigravity copies without their `model:` line, and autopilot quietly took its default settings. `autopilot sync-dropped` warns with the line and still posts its stop.
