@@ -940,10 +940,10 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     reason = ""
     try:
         prs = trust_filter_prs("the open PRs", gh.prs_open_mergeability())
-    except GhFailed as failed:
-        reason = gh_reason(failed.stderr)
     except Unparsed:
         reason = "the open PRs could not be read: a malformed line"
+    except GhFailed as failed:
+        reason = gh_reason(failed.stderr)
     for issue, standing in table:
         if standing.running or standing.sync or standing.human:
             continue

@@ -4,10 +4,14 @@ adapter or the store-backed fake.
 
 Every GitHub call goes through an operation named for what its callers need.
 Each owns gh's flags and --jq expressions and answers in Python values; a gh
-failure raises GhFailed carrying gh's stderr, and an answer that does not
-parse as the operation's JSON, or a PR listing's line that does not parse,
-raises Unparsed. A caller dies through gh_or_die
-or gh_die, or reacts another way through gh_reason. The CI-evidence reads take
+failure raises GhFailed carrying gh's stderr. An answer that does not parse
+as the operation's JSON, or a PR listing's line that does not parse, raises
+Unparsed, the one unparsed-answer path: a GhFailed whose stderr is its
+message, so it dies like any gh failure wherever no caller handles it apart.
+A caller dies through gh_or_die - naming its own words for an unparsed
+answer, where it has them, in its `unparsed` message - or gh_die, or reacts
+another way through gh_reason; a caller reacting to an unparsed answer apart
+catches Unparsed above its GhFailed arm. The CI-evidence reads take
 gh api's whole answer, as the bash review noun did while it stood, and read
 it here the way its jq expression did, so an error body GitHub answers with
 is read too. The claim list, the claim create and the claim delete are the
@@ -234,7 +238,9 @@ CHECKS_UNPARSED = "gh pr checks answered with something jq could not read\n"
 class GhFailed(Exception):
     """A failed gh call: <stderr> is gh's own error, or the rate-limit
     message that replaced it; <stdout> what gh printed all the same, "" where
-    the failure is no gh run's - GitHub's error body, for `gh api`."""
+    the failure is no gh run's - GitHub's error body, for `gh api`. Unparsed,
+    an answer that does not parse, is one too: an `except GhFailed` arm
+    catches it."""
 
     def __init__(self, stderr: str, stdout: str = "") -> None:
         super().__init__(stderr)
@@ -242,9 +248,15 @@ class GhFailed(Exception):
         self.stdout = stdout
 
 
-class Unparsed(Exception):
+class Unparsed(GhFailed):
     """gh succeeded but its answer is not the JSON the operation reads, or
-    a PR listing's line that does not parse."""
+    a PR listing's line that does not parse: the one unparsed-answer path.
+    A GhFailed whose <stderr> is <message> and whose <stdout> is "", so one
+    no caller handles apart dies "gh could not <what>: <message>"; a caller
+    reacting to it apart catches it above its GhFailed arm."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
 
 
 def gh_reason(stderr: str) -> str:
@@ -274,13 +286,20 @@ def gh_or_die(
     *args,
     hint: str = "",
     code: int = 1,
+    unparsed: str = "",
     **kwargs,
 ) -> T:
     """Runs the operation and returns its answer; on a gh failure dies
-    through gh_die with the same hint and code."""
+    through gh_die with the same hint and code. An unparsed answer
+    (Unparsed) dies with the <unparsed> message, unhinted, and the same
+    code where one is given, else as any gh failure. The other keyword
+    arguments go to the operation, so no operation takes one called
+    unparsed."""
     try:
         return operation(*args, **kwargs)
     except GhFailed as failed:
+        if unparsed and isinstance(failed, Unparsed):
+            die(unparsed, code)
         gh_die(what, failed.stderr, hint, code)
 
 

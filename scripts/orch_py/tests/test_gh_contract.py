@@ -6,14 +6,16 @@ create and the claim delete, the three git-backed operations, run instead
 against a real bare origin under tmp_path."""
 from __future__ import annotations
 
+import inspect
 import json
 import os
 
 import pytest
 
-from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, parse_checks,
-                     parse_user, pools_parse)
+from orch.gh import (Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
+                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, limit_kind,
+                     parse_checks, parse_user, pools_parse)
+from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -1867,6 +1869,81 @@ def test_a_limit_given_up_on_dies_carrying_the_limit_message(fixture_gh, capsys)
     assert code == 1
     assert err == ("orch: gh could not read the body of issue #5: "
                    + GITHUB_LIMIT_LINE % "2036-07-18T13:20:00Z" + "\n")
+
+
+# --- the one unparsed-answer path ---------------------------------------------
+
+# Every message the adapter's own parsers refuse an answer with.
+ADAPTER_UNPARSED_MESSAGES = [
+    "gh answered a PR line that does not parse: 7\tmaybe",
+    "gh answered a PR body that is not JSON: 7\t{\ttrue",
+    "not JSON", "not an issue object", "no comment list", "no check list",
+    "nothing to iterate",
+]
+
+
+def unparsed_answer(*_args, **_kwargs):
+    raise Unparsed("not an issue object")
+
+
+def test_an_unparsed_answer_is_a_gh_failure_carrying_its_message_as_stderr():
+    try:
+        unparsed_answer()
+    except GhFailed as failed:
+        caught = failed
+
+    assert isinstance(caught, Unparsed)
+    assert (caught.stderr, caught.stdout) == ("not an issue object", "")
+
+
+@pytest.mark.parametrize("message", ADAPTER_UNPARSED_MESSAGES)
+def test_the_rate_limit_handling_passes_an_unparsed_answer_through_untouched(message):
+    slept = []
+    limits = Limits({}, lambda: pools(0, 0), slept.append, lambda: NOW)
+
+    def attempt():
+        raise Unparsed(message)
+
+    with pytest.raises(Unparsed) as failed:
+        limits.run(attempt)
+
+    assert (limit_kind(message), failed.value.stderr, slept) == ("", message, [])
+
+
+def test_an_unparsed_answer_with_no_message_of_its_own_dies_as_any_gh_failure(capsys):
+    code, out, err = died_of(capsys, lambda: gh_or_die(
+        "read issue #5", unparsed_answer, 5, hint="ask again", code=2))
+
+    assert (code, out, err) == (
+        2, "", "orch: gh could not read issue #5: not an issue object - ask again\n")
+
+
+def test_an_unparsed_answer_dies_with_the_unparsed_message_and_the_given_code(capsys):
+    code, out, err = died_of(capsys, lambda: gh_or_die(
+        "read issue #5", unparsed_answer, 5, hint="ask again", code=2,
+        unparsed="could not read issue #5: it did not parse"))
+
+    assert (code, out, err) == (2, "", "orch: could not read issue #5: it did not parse\n")
+
+
+def test_a_plain_gh_failure_ignores_the_unparsed_message(fixture_gh, capsys):
+    fixture_gh.reply(BODY, stderr="HTTP 502: Bad Gateway\n", exit=1)
+    gh = real_gh(fixture_gh)
+
+    code, out, err = died_of(capsys, lambda: gh_or_die(
+        "read the body of issue #5", gh.issue_body, 5, code=2,
+        unparsed="could not read issue #5: it did not parse"))
+
+    assert (code, out, err) == (
+        2, "", "orch: gh could not read the body of issue #5: HTTP 502: Bad Gateway\n")
+
+
+@pytest.mark.parametrize("adapter_class", [Gh, FakeGh], ids=["real", "fake"])
+def test_no_adapter_operation_takes_the_unparsed_keyword_gh_or_die_keeps(adapter_class):
+    taking = [name for name, operation in inspect.getmembers(adapter_class, inspect.isfunction)
+              if "unparsed" in inspect.signature(operation).parameters]
+
+    assert taking == []
 
 
 # --- the claim delete ------------------------------------------------------------
