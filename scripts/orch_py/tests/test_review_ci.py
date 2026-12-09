@@ -131,6 +131,65 @@ def test_a_repo_requiring_nothing_widens_to_every_check_once_the_grace_is_out(fl
     assert answered(capsys, ci(flow, seed, env={"ORCH_CI_GRACE": "0.2"})) == (0, "green\n", "")
 
 
+# --- the required scope asked no more once it answered none after the grace -----
+
+
+def test_a_repo_requiring_nothing_reads_every_check_alone_on_each_later_poll(flow, seed,
+                                                                             capsys):
+    seed.checks(7, "required", "none")
+    seed.checks(7, "all", "pending", "pending", "green")
+
+    assert answered(capsys, ci(flow, seed, env={"ORCH_CI_GRACE": "0"})) == (0, "green\n", "")
+    assert seed.checks_reads(7) == 4
+
+
+def test_a_required_check_registering_after_none_does_not_narrow_the_same_call(flow, seed,
+                                                                               capsys):
+    seed.checks(7, "required", "none", "green")
+    seed.checks(7, "all", "pending", "failing")
+
+    assert answered(capsys, ci(flow, seed, env={"ORCH_CI_GRACE": "0"})) == (
+        1, "failing\n%sbuild\n" % INDENT, "")
+
+
+def test_a_required_scope_answering_pending_is_asked_again_and_every_check_never_read(
+        flow, seed, capsys):
+    seed.checks(7, "required", "pending", "green")
+    seed.checks(7, "all", "failing")
+
+    assert answered(capsys, ci(flow, seed, env={"ORCH_CI_GRACE": "0"})) == (0, "green\n", "")
+    assert seed.checks_reads(7) == 2
+
+
+def test_the_next_call_of_a_wait_asks_the_required_scope_afresh(flow, seed, capsys):
+    seed.pr_head(7, HEAD)
+    seed.checks(7, "required", "none", "green")
+    seed.checks(7, "all", "pending")
+    clock = FakeClock()
+
+    codes = [ci(flow, seed, env=SPEND, clock=clock), ci(flow, seed, env=SPEND, clock=clock)]
+
+    assert (codes, capsys.readouterr().out) == ([75, 0], "green\n")
+
+
+def test_a_required_none_inside_the_grace_leaves_the_required_scope_asked_after_it(flow, seed,
+                                                                                  capsys):
+    seed.checks(7, "required", "none", "green")
+    seed.checks(7, "all", "failing")
+    knobs = {"ORCH_CI_GRACE": "1", "ORCH_CI_INTERVAL": "1", "ORCH_CI_TIMEOUT": "5"}
+
+    assert answered(capsys, ci(flow, seed, env=knobs)) == (0, "green\n", "")
+    assert seed.checks_reads(7) == 2
+
+
+def test_a_failed_required_read_after_the_grace_is_unreachable(flow, seed, capsys):
+    seed.checks(7, "required", "boom")
+    seed.checks(7, "all", "green")
+
+    assert answered(capsys, ci(flow, seed, env={"ORCH_CI_GRACE": "0"})) == (
+        1, "unreachable\n%sdial tcp: lookup api.github.com: no such host\n" % INDENT, "")
+
+
 @SESSIONS
 def test_checks_still_pending_at_the_timeout_are_unreachable(flow, seed, capsys, env):
     seed.checks(7, "all", "pending")
