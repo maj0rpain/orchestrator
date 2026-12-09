@@ -11,9 +11,9 @@ the spec noun's pause and pause --round print.
 """
 from __future__ import annotations
 
-from typing import Mapping
-
-from orch.common import die
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
 # The hosts the host module and the hooks branch on, each named once here: a
 # mistyped host is a NameError, never a silent fall-through to another host's
@@ -81,6 +81,8 @@ def flow_cmd(env: Mapping[str, str], command: str) -> str:
     orch-flow section it routes to; dies on a command that is none."""
     section = FLOW_SECTIONS.get(command)
     if section is None:
+        from orch.common import die
+
         die("flow_cmd: unknown command: " + command)
     return plugin_cmd(env, command, "orch-flow's %s section" % section)
 

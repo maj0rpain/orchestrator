@@ -61,7 +61,10 @@ commands the hook denies. No external command.
 from __future__ import annotations
 
 import re
-from typing import Callable
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable
 
 from orch.common import SPACE, SPACE_CLASS
 
@@ -77,7 +80,10 @@ BLANK = " \t"
 _COMMENT_AFTER = BLANK + ";&|()"
 
 # A test: (part, unquoted text, head, inside) to True, which ends the walk.
-Test = Callable[[str, str, str, bool], bool]
+if TYPE_CHECKING:
+    Test = Callable[[str, str, str, bool], bool]
+else:
+    Test = object
 
 # The quote frames: a single- or double-quoted span, whose characters stay
 # out of the unquoted text.
@@ -118,6 +124,14 @@ _COMMAND_POSITION = ("do", "then", "elif", "else", "!", "time")
 # a `(` that make it one: `$(` (and so `$((`), `<(` and `>(`.
 _SUBSTITUTION = "$"
 _SUBSTITUTION_AFTER = ("$", "<", ">")
+# Characters that cannot appear in a word in the compound scan.
+_COMPOUND_TOKEN = re.compile(
+    r"([^\\" + re.escape(SPACE) + r";&|<>()]+)|(\\.)|([()&|;])|([" + re.escape(SPACE) + r"<>]+)"
+)
+_COMMAND_POSITION_SET = frozenset(_COMMAND_POSITION)
+_SUBSTITUTION_AFTER_SET = frozenset(_SUBSTITUTION_AFTER)
+_QUOTES_SET = frozenset(_QUOTES)
+_RUN_MATCH = {key: pattern.match for key, pattern in _RUNS.items()}
 # The characters a case pattern's `)` never directly follows, blanks aside:
 # a separator (a newline inside a substitution is written as `;`) or a
 # parenthesis, after which no pattern word stands.
@@ -200,31 +214,84 @@ class _Compounds:
         one comes only from a substitution walked inside double quotes),
         except a substitution's `)`, which ends no word. An unquoted `(` or
         `)` counts wherever it stands."""
-        k = 0
-        while k < len(text):
-            run = _WORD_RUN.match(text, k)
-            if run:
-                self._word += run.group()
-                k = run.end()
-                continue
-            ch = text[k]
-            if ch == "\\":
-                self._word += text[k:k + 2]
-                k += 2
-                continue
-            before = text[k - 1] if k else self._last
-            self.end_word()
-            closes_substitution = ch == ")" and self.open.endswith(_SUBSTITUTION)
-            if ch == "(":
-                self.open += _SUBSTITUTION if before in _SUBSTITUTION_AFTER else "("
-            elif ch == ")" and self.open[-1:] in ("(", _SUBSTITUTION):
-                self.open = self.open[:-1]
-            if ch in "()&|;":
-                self._command_position = not closes_substitution
-                self._function = 0
-            k += 1
-        if text:
+        if not text:
+            return
+        cmd_pos = self._command_position
+        func = self._function
+        # When not in command position and not after `function`, only the
+        # operator characters ()&|; can change open compounds or restore
+        # command position; plain argument text needs no tokenisation.
+        if (not cmd_pos and func == 0 and "(" not in text and ")" not in text
+                and "&" not in text and "|" not in text and ";" not in text):
+            if self._word:
+                if any(ch in text for ch in SPACE + "<>"):
+                    self._word = ""
             self._last = text[-1]
+            return
+        word = self._word
+        open_c = self.open
+        last = self._last
+        openers = _OPENERS
+        closers = _CLOSERS
+        cmd_words = _COMMAND_POSITION_SET
+        subst_after = _SUBSTITUTION_AFTER_SET
+        for match in _COMPOUND_TOKEN.finditer(text):
+            w = match.group(1)
+            if w is not None:
+                word += w
+                continue
+            esc = match.group(2)
+            if esc is not None:
+                word += esc
+                continue
+            if word:
+                pos = cmd_pos
+                w_done = word
+                word = ""
+                cmd_pos = False
+                if func == 1:
+                    func = 2
+                elif func == 2:
+                    func = 0
+                    if w_done == "{":
+                        open_c += "{"
+                        cmd_pos = True
+                elif pos:
+                    if w_done in openers:
+                        open_c += openers[w_done]
+                        cmd_pos = True
+                    elif w_done in closers:
+                        if open_c.endswith(closers[w_done]):
+                            open_c = open_c[:-1]
+                        cmd_pos = True
+                    elif w_done in cmd_words:
+                        cmd_pos = True
+                    elif w_done == "function":
+                        func = 1
+            op = match.group(3)
+            if op is not None:
+                k = match.start()
+                before = text[k - 1] if k else last
+                closes_sub = op == ")" and open_c.endswith(_SUBSTITUTION)
+                if op == "(":
+                    open_c += _SUBSTITUTION if before in subst_after else "("
+                elif op == ")" and open_c[-1:] in ("(", _SUBSTITUTION):
+                    open_c = open_c[:-1]
+                cmd_pos = not closes_sub
+                func = 0
+        # A trailing lone backslash without a following character is kept as
+        # part of the word, matching the original text[k:k + 2] slice.
+        if text[-1] == "\\" and (len(text) == 1 or text[-2] != "\\"):
+            last_match_end = 0
+            for m in _COMPOUND_TOKEN.finditer(text):
+                last_match_end = m.end()
+            if last_match_end < len(text):
+                word += text[last_match_end:]
+        self._word = word
+        self.open = open_c
+        self._command_position = cmd_pos
+        self._function = func
+        self._last = text[-1]
 
     def end_part(self) -> None:
         """Ends a part: handles its last word, and puts the next part's first
@@ -326,6 +393,9 @@ class _Walk:
         opener is read."""
         self.part += text
         self.unquoted += code
+        if frame in _QUOTES_SET:
+            self.frames.append((frame, -1))
+            return
         self.scan()
         self.frames.append((frame, len(self.compounds.open)))
 
@@ -336,9 +406,10 @@ class _Walk:
         compound bash runs inside one closes there, and one left open is
         prose read as code (a heredoc body or a comment)."""
         _, count = self.frames.pop()
-        self.scan()
-        self.compounds.end_word()
-        self.compounds.open = self.compounds.open[:count]
+        if count >= 0:
+            self.scan()
+            self.compounds.end_word()
+            self.compounds.open = self.compounds.open[:count]
         self.part += text
         self.unquoted += code
 
@@ -408,6 +479,9 @@ class _Walk:
         # Whether the line before ended in a backslash continuation, which
         # joins this line to it with no word break.
         joined = False
+        run_match = _RUN_MATCH
+        quotes = _QUOTES_SET
+        frames = self.frames
         for line in command.split("\n"):
             if heredoc_end is not None:
                 if strip_tabs:
@@ -419,26 +493,29 @@ class _Walk:
             i = 0
             continued = False
             while i < n:
-                frame = self.frame()
-                run = _RUNS[frame].match(line, i)
+                frame = frames[-1][0] if frames else ""
+                run = run_match[frame](line, i)
                 if run:
-                    self.part += run.group()
-                    if frame not in _QUOTES:
-                        self.unquoted += run.group()
+                    chunk = run.group()
+                    self.part += chunk
+                    if frame not in quotes:
+                        self.unquoted += chunk
                     i = run.end()
                     continue
                 c = line[i]
-                if frame in _QUOTES:
+                if frame in quotes:
                     i = self.read_quoted(line, i)
                     continue
-                if c in _QUOTES:
+                if c in quotes:
                     self.open_frame(c, c, " ")
                 elif c == "\\":
                     if i + 1 >= n:
                         continued = True
                         i += 2
                         continue
-                    self.add(line[i:i + 2])
+                    pair = line[i:i + 2]
+                    self.part += pair
+                    self.unquoted += pair
                     self.escape_end = len(self.part)
                     i += 2
                     continue
@@ -447,49 +524,55 @@ class _Walk:
                 elif c == "#":
                     if self.comment_starts(i == 0 and not joined):
                         break
-                    self.add(c)
+                    self.part += c
+                    self.unquoted += c
                 elif c == ";":
                     if self.call():
                         return True
                 elif c in "&|":
-                    if line[i + 1:i + 2] == c:
+                    if i + 1 < n and line[i + 1] == c:
                         if self.call():
                             return True
                         i += 2
                         continue
                     if c == "|" and self.head is None:
                         self.head = self.part
-                    self.add(c)
+                    self.part += c
+                    self.unquoted += c
                 elif c == "<":
                     if line.startswith("<<<", i):
-                        self.add("<<<")
+                        self.part += "<<<"
+                        self.unquoted += "<<<"
                         i += 3
                         continue
                     if not line.startswith("<<", i):
-                        self.add(c)
+                        self.part += c
+                        self.unquoted += c
                         i += 1
                         continue
                     if self.arith + arith_count(self.unquoted) <= 0:
                         found = heredoc_word(line[i + 2:])
                         if found is not None:
                             heredoc_end, strip_tabs = found
-                    self.add("<<")
+                    self.part += "<<"
+                    self.unquoted += "<<"
                     i += 2
                     continue
                 else:
-                    self.add(c)
+                    self.part += c
+                    self.unquoted += c
                 i += 1
             joined = continued
-            if continued or (not self.frames and _PIPE_AT_END.search(self.part)):
+            if continued or (not frames and self.part.rstrip(SPACE).endswith("|")):
                 continue
-            if not self.frames:
+            if not frames:
                 if self.call():
                     return True
             else:
                 # A newline inside a substitution is a separator, written as
                 # `;` so the whole substitution reads as one line of code.
                 self.part += "\n"
-                if self.frame() not in _QUOTES:
+                if frames[-1][0] not in quotes:
                     self.unquoted += ";"
         return self.call()
 

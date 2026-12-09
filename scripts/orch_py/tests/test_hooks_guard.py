@@ -374,7 +374,7 @@ def root_git(hook_env, tmp_path):
     stub.mkdir()
     (stub / "git").write_text(
         "#!/usr/bin/env bash\n"
-        'case "$*" in *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac\n'
+        'case "$*" in *"rev-parse --is-inside-git-dir --show-toplevel"*) printf "false\\n/\\n"; exit 0 ;; *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac\n'
         "PATH=%s exec git \"$@\"\n" % json.dumps(hook_env["PATH"]))
     (stub / "git").chmod(0o755)
     arm(hook_env, "s1")

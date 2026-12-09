@@ -58,11 +58,8 @@ SCANNED = (b"skills", b"agents", b"commands", b"docs", b"scripts")
 
 # awk's POSIX [[:space:]] in the C locale.
 _SPACE = SPACE.encode()
-_LEADING = re.compile(b"^[" + _SPACE + b"]+")
-_TRAILING = re.compile(b"[" + _SPACE + b"]+$")
 _SPACE_IN = re.compile(b"[" + _SPACE + b"]")
 _SHELLCHECK = re.compile(b"^#[" + _SPACE + b"]*shellcheck")
-_URL = re.compile(b"https?://")
 _HEADING_MARKS = re.compile(b"^#+[" + _SPACE + b"]*")
 _LIST_MARKER = re.compile(b"^([-*+]|[0-9]+[.)])[" + _SPACE + b"]+")
 _CONTINUATION = re.compile(b"[\x80-\xbf]")
@@ -76,8 +73,7 @@ def covered(rel: bytes) -> bool:
 def _one_token(stripped: bytes) -> bool:
     """Whether <stripped>, a line its leading blanks stripped, holds one token
     once heading or comment #s, trailing blanks and one list marker go."""
-    bare = _HEADING_MARKS.sub(b"", stripped, count=1)
-    bare = _TRAILING.sub(b"", bare, count=1)
+    bare = _HEADING_MARKS.sub(b"", stripped, count=1).rstrip(_SPACE)
     bare = _LIST_MARKER.sub(b"", bare, count=1)
     return not _SPACE_IN.search(bare)
 
@@ -102,12 +98,18 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
     frontmatter and fenced code as common's frontmatter and fence rules
     judge them."""
     lines = byte_lines(data)
+    # A line's column count (bytes minus UTF-8 continuation bytes) never
+    # exceeds len(line), so a file with no line past LIMIT has no findings.
+    if not any(len(line) > LIMIT for line in lines):
+        return []
     is_shell = name.endswith(b".sh")
     tops = top_level(lines) if is_shell else []
     spared = [] if is_shell else _markdown_spared(lines)
     findings: List[bytes] = []
     for number, line in enumerate(lines, 1):
-        stripped = _LEADING.sub(b"", line, count=1)
+        if len(line) <= LIMIT:
+            continue
+        stripped = line.lstrip(_SPACE)
         if is_shell:
             if not tops[number - 1] or not stripped.startswith(b"#"):
                 continue
@@ -117,11 +119,11 @@ def line_findings(name: bytes, data: bytes) -> List[bytes]:
                 continue
         elif spared[number - 1]:
             continue
-        if stripped.startswith(b"|") or _URL.search(line):
+        if stripped.startswith(b"|") or b"http://" in line or b"https://" in line:
             continue
         if _one_token(stripped):
             continue
-        cols = len(line) - len(_CONTINUATION.findall(line))
+        cols = len(line) if line.isascii() else len(line) - len(_CONTINUATION.findall(line))
         if cols > LIMIT:
             findings.append(b"%s:%d: %d columns, past %d" % (name, number, cols, LIMIT))
     return findings
@@ -133,25 +135,46 @@ def _file_findings(root: bytes, rel: bytes) -> List[bytes]:
     return line_findings(rel, read_bytes(os.path.join(root, rel)))
 
 
+def _walk_regular(directory: bytes, root: bytes, found: List[bytes]) -> None:
+    """Recursively appends root-relative paths of regular (non-symlink) files
+    under <directory>, using scandir's d_type to avoid lstat syscalls."""
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                try:
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        _walk_regular(entry.path, root, found)
+                    elif entry.is_file(follow_symlinks=False):
+                        found.append(os.path.relpath(entry.path, root))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
 def _candidates(root: bytes) -> List[bytes]:
     """The paths, inside <root>, a root scan weighs: every regular file under
     the scanned directories, as `find -type f` lists them, symlinks left out,
     and each root-level *.md that is a regular file or a symlink to one."""
     found: List[bytes] = []
     for top in SCANNED:
-        if os.path.islink(os.path.join(root, top)):
+        top_dir = os.path.join(root, top)
+        if os.path.islink(top_dir) or not os.path.isdir(top_dir):
             continue
-        for directory, _, names in os.walk(os.path.join(root, top)):
-            for name in names:
-                path = os.path.join(directory, name)
-                try:
-                    if stat.S_ISREG(os.lstat(path).st_mode):
-                        found.append(os.path.relpath(path, root))
-                except OSError:
-                    pass
-    for name in os.listdir(root):
-        if name.endswith(b".md") and os.path.isfile(os.path.join(root, name)):
-            found.append(name)
+        _walk_regular(top_dir, root, found)
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.name.endswith(b".md"):
+                    try:
+                        if entry.is_file(follow_symlinks=True):
+                            found.append(entry.name)
+                    except OSError:
+                        pass
+    except OSError:
+        pass
     return found
 
 

@@ -22,13 +22,13 @@ flow_state_active.
 from __future__ import annotations
 
 import os
-from typing import Mapping, Optional
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping, Optional
 
 from orch.hooks import core
-from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
 from orch.host import ANTIGRAVITY
-from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, planning_allowlist_text,
-                                     planning_allowlisted, planning_excluded, planning_record)
 
 
 def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
@@ -51,8 +51,9 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
 
     git = Git(env=env)
     try:
-        if not git.inside_git_dir_at(directory):
-            return git.toplevel_at(directory)
+        inside, top = git.guard_probe_at(directory)
+        if not inside:
+            return top
         if git.bare_at(directory) is not False:
             return None
         common_gitdir = git.absolute_git_common_dir_at(directory)
@@ -94,14 +95,20 @@ def _lift(host: str, env: Mapping[str, str]) -> str:
     SKILL.md, by its absolute path; elsewhere the Skill call. Junie has
     neither, since the guard does not arm there - ADR-0025."""
     if host == ANTIGRAVITY:
+        from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
+
         return "read %s with the %s tool." % (core.skill_file(env, QUICK_IMPLEMENT),
                                               core.ANTIGRAVITY_READ_TOOL)
+    from orch.hooks.quick_implement import SKILL as QUICK_IMPLEMENT
+
     return "call the Skill tool with \"orchestrator:%s\"." % QUICK_IMPLEMENT
 
 
 def _source_reason(rel: str, host: str, env: Mapping[str, str]) -> str:
     """The denial of a source edit on <host>, naming how to start a flow and
     how to lift the guard."""
+    from orch.planning_allowlist import planning_allowlist_text
+
     return (
         "Blocked by the orchestrator: this is a planning session and no flow has\n"
         "started, so '%s' should not be edited yet.\n"
@@ -118,7 +125,44 @@ def _source_reason(rel: str, host: str, env: Mapping[str, str]) -> str:
     )
 
 
+def _unarmed_fast_path(stdin_text: str, env: Mapping[str, str]) -> bool:
+    """Returns True when <stdin_text> is demonstrably an unarmed session on
+    <env>, avoiding importing `json` on the common unguarded Edit/Write path.
+    Returns False (deferring to full JSON parsing) on any ambiguity, escape,
+    duplicate key or existing grilling marker."""
+    if "\\u" in stdin_text:
+        return False
+    key = '"rootConversationId"' if env.get(core.HOST_KEY, "") == ANTIGRAVITY else '"session_id"'
+    idx = stdin_text.find(key)
+    if idx < 0:
+        return True
+    if stdin_text.find(key, idx + len(key)) >= 0:
+        return False
+    pos = idx + len(key)
+    n = len(stdin_text)
+    while pos < n and stdin_text[pos] in " \t\r\n":
+        pos += 1
+    if pos >= n or stdin_text[pos] != ":":
+        return False
+    pos += 1
+    while pos < n and stdin_text[pos] in " \t\r\n":
+        pos += 1
+    if pos >= n or stdin_text[pos] != '"':
+        return False
+    end = stdin_text.find('"', pos + 1)
+    if end < 0:
+        return False
+    session = stdin_text[pos + 1:end]
+    if "\\" in session or "\x00" in session:
+        return False
+    if not session:
+        return True
+    return not os.path.exists(core.marker_path(env, core.GRILLING, session))
+
+
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
+    if _unarmed_fast_path(stdin_text, env):
+        return core.Result()
     payload = core.read_payload(stdin_text, env)
     host = payload.host
     if host == ANTIGRAVITY and payload.tool not in ANTIGRAVITY_WRITE_TOOLS:
@@ -146,6 +190,8 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     # armed: orch.flow_state reaches most of the package, and an unguarded
     # session's edit pays for none of it.
     from orch.flow_state import flow_state_active, flow_state_file
+    from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, planning_allowlisted,
+                                         planning_excluded, planning_record)
 
     # root with no trailing /, so a repo at / gives the prefix / and not //.
     prefix = (root[:-1] if root.endswith("/") else root) + "/"

@@ -80,7 +80,8 @@ USES_ORCH = re.compile(r"orch\.sh|\$ORCH")
 
 def uses_orch(path: str) -> bool:
     """Whether the file at <path> names orch.sh or `$ORCH`."""
-    return bool(USES_ORCH.search(file_text(path)))
+    text = file_text(path)
+    return "orch.sh" in text or "$ORCH" in text
 
 
 def skill_uses_orch(path: str) -> bool:
@@ -88,7 +89,7 @@ def skill_uses_orch(path: str) -> bool:
     itself or a sibling reference file, uses orch.sh or `$ORCH`."""
     return path.endswith("/SKILL.md") and any(
         uses_orch(sibling)
-        for sibling in glob.glob(glob.escape(os.path.dirname(path)) + "/*.md"))
+        for sibling in sorted_glob(os.path.dirname(path), "*.md"))
 
 
 def in_order(text: str, first: str, then: str) -> bool:
@@ -151,7 +152,7 @@ def scan_orch_resolution(root: str) -> List[str]:
     fallback rules. Checked on the flat text, so a sentence wrapped at 80
     columns still counts."""
     found: List[str] = []
-    skills = skill_top_files(root)
+    skills = set(skill_top_files(root))
     for path in skill_and_command_files(root):
         name = relative(root, path)
         flat = flat_text(file_text(path))

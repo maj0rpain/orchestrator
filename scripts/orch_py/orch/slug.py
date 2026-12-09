@@ -9,7 +9,9 @@ the text are ignored, as bash ignored them.
 """
 from __future__ import annotations
 
-from typing import List
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import List
 
 from orch.common import die, normalize_slug
 

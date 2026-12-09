@@ -105,7 +105,7 @@ def the_record(root):
 def gated(tmp_path, tail="echo done", gate="gate"):
     """A command line that logs one start to tmp_path/starts, waits for
     tmp_path/<gate> to exist, then runs <tail>."""
-    return 'echo start >>"%s"; while [ ! -f "%s" ]; do sleep 0.02; done; %s' % (
+    return 'echo start >>"%s"; while [ ! -f "%s" ]; do sleep 0.005; done; %s' % (
         tmp_path / "starts", tmp_path / gate, tail)
 
 
@@ -151,12 +151,12 @@ def test_a_command_s_own_75_is_delivered_as_1(repo, capsys):
 
 def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails_it(
         repo, tmp_path, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.3")
+    git(repo, "config", "orchestrator.verification.timeout", "0.12")
     # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
     command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
-               " while :; do { sleep 0.02; } 2>/dev/null; done") % (tmp_path / "termed")
+               " while :; do { sleep 0.005; } 2>/dev/null; done") % (tmp_path / "termed")
 
-    running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
+    running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.03")
     record = the_record(repo)
     assert until(lambda: (record / "status").exists())
     capsys.readouterr()
@@ -164,7 +164,7 @@ def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails
 
     out, err = capsys.readouterr()
     assert (running, code, out, (tmp_path / "termed").read_text()) == (75, 1, "partial\n", "TERM\n")
-    assert err == ("orch: the run was still going after the ceiling of 0.3s"
+    assert err == ("orch: the run was still going after the ceiling of 0.12s"
                    " (orchestrator.verification.timeout) and was stopped\n")
 
 
@@ -351,7 +351,7 @@ def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
     group, stopped_group = group_of(survivor), group_of(stopped)
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "stop", str(side_root), ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "stop", str(side_root), ORCH_VERIFICATION_GRACE="0.02")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the run in %s (process group %d) could not be stopped - stop it by hand\n"
@@ -368,7 +368,7 @@ def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
     signalling_nothing_to(monkeypatch, group)
     (repo / "README.md").write_text("edited\n")
 
-    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", command, ORCH_VERIFICATION_GRACE="0.02")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the stale run of this command (process group %d) could not be stopped"
@@ -396,7 +396,7 @@ def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_o
     git(repo, "worktree", "remove", "--force", str(wt))
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.1")
+    code = verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0.02")
 
     assert (code, capsys.readouterr().err, records(repo)) == (
         0, "orch: the run in %s (process group %d) could not be stopped - its record is"
@@ -582,7 +582,7 @@ def pid_written_late(record, pid):
         except OSError:
             pass
 
-    timer = threading.Timer(0.2, write_pid)
+    timer = threading.Timer(0.05, write_pid)
     timer.start()
     return timer
 
@@ -680,13 +680,13 @@ def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
 
 def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling(
         repo, tmp_path, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.5")
+    git(repo, "config", "orchestrator.verification.timeout", "0.15")
     record = started(capsys, repo, tmp_path, "trap '' TERM; " + gated(tmp_path),
-                     ORCH_VERIFICATION_GRACE="0.1")
+                     ORCH_VERIFICATION_GRACE="0.05")
     group = group_of(record)
     shutil.rmtree(str(record))
 
-    assert until(lambda: gone(group), bound=0.5 + 0.1 + 1)
+    assert until(lambda: gone(group), bound=0.15 + 0.05 + 1)
     assert record.exists() is False
 
 
@@ -818,7 +818,7 @@ def test_an_empty_token_file_dies_and_is_left_as_it_was(repo, capsys):
 
 
 def test_a_record_removed_mid_run_never_reads_as_a_changed_token(repo, tmp_path, capsys):
-    record = started(capsys, repo, tmp_path, gated(tmp_path, ': >"%s"; sleep 0.3; : >"%s"'
+    record = started(capsys, repo, tmp_path, gated(tmp_path, ': >"%s"; sleep 0.08; : >"%s"'
                                                    % (tmp_path / "gated", tmp_path / "ended")),
                      ORCH_VERIFICATION_WATCH=FAST_WATCH)
     group = group_of(record)

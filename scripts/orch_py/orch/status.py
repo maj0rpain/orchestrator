@@ -10,18 +10,18 @@ exit codes and `orch:` messages.
 """
 from __future__ import annotations
 
-import glob
 import os
-from typing import List, Mapping, Optional
 
-from orch.base import LookupAdapters
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import List, Mapping, Optional
+    from orch.base import LookupAdapters
+
 from orch.checkout import checkout_holding, checkouts_or_die
 from orch.common import stdout_write
-from orch.flow_state import flow_base_fallback_into, flow_state_file, require_state_read
+from orch.flow_state import flow_state_file
 from orch.git import Git
-from orch.handoff import handoff_dir
 from orch.host import flow_cmd
-from orch.review_record import review_budget_fallback
 
 # The keys the flow lines read, in one read.
 FLOW_KEYS = ("slug", "phase", "issue", "branch", "pr", "iteration", "redo_count", "base",
@@ -35,6 +35,11 @@ def flow_lines(root: str, state_file: str, adapters: LookupAdapters,
     through the lookup's adapters <adapters>, the review budget
     DEFAULT_BUDGET where none can be counted, and every handoff written so
     far, by its path under <root>. Dies when the state cannot be read."""
+    import glob
+    from orch.flow_state import flow_base_fallback_into, require_state_read
+    from orch.handoff import handoff_dir
+    from orch.review_record import review_budget_fallback
+
     state = require_state_read(state_file, env, FLOW_KEYS, 1)
     base = flow_base_fallback_into(state["base"], adapters)
     lines = [
@@ -92,6 +97,8 @@ def run(
     git = Git() if git is None else git
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
+        from orch.base import LookupAdapters
+
         adapters = LookupAdapters.of(gh, git, env, pin)
         stdout_write(flow_lines(root, state_file, adapters, env))
     else:

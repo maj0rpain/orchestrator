@@ -166,7 +166,7 @@ def test_a_watch_stopped_in_its_sleep_after_a_failed_tick_exits_0_at_once(
 LAUNCHER = """#!/bin/sh
 echo $$ >"{marker}.tmp" && mv "{marker}.tmp" "{marker}"
 n=0
-while [ ! -f "{release}" ] && [ "$n" -lt 600 ]; do sleep 0.1; n=$((n + 1)); done
+while [ ! -f "{release}" ] && [ "$n" -lt 6000 ]; do sleep 0.01; n=$((n + 1)); done
 exit 0
 """
 

@@ -25,6 +25,7 @@ and a subshell, and let x=1<<n is still a heredoc.
 """
 from __future__ import annotations
 
+import re
 from typing import Iterable, List, Tuple
 
 # The frames of the quoting stack.
@@ -45,6 +46,11 @@ _DELIMITER_END = b" \t;&|<>()"
 # The characters a backslash escapes inside a double-quoted delimiter; `in`
 # finds the empty slice too, so a backslash ending the line is one.
 _DQ_ESCAPED = b"\\$`\""
+# Fast-path chunk scanners for plain runs within each frame kind.
+_RUN_SINGLE = re.compile(b"[^']+")
+_RUN_ANSI = re.compile(b"[^\\\\']+")
+_RUN_QUOTED = re.compile(b'[^\\\\$`"\'{}]+')
+_RUN_CODE = re.compile(b'[^\\\\#$\'"()`<]+')
 
 
 class _Scanner:
@@ -137,20 +143,41 @@ class _Scanner:
         out = self.out
         i = 0
         while i < n:
-            c = line[i:i + 1]
-            c2 = line[i:i + 2]
             m = self.stack[-1]
             if m == SINGLE:
-                if c == b"'":
-                    self.pop()
-                    out += b"q"
-            elif m == ANSI:
+                run = _RUN_SINGLE.match(line, i)
+                if run:
+                    i = run.end()
+                    prev = line[i - 1:i]
+                    continue
+                self.pop()
+                out += b"q"
+                prev = b"'"
+                i += 1
+                continue
+            if m == ANSI:
+                run = _RUN_ANSI.match(line, i)
+                if run:
+                    i = run.end()
+                    prev = line[i - 1:i]
+                    continue
+                c = line[i:i + 1]
                 if c == b"\\":
                     i += 1
                 elif c == b"'":
                     self.pop()
                     out += b"q"
-            elif m in (DOUBLE, HEREDOC, PARAM):
+                prev = c
+                i += 1
+                continue
+            if m in (DOUBLE, HEREDOC, PARAM):
+                run = _RUN_QUOTED.match(line, i)
+                if run:
+                    i = run.end()
+                    prev = line[i - 1:i]
+                    continue
+                c = line[i:i + 1]
+                c2 = line[i:i + 2]
                 if c == b"\\":
                     i += 1
                 elif c2 == b"$(":
@@ -177,7 +204,19 @@ class _Scanner:
                         self.pop()
                         if self.stack[-1] not in (DOUBLE, HEREDOC):
                             out += b"q"
-            elif c == b"\\":
+                prev = c
+                i += 1
+                continue
+            run = _RUN_CODE.match(line, i)
+            if run:
+                chunk = run.group()
+                out += chunk
+                i = run.end()
+                prev = chunk[-1:]
+                continue
+            c = line[i:i + 1]
+            c2 = line[i:i + 2]
+            if c == b"\\":
                 # code: the bottom frame, a $(...), an arithmetic or a backtick
                 if i == n - 1:
                     self.prev = prev

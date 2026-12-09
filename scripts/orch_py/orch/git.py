@@ -67,29 +67,29 @@ GitFailure, its status and stderr.
 from __future__ import annotations
 
 import os
-import re
-import subprocess
 import sys
-from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
-                    Sequence, Set, Tuple, Union)
+from collections import namedtuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    import subprocess
+    from typing import (Any, Dict, Iterable, Iterator, List, Mapping, Optional,
+                        Sequence, Set, Tuple, Union)
 
 from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
 
 
-class Worktree(NamedTuple):
+Worktree = namedtuple("Worktree", ("path", "branch"))
+Worktree.__doc__ = (
     """One entry of `git worktree list`: its path, and git's own record of
     the branch checked out there, None on a detached HEAD."""
+)
 
-    path: str
-    branch: Optional[str]
-
-
-class GitFailure(NamedTuple):
+GitFailure = namedtuple("GitFailure", ("code", "stderr"))
+GitFailure.__doc__ = (
     """A `git` run that failed: its exit status, and what it printed on
     stderr, for a caller that hands both on as bash's `set -e` did."""
-
-    code: int
-    stderr: str
+)
 
 
 def git_failed(failure: Optional[GitFailure]) -> bool:
@@ -107,12 +107,11 @@ def exit_on_failure(failure: Optional[GitFailure]) -> None:
         sys.exit(failure.code)
 
 
-class FileDiff(NamedTuple):
+FileDiff = namedtuple("FileDiff", ("differs", "text"))
+FileDiff.__doc__ = (
     """One file's zero-context diff between two revisions: whether the file
     differs, and the diff's text, empty when it does not."""
-
-    differs: bool
-    text: str
+)
 
 
 # Each seeded operation's "could not" value: what it answers on a git failure,
@@ -204,13 +203,25 @@ def git_push_reason(stderr: str) -> str:
             first = trimmed
     return "; ".join(bangs) or fatal or first or "git gave no reason"
 
-# A commit's full SHA-1 name, the only one the bash scan's line-range log
-# and blame took: a SHA-256 name matches neither, as it matched neither there.
-_FULL_SHA = re.compile(r"[0-9a-f]{40}")
-# A porcelain blame's header line: the commit's full SHA-1 name, then line
-# numbers.
-_BLAME_HEADER = re.compile(r"(%s) [0-9]" % _FULL_SHA.pattern)
+# Lowercase hex characters for SHA-1 matching without importing `re`.
+_HEX_LOWER = frozenset("0123456789abcdef")
+
+
+def _is_full_sha(text: str) -> bool:
+    """Whether <text> is a 40-character lowercase hex SHA-1 name."""
+    return len(text) == 40 and all(ch in _HEX_LOWER for ch in text)
+
+
 _CONFIG_SCOPES = ("local", "global")
+# Environment variables that alter git's repository discovery or config lookup.
+_GIT_DISCOVERY_VARS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+)
 # `git config --unset-all`'s exit status when the key was not set.
 _CONFIG_KEY_NOT_SET = 5
 
@@ -259,7 +270,10 @@ def _stdin_paths(paths: Sequence[str]) -> bytes:
 
 # A scope's config entries as FakeGit takes them: a mapping of key to value,
 # or (key, value) pairs in file order, duplicates kept.
-ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+if TYPE_CHECKING:
+    ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+else:
+    ConfigEntries = object
 
 
 def _config_entries(entries: Optional[ConfigEntries]) -> List[Tuple[str, Optional[str]]]:
@@ -285,6 +299,8 @@ class Git:
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
     ) -> "subprocess.CompletedProcess[bytes]":
         """A `git` run, reading <data> on stdin, or nothing when None."""
+        import subprocess
+
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
         return subprocess.run(
             ["git", *args],
@@ -387,10 +403,128 @@ class Git:
         None outside a repository."""
         return self.toplevel_at(None)
 
+    def _fast_repo_paths(self, path: Optional[str]) -> Optional[Tuple[str, str, str, bool]]:
+        """Resolves a standard working tree's (toplevel, real_gitdir,
+        real_commondir, sha1_ok) without spawning `git` when no git-discovery
+        env override or custom PATH is set and a normal (non-bare,
+        non-core.worktree, user-owned) `.git` directory or linked-worktree
+        pointer is found walking up from <path>. Returns None on any edge case
+        or absence so the caller falls back to `git`."""
+        env = os.environ if self.env is None else self.env
+        if self.env is not None and self.env.get("PATH") != os.environ.get("PATH"):
+            return None
+        for var in _GIT_DISCOVERY_VARS:
+            if var in env:
+                return None
+        target = self.cwd if path is None else path
+        try:
+            start = os.getcwd() if target is None else target
+            if not os.path.isdir(start):
+                return None
+            here = os.path.realpath(start)
+            uid = os.geteuid()
+        except OSError:
+            return None
+        d = here
+        while True:
+            if os.path.basename(d) == ".git":
+                return None
+            if (os.path.isfile(os.path.join(d, "HEAD"))
+                    and os.path.isdir(os.path.join(d, "objects"))):
+                return None
+            dotgit = os.path.join(d, ".git")
+            try:
+                st = os.lstat(dotgit)
+            except OSError:
+                parent = os.path.dirname(d)
+                if parent == d:
+                    return None
+                d = parent
+                continue
+            import stat as _stat
+            if _stat.S_ISDIR(st.st_mode):
+                gitdir = dotgit
+            elif _stat.S_ISREG(st.st_mode):
+                try:
+                    with open(dotgit, "rb") as fh:
+                        raw = fh.read(4096)
+                except OSError:
+                    return None
+                first = raw.split(b"\n", 1)[0].rstrip(b"\r")
+                if not first.startswith(b"gitdir:"):
+                    return None
+                pointed = os.fsdecode(first[7:].strip())
+                if not pointed:
+                    return None
+                gitdir = pointed if os.path.isabs(pointed) else os.path.join(d, pointed)
+                try:
+                    st = os.stat(gitdir)
+                except OSError:
+                    return None
+                if not _stat.S_ISDIR(st.st_mode):
+                    return None
+            else:
+                return None
+            if st.st_uid != uid:
+                return None
+            if not os.path.isfile(os.path.join(gitdir, "HEAD")):
+                return None
+            commondir = gitdir
+            common_file = os.path.join(gitdir, "commondir")
+            if os.path.isfile(common_file):
+                try:
+                    with open(common_file, "rb") as fh:
+                        rel = os.fsdecode(fh.read(4096).split(b"\n", 1)[0].strip())
+                except OSError:
+                    return None
+                if not rel:
+                    return None
+                commondir = rel if os.path.isabs(rel) else os.path.join(gitdir, rel)
+            if not os.path.isdir(os.path.join(commondir, "objects")):
+                return None
+            try:
+                with open(os.path.join(commondir, "config"), "rb") as fh:
+                    cfg = fh.read(65536).lower()
+            except OSError:
+                return None
+            if b"worktree" in cfg:
+                return None
+            if b"bare" in cfg:
+                for cfg_line in cfg.splitlines():
+                    stripped = cfg_line.strip()
+                    if stripped.startswith(b"bare") and (
+                        len(stripped) == 4 or stripped[4:5] in (b" ", b"\t", b"=")
+                    ):
+                        _, _, val = stripped.partition(b"=")
+                        if val.strip() != b"false":
+                            return None
+            sha1_ok = b"objectformat" not in cfg
+            return d, os.path.realpath(gitdir), os.path.realpath(commondir), sha1_ok
+
+    def _fast_head_branch_from_gitdir(self, gitdir: str) -> Tuple[bool, Optional[str]]:
+        """Reads HEAD directly from <gitdir>: (resolved, branch_or_None).
+        Returns (False, None) on non-standard symrefs or unreadable HEAD so the
+        caller falls back to `git symbolic-ref`."""
+        try:
+            with open(os.path.join(gitdir, "HEAD"), "rb") as fh:
+                line = fh.read(1024).split(b"\n", 1)[0].rstrip(b"\r")
+        except OSError:
+            return False, None
+        if line.startswith(b"ref: refs/heads/"):
+            return True, line[16:].decode("utf-8", "surrogateescape")
+        if len(line) in (40, 64):
+            text = line.decode("ascii", "ignore")
+            if len(text) == len(line) and all(ch in _HEX_LOWER for ch in text):
+                return True, None
+        return False, None
+
     def toplevel_at(self, path: Optional[str]) -> Optional[str]:
         """The root of the checkout directory <path> is in (this adapter's
         own directory when None), as `git -C <path> rev-parse --show-toplevel`
         reads it; None when it is in no repository or does not exist."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return fast[0]
         return self._output(
             (["-C", path] if path is not None else []) + ["rev-parse", "--show-toplevel"]
         )
@@ -548,7 +682,7 @@ class Git:
         if text is None:
             return None
         first = text.split("\n", 1)[0]
-        return [first] if _FULL_SHA.fullmatch(first) else []
+        return [first] if _is_full_sha(first) else []
 
     def blame_last_seen(
         self, old: str, ref: str, path: str, start: int, end: int
@@ -563,7 +697,11 @@ class Git:
         )
         if text is None:
             return None
-        return sorted({m.group(1) for m in map(_BLAME_HEADER.match, text.splitlines()) if m})
+        return sorted({
+            line[:40] for line in text.splitlines()
+            if len(line) > 41 and line[40] == " " and "0" <= line[41] <= "9"
+            and _is_full_sha(line[:40])
+        })
 
     def origin_head_branch(self) -> Optional[str]:
         """The branch origin/HEAD points at, read in full and its
@@ -653,6 +791,12 @@ class Git:
         return hashes
 
     def _hash(self, data: bytes) -> Optional[str]:
+        fast = self._fast_repo_paths(self._top())
+        if fast is not None and fast[3]:
+            import hashlib
+            h = hashlib.sha1(b"blob %d\0" % len(data))
+            h.update(data)
+            return h.hexdigest()
         run = self._run(["hash-object", "--stdin"], cwd=self._top(), data=data)
         if run.returncode != 0:
             return None
@@ -670,12 +814,55 @@ class Git:
     # checkout read from it, run where the adapter runs, the others in the
     # checkout they name, as bash's `git -C <path>`.
 
+    def _fast_worktree_list(self) -> Optional[List[Worktree]]:
+        """Reads the main checkout and linked worktrees directly from
+        `<commondir>/worktrees/` without spawning `git`, falling back to
+        `git worktree list --porcelain` on any unusual layout."""
+        fast = self._fast_repo_paths(None)
+        if fast is None:
+            return None
+        _, _, commondir, _ = fast
+        if os.path.basename(commondir) != ".git":
+            return None
+        main_path = os.path.dirname(commondir)
+        ok, main_branch = self._fast_head_branch_from_gitdir(commondir)
+        if not ok:
+            return None
+        worktrees: List[Worktree] = [Worktree(main_path, main_branch)]
+        wt_root = os.path.join(commondir, "worktrees")
+        if not os.path.isdir(wt_root):
+            return worktrees
+        try:
+            names = sorted(os.listdir(wt_root))
+        except OSError:
+            return None
+        for name in names:
+            entry = os.path.join(wt_root, name)
+            if not os.path.isdir(entry):
+                continue
+            try:
+                with open(os.path.join(entry, "gitdir"), "rb") as fh:
+                    raw = fh.read(4096).split(b"\n", 1)[0].rstrip(b"\r")
+            except OSError:
+                return None
+            target = os.fsdecode(raw)
+            if not target or not os.path.isabs(target) or os.path.basename(target) != ".git":
+                return None
+            ok, branch = self._fast_head_branch_from_gitdir(entry)
+            if not ok:
+                return None
+            worktrees.append(Worktree(os.path.dirname(target), branch))
+        return worktrees
+
     def worktree_list(self) -> Optional[List[Worktree]]:
         """Every checkout of the clone, the main checkout first, read from
         `git worktree list --porcelain` - the one place the porcelain is
         read: a Worktree for each `worktree` line, its branch
         the `branch refs/heads/` line after it. A worktree whose directory is
         gone is listed too. None when the list fails."""
+        fast = self._fast_worktree_list()
+        if fast is not None:
+            return fast
         run = self._run(["worktree", "list", "--porcelain"])
         if run.returncode != 0:
             return None
@@ -697,26 +884,56 @@ class Git:
         """The branch checked out in the checkout at <path>, its refs/heads/
         taken off: None on a detached HEAD, or where <path> is no
         checkout."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            ok, branch = self._fast_head_branch_from_gitdir(fast[1])
+            if ok:
+                return branch
         return self._head_branch(["-C", path])
 
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         """The git folder of the checkout holding <path>, as `git -C <path>
         rev-parse --absolute-git-dir` prints it; None where <path> is in no
         checkout."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return fast[1]
         return self._output(["-C", path, "rev-parse", "--absolute-git-dir"])
 
     # The edit guard's operations (orch.hooks.guard), each at the directory
     # it names, as the bash guard's `git -C "$dir" rev-parse` ran.
 
+    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
+        """One rev-parse probing both `--is-inside-git-dir` and `--show-toplevel`
+        at <path>: (inside_git_dir, toplevel). Inside a working tree both
+        succeed in a single subprocess; outside a repo returns (False, None);
+        inside a git dir returns (True, toplevel_or_None)."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return False, fast[0]
+        run = self._run(["-C", path, "rev-parse", "--is-inside-git-dir", "--show-toplevel"])
+        lines = lines_of(run.stdout.decode("utf-8", "surrogateescape"))
+        if not lines:
+            return False, None
+        inside = lines[0] == "true"
+        top = lines[1] if run.returncode == 0 and len(lines) >= 2 and lines[1] else None
+        return inside, top
+
     def inside_git_dir_at(self, path: str) -> bool:
         """Whether <path> is inside a git dir, as `git -C <path> rev-parse
         --is-inside-git-dir` answers it; False where git cannot say."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return False
         return self._output(["-C", path, "rev-parse", "--is-inside-git-dir"]) == "true"
 
     def bare_at(self, path: str) -> Optional[bool]:
         """Whether the repository holding <path> is bare, as `git -C <path>
         rev-parse --is-bare-repository` answers it; None where git cannot
         say."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return False
         answer = self._output(["-C", path, "rev-parse", "--is-bare-repository"])
         return {"true": True, "false": False}.get(answer or "")
 
@@ -724,6 +941,9 @@ class Git:
         """The common directory of the repository holding <path>, as `git -C
         <path> rev-parse --path-format=absolute --git-common-dir` prints it;
         None where <path> is in no repository."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None:
+            return fast[2]
         return self._output(
             ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
 
@@ -795,6 +1015,11 @@ class Git:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
         --quiet HEAD` reads it: an unborn one included. None on a detached
         HEAD, or outside a repository."""
+        fast = self._fast_repo_paths(None)
+        if fast is not None:
+            ok, branch = self._fast_head_branch_from_gitdir(fast[1])
+            if ok:
+                return branch
         return self._head_branch([])
 
     # The claim delete's operation, run where the adapter runs, as bash's
@@ -1067,6 +1292,9 @@ class Git:
     def merge_in_progress_at(self, path: str) -> bool:
         """Whether a merge is in progress in the checkout at <path>: whether
         its MERGE_HEAD names a commit."""
+        fast = self._fast_repo_paths(path)
+        if fast is not None and not os.path.exists(os.path.join(fast[1], "MERGE_HEAD")):
+            return False
         return self._run(
             ["-C", path, "rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).returncode == 0
 
@@ -1122,11 +1350,54 @@ class Git:
         _check_config_scope(scope)
         return self._failure(["config", "--" + scope, "--", key, value])
 
+    def _global_config_key_absent(self, key: str) -> bool:
+        """True when a global `--unset-all -- <key>` is guaranteed to be a no-op
+        (exit 5): standard `$HOME/.gitconfig` exists, is unlocked and writable,
+        has no XDG override or `[include]`, key syntax is valid dotted ASCII,
+        and the key's leaf name does not appear anywhere in the file."""
+        if "." not in key:
+            return False
+        sec, _, rest = key.partition(".")
+        leaf = key.rsplit(".", 1)[1]
+        if not sec or not leaf or not rest:
+            return False
+        for ch in sec + leaf:
+            if not (ch.isalnum() or ch == "-"):
+                return False
+        if not sec[0].isalpha() or not leaf[0].isalpha():
+            return False
+        env = os.environ if self.env is None else self.env
+        if self.env is not None and self.env.get("PATH") != os.environ.get("PATH"):
+            return False
+        if env.get("GIT_CONFIG_GLOBAL") or env.get("XDG_CONFIG_HOME"):
+            return False
+        home = env.get("HOME")
+        if not home:
+            return False
+        if os.path.exists(os.path.join(home, ".config", "git", "config")):
+            return False
+        cfg = os.path.join(home, ".gitconfig")
+        if os.path.exists(cfg + ".lock"):
+            return False
+        if not (os.path.isfile(cfg) and os.access(cfg, os.R_OK | os.W_OK)
+                and os.access(home, os.W_OK)):
+            return False
+        try:
+            with open(cfg, "rb") as fh:
+                raw = fh.read(131072).lower()
+        except OSError:
+            return False
+        if b"include" in raw:
+            return False
+        return leaf.lower().encode("ascii") not in raw
+
     def config_unset(self, scope: str, key: str) -> Optional[GitFailure]:
         """Removes every value of <key> at <scope> ('local' or 'global'), in
         config_set's shape: None on exit 0 or exit 5 (key not set), else
         git's status and stderr, such as a lock or write error's."""
         _check_config_scope(scope)
+        if scope == "global" and self._global_config_key_absent(key):
+            return None
         failure = self._failure(["config", "--" + scope, "--unset-all", "--", key])
         if failure is not None and failure.code == _CONFIG_KEY_NOT_SET:
             return None
@@ -1330,6 +1601,19 @@ class FakeGit:
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_dir_at", path)
 
+    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
+        """One rev-parse probing both `--is-inside-git-dir` and `--show-toplevel`
+        at <path>: (inside_git_dir, toplevel). Inside a working tree both
+        succeed in a single subprocess; outside a repo returns (False, None);
+        inside a git dir returns (True, toplevel_or_None)."""
+        run = self._run(["-C", path, "rev-parse", "--is-inside-git-dir", "--show-toplevel"])
+        lines = lines_of(run.stdout.decode("utf-8", "surrogateescape"))
+        if not lines:
+            return False, None
+        inside = lines[0] == "true"
+        top = lines[1] if run.returncode == 0 and len(lines) >= 2 and lines[1] else None
+        return inside, top
+
     def inside_git_dir_at(self, path: str) -> bool:
         return self._answer("inside_git_dir_at", path)
 
@@ -1490,6 +1774,8 @@ class FakeGit:
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
+        import re
+
         _check_config_scope(scope)
         if scope in self.config_read_fails:
             return None
