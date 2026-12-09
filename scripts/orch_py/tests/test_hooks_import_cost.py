@@ -4,7 +4,9 @@ each run in a fresh interpreter, since this pytest process has already
 imported every module. A call that returns before it looks up the repo root
 leaves the planning message's whole stack unloaded (#5083). And what every
 hook call loads before its hook says anything: hook.py run as a hook line
-runs it leaves the standard library's slow starters unloaded (#5224)."""
+runs it leaves the standard library's slow starters unloaded (#5224), and each
+guard call that allows at once leaves json and its own later branches' modules
+unloaded too, as orch.sh help leaves typing and dataclasses (#5222)."""
 from __future__ import annotations
 
 import json
@@ -77,15 +79,15 @@ def test_quick_implement_s_prompt_check_loads_neither_the_grilling_hook_nor_its_
 # own work: dataclasses brings inspect, ast and re with it.
 SLOW_STARTERS = ("dataclasses", "re", "typing")
 
-# Runs hook.py, the file argv[1], as its own program with the hook name
-# argv[2], its directory first on sys.path as Python puts a script's, then
-# writes to stderr which of the modules named after them were loaded. It
-# imports nothing itself, so what is loaded is the hook call's.
+# Runs the entry file argv[1] (hook.py or orch_entry.py) as its own program
+# with the argument argv[2], its directory first on sys.path as Python puts a
+# script's, then writes to stderr which of the modules named after them were
+# loaded. It imports nothing itself, so what is loaded is the entry call's.
 RUN_ENTRY = """
 import sys
-entry, hook, watched = sys.argv[1], sys.argv[2], sys.argv[3:]
+entry, arg, watched = sys.argv[1], sys.argv[2], sys.argv[3:]
 sys.path[0] = entry.rpartition("/")[0]
-sys.argv = [entry, hook]
+sys.argv = [entry, arg]
 try:
     exec(compile(open(entry).read(), entry, "exec"), {"__name__": "__main__", "__file__": entry})
 finally:
@@ -93,17 +95,40 @@ finally:
 """
 
 
-@pytest.mark.parametrize("hook, payload", [
-    pytest.param("bash_guard", bash_event("git status", agent=None), id="bash-guard-main-session"),
-    pytest.param("guard", edit_event("/tmp/a.py", "/"), id="guard-unarmed"),
-    pytest.param("paste_guard", json.dumps({"hook_event_name": "PreToolUse",
-                                            "tool_name": "AskUserQuestion"}),
-                 id="paste-guard-naming-no-transcript"),
-])
-def test_a_guard_call_that_allows_at_once_loads_no_slow_starter(hook_env, hook, payload):
+def run_entry(entry, arg, payload, env, watched, cwd=None):
+    """<entry>, a file beside hook.py, run with <arg> on stdin <payload>, env
+    <env> and working directory <cwd> in a fresh interpreter started with -S,
+    as a hook line and orch.sh start it: its exit status, stdout, and in place
+    of its stderr the modules of <watched> it left loaded."""
     run = subprocess.run(
-        [sys.executable, "-S", "-c", RUN_ENTRY, str(PACKAGE_ROOT / "hook.py"), hook,
-         *SLOW_STARTERS],
-        input=payload, env=hook_env, capture_output=True, text=True, timeout=30)
+        [sys.executable, "-S", "-c", RUN_ENTRY, str(PACKAGE_ROOT / entry), arg, *watched],
+        input=payload, env=env, cwd=cwd, capture_output=True, text=True, timeout=30)
+    return run.returncode, run.stdout, run.stderr
 
-    assert (run.returncode, run.stdout, run.stderr) == (0, "", "")
+
+# Each guard call that allows at once, with what it must leave unloaded: the
+# slow starters, json, and the modules only its later branches need.
+@pytest.mark.parametrize("hook, payload, extras", [
+    pytest.param("bash_guard", bash_event("git status", agent=None), ("orch.hooks.bash_walk",),
+                 id="bash-guard-main-session"),
+    pytest.param("guard", edit_event("/tmp/a.py", "/"), ("orch.git", "orch.flow_state"),
+                 id="guard-unarmed"),
+    pytest.param("paste_guard", json.dumps({"hook_event_name": "PreToolUse",
+                                            "tool_name": "AskUserQuestion"}), (),
+                 id="paste-guard-naming-no-transcript"),
+    pytest.param("paste_stop_guard", json.dumps({"hook_event_name": "Stop"}), (),
+                 id="paste-stop-guard-naming-no-transcript"),
+])
+def test_a_guard_call_that_allows_at_once_loads_only_what_it_needs(hook_env, hook, payload, extras):
+    watched = SLOW_STARTERS + ("json",) + extras
+
+    assert run_entry("hook.py", hook, payload, hook_env, watched) == (0, "", "")
+
+
+def test_orch_sh_help_loads_neither_typing_nor_dataclasses(hook_env, hook_repo):
+    # re is not watched: help's git call imports subprocess, whose locale
+    # import loads re on Python 3.11, though not on 3.14.
+    returncode, _, loaded = run_entry("orch_entry.py", "help", "", hook_env,
+                                      ("dataclasses", "typing"), cwd=hook_repo)
+
+    assert (returncode, loaded) == (0, "")

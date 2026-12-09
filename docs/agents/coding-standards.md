@@ -82,3 +82,14 @@ taking a path's last component or testing membership in a list. Reach for
 bash's own builtins: `$(<file)` to read a small file, `${path##*/}` for a
 path's last component, and pattern matching (`case`, `[[ ... == ... ]]`) for
 membership in a list.
+
+## 7. Defer an import only outside a time-bounded step
+
+A module the entry or a hook imports on every run defers what only one branch
+needs into that branch, but only where the deferred import cannot land inside a
+time-bounded step - a stop's grace after TERM, a signal handler, a teardown.
+There it is imported at the top, as `orch/verification.py` does: its deferred
+imports once ran inside a stop's grace and made every stop about 24 ms slower.
+`tests/test_hooks_import_cost.py` pins the deferral for the guard hooks' and
+`orch.sh help`'s early-return calls; the limit is a judgement call no test
+enforces.
