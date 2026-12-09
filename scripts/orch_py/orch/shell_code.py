@@ -254,11 +254,18 @@ class _Scanner:
                 if not self.current:
                     self.heredocs = []
             elif not quoted:
+                # The body line is scanned for its $(...) and backticks, then
+                # every piece of state the scan can write is put back: a << or
+                # a trailing \ inside them ends with the line, as bash reads it.
                 base = len(self.stack)
+                queued = len(self.heredocs)
+                cont = self.cont
                 self.push(HEREDOC)
                 self.scan(line)
                 del self.stack[base:], self.depth[base:]
+                del self.heredocs[queued:]
                 self.prev = b""
+                self.cont = cont
                 self.words = bytes(self.out)
             return False
         top = len(self.stack) == 1
