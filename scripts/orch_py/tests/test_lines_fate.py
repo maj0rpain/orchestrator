@@ -355,10 +355,10 @@ class Asked:
         if name != self._name:
             return operation
 
-        def asked(*args):
+        def recorded(*args):
             self.asked.append(args)
             return operation(*args)
-        return asked
+        return recorded
 
 
 # Each operation an outcome never reads, with the outcomes that never call it.
