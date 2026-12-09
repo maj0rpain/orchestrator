@@ -2,8 +2,8 @@
 keys, defaults and reading, pinned by the golden state.json files in
 flow_state/: each file under read/ reads, key for key, as its .expected file
 says, each under refused/ is a failed read, and each under seed/ is the
-state.json the bash init wrote before it was deleted, which Python's seed,
-create and phase write reproduce byte for byte."""
+state.json the bash init wrote before it was deleted, which Python's seed
+and create reproduce byte for byte."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -14,6 +14,7 @@ from orch.flow_state import (STATE_KEYS, flow_state_active, flow_state_create,
                              flow_state_get_many, flow_state_running, flow_state_seed,
                              phase_write, phase_write_try, recorded_number, require_value,
                              state_write_many)
+from orch.phases import PHASES
 from conftest import PINNED_CLOCK, died_of
 
 GOLDEN = Path(__file__).resolve().parent / "flow_state"
@@ -103,7 +104,7 @@ def test_a_directory_in_the_state_file_s_place_is_no_flow(tmp_path):
 
 
 @pytest.mark.parametrize("name, issue", [("no-issue", ""), ("issue", "42")])
-def test_the_seed_and_its_spec_phase_write_reproduce_bash_init_s_state_file_byte_for_byte(
+def test_the_seed_alone_reproduces_bash_init_s_state_file_byte_for_byte(
         tmp_path, name, issue):
     r"""The golden files in seed/ are the state.json bash init left for slug
     seed-golden, base rélease/2.0 and PINNED_CLOCK, an empty and a
@@ -123,9 +124,14 @@ def test_the_seed_and_its_spec_phase_write_reproduce_bash_init_s_state_file_byte
 
     assert flow_state_create(
         str(state), flow_state_seed("seed-golden", issue, "rélease/2.0", lambda: PINNED_CLOCK))
-    phase_write(str(state), "spec", lambda: PINNED_CLOCK)
 
     assert state.read_bytes() == (GOLDEN / "seed" / (name + ".json")).read_bytes()
+
+
+def test_the_seed_holds_the_phase_table_s_first_phase():
+    seed = flow_state_seed("feat", "", "main", lambda: PINNED_CLOCK)
+
+    assert seed["phase"] == PHASES[0]
 
 
 @pytest.mark.parametrize("write", [phase_write, phase_write_try])
