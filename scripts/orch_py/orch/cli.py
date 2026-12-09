@@ -17,9 +17,11 @@ noun ends such a run as it did before those nouns were converted.
 from __future__ import annotations
 
 import os
-import signal
 import sys
-from typing import Callable, Dict, List, Mapping, Optional
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, Dict, List, Mapping, Optional
 
 from orch.common import die
 from orch.git import Git
@@ -279,6 +281,8 @@ def _sigpipe_as_bash(run: Callable[[List[str], str], int], argv: List[str], root
         sys.stdout.flush()
         return code
     except BrokenPipeError:
+        import signal
+
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGPIPE)
         raise

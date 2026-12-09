@@ -12,14 +12,15 @@ noun, so any module may import it at its own import.
 """
 from __future__ import annotations
 
-import calendar
 import os
 import time
-from typing import Callable, List, Mapping, Optional, Tuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, List, Mapping, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, read_text, rm_f,
                          warn)
-from orch.session_log import log_append
 
 # A GitHub pause is never recorded further ahead than this many seconds:
 # no GitHub limit names a later reset.
@@ -43,6 +44,8 @@ def epoch_iso(epoch: int) -> str:
 def iso_epoch(text: str) -> Optional[int]:
     """The UTC timestamp <text>, YYYY-MM-DDTHH:MM:SSZ, as epoch seconds, or
     None for a value that does not read."""
+    import calendar
+
     try:
         return calendar.timegm(time.strptime(text, UTC_STAMP_FORMAT))
     except ValueError:
@@ -126,6 +129,8 @@ def pause_extend(path: str, epoch: int, log: str, what: str = "") -> None:
     failure's note. A failed write is noted in <log> and on stderr, and is
     no failure of the caller."""
     if not pause_put(path, epoch):
+        from orch.session_log import log_append
+
         message = "autopilot run: could not write the %slimit file %s" % (
             what + " " if what else "", path)
         warn(message)

@@ -22,7 +22,9 @@ deletion all end in a silent exit 0.
 """
 from __future__ import annotations
 
-from typing import Mapping
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
 from orch.common import rm_f
 from orch.hooks import core

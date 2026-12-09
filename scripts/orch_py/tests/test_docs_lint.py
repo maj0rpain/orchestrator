@@ -141,8 +141,12 @@ def copy(tmp_path_factory):
     for name in filter(None, listed):
         source = CHECKOUT / name
         if source.is_file() and not source.is_symlink():
-            (root / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(str(source), str(root / name))
+            dest = root / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(str(source), str(dest))
+            except OSError:
+                shutil.copy2(str(source), str(dest))
     git_repo(root)
     run_git(root, "symbolic-ref", "HEAD", "refs/heads/main")
     run_git(root, "add", "-A")
