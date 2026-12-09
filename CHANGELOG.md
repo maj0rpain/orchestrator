@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.144
+
+The host module is now the one host table: a frozen row per host (Claude
+Code, Junie, Antigravity) holds every per-host fact the plugin uses, and
+`known_host` tells a known host from an unknown `ORCHESTRATOR_HOST` value
+once. Doctor, the agent noun and the next-phase wording read the table
+instead of spelling host names of their own, and the autopilot gate compares
+the detected host with the Claude Code host constant. Nothing they print
+changes.
+
 ## 7.3.143
 
 A branch's `branch.<b>.orchestrator-*` record (base, base SHA, PR, retired,
