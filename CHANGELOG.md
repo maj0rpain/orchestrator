@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.122
+
+`orch.sh audit report <dir> <out.html>` now writes a report whose output path sits directly under the filesystem root, such as `/report.html`, instead of refusing it with an empty directory name: the verb works out the report's directory as the atomic page write does.
+
 ## 7.3.121
 
 `orch.sh doctor --env` now writes a path with a leading `~` only when it is HOME itself or lies under `HOME/`. A HOME that is a string prefix of a sibling directory no longer turns the plugin root into a path such as `~rick/orchestrator`, HOME=/ writes /opt/orchestrator as `~/opt/orchestrator`, and a HOME with a trailing slash rewrites as its stripped form does.
