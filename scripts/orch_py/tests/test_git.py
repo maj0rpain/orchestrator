@@ -382,12 +382,9 @@ def command_fails_alike(git, name, *args):
     asserted a GitFailure with a non-zero status and git's stderr; a FakeGit
     seeded with it answering the same, and one nothing was seeded for its
     "could not" value, GitFailure(1, ""): the real answer."""
-    failure = getattr(git, name)(*args)
+    failure = alike(git, name, *args)
     assert isinstance(failure, GitFailure)
     assert failure.code != 0 and failure.stderr
-    fake = FakeGit()
-    fake.seed(name, *args, answer=failure)
-    assert getattr(fake, name)(*args) == failure
     assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
     return failure
 
