@@ -460,9 +460,11 @@ committed or baked into the image.
 container does not see a newer plugin until it is rebuilt. Pull the checkout
 and run `scripts/autopilot-up.py`: it brings up `docker/.env` as
 the default project and each `docker/.env.<name>` as project `<name>` (never
-`.env.example`), creating a project not yet created and rebuilding one that
-exists, so it is also how a new project starts. Name projects to limit it
-(`scripts/autopilot-up.py work`; `default` means `.env`). `--fresh` builds
+`.env.example`; a `docker/.env.default` is refused with a failed line of its
+own, since `default` means `.env`), creating a project not yet created and
+rebuilding one that exists, so it is also how a new project starts. Name
+projects to limit it (`scripts/autopilot-up.py work`; `default` means
+`.env`). `--fresh` builds
 with `--pull --no-cache`, refreshing the base image and Claude Code too;
 without it the build cache is used and only the plugin changes. A project whose
 container is running a phase session, or a pickup in progress, is skipped and
