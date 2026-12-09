@@ -34,7 +34,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import (Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional,
+                    Set, Tuple)
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -77,6 +78,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
+from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing
 
 
 # --- the noun -------------------------------------------------------------------
@@ -121,12 +123,15 @@ CANDIDATES_USAGE = "usage: orch.sh autopilot candidates [<n>... | --all | --limi
 class Autopilot:
     """One run of the noun: the checkout at <root> the git adapter <git>
     runs in, the environment <env>, the repo pin <pin>, the gh adapter
-    <gh_of> makes at the first GitHub call, the clock, the process starter
-    and the sleep."""
+    <gh_of> makes at the first GitHub call, the clock, the process starter,
+    the sleep a tick's GitHub pause waits with, and <wakeup>, the factory of
+    the signal-safe wait (orch.wakeup's Wakeup) the watch arms around its
+    loop."""
 
     def __init__(self, root: str, git, env: Mapping[str, str], pin, gh_of,
                  clock: Callable[[], float], starter: Callable[..., object],
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep,
+                 wakeup: Callable[[], Wakeup] = Wakeup) -> None:
         self.root = root
         self.git = git
         self.env = env
@@ -135,6 +140,7 @@ class Autopilot:
         self.clock = clock
         self.starter = starter
         self.sleep = sleep
+        self.wakeup = wakeup
         self._config: Dict[str, Dict[str, str]] = {}
 
     def lookup(self, name: str) -> Tuple[str, str]:
@@ -646,33 +652,48 @@ def orch_sh() -> str:
     return os.path.join(default_plugin_root(), "scripts", "orch.sh")
 
 
-class WatchStopped(BaseException):
-    """The INT or TERM the watch took: it ends the loop wherever it is."""
-
-
 class Watch:
-    """One watch: the run it serves and the tick it waits on, None between
-    ticks."""
+    """One watch: the run it serves, the armed wakeup it waits through, and
+    the tick it holds, None between ticks."""
 
-    def __init__(self, ap: Autopilot) -> None:
+    def __init__(self, ap: Autopilot, wakeup: Wakeup) -> None:
         self.ap = ap
+        self.wakeup = wakeup
         self.tick = None
 
-    def tick_status(self) -> int:
+    def until_stopped(self, every: int) -> None:
+        """Ticks, warning of a failed tick, then sleeps <every> seconds
+        through the wakeup, until a wait reads a stop: a stop read in a
+        tick's wait leaves that tick held for stop_tick."""
+        while True:
+            stops, status = self.tick_status()
+            if stops:
+                return
+            if status != 0:
+                warn("autopilot watch: the tick failed (exit %d); trying again in %ds"
+                     % (status, every))
+            if self.wakeup.sleep(every):
+                return
+
+    def tick_status(self) -> Tuple[FrozenSet[signal.Signals], int]:
         """Starts one tick, a fresh `orch.sh autopilot tick` with stdin from
-        /dev/null and stdout dropped, held as the tick it waits on, and
-        waits for it: its exit status as bash's wait gives it (started)."""
-        code = started(self.ap, [orch_sh(), "autopilot", "tick"], hold=self.hold,
-                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-        self.tick = None
-        return code
-
-    def hold(self, tick) -> None:
-        """Holds <tick> as the tick the watch waits on, for stop_tick."""
+        /dev/null and stdout dropped, held as the tick the watch waits on,
+        and waits for it through the wakeup: the stop signals the wait read,
+        the tick still held when it read any, and otherwise the tick's exit
+        status as started reports it."""
+        tick, status = child_start(self.ap, [orch_sh(), "autopilot", "tick"],
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        if tick is None:
+            return frozenset(), status
         self.tick = tick
+        stops, returncode = self.wakeup.wait(tick)
+        if stops:
+            return stops, status
+        self.tick = None
+        return stops, exit_status(returncode)
 
     def stop_tick(self) -> None:
-        """The watch's INT/TERM step for the tick it waits on, bash
+        """The watch's INT/TERM step for the tick it holds, bash
         autopilot_watch_stop_child: sends it TERM and waits for it to
         exit."""
         if self.tick is None:
@@ -684,47 +705,49 @@ class Watch:
         self.tick.wait()
 
 
+@contextlib.contextmanager
+def stops_recorded() -> Iterator[None]:
+    """Do-nothing INT and TERM handlers while entered, record-and-wake:
+    under an armed wakeup a stop is only written into its pipe, where the
+    next wait reads it, and nothing raises. Leaving restores the previous
+    handlers."""
+    handlers = {signum: signal.signal(signum, do_nothing) for signum in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+
+
 def watch_verb(ap: Autopilot, every: int) -> int:
     """Repeats tick every <every> seconds until interrupted, bash
     autopilot_watch, after the gate. Holds the clone's watch pidfile by the
     watch lock for its whole loop (liveness.watch_begin): refuses while
     another watch of this clone holds it or is alive, replaces a pidfile
     whose process is gone, reports a failed tick on stderr and carries on.
-    On INT or TERM it releases its pidfile, TERMs the tick it waits on and
-    waits for it, or cuts its sleep short, and exits 0; on any other exit it
-    releases its pidfile. Releasing removes only the pidfile this watch
-    holds, and a second release does nothing. Each tick is a fresh orch.sh
-    process, so a tick that dies takes nothing else with it."""
+    It then arms the wakeup and installs do-nothing INT and TERM handlers,
+    so a stop is read from the waits for each tick and the sleeps between
+    them, which a signal that has already arrived still cuts short, and
+    nothing raises between starting a tick and holding it. On INT or TERM
+    it releases its pidfile, TERMs the tick it holds and waits for it, or
+    ends its sleep, and exits 0; a second signal changes nothing. On every
+    exit it restores the previous handlers, then leaves the wakeup, then
+    releases its pidfile: on any other exit, and when the wakeup cannot be
+    armed, whose error passes on. Releasing removes only the pidfile this
+    watch holds, and a second release does nothing. Each tick is a fresh
+    orch.sh process, so a tick that dies takes nothing else with it."""
     gate(ap)
     pidfile_hold = liveness.watch_begin(liveness.watch_pidfile(ap.git), ap.env)
     if pidfile_hold is None:
         return 1
-    watch = Watch(ap)
-    # Set once the first INT or TERM is taken, or the watch is ending:
-    # another signal then changes nothing.
-    stopping = []
-
-    def stop(signum, frame) -> None:
-        if not stopping:
-            stopping.append(signum)
-            raise WatchStopped()
-
-    handlers = {signum: signal.signal(signum, stop) for signum in (signal.SIGINT, signal.SIGTERM)}
     try:
-        while True:
-            code = watch.tick_status()
-            if code != 0:
-                warn("autopilot watch: the tick failed (exit %d); trying again in %ds"
-                     % (code, every))
-            ap.sleep(every)
-    except WatchStopped:
-        liveness.watch_end(pidfile_hold)
-        watch.stop_tick()
-        return 0
+        with ap.wakeup() as wakeup, stops_recorded():
+            watch = Watch(ap, wakeup)
+            watch.until_stopped(every)
+            liveness.watch_end(pidfile_hold)
+            watch.stop_tick()
+            return 0
     finally:
-        stopping.append(0)
-        for signum, handler in handlers.items():
-            signal.signal(signum, handler)
         liveness.watch_end(pidfile_hold)
 
 
@@ -1511,21 +1534,25 @@ def github_usage(before: List[Pool], after: List[Pool]) -> Optional[str]:
     return ", ".join(parts)
 
 
-def started(ap: Autopilot, argv: List[str], hold: Optional[Callable[[object], None]] = None,
-            **how) -> int:
-    """<argv> started through the process starter, handed to <hold> once
-    started when one is given, and waited for: its exit status as the shell
-    reports it - its exit code, 128 plus the signal that killed it, and 127,
-    or 126, when it cannot be started, as for a command the shell could not
-    find or run."""
+def child_start(ap: Autopilot, argv: List[str], **how) -> Tuple[Optional[Any], int]:
+    """<argv> started through the process starter: the child and 0, or None
+    and the shell's status for a command it could not start - 127 when it
+    cannot be found, 126 when it cannot be run."""
     try:
-        child = ap.starter(argv, **how)
+        return ap.starter(argv, **how), 0
     except FileNotFoundError:
-        return 127
+        return None, 127
     except OSError:
-        return 126
-    if hold is not None:
-        hold(child)
+        return None, 126
+
+
+def started(ap: Autopilot, argv: List[str], **how) -> int:
+    """<argv> started through the process starter (child_start) and waited
+    for: its exit status as the shell reports it - its exit code, 128 plus
+    the signal that killed it, and 127, or 126, when it cannot be started."""
+    child, status = child_start(ap, argv, **how)
+    if child is None:
+        return status
     return exit_status(child.wait())
 
 
@@ -1728,13 +1755,15 @@ def run(
     clock: Callable[[], float] = time.time,
     starter: Callable[..., object] = subprocess.Popen,
     sleep: Callable[[float], None] = time.sleep,
+    wakeup: Callable[[], Wakeup] = Wakeup,
 ) -> int:
     """`orch.sh autopilot <op> [<arg>...]` in the checkout root <root>
     cli.main resolved: the real adapters, the process's environment, the
-    system clock and its sleep, and subprocess.Popen as the process starter
-    unless a test hands in others."""
+    system clock and its sleep, subprocess.Popen as the process starter and
+    orch.wakeup's Wakeup as the signal-safe wait the watch arms, unless a
+    test hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     pin = RepoPin(env, git)
-    ap = Autopilot(root, git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep)
+    ap = Autopilot(root, git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep, wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

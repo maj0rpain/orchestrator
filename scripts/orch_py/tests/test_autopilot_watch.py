@@ -4,12 +4,15 @@ tmp_path: the host and settings gate it starts with, `--every`, the clone's
 watch pidfile in liveness's record format (its process start read from a
 fake /proc under ORCH_PROC_DIR), the refusal while another watch is alive
 and a dead pidfile replaced, each tick a fresh `orch.sh autopilot tick` from
-the fake process starter with a failed one warned, the sleep between ticks
-from the fake sleep, INT and TERM during a tick and during the sleep, and
-the pidfile removed on any other exit. Ported from the bash autopilot watch
+the fake process starter with a failed one warned, the waits for each tick
+and the sleep between ticks from the scripted fake wakeup, INT and TERM
+during a tick, as it starts and during the sleep, a second one changing
+nothing, and the pidfile removed on any other exit, a wakeup that cannot be
+armed's included. Ported from the bash autopilot watch
 section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -56,7 +59,7 @@ def checkout(root, common, mode="dontAsk"):
 
 
 class Ended(Exception):
-    """What a test's fake sleep raises to end the watch other than by a
+    """What a test's fake wakeup raises to end the watch other than by a
     signal."""
 
 
@@ -81,42 +84,83 @@ class Tick:
 
 class Starter:
     """The fake process starter: hands out <ticks> in order, keeping each
-    start's arguments."""
+    start's arguments, and runs <then> as it returns the first."""
 
-    def __init__(self, *ticks):
+    def __init__(self, *ticks, then=None):
         self.ticks = list(ticks)
         self.starts = []
+        self.then = then
 
     def __call__(self, argv, **kwargs):
         self.starts.append((argv, kwargs))
+        if self.then is not None:
+            then, self.then = self.then, None
+            then()
         return self.ticks.pop(0)
 
 
-class Sleep:
-    """The fake sleep: keeps each wait's seconds, and runs the next of
-    <steps> - raising Ended once they run out."""
+class Wakeup:
+    """The scripted fake Wakeup, its own factory, as autopilot.run's wakeup=
+    takes one. Each wait for a tick takes the next of <waits>, a step given
+    the tick that answers the stop signals read and the tick's returncode;
+    once they run out, it waits on the tick itself, reading no stop. Each
+    sleep keeps its seconds and takes the next of <sleeps>: None when the
+    time ran out, or a signal, raised for real and read; once they run out,
+    it raises Ended."""
 
-    def __init__(self, *steps):
-        self.steps = list(steps)
-        self.waits = []
+    def __init__(self, waits=(), sleeps=()):
+        self.waits = list(waits)
+        self.sleeps = list(sleeps)
+        self.slept = []
 
-    def __call__(self, seconds):
-        self.waits.append(seconds)
-        if not self.steps:
+    def __call__(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return None
+
+    def wait(self, tick):
+        if not self.waits:
+            return frozenset(), tick.wait()
+        return self.waits.pop(0)(tick)
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        if not self.sleeps:
             raise Ended()
-        step = self.steps.pop(0)
-        if step is not None:
-            step()
+        signum = self.sleeps.pop(0)
+        if signum is None:
+            return frozenset()
+        signal.raise_signal(signum)
+        return frozenset({signum})
+
+
+def read(signum, code=None):
+    """A wait step that reads <signum>'s stop, already in the pipe as the
+    wait starts, with the tick's returncode <code>."""
+    return lambda tick: (frozenset({signum}), code)
+
+
+def arriving(signum):
+    """A wait step a real <signum> arrives during, read as a stop while the
+    tick still runs."""
+    def step(tick):
+        signal.raise_signal(signum)
+        return frozenset({signum}), None
+    return step
 
 
 def raising(signum):
     return lambda: signal.raise_signal(signum)
 
 
-def watch(seed, git, env, starter, sleep, *args):
+def watch(seed, git, env, starter, wakeup, *args):
     """`orch.sh autopilot watch <args>` in-process: its exit code, a
     SystemExit's included."""
-    return orch_autopilot(seed, git, env, "watch", *args, starter=starter, sleep=sleep)
+    return orch_autopilot(seed, git, env, "watch", *args, starter=starter, wakeup=wakeup)
 
 
 # --- --every ---------------------------------------------------------------------
@@ -127,12 +171,12 @@ def watch(seed, git, env, starter, sleep, *args):
                          ids=["default", "five", "leading-zeros"])
 def test_the_watch_sleeps_every_seconds_between_ticks_60_by_default(
         root, seed, common, env, capsys, args, seconds):
-    sleep = Sleep(None)
+    wakeup = Wakeup(sleeps=[None])
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, Starter(Tick(), Tick()), sleep, *args)
+        watch(seed, checkout(root, common), env, Starter(Tick(), Tick()), wakeup, *args)
 
-    assert sleep.waits == [seconds, seconds]
+    assert wakeup.slept == [seconds, seconds]
 
 
 @pytest.mark.parametrize("every", ["0", "-1", "abc", "1.5", ""])
@@ -140,7 +184,7 @@ def test_every_that_is_no_positive_whole_number_is_refused_starting_nothing(
         root, seed, common, env, pidfile, capsys, every):
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep(), "--every", every)
+    code = watch(seed, checkout(root, common), env, starter, Wakeup(), "--every", every)
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: --every must be a positive whole number of seconds, got: %s\n" % every))
@@ -154,7 +198,7 @@ def test_with_no_permission_mode_the_watch_dies_naming_the_key(
         root, seed, common, env, pidfile, capsys):
     starter = Starter()
 
-    code = watch(seed, checkout(root, common, mode=None), env, starter, Sleep())
+    code = watch(seed, checkout(root, common, mode=None), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: %s is not set - choose how headless sessions run (git config %s "
@@ -169,7 +213,7 @@ def test_off_claude_code_or_with_no_claude_on_path_the_watch_dies(
     env = dict(env, ORCHESTRATOR_HOST=host, PATH=str(tmp_path / path))
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep())
+    code = watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: autopilot is Claude Code only (no headless-session fallback on this host;"
@@ -183,7 +227,7 @@ def test_a_model_outside_claude_code_s_list_is_refused_before_the_pidfile(
         MODE_KEY: "dontAsk", "orchestrator.autopilot.model": "gpt"})
     git.seed("git_common_dir", answer=str(common))
 
-    code = watch(seed, git, env, Starter(), Sleep())
+    code = watch(seed, git, env, Starter(), Wakeup())
 
     assert code == 1
     assert "orchestrator.autopilot.model" in capsys.readouterr().err
@@ -199,7 +243,7 @@ def test_the_pidfile_holds_this_process_s_record_while_the_watch_runs(
     starter = Starter(Tick(during=lambda: seen.append(pidfile.read_text())))
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep())
+        watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert seen == ["%d %s\n" % (os.getpid(), START)]
 
@@ -211,7 +255,7 @@ def test_while_another_watch_is_alive_the_watch_is_refused_naming_its_pid(
     pidfile.write_text("%d %s\n" % (OTHER, START))
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep())
+    code = watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, (
         "", "orch: another autopilot watch (pid %d) is already running in this clone\n"
@@ -232,7 +276,7 @@ def test_a_pidfile_whose_process_is_gone_is_replaced(
     starter = Starter(Tick(during=lambda: seen.append(pidfile.read_text())))
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep())
+        watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert seen == ["%d %s\n" % (os.getpid(), START)]
 
@@ -242,7 +286,7 @@ def test_a_pidfile_directory_that_cannot_be_made_dies_naming_it(
     (common / "orchestrator").write_text("a file\n")
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep())
+    code = watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (
         1, ("", "orch: could not create %s/orchestrator\n" % common))
@@ -254,7 +298,7 @@ def test_a_pidfile_that_cannot_be_opened_dies_naming_it(
     pidfile.mkdir(parents=True)
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep())
+    code = watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (1, ("", "orch: could not write %s\n" % pidfile))
     assert (starter.starts, pidfile.is_dir()) == ([], True)
@@ -263,7 +307,7 @@ def test_a_pidfile_that_cannot_be_opened_dies_naming_it(
 def test_with_no_git_common_directory_the_watch_dies(root, seed, env, capsys):
     starter = Starter()
 
-    code = watch(seed, checkout(root, None), env, starter, Sleep())
+    code = watch(seed, checkout(root, None), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (
         1, ("", "orch: could not find the clone's git common directory\n"))
@@ -275,7 +319,7 @@ def test_an_unreadable_own_start_time_ends_the_watch_with_exit_1_and_no_pidfile(
     (proc / str(os.getpid()) / "stat").write_text("garbage\n")
     starter = Starter()
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep())
+    code = watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (code, capsys.readouterr()) == (
         1, ("", "orch: could not read the start time of pid %d\n" % os.getpid()))
@@ -290,7 +334,7 @@ def test_each_tick_is_a_fresh_orch_sh_autopilot_tick_its_stdout_dropped(
     starter = Starter(Tick(), Tick())
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep(None))
+        watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[None]))
 
     assert starter.starts == [(TICK, {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL})] * 2
     assert capsys.readouterr() == ("", "")
@@ -302,7 +346,7 @@ def test_a_failed_tick_is_warned_and_the_watch_ticks_again(
     starter = Starter(Tick(code), Tick())
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep(None), "--every", "5")
+        watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[None]), "--every", "5")
 
     assert len(starter.starts) == 2
     assert capsys.readouterr() == ("", (
@@ -317,7 +361,7 @@ def test_a_tick_that_cannot_start_is_warned_as_the_shell_s_exit(
         raise error("orch.sh")
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep(), "--every", "5")
+        watch(seed, checkout(root, common), env, starter, Wakeup(), "--every", "5")
 
     assert capsys.readouterr().err == (
         "orch: autopilot watch: the tick failed (exit %d); trying again in 5s\n" % shown)
@@ -333,15 +377,62 @@ SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
 def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
         root, seed, common, env, pidfile, capsys, signum):
     seen = []
-    tick = Tick(code=-15, during=raising(signum))
+    tick = Tick(code=-15)
     tick.terminate = lambda: seen.append(("termed", pidfile.exists()))
-    sleep = Sleep()
+    wakeup = Wakeup(waits=[arriving(signum)])
 
-    code = watch(seed, checkout(root, common), env, Starter(tick), sleep)
+    code = watch(seed, checkout(root, common), env, Starter(tick), wakeup)
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
-    assert (seen, tick.waits, sleep.waits, pidfile.exists()) == (
-        [("termed", False)], 2, [], False)
+    assert (seen, tick.waits, wakeup.slept, pidfile.exists()) == (
+        [("termed", False)], 1, [], False)
+
+
+@SIGNALS
+def test_a_stop_read_as_the_tick_s_wait_starts_still_terms_and_waits_for_it(
+        root, seed, common, env, pidfile, capsys, signum):
+    tick = Tick(code=-15)
+    wakeup = Wakeup(waits=[read(signum)])
+
+    code = watch(seed, checkout(root, common), env, Starter(tick), wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (tick.termed, tick.waits, wakeup.slept, pidfile.exists()) == (True, 1, [], False)
+
+
+@SIGNALS
+def test_a_signal_as_the_tick_starts_raises_nothing_and_its_stop_terms_the_tick(
+        root, seed, common, env, pidfile, capsys, signum):
+    tick = Tick(code=-15)
+    wakeup = Wakeup(waits=[read(signum)])
+
+    code = watch(seed, checkout(root, common), env, Starter(tick, then=raising(signum)), wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (tick.termed, tick.waits, wakeup.slept, pidfile.exists()) == (True, 1, [], False)
+
+
+@SIGNALS
+def test_a_wait_reading_a_stop_and_the_tick_s_end_stops_the_watch(
+        root, seed, common, env, pidfile, capsys, signum):
+    wakeup = Wakeup(waits=[read(signum, code=1)])
+
+    code = watch(seed, checkout(root, common), env, Starter(Tick(1)), wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (wakeup.slept, pidfile.exists()) == ([], False)
+
+
+@SIGNALS
+def test_a_second_signal_while_the_termed_tick_is_waited_for_changes_nothing(
+        root, seed, common, env, pidfile, capsys, signum):
+    tick = Tick(code=-15, during=raising(signum))
+    wakeup = Wakeup(waits=[read(signum)])
+
+    code = watch(seed, checkout(root, common), env, Starter(tick), wakeup)
+
+    assert (code, capsys.readouterr()) == (0, ("", ""))
+    assert (tick.termed, tick.waits, pidfile.exists()) == (True, 1, False)
 
 
 @SIGNALS
@@ -350,18 +441,26 @@ def test_a_signal_during_the_sleep_cuts_it_short_and_exits_0(
     tick = Tick()
     starter = Starter(tick, Tick())
 
-    code = watch(seed, checkout(root, common), env, starter, Sleep(raising(signum)))
+    code = watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[signum]))
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (len(starter.starts), tick.termed, pidfile.exists()) == (1, False, False)
 
 
-@SIGNALS
-def test_the_watch_leaves_the_signal_handlers_as_it_found_them(
-        root, seed, common, env, capsys, signum):
-    before = signal.getsignal(signum)
+ENDINGS = pytest.mark.parametrize("ending", ["tick", "sleep", "exception"])
 
-    watch(seed, checkout(root, common), env, Starter(Tick()), Sleep(raising(signum)))
+
+@SIGNALS
+@ENDINGS
+def test_the_watch_leaves_the_signal_handlers_as_it_found_them(
+        root, seed, common, env, capsys, signum, ending):
+    before = signal.getsignal(signum)
+    wakeup, ends = {"tick": (Wakeup(waits=[arriving(signum)]), contextlib.nullcontext()),
+                    "sleep": (Wakeup(sleeps=[signum]), contextlib.nullcontext()),
+                    "exception": (Wakeup(), pytest.raises(Ended))}[ending]
+
+    with ends:
+        watch(seed, checkout(root, common), env, Starter(Tick()), wakeup)
 
     assert signal.getsignal(signum) is before
 
@@ -375,6 +474,25 @@ def test_a_watch_ending_other_than_by_int_or_term_removes_its_pidfile(
     starter = Starter(Tick(during=lambda: seen.append(pidfile.exists())))
 
     with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Sleep())
+        watch(seed, checkout(root, common), env, starter, Wakeup())
 
     assert (seen, pidfile.exists()) == ([True], False)
+
+
+class Unarmable(Wakeup):
+    """A fake wakeup that cannot be armed, as off the main thread."""
+
+    def __enter__(self):
+        raise ValueError("set_wakeup_fd only works in main thread of the main interpreter")
+
+
+def test_a_wakeup_that_cannot_be_armed_removes_the_pidfile_and_passes_its_error_on(
+        root, seed, common, env, pidfile, capsys):
+    before = [signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)]
+    starter = Starter()
+
+    with pytest.raises(ValueError, match="main thread"):
+        watch(seed, checkout(root, common), env, starter, Unarmable())
+
+    assert (starter.starts, pidfile.exists()) == ([], False)
+    assert [signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)] == before

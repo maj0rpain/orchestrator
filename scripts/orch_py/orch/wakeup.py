@@ -25,9 +25,10 @@ STOP_SIGNALS = frozenset({signal.SIGINT, signal.SIGTERM})
 _CHUNK = 512
 
 
-def _do_nothing(signum, frame) -> None:
-    """The SIGCHLD handler while entered: it is there only so the C-level
-    handler writes a child's exit into the pipe."""
+def do_nothing(signum, frame) -> None:
+    """A handler that does nothing: the SIGCHLD one while entered, and a
+    caller's record-and-wake INT and TERM ones. It is there only so the
+    C-level handler writes the signal into the pipe."""
 
 
 class Wakeup:
@@ -52,7 +53,7 @@ class Wakeup:
         except BaseException:
             self._close()
             raise
-        self._previous_chld = signal.signal(signal.SIGCHLD, _do_nothing)
+        self._previous_chld = signal.signal(signal.SIGCHLD, do_nothing)
         return self
 
     def __exit__(self, *exc_info) -> None:
