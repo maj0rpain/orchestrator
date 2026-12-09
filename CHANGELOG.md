@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.123
+
+`orch.sh issue publish` and `orch.sh audit file` now trim a title's leading and trailing ASCII whitespace before they check, file and match it, as GitHub trims the title it stores. A padded title no longer makes publish die unverified after filing the issue, and `audit file` finds the open issue already filed under the trimmed title instead of filing a duplicate. A title that is only whitespace dies "the title is empty" before any GitHub read or write. The gh fake stores a created issue's title trimmed, as GitHub does.
+
 ## 7.3.122
 
 `orch.sh audit report <dir> <out.html>` now writes a report whose output path sits directly under the filesystem root, such as `/report.html`, instead of refusing it with an empty directory name: the verb works out the report's directory as the atomic page write does.
