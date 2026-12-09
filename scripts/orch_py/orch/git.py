@@ -74,29 +74,29 @@ entry holds.
 from __future__ import annotations
 
 import os
-import re
-import subprocess
 import sys
-from typing import (Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional,
-                    Sequence, Set, Tuple, Union)
+from collections import namedtuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    import subprocess
+    from typing import (Any, Dict, Iterable, Iterator, List, Mapping, Optional,
+                        Sequence, Set, Tuple, Union)
 
 from orch.common import ORCH_DIR_NAME, lines_of, stderr_write, trim
 
 
-class Worktree(NamedTuple):
+Worktree = namedtuple("Worktree", ("path", "branch"))
+Worktree.__doc__ = (
     """One entry of `git worktree list`: its path, and git's own record of
     the branch checked out there, None on a detached HEAD."""
+)
 
-    path: str
-    branch: Optional[str]
-
-
-class GitFailure(NamedTuple):
+GitFailure = namedtuple("GitFailure", ("code", "stderr"))
+GitFailure.__doc__ = (
     """A `git` run that failed: its exit status, and what it printed on
     stderr, for a caller that hands both on as bash's `set -e` did."""
-
-    code: int
-    stderr: str
+)
 
 
 def git_failed(failure: Optional[GitFailure]) -> bool:
@@ -114,12 +114,11 @@ def exit_on_failure(failure: Optional[GitFailure]) -> None:
         sys.exit(failure.code)
 
 
-class FileDiff(NamedTuple):
+FileDiff = namedtuple("FileDiff", ("differs", "text"))
+FileDiff.__doc__ = (
     """One file's zero-context diff between two revisions: whether the file
     differs, and the diff's text, empty when it does not."""
-
-    differs: bool
-    text: str
+)
 
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
@@ -159,7 +158,7 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_list": None,
     "branch_at": None,
     "absolute_git_dir_at": None,
-    "inside_git_dir_at": False,
+    "guard_probe_at": (False, None),
     "bare_at": None,
     "absolute_git_common_dir_at": None,
     "git_common_dir": None,
@@ -216,12 +215,15 @@ def git_push_reason(stderr: str) -> str:
             first = trimmed
     return "; ".join(bangs) or fatal or first or "git gave no reason"
 
-# A commit's full SHA-1 name, the only one the bash scan's line-range log
-# and blame took: a SHA-256 name matches neither, as it matched neither there.
-_FULL_SHA = re.compile(r"[0-9a-f]{40}")
-# A porcelain blame's header line: the commit's full SHA-1 name, then line
-# numbers.
-_BLAME_HEADER = re.compile(r"(%s) [0-9]" % _FULL_SHA.pattern)
+# Lowercase hex characters for SHA-1 matching without importing `re`.
+_HEX_LOWER = frozenset("0123456789abcdef")
+
+
+def _is_full_sha(text: str) -> bool:
+    """Whether <text> is a 40-character lowercase hex SHA-1 name."""
+    return len(text) == 40 and all(ch in _HEX_LOWER for ch in text)
+
+
 _CONFIG_SCOPES = ("local", "global")
 # `git config --unset-all`'s exit status when the key was not set.
 _CONFIG_KEY_NOT_SET = 5
@@ -279,7 +281,10 @@ def _stdin_paths(paths: Sequence[str]) -> bytes:
 
 # A scope's config entries as FakeGit takes them: a mapping of key to value,
 # or (key, value) pairs in file order, duplicates kept.
-ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+if TYPE_CHECKING:
+    ConfigEntries = Union[Dict[str, Optional[str]], Sequence[Tuple[str, Optional[str]]]]
+else:
+    ConfigEntries = object
 
 
 def _config_entries(entries: Optional[ConfigEntries]) -> List[Tuple[str, Optional[str]]]:
@@ -305,6 +310,8 @@ class Git:
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
     ) -> "subprocess.CompletedProcess[bytes]":
         """A `git` run, reading <data> on stdin, or nothing when None."""
+        import subprocess
+
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
         return subprocess.run(
             ["git", *args],
@@ -570,7 +577,7 @@ class Git:
         if text is None:
             return None
         first = text.split("\n", 1)[0]
-        return [first] if _FULL_SHA.fullmatch(first) else []
+        return [first] if _is_full_sha(first) else []
 
     def blame_last_seen(
         self, old: str, ref: str, path: str, start: int, end: int
@@ -585,7 +592,11 @@ class Git:
         )
         if text is None:
             return None
-        return sorted({m.group(1) for m in map(_BLAME_HEADER.match, text.splitlines()) if m})
+        return sorted({
+            line[:40] for line in text.splitlines()
+            if len(line) > 41 and line[40] == " " and "0" <= line[41] <= "9"
+            and _is_full_sha(line[:40])
+        })
 
     def origin_head_branch(self) -> Optional[str]:
         """The branch origin/HEAD points at, read in full and its
@@ -730,10 +741,19 @@ class Git:
     # The edit guard's operations (orch.hooks.guard), each at the directory
     # it names, as the bash guard's `git -C "$dir" rev-parse` ran.
 
-    def inside_git_dir_at(self, path: str) -> bool:
-        """Whether <path> is inside a git dir, as `git -C <path> rev-parse
-        --is-inside-git-dir` answers it; False where git cannot say."""
-        return self._output(["-C", path, "rev-parse", "--is-inside-git-dir"]) == "true"
+    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
+        """Whether <path> is inside a git dir, and the root of the checkout it
+        is in, as one `git -C <path> rev-parse --is-inside-git-dir
+        --show-toplevel` answers both: (False, the root) in a working tree,
+        (True, None) inside a git dir, whatever root git names there, and
+        (False, None) where git cannot say."""
+        run = self._run(["-C", path, "rev-parse", "--is-inside-git-dir", "--show-toplevel"])
+        inside, _, top = run.stdout.decode("utf-8", "surrogateescape").partition("\n")
+        if inside == "true":
+            return True, None
+        if run.returncode != 0:
+            return False, None
+        return False, top.rstrip("\n") or None
 
     def bare_at(self, path: str) -> Optional[bool]:
         """Whether the repository holding <path> is bare, as `git -C <path>
@@ -1353,8 +1373,8 @@ class FakeGit:
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_dir_at", path)
 
-    def inside_git_dir_at(self, path: str) -> bool:
-        return self._answer("inside_git_dir_at", path)
+    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
+        return self._answer("guard_probe_at", path)
 
     def bare_at(self, path: str) -> Optional[bool]:
         return self._answer("bare_at", path)
@@ -1513,6 +1533,8 @@ class FakeGit:
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
+        import re
+
         _check_config_scope(scope)
         if scope in self.config_read_fails:
             return None

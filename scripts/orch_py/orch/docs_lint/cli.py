@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Mapping, Optional, Sequence
 
-from orch.common import stderr_write, stdout_write
+from orch.common import read_cache, stderr_write, stdout_write
 from orch.docs_lint.checks import Check, Chosen, Header, Run, Title
+from orch.docs_lint.markdown import lint_cache
 from orch.git import Git
 
 USAGE = "docs_lint.py: usage: docs_lint.py [--base-rules]\n"
@@ -43,26 +44,27 @@ def _walk(checks: Sequence[Any], base: bool, run: Run) -> int:
     summary: the exit status."""
     quiet = bool(run.env.get("ORCH_TEST_QUIET", ""))
     passed = failed = 0
-    for item in checks:
-        if isinstance(item, Title):
-            if not base:
-                stdout_write("%s\n" % item.text)
-            continue
-        if isinstance(item, Header):
-            if not base:
-                stdout_write("\n%s\n" % item.text)
-            continue
-        if base and not item.base:
-            continue
-        check: Check = item.choose(run) if isinstance(item, Chosen) else item
-        findings: List[str] = check.rule(run.root, *check.args)
-        if not findings:
-            passed += 1
-            if not quiet:
-                stdout_write("  ok   %s\n" % check.label)
-        for finding in findings:
-            failed += 1
-            stdout_write(_labelled(check.label, finding))
+    with read_cache(), lint_cache():
+        for item in checks:
+            if isinstance(item, Title):
+                if not base:
+                    stdout_write("%s\n" % item.text)
+                continue
+            if isinstance(item, Header):
+                if not base:
+                    stdout_write("\n%s\n" % item.text)
+                continue
+            if base and not item.base:
+                continue
+            check: Check = item.choose(run) if isinstance(item, Chosen) else item
+            findings: List[str] = check.rule(run.root, *check.args)
+            if not findings:
+                passed += 1
+                if not quiet:
+                    stdout_write("  ok   %s\n" % check.label)
+            for finding in findings:
+                failed += 1
+                stdout_write(_labelled(check.label, finding))
     stdout_write("\n%d passed, %d failed\n" % (passed, failed))
     return 1 if failed else 0
 

@@ -993,10 +993,13 @@ def test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake(worked, 
     git = Git(cwd=str(tmp_path))
     common = str((worked / ".git").resolve())
 
-    assert [alike(git, "inside_git_dir_at", str(worked / ".git")),
-            alike(git, "inside_git_dir_at", str(worked)),
+    assert [alike(git, "guard_probe_at", str(worked / ".git")),
+            alike(git, "guard_probe_at", str(worked / "sub")),
+            alike(git, "guard_probe_at", str(wt)),
             alike(git, "bare_at", str(worked)),
-            alike(git, "absolute_git_common_dir_at", str(wt))] == [True, False, False, common]
+            alike(git, "absolute_git_common_dir_at", str(wt))] == [
+                (True, None), (False, str(worked.resolve())), (False, str(wt.resolve())),
+                False, common]
 
 
 def test_a_bare_repo_is_bare_at(tmp_path):
@@ -1004,14 +1007,18 @@ def test_a_bare_repo_is_bare_at(tmp_path):
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
                    stdin=subprocess.DEVNULL)
 
-    assert alike(Git(cwd=str(tmp_path)), "bare_at", str(bare)) is True
+    git = Git(cwd=str(tmp_path))
+
+    assert (alike(git, "bare_at", str(bare)), alike(git, "guard_probe_at", str(bare))) == (
+        True, (True, None))
 
 
 def test_outside_a_repository_the_git_dir_probes_answer_could_not(tmp_path):
     git = Git(cwd=str(tmp_path))
 
     assert [fails_alike(git, name, str(tmp_path)) for name in
-            ("inside_git_dir_at", "bare_at", "absolute_git_common_dir_at")] == [False, None, None]
+            ("guard_probe_at", "bare_at", "absolute_git_common_dir_at")] == [
+                (False, None), None, None]
 
 
 def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):

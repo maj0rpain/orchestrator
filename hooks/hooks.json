@@ -4,15 +4,15 @@
       {
         "matcher": "Skill",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" grilling" },
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" quick_implement" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" grilling" },
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" quick_implement" }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" grilling" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" grilling" }
         ]
       }
     ],
@@ -20,7 +20,7 @@
       {
         "matcher": "clear",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" session_start" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" session_start" }
         ]
       }
     ],
@@ -28,26 +28,26 @@
       {
         "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" guard" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" guard" }
         ]
       },
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" bash_guard" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" bash_guard" }
         ]
       },
       {
         "matcher": "AskUserQuestion",
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" paste_guard" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" paste_guard" }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" paste_stop_guard" }
+          { "type": "command", "command": "python3 -S \"${CLAUDE_PLUGIN_ROOT}/scripts/orch_py/hook.py\" paste_stop_guard" }
         ]
       }
     ]

@@ -219,7 +219,12 @@ def root_commands():
 
 def root_command_of(hook):
     """The one root hooks.json command line running hook.py <hook>."""
-    lines = {command for command in root_commands() if command.split(" ")[2] == hook}
+    lines = set()
+    for command in root_commands():
+        parts = command.split(" ")
+        for idx, token in enumerate(parts[:-1]):
+            if token.endswith("/hook.py") and parts[idx + 1] == hook:
+                lines.add(command)
     assert len(lines) == 1, lines
     return lines.pop()
 
