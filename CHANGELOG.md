@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.131
+
+`orch.sh review ci` now makes one gh read per poll, not two, while it waits on a repo with no required checks: once the grace is spent or skipped and the required scope has answered none, the rest of that call reads every check alone. Each new call of the wait asks the required scope afresh, so a required check that registers later still narrows the counted checks from the next call on. `review rerun`, `review ci-log`, the CI gate of `pr ready` and `review ready`, and `review ci --no-wait` read as before.
+
 ## 7.3.130
 
 `orch.sh breakdown publish` now refuses a save point file (`numbers` or the saved `draft.md`), or a given draft file, that exists but cannot be read: it dies `orch: could not read <path>` before any GitHub call, and creates nothing. Previously such a file read as empty, so a rerun after a failed publish created a ticket already on GitHub - one more duplicate per rerun - and an unreadable draft was reported as malformed. Publish also reads the numbers it prints before writing its `published` marker, so a failed read leaves no marker. A missing `numbers` file or saved draft still reads as empty.
