@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.129
+
+`orch.sh agent` and `orch.sh autopilot` now refuse a git config scope git cannot read, such as a broken `.git/config`, with `orch: cannot read <scope> git config`, and doctor's agent settings check reports that line as its one FAIL. Previously such a scope read as one with no settings: `agent get` printed `inherit`, `agent sync` deleted marked Junie agent copies and rewrote Antigravity copies without their `model:` line, and autopilot quietly took its default settings. `autopilot sync-dropped` warns with the line and still posts its stop.
+
 ## 7.3.128
 
 `orch.sh autopilot candidates --all` and `--limit <k>` now read every open issue's state, labels, authorship and parent in one paged GraphQL listing, so the verdict on each listed issue starts no `gh` process of its own. Previously the selection cost one listing plus up to two `gh` reads per open issue (its authorship for the trust check and its parent). Named issues keep their per-issue reads, and the output, warnings, failure messages and exit codes are unchanged. The listed path, the named path and the watcher's pickup trust step now share one trust rule.
