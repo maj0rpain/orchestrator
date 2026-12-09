@@ -54,7 +54,7 @@ from typing import (
 from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import (JqUnreadable, die, is_positive_int, jq_alternative, jq_field,
                          jq_tostring, lines_of, message_line, plain_number, warn)
-from orch.git import Git
+from orch.git import Git, git_push_reason
 from orch.repo import REPO_REMEDY, RepoPin
 
 T = TypeVar("T")
@@ -1309,8 +1309,9 @@ class Gh:
         where origin cannot be read, and with none where the refs cannot be
         listed."""
         git = self.repo_pin.git
-        reason = git.fetch_prune("origin", CLAIMS_REFSPEC)
-        if reason is not None:
+        failure = git.fetch_prune("origin", CLAIMS_REFSPEC)
+        if failure is not None:
+            reason = failure.stderr or "git gave no reason"
             raise GhFailed(reason if reason.endswith("\n") else reason + "\n")
         refs = git.refs_contents(CLAIMS_PREFIX)
         if refs is None:
@@ -1329,9 +1330,10 @@ class Gh:
                                   % (host, pid, phase, started))
         if commit is None:
             raise GhFailed("could not make the claim commit for issue #%d\n" % n)
-        reason = git.push_new_ref("origin", commit, claim_ref(n))
-        if reason is None:
+        failure = git.push_new_ref("origin", commit, claim_ref(n))
+        if failure is None:
             return True
+        reason = git_push_reason(failure.stderr)
         if "stale info" in reason or "already exists" in reason:
             return False
         raise GhFailed(reason + "\n")
@@ -1341,8 +1343,11 @@ class Gh:
         through the repo pin's git adapter, no gh call. A claim already gone is freed all the same - a push whose
         reason says it does not exist; any other failure raises GhFailed with
         git's reason."""
-        reason = self.repo_pin.git.push("origin", ":" + claim_ref(n))
-        if reason is not None and "does not exist" not in reason:
+        failure = self.repo_pin.git.push("origin", ":" + claim_ref(n))
+        if failure is None:
+            return
+        reason = git_push_reason(failure.stderr)
+        if "does not exist" not in reason:
             raise GhFailed(reason + "\n")
 
     # --- PR operations ---

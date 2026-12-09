@@ -640,7 +640,7 @@ class Adding(Clone):
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / "git-dir" / "worktrees" / name
-        self.git.seed("fetch_branch_at", self.main, base, answer=True)
+        self.git.seed("fetch_branch_at", self.main, base, answer=None)
         self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/" + base,
                       answer=None)
         self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
@@ -732,13 +732,16 @@ def test_add_refuses_a_path_that_exists(capsys, adding):
         1, "", "no finished side checkouts\norch: side checkout %s already exists\n" % path)
 
 
-def test_add_dies_when_the_base_branch_cannot_be_fetched(capsys, adding):
+def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
+        capsys, adding):
     path, _ = adding.addable("nofetch")
-    adding.git.seed("fetch_branch_at", adding.main, "main", answer=False)
+    adding.git.seed("fetch_branch_at", adding.main, "main",
+                    answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
 
     code, out, err = add(capsys, adding, "nofetch")
     assert (code, out) == (1, "")
     assert err.endswith(
+        "fatal: couldn't find remote ref refs/heads/main\n"
         "orch: could not fetch base branch main from origin - no side checkout was made\n")
     assert not os.path.exists(path)
 

@@ -8,7 +8,7 @@ import pytest
 
 from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, origin_clone, run_git
 from orch.branch import branch_retire, discard_own_branch_work
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 
 B = "orch/12-foo"
 
@@ -62,7 +62,11 @@ NEW = B + "-redo-1"
 RETIRED_KEY = "branch.%s.orchestrator-retired" % NEW
 PUSH = ("origin", "refs/heads/%s:refs/heads/%s" % (NEW, NEW))
 DELETE = ("origin", "refs/heads/" + B)
+# The reason git_push_reason derives from a push origin's hook declined, and
+# that push's failure as git answers it, its ` ! ` ref line among git's lines.
 REJECTED = "! [remote rejected] %s (pre-receive hook declined)" % B
+DECLINED = GitFailure(1, "To origin\n %s\nerror: failed to push some refs to 'origin'\n"
+                      % REJECTED)
 RERUN = "rerun orch.sh branch retire %s %s" % (B, NEW)
 
 
@@ -209,7 +213,7 @@ def test_a_resumed_retire_origin_cannot_answer_for_dies_changing_nothing(capsys)
 
 
 def test_a_fresh_retire_whose_push_fails_undoes_its_rename_and_dies(capsys):
-    git = retiring(B, origin=True, push=REJECTED)
+    git = retiring(B, origin=True, push=DECLINED)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
         1, "", "orch: could not push %s to origin: %s\n" % (NEW, REJECTED))
@@ -230,7 +234,7 @@ def test_a_fresh_retire_whose_rename_back_git_refuses_ends_with_git_s_status_and
     # before its could-not-push line.
     git = TakenWhilePushing(branches={B: "refs/remotes/origin/" + B})
     git.seed("origin_has_branch", B, answer=True)
-    git.seed("push_set_upstream", *PUSH, answer=REJECTED)
+    git.seed("push_set_upstream", *PUSH, answer=DECLINED)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
         128, "", "fatal: a branch named '%s' already exists\n" % B)
@@ -238,7 +242,7 @@ def test_a_fresh_retire_whose_rename_back_git_refuses_ends_with_git_s_status_and
 
 
 def test_a_resumed_retire_whose_push_fails_dies_leaving_the_rename_be(capsys):
-    git = retiring(NEW, origin=True, push=REJECTED)
+    git = retiring(NEW, origin=True, push=DECLINED)
 
     assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
         1, "", "orch: could not push %s to origin: %s\n" % (NEW, REJECTED))
@@ -250,7 +254,7 @@ def failed_delete(recheck):
     ReCheckedAfterDelete whose delete of B is rejected and after which origin
     answers <recheck> for B."""
     git = landed(B, origin=True, kind=ReCheckedAfterDelete)
-    git.seed("remote_delete", *DELETE, answer=REJECTED)
+    git.seed("remote_delete", *DELETE, answer=DECLINED)
     git.recheck = recheck
     return git
 

@@ -368,6 +368,49 @@ def fails_alike(git, name, *args):
     return answer
 
 
+def command_fails_alike(git, name, *args):
+    """Command <name>(*args) on the real adapter <git>, a run git refuses,
+    asserted a GitFailure with a non-zero status and git's stderr; a FakeGit
+    seeded with it answering the same, and one nothing was seeded for its
+    "could not" value, GitFailure(1, ""): the real answer."""
+    failure = alike(git, name, *args)
+    assert isinstance(failure, GitFailure)
+    assert failure.code != 0 and failure.stderr
+    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
+    return failure
+
+
+def push_reason_alike(git, name, *args):
+    """<name>(*args), a push git refuses, failing alike on the real adapter
+    <git> and the fake, as command_fails_alike asserts: the reason
+    git_push_reason derives from its stderr."""
+    return git_push_reason(command_fails_alike(git, name, *args).stderr)
+
+
+# The commands the one failure shape moved from a bool or a reason string,
+# each with arguments a call nothing was seeded for can take.
+MOVED_COMMANDS = {
+    "merge_abort_at": ("/main",),
+    "reset_hard_at": ("/main",),
+    "clean_at": ("/main",),
+    "fetch_branch": ("main",),
+    "fetch_branch_at": ("/main", "main"),
+    "worktree_force_remove_at": ("/main", "/main/wt"),
+    "worktree_prune_at": ("/main",),
+    "fetch_pr_head": ("7",),
+    "push": ("origin", "HEAD:refs/heads/main"),
+    "push_new_ref": ("origin", "abc123", "refs/claims/7"),
+    "fetch_prune": ("origin", "+refs/claims/*:refs/claims/*"),
+    "push_set_upstream": ("origin", "HEAD:refs/heads/main"),
+    "remote_delete": ("origin", "refs/heads/main"),
+}
+
+
+@pytest.mark.parametrize("name, args", MOVED_COMMANDS.items(), ids=MOVED_COMMANDS.keys())
+def test_every_moved_command_fails_with_no_stderr_on_an_unseeded_fake(name, args):
+    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
+
+
 MAIN = "refs/remotes/origin/main"
 MISSING = "deadbeef" * 5
 
@@ -388,9 +431,9 @@ def test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_th
     origin, _, sha = history
     git = adapter(clone(origin, tmp_path / "clone"), where)
 
-    assert alike(git, "fetch_pr_head", "7") is True
+    assert alike(git, "fetch_pr_head", "7") is None
     assert git.resolve_commit(sha["p1"]) == sha["p1"]
-    assert fails_alike(git, "fetch_pr_head", "8") is False
+    assert command_fails_alike(git, "fetch_pr_head", "8").stderr.startswith("fatal: ")
 
 
 def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
@@ -400,9 +443,9 @@ def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_th
     run_git(root, "update-ref", "-d", "refs/remotes/origin/side")
     git = adapter(root, where)
 
-    assert alike(git, "fetch_branch", "side") is True
+    assert alike(git, "fetch_branch", "side") is None
     assert git.resolve_commit("refs/remotes/origin/side") == sha["s1"]
-    assert fails_alike(git, "fetch_branch", "nowhere") is False
+    assert command_fails_alike(git, "fetch_branch", "nowhere").stderr.startswith("fatal: ")
 
 
 @pytest.mark.parametrize("fetch", [
@@ -415,7 +458,7 @@ def test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip
     root = clone(origin, tmp_path / "clone")
     run_git(root, "update-ref", "refs/remotes/origin/side", sha["c3"])
 
-    assert fetch(Git(cwd=str(root)), root, "side") is True
+    assert fetch(Git(cwd=str(root)), root, "side") is None
     assert run_git(root, "rev-parse", "refs/remotes/origin/side") == sha["s1"]
 
 
@@ -1105,18 +1148,20 @@ def test_a_push_that_lands_answers_none_from_a_real_repo_and_the_fake(pushed):
 
 
 def test_a_rejected_push_gives_its_ref_lines_trimmed_and_joined(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "origin", "refs/heads/*:refs/heads/*") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "origin",
+                             "refs/heads/*:refs/heads/*") == (
         "! [rejected]        b -> b (non-fast-forward); "
         "! [rejected]        main -> main (non-fast-forward)")
 
 
 def test_a_push_to_no_repository_gives_its_first_fatal_line(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "nope", ":refs/heads/b") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "nope", ":refs/heads/b") == (
         "fatal: 'nope' does not appear to be a git repository")
 
 
 def test_a_push_with_no_ref_or_fatal_line_gives_its_first_non_empty_line(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "origin", "nosuch:refs/heads/x") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "origin",
+                             "nosuch:refs/heads/x") == (
         "error: src refspec nosuch does not match any")
 
 
@@ -1126,7 +1171,10 @@ def test_a_push_that_printed_nothing_gives_git_gave_no_reason(stderr):
 
 
 def test_an_unseeded_push_on_the_fake_fails_with_no_reason():
-    assert FakeGit().push("origin", ":refs/orch/claims/5") == "git gave no reason"
+    answer = FakeGit().push("origin", ":refs/orch/claims/5")
+
+    assert (answer, git_push_reason(answer.stderr)) == (
+        GitFailure(1, ""), "git gave no reason")
 
 
 def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(pushed):
@@ -1136,15 +1184,28 @@ def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(
 
     assert alike(git, "push_new_ref", "origin", commit, "refs/orch/claims/5") is None
     other = git.empty_commit("orch claim 5", "host: other")
-    assert "stale info" in alike(git, "push_new_ref", "origin", other, "refs/orch/claims/5")
+    assert "stale info" in push_reason_alike(git, "push_new_ref", "origin", other,
+                                             "refs/orch/claims/5")
     assert run_git(pushed.parent / "origin.git", "log", "-1", "--format=%s%n%b",
                    "refs/orch/claims/5") == (
         "orch claim 5\nhost: h")
 
 
+def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_fake(
+        pushed):
+    git = Git(cwd=str(pushed))
+    refspec = "+refs/heads/*:refs/remotes/origin/*"
+
+    assert alike(git, "fetch_prune", "origin", refspec) is None
+    failure = command_fails_alike(git, "fetch_prune", "nope", refspec)
+    assert failure.stderr.startswith("fatal: ")
+
+
 def test_an_unseeded_claim_commit_and_lease_push_on_the_fake_fail():
     assert FakeGit().empty_commit("s", "b") is None
-    assert FakeGit().push_new_ref("origin", "c", "refs/orch/claims/5") == "git gave no reason"
+    answer = FakeGit().push_new_ref("origin", "c", "refs/orch/claims/5")
+    assert (answer, git_push_reason(answer.stderr)) == (
+        GitFailure(1, ""), "git gave no reason")
 
 
 # --- branch retire's operations ----------------------------------------------------
@@ -1230,6 +1291,12 @@ def test_a_tracking_push_lands_and_sets_the_upstream(retiring):
         True, "refs/remotes/origin/gone")
 
 
+def test_a_tracking_push_to_no_repository_gives_its_first_fatal_line(retiring):
+    assert push_reason_alike(Git(cwd=str(retiring)), "push_set_upstream", "nope",
+                             "refs/heads/gone:refs/heads/gone") == (
+        "fatal: 'nope' does not appear to be a git repository")
+
+
 def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_reason(
         retiring):
     git = Git(cwd=str(retiring))
@@ -1237,16 +1304,19 @@ def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_rea
 
     assert alike(git, "remote_delete", "origin", "refs/heads/gone") is None
     assert git.origin_has_branch("gone") is False
-    assert alike(git, "remote_delete", "origin", "refs/heads/main") == (
+    assert push_reason_alike(git, "remote_delete", "origin", "refs/heads/main") == (
         "! [remote rejected] main (deletion of the current branch prohibited)")
 
 
 def test_an_unseeded_tracking_push_or_remote_delete_on_the_fake_fails_with_no_reason():
     fake = FakeGit()
 
-    assert (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
-            fake.remote_delete("origin", "refs/heads/a")) == (
-        "git gave no reason", "git gave no reason")
+    answers = (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
+               fake.remote_delete("origin", "refs/heads/a"))
+
+    assert answers == (GitFailure(1, ""), GitFailure(1, ""))
+    assert [git_push_reason(answer.stderr) for answer in answers] == [
+        "git gave no reason", "git gave no reason"]
 
 
 # --- doctor's flow-upstream check's operation ------------------------------
@@ -1711,10 +1781,10 @@ def test_the_base_fetch_in_a_named_checkout_moves_its_remote_ref_the_same_from_b
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
 
-    assert alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), PARENT) is True
+    assert alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), PARENT) is None
     assert run_git(forking, "rev-parse", "refs/remotes/origin/" + PARENT) == tip(forking, PARENT)
-    assert fails_alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), "nowhere") \
-        is False
+    assert command_fails_alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking),
+                               "nowhere").stderr.startswith("fatal: ")
 
 
 def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the_fake(
@@ -1768,12 +1838,14 @@ def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forkin
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
     (path / "a.txt").write_text("changed\n")
 
-    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is True
+    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is None
     assert not path.exists()
-    assert fails_alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is False
-    assert alike(Git(), "worktree_prune_at", str(forking)) is True
+    assert command_fails_alike(Git(), "worktree_force_remove_at", str(forking),
+                               str(path)).stderr.startswith("fatal: ")
+    assert alike(Git(), "worktree_prune_at", str(forking)) is None
     assert run_git(forking, "worktree", "list").count("\n") == 0
-    assert fails_alike(Git(), "worktree_prune_at", str(tmp_path / "nowhere")) is False
+    assert command_fails_alike(Git(), "worktree_prune_at",
+                               str(tmp_path / "nowhere")).stderr.startswith("fatal: ")
 
 
 @pytest.fixture
@@ -1899,9 +1971,9 @@ def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_t
     git = Git()
 
     assert alike(git, "merge_in_progress_at", str(main)) is True
-    assert alike(git, "merge_abort_at", str(main)) is True
+    assert alike(git, "merge_abort_at", str(main)) is None
     assert fails_alike(git, "merge_in_progress_at", str(main)) is False
-    assert fails_alike(git, "merge_abort_at", str(main)) is False
+    assert command_fails_alike(git, "merge_abort_at", str(main)).stderr.startswith("fatal: ")
 
 
 def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_from_both(
@@ -1912,17 +1984,17 @@ def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_f
     (wt / "sub" / "new.txt").write_text("new\n")
     git = Git()
 
-    assert alike(git, "reset_hard_at", str(wt)) is True
+    assert alike(git, "reset_hard_at", str(wt)) is None
     assert git.status_at(str(wt)) == "?? sub/\n"
-    assert alike(git, "clean_at", str(wt)) is True
+    assert alike(git, "clean_at", str(wt)) is None
     assert git.status_at(str(wt)) == ""
 
 
 def test_a_reset_or_clean_that_cannot_run_fails_the_same_from_both(tmp_path):
     git = Git()
 
-    assert fails_alike(git, "reset_hard_at", str(tmp_path)) is False
-    assert fails_alike(git, "clean_at", str(tmp_path)) is False
+    assert command_fails_alike(git, "reset_hard_at", str(tmp_path)).stderr.startswith("fatal: ")
+    assert command_fails_alike(git, "clean_at", str(tmp_path)).stderr.startswith("fatal: ")
 
 
 # --- branch sync's operations ----------------------------------------------------------

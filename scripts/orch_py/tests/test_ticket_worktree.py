@@ -423,8 +423,11 @@ def test_discard_throws_dirty_work_away_under_the_ticket_label(ticket_repo, caps
     lock = Path(run_git(wt, "rev-parse", "--absolute-git-dir"), "index.lock")
     lock.write_text("")
 
-    assert died_of(capsys, lambda: teardown_of(ticket_repo, unmerged=True, discard=True)) == (
-        1, "", "orch: ticket #7: git reset --hard failed in %s\n" % wt)
+    code, out, err = died_of(capsys, lambda: teardown_of(ticket_repo, unmerged=True,
+                                                         discard=True))
+    assert (code, out) == (1, "")
+    assert err.startswith("fatal: Unable to create '%s': File exists.\n" % lock)
+    assert err.endswith("\norch: ticket #7: git reset --hard failed in %s\n" % wt)
     assert os.path.exists(wt)
     lock.unlink()
     assert teardown_of(ticket_repo, unmerged=True, discard=True) == 0
