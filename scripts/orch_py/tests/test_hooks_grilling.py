@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, hold_flow, hook_marker,
-                      prompt_event, read_only, skill_event, state_json, write,
-                      write_labels_doc)
+from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, claude_prompt_event,
+                      hold_flow, hook_marker, prompt_event, read_only, skill_event, state_json,
+                      write, write_labels_doc)
 from orch.hooks import grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -34,12 +34,6 @@ CONFIRM = "Implement the suggested plan"
 JUNIE_NEXT_REDO = ("the **Next phase** and **Redo** sections of %s/skills/orch-flow/SKILL.md"
                    % PLUGIN_ROOT)
 CLAUDE_NEXT_REDO = "/orchestrator:next or /orchestrator:redo"
-
-
-def claude_prompt_event(prompt, session, cwd):
-    """A Claude Code UserPromptSubmit payload: no project_path."""
-    return json.dumps({"hook_event_name": "UserPromptSubmit", "session_id": session,
-                       "cwd": str(cwd), "prompt": prompt})
 
 
 def output(payload, hook_env):
