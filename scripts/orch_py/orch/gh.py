@@ -4,8 +4,8 @@ adapter or the store-backed fake.
 
 Every GitHub call goes through an operation named for what its callers need.
 Each owns gh's flags and --jq expressions and answers in Python values; a gh
-failure raises GhFailed carrying gh's stderr. An answer that does not parse
-as the operation's JSON, or a PR listing's line that does not parse, raises
+failure raises GhFailed carrying gh's stderr. Every answer the operation
+cannot parse - its JSON, a listing's record or line, a count, a URL - raises
 Unparsed, the one unparsed-answer path: a GhFailed whose stderr is its
 message, so it dies like any gh failure wherever no caller handles it apart.
 A caller dies through gh_or_die - naming its own words for an unparsed
@@ -249,8 +249,8 @@ class GhFailed(Exception):
 
 
 class Unparsed(GhFailed):
-    """gh succeeded but its answer is not the JSON the operation reads, or
-    a PR listing's line that does not parse: the one unparsed-answer path.
+    """gh succeeded but the operation cannot parse its answer - its JSON, a
+    listing's record or line, a count, a URL: the one unparsed-answer path.
     A GhFailed whose <stderr> is <message> and whose <stdout> is "", so one
     no caller handles apart dies "gh could not <what>: <message>"; a caller
     reacting to it apart catches it above its GhFailed arm."""
@@ -391,18 +391,18 @@ def _captured_lines(text: str) -> List[str]:
 
 def _label_block(lines: List[str], i: int, count: str) -> Tuple[List[str], int]:
     """The <count> labels of a record's label block starting at lines[i], and
-    the index past them. Raises GhFailed "gh answered a listing that does not
+    the index past them. Raises Unparsed "gh answered a listing that does not
     parse" when fewer are left."""
     labels = lines[i:i + int(count)]
     if len(labels) < int(count):
-        raise GhFailed(LISTING_UNPARSED)
+        raise Unparsed(LISTING_UNPARSED)
     return labels, i + int(count)
 
 
 def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
     """The count-marked records of a listing whose second line is one field:
     number, that field, label count, then one label per line - each as its
-    number, field and labels. Raises GhFailed "gh answered a listing that
+    number, field and labels. Raises Unparsed "gh answered a listing that
     does not parse" on a record that is not, as the bash adapter did."""
     lines = _captured_lines(text)
     rows = []
@@ -412,7 +412,7 @@ def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
         field = lines[i + 1] if i + 1 < len(lines) else ""
         count = lines[i + 2] if i + 2 < len(lines) else ""
         if not (plain_number(number) and field and plain_number(count)):
-            raise GhFailed(LISTING_UNPARSED)
+            raise Unparsed(LISTING_UNPARSED)
         labels, i = _label_block(lines, i + 3, count)
         rows.append((int(number), field, labels))
     return rows
@@ -420,7 +420,7 @@ def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
 
 def parse_titled_rows(text: str) -> List[IssueRow]:
     """The count-marked records of a titled listing: number, state and title
-    joined by a tab, label count, then one label per line. Raises GhFailed
+    joined by a tab, label count, then one label per line. Raises Unparsed
     "gh answered a listing that does not parse" on a record that is not."""
     rows = []
     for number, field, labels in _field_rows(text):
@@ -443,7 +443,7 @@ def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
 
 def parse_state_rows(text: str) -> List[StateRow]:
     """The count-marked records of a state listing: number, state, label
-    count, then one label per line. Raises GhFailed "gh answered a listing
+    count, then one label per line. Raises Unparsed "gh answered a listing
     that does not parse" on a record that is not."""
     return [StateRow(*row) for row in _field_rows(text)]
 
@@ -452,7 +452,7 @@ def parse_labelled_bodies(text: str) -> List[LabelledBody]:
     """The count-marked records of a listing with bodies: number, label
     count, one label per line, the body's line count, then the body's lines.
     The answer's trailing newlines are dropped first, so the last record's
-    body lines missing at its end are empty lines. Raises GhFailed "gh
+    body lines missing at its end are empty lines. Raises Unparsed "gh
     answered a listing that does not parse" on a record that is not."""
     lines = _captured_lines(text)
     rows = []
@@ -461,10 +461,10 @@ def parse_labelled_bodies(text: str) -> List[LabelledBody]:
         number = lines[i]
         count = lines[i + 1] if i + 1 < len(lines) else ""
         if not (plain_number(number) and plain_number(count)):
-            raise GhFailed(LISTING_UNPARSED)
+            raise Unparsed(LISTING_UNPARSED)
         labels, i = _label_block(lines, i + 2, count)
         if i >= len(lines) or not plain_number(lines[i]):
-            raise GhFailed(LISTING_UNPARSED)
+            raise Unparsed(LISTING_UNPARSED)
         body_line_count = int(lines[i])
         i += 1
         body = lines[i:i + body_line_count]
@@ -476,12 +476,12 @@ def parse_labelled_bodies(text: str) -> List[LabelledBody]:
 
 def parse_state_labels_body(text: str) -> Tuple[str, List[str], str]:
     """State, label count, the labels, then the body, its trailing newlines
-    dropped, as a `$(...)` capture drops them. Raises GhFailed "gh answered
+    dropped, as a `$(...)` capture drops them. Raises Unparsed "gh answered
     no label count" when the count is not a number."""
     state, _, rest = text.rstrip("\n").partition("\n")
     count, _, rest = rest.partition("\n")
     if not plain_number(count):
-        raise GhFailed("gh answered no label count")
+        raise Unparsed("gh answered no label count")
     labels = []
     for _ in range(int(count)):
         label, _, rest = rest.partition("\n")
@@ -490,27 +490,27 @@ def parse_state_labels_body(text: str) -> Tuple[str, List[str], str]:
 
 
 def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
-    """<number><TAB><value> lines, as each number and the rest; GhFailed
+    """<number><TAB><value> lines, as each number and the rest; Unparsed
     with the listing-unparsed message and the line on a line whose number
     is not one."""
     rows = []
     for line in _captured_lines(text):
         number, _, value = line.partition("\t")
         if not plain_number(number):
-            raise GhFailed(LISTING_UNPARSED + ": " + line)
+            raise Unparsed(LISTING_UNPARSED + ": " + line)
         rows.append((int(number), value))
     return rows
 
 
 def parse_sub_issues(text: str) -> List[SubIssue]:
     """<number><TAB><state><TAB><open blockers> lines, the count empty where
-    GitHub gave no dependency summary; GhFailed on a line that is not one."""
+    GitHub gave no dependency summary; Unparsed on a line that is not one."""
     rows = []
     for line in _captured_lines(text):
         fields = line.split("\t")
         if (len(fields) != 3 or not plain_number(fields[0])
                 or not (fields[2] == "" or plain_number(fields[2]))):
-            raise GhFailed("gh answered a sub-issue that does not parse: " + line)
+            raise Unparsed("gh answered a sub-issue that does not parse: " + line)
         rows.append(SubIssue(int(fields[0]), fields[1],
                              int(fields[2]) if fields[2] else None))
     return rows
@@ -599,12 +599,12 @@ def parse_merged_prs(text: str) -> List[MergedPr]:
 
 
 def parse_numbers(text: str) -> List[int]:
-    """One number a line; GhFailed with the listing-unparsed message and the
+    """One number a line; Unparsed with the listing-unparsed message and the
     line on a line that is not one."""
     numbers = []
     for line in _captured_lines(text):
         if not plain_number(line):
-            raise GhFailed(LISTING_UNPARSED + ": " + line)
+            raise Unparsed(LISTING_UNPARSED + ": " + line)
         numbers.append(int(line))
     return numbers
 
@@ -623,12 +623,12 @@ def urlnumber_of(out: str, kind: str = "issues") -> Optional[int]:
 
 def parent_number(url: str) -> Optional[int]:
     """The issue number at the end of an issue's parent_issue_url, or None
-    for an empty one; GhFailed naming a URL with no issue number."""
+    for an empty one; Unparsed naming a URL with no issue number."""
     if not url:
         return None
     number = url.rsplit("/", 1)[-1]
     if not plain_number(number):
-        raise GhFailed("gh api printed a parent URL with no issue number: " + url)
+        raise Unparsed("gh api printed a parent URL with no issue number: " + url)
     return int(number)
 
 
@@ -1153,15 +1153,15 @@ class Gh:
         return rows
 
     def issue_create(self, title: str, body_file: str, labels: Sequence[str]) -> int:
-        """Files the issue under every label named; its number. Fails where
-        gh succeeded but printed no issue URL."""
+        """Files the issue under every label named; its number. Unparsed
+        where gh succeeded but printed no issue URL."""
         args = ["issue", "create", "--title", title, "--body-file", body_file]
         for label in labels:
             args += ["--label", label]
         out = self._gh(args).rstrip("\n")
         number = urlnumber_of(out)
         if number is None:
-            raise GhFailed("gh issue create printed no issue URL: " + out)
+            raise Unparsed("gh issue create printed no issue URL: " + out)
         return number
 
     def issue_body_edit(self, n: int, body_file: str) -> None:
@@ -1273,8 +1273,8 @@ class Gh:
         carrying each label named, in order - and answers its number. gh
         adds the labels in a mutation after the create, so the PR can open
         before they land: given a label the call is a compound write, never
-        retried, as a rerun would fail on a PR that did open. Fails where gh
-        succeeded but printed no PR URL."""
+        retried, as a rerun would fail on a PR that did open. Unparsed where
+        gh succeeded but printed no PR URL."""
         args = ["pr", "create"] + (["--draft"] if draft else [])
         for label in labels:
             args += ["--label", label]
@@ -1282,7 +1282,7 @@ class Gh:
                                "--body-file", body_file], compound=bool(labels)).rstrip("\n")
         number = urlnumber_of(out, "pull")
         if number is None:
-            raise GhFailed("gh pr create printed no PR URL: %s\n" % out)
+            raise Unparsed("gh pr create printed no PR URL: %s\n" % out)
         return number
 
     def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
@@ -1447,8 +1447,8 @@ class Gh:
         as their <reported> line. gh exits 8 for pending
         checks, still answering the JSON: that is read as an answer, and
         where it leaves nothing readable, one pending check with no name or
-        link stands for it. Fails with "gh pr checks answered with something
-        jq could not read" on any other answer that does not parse."""
+        link stands for it. Unparsed "gh pr checks answered with something jq
+        could not read" on any other answer that does not parse."""
         args = ["pr", "checks", str(n)] + (["--required"] if scope == "required" else [])
         args += ["--json", "bucket,name,link"]
         try:
@@ -1464,7 +1464,7 @@ class Gh:
         except Unparsed:
             if pending:
                 return Checks(pending)
-            raise GhFailed(CHECKS_UNPARSED) from None
+            raise Unparsed(CHECKS_UNPARSED) from None
 
     def pr_close(self, n: int, comment: str) -> None:
         """Closes the PR, posting <comment> on it."""
@@ -1479,8 +1479,8 @@ class Gh:
         """One `gh api <path> <args>` read, its JSON answer read by <read>
         into lines. A failure whose stdout or stderr names <absent> - GitHub's
         message for an absence it answers as an error - is no lines; any
-        other passes gh's stderr through. An answer <read> cannot read fails
-        with "gh api answered with something jq could not read"."""
+        other passes gh's stderr through. An answer <read> cannot read raises
+        Unparsed "gh api answered with something jq could not read"."""
         try:
             answer = self._gh(["api", path, *args])
         except GhFailed as failed:
@@ -1490,7 +1490,7 @@ class Gh:
         try:
             return read(_json(answer))
         except (Unparsed, JqUnreadable):
-            raise GhFailed(API_UNPARSED) from None
+            raise Unparsed(API_UNPARSED) from None
 
     def branch_required_checks(self, branch: str) -> List[str]:
         """The check contexts classic branch protection requires on
@@ -1668,13 +1668,13 @@ class Gh:
         printed = _strip_one_newline(answer)
         lines = printed.split("\n")
         if len(lines) != 2:
-            raise GhFailed("gh api printed an issue read that is not two lines: " + printed)
+            raise Unparsed("gh api printed an issue read that is not two lines: " + printed)
         url, count = lines
         parent = parent_number(url)
         if not count:
             return parent, None
         if not plain_number(count):
-            raise GhFailed("gh answered a blocker count that is not a number: " + count)
+            raise Unparsed("gh answered a blocker count that is not a number: " + count)
         return parent, int(count)
 
     def sub_issues(self, parent: int) -> List[SubIssue]:

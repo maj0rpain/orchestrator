@@ -169,7 +169,7 @@ def test_a_lagging_blocker_listing_that_does_not_parse_fails_as_the_adapter_does
     seed.issue(12, "open")
     seed.lag("adapter_blockers", 1, "null")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         fake(store).blockers(12)
     assert failed.value.stderr == "gh answered a listing that does not parse: null"
 
@@ -588,7 +588,8 @@ def seed_parent_and_child(seed, store, *, blockers=(), subs=()):
     lambda gh: gh.blockers(4),
     lambda gh: gh.blockers_states(4),
     lambda gh: gh.sub_issues(9),
-], ids=["blockers", "blockers-states", "sub-issues"])
+    lambda gh: gh.issue_parent_open_blockers(4),
+], ids=["blockers", "blockers-states", "sub-issues", "parent-open-blockers"])
 @pytest.mark.parametrize("line, message", [
     ("+5", "issue #4's stored blocker is '+5'"),
     (" 5", "issue #4's stored blocker is ' 5'"),
@@ -598,7 +599,7 @@ def test_a_stored_blocker_that_is_not_a_plain_number_fails_as_gh_does(seed, stor
                                                                       message, read):
     seed_parent_and_child(seed, store, blockers=("5", line), subs=("4",))
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         read(fake(store))
 
     assert failed.value.stderr == message
@@ -607,7 +608,8 @@ def test_a_stored_blocker_that_is_not_a_plain_number_fails_as_gh_does(seed, stor
 @pytest.mark.parametrize("read", [
     lambda gh: gh.sub_issues(9),
     lambda gh: gh.issue_parent(4),
-], ids=["sub-issues", "issue-parent"])
+    lambda gh: gh.issue_parent_open_blockers(4),
+], ids=["sub-issues", "issue-parent", "parent-open-blockers"])
 @pytest.mark.parametrize("line, message", [
     ("+5", "issue #9's stored sub-issue is '+5'"),
     (" 5", "issue #9's stored sub-issue is ' 5'"),
@@ -617,7 +619,7 @@ def test_a_stored_sub_issue_that_is_not_a_plain_number_fails_as_gh_does(seed, st
                                                                         message, read):
     seed_parent_and_child(seed, store, subs=("4", line))
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         read(fake(store))
 
     assert failed.value.stderr == message

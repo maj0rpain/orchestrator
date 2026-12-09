@@ -189,7 +189,7 @@ def test_issue_state_labels_body_splits_on_the_label_count(fixture_gh):
     gh = real_gh(fixture_gh)
 
     assert gh.issue_state_labels_body(5) == ("OPEN", ["bug", "wip"], "line one\nline two")
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         gh.issue_state_labels_body(6)
     assert failed.value.stderr == "gh answered no label count"
 
@@ -225,7 +225,7 @@ def test_issues_titled_rows_reads_each_count_marked_record(fixture_gh, capsys):
 def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(titled_argv("ready-for-agent"), answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_titled_rows("ready-for-agent")
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
@@ -272,7 +272,7 @@ def test_issues_open_rows_reads_each_count_marked_record(fixture_gh, capsys):
 def test_an_open_rows_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(open_rows_argv(), answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_rows()
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
@@ -319,7 +319,7 @@ def test_a_labelled_rows_listing_at_the_issue_list_limit_warns_naming_its_labels
 def test_a_labelled_rows_listing_that_does_not_parse_fails(fixture_gh):
     fixture_gh.reply(labelled_rows_argv("needs-human"), "7\nOPEN\n3\na\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_labelled_rows("needs-human")
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
@@ -397,7 +397,7 @@ def test_issues_labelled_bodies_reads_each_record_with_its_labels_and_body(fixtu
 def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(bodies_argv("review:nit"), answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_labelled_bodies("review:nit")
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
@@ -432,7 +432,7 @@ def test_issue_parent_is_the_number_in_the_parent_url_or_none(fixture_gh):
 def test_a_parent_url_with_no_issue_number_fails(fixture_gh):
     fixture_gh.reply(parent_argv(5), "https://api.github.com/repos/o/r/issues/\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issue_parent(5)
     assert failed.value.stderr == (
         "gh api printed a parent URL with no issue number:"
@@ -466,7 +466,7 @@ def test_one_issue_read_answers_its_parent_and_open_blocker_count(fixture_gh):
 def test_a_malformed_parent_and_blockers_read_fails_naming_the_answer(fixture_gh, answer, message):
     fixture_gh.reply(parent_open_blockers_argv(5), answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issue_parent_open_blockers(5)
     assert failed.value.stderr == message
 
@@ -484,7 +484,7 @@ def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
 def test_a_blocker_states_listing_that_does_not_parse_fails(fixture_gh):
     fixture_gh.reply(BLOCKERS_STATES, "3\tOPEN\nnull\tOPEN\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers_states(5)
     assert failed.value.stderr == "gh answered a listing that does not parse: null\tOPEN"
 
@@ -505,7 +505,7 @@ def test_sub_issues_lists_each_with_its_state_and_open_blocker_count_or_none(fix
 def test_a_sub_issue_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(SUB_ISSUES, answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).sub_issues(5)
     assert failed.value.stderr == ("gh answered a sub-issue that does not parse: "
                                    + answer.rstrip("\n"))
@@ -524,7 +524,7 @@ def test_blockers_lists_each_blocker_s_number_in_github_s_order(fixture_gh):
 def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh):
     fixture_gh.reply(BLOCKERS, "4\nnull\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers(5)
     assert failed.value.stderr == "gh answered a listing that does not parse: null"
 
@@ -581,7 +581,7 @@ def test_issues_open_titles_lists_each_open_issue_s_number_and_title(fixture_gh)
 def test_an_open_titles_listing_that_does_not_parse_fails(fixture_gh):
     fixture_gh.reply(OPEN_TITLES, "9\tNewest\nx\tOdd\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_titles()
     assert failed.value.stderr == "gh answered a listing that does not parse: x\tOdd"
 
@@ -622,7 +622,7 @@ def test_issue_create_files_under_each_label_and_answers_the_number(fixture_gh):
 def test_an_issue_create_that_prints_no_issue_url_fails(fixture_gh):
     fixture_gh.reply(["issue", "create", "--title", "T", "--body-file", "b.md"], "done\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issue_create("T", "b.md", [])
     assert failed.value.stderr == "gh issue create printed no issue URL: done"
 
@@ -1084,7 +1084,7 @@ def test_a_pr_create_that_prints_no_pr_url_fails(fixture_gh):
     fixture_gh.reply(["pr", "create", *PR_CREATE_TAIL],
                      "https://github.com/fork/widgets/issues/17\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).pr_create("main", "topic", "T", "b.md")
     assert failed.value.stderr == (
         "gh pr create printed no PR URL: https://github.com/fork/widgets/issues/17\n")
@@ -1423,7 +1423,7 @@ def test_a_check_whose_name_holds_del_inside_an_array_reads_it_escaped_as_jq_doe
 def test_pr_checks_whose_answer_does_not_parse_fail(fixture_gh):
     fixture_gh.reply(checks_argv(4), "<html>\n")
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).pr_checks(4, "all")
     assert failed.value.stderr == "gh pr checks answered with something jq could not read\n"
 
@@ -1574,7 +1574,7 @@ def test_a_failed_pr_commits_checked_read_passes_gh_s_stderr_through(fixture_gh)
 def test_a_ci_evidence_answer_that_does_not_parse_fails(fixture_gh, call, argv, answer):
     fixture_gh.reply(argv, answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         call(real_gh(fixture_gh))
     assert failed.value.stderr == API_UNPARSED
 
@@ -1588,7 +1588,7 @@ def test_a_ci_evidence_answer_that_does_not_parse_fails(fixture_gh, call, argv, 
 def test_a_ci_evidence_answer_reading_a_field_off_a_string_fails(fixture_gh, call, argv, answer):
     fixture_gh.reply(argv, answer)
 
-    with pytest.raises(GhFailed) as failed:
+    with pytest.raises(Unparsed) as failed:
         call(real_gh(fixture_gh))
     assert failed.value.stderr == API_UNPARSED
 
@@ -1879,6 +1879,17 @@ ADAPTER_UNPARSED_MESSAGES = [
     "gh answered a PR body that is not JSON: 7\t{\ttrue",
     "not JSON", "not an issue object", "no comment list", "no check list",
     "nothing to iterate",
+    "gh answered a listing that does not parse",
+    "gh answered a listing that does not parse: x\tOdd",
+    "gh answered no label count",
+    "gh answered a sub-issue that does not parse: x\tOPEN\t0",
+    "gh pr checks answered with something jq could not read\n",
+    "gh api answered with something jq could not read\n",
+    "gh api printed a parent URL with no issue number: https://api.github.com/repos/o/r/issues/",
+    "gh api printed an issue read that is not two lines: 12",
+    "gh answered a blocker count that is not a number: many",
+    "gh issue create printed no issue URL: done",
+    "gh pr create printed no PR URL: https://github.com/fork/widgets/issues/17\n",
 ]
 
 
