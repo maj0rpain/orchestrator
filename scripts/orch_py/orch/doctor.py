@@ -53,10 +53,10 @@ from orch.liveness import issue_alive
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review import standards_resolve_source
 from orch.review_record import review_budget_fallback, review_terminal_report
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue)
+from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
 from orch.triage_labels import LABELS_DOC, expected_labels
@@ -680,30 +680,29 @@ STANDARDS_CRAWL_TAIL = (" - or delete the paragraph to have the reviewers crawl 
 
 def check_standards_declaration(d: Doctor) -> None:
     """The Standards resolution both reviewers' prompts are built from, read
-    in-process from the review module and reported - never parsed a second
-    time: `declared <file>` or `crawled`, then the list. A declaration it
-    rejects is a FAIL carrying the resolution's own message, its remedy
-    naming the entry it stopped at."""
-    lines: List[str] = []
-    _, err, code = capture(lambda: standards_resolve_source(d.root, lines.append))
-    first, listed = (lines[0], lines[1:]) if lines else ("", [])
-    declared = first[len("declared "):] if first.startswith("declared ") else ""
-    if code:
-        d.fail(err_line(err))
-        if not declared:
-            return
-        if listed:
+    in-process from the Standards module as its Resolution record and
+    reported - never parsed a second time: the declaring file or the crawl,
+    then the list. A declaration it rejects is a FAIL carrying the
+    rejection's own reason, its remedy naming the entry it stopped at, or
+    asking for entries when the paragraph has none."""
+    resolution = standards_resolution(d.root)
+    rejected = resolution.rejected
+    if rejected is not None:
+        d.fail(rejected.reason)
+        if rejected.entry is not None:
             d.remedy("change the entry `%s` in the Standards: paragraph of %s to a repo-relative"
                      " path of a file in the repo, with at most one #Heading that matches once"
-                     % (listed[-1], declared) + STANDARDS_CRAWL_TAIL, SETUP_REMEDY)
+                     % (rejected.entry, resolution.declared_in) + STANDARDS_CRAWL_TAIL,
+                     SETUP_REMEDY)
         else:
             d.remedy("list backticked repo-relative paths in the Standards: paragraph of %s"
-                     % declared + STANDARDS_CRAWL_TAIL, SETUP_REMEDY)
+                     % resolution.declared_in + STANDARDS_CRAWL_TAIL, SETUP_REMEDY)
         return
-    if declared:
-        d.ok("Standards declared in %s: %s" % (declared, list_join(listed)))
-    elif listed:
-        d.ok("no Standards: declaration - the list is crawled: " + list_join(listed))
+    if resolution.declared_in:
+        d.ok("Standards declared in %s: %s"
+             % (resolution.declared_in, list_join(resolution.paths)))
+    elif resolution.paths:
+        d.ok("no Standards: declaration - the list is crawled: " + list_join(resolution.paths))
     else:
         d.ok("no Standards: declaration and nothing to crawl - the reviewers apply the smell"
              " baseline and the Zen of Python")
