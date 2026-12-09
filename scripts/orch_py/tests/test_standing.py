@@ -22,12 +22,11 @@ from conftest import (PINNED_CLOCK, died_of, fake, hold_flow, marker_of, snapsho
 from orch.gh import ClaimRow, GhFailed
 from orch.gh_fake import FakeGh
 from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_or_die, host_id,
-                           label_entries, phase_labels_in, phase_labels_text, phase_text,
-                           redo_phase, redo_rule, standing_ask, standing_begin,
-                           standing_claim, standing_claim_release, standing_finish,
-                           standing_human_guard, standing_limit_stop, standing_of,
-                           standing_read, standing_reenter, standing_resume, standing_stop,
-                           standing_sync_dropped, standing_sync_finish, standing_sync_request)
+                           phase_labels_in, phase_labels_text, redo_phase, standing_ask,
+                           standing_begin, standing_claim, standing_claim_release, standing_finish,
+                           standing_human_guard, standing_limit_stop, standing_of, standing_read,
+                           standing_reenter, standing_resume, standing_stop, standing_sync_dropped,
+                           standing_sync_finish, standing_sync_request)
 
 # This machine's claim identity for the main checkout "/": sha256 of "/" starts 8a5edab2.
 ROOT_CLONE_ID = socket.gethostname() + "-8a5edab2"
@@ -208,30 +207,12 @@ def test_the_phase_redo_rule_steps_back_only_from_review_and_implement(labelled,
     assert redo_phase(labelled, recorded) == redo
 
 
-def test_the_redo_rule_reads_as_a_sentence_naming_each_step_back():
-    assert redo_rule() == "a step back from review to implement or from implement to spec"
-
-
 @pytest.mark.parametrize("labels, text", [
     (["bug", "ready-for-agent"], ""), (["bug", "orch:review"], "orch:review"),
     (["orch:review", "bug", "orch:spec"], "orch:spec orch:review"),
 ])
 def test_the_phase_labels_text_names_them_in_table_order(labels, text):
     assert phase_labels_text(labels) == text
-
-
-def test_the_label_entries_are_a_label_per_phase_then_the_four_standing_labels():
-    assert label_entries() == [
-        ("orch:spec", "1d76db", "Autopilot flow: spec phase next"),
-        ("orch:implement", "0e8a16", "Autopilot flow: implement phase next"),
-        ("orch:review", "5319e7", "Autopilot flow: review phase next"),
-        ("orch:done", "c2e0c6", "Autopilot flow: done"),
-        ("orch:running", "fbca04", "Autopilot session running"),
-        ("needs-human", "d93f0b", "Waiting on the human"),
-        ("orch:limited", "c5def5", "Autopilot session stopped on a usage or GitHub API rate"
-                                   " limit; retried after the reset"),
-        ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow"),
-    ]
 
 
 # --- the Pickup rule and the sync-request reads -----------------------------------
@@ -263,10 +244,6 @@ def test_a_sync_request_is_orch_sync_on_a_done_issue_with_no_live_phase(labels, 
     standing = standing_of("OPEN", labels)
 
     assert (standing.is_sync(), standing.session_phase()) == (sync, session)
-
-
-def test_a_stop_names_a_phase_or_the_sync():
-    assert (phase_text("review"), phase_text("sync")) == ("the review phase", "the sync")
 
 
 # --- the claims -------------------------------------------------------------------

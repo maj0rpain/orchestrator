@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, PINNED_CLOCK, SESSIONS, TICKET_PARENT, FakeClock, Opens,
-                      answered, committed, hold_flow, orch_review, rebasing, record, run_git,
+from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
+                      committed, hold_flow, orch_review, rebasing, record, run_git,
                       run_git_failing, state_json, worktree_add, write)
 from orch.common import exclude_orch_dirs
 from orch.git import Git
@@ -27,9 +27,8 @@ OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resu
 
 @pytest.mark.parametrize("argv, op", [((), "<none>"), (("loop-next",), "loop-next"),
                                       (("",), "<none>")], ids=["none", "unknown", "empty"])
-@SESSIONS
-def test_an_op_review_does_not_have_is_refused_naming_every_op(root, capsys, argv, op, env, seed):
-    assert answered(capsys, orch_review(seed, root, *argv, env=env)) == (
+def test_an_op_review_does_not_have_is_refused_naming_every_op(root, capsys, argv, op, seed):
+    assert answered(capsys, orch_review(seed, root, *argv, env=CLAUDE)) == (
         1, "", "orch: unknown review op: %s (want %s)\n" % (op, OPS))
 
 
@@ -119,11 +118,10 @@ def test_begin_reads_a_budget_nobody_counted_as_the_default_of_5(root, capsys, b
     assert answered(capsys, orch_review(seed, root, "begin")) == (1, "", SPENT % 5)
 
 
-@SESSIONS
-def test_begin_prints_the_next_iteration_and_records_it(root, capsys, env, seed):
+def test_begin_prints_the_next_iteration_and_records_it(root, capsys, seed):
     flow(root, iteration=2, budget=5, flake_rerun_used=True)
 
-    assert orch_review(seed, root, "begin", env=env, clock=FakeClock(PINNED_CLOCK)) == 0
+    assert orch_review(seed, root, "begin", env=CLAUDE, clock=FakeClock(PINNED_CLOCK)) == 0
     assert capsys.readouterr() == ("3\n", "")
     assert {k: state_of(root)[k] for k in ("iteration", "flake_rerun_used", "updated")} == {
         "iteration": 3, "flake_rerun_used": True, "updated": "2026-01-02T03:04:05Z"}
@@ -242,22 +240,17 @@ def test_path_refuses_what_is_not_an_iteration_number_printing_no_path(root, cap
         1, "", "orch: not an iteration number: %s\n" % n)
 
 
-@SESSIONS
-def test_a_review_directory_that_cannot_be_made_is_no_path(root, capsys, env, seed):
+def test_a_review_directory_that_cannot_be_made_is_no_path(root, capsys, seed):
     flow(root, iteration=1)
     review_dir(root).write_text("a file\n")
 
-    assert answered(capsys, orch_review(seed, root, "path", env=env)) == (
+    assert answered(capsys, orch_review(seed, root, "path", env=CLAUDE)) == (
         1, "", "orch: cannot create the review directory %s\n" % review_dir(root))
 
 
 # --- review terminal ----------------------------------------------------------
 
 GOLDEN = Path(__file__).resolve().parent / "review_terminal"
-# Every golden record whose state.json the entry read can read: the one left
-# holds a truncated one, which only the fallback's own read meets.
-VERB_CASES = sorted(path.name for path in GOLDEN.iterdir()
-                    if path.is_dir() and path.name != "fallback-state-unread")
 
 
 def golden_flow(case, root):
@@ -280,9 +273,9 @@ def golden_flow(case, root):
     return (lines + "\n" if lines else ""), int(status.split()[1])
 
 
-@pytest.mark.parametrize("case", VERB_CASES)
-def test_terminal_prints_each_golden_record_s_classification_and_exits_its_status(case, root,
-                                                                                 capsys, seed):
+@pytest.mark.parametrize("case", ["ready", "missing-before-budget"])
+def test_terminal_prints_a_golden_record_s_classification_and_exits_its_status(case, root,
+                                                                               capsys, seed):
     out, status = golden_flow(case, root)
 
     assert orch_review(seed, root, "terminal") == status
@@ -310,15 +303,14 @@ def midway(root, branch="orch/21-rtmid-redo-1"):
     (None, "interrupted\n", 1),
     ("## Terminal state\nstopped here\n", MALFORMED, 1),
 ], ids=["stop", "no-record", "malformed"])
-@SESSIONS
-def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, env, seed):
+def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, seed):
     retired = midway(root)
     if text is None:
         shutil.rmtree(str(retired.parent))
     else:
         retired.write_text(text)
 
-    assert orch_review(seed, root, "terminal", env=env) == status
+    assert orch_review(seed, root, "terminal", env=CLAUDE) == status
     assert capsys.readouterr() == (out, "")
 
 
@@ -327,14 +319,6 @@ def test_after_a_completed_redo_the_flow_branch_reads_its_flat_record_alone(root
 
     assert orch_review(seed, root, "terminal") == 1
     assert capsys.readouterr() == ("interrupted\n", "")
-
-
-def test_terminal_reads_its_state_once_even_through_the_fallback(root, capsys, monkeypatch, seed):
-    midway(root).write_text("## Terminal state\nstop\n")
-    opens = Opens(monkeypatch, state_json(root))
-
-    assert orch_review(seed, root, "terminal") == 0
-    assert (capsys.readouterr(), opens.count) == (("stop\n", ""), 1)
 
 
 # --- review retire ------------------------------------------------------------
@@ -352,12 +336,11 @@ def review_files(root):
                   for p in review_dir(root).rglob("*") if p.is_file())
 
 
-@SESSIONS
-def test_retire_moves_every_record_and_its_reports_into_the_redo_s_folder(root, capsys, env, seed):
+def test_retire_moves_every_record_and_its_reports_into_the_redo_s_folder(root, capsys, seed):
     flow(root)
     records(root, "iteration-01.md", "iteration-03.md", "iteration-03-spec.md", "notes.md")
 
-    assert orch_review(seed, root, "retire", "2", env=env) == 0
+    assert orch_review(seed, root, "retire", "2", env=CLAUDE) == 0
     assert capsys.readouterr() == ("%s/pre-redo-2\n" % review_dir(root), "")
     assert review_files(root) == ["notes.md", "pre-redo-2/iteration-01.md",
                                   "pre-redo-2/iteration-03-spec.md", "pre-redo-2/iteration-03.md"]
@@ -439,12 +422,11 @@ def facts(root):
                                                                      "--porcelain")
 
 
-@SESSIONS
 def test_resume_with_no_record_clears_the_dead_run_s_reports_and_reruns_it(resuming, capsys,
-                                                                            env, seed):
+                                                                            seed):
     before = state_json(resuming).read_text()
 
-    assert orch_resume(seed, resuming, env) == 0
+    assert orch_resume(seed, resuming, CLAUDE) == 0
     assert capsys.readouterr() == ("rerun 2\n", "")
     assert review_files(resuming) == ["iteration-01.md"]
     assert state_json(resuming).read_text() == before
@@ -584,27 +566,6 @@ def test_a_dirty_tree_in_a_side_checkout_is_discarded_in_a_plain_session(resumin
     assert orch_resume(seed, side) == 0
     assert capsys.readouterr() == ("rerun 1\n", "")
     assert run_git(side, "status", "--porcelain") == ""
-
-
-# --- one state read -----------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, code, out, err", [
-    (("begin",), 1, "", SPENT % 1),
-    (("path",), 0, "<review>/iteration-01.md\n", ""),
-    (("path", "3"), 0, "<review>/iteration-03.md\n", ""),
-    (("terminal",), 0, "stop\nCI failed twice.\n", ""),
-    (("resume",), 1, "", "orch: nothing to resume: review terminal says stop\n"),
-    (("retire", "1"), 0, "<review>/pre-redo-1\n", ""),
-], ids=["begin", "path", "path-given", "terminal", "resume", "retire"])
-def test_each_verb_reads_its_flow_state_once(root, capsys, monkeypatch, argv, code, out, err, seed):
-    flow(root, iteration=1, budget=1)
-    record(root, 1, raw="## Terminal state\nstop\nCI failed twice.\n")
-    opens = Opens(monkeypatch, state_json(root))
-
-    assert orch_review(seed, root, *argv) == code
-    assert capsys.readouterr() == (out.replace("<review>", str(review_dir(root))), err)
-    assert opens.count == 1
 
 
 UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"

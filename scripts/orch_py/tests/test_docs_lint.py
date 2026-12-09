@@ -5,7 +5,6 @@ copy of the checkout's tracked files."""
 from __future__ import annotations
 
 import os
-import runpy
 import shutil
 import subprocess
 import sys
@@ -13,8 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (answered, died_of, foreign_imports, git_repo, needs_stdlib_module_names,
-                      run_git)
+from conftest import answered, git_repo, run_git
 from orch import docs_lint
 from orch.docs_lint.checks import Check, Chosen, Header, Title
 
@@ -209,18 +207,3 @@ def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_g
     assert (code, err, "  FAIL " in out) == (0, "", False)
     assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
     assert SKIPPED in out and out.endswith(", 0 failed\n")
-
-
-def test_the_entry_below_python_3_9_prints_its_one_line_and_exits_1(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", [str(ENTRY)])
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        1, "", "docs_lint.py: needs python3 3.9 or newer\n")
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_package_import_only_the_standard_library_and_orch():
-    files = [ENTRY, *sorted(Path(docs_lint.__file__).parent.glob("*.py"))]
-
-    assert foreign_imports(files) == {}

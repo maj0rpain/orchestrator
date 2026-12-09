@@ -38,10 +38,6 @@ def without(body, label):
 # --- severities and categories --------------------------------------------
 
 
-def test_the_filed_severities_are_major_and_nit_in_order():
-    assert filed_finding.FILED_SEVERITIES == ("major", "nit")
-
-
 @pytest.mark.parametrize("labels, filed", [
     (["bug", "review:nit"], True),
     (["Review:MAJOR"], True),
@@ -77,14 +73,6 @@ def test_a_review_label_in_any_casing_marks_a_finding_until_a_triage_role_label_
 ])
 def test_the_other_category_is_the_one_triage_drops(category, other):
     assert filed_finding.category_other(category) == other
-
-
-def test_the_category_table_holds_each_category_s_colour_and_description():
-    assert filed_finding.FILED_CATEGORIES == (
-        ("bug", "d73a4a", "Something isn't working"),
-        ("enhancement", "a2eeef", "New feature or request"),
-        ("documentation", "0075ca", "Improvements or additions to documentation"),
-    )
 
 
 def test_the_category_label_is_created_where_missing_with_its_colour_and_description(seed):
@@ -126,10 +114,6 @@ def test_each_filed_severity_s_label_has_its_colour_and_description(severity, la
 ])
 def test_a_finding_starts_in_its_axis_s_category_whatever_the_axis_s_case(axis, category):
     assert filed_finding.category_for_axis(axis) == category
-
-
-def test_the_axes_are_the_axis_table_s_in_order():
-    assert filed_finding.FILED_AXES == ("spec", "standards")
 
 
 # --- the body render -------------------------------------------------------

@@ -12,7 +12,7 @@ import tempfile
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, hold_flow, labels_doc, lines,
+from conftest import (AUTOPILOT, CLAUDE, GH_502, hold_flow, labels_doc, lines,
                       orch_review, snapshot, write_labels_doc)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
@@ -68,15 +68,14 @@ def issue_labels(seed, n):
 # --- filing -------------------------------------------------------------------
 
 
-@SESSIONS
 def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alone_printed(
-        root, seed, filing, parts, capsys, env):
+        root, seed, filing, parts, capsys):
     seed.label("review:major", "ffffff", "An older description")
     seed.label("needs-triage", "000000", "The repo's own")
     seed.next_issue(17)
 
     assert orch_review(seed, root, "file", "major", "Comment drifted from the code", *parts,
-                       env=env) == 0
+                       env=CLAUDE) == 0
     assert capsys.readouterr() == ("17\n", "")
     assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),

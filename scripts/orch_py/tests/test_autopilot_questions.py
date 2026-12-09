@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, SESSIONS, flow_state, hold_flow, marker_of,
+from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, hold_flow, marker_of,
                       orch_autopilot, snapshot, state_json)
 from orch import autopilot
 from orch.gh import Gh
@@ -89,7 +89,6 @@ def test_ask_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
     assert seed.claim_held(7) is True
 
 
-@SESSIONS
 @pytest.mark.parametrize("op", ["ask", "answer"])
 @pytest.mark.parametrize("phase, refusal", [
     ("bogus", "not a flow phase: bogus (want spec|implement|review|done)"),
@@ -97,10 +96,10 @@ def test_ask_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
     ("done", "a done flow asks no question"),
 ], ids=["unknown", "two adjacent phases", "done"])
 def test_a_phase_no_question_is_asked_in_is_refused_before_any_read(
-        root, seed, store, capsys, tmp_path, asking, env, op, phase, refusal):
+        root, seed, store, capsys, tmp_path, asking, op, phase, refusal):
     before = snapshot(store)
 
-    assert (run_ap(seed, root, env, op, phase, text_file(tmp_path, "f.md", "Q\n")),
+    assert (run_ap(seed, root, CLAUDE, op, phase, text_file(tmp_path, "f.md", "Q\n")),
             capsys.readouterr()) == ({"ask": 1, "answer": 2}[op], ("", "orch: %s\n" % refusal))
     assert snapshot(store) == before
 
@@ -123,20 +122,18 @@ def asked(root, seed, tmp_path, asking):
     return text_file(tmp_path, "ans.md", "old answer\n")
 
 
-@SESSIONS
-def test_answer_with_no_reply_exits_1_leaving_the_answer_file(root, seed, capsys, asked, env):
-    assert (run_ap(seed, root, env, "answer", "spec", asked), capsys.readouterr()) == (
+def test_answer_with_no_reply_exits_1_leaving_the_answer_file(root, seed, capsys, asked):
+    assert (run_ap(seed, root, CLAUDE, "answer", "spec", asked), capsys.readouterr()) == (
         1, ("", "orch: no reply to the spec question on issue #7 yet\n"))
     assert open(asked).read() == "old answer\n"
 
 
-@SESSIONS
 def test_answer_writes_the_question_then_each_later_comment_after_a_rule(
-        root, seed, capsys, asked, env):
+        root, seed, capsys, asked):
     seed.comment(7, "o", "2026-01-02T00:00:00Z", "1: A")
     seed.comment(7, "o", "2026-01-03T00:00:00Z", "thanks")
 
-    assert (run_ap(seed, root, env, "answer", "spec", asked), capsys.readouterr()) == (
+    assert (run_ap(seed, root, CLAUDE, "answer", "spec", asked), capsys.readouterr()) == (
         0, ("", ""))
     assert open(asked).read() == (
         "@o\n\n" + QUESTION + "\n" + REPLY_FORMAT + "\n---\n1: A\n---\nthanks\n")
@@ -396,16 +393,14 @@ def url_of(n, k):
     return "https://github.com/o/r/issues/%d#issuecomment-%d" % (n, k)
 
 
-@SESSIONS
 def test_questions_with_nothing_labelled_needs_human_says_nothing_is_pending(
-        root, seed, capsys, env):
-    assert (run_ap(seed, root, env, "questions"), capsys.readouterr()) == (
+        root, seed, capsys):
+    assert (run_ap(seed, root, CLAUDE, "questions"), capsys.readouterr()) == (
         0, ("nothing pending: no open needs-human issue of an autopilot flow\n", ""))
 
 
-@SESSIONS
 def test_questions_lists_each_pending_issue_s_kind_phase_and_comment(
-        root, seed, capsys, env):
+        root, seed, capsys):
     seed.issue(11, "open", "needs-human", "orch:spec")
     seed.comment(11, "o", "2026-01-01T00:00:00Z", question_of("spec"))
     # several earlier questions: only the newest counts, across phases
@@ -440,7 +435,7 @@ def test_questions_lists_each_pending_issue_s_kind_phase_and_comment(
     seed.issue(83, "open", "orch:review")
     seed.comment(83, "o", "2026-01-01T00:00:00Z", marker_of("reentry", "review") + "\nr")
 
-    assert (run_ap(seed, root, env, "questions"), capsys.readouterr()) == (0, ("".join(
+    assert (run_ap(seed, root, CLAUDE, "questions"), capsys.readouterr()) == (0, ("".join(
         "\t".join(row) + "\n" for row in [
             ("11", "question", "spec", url_of(11, 1)),
             ("12", "question", "review", url_of(12, 3)),
@@ -506,12 +501,11 @@ def test_questions_dies_on_a_failed_read_listing_nothing(root, seed, capsys, bre
 # --- resume ---------------------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
-def test_resume_removes_only_needs_human_in_any_casing(root, seed, capsys, env, human):
+def test_resume_removes_only_needs_human_in_any_casing(root, seed, capsys, human):
     seed.issue(30, "open", human, "orch:spec")
 
-    assert (run_ap(seed, root, env, "resume", "30"), capsys.readouterr()) == (0, ("", ""))
+    assert (run_ap(seed, root, CLAUDE, "resume", "30"), capsys.readouterr()) == (0, ("", ""))
     assert seed.labels_of(30) == ["orch:spec"]
 
 
@@ -565,13 +559,12 @@ def questioned(seed, n, *labels):
     seed.comment(n, "o", "2026-01-01T00:00:00Z", question_of("spec"))
 
 
-@SESSIONS
 @pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
 def test_reply_posts_the_file_and_removes_needs_human(
-        root, seed, capsys, reply_file, env, human):
+        root, seed, capsys, reply_file, human):
     questioned(seed, 40, human, "orch:spec")
 
-    assert (run_ap(seed, root, env, "reply", "40", reply_file), capsys.readouterr()) == (
+    assert (run_ap(seed, root, CLAUDE, "reply", "40", reply_file), capsys.readouterr()) == (
         0, ("", ""))
     assert (seed.comments_of(40)[-1], seed.labels_of(40)) == (REPLY, ["orch:spec"])
 

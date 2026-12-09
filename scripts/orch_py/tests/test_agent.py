@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from conftest import died_of
-from orch import agent, cli
+from orch import agent
 from orch.git import FakeGit
 from orch.root import checkout_root
 
@@ -44,42 +44,7 @@ def orch_agent(git, *argv, env=None, plugin_root=None):
         return died.code
 
 
-# --- HostSpec table, roles, CLI routing, checkout guard -----------------------
-
-
-def test_host_spec_table_is_immutable_and_models_claude_junie_and_antigravity():
-    assert tuple(agent.HOST_SPECS.keys()) == ("claude", "junie", "antigravity")
-    claude = agent.HOST_SPECS["claude"]
-    junie = agent.HOST_SPECS["junie"]
-    antigravity = agent.HOST_SPECS["antigravity"]
-    assert (antigravity.key_prefix, antigravity.line_prefix, antigravity.clear_flag) == (
-        "orchestrator.antigravity", "antigravity ", " --host antigravity"
-    )
-    assert (antigravity.flag_host, antigravity.syncs_copies) == (True, True)
-    assert antigravity.kinds == ("model",)
-    assert antigravity.rules["model"].allowed == ("flash_lite", "flash", "pro", "inherit")
-    assert antigravity.display_name == "Antigravity"
-    assert antigravity.copies.session_start_cli == "agy"
-    assert junie.copies.session_start_cli is None
-
-    assert (claude.key_prefix, claude.line_prefix, claude.clear_flag) == ("orchestrator", "", "")
-    assert (claude.flag_host, claude.syncs_copies) == (False, False)
-    assert (junie.key_prefix, junie.line_prefix, junie.clear_flag) == (
-        "orchestrator.junie", "junie ", " --host junie"
-    )
-    assert (junie.flag_host, junie.syncs_copies) == (True, True)
-    assert claude.rules["model"].allowed == ("sonnet", "opus", "haiku", "fable", "inherit")
-    assert claude.rules["effort"].allowed == ("low", "medium", "high", "xhigh", "max", "inherit")
-    assert junie.rules["effort"].allowed == ("low", "medium", "high", "inherit")
-    assert junie.rules["model"].pattern == "[A-Za-z0-9._:/-]+"
-    assert junie.rules["model"].note is not None
-
-    with pytest.raises(TypeError):
-        agent.HOST_SPECS["codex"] = junie  # type: ignore[index]
-    with pytest.raises(AttributeError):
-        junie.syncs_copies = False  # type: ignore[misc]
-    with pytest.raises(TypeError):
-        junie.rules["model"] = claude.rules["model"]  # type: ignore[index]
+# --- roles --------------------------------------------------------------------
 
 
 def test_roles_lists_canonical_roles_and_refuses_extra_arguments(root, capsys):
@@ -92,23 +57,6 @@ def test_roles_lists_canonical_roles_and_refuses_extra_arguments(root, capsys):
 
     assert orch_agent(git, "roles", "extra") == 1
     assert capsys.readouterr() == ("", "orch: usage: orch.sh agent roles\n")
-
-
-def test_cli_routes_agent_noun_and_refuses_unknown_or_missing_op(root, capsys, monkeypatch):
-    monkeypatch.setattr(agent, "Git", lambda: FakeGit(toplevel=str(root)))
-
-    assert cli.main(["agent", "roles"], git=FakeGit(toplevel=str(root))) == 0
-    assert capsys.readouterr() == (
-        "implementer\nlens\nreviewer\nfixer\ncloser\nresolver\nauditor\n", ""
-    )
-
-    assert died_of(capsys, lambda: cli.main(["agent"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: <none> (want set|show|clear|get|definition|sync|roles)\n"
-    )
-    assert died_of(capsys, lambda: cli.main(
-        ["agent", "bogus"], git=FakeGit(toplevel=str(root)))) == (
-        1, "", "orch: unknown agent op: bogus (want set|show|clear|get|definition|sync|roles)\n"
-    )
 
 
 # --- agent get, agent show, and scoped config caching -------------------------

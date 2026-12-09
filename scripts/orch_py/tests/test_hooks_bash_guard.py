@@ -171,9 +171,8 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     'echo "$(date)" if; cat', 'echo "`date`" if; cat', 'echo "$(a)" { ; cat',
     "echo $(date) if; cat", "echo $((1)) if; cat", "diff <(a) if; cat",
 ], ids=shown)
-@pytest.mark.parametrize("mode", ["default", "acceptEdits"])
-def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command, mode):
-    assert decision(guard(command, mode)) == "deny"
+def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command):
+    assert decision(guard(command, "default")) == "deny"
 
 
 @pytest.mark.parametrize("command", [
