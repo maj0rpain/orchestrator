@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.128
+
+`orch.sh autopilot candidates --all` and `--limit <k>` now read every open issue's state, labels, authorship and parent in one paged GraphQL listing, so the verdict on each listed issue starts no `gh` process of its own. Previously the selection cost one listing plus up to two `gh` reads per open issue (its authorship for the trust check and its parent). Named issues keep their per-issue reads, and the output, warnings, failure messages and exit codes are unchanged. The listed path, the named path and the watcher's pickup trust step now share one trust rule.
+
 ## 7.3.127
 
 `orch.sh audit report` and `orch.sh audit file` now refuse an audit run when an area file a ranked finding's `From:` names holds a second `@@ finding <k>` block under a number already used in that file, with `orch: area-<n>.md line <L>: a second @@ finding <k>`, before writing anything. Previously the later block silently replaced the earlier one, so a ranked finding could carry another finding's Evidence and Location.
