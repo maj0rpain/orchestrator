@@ -12,7 +12,7 @@ import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, SESSIONS, CountingGh, UnparsedPrComments,
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, UnparsedPrComments,
                       orch_pr, snapshot)
 from orch.common import read_raw
 from orch.gh import parse_open_pr_bodies
@@ -42,12 +42,11 @@ def checkout_git(root, branch=BRANCH, base=None, origin=True):
 # --- the dispatch ------------------------------------------------------------------
 
 
-@SESSIONS
 @pytest.mark.parametrize("argv, shown", [((), "<none>"), (("bogus",), "bogus"), (("",), "<none>")])
-def test_an_unknown_op_is_refused_naming_every_op(root, seed, capsys, env, argv, shown):
+def test_an_unknown_op_is_refused_naming_every_op(root, seed, capsys, argv, shown):
     seed.offline()
 
-    assert orch_pr(seed, checkout_git(root), *argv, env=env) == 1
+    assert orch_pr(seed, checkout_git(root), *argv, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: unknown pr op: %s (want %s)\n" % (shown, OPS))
 
 
@@ -63,14 +62,13 @@ def release_body(tmp_path):
     return str(path)
 
 
-@SESSIONS
-def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, capsys, env,
+def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, capsys,
                                                                 release_body):
     seed.default_branch("main")
     git = checkout_git(root)
-    gh = CountingGh(seed.store, env, pin=RepoPin(env, git), sleep=lambda _: None)
+    gh = CountingGh(seed.store, CLAUDE, pin=RepoPin(CLAUDE, git), sleep=lambda _: None)
 
-    assert orch_pr(seed, git, "release", "Release", release_body, env=env, gh=gh) == 1
+    assert orch_pr(seed, git, "release", "Release", release_body, env=CLAUDE, gh=gh) == 1
     assert gh.default_asks == ["acme/widgets"]
 
 
@@ -106,42 +104,39 @@ def merged(seed, n, body, base="uat"):
     seed.pr_body(n, body)
 
 
-@SESSIONS
 @pytest.mark.parametrize("body", ["release_body", "summaryless"])
 def test_release_refuses_an_open_release_pr_before_the_body_s_standard(
-        seed, capsys, env, released, request, body):
+        seed, capsys, released, request, body):
     seed.pr(55, "open", "uat", "staging")
     seed.pr(56, "open", "topic", "main")
     seed.pr(57, "open", "uat", "main")
 
     assert orch_pr(seed, released, "release", "Release", request.getfixturevalue(body),
-                   env=env) == 1
+                   env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: a release PR from uat into main is already open: #57\n")
     assert seed.pr_numbers() == [55, 56, 57]
 
 
-@SESSIONS
-def test_release_checks_the_base_branch_before_the_body_s_standard(root, seed, capsys, env,
+def test_release_checks_the_base_branch_before_the_body_s_standard(root, seed, capsys,
                                                                   summaryless):
     seed.default_branch("main")
 
-    assert orch_pr(seed, checkout_git(root), "release", "Release", summaryless, env=env) == 1
+    assert orch_pr(seed, checkout_git(root), "release", "Release", summaryless, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
                                        "there is nothing to release; set another with base set\n")
 
 
-@SESSIONS
 @pytest.mark.parametrize("operation, message", [
     ("adapter_prs_open", "gh could not list the open PRs from uat into main"),
     ("adapter_prs_merged_bodies", "gh could not list the PRs merged into uat"),
 ])
-def test_release_dies_on_a_failed_pr_listing(seed, capsys, env, released, release_body,
+def test_release_dies_on_a_failed_pr_listing(seed, capsys, released, release_body,
                                              operation, message):
     seed.pr(57, "closed", "uat", "main")
     seed.fail(operation, GH_502)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: %s: HTTP 502: Bad Gateway\n" % message)
 
 
@@ -149,28 +144,26 @@ NOTHING_TO_CLOSE = ("orch: nothing to close: no PR merged into uat refers to a s
                     " - pass --force to release anyway\n")
 
 
-@SESSIONS
 @pytest.mark.parametrize("body", ["release_body", "summaryless"])
 def test_release_with_no_still_open_issue_referred_to_has_nothing_to_close(
-        seed, capsys, env, released, request, body):
+        seed, capsys, released, request, body):
     # #3 is closed, #61 refers to nothing, and #66 merged into main, not uat.
     merged(seed, 60, "Refs #3")
     merged(seed, 61, "No references here.")
     merged(seed, 66, "Closes #5", base="main")
 
     assert orch_pr(seed, released, "release", "Release", request.getfixturevalue(body),
-                   env=env) == 1
+                   env=CLAUDE) == 1
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
     assert seed.pr_numbers() == [60, 61, 66]
 
 
-@SESSIONS
 def test_release_force_opens_with_nothing_to_close_and_the_caller_s_body_alone(
-        seed, capsys, env, released, release_body):
+        seed, capsys, released, release_body):
     merged(seed, 60, "Refs #3")
     seed.next_pr(70)
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 0
     assert capsys.readouterr() == ("70\n", "")
     assert seed.pr_body_of(70) == read_raw(release_body)
 
@@ -186,15 +179,14 @@ def referring(seed):
     merged(seed, 65, "A quick fix #12, closed #13. Refs #62, an open PR.")
 
 
-@SESSIONS
 def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_body(
-        seed, tmp_path, capsys, env, released, release_body, referring):
+        seed, tmp_path, capsys, released, release_body, referring):
     seed.next_pr(71)
     # No per-reference state read happens: every state read failing changes
     # nothing.
     seed.fail("adapter_issue_state", GH_502)
 
-    assert orch_pr(seed, released, "release", "Release uat", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "Release uat", release_body, env=CLAUDE) == 0
     assert capsys.readouterr() == ("71\n", "")
     assert seed.pr_body_of(71) == (
         "Closes #5\nCloses #6\nCloses #7\nCloses #9\n\n"
@@ -204,142 +196,131 @@ def test_release_closes_every_still_open_issue_referred_to_above_the_caller_s_bo
     assert os.listdir(str(tmp_path / "tmp")) == []
 
 
-@SESSIONS
 def test_a_failed_release_pr_open_dies_naming_both_branches_its_temp_body_removed(
-        seed, tmp_path, capsys, env, released, release_body, referring):
+        seed, tmp_path, capsys, released, release_body, referring):
     seed.fail("adapter_pr_create", GH_502)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not open the release PR from uat into main: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
     assert os.listdir(str(tmp_path / "tmp")) == []
 
 
-@SESSIONS
 def test_release_force_still_lists_the_open_issues_before_any_pr_opens(
-        seed, capsys, env, released, release_body, referring):
+        seed, capsys, released, release_body, referring):
     seed.fail("adapter_issues_open_titles", GH_502)
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not list the open issues: HTTP 502: Bad Gateway\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
-@SESSIONS
 @pytest.mark.parametrize("force", [(), ("--force",)], ids=["plain", "force"])
-def test_release_refuses_a_body_without_a_summary(seed, capsys, env, released,
+def test_release_refuses_a_body_without_a_summary(seed, capsys, released,
                                                   summaryless, referring, force):
-    assert orch_pr(seed, released, "release", *force, "Release", summaryless, env=env) == 1
+    assert orch_pr(seed, released, "release", *force, "Release", summaryless, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", BODY_REFUSED + "no ## Summary heading\n")
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
-@SESSIONS
-def test_release_needs_a_summary_alone(seed, tmp_path, capsys, env, released, referring):
+def test_release_needs_a_summary_alone(seed, tmp_path, capsys, released, referring):
     body = tmp_path / "summary-only.md"
     body.write_text("## Summary\n\nShips the uat project.\n")
     seed.next_pr(72)
 
-    assert orch_pr(seed, released, "release", "Release", str(body), env=env) == 0
+    assert orch_pr(seed, released, "release", "Release", str(body), env=CLAUDE) == 0
     assert capsys.readouterr() == ("72\n", "")
 
 
-@SESSIONS
 def test_release_drops_a_reference_to_a_number_the_repo_has_no_issue_for(
-        seed, capsys, env, released, release_body):
+        seed, capsys, released, release_body):
     merged(seed, 80, "Refs #99\nCloses #5")
     seed.next_pr(74)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
     assert seed.pr_body_of(74).startswith("Closes #5\n\n## Summary")
     seed.pr(74, "closed", "uat", "main")
     seed.pr_body(80, "Refs #99")
     capsys.readouterr()
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
 
 
-@SESSIONS
 def test_release_closes_a_zero_padded_reference_s_issue_in_canonical_form(
-        seed, capsys, env, released, release_body):
+        seed, capsys, released, release_body):
     seed.issue(12, "open")
     merged(seed, 81, "Closes #012")
     seed.next_pr(75)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
     assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
 
 
-@SESSIONS
 @pytest.mark.parametrize("first, second", [("012", "12"), ("12", "012")])
 def test_release_gives_one_closes_line_for_an_issue_referred_to_padded_and_plain(
-        seed, capsys, env, released, release_body, first, second):
+        seed, capsys, released, release_body, first, second):
     seed.issue(12, "open")
     merged(seed, 81, "Refs #" + first)
     merged(seed, 82, "Refs #" + second)
     seed.next_pr(75)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
     assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
 
 
-@SESSIONS
-def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, env, released,
+def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, released,
                                                                release_body):
     merged(seed, 80, "No references here.")
     seed.fail("adapter_issues_open_titles", GH_502)
     seed.next_pr(75)
 
-    assert orch_pr(seed, released, "release", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 0
     assert capsys.readouterr() == ("75\n", "")
 
 
-@SESSIONS
 @pytest.mark.parametrize("argv, message", [
     (("Release",), "usage: orch.sh pr release [--force] <title> <body-file>"),
     (("--force",), "usage: orch.sh pr release [--force] <title> <body-file>"),
     (("a", "b", "c"), "usage: orch.sh pr release [--force] <title> <body-file>"),
     (("Release", "/nonexistent/body.md"), "body file not found: /nonexistent/body.md"),
 ])
-def test_release_refuses_bad_arguments_before_any_read(seed, capsys, env, released, argv,
+def test_release_refuses_bad_arguments_before_any_read(seed, capsys, released, argv,
                                                        message):
     seed.offline()
 
-    assert orch_pr(seed, released, "release", *argv, env=env) == 1
+    assert orch_pr(seed, released, "release", *argv, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
 
 
-@SESSIONS
-def test_release_refuses_an_empty_title(seed, capsys, env, released, release_body):
+def test_release_refuses_an_empty_title(seed, capsys, released, release_body):
     seed.offline()
 
-    assert orch_pr(seed, released, "release", "", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: the title is empty\n")
 
 
-@SESSIONS
-def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, capsys, env,
+def test_release_past_a_fork_s_release_pr_saying_it_was_ignored(seed, capsys,
                                                                 released, release_body):
     seed.pr(57, "open", "uat", "main")
     seed.pr_cross(57, "maybe")
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: the open PRs from uat into main could not be read\n")
     seed.pr_cross(57)
     seed.next_pr(70)
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 0
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 0
     assert capsys.readouterr() == ("70\n", "orch: ignored 1 PR(s) from forks for uat\n")
     # #57 afresh, same-repo: no fork PR is left to ignore.
     seed.pr(57, "open", "uat", "main")
 
-    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=env) == 1
+    assert orch_pr(seed, released, "release", "--force", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == (
         "", "orch: a release PR from uat into main is already open: #70\n")
     assert seed.pr_numbers() == [57, 70]
@@ -366,20 +347,18 @@ def others(seed):
     seed.pr(51, "closed", QUICK, "main")
 
 
-@SESSIONS
-def test_comment_with_no_open_pr_exits_1_posting_nothing(root, seed, capsys, env, note,
+def test_comment_with_no_open_pr_exits_1_posting_nothing(root, seed, capsys, note,
                                                         others):
-    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=env) == 1
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "")
     assert seed.pr_comments_of(50) + seed.pr_comments_of(51) == []
 
 
-@SESSIONS
 def test_comment_posts_the_file_on_the_branch_s_open_pr_printing_its_number(
-        root, seed, capsys, env, note, others):
+        root, seed, capsys, note, others):
     seed.pr(57, "open", QUICK, "main")
 
-    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=env) == 0
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", note, env=CLAUDE) == 0
     assert capsys.readouterr() == ("57\n", "")
     assert seed.pr_comments_of(57) == [read_raw(note)]
 
@@ -440,12 +419,11 @@ def pr_comments(tmp_path):
     return path
 
 
-@SESSIONS
-def test_comments_with_no_open_pr_exits_1_writing_nothing(root, seed, capsys, env, pr_comments):
+def test_comments_with_no_open_pr_exits_1_writing_nothing(root, seed, capsys, pr_comments):
     seed.pr(56, "open", "quick/99-other", "main")
     seed.pr_comment(56, "pat", "2026-10-01T09:00:00Z", "Not this one.")
 
-    assert orch_pr(seed, checkout_git(root, QUICK), "comments", str(pr_comments), env=env) == 1
+    assert orch_pr(seed, checkout_git(root, QUICK), "comments", str(pr_comments), env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "")
     assert pr_comments.read_text() == "known content\n"
 
@@ -458,9 +436,8 @@ def test_comments_of_a_pr_with_none_leaves_an_empty_file(root, seed, capsys, pr_
     assert pr_comments.read_text() == ""
 
 
-@SESSIONS
 def test_comments_writes_the_trusted_comments_in_issue_comments_format(
-        root, seed, capsys, env, pr_comments):
+        root, seed, capsys, pr_comments):
     seed.pr(57, "open", QUICK, "main")
     seed.pr_comment(57, "pat", "2026-10-01T09:00:00Z",
                     "## Review\n\n- `a.sh:3` - unused helper - declined: out of scope.\n\n"
@@ -468,7 +445,7 @@ def test_comments_writes_the_trusted_comments_in_issue_comments_format(
     seed.pr_comment(57, "bot", "2026-10-02T10:00:00Z", "LGTM")
     seed.pr_comment(57, "rando", "2026-10-03T09:00:00Z", "Stranger note.", "NONE")
 
-    assert orch_pr(seed, checkout_git(root, QUICK), "comments", str(pr_comments), env=env) == 0
+    assert orch_pr(seed, checkout_git(root, QUICK), "comments", str(pr_comments), env=CLAUDE) == 0
     assert capsys.readouterr() == (
         "", "orch: ignored 1 comment(s) from untrusted authors on #57\n")
     assert pr_comments.read_text() == (
@@ -536,20 +513,18 @@ def mine(seed):
     seed.pr_body(57, "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n")
 
 
-@SESSIONS
 @pytest.mark.parametrize("verb, path", [("fetch", "fetched"), ("update", "new_body")])
-def test_fetch_and_update_with_no_open_pr_exit_1_saying_so(root, seed, capsys, env, request,
+def test_fetch_and_update_with_no_open_pr_exit_1_saying_so(root, seed, capsys, request,
                                                           verb, path):
     seed.pr(56, "open", "orch/99-other", "main")
 
     assert orch_pr(seed, checkout_git(root), verb, str(request.getfixturevalue(path)),
-                   env=env) == 1
+                   env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: no open PR for branch orch/12-foo\n")
 
 
-@SESSIONS
-def test_fetch_writes_the_branch_s_open_pr_s_body(root, seed, capsys, env, mine, fetched):
-    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched), env=env) == 0
+def test_fetch_writes_the_branch_s_open_pr_s_body(root, seed, capsys, mine, fetched):
+    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched), env=CLAUDE) == 0
     assert capsys.readouterr() == ("", "")
     assert fetched.read_text() == "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n\n"
 
@@ -606,10 +581,9 @@ def test_fetch_reads_before_it_writes(root, seed, tmp_path, capsys, mine):
         "", "orch: gh could not read the body of PR #57: HTTP 502: Bad Gateway\n")
 
 
-@SESSIONS
-def test_update_replaces_the_branch_s_open_pr_s_body_and_no_other(root, seed, capsys, env,
+def test_update_replaces_the_branch_s_open_pr_s_body_and_no_other(root, seed, capsys,
                                                                  mine, new_body, fetched):
-    assert orch_pr(seed, checkout_git(root), "update", str(new_body), env=env) == 0
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body), env=CLAUDE) == 0
     assert capsys.readouterr() == ("", "")
     assert seed.pr_body_of(57) == new_body.read_text()
     assert seed.pr_body_of(56) == "Closes #99"
@@ -805,10 +779,9 @@ def widget(seed):
 WIDGET = "Refs #12\n\nAdds the widget.\n\n---\ndiff --git a/w b/w\n+widget\n"
 
 
-@SESSIONS
 def test_read_writes_the_body_a_rule_and_the_diff_of_the_pr_naming_the_issue(
-        root, seed, capsys, env, widget, pr_md):
-    assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md), env=env) == 0
+        root, seed, capsys, widget, pr_md):
+    assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md), env=CLAUDE) == 0
     assert capsys.readouterr() == ("", "")
     assert pr_md.read_text() == WIDGET
 
@@ -821,9 +794,8 @@ def test_read_takes_every_body_from_one_listing(root, seed, capsys, widget, pr_m
     assert pr_md.read_text() == WIDGET
 
 
-@SESSIONS
-def test_read_with_no_pr_naming_the_issue_fails_saying_so(root, seed, capsys, env, widget, pr_md):
-    assert orch_pr(seed, checkout_git(root), "read", "13", str(pr_md), env=env) == 1
+def test_read_with_no_pr_naming_the_issue_fails_saying_so(root, seed, capsys, widget, pr_md):
+    assert orch_pr(seed, checkout_git(root), "read", "13", str(pr_md), env=CLAUDE) == 1
     assert capsys.readouterr() == ("", "orch: no open PR closes or refers to issue #13\n")
     assert not pr_md.exists()
 

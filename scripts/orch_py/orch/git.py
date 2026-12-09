@@ -19,7 +19,9 @@ directory - the push the gh adapter's claim delete makes, the empty commit
 and its lease push the claim create makes, branch retire's local branch check
 and rename, origin probe, tracking push and remote delete (orch.branch),
 doctor's flow-upstream read (branch_upstream, orch.doctor), the dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
-(`config_regexp`, `config_set`, `config_unset`) the agent noun uses, branch
+(`config_regexp`, `config_set`, `config_unset`) the agent noun uses -
+the autopilot noun reads its settings through `config_regexp` too, and
+both take its None for a config git cannot read - branch
 off's and branch create's fork (a new branch checked out with no tracking)
 and branch create's restart (an existing branch checked out), branch sync's
 merge in a given checkout, its newest first-parent merge commit and that
@@ -216,6 +218,13 @@ _CONFIG_KEY_NOT_SET = 5
 def _check_config_scope(scope: str) -> None:
     if scope not in _CONFIG_SCOPES:
         raise ValueError("git config scope must be 'local' or 'global', got %r" % scope)
+
+
+def _config_mapping(entries: Optional[List[Tuple[str, str]]]
+                    ) -> Optional[Dict[str, str]]:
+    """config_regexp_entries' answer as config_regexp's mapping, the last
+    entry winning on a duplicate key: None, an unreadable config, kept."""
+    return None if entries is None else dict(entries)
 
 
 def _branch_refspec(branch: str) -> str:
@@ -1075,17 +1084,17 @@ class Git:
         folders git does not ignore are gone."""
         return self._run(["-C", path, "clean", "-fdq"]).returncode == 0
 
-    # Scoped git config operations for the agent noun, run where the adapter
-    # runs, as bash's git_config_unset ran.
+    # Scoped git config operations for the agent and autopilot nouns, run
+    # where the adapter runs, as bash's git_config_unset ran.
 
-    def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
+    def config_regexp(self, scope: str, pattern: str) -> Optional[Dict[str, str]]:
         """The keys at <scope> ('local' or 'global') matching <pattern>, read
         from `git config --<scope> -z --get-regexp <pattern>`: leading and
         trailing spaces kept, a key with no value mapped to '', internal
         newlines kept, trailing newlines stripped, the last entry winning on
-        duplicate keys, and an empty mapping when no key matches or git cannot
-        read the config."""
-        return dict(self.config_regexp_entries(scope, pattern) or [])
+        duplicate keys; an empty mapping only when no key matches (git's exit
+        1), and None where git cannot read the config."""
+        return _config_mapping(self.config_regexp_entries(scope, pattern))
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
@@ -1136,6 +1145,8 @@ class FakeGit:
     for a valueless key); <config_write_fails> names scopes ('local',
     'global') or (scope, key) pairs whose config_set and config_unset calls
     fail, as a locked config file does, both answering git's lock refusal;
+    <config_read_fails> names scopes whose config_regexp and
+    config_regexp_entries reads answer None, as an unreadable config does;
     <branches> maps each local branch's name to the full ref it
     tracks, None for none:
     branch_rename moves an entry as git moves a branch and its upstream,
@@ -1162,6 +1173,7 @@ class FakeGit:
         local_config: Optional[ConfigEntries] = None,
         global_config: Optional[ConfigEntries] = None,
         config_write_fails: Optional[Iterable[Union[str, Tuple[str, str]]]] = None,
+        config_read_fails: Optional[Iterable[str]] = None,
         branches: Optional[Dict[str, Optional[str]]] = None,
     ) -> None:
         self.remotes = dict(remotes or {})
@@ -1177,6 +1189,7 @@ class FakeGit:
         self.config_write_fails: Set[Union[str, Tuple[str, str]]] = set(
             config_write_fails or ()
         )
+        self.config_read_fails: Set[str] = set(config_read_fails or ())
         self.branches: Dict[str, Optional[str]] = dict(branches or {})
         self._answers: Dict[Tuple[Any, ...], Any] = {}
 
@@ -1478,12 +1491,14 @@ class FakeGit:
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
         _check_config_scope(scope)
+        if scope in self.config_read_fails:
+            return None
         rx = re.compile(pattern)
         return [(key, "" if value is None else value.rstrip("\n"))
                 for key, value in self._config[scope] if rx.search(key)]
 
-    def config_regexp(self, scope: str, pattern: str) -> Dict[str, str]:
-        return dict(self.config_regexp_entries(scope, pattern) or [])
+    def config_regexp(self, scope: str, pattern: str) -> Optional[Dict[str, str]]:
+        return _config_mapping(self.config_regexp_entries(scope, pattern))
 
     def _config_write_blocked(self, scope: str, key: str) -> bool:
         return scope in self.config_write_fails or (scope, key) in self.config_write_fails

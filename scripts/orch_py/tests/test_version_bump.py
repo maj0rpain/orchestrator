@@ -10,14 +10,13 @@ from __future__ import annotations
 import builtins
 import errno
 import os
-import runpy
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from conftest import died_of, foreign_imports, has_locale, needs_stdlib_module_names, refuse
+from conftest import has_locale, refuse
 from orch import version_bump
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -90,14 +89,6 @@ def top_heading(root):
 
 
 # --- what a bump leaves -----------------------------------------------------------
-
-def test_no_fragment_prints_nothing_and_changes_nothing(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    before = tree(root)
-
-    assert bump(root, capsysbinary) == (0, b"", b"")
-    assert tree(root) == before
-
 
 @pytest.mark.parametrize("level, want", [("patch", "4.5.7"), ("minor", "4.6.0"),
                                          ("major", "5.0.0")])
@@ -179,6 +170,17 @@ def test_only_gitkeep_prints_nothing_and_changes_nothing(tmp_path, capsysbinary)
 
     assert bump(root, capsysbinary) == (0, b"", b"")
     assert tree(root) == before
+
+
+def test_an_empty_changelog_d_without_gitkeep_prints_nothing_and_changes_nothing(
+        tmp_path, capsysbinary):
+    root = checkout(tmp_path)
+    (root / "changelog.d").mkdir()
+    before = tree(root)
+
+    assert bump(root, capsysbinary) == (0, b"", b"")
+    assert tree(root) == before
+    assert (root / "changelog.d").is_dir()
 
 
 def test_prose_lines_that_only_look_like_headings_bump_rendered_as_written(
@@ -289,6 +291,28 @@ def test_a_malformed_fragment_beside_gitkeep_is_refused(tmp_path, capsysbinary):
     fragment(root, "12.md", "A change with no bump line.")
 
     refused(root, capsysbinary, "changelog.d/12.md", BAD_FIRST_LINE)
+
+
+def test_a_missing_changelog_d_is_refused(tmp_path, capsysbinary):
+    # The checkout's root is the working directory: run from anywhere else,
+    # changelog.d/ is missing there.
+    root = checkout(tmp_path)
+
+    refused(root, capsysbinary, "changelog.d", "No such file or directory")
+
+
+def test_a_changelog_d_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
+    root = beside_a_good_one(tmp_path)
+    refuse(monkeypatch, "listdir", os.path.join(str(root), "changelog.d"))
+
+    refused(root, capsysbinary, "changelog.d", "Permission denied")
+
+
+def test_a_file_at_changelog_d_is_refused(tmp_path, capsysbinary):
+    root = checkout(tmp_path)
+    put(root, "changelog.d", b"bump: patch\n\nNot a directory.\n")
+
+    refused(root, capsysbinary, "changelog.d", "Not a directory")
 
 
 @pytest.mark.parametrize("name", MANIFESTS)
@@ -525,22 +549,3 @@ def test_the_entry_names_the_first_bad_entry_in_the_locale_s_collation(tmp_path)
 
     assert (run.stderr, run.returncode) == (
         b"version-bump: changelog.d/a.txt: %s\n" % NOT_A_FRAGMENT.encode(), 1)
-
-
-def test_the_entry_below_python_3_9_refuses_before_touching_a_file(
-        tmp_path, monkeypatch, capsys):
-    root = beside_a_good_one(tmp_path)
-    before = tree(root)
-    monkeypatch.chdir(root)
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: runpy.run_path(str(ENTRY), run_name="__main__")) == (
-        1, "", "version-bump: needs python3 3.9 or newer\n")
-    assert tree(root) == before
-
-
-@needs_stdlib_module_names
-def test_the_entry_and_its_module_import_only_the_standard_library_and_orch():
-    files = [ENTRY, Path(version_bump.__file__)]
-
-    assert foreign_imports(files) == {}

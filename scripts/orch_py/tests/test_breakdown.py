@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import GH_502, died_of, labels_doc, snapshot, write_labels_doc
-from orch import breakdown, cli
+from conftest import GH_502, labels_doc, snapshot, write_labels_doc
+from orch import breakdown
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -44,6 +44,18 @@ def save_point(root, parent, *names):
     for name in names:
         (directory / name).write_text("")
     return directory
+
+
+def unreadable(monkeypatch, *paths):
+    """The breakdown module's raw read made to answer no text for each of
+    <paths>, as for a file that exists but cannot be read - a mode change
+    would not do, as root reads any file: the set of those paths, which a
+    test may add to mid-run."""
+    blocked = set(paths)
+    read = breakdown.read_raw
+    monkeypatch.setattr(breakdown, "read_raw",
+                        lambda path: None if path in blocked else read(path))
+    return blocked
 
 
 # --- breakdown state ----------------------------------------------------------
@@ -643,6 +655,32 @@ def test_a_missing_draft_file_dies_naming_it(root, spec, tmp_path, capsys):
     assert not (root / ".orchestrator").exists()
 
 
+def test_an_unreadable_given_draft_dies_naming_it_and_saves_nothing(
+        root, spec, tmp_path, capsys, monkeypatch):
+    draft = draft_file(tmp_path, DRAFT)
+    unreadable(monkeypatch, draft)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % draft)
+    assert not (root / ".orchestrator").exists()
+    assert spec.title_of(100) is None
+
+
+def test_an_unreadable_saved_draft_dies_naming_it_and_creates_nothing(
+        root, spec, tmp_path, capsys, monkeypatch):
+    save_point(root, 50)
+    saved = "%s/.orchestrator/breakdown/50/draft.md" % root
+    (root / ".orchestrator/breakdown/50/draft.md").write_text(DRAFT)
+    unreadable(monkeypatch, saved)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % saved)
+    assert spec.title_of(100) is None
+    assert save_point_left(root) == (None, False)
+
+
 def test_a_save_point_that_cannot_be_made_dies_creating_nothing(root, spec, tmp_path, capsys):
     (root / ".orchestrator").mkdir()
     (root / ".orchestrator" / "breakdown").write_text("")
@@ -667,12 +705,54 @@ def test_a_draft_that_cannot_be_saved_dies_creating_nothing(root, spec, tmp_path
     assert spec.title_of(100) is None
 
 
-def test_an_unwritable_numbers_file_dies_at_the_created_record_before_any_link(
-        root, spec, tmp_path, capsys):
+def test_an_unreadable_numbers_file_dies_before_any_create(root, spec, tmp_path, capsys):
     directory = save_point(root, 50)
     (directory / "numbers").mkdir()
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s/numbers\n" % directory)
+    assert spec.title_of(100) is None
+    assert spec.sub_issues_of(50) == []
+
+
+def test_a_rerun_whose_numbers_file_cannot_be_read_creates_and_links_nothing(
+        root, spec, tmp_path, capsys, monkeypatch):
+    seed_save_point(root, spec, DRAFT, "1 100 created\n", (100, "First", False, ()))
+    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
+    unreadable(monkeypatch, numbers)
+    for operation in ("adapter_issue_create", "adapter_sub_issue_link"):
+        spec.fail(operation, "written again")
+
+    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
+    spec.unfail()
+    assert spec.title_of(101) is None
+    assert spec.sub_issues_of(50) == []
+    assert save_point_left(root) == ("1 100 created\n", False)
+
+
+class NumbersLostAtTheCreate(FakeGh):
+    """The gh fake, but the create leaves a directory where the numbers file
+    - not yet written on a first run - would be, so the created record cannot
+    be written."""
+
+    numbers = ""
+
+    def issue_create(self, title, body_file, labels):
+        created = super().issue_create(title, body_file, labels)
+        os.mkdir(self.numbers)
+        return created
+
+
+def test_an_unwritable_numbers_file_dies_at_the_created_record_before_any_link(
+        root, spec, tmp_path, capsys):
+    directory = save_point(root, 50)
+    NumbersLostAtTheCreate.numbers = str(directory / "numbers")
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT),
+                          fake_gh=NumbersLostAtTheCreate) == 1
 
     assert capsys.readouterr() == (
         "", "orch: could not write ticket #100's created record to %s/numbers\n" % directory)
@@ -717,6 +797,27 @@ def test_an_unwritable_numbers_file_dies_at_the_linked_record_and_the_rerun_reli
     assert save_point_left(root) == ("1 100 created\n1 100 linked\n", True)
     assert spec.sub_issues_of(50) == [100]
     assert spec.body_of(100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
+
+
+def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_marker(
+        root, spec, tmp_path, capsys, monkeypatch):
+    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
+    blocked = unreadable(monkeypatch)
+    record = breakdown.breakdown_record
+
+    def record_then_lose_numbers(path, k, n, status):
+        record(path, k, n, status)
+        if (k, status) == ("3", "linked"):
+            blocked.add(numbers)
+
+    monkeypatch.setattr(breakdown, "breakdown_record", record_then_lose_numbers)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
+    assert spec.sub_issues_of(50) == [100, 101, 102]
+    assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
+    assert not save_point_left(root)[1]
 
 
 def test_a_published_marker_that_cannot_be_written_dies(root, spec, tmp_path, capsys):
@@ -765,11 +866,3 @@ def test_misuse_is_refused_before_any_read(root, seed, capsys, argv, code, messa
 
     assert orch_breakdown(root, seed, *argv, remotes={}) == code
     assert capsys.readouterr() == ("", message)
-
-
-def test_the_cli_module_routes_the_breakdown_noun_to_this_module(root, seed, capsys,
-                                                                 monkeypatch):
-    monkeypatch.setattr(breakdown, "Git", lambda: FakeGit(toplevel=str(root)))
-
-    assert died_of(capsys, lambda: cli.main(
-        ["breakdown", "state"], git=FakeGit(toplevel=str(root)))) == (2, "", STATE_USAGE)

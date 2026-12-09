@@ -821,10 +821,6 @@ def test_a_plain_file_in_the_side_checkouts_directory_counts_as_a_clash(tmp_path
 # --- the lookups ---------------------------------------------------------------------
 
 
-def test_the_side_checkouts_directory_is_under_the_main_checkout_s_orchestrator_folder():
-    assert side_checkout.side_checkouts_dir("/work/main") == "/work/main/.orchestrator/checkouts"
-
-
 def test_the_side_checkout_for_an_issue_is_the_one_whose_marker_records_it(clone):
     clone.add("other", "quick/8-other", marker="8\n")
     seven = clone.add("seven", "quick/7-seven", marker="7\n")

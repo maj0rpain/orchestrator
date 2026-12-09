@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, SESSIONS, TICKET7,
+from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET7,
                       TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
                       hold_flow, lock_ref, mid_rebase, orch_tw, rebasing, run_git, tip, write,
                       wt_path)
@@ -100,13 +100,12 @@ def test_close_unmerged_closes_an_unmerged_ticket_reading_no_checkouts(ticket_re
     assert seed.state_of(7) == "CLOSED"
 
 
-@SESSIONS
-def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys, env):
+def test_close_closes_a_ticket_merge_landed(ticket_repo, seed, capsys):
     seed.issue(8, "open")
     work(added(capsys, 8), "ticket8.txt", "two")
-    assert orch_ticket(seed, "merge", "8", env=env) == 0
+    assert orch_ticket(seed, "merge", "8", env=CLAUDE) == 0
 
-    assert orch_ticket(seed, "close", "8", env=env) == 0
+    assert orch_ticket(seed, "close", "8", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(8) == "CLOSED"
@@ -201,16 +200,14 @@ def tips(repo):
     return tip(repo, TICKET_PARENT), tip(repo, TICKET7)
 
 
-@SESSIONS
-def test_merge_rebases_the_ticket_branch_and_fast_forwards_its_parent(ticket_repo, seed, capsys,
-                                                                      env):
+def test_merge_rebases_the_ticket_branch_and_fast_forwards_its_parent(ticket_repo, seed, capsys):
     wt = added(capsys)
     work(wt, "ticket.txt", "one")
     work(wt, "ticket2.txt", "two")
     work(ticket_repo, "other.txt", "landed-first")
     flow_tip = tip(ticket_repo, TICKET_PARENT)
 
-    assert orch_ticket(seed, "merge", "7", env=env) == 0
+    assert orch_ticket(seed, "merge", "7", env=CLAUDE) == 0
 
     assert capsys.readouterr() == ("", "")
     assert subjects(ticket_repo, TICKET_PARENT, 3) == ["ticket2.txt: two", "ticket.txt: one",

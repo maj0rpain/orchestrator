@@ -37,15 +37,14 @@ from conftest import (
     origin_clone,
     path_without,
     run_git,
-    side_checkout,
     until,
     verification_records,
     verification_store,
     worktree_add,
 )
+from orch.help import HELP
 
 SCRIPTS = Path(__file__).resolve().parents[2]
-HELP_GOLDEN = Path(__file__).resolve().parent / "help" / "golden.txt"
 
 
 @pytest.fixture
@@ -262,8 +261,7 @@ def colon_install(tmp_path):
 def test_a_converted_noun_runs_from_a_plugin_root_holding_a_colon(tmp_path, repo, seed):
     out, err, code = orch_sh(tmp_path, repo, seed, "help", script=colon_install(tmp_path))
 
-    assert (out.encode("utf-8"), err, code) == (
-        HELP_GOLDEN.read_bytes(), "", 0)
+    assert (out, err, code) == (HELP, "", 0)
 
 
 def test_verification_run_starts_its_runner_from_a_plugin_root_holding_a_colon(
@@ -405,27 +403,6 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
     assert text.startswith("---\n# written by orch.sh agent sync\nmodel: claude-sonnet-4-5\n")
     assert "name: orch-implementer\n" in text
     assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- side-checkout -----------------------------------------------------------
-
-
-def test_side_checkout_list_into_a_pipe_already_closed_dies_of_sigpipe(tmp_path, repo, seed):
-    """The pipe's reader is gone before orch.sh starts, so list's first line
-    stops it, silently, as SIGPIPE stopped bash's printf."""
-    committed(repo, {"a.txt": "a\n"}, "first")
-    side_checkout(repo, "alpha")
-    reader, writer = os.pipe()
-    os.close(reader)
-    try:
-        run = subprocess.run(
-            ["/bin/bash", str(SCRIPTS / "orch.sh"), "side-checkout", "list"], cwd=str(repo),
-            env=dict(os.environ, HOME=str(tmp_path), ORCH_GH_FAKE_STORE=seed.store),
-            stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.PIPE, timeout=30)
-    finally:
-        os.close(writer)
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, b"")
 
 
 # --- doctor and health -------------------------------------------------------

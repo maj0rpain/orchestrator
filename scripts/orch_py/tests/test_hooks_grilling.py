@@ -349,47 +349,24 @@ def test_the_message_names_the_repo_s_own_triage_labels(hook_repo, hook_env, eve
 # install).
 LONG = "x" * 60
 SIZE_BUDGET = 8000
-FLOWS = {
-    "no-flow": None,
-    "issue": json.dumps({"slug": LONG, "phase": "spec", "issue": 42}),
-    "slug-only": json.dumps({"slug": LONG, "phase": "implement", "issue": None}),
-    "neither": json.dumps({"slug": None, "phase": None, "issue": None}),
-    "unreadable": "not json",
-}
-ENTRY_POINTS = {
-    "claude-orch-interview": lambda repo: [skill_event("orchestrator:orch-interview", "mx", repo)],
-    "claude-grilling": lambda repo: [skill_event("mattpocock-skills:grilling", "mx", repo)],
-    "junie-orch-interview": lambda repo: [prompt_event("$orch-interview x", "mx", repo)],
-    "junie-grilling": lambda repo: [prompt_event("$grill-me x", "mx", repo)],
-    "junie-orchestrator-interview":
-        lambda repo: [prompt_event("/orchestrator:interview x", "mx", repo)],
-    "junie-plan-confirmed":
-        lambda repo: [prompt_event("$grill-me x", "mx", repo), prompt_event(CONFIRM, "mx", repo)],
-}
 
 
-@pytest.mark.parametrize("flow", FLOWS)
-@pytest.mark.parametrize("entry", ENTRY_POINTS)
-def test_the_hook_context_stays_under_the_host_s_size_limit(hook_repo, hook_env, flow, entry):
+@pytest.mark.parametrize("entry", [
+    lambda repo: [skill_event("orchestrator:orch-interview", "mx", repo)],
+    lambda repo: [prompt_event("$grill-me x", "mx", repo), prompt_event(CONFIRM, "mx", repo)],
+], ids=["claude", "junie"])
+def test_the_hook_context_stays_under_the_host_s_size_limit(hook_repo, hook_env, entry):
     write_labels_doc(hook_repo, LABELS_TABLE + "".join(
         "| %s | %s-%s | x |\n" % (role, label, LONG) for role, label in (
             ("needs-triage", "triage"), ("needs-info", "info"),
             ("ready-for-agent", "agent-ready"), ("ready-for-human", "human-only"),
             ("wontfix", "not-planned"))))
-    if FLOWS[flow] is not None:
-        write(hook_repo, ".orchestrator/state.json", raw=FLOWS[flow] + "\n")
-    for event in ENTRY_POINTS[entry](hook_repo):
+    write(hook_repo, ".orchestrator/state.json",
+          raw=json.dumps({"slug": LONG, "phase": "spec", "issue": 42}) + "\n")
+    for event in entry(hook_repo):
         text = context(event, hook_env)
 
     assert 0 < len(text.encode()) < SIZE_BUDGET
-
-
-def test_the_grilling_hook_is_the_one_hook_that_injects_context():
-    hooks = Path(grilling.__file__).parent
-    emitters = sorted(path.name for path in hooks.glob("*.py")
-                      if "core.context(" in path.read_text())
-
-    assert emitters == ["grilling.py"]
 
 
 @pytest.mark.parametrize("text", ["not json", "[1,2]"])

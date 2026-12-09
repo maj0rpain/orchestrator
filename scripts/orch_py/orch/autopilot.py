@@ -43,15 +43,16 @@ from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, 
                                     pause_held, pause_put, usage_pause_file)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
-                         file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
-                         read_raw, read_text, rm_f, stderr_write, stdout_write, subshell,
-                         temp_text_file, warn)
+from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
+                         die, exit_status, file_write_atomic, is_positive_int, lines_of,
+                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, subshell, temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
-from orch.gh import (GhFailed, OpenPr, Pool, Unparsed, adapter_of, any_labels_phrase, claim_ref,
-                     gh_die, gh_issue_not_found, gh_or_die, gh_reason, label_listed, pools_parse)
+from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
+                     any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
+                     gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required, recorded_issue)
@@ -74,7 +75,8 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
 from orch.triage_labels import TriageLabels
-from orch.trust import issue_check, trust_filter_prs, writer_text
+from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
+                        writer_text)
 
 
 # --- the noun -------------------------------------------------------------------
@@ -138,11 +140,13 @@ class Autopilot:
     def lookup(self, name: str) -> Tuple[str, str]:
         """The key orchestrator.autopilot.<name> - local config, then global
         - and where it came from, local, global or unset: ("", "unset") when
-        neither holds it. Never validates. Each scope is read once."""
+        neither holds it. Never validates. Each scope is read once, global
+        only once local lacks a key, and a scope git cannot read dies
+        naming it."""
         key = SETTING_PREFIX + name
         for scope in ("local", "global"):
             if scope not in self._config:
-                self._config[scope] = self.git.config_regexp(scope, SETTING_PATTERN)
+                self._config[scope] = config_scope_read_or_die(self.git, scope, SETTING_PATTERN)
             if key in self._config[scope]:
                 return self._config[scope][key], scope
         return "", "unset"
@@ -307,28 +311,50 @@ def start_verb(ap: Autopilot, issue: str, plan_file: str) -> int:
     return 0
 
 
-def verdict(gh, triage, n: int, row: Optional[Tuple[str, List[str]]] = None) -> str:
+def verdict(gh, triage, n: int, row: Optional[CandidateRow] = None) -> str:
     """The quick autopilot's verdict on issue #n, bash autopilot_verdict:
     `eligible <none|move|override>` or `skip <reason>`, the first exclusion
     in the fixed order (closed, missing, untrusted, phase, wontfix,
-    needs-info, ticket, untriaged-finding). Only an issue read here - one
-    with no listed <row>, its state and labels - can be `missing`, on gh's
-    not-found reason. <triage> names the repo's triage labels. Writes
-    nothing; dies on any other failed read."""
-    if row is None:
-        try:
-            row = gh.issue_state_labels(n)
-        except GhFailed as failed:
-            if gh_issue_not_found(failed.stderr):
-                return "skip missing"
-            die("could not read issue #%d: %s" % (n, gh_reason(failed.stderr)))
-    state, labels = row
-    if state != "OPEN":
-        return "skip closed"
+    needs-info, ticket, untriaged-finding). A listed <row> carries every
+    field the verdict reads, so it reads nothing. With no row the issue is
+    read on its own - its state and labels, then its authorship, then its
+    parent, each only once the exclusions before it let the issue through -
+    and only it can be `missing`, on gh's not-found reason. <triage> names
+    the repo's triage labels. Writes nothing; dies on any other failed
+    read."""
+    if row is not None:
+        return exclusions(
+            triage, row.state, row.labels,
+            lambda: authorship_check(row.author, row.association, row.editor, row.renamer),
+            lambda: row.parent)
     try:
-        untrusted = issue_check(gh, n)
+        state, labels = gh.issue_state_labels(n)
+    except GhFailed as failed:
+        if gh_issue_not_found(failed.stderr):
+            return "skip missing"
+        die("could not read issue #%d: %s" % (n, gh_reason(failed.stderr)))
+    return exclusions(triage, state, labels, lambda: trust_read(gh, n),
+                      lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
+
+
+def trust_read(gh, n: int) -> Optional[Untrusted]:
+    """issue_check on issue #n, dying when its authorship read fails."""
+    try:
+        return issue_check(gh, n)
     except GhFailed as failed:
         die("could not check the trust of issue #%d: %s" % (n, gh_reason(failed.stderr)))
+
+
+def exclusions(triage, state: str, labels: List[str],
+               untrusted_of: Callable[[], Optional[Untrusted]],
+               parent_of: Callable[[], Optional[int]]) -> str:
+    """The verdict on an issue in <state> carrying <labels>, its exclusions
+    in the fixed order after `missing`. <untrusted_of> answers who made it
+    untrusted, or None, and <parent_of> its parent's number, or None; each is
+    called only once the exclusions before it let the issue through."""
+    if state != "OPEN":
+        return "skip closed"
+    untrusted = untrusted_of()
     if untrusted is not None:
         return "skip untrusted " + untrusted.writer
     phases = phase_labels_in(labels)
@@ -337,7 +363,7 @@ def verdict(gh, triage, n: int, row: Optional[Tuple[str, List[str]]] = None) -> 
     for role in ("wontfix", "needs-info"):
         if label_listed(labels, triage.label(role)):
             return "skip " + role
-    parent = gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n)
+    parent = parent_of()
     if parent:
         return "skip ticket #%d" % parent
     # A filed finding finding triage has not yet triaged: the issue triage gate.
@@ -354,16 +380,17 @@ def candidates_verb(ap: Autopilot, mode: str, limit: int, issues: List[int]) -> 
     """`autopilot candidates`: one line per issue, `<n> <verdict>` - the
     issues named, in the order named, each read on its own; or with --all
     and --limit <k> every open issue, oldest first, from one listing whose
-    rows give each verdict its state and labels, --limit keeping the first
-    k eligible lines. Every read comes before the first line is printed, so
-    a failed read leaves no partial list. It writes nothing."""
+    rows carry every field each verdict reads, so no issue is read on its
+    own, --limit keeping the first k eligible lines. Every read comes before
+    the first line is printed, so a failed read leaves no partial list. It
+    writes nothing."""
     gh = ap.gh_of()
     triage = TriageLabels(lambda: ap.root)
-    rows: Mapping[int, Tuple[str, List[str]]] = {}
+    rows: Mapping[int, CandidateRow] = {}
     if mode != "named":
-        listed = gh_or_die("list the open issues", gh.issues_open_rows)
+        listed = gh_or_die("list the open issues", gh.issues_open_candidate_rows)
         issues = [row.number for row in listed]
-        rows = {row.number: (row.state, row.labels) for row in listed}
+        rows = {row.number: row for row in listed}
     report, eligible = [], 0
     for n in issues:
         if mode == "limit" and eligible >= limit:
@@ -535,8 +562,8 @@ def sync_dropped_verb(ap: Autopilot, path: str) -> int:
     """`autopilot sync-dropped <file>`: the dropped-intent stop, <file>
     listing the intents the resolver dropped. The auto-sync setting picks
     the comment's what-happens-next wording; the merge is pushed, so a bad
-    value never kills the stop: its refusal is the warning, and the stop
-    takes false."""
+    value, or a config scope git cannot read, never kills the stop: its
+    refusal is the warning, and the stop takes false."""
     text = file_text("dropped-intents", path)
     issue = flow_issue(ap)
     try:

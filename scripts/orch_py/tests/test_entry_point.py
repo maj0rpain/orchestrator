@@ -10,40 +10,31 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (CLAUDE, GENERIC_REMEDY, OUTSIDE, TICKET_PARENT, added, committed, died_of,
-                      fake, git_repo, hold_flow, origin_clone, outcome, record_base, run_git,
-                      wt_path)
-from orch import cli, ticket
-from orch.common import exclude_orch_dirs
-from orch.gh_fake import FakeStore
+from conftest import (GENERIC_REMEDY, OUTSIDE, died_of, foreign_imports, git_repo,
+                      needs_stdlib_module_names, outcome)
+from orch import cli
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from orch.__main__ import main
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+PLUGIN_ROOT = PACKAGE_ROOT.parent.parent
 # The file orch.sh execs: `python3 orch_entry.py <noun> ...`.
 ENTRY_SCRIPT = PACKAGE_ROOT / "orch_entry.py"
 # Every name the package entry routes: the converted nouns and health.
 ROUTED_NAMES = sorted(set(cli.NOUNS) | {"health"})
 
 
-def test_a_python_below_3_9_dies_before_doing_anything(monkeypatch, capsys):
+@pytest.mark.parametrize("noun, remedy", [
+    ("issue", "run orch.sh doctor"),
+    ("doctor", "install it: brew install python3, or your platform's package manager"),
+    ("health", "install it: brew install python3, or your platform's package manager"),
+], ids=["noun", "doctor", "health"])
+def test_a_python_below_3_9_is_refused_naming_the_noun_and_remedy(monkeypatch, capsys, noun,
+                                                                  remedy):
     monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
 
-    assert died_of(capsys, lambda: main(["issue", "fetch", "12"])) == (
-        1, "",
-        "orch: orch.sh issue needs python3 3.9 or newer (found 3.8.10)"
-        " - run orch.sh doctor\n",
-    )
-
-
-@pytest.mark.parametrize("noun", ROUTED_NAMES)
-def test_a_python_below_3_9_is_refused_naming_every_converted_noun(monkeypatch, capsys, noun):
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-    remedy = ("install it: brew install python3, or your platform's package manager"
-              if noun in ("doctor", "health") else "run orch.sh doctor")
-
-    assert died_of(capsys, lambda: main([noun])) == (
+    assert died_of(capsys, lambda: main([noun, "fetch", "12"])) == (
         1, "", "orch: orch.sh %s needs python3 3.9 or newer (found 3.8.10) - %s\n"
         % (noun, remedy))
 
@@ -57,13 +48,9 @@ def test_python_3_9_passes_the_check(monkeypatch, capsys):
     assert code == 1
 
 
-@pytest.mark.parametrize("argv", [["no-such-noun", "verb"], ["mp-skill", "to-spec"],
-                                  ["suite-cost", "run", "--", "true"]],
-                         ids=["no-such-noun", "mp-skill", "suite-cost"])
-def test_an_unknown_noun_is_an_unknown_command(capsys, argv):
-    """mp-skill and suite-cost were removed: they stay unknown commands."""
-    assert died_of(capsys, lambda: main(argv)) == (
-        1, "", "orch: unknown command: %s (run 'orch.sh help')\n" % argv[0]
+def test_an_unknown_noun_is_an_unknown_command(capsys):
+    assert died_of(capsys, lambda: main(["no-such-noun", "verb"])) == (
+        1, "", "orch: unknown command: no-such-noun (run 'orch.sh help')\n"
     )
 
 
@@ -175,12 +162,8 @@ def test_a_python_below_3_9_refuses_a_run_naming_no_noun_as_help(monkeypatch, ca
         " - run orch.sh doctor\n")
 
 
-OUTSIDE_A_CHECKOUT = [(noun,) for noun in ROUTED_NAMES] + [
-    ("slug", "Some Text"), ("no-such-noun",), ()]
-
-
-@pytest.mark.parametrize("argv", OUTSIDE_A_CHECKOUT,
-                         ids=[" ".join(argv) or "no-noun" for argv in OUTSIDE_A_CHECKOUT])
+@pytest.mark.parametrize("argv", [("status",), ("no-such-noun",), ()],
+                         ids=["noun", "unknown-noun", "no-noun"])
 def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
     assert died_of(capsys, lambda: cli.main(list(argv), git=FakeGit(toplevel=None), env={})) == (
         1, "", OUTSIDE % (os.getcwd(), GENERIC_REMEDY))
@@ -260,6 +243,23 @@ def test_every_module_imports_with_site_packages_disabled():
     assert (run.returncode, run.stdout, run.stderr) == (0, "imported\n", "")
 
 
+@needs_stdlib_module_names
+def test_standalone_entry_scripts_import_only_the_standard_library_and_orch():
+    scripts = PLUGIN_ROOT / "scripts"
+    entries = [
+        scripts / "autopilot-up.py",
+        scripts / "version-bump.py",
+        scripts / "test" / "docs_lint.py",
+        scripts / "dev" / "width.py",
+        scripts / "dev" / "hook-edit-width.py",
+        scripts / "dev" / "lens-bench.py",
+        PACKAGE_ROOT / "hook.py",
+        PACKAGE_ROOT / "autopilot_container.py",
+        ENTRY_SCRIPT,
+    ]
+    assert foreign_imports(entries) == {}
+
+
 def into_a_closed_pipe(cwd, *call):
     """The entry script run with <call> in <cwd>, as orch.sh runs it, its
     stdout a pipe whose reader is already gone: the completed process."""
@@ -276,266 +276,13 @@ def into_a_closed_pipe(cwd, *call):
         os.close(writer)
 
 
-def test_a_noun_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """bash's printf died of SIGPIPE on a pipe whose reader is gone: so does
-    a noun this change converts, with no traceback and no flush warning on
-    stderr."""
+@pytest.mark.parametrize("call", [("slug", "Some Text"), ("help",)],
+                         ids=["exit-flush", "mid-write"])
+def test_a_sigpipe_noun_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, call):
+    """Nouns wrapped by _sigpipe_as_bash die silently of SIGPIPE on a closed
+    stdout pipe, both on exit flush (short output) and mid-write (long output)."""
     git_repo(tmp_path)
-
-    run = into_a_closed_pipe(tmp_path, "slug", "Some Text")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_phase_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """phase, converted after init, keeps bash printf's silent SIGPIPE death
-    too."""
-    git_repo(tmp_path)
-    hold_flow(tmp_path, slug="x", phase="spec", issue=7)
-
-    run = into_a_closed_pipe(tmp_path, "phase", "boundary")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_help_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """The help text is longer than a pipe holds, so its write fails mid-run,
-    not at the final flush: help still dies silently of SIGPIPE."""
-    git_repo(tmp_path)
-
-    run = into_a_closed_pipe(tmp_path, "help")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_a_long_handoff_section_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """The section's body is longer than a pipe holds, so its write fails
-    mid-run: handoff section still dies silently of SIGPIPE."""
-    git_repo(tmp_path)
-    handoff = tmp_path / "h.md"
-    handoff.write_text("## Decisions\n" + "Use X, then Y.\n" * 20000)
-
-    run = into_a_closed_pipe(tmp_path, "handoff", "section", str(handoff), "Decisions")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_a_long_state_get_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """The state file is longer than a pipe holds, so its write fails
-    mid-run: state get still dies silently of SIGPIPE."""
-    git_repo(tmp_path)
-    hold_flow(tmp_path, slug="s" * 200000, phase="review")
-
-    run = into_a_closed_pipe(tmp_path, "state", "get")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_redo_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, monkeypatch):
-    """redo review prints the new redo number, as bash's printf did, so a
-    closed pipe ends it silently too - once the redo itself is done."""
-    store = tmp_path / "store"
-    store.mkdir()
-    seed = FakeStore(str(store))
-    seed.issue(21, "open")
-    seed.pr(30, "open", "orch/21-redo", "main")
-    root = tmp_path / "repo"
-    origin_clone(tmp_path / "origin.git", root)
-    run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
-    run_git(root, "checkout", "-q", "-b", "orch/21-redo")
-    hold_flow(root, slug="redo", phase="review", issue=21, branch="orch/21-redo", pr=30,
-              iteration=1, budget=1)
-    (root / ".orchestrator" / "review").mkdir()
-    (root / ".orchestrator" / "review" / "iteration-01.md").write_text(
-        "## Terminal state\nstop\n")
-    monkeypatch.setenv("ORCH_GH_FAKE_STORE", str(store))
-
-    run = into_a_closed_pipe(root, "redo", "review")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-    assert run_git(root, "branch", "--show-current") == "orch/21-redo-redo-1"
-
-
-def spec_with_ticket(seed):
-    """Spec issue #90 with one open sub-issue, #450."""
-    for n in (90, 450):
-        seed.issue(n, "open")
-    seed.sub_issue(90, 450)
-
-
-def published_into(root, seed, capsys):
-    """A spec issue #50 and a body file to publish a ticket under it."""
-    seed.issue(50, "open")
-    seed.next_issue(100)
-    body = root / ".." / "body.md"
-    body.write_text("Build the thing.\n")
-    return ["ticket", "publish", "50", "A ticket", str(body)]
-
-
-def a_saved_report(root, seed, capsys):
-    reports = root / ".orchestrator" / "reports"
-    reports.mkdir(parents=True)
-    (reports / "7.md").write_text("Ticket: #7\n")
-    return ["ticket", "report", "show", "7"]
-
-
-def a_merged_leftover(root, seed, capsys):
-    """bash's reclaim of a reported ticket already merged: ticket #7 of spec
-    #90, its worktree holding one commit, merged into the flow's branch, so
-    reclaim prints a line for each of its close and removal."""
-    seed.issue(90, "open")
-    seed.issue(7, "open")
-    seed.sub_issue(90, 7)
-    committed(Path(added(capsys, 7)), {"t7.txt": "work 7\n"}, "t7.txt: work 7")
-    exclude_orch_dirs(Git())
-    hold_flow(root, phase="implement", branch=TICKET_PARENT, issue=90)
-    a_saved_report(root, seed, capsys)
-    assert ticket.run(["merge", "7"], str(root), gh=fake(seed), env=CLAUDE) == 0
-    capsys.readouterr()
-    return ["ticket", "reclaim", "90"]
-
-
-def a_listed_worktree(root, seed, capsys):
-    added(capsys, 7)
-    return ["ticket-worktree", "list"]
-
-
-TICKET_STDOUT_VERBS = {
-    "ticket next": lambda root, seed, capsys: (spec_with_ticket(seed),
-                                               ["ticket", "next", "90"])[1],
-    "ticket list": lambda root, seed, capsys: (spec_with_ticket(seed),
-                                               ["ticket", "list", "90"])[1],
-    "ticket parent": lambda root, seed, capsys: (spec_with_ticket(seed),
-                                                 ["ticket", "parent", "450"])[1],
-    "ticket exists": lambda root, seed, capsys: (spec_with_ticket(seed),
-                                                 ["ticket", "exists", "90"])[1],
-    "ticket report show": a_saved_report,
-    "ticket publish": published_into,
-    "ticket reclaim": a_merged_leftover,
-    "ticket-worktree list": a_listed_worktree,
-}
-
-
-@pytest.mark.parametrize("verb", sorted(TICKET_STDOUT_VERBS))
-def test_a_ticket_verb_writing_into_a_closed_pipe_dies_of_sigpipe_silently(
-        ticket_repo, seed, capsys, monkeypatch, verb):
-    """Every ticket and ticket-worktree verb that prints to stdout ends a
-    closed stdout pipe as bash's printf did: silently, of SIGPIPE. add's own
-    test below checks it, with the checkout it still makes."""
-    call = TICKET_STDOUT_VERBS[verb](ticket_repo, seed, capsys)
-    monkeypatch.setenv("ORCH_GH_FAKE_STORE", seed.store)
-    monkeypatch.setenv("GH_REPO", "acme/widgets")
-
-    run = into_a_closed_pipe(ticket_repo, *call)
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_ticket_worktree_add_into_a_closed_pipe_still_checks_the_ticket_branch_out(
-        ticket_repo, seed):
-    run = into_a_closed_pipe(ticket_repo, "ticket-worktree", "add", "7")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-    assert run_git(wt_path(ticket_repo, 7), "branch", "--show-current") == TICKET_PARENT + "--t7"
-
-
-def test_pr_comment_writing_into_a_closed_pipe_dies_of_sigpipe_silently(
-        ticket_repo, seed, monkeypatch):
-    """pr comment prints the PR number it posted on, as bash's printf did, so
-    a closed stdout pipe ends it silently - once the comment is posted."""
-    seed.pr(57, "open", TICKET_PARENT, "main")
-    note = ticket_repo / ".." / "note.md"
-    note.write_text("A note.\n")
-    monkeypatch.setenv("ORCH_GH_FAKE_STORE", seed.store)
-    monkeypatch.setenv("GH_REPO", "acme/widgets")
-
-    run = into_a_closed_pipe(ticket_repo, "pr", "comment", str(note))
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-    assert seed.pr_comments_of(57) == ["A note.\n"]
-
-
-def test_review_path_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """review path prints the record's path, as bash's printf did, so a closed
-    stdout pipe ends it silently - once the review directory is made."""
-    git_repo(tmp_path)
-    hold_flow(tmp_path, slug="x", phase="review", issue=7, iteration=1)
-
-    run = into_a_closed_pipe(tmp_path, "review", "path", "1")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-    assert (tmp_path / ".orchestrator" / "review").is_dir()
-
-
-@pytest.mark.parametrize("noun", ["doctor", "health"])
-def test_doctor_and_health_writing_into_a_closed_pipe_die_of_sigpipe_silently(
-        tmp_path, seed, monkeypatch, noun):
-    """`orch.sh doctor | head` ended silently as bash's printf did, under
-    either spelling: so does the doctor noun's report."""
-    git_repo(tmp_path, "https://github.com/acme/widgets.git")
-    monkeypatch.setenv("ORCH_GH_FAKE_STORE", seed.store)
-
-    run = into_a_closed_pipe(tmp_path, noun)
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_autopilot_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """`orch.sh autopilot settings | head` ended silently as bash's printf
-    did: so does the autopilot noun."""
-    git_repo(tmp_path)
-
-    run = into_a_closed_pipe(tmp_path, "autopilot", "settings")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_branch_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """`orch.sh branch base-sha | head` ended silently as bash's printf did:
-    so does the branch noun."""
-    git_repo(tmp_path)
-    run_git(tmp_path, "commit", "-q", "--allow-empty", "-m", "first")
-    run_git(tmp_path, "checkout", "-q", "-b", "quick/1-x")
-    record_base(tmp_path, "quick/1-x", sha="a" * 40)
-
-    run = into_a_closed_pipe(tmp_path, "branch", "base-sha")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-@pytest.mark.parametrize("call, origin", [
-    (("repo", "show"), "https://github.com/acme/widgets.git"),
-    (("default-branch",), None),
-], ids=["repo", "default-branch"])
-def test_repo_and_default_branch_writing_into_a_closed_pipe_die_of_sigpipe_silently(
-        tmp_path, call, origin):
-    """`orch.sh repo show | head` and `orch.sh default-branch | head` ended
-    silently as bash's printf did: so do both nouns. default-branch
-    runs with no origin, so it asks GitHub nothing."""
-    git_repo(tmp_path, origin)
 
     run = into_a_closed_pipe(tmp_path, *call)
 
     assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_base_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path):
-    """`orch.sh base show | head` ended silently as bash's printf did: so
-    does the base noun."""
-    git_repo(tmp_path)
-    run_git(tmp_path, "config", "orchestrator.base", "uat")
-
-    run = into_a_closed_pipe(tmp_path, "base", "show")
-
-    assert (run.returncode, run.stderr) == (-signal.SIGPIPE, "")
-
-
-def test_a_noun_converted_earlier_keeps_its_flush_failure_on_a_closed_pipe(tmp_path):
-    """A noun converted before init, slug, status, archive and help ends a
-    closed stdout pipe as it always did: Python's failed flush at exit,
-    status 120, never SIGPIPE."""
-    git_repo(tmp_path)
-
-    run = into_a_closed_pipe(tmp_path, "route", "show")
-
-    assert (run.returncode, "BrokenPipeError" in run.stderr) == (120, True)

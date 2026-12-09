@@ -97,9 +97,9 @@ class Flow:
 def _flow_branches(flow: Flow, next_redo: str) -> str:
     """The closing's two cases beside an active flow, the flow named by
     whatever state.json holds: its issue, else its slug with "has no issue
-    yet", else neither; plus its phase, where a null phase is a flow init
-    just started. Only state that cannot be read leaves it unnamed, with no
-    phase claimed."""
+    yet", else neither; plus its phase. Init seeds the phase, so a null or
+    missing one comes only from an older or hand-edited state.json. Only
+    state that cannot be read leaves it unnamed, with no phase claimed."""
     flow_at = "at phase " + flow.phase if flow.phase else "just started"
     if not flow.readable:
         named, subject = "a flow is active in this checkout", "that flow's own work"

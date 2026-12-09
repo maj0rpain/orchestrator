@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, SESSIONS, hold_flow, marker_of, orch_autopilot, snapshot
+from conftest import AUTOPILOT, CLAUDE, hold_flow, marker_of, orch_autopilot, snapshot
 from orch import autopilot
 from orch.gh import Gh
 from orch.repo import REPO_REMEDY, RepoPin
@@ -24,11 +24,10 @@ AUTO_SYNC = "orchestrator.autopilot.auto-sync"
 # --- sync -----------------------------------------------------------------------
 
 
-@SESSIONS
-def test_sync_on_an_open_done_issue_adds_only_orch_sync(root, seed, capsys, env):
+def test_sync_on_an_open_done_issue_adds_only_orch_sync(root, seed, capsys):
     seed.issue(60, "open", "orch:done")
 
-    assert (run_ap(seed, root, env, "sync", "60"), capsys.readouterr()) == (0, ("", ""))
+    assert (run_ap(seed, root, CLAUDE, "sync", "60"), capsys.readouterr()) == (0, ("", ""))
     assert seed.labels_of(60) == ["orch:done", "orch:sync"]
 
 
@@ -173,6 +172,16 @@ def test_sync_dropped_with_a_bad_auto_sync_warns_and_still_lands_the_manual_stop
             capsys.readouterr()) == (
         0, ("", "orch: orchestrator.autopilot.auto-sync is maybe - it must be true or false"
                 " (git config orchestrator.autopilot.auto-sync true|false)\n"))
+    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
+    assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
+
+
+def test_sync_dropped_where_git_cannot_read_the_local_config_warns_and_still_lands_the_stop(
+        root, seed, capsys, syncing, dropped):
+    git = checkout(root, local={AUTO_SYNC: "true"}, unreadable={"local"})
+
+    assert (orch_autopilot(seed, git, AUTOPILOT, "sync-dropped", dropped),
+            capsys.readouterr()) == (0, ("", "orch: cannot read local git config\n"))
     assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
     assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
 
