@@ -30,6 +30,7 @@ from orch.common import (
     plain_number,
     state_word,
     temp_text_file,
+    trim,
     warn,
 )
 from orch.filed_finding import finding_untriaged, review_labels
@@ -238,13 +239,15 @@ class Issue:
 
     def publish(self, args: List[str]) -> int:
         """The publishing boundary a spec and a quick implementation call:
-        files the issue under the ready-for-agent role's label, then reads
-        its title and labels back - one retry on a mismatch or a failed read,
-        a second failure dying naming the issue, so a half-published spec
-        never reaches the next step - and prints its number."""
+        files the issue, its title trimmed as GitHub stores it, under the
+        ready-for-agent role's label, then reads its title and labels back -
+        one retry on a mismatch or a failed read, a second failure dying
+        naming the issue, so a half-published spec never reaches the next
+        step - and prints its number."""
         if len(args) != 2:
             die("usage: orch.sh issue publish <title> <body-file>")
-        title, body_file = args
+        # GitHub stores the title trimmed: the read-back compares against that.
+        title, body_file = trim(args[0]), args[1]
         if not title:
             die("the title is empty")
         check_body_file(body_file)

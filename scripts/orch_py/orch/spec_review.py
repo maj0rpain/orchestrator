@@ -260,9 +260,11 @@ NUDGE = (" - end your turn on one plain-text reply, no tool call: the view above
 UNATTENDED_TAIL = " - unattended: not a turn-final reply; go straight on to apply"
 
 def view_path(directory: str, env: Mapping[str, str]) -> str:
-    """<directory>/view.md's absolute path - <directory> taken from the
-    working directory, as bash's $PWD names it, when relative; symlinks left
-    as named."""
+    """<directory>/view.md's path - <directory> taken from the working
+    directory, as bash's $PWD names it, when relative; symlinks left as
+    named. Absolute, but for a relative <directory> from a removed working
+    directory with no absolute PWD: that one is led by working_directory's
+    stand-in, DELETED_DIRECTORY, not a path."""
     if directory.startswith("/"):
         return directory + "/view.md"
     return "%s/%s/view.md" % (working_directory(env), directory)

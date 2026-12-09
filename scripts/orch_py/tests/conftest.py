@@ -47,9 +47,19 @@ from protocol_bound import (pytest_configure, pytest_exception_interact,  # noqa
 
 # A gh failure's stderr: its first line is the reason a message names.
 GH_502 = "HTTP 502: Bad Gateway\nsecond line"
+# The ASCII whitespace GitHub trims from an issue title's ends, and a
+# non-ASCII space (U+00A0) it keeps: a title padded with each.
+ASCII_SPACE = " \t\n\r\v\f"
+NBSP = "\u00a0"
 # The root of the checkout a test runs in when it needs no file there: no
 # triage-labels doc, so every role is its own label.
 CHECKOUT = "/nonexistent/checkout"
+# The line orch.sh dies with outside a checkout: its directory, then its
+# remedy, the place to cd into.
+OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
+           " a mktemp path is for files, not the working directory\n")
+# OUTSIDE's remedy when no checkout is known to send the caller back to.
+GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 # The variables naming a git config file other than $HOME's, unset so a test's
 # HOME holds the only global config git reads or writes.
 GLOBAL_CONFIG = ("GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME")

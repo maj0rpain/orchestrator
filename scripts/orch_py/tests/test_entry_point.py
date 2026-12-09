@@ -10,8 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (CLAUDE, TICKET_PARENT, added, committed, died_of, fake, git_repo,
-                      hold_flow, outcome, record_base, run_git, wt_path)
+from conftest import (CLAUDE, GENERIC_REMEDY, OUTSIDE, TICKET_PARENT, added, committed, died_of,
+                      fake, git_repo, hold_flow, origin_clone, outcome, record_base, run_git,
+                      wt_path)
 from orch import cli, ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeStore
@@ -182,9 +183,45 @@ OUTSIDE_A_CHECKOUT = [(noun,) for noun in ROUTED_NAMES] + [
                          ids=[" ".join(argv) or "no-noun" for argv in OUTSIDE_A_CHECKOUT])
 def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
     assert died_of(capsys, lambda: cli.main(list(argv), git=FakeGit(toplevel=None), env={})) == (
-        1, "", "orch: not inside a git repository (%s) - cd into the repo's checkout (its root"
-        " or a worktree) and run orch.sh there; a mktemp path is for files, not the working"
-        " directory\n" % os.getcwd())
+        1, "", OUTSIDE % (os.getcwd(), GENERIC_REMEDY))
+
+
+def removed_directory(monkeypatch, tmp_path):
+    """A directory under <tmp_path> this process changed into and then
+    removed: its path."""
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    monkeypatch.chdir(gone)
+    gone.rmdir()
+    return str(gone)
+
+
+def test_from_a_removed_directory_the_line_names_it_as_pwd_does(capsys, monkeypatch, tmp_path):
+    gone = removed_directory(monkeypatch, tmp_path)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
+        1, "", OUTSIDE % (gone, GENERIC_REMEDY))
+
+
+@pytest.mark.parametrize("env", [{}, {"PWD": "gone"}], ids=["no-pwd", "relative-pwd"])
+def test_from_a_removed_directory_without_an_absolute_pwd_the_line_names_a_stand_in(
+        capsys, monkeypatch, tmp_path, env):
+    removed_directory(monkeypatch, tmp_path)
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
+        1, "", OUTSIDE % ("a deleted directory", GENERIC_REMEDY))
+
+
+def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
+        capsys, monkeypatch, tmp_path):
+    checkout = tmp_path / "checkout"
+    git_repo(checkout)
+    gone = removed_directory(monkeypatch, tmp_path)
+    env = {"PWD": gone, "OLDPWD": str(checkout)}
+
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
+        1, "", OUTSIDE % (gone, "the checkout you came from, %s,"
+                          % os.path.realpath(str(checkout))))
 
 
 @pytest.mark.parametrize("noun", ["state", "route"], ids=["sigpipe-noun", "other-noun"])
@@ -303,7 +340,7 @@ def test_redo_writing_into_a_closed_pipe_dies_of_sigpipe_silently(tmp_path, monk
     seed.issue(21, "open")
     seed.pr(30, "open", "orch/21-redo", "main")
     root = tmp_path / "repo"
-    git_repo(root, "https://github.com/acme/widgets.git")
+    origin_clone(tmp_path / "origin.git", root)
     run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
     run_git(root, "checkout", "-q", "-b", "orch/21-redo")
     hold_flow(root, slug="redo", phase="review", issue=21, branch="orch/21-redo", pr=30,

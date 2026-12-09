@@ -125,12 +125,14 @@ def audit_file(args: List[str], gh, git) -> int:
     Every check - the title, the finding file, the category, the locations, a
     reference to a report's numbering in the title or the finding, HEAD's SHA
     and the round trip of the rendered body - comes before any GitHub read or
-    write. An open issue with exactly the title files nothing: its number is
-    printed, with the already-open line on stderr, and the exit is 0."""
+    write. The title is trimmed first, as GitHub stores it. An open issue
+    with exactly that title files nothing: its number is printed, with the
+    already-open line on stderr, and the exit is 0."""
     usage = audit_file_usage()
     if not args:
         die(usage)
-    title = args[0]
+    # GitHub stores the title trimmed: the open-title match compares against that.
+    title = trim(args[0])
     category, finding_file, locations = "", "", []
     for flag, value in finding_flags_parse(
             usage, ("--category", "--finding-file", "--location"), args[1:]):
@@ -626,10 +628,10 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
     if location_field is None:
         die("ranked.md line %d: finding %d has no Location:" % (line, n))
     location_at = finding.at("Location", line)
-    entries = list_split(location_field)
-    if not entries:
+    locations = list_lines(location_field)
+    if not locations:
         die("%s: finding %d has no location" % (location_at, n))
-    for location in list_lines(location_field):
+    for location in locations:
         if not finding_location_ok(location):
             die("%s: finding %d's location '%s' is not <file>:<line> or <file>:<start>-<end>"
                 % (finding.location_where.get(location) or location_at, n, location))
@@ -644,7 +646,7 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
                 " field in the ranked block" % (finding.at(label, line), n, label, found[0],
                                                 found[1], ALONE))
     finding.title, finding.category = title, category
-    finding.locations = [location for entry in entries for location in entry.split("\n")]
+    finding.locations = locations
     overlaps = finding.field("Overlaps")
     if overlaps is None:
         return
@@ -878,7 +880,7 @@ def audit_report(argv: List[str]) -> int:
         die(audit_usage())
     directory, out = argv
     audit_run = ranked_read(directory)
-    outdir = out.rpartition("/")[0] if "/" in out else "."
+    outdir = os.path.dirname(out) or "."
     if not os.path.isdir(outdir):
         die("the directory for the report does not exist: %s" % outdir)
     if os.path.isdir(out):

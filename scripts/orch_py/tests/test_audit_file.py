@@ -16,8 +16,8 @@ from orch import audit
 from orch.filed_finding import FILED_CATEGORY_NAMES
 from orch.git import FakeGit
 from conftest import (
-    AUDIT_FIXTURES, AUDIT_USAGE, GH_502, edit, fake, labels_doc, orch_audit, snapshot,
-    write_files, write_labels_doc,
+    ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
+    snapshot, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -161,6 +161,53 @@ def test_an_open_issue_with_the_title_files_nothing_and_prints_its_number(
     assert snapshot(store) == before
 
 
+def test_a_padded_title_matches_the_open_issue_holding_it_trimmed(
+        seed, store, root, parts, twins, capsys):
+    before = snapshot(store)
+
+    code = orch_audit(head_at(root), "file", ASCII_SPACE + "Docs name a flag that is gone"
+                      + ASCII_SPACE, *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr()) == (
+        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
+    assert snapshot(store) == before
+
+
+def test_a_padded_title_with_no_open_twin_is_filed_trimmed(seed, root, parts, capsys):
+    seed.next_issue(31)
+
+    code = orch_audit(head_at(root), "file", ASCII_SPACE + "Docs name a flag that is gone"
+                      + ASCII_SPACE, *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr().out) == (0, "31\n")
+    assert seed.title_of(31) == "Docs name a flag that is gone"
+
+
+def test_a_non_ascii_space_edged_title_matches_the_open_issue_keeping_it(
+        seed, store, root, parts, capsys):
+    seed.issue(5, "open")
+    seed.title(5, NBSP + "Docs name a flag that is gone" + NBSP)
+    before = snapshot(store)
+
+    code = orch_audit(head_at(root), "file", NBSP + "Docs name a flag that is gone" + NBSP,
+                      *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr()) == (
+        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
+    assert snapshot(store) == before
+
+
+def test_a_non_ascii_space_edged_title_with_no_open_twin_is_filed_keeping_it(
+        seed, root, parts, capsys):
+    seed.next_issue(31)
+
+    code = orch_audit(head_at(root), "file", NBSP + "Docs name a flag that is gone" + NBSP,
+                      *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr().out) == (0, "31\n")
+    assert seed.title_of(31) == NBSP + "Docs name a flag that is gone" + NBSP
+
+
 @pytest.mark.parametrize("title", ["docs name a flag that is gone", "Closed twin"])
 def test_a_title_differing_in_case_or_closed_is_filed_anew(
         seed, root, parts, twins, title, capsys):
@@ -256,6 +303,9 @@ def bad(tmp_path, finding, case):
     return {
         "empty title": (["", "--category", "bug", "--finding-file", f, "--location", "a:x"],
                         "the title is empty"),
+        "whitespace title": ([ASCII_SPACE, "--category", "bug", "--finding-file", f,
+                              "--location", "a:x"],
+                             "the title is empty"),
         "missing finding file": (
             ["T", "--category", "bug", "--finding-file", "/nonexistent/f.md", "--location", "a:x"],
             "finding file not found: /nonexistent/f.md"),
@@ -279,7 +329,7 @@ def bad(tmp_path, finding, case):
 
 
 @pytest.mark.parametrize("case", [
-    "empty title", "missing finding file", "whitespace finding file",
+    "empty title", "whitespace title", "missing finding file", "whitespace finding file",
     "title reference before a bad location", "bad location", "location with no file",
     "backtick location",
 ])
@@ -436,6 +486,17 @@ def test_the_body_is_the_resolved_fields_each_location_the_recorded_commit_and_r
     file_run(seed, root, batch, "3,1")
 
     assert seed.body_of(40) == BODY_1
+
+
+def test_a_blank_line_between_two_locations_files_no_empty_location_line(
+        seed, root, batch):
+    edit(batch / "ranked.md", "Location: z.sh:4\n", "Location: a.py:1\n\nb.py:2\n")
+
+    file_run(seed, root, batch, "3")
+
+    assert [line for line in seed.body_of(40).split("\n")
+            if line.startswith("**Location:**")] == [
+        "**Location:** `a.py:1`", "**Location:** `b.py:2`"]
 
 
 # Fences the old column-0 three-backtick toggle misread, each holding a

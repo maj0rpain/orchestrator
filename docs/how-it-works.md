@@ -467,7 +467,10 @@ with `--pull --no-cache`, refreshing the base image and Claude Code too;
 without it the build cache is used and only the plugin changes. A project whose
 container is running a phase session, or a pickup in progress, is skipped and
 reported as busy;
-`--force` recreates it anyway and says what it killed. It prints an `engine:`
+`--force` recreates it anyway and says what it killed. A project whose busy
+state cannot be read - a failed `docker compose ps -q` or a failed probe - is
+skipped as `busy: unknown` unless `--force`; a failed `docker compose ps -a -q`
+does not skip it, and its outcome reads `rebuilt`. It prints an `engine:`
 line, then one line per project with the outcome and the plugin version and
 commit baked in, keeps going past a failed project, and exits non-zero when
 any failed. It warns, but does not refuse, when the checkout has uncommitted

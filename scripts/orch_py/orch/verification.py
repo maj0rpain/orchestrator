@@ -117,6 +117,7 @@ from orch.common import (
     plain_number,
     read_text,
     require_poll_knobs,
+    rm_f,
     warn,
 )
 from orch.git import Git
@@ -353,15 +354,34 @@ class Verification:
 
     def identity(self) -> str:
         """This checkout's identity token, made the first time it is asked
-        for."""
+        for and never replaced: a fresh token is written whole to a
+        temporary file beside the token path and hard-linked to it, so the
+        path only ever holds a whole token, and a call whose link finds the
+        path taken takes the token another call made there."""
         path = token_path(self.root)
+        failure = "could not record this checkout's identity in %s" % os.path.join(
+            self.root, ORCH_DIR_NAME)
         token = read_text(path)
+        if token is None:
+            directory = os.path.dirname(path)
+            try:
+                os.makedirs(directory, exist_ok=True)
+                fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", dir=directory)
+            except OSError:
+                die(failure)
+            try:
+                with os.fdopen(fd, "w") as f:
+                    f.write(secrets.token_hex(20) + "\n")
+                os.link(tmp, path)
+            except FileExistsError:
+                pass  # another call made the token first: it is read below
+            except OSError:
+                die(failure)
+            finally:
+                rm_f(tmp)
+            token = read_text(path)
         if not token:
-            if file_write_atomic(path, secrets.token_hex(20) + "\n"):
-                token = read_text(path)
-            if not token:
-                die("could not record this checkout's identity in %s"
-                    % os.path.join(self.root, ORCH_DIR_NAME))
+            die(failure)
         return token
 
     def clear_orphans(self) -> None:
