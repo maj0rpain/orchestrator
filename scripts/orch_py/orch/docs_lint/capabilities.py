@@ -41,11 +41,12 @@ def scan_capability_pointer(root: str) -> List[str]:
     return found
 
 
-def skill_and_agent_lines(root: str, pattern: Pattern[str]) -> Iterator[Tuple[str, int, str]]:
+def skill_and_agent_lines(root: str, pattern: Pattern[str],
+                          needles: Tuple[str, ...] = ()) -> Iterator[Tuple[str, int, str]]:
     """(file under <root>, line number, line) for each line of a skill or
     agent file that <pattern> matches, as grep -n reads them."""
     return matching_lines(root, [relative(root, path) for path in skill_and_agent_top_files(root)],
-                          pattern)
+                          pattern, needles=needles)
 
 
 # Junie has no plugin scope, so a skill names its siblings bare (orch-flow); the
@@ -57,7 +58,7 @@ def scan_claude_scoped_names(root: str) -> List[str]:
     """Each line of a skill or agent file that names a skill by its
     Claude-scoped name, with its number and text."""
     return ["%s: names a skill by its Claude-scoped name: %d:%s" % found
-            for found in skill_and_agent_lines(root, CLAUDE_SCOPED)]
+            for found in skill_and_agent_lines(root, CLAUDE_SCOPED, ("orchestrator:orch-",))]
 
 
 # Skills and agents describe the ask capability and point at the reference,
@@ -69,7 +70,8 @@ def scan_ask_tool_names(root: str) -> List[str]:
     """Each line of a skill or agent file that hardcodes a host ask-tool name
     (AskUserQuestion, ask_user, ask_question), with its number."""
     return ["%s:%d: hardcodes host ask-tool name (use %s)" % (path, number, REFERENCE)
-            for path, number, _ in skill_and_agent_lines(root, ASK_TOOL)]
+            for path, number, _ in skill_and_agent_lines(
+                root, ASK_TOOL, ("AskUserQuestion", "ask_user", "ask_question"))]
 
 
 def reference_lines(root: str) -> Optional[List[str]]:

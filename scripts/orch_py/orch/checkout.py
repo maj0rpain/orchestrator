@@ -15,26 +15,23 @@ GitHub limit record reading it too.
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, NamedTuple, Optional, Tuple
+from collections import namedtuple
 
-from orch.autopilot_session import autopilot_active
-from orch.branch_record import branch_record
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import List, Mapping, Optional, Tuple
+
 from orch.common import ORCH_DIR_NAME, die, list_join, plain_positive_number, read_raw
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.git import Worktree
-from orch.host import flow_cmd
-from orch.planning_allowlist import dirty_outside_allowlist
 
 
-class Checkout(NamedTuple):
+Checkout = namedtuple("Checkout", ("kind", "flow", "branch", "path"))
+Checkout.__doc__ = (
     """One checkout the scan found: its kind (main, ticket, side or
     hand-made), whether it holds a flow, git's own record of its branch
     (None on a detached HEAD) and its path."""
-
-    kind: str
-    flow: bool
-    branch: Optional[str]
-    path: str
+)
 
 
 def checkouts_unreadable() -> None:
@@ -141,14 +138,34 @@ def checkouts(git) -> Optional[List[Checkout]]:
     ]
 
 
+# The ownership marker's file name, in the worktree's own git folder; kept here
+# (and re-exported by orch.side_checkout) so checkout_classify does not pull in
+# orch.side_checkout's gh/shutil/base imports on every `orch.sh status`.
+SIDE_CHECKOUT_MARKER = "orchestrator-side-checkout"
+
+
+def side_checkout_marked(gitdir: str) -> bool:
+    """Whether the git folder <gitdir> holds the ownership marker - the one
+    place the marker's presence is tested."""
+    return os.path.isfile(os.path.join(gitdir, SIDE_CHECKOUT_MARKER))
+
+
+def side_checkout_marker(git, path: str) -> Optional[str]:
+    """The ownership marker's path for the worktree at <path>; None when it
+    carries none. The git folder comes from the worktree's own git pointer
+    (checkout_gitdir_into), so a worktree costs no git process; only a
+    pointer that cannot be read that way asks git, through the adapter
+    <git>."""
+    gitdir = checkout_gitdir_into(git, path)
+    if gitdir is None or not side_checkout_marked(gitdir):
+        return None
+    return os.path.join(gitdir, SIDE_CHECKOUT_MARKER)
+
+
 def checkout_classify(git, index: int, paths: List[str]) -> str:
     """The kind of entry <index> of <paths>: main, ticket, side or
     hand-made, checked in that order, as bash checkout_classify was - the
     one place the kind rule is spelled."""
-    # Imported here: the side-checkout module reads the git folder through
-    # this one.
-    from orch.side_checkout import side_checkout_marker
-
     path = paths[index]
     if index == 0:
         return "main"
@@ -305,6 +322,8 @@ def work_to_discard(git, root: str) -> Tuple[bool, bool, List[str]]:
     every part read there: (a merge in progress, a rebase in progress, the
     paths dirty outside the planning allowlist). A tree that cannot be read
     dies, never read as no work to discard."""
+    from orch.planning_allowlist import dirty_outside_allowlist
+
     return (merge_in_progress(git, root), rebase_in_progress(git, root),
             dirty_outside_allowlist(git, root))
 
@@ -322,6 +341,8 @@ def discard_flow_branch_work(git, root: str, env: Mapping[str, str]) -> None:
     merging, rebasing, dirty = work_to_discard(git, root)
     if not (merging or rebasing or dirty):
         return
+    from orch.autopilot_session import autopilot_active
+
     if not autopilot_active(env):
         kind = checkout_kind(git, root)
         if kind is None:
@@ -394,13 +415,19 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
     if "flow" in signals and os.path.isfile(state_file):
         state = flow_state_get_many(state_file, ("slug", "phase"))
         if state is None:
+            from orch.host import flow_cmd
+
             return ("busy: a flow's state.json cannot be read",
                     "Run orch.sh doctor --flow, or %s." % flow_cmd(env, "abort"))
         if state["phase"] != "done":
+            from orch.host import flow_cmd
+
             return ("busy: a flow is mid-pipeline (slug: %s, phase: %s)"
                     % (state["slug"], state["phase"]),
                     "One flow at a time - finish it, or run %s." % flow_cmd(env, "abort"))
     if "branch" in signals:
+        from orch.branch_record import branch_record
+
         branch = checkout_branch(git, root)
         record = branch_record(git, branch) if branch is not None else None
         if (record is not None and record.records_base and not record.retired
@@ -408,6 +435,8 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
             return ("busy: branch %s has no PR yet" % branch,
                     "Open its PR, or switch off it.")
     if "tree" in signals:
+        from orch.planning_allowlist import dirty_outside_allowlist
+
         dirty = dirty_outside_allowlist(git, root)
         if dirty:
             return ("busy: the working tree has changes outside the planning allowlist: %s"

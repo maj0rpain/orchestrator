@@ -27,16 +27,15 @@ set -euo pipefail
 # nothing.
 export MISE_QUIET=1
 
-# The plugin root: the directory above the one this script sits in, worked out
-# by parameter expansion as dirname would print it (a bare name means the
-# current directory), then resolved in a subshell.
+# The scripts directory holding this script, worked out by parameter expansion
+# as dirname would print it (a bare name means the current directory), with no
+# subshell fork.
 ORCH_SOURCE="${BASH_SOURCE[0]}"
 case "$ORCH_SOURCE" in
   /*/*|[!/]*/*) ORCH_SCRIPTS="${ORCH_SOURCE%/*}" ;;
   /*) ORCH_SCRIPTS="/" ;;
   *) ORCH_SCRIPTS="." ;;
 esac
-ORCH_PLUGIN="$(CDPATH='' cd -- "$ORCH_SCRIPTS/.." && pwd)"
 
 # orch_python_require <noun>: checks that python3 is on PATH; prints the
 # refusal and returns 1 when absent (exit 1 even for a verb that reserves 1 for
@@ -60,5 +59,6 @@ orch_python_require() {
 orch_python_require "${1:-help}" || exit 1
 # exec, so stdin, stdout, stderr and exit code are the noun's own, and the
 # process `orch.sh autopilot watch` or `orch.sh autopilot run` starts keeps its
-# pid, which the watch pidfile and the run records name.
-exec python3 "$ORCH_PLUGIN/scripts/orch_py/orch_entry.py" "$@"
+# pid, which the watch pidfile and the run records name. -S skips site.py
+# startup since the orch package uses only the Python standard library.
+exec python3 -S "$ORCH_SCRIPTS/orch_py/orch_entry.py" "$@"

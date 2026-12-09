@@ -8,6 +8,7 @@ tools agent sync can translate for Antigravity (ADR-0069); and the closer's Fili
 names every labelled line of a filed finding's body."""
 from __future__ import annotations
 
+import functools
 import os
 import re
 from typing import List, Optional, Pattern, Sequence, Tuple
@@ -80,21 +81,47 @@ def name_shapes() -> List[Tuple[str, Pattern[str]]]:
             for role, glob in agent.AGENT_NAME_SHAPES if role and glob]
 
 
+@functools.lru_cache(maxsize=16)
+def _compiled_shape_patterns(
+    patterns: Tuple[str, ...]
+) -> Tuple[Tuple[Pattern[str], ...], Pattern[str], Pattern[str], bool]:
+    """Compiled per-shape, unprefixed-body, and orchestrator:-scoped patterns
+    for <patterns>, plus whether every pattern starts with 'orch-'.
+
+    Matching the unprefixed `\\b(?:...)\\b` first lets Python's regex engine
+    anchor on the shared literal prefix when present, and then step back by
+    one character if immediately preceded by `/` (matching `/?\\b...\\b(\\.md)?`
+    identically without backtracking at every character)."""
+    named = tuple(re.compile(r"/?\b(?:%s)\b(\.md)?" % pat) for pat in patterns)
+    all_orch = bool(patterns) and all(pat.startswith("orch-") for pat in patterns)
+    if all_orch:
+        tails = "|".join("(?:%s)" % pat[len("orch-"):] for pat in patterns)
+        body = re.compile(r"\borch-(?:%s)\b(?:\.md)?" % tails)
+    else:
+        body = re.compile(r"\b(?:%s)\b(?:\.md)?" % "|".join("(?:%s)" % pat for pat in patterns))
+    scoped = re.compile("orchestrator:(%s)" % "|".join(patterns))
+    return named, body, scoped, all_orch
+
+
 def agent_names(text: str, shapes: Sequence[Tuple[str, Pattern[str]]]) -> List[str]:
     """Each orch- agent name <text> gives, as grep -oE reads the shapes'
     alternation, leftmost-longest: a name with its leading / or trailing .md
     when it has one."""
-    named = [re.compile(r"/?\b(?:%s)\b(\.md)?" % shape.pattern) for _, shape in shapes]
-    first = re.compile("|".join("(?:%s)" % shape.pattern for shape in named))
+    named, body, _, all_orch = _compiled_shape_patterns(tuple(shape.pattern for _, shape in shapes))
+    if all_orch and "orch-" not in text:
+        return []
     names: List[str] = []
     at = 0
     while True:
-        found = first.search(text, at)
+        found = body.search(text, at)
         if found is None:
             return names
-        end = max(match.end() for match in (shape.match(text, found.start()) for shape in named)
+        start = found.start()
+        if start > at and text[start - 1] == "/":
+            start -= 1
+        end = max(match.end() for match in (shape.match(text, start) for shape in named)
                   if match)
-        names.append(text[found.start():end])
+        names.append(text[start:end])
         at = end
 
 
@@ -103,8 +130,9 @@ def started_roles(text: str, context: str,
     """The roles of the plugin agents a file whose flattened text is <text>
     starts, read in <context>, sorted and each once."""
     roles: List[str] = []
-    any_shape = "(%s)" % "|".join(shape.pattern for _, shape in shapes)
-    if SCOPED_START.search(context) or re.search("orchestrator:" + any_shape, context):
+    _, _, scoped, _ = _compiled_shape_patterns(tuple(shape.pattern for _, shape in shapes))
+    if (("orchestrator:" in context or "subagent_type" in context)
+            and (SCOPED_START.search(context) or scoped.search(context))):
         for name in agent_names(text, shapes):
             if name.startswith("/") or name.endswith(".md"):
                 continue
@@ -125,6 +153,12 @@ def with_newline(text: str) -> str:
     return text if not text or text.endswith("\n") else text + "\n"
 
 
+# Substrings that cannot wrap across lines and at least one of which must
+# appear in a file (or its sibling SKILL.md) for started_roles to return any
+# role; skipping flat_text on files lacking all four avoids regex work on ADRs.
+_START_MARKERS = ("orchestrator:", "subagent_type", "Dispatching", "driver's")
+
+
 def scan_agent_settings(root: str) -> List[str]:
     """Each start site that does not point at docs/host-capabilities.md's
     **Agent settings**, and each role it starts without naming `agent get
@@ -137,12 +171,17 @@ def scan_agent_settings(root: str) -> List[str]:
     found: List[str] = []
     for path in agent_start_files(root):
         raw = file_text(path)
-        text = flat_text(raw)
         skill = os.path.dirname(path) + "/SKILL.md"
+        is_sibling = (path.startswith(root + "/skills/") and os.path.basename(path) != "SKILL.md"
+                      and os.path.isfile(skill))
+        skill_raw = file_text(skill) if is_sibling else ""
+        if not (any(m in raw for m in _START_MARKERS)
+                or (is_sibling and any(m in skill_raw for m in _START_MARKERS))):
+            continue
+        text = flat_text(raw)
         context = text
-        if (path.startswith(root + "/skills/") and os.path.basename(path) != "SKILL.md"
-                and os.path.isfile(skill)):
-            context = flat_text(with_newline(file_text(skill)) + with_newline(raw))
+        if is_sibling:
+            context = flat_text(with_newline(skill_raw) + with_newline(raw))
         roles = started_roles(text, context, shapes)
         if not roles:
             continue

@@ -23,7 +23,9 @@ its root session's guard.
 """
 from __future__ import annotations
 
-from typing import Mapping
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Mapping
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core

@@ -38,6 +38,31 @@ OLD_NAMES = re.compile(
     "|^name: (flow|handoff|review|review-spec|quick-implement|orch-review-spec)$"
     "|(^|[^a-z-])(orch-plan|orchestrator:plan)([^a-z-]|$)"
     "|improve-tests")
+# Exact literal substrings at least one of which must appear in any line
+# OLD_NAMES matches; used to skip non-matching files in C memmem speed instead
+# of backtracking a 5-branch alternation over every character.
+_OLD_NAME_NEEDLES = (
+    "orchestrator:flow",
+    "orchestrator:handoff",
+    "orchestrator:review",
+    "orchestrator:orch-review-spec",
+    "orchestrator:status",
+    "orchestrator:doctor",
+    "orchestrator:plan",
+    "skills/flow/",
+    "skills/handoff/",
+    "skills/review/",
+    "skills/review-spec/",
+    "skills/quick-implement/",
+    "skills/orch-review-spec/",
+    "name: flow",
+    "name: handoff",
+    "name: review",
+    "name: quick-implement",
+    "name: orch-review-spec",
+    "orch-plan",
+    "improve-tests",
+)
 HISTORY = (":(exclude)CHANGELOG.md", ":(exclude)changelog.d", ":(exclude)docs/adr",
            ":(exclude)scripts/orch_py/tests", ":(exclude).out-of-scope",
            ":(exclude)scripts/orch_py/orch/docs_lint/names.py")
@@ -47,7 +72,8 @@ OLD_SKILL_DIRS = ("skills/orch-review-spec", "skills/orch-plan", "skills/orch-im
 
 
 def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
-                          pathspecs: Sequence[str] = ()) -> List[str]:
+                          pathspecs: Sequence[str] = (),
+                          needles: Sequence[str] = ()) -> List[str]:
     """Each line of a file tracked under <root> that <pattern> matches, as
     "<file>:<line>: <label>: <text>", in git's index order; the <pathspecs>,
     if any, narrow the files scanned, a ':(exclude)<path>' one dropping one.
@@ -61,7 +87,7 @@ def tracked_pattern_lines(root: str, label: str, pattern: Pattern[str],
         return ["%s: git could not list its tracked files, so the %s scan is unchecked"
                 % (scope or "./", label)]
     return ["%s:%d: %s: %s" % (path, number, label, line) for path, number, line
-            in matching_lines(root, paths, pattern)]
+            in matching_lines(root, paths, pattern, needles=needles)]
 
 
 def scan_old_names(root: str) -> List[str]:
@@ -70,7 +96,8 @@ def scan_old_names(root: str) -> List[str]:
     tracked files, a "./: git could not list its tracked files, so the old
     skill or command name scan is unchecked" finding stands for the names,
     and the old command file and skill directory checks still run."""
-    found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY)
+    found = tracked_pattern_lines(root, "old skill or command name", OLD_NAMES, HISTORY,
+                                  needles=_OLD_NAME_NEEDLES)
     found += [path + ": old command file" for path in OLD_COMMAND_FILES
               if os.path.exists(os.path.join(root, path))]
     found += [path + "/: old skill directory" for path in OLD_SKILL_DIRS

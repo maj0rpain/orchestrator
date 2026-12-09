@@ -6,9 +6,11 @@ those of the bash suite it replaces, the deleted autopilot_up_test.sh,
 carried over."""
 from __future__ import annotations
 
+import atexit
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -19,21 +21,37 @@ from orch.docker_fake import DockerStore
 
 VERSION = "9.8.7"
 
+_PLUGIN_TEMPLATES: dict[tuple[str, ...], tuple[Path, str]] = {}
+
+
+def _plugin_template(env_files: tuple[str, ...]) -> tuple[Path, str]:
+    cached = _PLUGIN_TEMPLATES.get(env_files)
+    if cached is not None and cached[0].is_dir():
+        return cached
+    base = Path(tempfile.mkdtemp(prefix="orch-plugin-tpl-"))
+    atexit.register(shutil.rmtree, str(base), True)
+    (base / "docker").mkdir(parents=True)
+    (base / ".claude-plugin").mkdir()
+    (base / ".claude-plugin" / "plugin.json").write_text(
+        '{\n  "name": "orchestrator",\n  "version": "%s"\n}\n' % VERSION)
+    for name in env_files:
+        (base / "docker" / name).write_text("")
+    git_repo(base)
+    run_git(base, "add", "-A")
+    run_git(base, "commit", "-qm", "init")
+    commit = run_git(base, "rev-parse", "--short", "HEAD")
+    cached = (base, commit)
+    _PLUGIN_TEMPLATES[env_files] = cached
+    return cached
+
 
 def plugin_tree(path, *env_files):
     """A plugin checkout at <path>: docker/ holding the empty <env_files>,
     .claude-plugin/plugin.json at VERSION, all of it committed. Its short
     commit."""
-    (path / "docker").mkdir(parents=True)
-    (path / ".claude-plugin").mkdir()
-    (path / ".claude-plugin" / "plugin.json").write_text(
-        '{\n  "name": "orchestrator",\n  "version": "%s"\n}\n' % VERSION)
-    for name in env_files:
-        (path / "docker" / name).write_text("")
-    git_repo(path)
-    run_git(path, "add", "-A")
-    run_git(path, "commit", "-qm", "init")
-    return run_git(path, "rev-parse", "--short", "HEAD")
+    base, commit = _plugin_template(tuple(env_files))
+    shutil.copytree(str(base), str(path), symlinks=True, dirs_exist_ok=True)
+    return commit
 
 
 @pytest.fixture
