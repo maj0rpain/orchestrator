@@ -392,6 +392,30 @@ def command_fails_alike(git, name, *args):
     return failure
 
 
+# The commands the one failure shape moved from a bool or a reason string,
+# each with arguments a call nothing was seeded for can take.
+MOVED_COMMANDS = {
+    "merge_abort_at": ("/main",),
+    "reset_hard_at": ("/main",),
+    "clean_at": ("/main",),
+    "fetch_branch": ("main",),
+    "fetch_branch_at": ("/main", "main"),
+    "worktree_force_remove_at": ("/main", "/main/wt"),
+    "worktree_prune_at": ("/main",),
+    "fetch_pr_head": ("7",),
+    "push": ("origin", "HEAD:refs/heads/main"),
+    "push_new_ref": ("origin", "abc123", "refs/claims/7"),
+    "fetch_prune": ("origin", "+refs/claims/*:refs/claims/*"),
+    "push_set_upstream": ("origin", "HEAD:refs/heads/main"),
+    "remote_delete": ("origin", "refs/heads/main"),
+}
+
+
+@pytest.mark.parametrize("name, args", MOVED_COMMANDS.items(), ids=MOVED_COMMANDS.keys())
+def test_every_moved_command_fails_with_no_stderr_on_an_unseeded_fake(name, args):
+    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
+
+
 MAIN = "refs/remotes/origin/main"
 MISSING = "deadbeef" * 5
 

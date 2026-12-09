@@ -60,9 +60,12 @@ os.environ (orch.hooks).
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
-checkout's top level, and answer their "could not" value, never raising, on a
-git failure. An operation a caller hands git's own failure on from answers a
-GitFailure, its status and stderr.
+checkout's top level, and their reads answer their "could not" value, never
+raising, on a git failure. The one rule: every command - an operation run only
+for its effect - answers Optional[GitFailure], None when it is done, else git's
+status and stderr, and a read answers its value or its "could not" value. A
+command's "could not" value is GitFailure(1, ""); a read's is the value its
+COULD_NOT entry holds.
 """
 from __future__ import annotations
 
@@ -115,8 +118,10 @@ class FileDiff(NamedTuple):
     text: str
 
 
-# Each seeded operation's "could not" value: what it answers on a git failure,
-# and what FakeGit answers for a call nothing was seeded for.
+# Each seeded operation's "could not" value: what FakeGit answers for a call
+# nothing was seeded for. A read's is what it answers on a git failure; a
+# command's is GitFailure(1, ""), a failure with no stderr, since a real
+# command's failure carries git's own status and stderr.
 COULD_NOT: Dict[str, Any] = {
     "resolve_commit": None,
     "ref_exists": False,
