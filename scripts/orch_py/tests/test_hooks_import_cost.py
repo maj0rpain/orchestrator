@@ -79,15 +79,15 @@ def test_quick_implement_s_prompt_check_loads_neither_the_grilling_hook_nor_its_
 # own work: dataclasses brings inspect, ast and re with it.
 SLOW_STARTERS = ("dataclasses", "re", "typing")
 
-# Runs hook.py, the file argv[1], as its own program with the hook name
-# argv[2], its directory first on sys.path as Python puts a script's, then
-# writes to stderr which of the modules named after them were loaded. It
-# imports nothing itself, so what is loaded is the hook call's.
+# Runs the entry file argv[1] (hook.py or orch_entry.py) as its own program
+# with the argument argv[2], its directory first on sys.path as Python puts a
+# script's, then writes to stderr which of the modules named after them were
+# loaded. It imports nothing itself, so what is loaded is the entry call's.
 RUN_ENTRY = """
 import sys
-entry, hook, watched = sys.argv[1], sys.argv[2], sys.argv[3:]
+entry, arg, watched = sys.argv[1], sys.argv[2], sys.argv[3:]
 sys.path[0] = entry.rpartition("/")[0]
-sys.argv = [entry, hook]
+sys.argv = [entry, arg]
 try:
     exec(compile(open(entry).read(), entry, "exec"), {"__name__": "__main__", "__file__": entry})
 finally:
@@ -119,7 +119,7 @@ def run_entry(entry, arg, payload, env, watched, cwd=None):
     pytest.param("paste_stop_guard", json.dumps({"hook_event_name": "Stop"}), (),
                  id="paste-stop-guard-naming-no-transcript"),
 ])
-def test_a_guard_call_that_allows_at_once_loads_no_slow_starter(hook_env, hook, payload, extras):
+def test_a_guard_call_that_allows_at_once_loads_only_what_it_needs(hook_env, hook, payload, extras):
     watched = SLOW_STARTERS + ("json",) + extras
 
     assert run_entry("hook.py", hook, payload, hook_env, watched) == (0, "", "")
