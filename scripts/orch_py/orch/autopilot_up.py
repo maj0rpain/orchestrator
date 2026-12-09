@@ -189,7 +189,7 @@ class Up:
         live = self.docker.probe(compose, PROBE)
         if live is None:
             return "unknown (probe failed)"
-        return busy_list(live) if live else ""
+        return busy_list(live)
 
     def project(self, name: str) -> bool:
         """Brings project <name> up: whether it did not fail."""
