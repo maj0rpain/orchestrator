@@ -63,9 +63,12 @@ same answers. The scan's, Lines fate's and the lookup's operations run at the
 checkout's top level, and their reads answer their "could not" value, never
 raising, on a git failure. The one rule: every command - an operation run only
 for its effect - answers Optional[GitFailure], None when it is done, else git's
-status and stderr, and a read answers its value or its "could not" value. A
-command's "could not" value is GitFailure(1, ""); a read's is the value its
-COULD_NOT entry holds.
+status and stderr. A read answers its value; on a git failure, its "could not"
+value, or git's own failure where the read hands it on: toplevel_read_at,
+show_at and status_at answer a GitFailure with git's status and stderr, and
+dirty_paths_at git's first stderr line. An operation's COULD_NOT entry is what
+FakeGit answers for a call nothing was seeded for: GitFailure(1, "") for a
+command.
 """
 from __future__ import annotations
 
@@ -119,7 +122,10 @@ class FileDiff(NamedTuple):
 
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
-# nothing was seeded for. A read's is what it answers on a git failure; a
+# nothing was seeded for. A read's is what it answers on a git failure, save
+# the reads that hand git's own failure on - toplevel_read_at, show_at and
+# status_at, whose real failure carries git's status and stderr, and
+# dirty_paths_at, whose carries git's first stderr line when it printed one. A
 # command's is GitFailure(1, ""), a failure with no stderr, since a real
 # command's failure carries git's own status and stderr.
 COULD_NOT: Dict[str, Any] = {

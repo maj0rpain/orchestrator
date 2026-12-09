@@ -188,18 +188,18 @@ def branch_retire(git, old: str, new: str) -> None:
     # implement attempt will reuse, and its plain push is not a force-push -
     # so the old ref's delete is not optional, and both failures die.
     if on_origin:
-        failure = git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (new, new))
-        if failure is not None:
+        push_failure = git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (new, new))
+        if push_failure is not None:
             # The fresh arm's rename is local-only and free to undo, which
             # keeps <old> a branch a retry can find; the resume arm made none.
             # An undo git refuses ends the run as bash's `set -e` did, before
             # the line below.
             if not resumed:
                 exit_on_failure(git.branch_rename(new, old))
-            die("could not push %s to origin: %s" % (new, git_push_reason(failure.stderr)))
-        failure = git.remote_delete("origin", "refs/heads/" + old)
-        if failure is not None:
-            why = git_push_reason(failure.stderr)
+            die("could not push %s to origin: %s" % (new, git_push_reason(push_failure.stderr)))
+        delete_failure = git.remote_delete("origin", "refs/heads/" + old)
+        if delete_failure is not None:
+            why = git_push_reason(delete_failure.stderr)
             # Answered no - a previous call's delete already landed: carry
             # on. Still there - die. Not answered - die unrecorded, so a
             # rerun takes the resume arm and asks again.
