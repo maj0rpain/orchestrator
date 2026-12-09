@@ -26,7 +26,6 @@ def test_a_declaration_resolves_to_its_entries_in_order(tmp_path):
         "CLAUDE.md", ["docs/rules.md", "docs/more.md"], None)
 
 
-
 def test_a_declared_entry_given_twice_is_listed_twice_in_order(tmp_path):
     write(tmp_path, "docs/rules.md", raw="rules\n")
     write(tmp_path, "docs/more.md", raw="more\n")
@@ -76,6 +75,7 @@ def test_a_declaration_with_no_backticked_entries_is_rejected_at_no_entry(tmp_pa
     assert standards_resolution(str(tmp_path)) == Resolution(
         "CLAUDE.md", [], Rejected(None, "CLAUDE.md declares Standards: with no entries (want"
                                         " backticked paths)"))
+
 
 # --- the import graph -----------------------------------------------------------
 
