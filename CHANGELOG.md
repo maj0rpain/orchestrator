@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.136
+
+The Standards resolution moves out of the review noun into a concept module
+of its own, `orch.standards`, whose `standards_resolution` returns a record
+of the declaring file, the list and any rejected entry with its reason.
+`review standards` and doctor's Standards declaration check read that record,
+and doctor no longer imports the review noun. Every line either prints is
+unchanged.
+
 ## 7.3.135
 
 `orch.sh`, the hooks and the docs linter start faster, with no change to any
