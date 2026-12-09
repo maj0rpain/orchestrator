@@ -20,7 +20,7 @@ unescaped backtick, after which the double quote resumes (#5077); a `)` that
 ends a case pattern - one that follows a word on its line while a `case` is
 the innermost open compound - closes no frame. A compound opened inside a
 frame and still open when the frame closes closes with it. The frame's
-characters go into the unquoted text, its backticks as `( ` and ` )` and each
+characters go into the unquoted text, its backticks as `$( ` and ` ) ` and each
 newline as `;`, while a quoted span inside it is replaced by a space, its own
 substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
 and `|` are plain characters, so a heredoc body or a comment inside a
@@ -37,7 +37,9 @@ The walker carries the open compounds across its part splits (#3049): they
 open at `{`, `(`, `if`, `while`, `until`, `for`, `select` and `case` and close
 at `}`, `)`, `fi`, `done` and `esac`, each closing only the innermost compound
 and only as its own closer; a reserved word counts only in command position,
-an unquoted `(` or `)` anywhere. A rare input it mis-reads (a `)` inside a
+an unquoted `(` or `)` anywhere. A substitution's `)` - closing a `(` right
+after `$`, `<` or `>`, so a backtick frame's too - leaves the next word out of
+command position, as bash reads it an argument. A rare input it mis-reads (a `)` inside a
 parameter expansion) errs either way. An accepted false negative: a command
 substitution or array literal spread over several lines keeps its inner lines
 inside an open `(`, so a reader on them is not judged (`x=$(` newline `cat`
@@ -85,11 +87,11 @@ _QUOTES = ("'", '"')
 # characters are code, kept in the unquoted text.
 _PAREN = "("
 _BACKTICK = "`"
-# A backtick frame's opener and closer in the unquoted text, padded so they
-# never join a neighbouring parenthesis into a `((` or `))`, which reads as
-# arithmetic.
-_BACKTICK_OPENER = "( "
-_BACKTICK_CLOSER = " )"
+# A backtick frame's opener and closer in the unquoted text: a `$(`, which the
+# open compounds read as a substitution's, padded so neither joins a
+# neighbouring parenthesis into a `((` or `))`, which reads as arithmetic.
+_BACKTICK_OPENER = "$( "
+_BACKTICK_CLOSER = " ) "
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
 # single quotes, inside double quotes, inside a `$(` and inside backticks.
@@ -112,6 +114,10 @@ _OPENERS = {"{": "{", "if": "i", "while": "l", "until": "l", "for": "l", "select
             "case": "c"}
 _CLOSERS = {"}": "{", "fi": "i", "done": "l", "esac": "c"}
 _COMMAND_POSITION = ("do", "then", "elif", "else", "!", "time")
+# A substitution's `(` on the open compounds, and the characters right before
+# a `(` that make it one: `$(` (and so `$((`), `<(` and `>(`.
+_SUBSTITUTION = "$"
+_SUBSTITUTION_AFTER = ("$", "<", ">")
 # The characters a case pattern's `)` never directly follows, blanks aside:
 # a separator (a newline inside a substitution is written as `;`) or a
 # parenthesis, after which no pattern word stands.
@@ -170,8 +176,8 @@ def heredoc_word(text: str):
 
 
 class _Compounds:
-    """The open compounds, one letter per open compound - `{`, `(`, `i`
-    (if), `l` (loop), `c` (case) - updated from a part's unquoted text in
+    """The open compounds, one letter per open compound - `{`, `(`, `$` (a
+    substitution's `(`), `i` (if), `l` (loop), `c` (case) - updated from a part's unquoted text in
     slices of any length: each scan reads on from where the last one
     stopped, its last word still being read, so a part read in slices reads
     as one scan of it would; end_part ends the part."""
@@ -180,6 +186,8 @@ class _Compounds:
         self.open = ""
         self._word = ""
         self._command_position = True
+        # The last character of the part scanned so far, "" at its start.
+        self._last = ""
         # The `function` keyword: 0, none pending; 1, seen, its name next; 2,
         # its name seen, so a `{` next opens the function body as a compound.
         self._function = 0
@@ -189,8 +197,9 @@ class _Compounds:
         unquoted text, leaving its last word still being read. A part starts
         in command position; so does the word after `|`, `&`, `;`, `(`, `)`
         or a reserved word (the walker splits parts on `;`, so an unescaped
-        one comes only from a substitution walked inside double quotes). An
-        unquoted `(` or `)` counts wherever it stands."""
+        one comes only from a substitution walked inside double quotes),
+        except a substitution's `)`, which ends no word. An unquoted `(` or
+        `)` counts wherever it stands."""
         k = 0
         while k < len(text):
             run = _WORD_RUN.match(text, k)
@@ -203,21 +212,26 @@ class _Compounds:
                 self._word += text[k:k + 2]
                 k += 2
                 continue
+            before = text[k - 1] if k else self._last
             self.end_word()
+            closes_substitution = ch == ")" and self.open.endswith(_SUBSTITUTION)
             if ch == "(":
-                self.open += "("
-            elif ch == ")" and self.open.endswith("("):
+                self.open += _SUBSTITUTION if before in _SUBSTITUTION_AFTER else "("
+            elif ch == ")" and self.open[-1:] in ("(", _SUBSTITUTION):
                 self.open = self.open[:-1]
             if ch in "()&|;":
-                self._command_position = True
+                self._command_position = not closes_substitution
                 self._function = 0
             k += 1
+        if text:
+            self._last = text[-1]
 
     def end_part(self) -> None:
         """Ends a part: handles its last word, and puts the next part's first
         word in command position."""
         self.end_word()
         self._command_position = True
+        self._last = ""
         self._function = 0
 
     def end_word(self) -> None:
@@ -352,7 +366,7 @@ class _Walk:
     def read_substitution(self, c: str) -> None:
         """Reads <c>, a backtick, `(` or `)` that no run took inside a
         substitution frame: a backtick closes a backtick frame, or opens one
-        inside a `$(`, written to the unquoted text as `)` and `(`, padded; a
+        inside a `$(`, written to the unquoted text as ` ) ` and `$( `; a
         `(` opens a frame and a `)` closes one, unless it ends a case
         pattern."""
         if c == _BACKTICK and self.frame() == _BACKTICK:

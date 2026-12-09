@@ -168,6 +168,8 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     "node --test-only", "node --print=1+1", "node -p", "node --print", "node -e1", "node -p1",
     "node -pe1", "python3 -ic1", "python3 -Wc1", "python3 -Xc1", "python3 - -c1",
     "python3 - --help", "node - --test",
+    'echo "$(date)" if; cat', 'echo "`date`" if; cat', 'echo "$(a)" { ; cat',
+    "echo $(date) if; cat", "echo $((1)) if; cat", "diff <(a) if; cat",
 ], ids=shown)
 @pytest.mark.parametrize("mode", ["default", "acceptEdits"])
 def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command, mode):
