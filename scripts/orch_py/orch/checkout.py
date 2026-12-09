@@ -394,9 +394,9 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
     when it is free.
     Reads local git and state facts only, through the git adapter <git>,
     never GitHub: the branch and the tree are read in the checkout at
-    <root>, wherever in the same repository <git> runs, and the branch
-    config behind the branch signal, which every checkout of the repository
-    shares, through <git>. The signals are checked in this order, the first
+    <root>, wherever in the same repository <git> runs, and the branch's
+    record behind the branch signal, which every checkout of the repository
+    shares, through <git> in one read. The signals are checked in this order, the first
     that holds reported, and only those in <signals> apply:
       flow    a flow mid-pipeline (phase not done); a state file that
               cannot be read counts as one
@@ -426,13 +426,12 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
                     % (state["slug"], state["phase"]),
                     "One flow at a time - finish it, or run %s." % flow_cmd(env, "abort"))
     if "branch" in signals:
-        # Imported here: the branch module reads this one at its own import.
-        from orch.branch import branch_is_retired, branch_pr_get, branch_records_base
+        from orch.branch_record import branch_record
 
         branch = checkout_branch(git, root)
-        if (branch is not None and branch_records_base(git, branch)
-                and not branch_is_retired(git, branch)
-                and branch_pr_get(git, branch) is None):
+        record = branch_record(git, branch) if branch is not None else None
+        if (record is not None and record.records_base and not record.retired
+                and record.pr is None):
             return ("busy: branch %s has no PR yet" % branch,
                     "Open its PR, or switch off it.")
     if "tree" in signals:

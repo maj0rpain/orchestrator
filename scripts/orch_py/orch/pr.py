@@ -58,7 +58,8 @@ from typing import (Any, Callable, Iterator, List, Mapping, Optional, Sequence, 
 from orch import comments
 from orch.autopilot_session import iso_epoch
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
-from orch.branch import branch_name_flow, branch_pr_set
+from orch.branch import branch_name_flow
+from orch.branch_record import branch_record_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, fenced, file_write_atomic, first_line,
@@ -479,7 +480,7 @@ def open_pr(cmd: _Run, branch: str, base: str, issue: str, title: str, body_file
         number = gh_or_die("open the PR for branch %s (issue #%s)" % (branch, issue),
                            cmd.gh().pr_create, base, branch, title, tmp,
                            draft=draft, labels=labels)
-    if git_failed(branch_pr_set(cmd.git, branch, str(number))):
+    if git_failed(branch_record_set(cmd.git, branch, pr=str(number))):
         warn("could not record PR #%d on branch %s - it counts as busy until you switch off it"
              % (number, branch))
     return number

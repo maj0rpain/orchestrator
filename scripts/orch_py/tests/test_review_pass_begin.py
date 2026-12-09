@@ -28,12 +28,11 @@ def checkout_git(root, branch=BRANCH, base="trunk"):
     """The checkout's git adapter: its toplevel <root>, on <branch> (a
     detached HEAD when None), its common directory <root>/.git, and
     <base> recorded as the branch's base in git config when given."""
-    git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
+    recorded = {} if base is None else {"branch.%s.orchestrator-base" % branch: base}
+    git = FakeGit(GITHUB_ORIGIN, toplevel=str(root), local_config=recorded)
     git.seed("git_common_dir", answer=str(root / ".git"))
     if branch is not None:
         git.seed("current_branch", answer=branch)
-    if base is not None:
-        git.seed("config_value", "branch.%s.orchestrator-base" % branch, answer=base)
     return git
 
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.143
+
+A branch's `branch.<b>.orchestrator-*` record (base, base SHA, PR, retired,
+ticket parent) is now read in one git run and written through one setter, in
+one Branch record module that also defines the branch kinds. The busy check
+behind `branch busy`, `branch create`, `init` and `branch off` costs one git
+config process instead of four. No command's arguments, output, exit codes,
+messages or config keys change.
+
 ## 7.3.142
 
 Every git adapter command - an operation run for its effect - now answers
