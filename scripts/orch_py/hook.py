@@ -31,8 +31,7 @@ import sys
 if tuple(sys.version_info[:2]) < (3, 9):
     sys.exit(0)
 
-import importlib  # noqa: E402 - after the version check, as every import here
-import os  # noqa: E402
+import os  # noqa: E402 - after the version check, as every import here
 
 from orch.host import ANTIGRAVITY  # noqa: E402
 
@@ -69,7 +68,8 @@ def main(argv):
     from orch.hooks import core
 
     module, function = HOOKS[hook]
-    run = getattr(importlib.import_module("orch.hooks." + module), function)
+    mod = __import__("orch.hooks." + module, fromlist=[function])
+    run = getattr(mod, function)
     env = dict(os.environ)
     env[core.ENTRY_KEY] = argv[0]
     env.pop(core.HOST_KEY, None)

@@ -328,6 +328,7 @@ def py38_script_path(tmp_path):
     place of the caller's directory `-c` put there."""
     return python3_on_path(
         tmp_path, "py38-script",
+        'while [ "${1:-}" = "-S" ]; do shift; done\n'
         'exec "%s" -c \'import os, runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
         ' sys.argv = sys.argv[1:]; sys.path[0] = os.path.dirname(os.path.realpath(sys.argv[0]));'
         ' runpy.run_path(sys.argv[0], run_name="__main__")\''

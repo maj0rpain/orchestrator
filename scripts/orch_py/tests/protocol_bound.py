@@ -39,6 +39,9 @@ STDERR_KEY = pytest.StashKey[int]()
 # When the protocol bound of the test running now runs out, on the monotonic
 # clock.
 DEADLINE_KEY = pytest.StashKey[float]()
+# Cached per-session defaults so bound_of avoids config.getoption/getini on
+# every test: (disabled, cli_timeout, ini_timeout).
+DEFAULTS_KEY = pytest.StashKey[tuple]()
 
 __all__ = ("pytest_configure", "pytest_exception_interact", "pytest_runtest_protocol",
            "pytest_unconfigure")
@@ -59,6 +62,15 @@ def pytest_configure(config):
             " protocol bound's - a process has one faulthandler timer - and never end the"
             " run; leave faulthandler_timeout unset")
     config.stash[STDERR_KEY] = os.dup(sys.stderr.fileno())
+    disabled = bool(config.getoption("usepdb", False) or config.getoption("trace", False))
+    cli_timeout = config.getoption("timeout", None)
+    cli_val = float(cli_timeout) if cli_timeout is not None else None
+    try:
+        ini_timeout = config.getini("timeout")
+    except ValueError:
+        ini_timeout = None
+    ini_val = float(ini_timeout) if ini_timeout else None
+    config.stash[DEFAULTS_KEY] = (disabled, cli_val, ini_val)
 
 
 def pytest_unconfigure(config):
@@ -79,6 +91,15 @@ def timeout_of(item):
         if value is not None:
             return float(value)
     config = item.config
+    defaults = config.stash.get(DEFAULTS_KEY, None)
+    if defaults is not None:
+        _, cli_val, ini_val = defaults
+        if cli_val is not None:
+            return cli_val
+        env_val = os.environ.get("PYTEST_TIMEOUT")
+        if env_val is not None:
+            return float(env_val)
+        return ini_val
     for value in (config.getoption("timeout", None), os.environ.get("PYTEST_TIMEOUT")):
         if value is not None:
             return float(value)
@@ -94,7 +115,11 @@ def bound_of(item):
     or None when none is armed: no timeout, a timeout of 0, --pdb or
     --trace."""
     config = item.config
-    if config.getoption("usepdb", False) or config.getoption("trace", False):
+    defaults = config.stash.get(DEFAULTS_KEY, None)
+    if defaults is not None:
+        if defaults[0]:
+            return None
+    elif config.getoption("usepdb", False) or config.getoption("trace", False):
         return None
     timeout = timeout_of(item)
     return 2 * timeout if timeout else None

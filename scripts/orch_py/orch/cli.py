@@ -19,25 +19,27 @@ from __future__ import annotations
 
 import importlib
 import os
-import signal
 import sys
-from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
+from collections import namedtuple
+
+TYPE_CHECKING = False
+if TYPE_CHECKING:
+    from typing import Callable, Dict, List, Mapping, Optional
 
 from orch.common import die
 from orch.git import Git
 from orch.root import checkout_root
 
 
-class Noun(NamedTuple):
-    """One noun's row: the module holding its entry function <entry>,
-    whether a closed stdout pipe ends its run silently (<sigpipe>, stated
-    on every row), and whether <entry> is handed the checkout root after the
-    arguments (<takes_root>)."""
+# A collections.namedtuple rather than typing.NamedTuple, so a run imports no
+# typing (TYPE_CHECKING above).
+class Noun(namedtuple("Noun", ["module", "sigpipe", "entry", "takes_root"], defaults=["run", True])):
+    """One noun's row: the module holding its entry function <entry> (a str,
+    "run" by default), whether a closed stdout pipe ends its run silently
+    (<sigpipe>, a bool stated on every row), and whether <entry> is handed the
+    checkout root after the arguments (<takes_root>, True by default)."""
 
-    module: str
-    sigpipe: bool
-    entry: str = "run"
-    takes_root: bool = True
+    __slots__ = ()
 
 
 # The nouns, each by its row: main hands its entry the arguments after the
@@ -105,6 +107,8 @@ def _sigpipe_as_bash(run: Callable[[List[str], str], int], argv: List[str], root
         sys.stdout.flush()
         return code
     except BrokenPipeError:
+        import signal
+
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGPIPE)
         raise

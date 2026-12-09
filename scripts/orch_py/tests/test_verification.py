@@ -105,7 +105,7 @@ def the_record(root):
 def gated(tmp_path, tail="echo done", gate="gate"):
     """A command line that logs one start to tmp_path/starts, waits for
     tmp_path/<gate> to exist, then runs <tail>."""
-    return 'echo start >>"%s"; while [ ! -f "%s" ]; do sleep 0.02; done; %s' % (
+    return 'echo start >>"%s"; while [ ! -f "%s" ]; do sleep 0.005; done; %s' % (
         tmp_path / "starts", tmp_path / gate, tail)
 
 
@@ -154,7 +154,7 @@ def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails
     git(repo, "config", "orchestrator.verification.timeout", "0.3")
     # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
     command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
-               " while :; do { sleep 0.02; } 2>/dev/null; done") % (tmp_path / "termed")
+               " while :; do { sleep 0.005; } 2>/dev/null; done") % (tmp_path / "termed")
 
     running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     record = the_record(repo)

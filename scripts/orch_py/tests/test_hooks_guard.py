@@ -178,6 +178,59 @@ def test_a_payload_that_is_no_object_fails_open(hook_env, payload):
     assert guard.main(payload, hook_env) == ("", "", 0)
 
 
+def spelt(template, repo):
+    """The payload text <template>, its PATH the JSON string of <repo>'s
+    src/main.ts and its CWD that of <repo>."""
+    return (template.replace("PATH", json.dumps(str(repo / "src/main.ts")))
+            .replace("CWD", json.dumps(str(repo))))
+
+
+def judged_both_ways(monkeypatch, hook_env, payload):
+    """The reason the guard denies <payload> with, None when it allows it,
+    asserted the same when the early return before the payload is decoded is
+    switched off."""
+    early = guard.main(payload, hook_env)
+    monkeypatch.setattr(guard, "_unarmed_fast_path", lambda stdin_text, env: False)
+    assert guard.main(payload, hook_env) == early
+    return reason_of(early)
+
+
+# Each payload names the armed session in a spelling the early return cannot
+# read for itself, so it must leave the payload to the JSON reader.
+@pytest.mark.parametrize("template", [
+    '{"tool_name":"Edit","session\\u005fid":"s1","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":"s\\u0031","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id" \n:\t "s1","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":"never","session_id":"s1","cwd":CWD,'
+    '"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","note":"session_id","session_id":"s1","cwd":CWD,'
+    '"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","tool_input":{"session_id":"never","file_path":PATH},'
+    '"session_id":"s1","cwd":CWD}',
+    '{"tool_name":"Edit","session_id":"back\\\\slash","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":7,"cwd":CWD,"tool_input":{"file_path":PATH}}',
+], ids=["escaped-key", "escaped-value", "spaced-colon", "repeated-key", "value-spelt-as-the-key",
+        "nested-key-first", "backslash-in-value", "number"])
+def test_an_armed_session_is_guarded_however_its_payload_spells_the_session(
+        repo, hook_env, monkeypatch, template):
+    arm(hook_env, "back\\slash")
+    arm(hook_env, "7")
+
+    assert judged_both_ways(monkeypatch, hook_env, spelt(template, repo)) == SOURCE % "src/main.ts"
+
+
+@pytest.mark.parametrize("template", [
+    '{"tool_name":"Edit","session_id":"never","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":"","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":null,"cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","cwd":CWD,"tool_input":{"session_id":"s1","file_path":PATH}}',
+    '{"tool_name":"Edit","cwd":CWD,"tool_input":{"file_path":PATH,"old_string":"session_id"}}',
+], ids=["never-planned", "empty", "null", "armed-id-only-nested", "only-a-value"])
+def test_a_payload_naming_no_armed_session_at_its_top_level_is_allowed(
+        repo, hook_env, monkeypatch, template):
+    assert judged_both_ways(monkeypatch, hook_env, spelt(template, repo)) is None
+
+
 # Junie's tool input may name the file under `path`, and give it relative to
 # the working directory; a relative path is judged by where it lands.
 @pytest.mark.parametrize("given, expected", [
@@ -374,7 +427,7 @@ def root_git(hook_env, tmp_path):
     stub.mkdir()
     (stub / "git").write_text(
         "#!/usr/bin/env bash\n"
-        'case "$*" in *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac\n'
+        'case "$*" in *"rev-parse --is-inside-git-dir --show-toplevel"*) printf "false\\n/\\n"; exit 0 ;; *"rev-parse --show-toplevel"*) echo /; exit 0 ;; esac\n'
         "PATH=%s exec git \"$@\"\n" % json.dumps(hook_env["PATH"]))
     (stub / "git").chmod(0o755)
     arm(hook_env, "s1")
