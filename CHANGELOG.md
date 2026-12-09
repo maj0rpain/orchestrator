@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.111
+
+Spec-review apply's answer function binds the round's spec file and changelog file paths once each and reuses them at every site, in place of building them again at each use. Nothing the command writes, prints or exits with changes.
+
 ## 7.3.110
 
 The shared test conftest's `SideCheckouts.add` names its commit parameter `sha`, no longer `tip`, the name of a file-level helper in the same module.
