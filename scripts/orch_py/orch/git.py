@@ -122,8 +122,8 @@ COULD_NOT: Dict[str, Any] = {
     "ref_exists": False,
     "reflog_dates": None,
     "tree_names": None,
-    "fetch_pr_head": False,
-    "fetch_branch": False,
+    "fetch_pr_head": GitFailure(1, ""),
+    "fetch_branch": GitFailure(1, ""),
     "path_exists_at": False,
     "file_diff": None,
     "merge_base": None,
@@ -161,12 +161,12 @@ COULD_NOT: Dict[str, Any] = {
     "push_set_upstream": GitFailure(1, ""),
     "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
-    "fetch_branch_at": False,
+    "fetch_branch_at": GitFailure(1, ""),
     "worktree_add_detached_at": GitFailure(1, ""),
     "toplevel_read_at": GitFailure(1, ""),
     "show_at": GitFailure(1, ""),
-    "worktree_force_remove_at": False,
-    "worktree_prune_at": False,
+    "worktree_force_remove_at": GitFailure(1, ""),
+    "worktree_prune_at": GitFailure(1, ""),
     "dirty_paths_at": "git gave no reason",
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
@@ -181,9 +181,9 @@ COULD_NOT: Dict[str, Any] = {
     "dirty_file_hashes": None,
     "short_head_at": None,
     "merge_in_progress_at": False,
-    "merge_abort_at": False,
-    "reset_hard_at": False,
-    "clean_at": False,
+    "merge_abort_at": GitFailure(1, ""),
+    "reset_hard_at": GitFailure(1, ""),
+    "clean_at": GitFailure(1, ""),
 }
 
 def git_push_reason(stderr: str) -> str:
@@ -225,6 +225,14 @@ def _config_mapping(entries: Optional[List[Tuple[str, str]]]
     """config_regexp_entries' answer as config_regexp's mapping, the last
     entry winning on a duplicate key: None, an unreadable config, kept."""
     return None if entries is None else dict(entries)
+
+
+def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailure]:
+    """A finished `git` <run>'s failure: None when it succeeded, else its
+    status and stderr."""
+    if run.returncode == 0:
+        return None
+    return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
 
 
 def _branch_refspec(branch: str) -> str:
@@ -453,23 +461,25 @@ class Git:
         return [name for name in run.stdout.decode("utf-8", "surrogateescape").split("\0") if name]
 
     # The scan's, Lines fate's and the default-branch lookup's operations, each
-    # run at the top level, each a "could not" value on a git failure.
+    # run at the top level: on a git failure a read answers its "could not"
+    # value, a fetch git's status and stderr.
 
     def resolve_commit(self, rev: str) -> Optional[str]:
         """The full SHA of the commit <rev> names; None when it names none
         the clone holds."""
         return self._line_at_top(["rev-parse", "--verify", "-q", rev + "^{commit}"])
 
-    def fetch_pr_head(self, pr: str) -> bool:
+    def fetch_pr_head(self, pr: str) -> Optional[GitFailure]:
         """Fetches pull request <pr>'s head from origin, `refs/pull/<pr>/head`,
-        so a squash-merged PR's head commit is in the clone: whether it did."""
-        return self._run_at_top(["fetch", "-q", "origin", "refs/pull/%s/head" % pr]).returncode == 0
+        so a squash-merged PR's head commit is in the clone: None when it
+        did, else git's status and stderr."""
+        return self._failure_at_top(["fetch", "-q", "origin", "refs/pull/%s/head" % pr])
 
-    def fetch_branch(self, branch: str) -> bool:
+    def fetch_branch(self, branch: str) -> Optional[GitFailure]:
         """Fetches origin's <branch> into its remote ref,
-        `refs/remotes/origin/<branch>`, forced, from the top level: whether
-        it did."""
-        return self._run_at_top(["fetch", "-q", "origin", _branch_refspec(branch)]).returncode == 0
+        `refs/remotes/origin/<branch>`, forced, from the top level: None
+        when it did, else git's status and stderr."""
+        return self._failure_at_top(["fetch", "-q", "origin", _branch_refspec(branch)])
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         """Whether <ref>'s tree holds <path>, from the top level; False too
@@ -739,12 +749,13 @@ class Git:
     # Side-checkout add's operations, run in the main checkout they name: the
     # sweep before them may have removed the checkout the command ran in.
 
-    def fetch_branch_at(self, checkout: str, branch: str) -> bool:
+    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
         """`git -C <checkout> fetch --quiet origin
         +refs/heads/<branch>:refs/remotes/origin/<branch>`: origin's <branch>
-        fetched into its remote ref, forced. Whether it did."""
-        return self._run(["-C", checkout, "fetch", "--quiet", "origin",
-                          _branch_refspec(branch)]).returncode == 0
+        fetched into its remote ref, forced. None when it did, else git's
+        status and stderr."""
+        return self._failure(["-C", checkout, "fetch", "--quiet", "origin",
+                              _branch_refspec(branch)])
 
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
                                  ) -> Optional[GitFailure]:
@@ -770,14 +781,15 @@ class Git:
         git's status and stderr."""
         return self._output_or_failure(["-C", checkout, "show", spec])
 
-    def worktree_force_remove_at(self, checkout: str, path: str) -> bool:
-        """`git -C <checkout> worktree remove --force <path>`: whether the
-        worktree went."""
-        return self._run(["-C", checkout, "worktree", "remove", "--force", path]).returncode == 0
+    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
+        """`git -C <checkout> worktree remove --force <path>`: None when the
+        worktree went, else git's status and stderr."""
+        return self._failure(["-C", checkout, "worktree", "remove", "--force", path])
 
-    def worktree_prune_at(self, checkout: str) -> bool:
-        """`git -C <checkout> worktree prune`: whether it ran."""
-        return self._run(["-C", checkout, "worktree", "prune"]).returncode == 0
+    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
+        """`git -C <checkout> worktree prune`: None when it ran, else git's
+        status and stderr."""
+        return self._failure(["-C", checkout, "worktree", "prune"])
 
 
     # The git exclude writer's operation, run where the adapter runs.
@@ -872,17 +884,18 @@ class Git:
         """A `git` run where the adapter runs: what it printed on stdout, as
         bytes, when it succeeded, else its status and stderr."""
         run = self._run(args)
-        if run.returncode != 0:
-            return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-        return run.stdout
+        failure = _run_failure(run)
+        return run.stdout if failure is None else failure
 
     def _failure(self, args: List[str]) -> Optional[GitFailure]:
         """A `git` run where the adapter runs: None when it succeeded, else
         its status and stderr. What it printed on stdout is dropped."""
-        run = self._run(args)
-        if run.returncode == 0:
-            return None
-        return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
+        return _run_failure(self._run(args))
+
+    def _failure_at_top(self, args: List[str]) -> Optional[GitFailure]:
+        """_failure's run at the checkout's top level, as _run_at_top is
+        _run's."""
+        return _run_failure(self._run_at_top(args))
 
     def origin_has_branch(self, name: str) -> Optional[bool]:
         """Whether origin has branch <name>, on ls-remote's own exit codes:
@@ -1067,19 +1080,20 @@ class Git:
         return self._run(
             ["-C", path, "rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).returncode == 0
 
-    def merge_abort_at(self, path: str) -> bool:
-        """`git -C <path> merge --abort`: whether it aborted."""
-        return self._run(["-C", path, "merge", "--abort"]).returncode == 0
+    def merge_abort_at(self, path: str) -> Optional[GitFailure]:
+        """`git -C <path> merge --abort`: None when it aborted, else git's
+        status and stderr."""
+        return self._failure(["-C", path, "merge", "--abort"])
 
-    def reset_hard_at(self, path: str) -> bool:
-        """`git -C <path> reset --hard -q`: whether the tracked files are
-        back at HEAD."""
-        return self._run(["-C", path, "reset", "--hard", "-q"]).returncode == 0
+    def reset_hard_at(self, path: str) -> Optional[GitFailure]:
+        """`git -C <path> reset --hard -q`: None when the tracked files are
+        back at HEAD, else git's status and stderr."""
+        return self._failure(["-C", path, "reset", "--hard", "-q"])
 
-    def clean_at(self, path: str) -> bool:
-        """`git -C <path> clean -fdq`: whether the untracked files and
-        folders git does not ignore are gone."""
-        return self._run(["-C", path, "clean", "-fdq"]).returncode == 0
+    def clean_at(self, path: str) -> Optional[GitFailure]:
+        """`git -C <path> clean -fdq`: None when the untracked files and
+        folders git does not ignore are gone, else git's status and stderr."""
+        return self._failure(["-C", path, "clean", "-fdq"])
 
     # Scoped git config operations for the agent and autopilot nouns, run
     # where the adapter runs, as bash's git_config_unset ran.
@@ -1234,10 +1248,10 @@ class FakeGit:
     def tree_names(self, rev: str, path: str) -> Optional[List[str]]:
         return self._answer("tree_names", rev, path)
 
-    def fetch_pr_head(self, pr: str) -> bool:
+    def fetch_pr_head(self, pr: str) -> Optional[GitFailure]:
         return self._answer("fetch_pr_head", pr)
 
-    def fetch_branch(self, branch: str) -> bool:
+    def fetch_branch(self, branch: str) -> Optional[GitFailure]:
         return self._answer("fetch_branch", branch)
 
     def path_exists_at(self, ref: str, path: str) -> bool:
@@ -1339,7 +1353,7 @@ class FakeGit:
     def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_remove", checkout, path)
 
-    def fetch_branch_at(self, checkout: str, branch: str) -> bool:
+    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
         return self._answer("fetch_branch_at", checkout, branch)
 
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
@@ -1352,10 +1366,10 @@ class FakeGit:
     def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
         return self._answer("show_at", checkout, spec)
 
-    def worktree_force_remove_at(self, checkout: str, path: str) -> bool:
+    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_force_remove_at", checkout, path)
 
-    def worktree_prune_at(self, checkout: str) -> bool:
+    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
         return self._answer("worktree_prune_at", checkout)
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
@@ -1397,13 +1411,13 @@ class FakeGit:
     def merge_in_progress_at(self, path: str) -> bool:
         return self._answer("merge_in_progress_at", path)
 
-    def merge_abort_at(self, path: str) -> bool:
+    def merge_abort_at(self, path: str) -> Optional[GitFailure]:
         return self._answer("merge_abort_at", path)
 
-    def reset_hard_at(self, path: str) -> bool:
+    def reset_hard_at(self, path: str) -> Optional[GitFailure]:
         return self._answer("reset_hard_at", path)
 
-    def clean_at(self, path: str) -> bool:
+    def clean_at(self, path: str) -> Optional[GitFailure]:
         return self._answer("clean_at", path)
 
     def git_common_dir(self) -> Optional[str]:

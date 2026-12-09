@@ -478,15 +478,19 @@ def test_a_dirty_tree_is_refused_moving_nothing(repo, seed, capsys):
     assert (repo.root / "a.txt").read_text() == "dirty\n"
 
 
-def test_a_failed_fetch_is_refused_never_merging_the_local_base(repo, seed, capsys, tmp_path):
+def test_a_failed_fetch_is_refused_with_git_s_stderr_never_merging_the_local_base(
+        repo, seed, capsys, tmp_path):
     run_git(repo.root, "checkout", "-q", "main")
     committed(repo.root, {"local.txt": "local\n"}, "local main only")
     run_git(repo.root, "checkout", "-q", FLOW)
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
-    run_git(repo.root, "config", "remote.origin.url", str(tmp_path / "missing.git"))
+    missing = tmp_path / "missing.git"
+    run_git(repo.root, "config", "remote.origin.url", str(missing))
 
-    assert sync(capsys, repo, seed) == (
-        1, "", "orch: could not fetch main from origin - nothing was synced\n")
+    code, out, err = sync(capsys, repo, seed)
+    assert (code, out) == (1, "")
+    assert err.startswith("fatal: '%s' does not appear to be a git repository\n" % missing)
+    assert err.endswith("\norch: could not fetch main from origin - nothing was synced\n")
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
 
 

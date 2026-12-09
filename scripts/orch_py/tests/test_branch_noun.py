@@ -18,7 +18,7 @@ from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, copie
                       exclude_orchestrator, fake, git_of, hold_flow, origin_main_clone, outcome,
                       record_base, run_git, state_json, tip)
 from orch import branch as module
-from orch.git import FakeGit, Git, Worktree
+from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
 
 ROOT = "/nonexistent/checkout"
@@ -48,13 +48,17 @@ NAME = "quick/9-widgets"
 OFF_USAGE = "orch: usage: orch.sh branch off <name>\n"
 ORIGIN_TIP, LOCAL_TIP = "a" * 40, "b" * 40
 ABORT = "/orchestrator:abort (or orch-flow's Abort section)"
+# A base fetch origin could not answer, as git reports it: a fork falling
+# back from it prints none of its stderr.
+UNREACHABLE = GitFailure(128, "fatal: unable to access 'https://github.com/o/r.git/'\n")
 
 
 def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(), **config):
     """A FakeGit at tmp_path on <on> (None for a detached HEAD), <dirty> changed (a str for a status
     that cannot run), its local config holding <config> (each key's - spelled
     _ and . spelled __), local branch <base> at LOCAL_TIP beside <branches>,
-    origin's <base> at ORIGIN_TIP, its fetch working when <fetched>."""
+    origin's <base> at ORIGIN_TIP, its fetch working when <fetched>, else
+    failing UNREACHABLE."""
     local = {key.replace("__", ".").replace("_", "-"): value for key, value in config.items()}
     git = FakeGit(toplevel=str(tmp_path), local_config=local,
                   branches=dict.fromkeys(b for b in (base, on) + tuple(branches) if b))
@@ -62,7 +66,7 @@ def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(
     git.seed("branch_at", str(tmp_path), answer=on)
     git.seed("dirty_paths_at", str(tmp_path),
              answer=dirty if isinstance(dirty, str) else list(dirty))
-    git.seed("fetch_branch", base, answer=fetched)
+    git.seed("fetch_branch", base, answer=None if fetched else UNREACHABLE)
     git.seed("resolve_commit", "refs/remotes/origin/" + base, answer=ORIGIN_TIP)
     git.seed("resolve_commit", "refs/heads/" + base, answer=LOCAL_TIP)
     return git
@@ -350,9 +354,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort_at", "reset_hard_at", "clean_at"):
-        git.seed(step, root, answer=True)
-    git.seed("rebase_abort_at", root, answer=None)
+    for step in ("merge_abort_at", "rebase_abort_at", "reset_hard_at", "clean_at"):
+        git.seed(step, root, answer=None)
     return git
 
 
@@ -420,7 +423,7 @@ def test_a_state_json_recording_no_base_forks_from_the_flow_base_fallback_s_base
     for name in ("trunk", "main", "uat"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer="main")
-    git.seed("fetch_branch", "trunk", answer=True)
+    git.seed("fetch_branch", "trunk", answer=None)
     git.seed("resolve_commit", "refs/remotes/origin/trunk", answer=LOCAL_TIP)
 
     assert create(capsys, seed, git) == (0, FLOW + "\n", "")
@@ -456,7 +459,7 @@ def test_create_refuses_a_name_already_taken_discarding_and_writing_nothing(
     # A branch the flow never recorded; the dirty detached HEAD shows the
     # discard never ran: in the interactive main checkout it would refuse.
     git = flowing(tmp_path, on=None, dirty=["README.md"], branches=(FLOW,))
-    git.seed("reset_hard_at", str(tmp_path), answer=False)
+    git.seed("reset_hard_at", str(tmp_path), answer=GitFailure(1, ""))
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=env) == (
@@ -654,9 +657,11 @@ def test_a_restart_s_dirty_tree_is_discarded_where_the_discard_rule_allows(
 
 def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW, dirty=["README.md"])
-    git.seed("reset_hard_at", str(tmp_path), answer=False)
+    git.seed("reset_hard_at", str(tmp_path),
+             answer=GitFailure(128, "fatal: Unable to create index.lock\n"))
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
+        "fatal: Unable to create index.lock\n"
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
 
 

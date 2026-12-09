@@ -236,7 +236,9 @@ def new_branch_start(git, name: str, base: str, remedy: str = GONE_BASE_REMEDY) 
     if git.branch_exists(name):
         die("branch %s already exists" % name)
     tracking = "refs/remotes/origin/" + base
-    if git.fetch_branch(base):
+    # A failed fetch prints none of git's stderr: it is handled below, by
+    # asking origin, so it must not read as an error.
+    if git.fetch_branch(base) is None:
         return tracking
     # Only an origin that could not be asked earns the local fallback: one
     # that answered "no such branch" means the base is gone, and forking from
@@ -528,7 +530,7 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
             " orch.sh branch sync" % branch)
     require_clean_tree(git, root, "the working tree is dirty - commit or discard its changes"
                        " first; nothing was synced")
-    if not git.fetch_branch_at(root, base):
+    if git_failed(git.fetch_branch_at(root, base)):
         die("could not fetch %s from origin - nothing was synced" % base)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
     if git.merge_no_edit_at(root, "refs/remotes/origin/" + base) is not None:

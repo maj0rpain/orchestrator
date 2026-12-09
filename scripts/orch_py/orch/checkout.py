@@ -20,7 +20,7 @@ from typing import List, Mapping, NamedTuple, Optional, Tuple
 from orch.autopilot_session import autopilot_active
 from orch.common import ORCH_DIR_NAME, die, list_join, plain_positive_number, read_raw
 from orch.flow_state import flow_state_file, flow_state_get_many
-from orch.git import Worktree
+from orch.git import Worktree, git_failed
 from orch.host import flow_cmd
 from orch.planning_allowlist import dirty_outside_allowlist
 
@@ -273,15 +273,15 @@ def discard_work_in(git, path: str, who: str) -> None:
     """The discard sequence every site of the discard rule (ADR-0054) runs
     in the checkout at <path>: a merge or rebase in
     progress is aborted, then the tree is reset and cleaned, through the git
-    adapter <git>, git's output dropped. Nothing to discard changes nothing.
-    A failed step dies "<who>: <git command> failed in <path>"."""
-    if merge_in_progress(git, path) and not git.merge_abort_at(path):
+    adapter <git>. Nothing to discard changes nothing. A failed step prints
+    git's stderr, then dies "<who>: <git command> failed in <path>"."""
+    if merge_in_progress(git, path) and git_failed(git.merge_abort_at(path)):
         die("%s: git merge --abort failed in %s" % (who, path))
-    if rebase_in_progress(git, path) and git.rebase_abort_at(path) is not None:
+    if rebase_in_progress(git, path) and git_failed(git.rebase_abort_at(path)):
         die("%s: git rebase --abort failed in %s" % (who, path))
-    if not git.reset_hard_at(path):
+    if git_failed(git.reset_hard_at(path)):
         die("%s: git reset --hard failed in %s" % (who, path))
-    if not git.clean_at(path):
+    if git_failed(git.clean_at(path)):
         die("%s: git clean failed in %s" % (who, path))
 
 

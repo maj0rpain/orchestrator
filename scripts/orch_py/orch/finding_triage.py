@@ -50,7 +50,7 @@ from orch.gh import (
     label_listed,
     open_issue_read,
 )
-from orch.git import Git
+from orch.git import Git, git_failed
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
@@ -159,7 +159,7 @@ class FindingTriage:
                 for row in listed:
                     found[str(row.number)] = (row.labels, row.body)
         branch = default_branch(self.adapters).name
-        if not self.git.fetch_branch(branch):
+        if git_failed(self.git.fetch_branch(branch)):
             die("could not fetch origin/" + branch)
         ref = "refs/remotes/origin/" + branch
         fetched: Set[str] = set()

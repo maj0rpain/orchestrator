@@ -710,7 +710,7 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         if os.path.exists(path):
             die("side checkout %s already exists" % path)
         exclude_orch_dirs(git)
-        if not git.fetch_branch_at(main_root, base):
+        if git_failed(git.fetch_branch_at(main_root, base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
         if git_failed(git.worktree_add_detached_at(main_root, path,
                                                    "refs/remotes/origin/" + base)):

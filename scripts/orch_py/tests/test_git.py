@@ -377,6 +377,21 @@ def push_reason_alike(git, name, *args):
     return git_push_reason(answer.stderr)
 
 
+def command_fails_alike(git, name, *args):
+    """Command <name>(*args) on the real adapter <git>, a run git refuses,
+    asserted a GitFailure with a non-zero status and git's stderr; a FakeGit
+    seeded with it answering the same, and one nothing was seeded for its
+    "could not" value, GitFailure(1, ""): the real answer."""
+    failure = getattr(git, name)(*args)
+    assert isinstance(failure, GitFailure)
+    assert failure.code != 0 and failure.stderr
+    fake = FakeGit()
+    fake.seed(name, *args, answer=failure)
+    assert getattr(fake, name)(*args) == failure
+    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
+    return failure
+
+
 MAIN = "refs/remotes/origin/main"
 MISSING = "deadbeef" * 5
 
@@ -397,9 +412,9 @@ def test_the_pr_head_fetch_brings_in_its_commit_the_same_from_a_real_repo_and_th
     origin, _, sha = history
     git = adapter(clone(origin, tmp_path / "clone"), where)
 
-    assert alike(git, "fetch_pr_head", "7") is True
+    assert alike(git, "fetch_pr_head", "7") is None
     assert git.resolve_commit(sha["p1"]) == sha["p1"]
-    assert fails_alike(git, "fetch_pr_head", "8") is False
+    assert command_fails_alike(git, "fetch_pr_head", "8").stderr.startswith("fatal: ")
 
 
 def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_the_fake(
@@ -409,9 +424,9 @@ def test_the_branch_fetch_writes_its_remote_ref_the_same_from_a_real_repo_and_th
     run_git(root, "update-ref", "-d", "refs/remotes/origin/side")
     git = adapter(root, where)
 
-    assert alike(git, "fetch_branch", "side") is True
+    assert alike(git, "fetch_branch", "side") is None
     assert git.resolve_commit("refs/remotes/origin/side") == sha["s1"]
-    assert fails_alike(git, "fetch_branch", "nowhere") is False
+    assert command_fails_alike(git, "fetch_branch", "nowhere").stderr.startswith("fatal: ")
 
 
 @pytest.mark.parametrize("fetch", [
@@ -424,7 +439,7 @@ def test_a_branch_fetch_forces_a_remote_ref_off_origin_s_history_to_origin_s_tip
     root = clone(origin, tmp_path / "clone")
     run_git(root, "update-ref", "refs/remotes/origin/side", sha["c3"])
 
-    assert fetch(Git(cwd=str(root)), root, "side") is True
+    assert fetch(Git(cwd=str(root)), root, "side") is None
     assert run_git(root, "rev-parse", "refs/remotes/origin/side") == sha["s1"]
 
 
@@ -1740,10 +1755,10 @@ def test_the_base_fetch_in_a_named_checkout_moves_its_remote_ref_the_same_from_b
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
 
-    assert alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), PARENT) is True
+    assert alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), PARENT) is None
     assert run_git(forking, "rev-parse", "refs/remotes/origin/" + PARENT) == tip(forking, PARENT)
-    assert fails_alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking), "nowhere") \
-        is False
+    assert command_fails_alike(Git(cwd=str(elsewhere)), "fetch_branch_at", str(forking),
+                               "nowhere").stderr.startswith("fatal: ")
 
 
 def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the_fake(
@@ -1797,12 +1812,14 @@ def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forkin
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
     (path / "a.txt").write_text("changed\n")
 
-    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is True
+    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is None
     assert not path.exists()
-    assert fails_alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is False
-    assert alike(Git(), "worktree_prune_at", str(forking)) is True
+    assert command_fails_alike(Git(), "worktree_force_remove_at", str(forking),
+                               str(path)).stderr.startswith("fatal: ")
+    assert alike(Git(), "worktree_prune_at", str(forking)) is None
     assert run_git(forking, "worktree", "list").count("\n") == 0
-    assert fails_alike(Git(), "worktree_prune_at", str(tmp_path / "nowhere")) is False
+    assert command_fails_alike(Git(), "worktree_prune_at",
+                               str(tmp_path / "nowhere")).stderr.startswith("fatal: ")
 
 
 @pytest.fixture
@@ -1928,9 +1945,9 @@ def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_t
     git = Git()
 
     assert alike(git, "merge_in_progress_at", str(main)) is True
-    assert alike(git, "merge_abort_at", str(main)) is True
+    assert alike(git, "merge_abort_at", str(main)) is None
     assert fails_alike(git, "merge_in_progress_at", str(main)) is False
-    assert fails_alike(git, "merge_abort_at", str(main)) is False
+    assert command_fails_alike(git, "merge_abort_at", str(main)).stderr.startswith("fatal: ")
 
 
 def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_from_both(
@@ -1941,17 +1958,17 @@ def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_f
     (wt / "sub" / "new.txt").write_text("new\n")
     git = Git()
 
-    assert alike(git, "reset_hard_at", str(wt)) is True
+    assert alike(git, "reset_hard_at", str(wt)) is None
     assert git.status_at(str(wt)) == "?? sub/\n"
-    assert alike(git, "clean_at", str(wt)) is True
+    assert alike(git, "clean_at", str(wt)) is None
     assert git.status_at(str(wt)) == ""
 
 
 def test_a_reset_or_clean_that_cannot_run_fails_the_same_from_both(tmp_path):
     git = Git()
 
-    assert fails_alike(git, "reset_hard_at", str(tmp_path)) is False
-    assert fails_alike(git, "clean_at", str(tmp_path)) is False
+    assert command_fails_alike(git, "reset_hard_at", str(tmp_path)).stderr.startswith("fatal: ")
+    assert command_fails_alike(git, "clean_at", str(tmp_path)).stderr.startswith("fatal: ")
 
 
 # --- branch sync's operations ----------------------------------------------------------
