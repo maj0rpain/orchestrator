@@ -1,6 +1,6 @@
 {
   "name": "orchestrator",
-  "version": "7.3.124",
+  "version": "7.3.125",
   "description": "Sequences planning, spec writing, implementation, and review into four handoff-connected phases, each running with fresh context.",
   "author": {
     "name": "maj0rpain",

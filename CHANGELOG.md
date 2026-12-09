@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.125
+
+`scripts/autopilot-up.py` no longer reads a `docker/.env.default` file as
+`docker/.env`: discovery refuses it with its own failed line, `default is
+reserved for docker/.env; rename docker/.env.default`, and the run exits
+non-zero while the other projects still come up, where before the default
+project was built twice, or a false `no env file docker/.env` line was
+printed.
+
 ## 7.3.124
 
 `orch.sh` run from a working directory that has been removed now dies with its usual exit-1 `orch: not inside a git repository (...)` line instead of a `FileNotFoundError` traceback. The parentheses name the removed directory as the shell's absolute `PWD` still names it, or `a deleted directory` when there is none, and the remedy still names the checkout OLDPWD is in when it is in one.
