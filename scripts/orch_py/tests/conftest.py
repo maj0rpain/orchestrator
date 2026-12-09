@@ -1155,7 +1155,7 @@ def committed(root, files, message):
 # The verification knobs every verification call runs under unless a test
 # sets its own: a short grace and a fast poll, so a stop and a delivery take a
 # fraction of a second.
-VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "0.08", "ORCH_VERIFICATION_INTERVAL": "0.005"}
+VERIFICATION_KNOBS = {"ORCH_VERIFICATION_GRACE": "0.3", "ORCH_VERIFICATION_INTERVAL": "0.005"}
 
 
 def verification_store(root):

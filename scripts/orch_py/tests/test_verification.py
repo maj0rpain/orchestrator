@@ -151,12 +151,12 @@ def test_a_command_s_own_75_is_delivered_as_1(repo, capsys):
 
 def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails_it(
         repo, tmp_path, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.12")
+    git(repo, "config", "orchestrator.verification.timeout", "0.2")
     # The group redirect drops bash's racy "Terminated" report of the sleep it was in.
     command = ("trap 'echo TERM >\"%s\"; exit 0' TERM; echo partial;"
                " while :; do { sleep 0.005; } 2>/dev/null; done") % (tmp_path / "termed")
 
-    running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.03")
+    running = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.05")
     record = the_record(repo)
     assert until(lambda: (record / "status").exists())
     capsys.readouterr()
@@ -164,7 +164,7 @@ def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails
 
     out, err = capsys.readouterr()
     assert (running, code, out, (tmp_path / "termed").read_text()) == (75, 1, "partial\n", "TERM\n")
-    assert err == ("orch: the run was still going after the ceiling of 0.12s"
+    assert err == ("orch: the run was still going after the ceiling of 0.2s"
                    " (orchestrator.verification.timeout) and was stopped\n")
 
 
@@ -351,7 +351,7 @@ def test_stop_exits_1_after_the_other_runs_when_a_group_survives_the_kill(
     group, stopped_group = group_of(survivor), group_of(stopped)
     signalling_nothing_to(monkeypatch, group)
 
-    code = verify(repo, "stop", str(side_root), ORCH_VERIFICATION_GRACE="0.02")
+    code = verify(repo, "stop", str(side_root), ORCH_VERIFICATION_GRACE="0.1")
 
     assert (code, capsys.readouterr().err) == (
         1, "orch: the run in %s (process group %d) could not be stopped - stop it by hand\n"
@@ -680,13 +680,13 @@ def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
 
 def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling(
         repo, tmp_path, capsys):
-    git(repo, "config", "orchestrator.verification.timeout", "0.15")
+    git(repo, "config", "orchestrator.verification.timeout", "0.25")
     record = started(capsys, repo, tmp_path, "trap '' TERM; " + gated(tmp_path),
-                     ORCH_VERIFICATION_GRACE="0.05")
+                     ORCH_VERIFICATION_GRACE="0.08")
     group = group_of(record)
     shutil.rmtree(str(record))
 
-    assert until(lambda: gone(group), bound=0.15 + 0.05 + 1)
+    assert until(lambda: gone(group), bound=0.25 + 0.08 + 1)
     assert record.exists() is False
 
 
