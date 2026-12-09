@@ -873,6 +873,13 @@ def test_config_cache_invalidates_on_write_and_unset(root):
 # --- name shapes, copy marker, agent_sync_plan, and agent sync ----------------
 
 
+# A marked Junie copy of orch-closer, as agent sync wrote it for model gpt-5.
+JUNIE_CLOSER_COPY = (
+    "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
+    "Body of orch-closer.\n"
+)
+
+
 def fake_plugin(tmp_path):
     """A minimal plugin tree under tmp_path/plugin with sample agents/orch-*.md."""
     plugin = tmp_path / "plugin"
@@ -1150,10 +1157,9 @@ def test_sync_host_junie_writes_junie_copies_from_global_only_settings(root, tmp
 
     assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 0
     assert capsys.readouterr() == ("", "")
-    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(encoding="utf-8") == (
-        "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
-        "Body of orch-closer.\n"
-    )
+    assert (root / ".junie" / "agents" / "orch-closer.md").read_text(
+        encoding="utf-8"
+    ) == JUNIE_CLOSER_COPY
     assert excluded(common) == [
         ".junie/agents/orch-*.md"
     ]
@@ -2501,13 +2507,6 @@ def test_antigravity_set_and_clear_keep_the_config_change_when_a_trailing_sync_w
 
 
 # --- a git config scope git cannot read -----------------------------------------
-
-
-# A marked Junie copy of orch-closer, as agent sync wrote it for model gpt-5.
-JUNIE_CLOSER_COPY = (
-    "---\n# written by orch.sh agent sync\nmodel: gpt-5\nname: orch-closer\n---\n\n"
-    "Body of orch-closer.\n"
-)
 
 
 def unreadable_scope_git(root, scope, **config):
