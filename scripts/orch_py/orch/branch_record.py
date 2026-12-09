@@ -1,0 +1,125 @@
+"""The Branch record module, a concept module with no noun: a plugin-made
+branch's whole record, its git config section branch.<b>.orchestrator-*,
+read in one local-scope git config run (branch_record) into a BranchRecord,
+which carries the branch kinds, the one spelling of its keys
+(branch_record_key), and the issue a flow or quick branch name gives
+(branch_issue_of), which the kinds read. A leaf: it imports only the git
+adapter's module, the common module and the standard library."""
+from __future__ import annotations
+
+from typing import NamedTuple, Optional
+
+from orch.common import plain_number
+from orch.git import GitFailure
+
+# Every plugin-made branch's record keys, read in one run; branch_record picks
+# its branch's out in Python, so no branch name is escaped into git's regex.
+_RECORD_KEYS = r"^branch\..*\.orchestrator-"
+
+
+class BranchRecord(NamedTuple):
+    """What <branch> records: its base and base SHA, the PR opened for it
+    and the ticket parent it was forked from, each None when unrecorded, and
+    whether a redo retired it."""
+    branch: str
+    base: Optional[str] = None
+    base_sha: Optional[str] = None
+    pr: Optional[str] = None
+    ticket_parent: Optional[str] = None
+    retired: bool = False
+
+    @property
+    def kind(self) -> str:
+        """What kind of branch this is - the one definition of branch kinds
+        - read from the record and the name only. A plugin-made branch is a
+        `ticket` (a ticket parent is recorded), a `flow` (a base is recorded
+        and the name is orch/<issue>-<slug>, redo form included) or a
+        `quick` (a base is recorded and the name is anything else); every
+        other branch is `foreign`."""
+        if self.ticket_parent is not None:
+            return "ticket"
+        if self.base is None:
+            return "foreign"
+        if self.branch.startswith("orch/") and branch_issue_of(self.branch) is not None:
+            return "flow"
+        return "quick"
+
+    @property
+    def records_base(self) -> bool:
+        """Whether this is a plugin-made branch that records a base - a
+        flow's or a quick implementation's branch, never a ticket branch."""
+        return self.kind in ("flow", "quick")
+
+
+# The fields a record writes, in the order branch_record_set writes them.
+_FIELDS = BranchRecord._fields[1:]
+
+
+def branch_issue_of(name: str) -> Optional[str]:
+    """The issue number of a flow or quick branch name: the digits after
+    orch/ or quick/ up to the first `-`.
+    None unless that run is non-empty, all digits and followed by a
+    non-empty slug."""
+    for prefix in ("orch/", "quick/"):
+        if name.startswith(prefix):
+            issue, dash, slug = name[len(prefix):].partition("-")
+            if dash and slug and plain_number(issue):
+                return issue
+            return None
+    return None
+
+
+def branch_record_key(branch: str, field: str) -> str:
+    """The git config key recording <field> of <branch>'s record:
+    branch.<branch>.orchestrator-<field>, the field's underscores as
+    hyphens."""
+    return "branch.%s.orchestrator-%s" % (branch, field.replace("_", "-"))
+
+
+def branch_record(git, branch: str) -> BranchRecord:
+    """<branch>'s record, read through the git adapter <git> in one
+    local-scope config read: each value stripped, a blank one read as none,
+    retired only for the value true. A config that cannot be read reads as
+    an empty record, as config_value reads each key of one as none."""
+    entries = git.config_regexp("local", _RECORD_KEYS) or {}
+
+    def recorded(field: str) -> Optional[str]:
+        value = entries.get(branch_record_key(branch, field), "").strip()
+        return value or None
+
+    return BranchRecord(branch, base=recorded("base"), base_sha=recorded("base_sha"),
+                        pr=recorded("pr"), ticket_parent=recorded("ticket_parent"),
+                        retired=recorded("retired") == "true")
+
+
+def branch_record_set(git, branch: str, **fields) -> Optional[GitFailure]:
+    """Writes the given <fields> of <branch>'s record at local scope through
+    the git adapter <git>, in the record's field order - base before base
+    SHA: None when every field wrote, else the first failed write's git
+    status and stderr, the fields before it left written and those after it
+    unwritten. retired=True writes true; every other field takes a string.
+    An unknown field, retired given anything but True, or another field
+    given None or a non-string raises TypeError before any field is
+    written: the record has no unset."""
+    unknown = sorted(set(fields) - set(_FIELDS))
+    if unknown:
+        raise TypeError("a branch record has no field %s" % ", ".join(unknown))
+    values = [(field, _written(field, fields[field])) for field in _FIELDS if field in fields]
+    for field, value in values:
+        failure = git.config_set("local", branch_record_key(branch, field), value)
+        if failure is not None:
+            return failure
+    return None
+
+
+def _written(field: str, value: object) -> str:
+    """The config value <field> given <value> is written as, raising
+    TypeError for a value the field cannot hold."""
+    if field == "retired":
+        if value is not True:
+            raise TypeError("a branch record's retired is written only as True, not %r"
+                            % (value,))
+        return "true"
+    if not isinstance(value, str):
+        raise TypeError("a branch record's %s takes a string, not %r" % (field, value))
+    return value

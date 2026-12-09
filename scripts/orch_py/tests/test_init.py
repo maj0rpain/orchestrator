@@ -209,7 +209,7 @@ def test_a_flow_mid_pipeline_refuses_exit_3_before_the_allowlist_check(root, see
 def test_a_plugin_made_branch_with_no_pr_refuses_exit_3(root, seed, capsys):
     git = checkout_git(root, ["stray.sh"])
     git.seed("branch_at", str(root), answer="quick/3-running")
-    git.seed("config_value", "branch.quick/3-running.orchestrator-base", answer="main")
+    git.config_set("local", "branch.quick/3-running.orchestrator-base", "main")
 
     assert orch_init(seed, git, "beside") == 3
     assert capsys.readouterr() == (

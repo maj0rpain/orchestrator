@@ -289,6 +289,14 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main
         Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "flow", "branch") is None
 
 
+def test_a_plugin_made_branch_whose_config_cannot_be_read_is_no_refusal(tmp_path):
+    git = FakeGit(local_config={"branch.orch/1-feature.orchestrator-base": "main"},
+                  config_read_fails=["local"])
+    git.seed("branch_at", str(tmp_path), answer="orch/1-feature")
+
+    assert checkout_busy(git, str(tmp_path), CLAUDE_DETECTED, ("branch",)) is None
+
+
 def test_a_foreign_branch_or_detached_head_is_no_refusal(main):
     git = Git(cwd=str(main))
     foreign = refuse_busy_checkout(git, str(main), CLAUDE_DETECTED, "flow", "branch")

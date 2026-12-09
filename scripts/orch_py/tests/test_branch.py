@@ -1,109 +1,16 @@
-"""The branch concept module: the branch keys the busy checkout's branch
-signal reads, through FakeGit's config answers, under the names the bash
-branch module spelled in git config, the branch kinds and names, branch retire's arms, on
-FakeGit's local branches and seeded origin answers, and the discard rule's
-own-branch proof, its discards in a real repository."""
+"""The branch concept module: branch retire's arms, on FakeGit's local
+branches and seeded origin answers, and the discard rule's own-branch proof,
+its discards in a real repository. The branch's record, its kinds and its
+keys are the Branch record module's, tested in test_branch_record.py."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, origin_clone, run_git
-from orch.branch import (branch_is_retired, branch_issue_of, branch_kind, branch_pr_get,
-                         branch_pr_set, branch_records_base, branch_retire,
-                         discard_own_branch_work, forked_from_branch, forked_from_set)
+from orch.branch import branch_retire, discard_own_branch_work
 from orch.git import FakeGit, Git, GitFailure
 
 B = "orch/12-foo"
-
-
-def configured(**keys):
-    """A FakeGit whose git config holds <keys>, each a key of branch B's
-    named by its orchestrator- suffix, - for _."""
-    git = FakeGit()
-    for suffix, value in keys.items():
-        git.seed("config_value", "branch.%s.orchestrator-%s" % (B, suffix.replace("_", "-")),
-                 answer=value)
-    return git
-
-
-def test_a_branch_s_recorded_pr_is_its_pr():
-    assert branch_pr_get(configured(pr="41"), B) == "41"
-
-
-def test_a_branch_recording_no_pr_has_none():
-    assert branch_pr_get(configured(), B) is None
-
-
-def test_a_branch_s_pr_is_recorded_under_its_key_and_read_back():
-    git = FakeGit()
-
-    assert branch_pr_set(git, B, "41") is None
-    assert git.config_regexp("local", "orchestrator-pr$") == {
-        "branch.%s.orchestrator-pr" % B: "41"}
-    assert branch_pr_get(git, B) == "41"
-
-
-def test_a_pr_that_cannot_be_recorded_on_its_branch_says_so():
-    assert branch_pr_set(FakeGit(config_write_fails=["local"]), B, "41") is not None
-
-
-@pytest.mark.parametrize("value, retired", [("true", True), ("false", False), (None, False)],
-                         ids=["true", "false", "unset"])
-def test_a_branch_is_retired_only_when_its_retired_key_is_true(value, retired):
-    assert branch_is_retired(configured(retired=value), B) is retired
-
-
-@pytest.mark.parametrize("keys, records", [
-    ({"base": "main"}, True),
-    ({}, False),
-    ({"base": "main", "ticket_parent": "orch/12-foo"}, False),
-    ({"ticket_parent": "orch/12-foo"}, False),
-], ids=["flow-or-quick", "foreign", "ticket-with-base", "ticket"])
-def test_only_a_flow_or_quick_branch_records_a_base(keys, records):
-    assert branch_records_base(configured(**keys), B) is records
-
-
-# --- branch kinds and names ------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name, keys, kind", [
-    (B, {"ticket_parent": "orch/12-foo", "base": "main"}, "ticket"),
-    (B, {"base": "main"}, "flow"),
-    (B + "-redo-2", {"base": "main"}, "flow"),
-    ("orch/x-foo", {"base": "main"}, "quick"),
-    ("quick/12-foo", {"base": "main"}, "quick"),
-    ("feature", {"base": "main"}, "quick"),
-    (B, {}, "foreign"),
-], ids=["ticket", "flow", "redo", "orch-not-a-flow-name", "quick", "any-name", "foreign"])
-def test_a_branch_s_kind_is_read_from_its_config_and_its_name(name, keys, kind):
-    git = FakeGit()
-    for suffix, value in keys.items():
-        git.seed("config_value", "branch.%s.orchestrator-%s" % (name, suffix.replace("_", "-")),
-                 answer=value)
-
-    assert branch_kind(git, name) == kind
-
-
-@pytest.mark.parametrize("name, issue", [
-    ("orch/12-foo", "12"), ("quick/7-bar-baz", "7"), ("orch/12-foo-redo-1", "12"),
-    ("orch/12", None), ("orch/12-", None), ("orch/-foo", None), ("orch/1x-foo", None),
-    ("quick/", None), ("feature/12-foo", None), ("12-foo", None),
-])
-def test_a_flow_or_quick_branch_name_gives_its_issue(name, issue):
-    assert branch_issue_of(name) == issue
-
-
-def test_a_ticket_branch_s_forked_from_branch_is_recorded_under_its_key_and_read_back():
-    git = FakeGit()
-
-    assert forked_from_set(git, B + "--t5", B) is None
-    assert git.config_regexp("local", "orchestrator-ticket-parent$") == {
-        "branch.%s--t5.orchestrator-ticket-parent" % B: B}
-    assert forked_from_branch(git, B + "--t5") == B
-
-
-def test_a_forked_from_branch_that_cannot_be_recorded_says_so():
-    assert forked_from_set(FakeGit(config_write_fails=["local"]), B + "--t5", B) is not None
 
 
 # --- the own-branch discard -----------------------------------------------------------
@@ -144,7 +51,7 @@ def test_with_an_active_flow_another_branch_is_refused_by_the_flow_branch_proof(
 
 def test_with_no_active_flow_a_branch_not_a_quick_one_is_refused(capsys):
     assert died_of(capsys, lambda: discard_own_branch_work(
-        configured(base="main"), "/repo", AUTOPILOT_ONLY, "ticket reclaim", B, "", False)) == (
+        FakeGit(local_config={"branch.%s.orchestrator-base" % B: "main"}), "/repo", AUTOPILOT_ONLY, "ticket reclaim", B, "", False)) == (
         1, "", "orch: ticket reclaim: no active flow, and %s is not a quick implementation's"
         " branch - nothing was discarded\n" % B)
 

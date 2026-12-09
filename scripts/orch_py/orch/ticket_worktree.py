@@ -32,7 +32,8 @@ import os
 import sys
 from typing import List, NamedTuple, Tuple
 
-from orch.branch import branch_name_ticket, forked_from_branch, forked_from_set
+from orch.branch import branch_name_ticket
+from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (checkout_branch, current_branch_or_die, discard_work_in,
                            rebase_in_progress, ticket_worktrees_dir, ticket_worktrees_under,
                            worktree_list_or_die)
@@ -131,7 +132,7 @@ def ticket_branch_merged(git, branch: str) -> bool:
     """Whether ticket branch <branch> records a forked-from branch and is an
     ancestor of it - the one merged check. Both are named in full, so a tag
     of either name is never taken for the branch (#2337)."""
-    parent = forked_from_branch(git, branch)
+    parent = branch_record(git, branch).ticket_parent
     return parent is not None and git.is_ancestor("refs/heads/" + branch,
                                                   "refs/heads/" + parent)
 
@@ -140,7 +141,7 @@ def ticket_branch_merged_or_die(git, branch: str, what: str) -> None:
     """Dies unless ticket_branch_merged holds, shared by ticket-worktree
     remove and ticket close. Each refusal ends "pass --unmerged to <what>",
     <what> naming the command's act."""
-    parent = forked_from_branch(git, branch)
+    parent = branch_record(git, branch).ticket_parent
     if parent is None:
         die("branch %s records no forked-from branch - pass --unmerged to %s" % (branch, what))
     if not ticket_branch_merged(git, branch):
@@ -169,7 +170,7 @@ def add(args: List[str], git, root: str) -> None:
     if git_failed(git.branch_create(own_branch, "refs/heads/" + facts.parent)):
         die("could not create branch %s" % own_branch)
     if git_failed(git.worktree_add(path, own_branch)) \
-            or git_failed(forked_from_set(git, own_branch, facts.parent)):
+            or git_failed(branch_record_set(git, own_branch, ticket_parent=facts.parent)):
         # A freshly added worktree holds nothing of anyone's, so no force is
         # needed to take it back out; -D deletes the branch's config section
         # too. Both run silenced, as bash's 2>/dev/null.
