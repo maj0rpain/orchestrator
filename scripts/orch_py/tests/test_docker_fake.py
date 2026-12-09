@@ -8,6 +8,7 @@ import os
 
 import pytest
 
+from orch.docker import Compose
 from orch.docker_fake import DockerStore, FakeDocker
 
 
@@ -36,3 +37,27 @@ def test_the_fake_s_store_writes_a_non_ascii_seed_as_utf_8(tmp_path):
     DockerStore(str(tmp_path)).engine("moteur-é")
 
     assert (tmp_path / "info").read_bytes() == b"moteur-\xc3\xa9\n"
+
+
+def test_a_canned_ps_failure_makes_has_running_unknown_and_leaves_has_containers_read(tmp_path):
+    store = DockerStore(str(tmp_path))
+    store.containers("work", "cid")
+    store.running("work", "cid")
+    store.fail("ps", "work")
+    compose = Compose(str(tmp_path), {}, ".env.work", "work")
+
+    fake = FakeDocker(store.store)
+
+    assert (fake.has_running(compose), fake.has_containers(compose)) == (None, True)
+
+
+def test_a_canned_psa_failure_makes_has_containers_unknown_and_leaves_has_running_read(tmp_path):
+    store = DockerStore(str(tmp_path))
+    store.containers("work", "cid")
+    store.running("work", "cid")
+    store.fail("psa", "work")
+    compose = Compose(str(tmp_path), {}, ".env.work", "work")
+
+    fake = FakeDocker(store.store)
+
+    assert (fake.has_containers(compose), fake.has_running(compose)) == (None, True)

@@ -177,6 +177,20 @@ class Up:
             if not self.docker.image_rm(image_id, self.env):
                 warn("warning: could not remove image %s" % image_id)
 
+    def busy(self, compose: Compose) -> str:
+        """What the project's running container is busy with, "" when none
+        runs or it is idle. A failed `ps -q` or probe reads as unknown, never
+        as idle, naming the read that failed."""
+        running = self.docker.has_running(compose)
+        if running is None:
+            return "unknown (ps failed)"
+        if not running:
+            return ""
+        live = self.docker.probe(compose, PROBE)
+        if live is None:
+            return "unknown (probe failed)"
+        return busy_list(live) if live else ""
+
     def project(self, name: str) -> bool:
         """Brings project <name> up: whether it did not fail."""
         if name == "default":
@@ -194,19 +208,12 @@ class Up:
 
         existing = self.docker.has_containers(compose)
         killed = ""
-        if self.docker.has_running(compose):
-            live = self.docker.probe(compose, PROBE)
-            if live is None:
-                if not self.force:
-                    summary_line("skipped", "busy: unknown (probe failed)")
-                    return True
-                killed = "forced: killed unknown (probe failed)"
-            elif live:
-                busy = busy_list(live)
-                if not self.force:
-                    summary_line("skipped", "busy: " + busy)
-                    return True
-                killed = "forced: killed " + busy
+        busy = self.busy(compose)
+        if busy:
+            if not self.force:
+                summary_line("skipped", "busy: " + busy)
+                return True
+            killed = "forced: killed " + busy
         old_ids = self.image_ids(compose)
         if self.fresh and not self.docker.build_fresh(compose):
             summary_line("failed", self.baked)
@@ -214,7 +221,9 @@ class Up:
         if not self.docker.up(compose, recreate=bool(killed)):
             summary_line("failed", self.baked)
             return False
-        summary_line("rebuilt" if existing else "created",
+        # A container list that could not be read (None) claims no fresh
+        # project: only a read listing none is `created`.
+        summary_line("created" if existing is False else "rebuilt",
                      self.baked + (" " + killed if killed else ""))
         self.remove_replaced(compose, old_ids)
         return True
