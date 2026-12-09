@@ -21,6 +21,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
+    config_scope_read_or_die,
     die,
     exclude_line,
     file_lines,
@@ -316,16 +317,6 @@ def agent_require_role(role: str) -> None:
     """Dies unless <role> is one of AGENT_ROLES."""
     if role not in AGENT_ROLES:
         die("unknown role %s (want %s)" % (role or "<none>", "|".join(AGENT_ROLES)))
-
-
-def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
-    """The keys at <scope> matching <pattern>, through the git adapter
-    <git>'s config_regexp; dies with `cannot read <scope> git config` where
-    git cannot read that scope's config, so it never reads as no keys."""
-    keys = git.config_regexp(scope, pattern)
-    if keys is None:
-        die("cannot read %s git config" % scope)
-    return keys
 
 
 class ConfigCache:
