@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from conftest import snapshot, until, writable_after, write, write_files
+from conftest import ASCII_SPACE, snapshot, until, writable_after, write, write_files
 from orch.gh import (Check, Gh, GhFailed, IssueRow, LabelledBody, ListedPr, MergedPr,
                      MergedPrHead, OpenPr, OpenPrBody, StateRow, SubIssue, Unparsed, adapter)
 from orch.gh_fake import FakeGh, FakeStore
@@ -696,6 +696,16 @@ def test_the_fake_s_issue_writes_land_in_the_store_layout(seed, store, tmp_path)
         ("CLOSED\n", "", "", "", "", "", []),
     ]
     assert held(store, "next_issue") == "41\n"
+
+
+def test_the_fake_s_issue_create_stores_a_padded_title_trimmed_as_github_does(
+        seed, store, tmp_path):
+    body = tmp_path / "body.md"
+    body.write_text("Body\n")
+
+    n = fake(store).issue_create(ASCII_SPACE + "New issue" + ASCII_SPACE, str(body), [])
+
+    assert seed.title_of(n) == "New issue"
 
 
 def test_a_seeded_issue_and_one_the_fake_creates_hold_identical_files(tmp_path):

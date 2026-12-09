@@ -125,12 +125,14 @@ def audit_file(args: List[str], gh, git) -> int:
     Every check - the title, the finding file, the category, the locations, a
     reference to a report's numbering in the title or the finding, HEAD's SHA
     and the round trip of the rendered body - comes before any GitHub read or
-    write. An open issue with exactly the title files nothing: its number is
-    printed, with the already-open line on stderr, and the exit is 0."""
+    write. The title is trimmed first, as GitHub stores it. An open issue
+    with exactly that title files nothing: its number is printed, with the
+    already-open line on stderr, and the exit is 0."""
     usage = audit_file_usage()
     if not args:
         die(usage)
-    title = args[0]
+    # GitHub stores the title trimmed: the open-title match compares against that.
+    title = trim(args[0])
     category, finding_file, locations = "", "", []
     for flag, value in finding_flags_parse(
             usage, ("--category", "--finding-file", "--location"), args[1:]):
