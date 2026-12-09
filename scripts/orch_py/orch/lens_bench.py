@@ -97,6 +97,7 @@ from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_s
                          file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
                          read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure
+from orch.wakeup import Wakeup
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -135,8 +136,9 @@ class _Exited(Exception):
 
 
 class _Signalled(BaseException):
-    """An INT or TERM during `run`, raised by its handler: exit 130 through
-    the cleanup."""
+    """An INT or TERM during `run`, raised by its handler, or by
+    claude_runner on a stop its wait read first: exit 130 through the
+    cleanup."""
 
 
 # --- jq's values ----------------------------------------------------------------------
@@ -962,29 +964,50 @@ class _Stdout:
 
 
 def _stop(child: "subprocess.Popen[bytes]") -> None:
-    """TERMs <child>'s process group and waits for the child."""
-    try:
-        os.killpg(child.pid, signal.SIGTERM)
-    except OSError:
-        pass
-    child.wait()
+    """TERMs <child>'s process group and waits for the child. Shielded: a
+    _Signalled raised meanwhile - a pending handler firing at last, or a
+    second signal - makes it TERM the group and wait again rather than stop
+    half-way, and once the child is waited for, one _Signalled passes on."""
+    signalled = None
+    while True:
+        try:
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except OSError:
+                pass  # The group is already gone: there is nothing to TERM.
+            child.wait()
+            break
+        except _Signalled as caught:
+            signalled = caught
+    if signalled is not None:
+        raise signalled
 
 
-def claude_runner(argv: List[str], cwd: str, stdout: IO[bytes]) -> int:
+def claude_runner(argv: List[str], cwd: str, stdout: IO[bytes], *,
+                  wakeup: Callable[[], Wakeup] = Wakeup) -> int:
     """Runs <argv> in <cwd>, its stdout <stdout>, reading nothing, in a
-    session of its own: its exit status. Stopped by an exception - the run's
-    INT or TERM - it TERMs the child's process group, what the child started
-    included, and waits for it before passing the exception on."""
-    try:
-        child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
-                                 start_new_session=True)
-    except OSError:
-        return 127
-    try:
-        return exit_status(child.wait())
-    except BaseException:
-        _stop(child)
-        raise
+    session of its own: its exit status, 127 when it cannot start. It starts
+    and waits for the child inside the Wakeup <wakeup> makes, so an INT or
+    TERM that lands just before the wait blocks still ends it at once: when
+    the wait reads a stop and no handler has raised, it raises _Signalled
+    itself. Stopped by an exception - the run's INT or TERM - it TERMs the
+    child's process group, what the child started included, and waits for it
+    before passing the exception on; a _Signalled raised during that stop
+    makes it TERM and wait again (_stop), and one _Signalled passes on."""
+    with wakeup() as armed:
+        try:
+            child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
+                                     start_new_session=True)
+        except OSError:
+            return 127
+        try:
+            stops, returncode = armed.wait(child)
+            if stops:
+                raise _Signalled()
+            return exit_status(returncode)
+        except BaseException:
+            _stop(child)
+            raise
 
 
 def _on_signal(signum: int, frame: Any) -> None:
