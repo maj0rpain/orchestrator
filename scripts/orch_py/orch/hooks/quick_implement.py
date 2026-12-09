@@ -17,8 +17,8 @@ On Antigravity CLI, which has no Skill tool, the root hooks.json runs it with
 lifts the guard on a read_file of this plugin's own orch-quick-implement
 SKILL.md, compared physically, so another checkout's copy lifts nothing
 (ADR-0023's rule), and on a PreInvocation whose lastUserInput names
-/orch-quick-implement as its own word, by the grilling hook's entry-point
-grammar. Markers are keyed on rootConversationId, so a subagent's read lifts
+/orch-quick-implement as its own word, by core's entry-point grammar, the
+one the grilling hook's trigger is built from. Markers are keyed on rootConversationId, so a subagent's read lifts
 its root session's guard.
 """
 from __future__ import annotations
@@ -60,9 +60,5 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
         return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
-        # Imported only here: the grilling hook's grammar, one for every
-        # entry point, whose imports a read_file's lift pays for none of.
-        from orch.hooks.grilling import entry_pattern
-
-        return bool(entry_pattern(SKILL).search(payload.prompt))
+        return bool(core.entry_pattern(SKILL).search(payload.prompt))
     return False
