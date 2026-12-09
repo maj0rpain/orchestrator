@@ -39,11 +39,17 @@ def views(*lines):
     (("grep -q y <<<\"$x\"",), ["grep -q y <<<q"]),
     (("cat <<'EOF' | head", "a | head", "EOF"), ["cat q | head", "q", "q"]),
     (("cat <<EOF", "$(a | head) \"b\"", "EOF"), ["cat q", "$(a | head)", "q"]),
+    (("cat <<EOF", "$(cat <<E2)", "EOF", "x | y"), ["cat q", "$(cat q)", "q", "x | y"]),
+    (("cat <<EOF", "$(foo \\", "EOF", "y"), ["cat q", "$(foo ", "q", "y"]),
+    (("cat <<EOF", "`foo \\", "EOF", "y"), ["cat q", "`foo ", "q", "y"]),
 ], ids=[
     "single-quoted", "double-quoted", "ansi-c-quoted", "parameter-expansion",
     "parameter-in-double-quotes", "substitution-in-double-quotes", "subshell-in-substitution",
     "arithmetic", "backticks", "escaped-character", "trailing-comment", "whole-line-comment",
     "continuation", "here-string", "quoted-heredoc", "unquoted-heredoc",
+    "heredoc-in-substitution-on-a-body-line-leaves-the-code-after-read",
+    "backslash-ending-a-substitution-on-a-body-line-continues-nothing",
+    "backslash-ending-backticks-on-a-body-line-continues-nothing",
 ])
 def test_words_views_collapse_strings_and_comments_and_keep_code(lines, expected):
     assert views(*lines) == expected
@@ -93,6 +99,8 @@ def flags(*lines):
     (("cat <<A <<'B'", "a", "A", "b", "B", "y"), "100001"),
     (("cat << EOF", "body", "EOF", "y"), "1001"),
     (("cat <<EOF", "body", "EOF "), "100"),
+    (("cat <<EOF", "Use `cmd <<EOF2` to feed input.", "EOF", "f() { :; }"), "1001"),
+    (("cat <<EOF", "$(cat <<E2)", "EOF", "f() { :; }"), "1001"),
     # shifts and delimiters that open no heredoc, or one, as bash reads them
     (("x=$((1<<n))", "f() { :; }"), "11"),
     (('echo "$((1<<n))"', "f() { :; }"), "11"),
@@ -125,7 +133,8 @@ def flags(*lines):
     "quoted-heredoc-body-not-scanned", "unquoted-heredoc-body-scanned-then-reset",
     "strip-tabs-heredoc", "tab-before-terminator-without-strip",
     "two-heredocs-on-one-line", "blank-before-delimiter", 
-    "terminator-with-a-trailing-blank",
+    "terminator-with-a-trailing-blank", "heredoc-in-backticks-on-a-body-line-queues-none",
+    "heredoc-in-substitution-on-a-body-line-queues-none",
     "shift-in-arithmetic-expansion", "shift-in-double-quoted-arithmetic",
     "shift-in-arithmetic-on-a-body-line", "shift-in-arithmetic-command", "heredoc-after-arithmetic",
     "hyphenated-delimiter", "dotted-strip-tabs-delimiter", "single-quoted-hyphenated-delimiter",
