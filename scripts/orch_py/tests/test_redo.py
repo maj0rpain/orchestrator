@@ -22,7 +22,7 @@ import pytest
 from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, died_of, fake,
                       files_under, hold_flow, record, snapshot, state_json, write)
 from orch import redo
-from orch.git import FakeGit, Worktree
+from orch.git import FakeGit, GitFailure, Worktree
 
 ISSUE, SLUG, PR = 21, "redotest", 30
 BRANCH = "orch/21-redotest"
@@ -665,7 +665,7 @@ def test_a_rejected_push_after_the_pr_close_is_finished_by_a_rerun_with_one_note
     git = checkout(root, BRANCH, pushes=False)
     git.seed("push_set_upstream", "origin",
              "refs/heads/%s:refs/heads/%s" % (redone(1), redone(1)),
-             answer="! [remote rejected] (pre-receive hook declined)")
+             answer=GitFailure(1, " ! [remote rejected] (pre-receive hook declined)\n"))
     git.seed("remote_delete", "origin", "refs/heads/" + BRANCH, answer=None)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (
@@ -900,7 +900,7 @@ def _failing(operation):
 
 def _rejected_push(root, seed, git):
     refspec = ("origin", "refs/heads/%s:refs/heads/%s" % (redone(1), redone(1)))
-    git.seed("push_set_upstream", *refspec, answer="rejected")
+    git.seed("push_set_upstream", *refspec, answer=GitFailure(1, "rejected\n"))
     return lambda: git.seed("push_set_upstream", *refspec, answer=None)
 
 

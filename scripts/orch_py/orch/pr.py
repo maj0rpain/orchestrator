@@ -69,7 +69,7 @@ from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fa
                              require_state_read, require_value, state_write_many)
 from orch.gh import (GhFailed, MergedPr, OpenPr, Unparsed, adapter_of, gh_or_die, gh_reason,
                      label_listed)
-from orch.git import Git, git_failed
+from orch.git import Git, git_failed, git_push_reason
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
@@ -450,9 +450,11 @@ def pr_push_and_body(cmd: _Run, branch: str, base: str, issue: str, body_file: s
     failed push or write dies naming <outcome>, what the failure leaves
     undone ("no PR was opened", "PR #7 was not updated")."""
     # Full refs: a tag named like the branch outranks a bare source (#2337).
-    why = cmd.git.push_set_upstream("origin", "refs/heads/%s:refs/heads/%s" % (branch, branch))
-    if why is not None:
-        die("could not push branch %s to origin - %s: %s" % (branch, outcome, why))
+    failure = cmd.git.push_set_upstream("origin",
+                                        "refs/heads/%s:refs/heads/%s" % (branch, branch))
+    if failure is not None:
+        die("could not push branch %s to origin - %s: %s"
+            % (branch, outcome, git_push_reason(failure.stderr)))
     keyword = "Closes" if base == cmd.default() else "Refs"
     unwritten = "could not write the PR body from %s - %s" % (body_file, outcome)
     text = read_raw(body_file)

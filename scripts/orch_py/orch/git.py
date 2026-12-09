@@ -152,14 +152,14 @@ COULD_NOT: Dict[str, Any] = {
     "absolute_git_common_dir_at": None,
     "git_common_dir": None,
     "current_branch": None,
-    "push": "git gave no reason",
+    "push": GitFailure(1, ""),
     "empty_commit": None,
-    "push_new_ref": "git gave no reason",
-    "fetch_prune": "git gave no reason",
+    "push_new_ref": GitFailure(1, ""),
+    "fetch_prune": GitFailure(1, ""),
     "refs_contents": None,
     "origin_has_branch": None,
-    "push_set_upstream": "git gave no reason",
-    "remote_delete": "git gave no reason",
+    "push_set_upstream": GitFailure(1, ""),
+    "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
     "fetch_branch_at": False,
     "worktree_add_detached_at": GitFailure(1, ""),
@@ -800,9 +800,10 @@ class Git:
     # The claim delete's operation, run where the adapter runs, as bash's
     # git_push ran in orch.sh's directory.
 
-    def push(self, remote: str, refspec: str) -> Optional[str]:
+    def push(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push <remote> <refspec>` - bash git_push: None when it
-        landed, else the reason its stderr gives (git_push_reason)."""
+        landed, else git's status and stderr, whose reason its caller
+        derives (git_push_reason)."""
         return self._push([remote, refspec])
 
     # The claim create's operations, run where the adapter runs, as bash's
@@ -818,22 +819,19 @@ class Git:
         return self._output(["commit-tree", tree.stdout.decode().strip(), "-m", subject,
                              "-m", body]) or None
 
-    def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[str]:
+    def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[GitFailure]:
         """`git push --force-with-lease=<ref>: <remote> <commit>:<ref>`: the
         push lands only where <remote> holds no <ref>. None when it landed,
-        else its reason (git_push_reason)."""
+        else git's status and stderr (its reason: git_push_reason)."""
         return self._push(["--force-with-lease=%s:" % ref, remote, "%s:%s" % (commit, ref)])
 
     # The claim list's operations, run where the adapter runs, as bash's
     # adapter_claim_list ran its git.
 
-    def fetch_prune(self, remote: str, refspec: str) -> Optional[str]:
+    def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git fetch --quiet --prune <remote> <refspec>`: None when it
-        fetched, else its stderr, or "git gave no reason" for none."""
-        run = self._run(["fetch", "--quiet", "--prune", remote, refspec])
-        if run.returncode == 0:
-            return None
-        return run.stderr.decode("utf-8", "surrogateescape") or COULD_NOT["fetch_prune"]
+        fetched, else git's status and stderr."""
+        return self._failure(["fetch", "--quiet", "--prune", remote, refspec])
 
     def refs_contents(self, prefix: str) -> Optional[List[Tuple[str, str]]]:
         """Every ref under <prefix>, in version (numeric) order, with the
@@ -895,21 +893,20 @@ class Git:
         ).returncode
         return {0: True, 2: False}.get(code)
 
-    def push_set_upstream(self, remote: str, refspec: str) -> Optional[str]:
+    def push_set_upstream(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push -q -u <remote> <refspec>`: None when it landed and the
-        branch tracks what it pushed, else its reason (git_push_reason)."""
+        branch tracks what it pushed, else git's status and stderr (its
+        reason: git_push_reason)."""
         return self._push(["-q", "-u", remote, refspec])
 
-    def remote_delete(self, remote: str, ref: str) -> Optional[str]:
+    def remote_delete(self, remote: str, ref: str) -> Optional[GitFailure]:
         """`git push -q <remote> --delete <ref>`: None when <remote> no longer
-        holds <ref>, else its reason (git_push_reason)."""
+        holds <ref>, else git's status and stderr (its reason:
+        git_push_reason)."""
         return self._push(["-q", remote, "--delete", ref])
 
-    def _push(self, args: List[str]) -> Optional[str]:
-        run = self._run(["push", *args])
-        if run.returncode == 0:
-            return None
-        return git_push_reason(run.stderr.decode("utf-8", "surrogateescape"))
+    def _push(self, args: List[str]) -> Optional[GitFailure]:
+        return self._failure(["push", *args])
 
     # Branch off's and branch create's operations (orch.branch): a branch
     # checked out where the adapter runs, new for the fork, existing for
@@ -1415,16 +1412,16 @@ class FakeGit:
     def current_branch(self) -> Optional[str]:
         return self._answer("current_branch")
 
-    def push(self, remote: str, refspec: str) -> Optional[str]:
+    def push(self, remote: str, refspec: str) -> Optional[GitFailure]:
         return self._answer("push", remote, refspec)
 
     def empty_commit(self, subject: str, body: str) -> Optional[str]:
         return self._answer("empty_commit", subject, body)
 
-    def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[str]:
+    def push_new_ref(self, remote: str, commit: str, ref: str) -> Optional[GitFailure]:
         return self._answer("push_new_ref", remote, commit, ref)
 
-    def fetch_prune(self, remote: str, refspec: str) -> Optional[str]:
+    def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
         return self._answer("fetch_prune", remote, refspec)
 
     def refs_contents(self, prefix: str) -> Optional[List[Tuple[str, str]]]:
@@ -1482,10 +1479,10 @@ class FakeGit:
     def origin_has_branch(self, name: str) -> Optional[bool]:
         return self._answer("origin_has_branch", name)
 
-    def push_set_upstream(self, remote: str, refspec: str) -> Optional[str]:
+    def push_set_upstream(self, remote: str, refspec: str) -> Optional[GitFailure]:
         return self._answer("push_set_upstream", remote, refspec)
 
-    def remote_delete(self, remote: str, ref: str) -> Optional[str]:
+    def remote_delete(self, remote: str, ref: str) -> Optional[GitFailure]:
         return self._answer("remote_delete", remote, ref)
 
     def config_regexp_entries(self, scope: str, pattern: str

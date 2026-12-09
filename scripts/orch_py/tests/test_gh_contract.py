@@ -2047,6 +2047,15 @@ def test_a_claim_list_origin_cannot_answer_fails_with_git_s_reason(claims):
         "fatal: '%s' does not appear to be a git repository\n" % origin)
 
 
+def test_a_claim_list_whose_fetch_fails_with_no_stderr_fails_with_git_gave_no_reason():
+    gh = Gh(RepoPin({}, FakeGit()), {})
+
+    with pytest.raises(GhFailed) as failed:
+        gh.claim_list()
+
+    assert failed.value.stderr == "git gave no reason\n"
+
+
 def test_gh_issue_not_found_reads_gh_s_missing_issue_reason():
     assert gh_issue_not_found("GraphQL: Could not resolve to an issue or pull request with the"
                               " number of 99. (repository.issue)\n")

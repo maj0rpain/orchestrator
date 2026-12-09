@@ -368,6 +368,15 @@ def fails_alike(git, name, *args):
     return answer
 
 
+def push_reason_alike(git, name, *args):
+    """<name>(*args), a push git refuses, on the real adapter <git> and on a
+    FakeGit seeded with its answer, asserted the same GitFailure with a
+    non-zero status: the reason git_push_reason derives from its stderr."""
+    answer = alike(git, name, *args)
+    assert isinstance(answer, GitFailure) and answer.code != 0
+    return git_push_reason(answer.stderr)
+
+
 MAIN = "refs/remotes/origin/main"
 MISSING = "deadbeef" * 5
 
@@ -1098,18 +1107,20 @@ def test_a_push_that_lands_answers_none_from_a_real_repo_and_the_fake(pushed):
 
 
 def test_a_rejected_push_gives_its_ref_lines_trimmed_and_joined(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "origin", "refs/heads/*:refs/heads/*") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "origin",
+                             "refs/heads/*:refs/heads/*") == (
         "! [rejected]        b -> b (non-fast-forward); "
         "! [rejected]        main -> main (non-fast-forward)")
 
 
 def test_a_push_to_no_repository_gives_its_first_fatal_line(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "nope", ":refs/heads/b") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "nope", ":refs/heads/b") == (
         "fatal: 'nope' does not appear to be a git repository")
 
 
 def test_a_push_with_no_ref_or_fatal_line_gives_its_first_non_empty_line(pushed):
-    assert alike(Git(cwd=str(pushed)), "push", "origin", "nosuch:refs/heads/x") == (
+    assert push_reason_alike(Git(cwd=str(pushed)), "push", "origin",
+                             "nosuch:refs/heads/x") == (
         "error: src refspec nosuch does not match any")
 
 
@@ -1119,7 +1130,10 @@ def test_a_push_that_printed_nothing_gives_git_gave_no_reason(stderr):
 
 
 def test_an_unseeded_push_on_the_fake_fails_with_no_reason():
-    assert FakeGit().push("origin", ":refs/orch/claims/5") == "git gave no reason"
+    answer = FakeGit().push("origin", ":refs/orch/claims/5")
+
+    assert (answer, git_push_reason(answer.stderr)) == (
+        GitFailure(1, ""), "git gave no reason")
 
 
 def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(pushed):
@@ -1129,15 +1143,28 @@ def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(
 
     assert alike(git, "push_new_ref", "origin", commit, "refs/orch/claims/5") is None
     other = git.empty_commit("orch claim 5", "host: other")
-    assert "stale info" in alike(git, "push_new_ref", "origin", other, "refs/orch/claims/5")
+    assert "stale info" in push_reason_alike(git, "push_new_ref", "origin", other,
+                                             "refs/orch/claims/5")
     assert run_git(pushed.parent / "origin.git", "log", "-1", "--format=%s%n%b",
                    "refs/orch/claims/5") == (
         "orch claim 5\nhost: h")
 
 
+def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_fake(
+        pushed):
+    git = Git(cwd=str(pushed))
+    refspec = "+refs/heads/*:refs/remotes/origin/*"
+
+    assert alike(git, "fetch_prune", "origin", refspec) is None
+    failure = alike(git, "fetch_prune", "nope", refspec)
+    assert failure.code != 0 and failure.stderr.startswith("fatal: ")
+
+
 def test_an_unseeded_claim_commit_and_lease_push_on_the_fake_fail():
     assert FakeGit().empty_commit("s", "b") is None
-    assert FakeGit().push_new_ref("origin", "c", "refs/orch/claims/5") == "git gave no reason"
+    answer = FakeGit().push_new_ref("origin", "c", "refs/orch/claims/5")
+    assert (answer, git_push_reason(answer.stderr)) == (
+        GitFailure(1, ""), "git gave no reason")
 
 
 # --- branch retire's operations ----------------------------------------------------
@@ -1230,16 +1257,19 @@ def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_rea
 
     assert alike(git, "remote_delete", "origin", "refs/heads/gone") is None
     assert git.origin_has_branch("gone") is False
-    assert alike(git, "remote_delete", "origin", "refs/heads/main") == (
+    assert push_reason_alike(git, "remote_delete", "origin", "refs/heads/main") == (
         "! [remote rejected] main (deletion of the current branch prohibited)")
 
 
 def test_an_unseeded_tracking_push_or_remote_delete_on_the_fake_fails_with_no_reason():
     fake = FakeGit()
 
-    assert (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
-            fake.remote_delete("origin", "refs/heads/a")) == (
-        "git gave no reason", "git gave no reason")
+    answers = (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
+               fake.remote_delete("origin", "refs/heads/a"))
+
+    assert answers == (GitFailure(1, ""), GitFailure(1, ""))
+    assert [git_push_reason(answer.stderr) for answer in answers] == [
+        "git gave no reason", "git gave no reason"]
 
 
 # --- doctor's flow-upstream check's operation ------------------------------
