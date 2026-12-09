@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.133
+
+`orch.sh init` now writes a new flow's state file in one atomic write, from a seed that already holds the spec phase, so a failed write can no longer leave a half-seeded flow that the next `init` refuses as busy.
+
 ## 7.3.132
 
 The Bash hook now denies a plugin subagent's or an autopilot session's command whose `pgrep` or `pkill` word sits inside a command substitution within double quotes, such as `while [ -n "$(pgrep -f worker)" ]; do sleep 5; done`, which bash runs and which would never end; a plain double-quoted word, an escaped `\$(` and a single-quoted span still pass (#5077).
