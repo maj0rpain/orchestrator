@@ -1,8 +1,8 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file-text and text-file line readers, the grep -n walk
 that keeps a file list's lines a pattern matches, the unfenced-line reader
-every heading search reads, the Markdown section reader and its first-block
-form, the sorted glob, the listers - each skill directory's top-level files
+every heading search but the section reader reads, the Markdown section
+reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
 and its SKILL.md alone, the agent files, the skill-and-agent top-level and
 whole-tree files and the command files - the
 file-tree walk, the grep -r walk, the root-relative path, a skill file's
