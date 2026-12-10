@@ -33,7 +33,7 @@ def do_nothing(signum, frame) -> None:
 
 
 @contextlib.contextmanager
-def _stops_held() -> Iterator[None]:
+def stops_held() -> Iterator[None]:
     """Blocks the stop signals not already blocked on this thread while
     entered, so a raising INT or TERM handler cannot fire between the steps
     run inside - unless another thread of the process takes the signal; one
@@ -56,7 +56,7 @@ class Wakeup:
     C-level handler to write the pipe. Leaving it restores the previous
     wakeup fd and SIGCHLD handler and closes the pipe, also on an exception.
     Entering and leaving run their steps with INT and TERM held back on this
-    thread (_stops_held), each step's undo kept the moment it has run, so a
+    thread (stops_held), each step's undo kept the moment it has run, so a
     raising handler fires between them only when another thread takes the
     signal: a stop that arrives meanwhile raises once they are all done, and
     one raised as entering ends undoes it all.
@@ -66,7 +66,7 @@ class Wakeup:
     def __enter__(self) -> Wakeup:
         undo = contextlib.ExitStack()
         try:
-            with _stops_held():
+            with stops_held():
                 self._read_fd, self._write_fd = os.pipe()
                 undo.callback(os.close, self._read_fd)
                 undo.callback(os.close, self._write_fd)
@@ -78,14 +78,14 @@ class Wakeup:
                 previous_chld = signal.signal(signal.SIGCHLD, do_nothing)
                 undo.callback(signal.signal, signal.SIGCHLD, previous_chld)
         except BaseException:
-            with _stops_held():
+            with stops_held():
                 undo.close()
             raise
         self._undo = undo
         return self
 
     def __exit__(self, *exc_info) -> None:
-        with _stops_held():
+        with stops_held():
             self._undo.close()
 
     def sleep(self, seconds: float) -> FrozenSet[signal.Signals]:

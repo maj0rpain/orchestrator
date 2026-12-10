@@ -78,7 +78,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
-from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing
+from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, stops_held
 
 
 # --- the noun -------------------------------------------------------------------
@@ -710,13 +710,20 @@ def stops_recorded() -> Iterator[None]:
     """Do-nothing INT and TERM handlers while entered, record-and-wake:
     under an armed wakeup a stop is only written into its pipe, where the
     next wait reads it, and nothing raises. Leaving restores the previous
-    handlers."""
-    handlers = {signum: signal.signal(signum, do_nothing) for signum in STOP_SIGNALS}
+    handlers, in reverse order, also on an exception. Entering and leaving
+    hold INT and TERM back (wakeup.stops_held), each handler's restore kept
+    the moment it is replaced, so a stop that lands between the two steps
+    reaches the handler in place once both have run: recorded as entering
+    ends, raised by a restored handler that raises as leaving ends."""
+    undo = contextlib.ExitStack()
     try:
+        with stops_held():
+            for signum in STOP_SIGNALS:
+                undo.callback(signal.signal, signum, signal.signal(signum, do_nothing))
         yield
     finally:
-        for signum, handler in handlers.items():
-            signal.signal(signum, handler)
+        with stops_held():
+            undo.close()
 
 
 def watch_verb(ap: Autopilot, every: int) -> int:

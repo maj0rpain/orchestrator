@@ -465,6 +465,67 @@ def test_the_watch_leaves_the_signal_handlers_as_it_found_them(
     assert signal.getsignal(signum) is before
 
 
+STOPS = (signal.SIGINT, signal.SIGTERM)
+
+
+class Interrupted(BaseException):
+    """What a raising stop handler raises, as Python's default INT handler
+    raises KeyboardInterrupt."""
+
+
+def raise_interrupted(signum, frame):
+    raise Interrupted()
+
+
+@pytest.fixture
+def raising_stops():
+    """Raising INT and TERM handlers in place before the watch, and the
+    process's own put back after the test."""
+    real = signal.signal
+    saved = {signum: real(signum, raise_interrupted) for signum in STOPS}
+    yield
+    for signum, handler in saved.items():
+        real(signum, handler)
+
+
+def stop_raised_once_set(monkeypatch, handler, pick):
+    """A stop raised for real the first time the watch sets INT or TERM to
+    <handler>: <pick>(the signal just set). It lands right between the
+    watch's two handler steps."""
+    real = signal.signal
+    raised = []
+
+    def set_handler(signum, new):
+        previous = real(signum, new)
+        if signum in STOPS and new is handler and not raised:
+            raised.append(pick(signum))
+            signal.raise_signal(raised[0])
+        return previous
+
+    monkeypatch.setattr(signal, "signal", set_handler)
+
+
+def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(
+        root, seed, common, env, capsys, raising_stops, monkeypatch):
+    other = {signal.SIGINT: signal.SIGTERM, signal.SIGTERM: signal.SIGINT}
+    stop_raised_once_set(monkeypatch, autopilot.do_nothing, other.get)
+
+    with pytest.raises(Ended):
+        watch(seed, checkout(root, common), env, Starter(Tick()), Wakeup())
+
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+
+
+def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_back(
+        root, seed, common, env, capsys, raising_stops, monkeypatch):
+    stop_raised_once_set(monkeypatch, raise_interrupted, lambda signum: signum)
+
+    with pytest.raises(Interrupted):
+        watch(seed, checkout(root, common), env, Starter(Tick()), Wakeup())
+
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+
+
 # --- any other exit ----------------------------------------------------------------
 
 
