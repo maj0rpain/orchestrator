@@ -1,13 +1,15 @@
 """The lens benchmark, orch.lens_bench, the port of the bash lens bench:
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
-`claude` runner against a tmp_path git checkout, and both end to end through
-scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every case of
-the bash lens bench's suite carries over, and every golden report in
+`claude` runner against a tmp_path git checkout, `claude_runner` in-process
+on real children with a scripted Wakeup, and `measure` and `run` end to end
+through scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every
+case of the bash lens bench's suite carries over, and every golden report in
 lens_bench/ is the output the deleted bash lens bench gave on its directory.
-Each test asserts only what a run leaves: its stdout, stderr and exit
-status, the output directory, the worktree list and the temporary
-directory."""
+Each `measure` and `run` test asserts only what a run leaves: its stdout,
+stderr and exit status, the output directory, the worktree list and the
+temporary directory. Each `claude_runner` test asserts only what claude's run
+leaves: its exit status or returncode, and its process group's sleep gone."""
 from __future__ import annotations
 
 import io
@@ -22,7 +24,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import alive, git_repo, run_git, until
+from conftest import alive, git_repo, run_git, stop, until
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -696,6 +698,95 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
         % bench.snapshot)
     assert (claude.calls, out.exists(), bench.worktrees(), bench.leftovers()) == (
         [], False, 1, [])
+
+
+# --- claude_runner ---------------------------------------------------------------------
+
+# A claude that starts a long sleep in its process group, writes the sleep's
+# pid to the file its first argument names and waits for it.
+GROUP_CLAUDE = 'sleep 300 & echo $! >"$1"; wait'
+# The same claude, which on TERM sends INT to the run that started it - the
+# run's handler then fires inside the stop - and exits 143. That INT lands as
+# claude exits, so the handler can raise after the stop's wait has reaped
+# claude and before Popen records its status; Popen then reads 0 for it. The
+# bench reads no status once a run is stopped, so its tests read none here.
+INT_ON_TERM_CLAUDE = "trap 'kill -INT $PPID; exit 143' TERM; " + GROUP_CLAUDE
+
+
+class StopWakeup:
+    """A scripted Wakeup whose wait, once claude's process group is up (its
+    sleep's pid written to <pid_file>), reports an INT with claude still
+    running, as the real one does when a stop byte is already in its pipe
+    before any handler has run. It keeps the child it waited on."""
+
+    def __init__(self, pid_file):
+        self.pid_file = pid_file
+        self.child = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        pass
+
+    def wait(self, child):
+        self.child = child
+        assert until(lambda: self.pid_file.read_text().endswith("\n"), 20)
+        return frozenset({signal.SIGINT}), None
+
+
+@pytest.fixture
+def run_handlers():
+    """The run's INT and TERM handler in place, as during `run`; the previous
+    handlers put back afterwards."""
+    previous = {sig: signal.signal(sig, lens_bench._on_signal)
+                for sig in (signal.SIGINT, signal.SIGTERM)}
+    yield
+    for sig, handler in previous.items():
+        signal.signal(sig, handler)
+
+
+def stopped_claude(tmp_path, script):
+    """claude_runner on a claude running <script>, its wait a StopWakeup:
+    (the returncode of the claude it started, None when it was not waited
+    for, and its sleep's pid) once it raised _Signalled."""
+    pid_file = tmp_path / "sleep.pid"
+    pid_file.touch()
+    wakeup = StopWakeup(pid_file)
+    try:
+        with pytest.raises(lens_bench._Signalled):
+            lens_bench.claude_runner(["sh", "-c", script, "sh", str(pid_file)], str(tmp_path),
+                                     subprocess.DEVNULL, wakeup=lambda: wakeup)
+        return wakeup.child.returncode, int(pid_file.read_text())
+    finally:
+        if wakeup.child is not None:
+            stop(wakeup.child, group=True)
+
+
+def test_a_stop_its_wait_reads_raises_signalled_with_claude_s_group_termed_and_waited_for(
+        tmp_path, run_handlers):
+    returncode, sleep = stopped_claude(tmp_path, GROUP_CLAUDE)
+
+    assert returncode == -signal.SIGTERM
+    assert until(lambda: not alive(sleep))
+
+
+def test_a_signal_inside_the_stop_still_terms_and_waits_for_the_group_passing_one_on(
+        tmp_path, run_handlers):
+    returncode, sleep = stopped_claude(tmp_path, INT_ON_TERM_CLAUDE)
+
+    assert returncode is not None
+    assert until(lambda: not alive(sleep))
+
+
+@pytest.mark.parametrize("argv, status", [
+    (["sh", "-c", "exit 3"], 3),
+    (["sh", "-c", "kill -TERM $$"], 128 + signal.SIGTERM),
+    (["no-such-claude-command"], 127),
+], ids=["exit", "signal", "cannot-start"])
+def test_with_no_stop_claude_runner_returns_claude_s_shell_style_exit_status(
+        tmp_path, run_handlers, argv, status):
+    assert lens_bench.claude_runner(argv, str(tmp_path), subprocess.DEVNULL) == status
 
 
 # --- end to end ------------------------------------------------------------------------
