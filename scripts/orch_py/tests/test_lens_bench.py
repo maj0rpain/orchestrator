@@ -1,13 +1,15 @@
 """The lens benchmark, orch.lens_bench, the port of the bash lens bench:
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
-`claude` runner against a tmp_path git checkout, and both end to end through
-scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every case of
-the bash lens bench's suite carries over, and every golden report in
+`claude` runner against a tmp_path git checkout, `claude_runner` in-process
+on real children with a scripted Wakeup, and `measure` and `run` end to end
+through scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every
+case of the bash lens bench's suite carries over, and every golden report in
 lens_bench/ is the output the deleted bash lens bench gave on its directory.
-Each test asserts only what a run leaves: its stdout, stderr and exit
-status, the output directory, the worktree list and the temporary
-directory."""
+Each `measure` and `run` test asserts only what a run leaves: its stdout,
+stderr and exit status, the output directory, the worktree list and the
+temporary directory. Each `claude_runner` test asserts only what claude's run
+leaves: its exit status or returncode, and its process group's sleep gone."""
 from __future__ import annotations
 
 import io

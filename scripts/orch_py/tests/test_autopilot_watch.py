@@ -549,11 +549,11 @@ class Unarmable(Wakeup):
 
 def test_a_wakeup_that_cannot_be_armed_removes_the_pidfile_and_passes_its_error_on(
         root, seed, common, env, pidfile, capsys):
-    before = [signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)]
+    before = [signal.getsignal(signum) for signum in STOPS]
     starter = Starter()
 
     with pytest.raises(ValueError, match="main thread"):
         watch(seed, checkout(root, common), env, starter, Unarmable())
 
     assert (starter.starts, pidfile.exists()) == ([], False)
-    assert [signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)] == before
+    assert [signal.getsignal(signum) for signum in STOPS] == before
