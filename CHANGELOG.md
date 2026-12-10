@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.148
+
+A signal that reaches `orch.sh autopilot watch` just before its sleep or its
+wait for a tick starts now stops it at once, instead of after the sleep or the
+tick ends. A new `orch.wakeup` module routes INT, TERM and SIGCHLD through a
+wakeup pipe that both waits read, so a signal that has already arrived still
+cuts the wait short. The watch's INT and TERM handlers no longer raise, so a
+stop that lands just as a tick starts still TERMs and waits for that tick. The
+lens bench waits for `claude` the same way, so one INT or TERM still TERMs
+claude's process group and exits 130 at once, even inside its cleanup.
+
 ## 7.3.147
 
 The docs linter's needle lists can no longer drift from the patterns they
