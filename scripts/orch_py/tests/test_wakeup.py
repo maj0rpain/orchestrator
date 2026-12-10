@@ -14,6 +14,7 @@ import pytest
 
 from conftest import stop
 from orch.wakeup import Wakeup
+from orch.wakeup import do_nothing as wakeup_do_nothing
 
 # A sleep's seconds no stop test should come near: a stopped sleep returns
 # far sooner than this.
@@ -50,6 +51,30 @@ def do_nothing(signum, frame):
 
 class Boom(Exception):
     """What a test raises inside the context to leave it on an exception."""
+
+
+class Interrupted(BaseException):
+    """What a raising INT handler raises, as the lens bench's does."""
+
+
+def raise_interrupted(signum, frame):
+    raise Interrupted()
+
+
+def interrupted_on(monkeypatch, handler):
+    """A raising INT handler in place, and an INT raised right after the
+    SIGCHLD handler is set to <handler>: one that lands just as that step of
+    entering or leaving has run."""
+    real = signal.signal
+
+    def set_handler(signum, new):
+        previous = real(signum, new)
+        if (signum, new) == (signal.SIGCHLD, handler):
+            signal.raise_signal(signal.SIGINT)
+        return previous
+
+    real(signal.SIGINT, raise_interrupted)
+    monkeypatch.setattr(signal, "signal", set_handler)
 
 
 @pytest.fixture
@@ -226,3 +251,29 @@ def test_entering_off_the_main_thread_raises_and_changes_nothing(previous):
     assert len(raised) == 1
     assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD)) == previous
     assert open_fds() == fds
+
+
+def test_an_int_whose_handler_raises_while_entering_leaves_everything_as_it_was(
+        previous, monkeypatch):
+    fds = open_fds()
+    interrupted_on(monkeypatch, wakeup_do_nothing)
+
+    with pytest.raises(Interrupted):
+        with Wakeup():
+            pass
+
+    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
+        *previous, fds)
+
+
+def test_an_int_whose_handler_raises_while_leaving_still_restores_everything(
+        previous, monkeypatch):
+    fds = open_fds()
+    interrupted_on(monkeypatch, previous[1])
+
+    with pytest.raises(Interrupted):
+        with Wakeup():
+            pass
+
+    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
+        *previous, fds)

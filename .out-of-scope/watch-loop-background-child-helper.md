@@ -31,10 +31,10 @@ need, not because the shape differs.
   Python's `Watch.stop_tick` now), not the runners' exit-130
   `test_jobs_stop_children`, so only the start would have been shared.
 
-Python's watch holds the tick it waits on as `Watch.tick`, which its INT and
-TERM handler's stop reads, and starts it through the autopilot module's own
-child start, which the session wrapper's children share; its sleep is no
-child, a signal cuts it short.
+Python's watch holds the tick it waits on as `Watch.tick`, which its stop
+reads once a wait has read INT or TERM from the wakeup pipe, and starts it
+through the autopilot module's own child start, which the session wrapper's
+children share; its sleep is no child, a signal cuts it short.
 
 The two sites, as bash read when this was decided (`$AUTOPILOT_SELF` was
 the plugin's orch.sh):

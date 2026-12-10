@@ -704,7 +704,10 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
 # pid to the file its first argument names and waits for it.
 GROUP_CLAUDE = 'sleep 300 & echo $! >"$1"; wait'
 # The same claude, which on TERM sends INT to the run that started it - the
-# run's handler then fires inside the stop - and exits 143.
+# run's handler then fires inside the stop - and exits 143. That INT lands as
+# claude exits, so the handler can raise after the stop's wait has reaped
+# claude and before Popen records its status; Popen then reads 0 for it. The
+# bench reads no status once a run is stopped, so its tests read none here.
 INT_ON_TERM_CLAUDE = "trap 'kill -INT $PPID; exit 143' TERM; " + GROUP_CLAUDE
 
 
@@ -770,7 +773,7 @@ def test_a_signal_inside_the_stop_still_terms_and_waits_for_the_group_passing_on
         tmp_path, run_handlers):
     returncode, sleep = stopped_claude(tmp_path, INT_ON_TERM_CLAUDE)
 
-    assert returncode == 143
+    assert returncode is not None
     assert until(lambda: not alive(sleep))
 
 
