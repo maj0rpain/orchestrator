@@ -177,6 +177,16 @@ def root(tmp_path):
 
 
 @pytest.fixture
+def docs(root):
+    """root holding a Standards resolution's empty fixture documents:
+    docs/agents/{c,p,q}.md, docs/deep/third.md and CONTRIBUTING.md."""
+    for name in ("docs/agents/c.md", "docs/agents/p.md", "docs/agents/q.md",
+                 "docs/deep/third.md", "CONTRIBUTING.md"):
+        write(root, name, raw="")
+    return root
+
+
+@pytest.fixture
 def odd_root(tmp_path):
     """A checkout's root as root has it, but named tmp_path/re<0xff>po - a
     byte that is not UTF-8, decoded with surrogateescape as a path from the

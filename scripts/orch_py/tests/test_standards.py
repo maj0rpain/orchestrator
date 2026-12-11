@@ -1,9 +1,16 @@
 """The Standards module (orch.standards): standards_resolution called directly
 on fixture checkouts under tmp_path, each case checked by the Resolution
-record it returns - a declared list, a crawl, and every declared-entry
-refusal, a rejection coming back as a value rather than a death. The
-`review standards` line and doctor's report lines built from the record are
-pinned by test_review_standards.py and test_doctor.py."""
+record it returns - the declaration (replacing the crawl, in its order,
+wrapped whole, first declaring paragraph only), an entry declared twice, the
+two-hop crawl (each document once, no third hop, refused mentions left off),
+a checkout with nothing to crawl, every declared-entry refusal and the
+no-entries rejection, a rejection coming back as a value rather than a death.
+Last, the import graph, checked by what a fresh interpreter prints: the
+Standards module and doctor's loading without the review noun, and doctor's
+Standards check running without it. The other resolution cases are pinned
+through `review standards`, in test_review_standards.py, beside the line it
+prints and its death; doctor's report lines built from the record are
+test_doctor.py's."""
 from __future__ import annotations
 
 import os
@@ -17,13 +24,14 @@ from conftest import write
 from orch.standards import Rejected, Resolution, standards_resolution
 
 
-def test_a_declaration_resolves_to_its_entries_in_order(tmp_path):
-    write(tmp_path, "docs/rules.md", raw="rules\n")
-    write(tmp_path, "docs/more.md", raw="more\n")
-    write(tmp_path, "CLAUDE.md", "Standards: `docs/rules.md`, `docs/more.md`")
+def test_a_declaration_replaces_the_crawl_in_its_order_wrapped_whole_first_paragraph_only(
+        docs):
+    write(docs, "CLAUDE.md", "# claude", "See `docs/agents/p.md`.", "",
+          "Standards: `docs/agents/q.md`, then prose", "wrapped with `docs/agents/c.md`.", "",
+          "Standards: `docs/agents/p.md`")
 
-    assert standards_resolution(str(tmp_path)) == Resolution(
-        "CLAUDE.md", ["docs/rules.md", "docs/more.md"], None)
+    assert standards_resolution(str(docs)) == Resolution(
+        "CLAUDE.md", ["docs/agents/q.md", "docs/agents/c.md"], None)
 
 
 def test_a_declared_entry_given_twice_is_listed_twice_in_order(tmp_path):
@@ -35,13 +43,27 @@ def test_a_declared_entry_given_twice_is_listed_twice_in_order(tmp_path):
         "docs/rules.md", "docs/more.md", "docs/rules.md"]
 
 
-def test_with_no_declaration_the_root_files_and_their_mentions_are_crawled(tmp_path):
-    write(tmp_path, "docs/rules.md", "See [more](more.md).")
-    write(tmp_path, "docs/more.md", raw="more\n")
-    write(tmp_path, "CLAUDE.md", "See `docs/rules.md`.")
+def test_the_crawl_lists_both_root_agent_files_then_two_hops_each_once_and_no_third(docs):
+    # Each refused mention names a file that would exist were its filter to
+    # fail: the path clamped at the root, the absolute path or the URL read as
+    # relative.
+    write(docs, "outside/out.md", raw="")
+    write(docs, "etc/x.md", raw="")
+    write(docs, "docs/agents/etc/x.md", raw="")
+    write(docs, "docs/agents/https:/example.com/README.md", raw="")
+    write(docs, "CLAUDE.md", "# claude",
+          "See `docs/agents/a.md` and [the guide](docs/agents/missing.md).",
+          "Also `AGENTS.md`, `CONTRIBUTING.md#develop` and `docs/agents/` itself.")
+    write(docs, "AGENTS.md", "# agents", "Read [c](docs/agents/c.md#section) first.")
+    write(docs, "docs/agents/a.md", "# a", "Then [b](b.md#top), `CONTRIBUTING.md` again,",
+          "[out](../../../outside/out.md), [abs](/etc/x.md),",
+          "[url](https://example.com/README.md), `/etc/x.md` and `docs/agents/gone.md`.")
+    write(docs, "docs/agents/b.md", "# b",
+          "A third hop: [third](../deep/third.md), `docs/deep/third.md`.")
 
-    assert standards_resolution(str(tmp_path)) == Resolution(
-        "", ["CLAUDE.md", "docs/rules.md", "docs/more.md"], None)
+    assert standards_resolution(str(docs)) == Resolution(
+        "", ["CLAUDE.md", "AGENTS.md", "docs/agents/a.md", "CONTRIBUTING.md", "docs/agents/c.md",
+             "docs/agents/b.md"], None)
 
 
 def test_a_checkout_with_nothing_to_crawl_resolves_to_an_empty_list(tmp_path):
@@ -57,12 +79,16 @@ def test_a_checkout_with_nothing_to_crawl_resolves_to_an_empty_list(tmp_path):
     ("docs/out.md", "leaves the repo (want a path inside it)"),
     ("docs/h.md#Gone", "names a missing heading"),
     ("docs/h.md#Twice", "names an ambiguous heading (matches 2 times)"),
+    ("docs/h.md#develop", "names a missing heading"),
+    ("docs/h.md#Fenced", "names a missing heading"),
+    ("docs/h.md#Blanked", "names a missing heading"),
 ], ids=["absolute", "url", "dotdot", "missing", "directory", "symlink-out", "missing-heading",
-        "ambiguous-heading"])
+        "ambiguous-heading", "case", "fenced", "fenced-after-blank"])
 def test_a_rejected_entry_comes_back_as_a_record_with_no_paths(tmp_path, entry, reason):
     (tmp_path / "docs/adir").mkdir(parents=True)
     os.symlink("/etc/passwd", str(tmp_path / "docs/out.md"))
-    write(tmp_path, "docs/h.md", "# Top", "## Twice", "## Twice")
+    write(tmp_path, "docs/h.md", "# Top", "", "## Develop ##", "text", "### Sub", "", "```",
+          "# Fenced", "", "# Blanked", "", "```", "## Twice", "## Twice")
     write(tmp_path, "CONTRIBUTING.md", "Standards: `docs/h.md`, `%s`" % entry)
 
     assert standards_resolution(str(tmp_path)) == Resolution(
@@ -98,7 +124,8 @@ CHECKS = """
 import sys
 sys.path.insert(0, sys.argv[1])
 from orch.doctor import Doctor, check_standards_declaration
-check_standards_declaration(Doctor({}, None, sys.argv[2], None, lambda: None))
+check_standards_declaration(
+    Doctor(env={}, git=None, root=sys.argv[2], pin=None, gh_of=lambda: None))
 print("orch.review" in sys.modules)
 """
 
