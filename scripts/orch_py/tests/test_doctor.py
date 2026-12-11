@@ -645,7 +645,6 @@ def test_skills_only_copies_warn_once_per_store_with_every_host_s_install(
     ({"CLAUDECODE": "1"}, [ALL_INSTALLS[0], ALL_INSTALLS[1], ALL_INSTALLS[4]]),
     ({"JUNIE_EXTENSION_ROOT": "/j"}, [ALL_INSTALLS[2], ALL_INSTALLS[4]]),
     ({"ANTIGRAVITY_AGENT": "1"}, [ALL_INSTALLS[3], ALL_INSTALLS[4]]),
-    ({"ORCHESTRATOR_HOST": "vim", "CLAUDECODE": "1"}, ALL_INSTALLS),
 ])
 def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
         capsys, seed, tmp_path, extra, installs):
@@ -656,6 +655,18 @@ def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
     assert run.group("plugin environment").endswith("\n".join(
         ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
          " - a skills-only install."] + [INDENT + line for line in installs]) + "\n")
+
+
+def test_an_unknown_host_s_skills_only_remedy_names_every_host_s_install(
+        capsys, seed, tmp_path):
+    skill(tmp_path, ".agents/skills", "orch-flow")
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env",
+                      env=doctor_env(tmp_path, ORCHESTRATOR_HOST="vim", CLAUDECODE="1"))
+
+    assert run.group("plugin environment").endswith("\n".join(
+        ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
+         " - a skills-only install."] + [INDENT + line for line in ALL_INSTALLS]) + "\n")
 
 
 def test_a_copy_linked_into_a_second_store_is_reported_once_where_it_lives(
