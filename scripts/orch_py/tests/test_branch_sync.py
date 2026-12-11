@@ -15,12 +15,12 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_orchestrator, fake,
-                      git_identity, git_of, hold_flow, maintenance_off, origin_main_clone, outcome,
-                      record_base, run_git, state_json, tip)
+from conftest import (base_sha_of, commit_of, committed, copied_origin, declined_push,
+                      exclude_orchestrator, fake, git_identity, git_of, hold_flow, maintenance_off,
+                      origin_main_clone, outcome, record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import FakeGit, Git
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"
@@ -282,8 +282,7 @@ def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(repo, seed, 
     assert origin_tip(repo, FLOW) == pushed
 
 
-DECLINED = GitFailure(1, "To origin\n ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
-                         "error: failed to push some refs to 'origin'\n" % (FLOW, FLOW))
+DECLINED = declined_push("! [remote rejected] %s -> %s (pre-receive hook declined)" % (FLOW, FLOW))
 
 
 class PushDeclined(Git):

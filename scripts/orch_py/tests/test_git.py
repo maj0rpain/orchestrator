@@ -371,13 +371,15 @@ def fails_alike(git, name, *args):
 
 def command_fails_alike(git, name, *args):
     """Command <name>(*args) on the real adapter <git>, a run git refuses,
-    asserted a GitFailure with a non-zero status and git's stderr; a FakeGit
-    seeded with it answering the same, and one nothing was seeded for its
-    "could not" value, GitFailure(1, ""): the real answer."""
+    asserted a GitFailure with a non-zero status and git's stderr, and a
+    FakeGit seeded with it answering the same: the real answer. <name> is
+    asserted one of MOVED_COMMANDS, whose unseeded answer
+    test_every_moved_command_fails_with_no_stderr_on_an_unseeded_fake
+    asserts."""
+    assert name in MOVED_COMMANDS
     failure = alike(git, name, *args)
     assert isinstance(failure, GitFailure)
     assert failure.code != 0 and failure.stderr
-    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
     return failure
 
 

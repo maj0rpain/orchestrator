@@ -430,11 +430,11 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
         from orch.branch_record import branch_record
 
         branch = checkout_branch(git, root)
-        record = branch_record(git, branch) if branch is not None else None
-        if (record is not None and record.records_base and not record.retired
-                and record.pr is None):
-            return ("busy: branch %s has no PR yet" % branch,
-                    "Open its PR, or switch off it.")
+        if branch is not None:
+            record = branch_record(git, branch)
+            if record.records_base and not record.retired and record.pr is None:
+                return ("busy: branch %s has no PR yet" % branch,
+                        "Open its PR, or switch off it.")
     if "tree" in signals:
         from orch.planning_allowlist import dirty_outside_allowlist
 

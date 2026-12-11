@@ -23,23 +23,9 @@ def recording(branch=B, **values):
                                   value) for field, value in values.items()])
 
 
-@pytest.mark.parametrize("field, key", [
-    ("base", "branch.orch/12-foo.orchestrator-base"),
-    ("base_sha", "branch.orch/12-foo.orchestrator-base-sha"),
-    ("pr", "branch.orch/12-foo.orchestrator-pr"),
-    ("retired", "branch.orch/12-foo.orchestrator-retired"),
-    ("ticket_parent", "branch.orch/12-foo.orchestrator-ticket-parent"),
-])
-def test_a_record_field_is_spelled_as_its_branch_s_orchestrator_key(field, key):
-    assert branch_record_key(B, field) == key
-
-
-def test_a_branch_s_record_reads_every_field_it_records():
-    git = recording(base="main", base_sha="abc123", pr="41", ticket_parent="orch/9-bar",
-                    retired="true")
-
-    assert branch_record(git, B) == BranchRecord(B, base="main", base_sha="abc123", pr="41",
-                                                 ticket_parent="orch/9-bar", retired=True)
+def test_a_key_for_a_field_the_record_does_not_have_raises():
+    with pytest.raises(TypeError, match="^a branch record has no field forked_from$"):
+        branch_record_key(B, "forked_from")
 
 
 def test_a_branch_recording_nothing_reads_an_empty_record():

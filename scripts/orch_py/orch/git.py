@@ -123,6 +123,9 @@ FileDiff.__doc__ = (
 )
 
 
+# The reason a failure gives when git printed none to give.
+NO_GIT_REASON = "git gave no reason"
+
 # Each seeded operation's "could not" value: what FakeGit answers for a call
 # nothing was seeded for. A read's is what it answers on a git failure, save
 # the reads that hand git's own failure on - toplevel_read_at, show_at and
@@ -182,7 +185,7 @@ COULD_NOT: Dict[str, Any] = {
     "show_at": GitFailure(1, ""),
     "worktree_force_remove_at": GitFailure(1, ""),
     "worktree_prune_at": GitFailure(1, ""),
-    "dirty_paths_at": "git gave no reason",
+    "dirty_paths_at": NO_GIT_REASON,
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
@@ -205,7 +208,7 @@ def git_push_reason(stderr: str) -> str:
     """The reason a git push's <stderr> gives - bash git_push_reason: its
     ` ! ` ref lines, trimmed and joined by "; ", since they carry a
     rejection's cause; else its first fatal: line, an auth or network
-    failure's; else its first non-empty line; else "git gave no reason".
+    failure's; else its first non-empty line; else `NO_GIT_REASON`.
     git's first line is often just "To <url>", so it comes last."""
     bangs: List[str] = []
     fatal = first = ""
@@ -217,7 +220,7 @@ def git_push_reason(stderr: str) -> str:
             fatal = line
         if not first:
             first = trimmed
-    return "; ".join(bangs) or fatal or first or "git gave no reason"
+    return "; ".join(bangs) or fatal or first or NO_GIT_REASON
 
 # Lowercase hex characters for SHA-1 matching without importing `re`.
 _HEX_LOWER = frozenset("0123456789abcdef")
@@ -859,7 +862,7 @@ class Git:
         """`git push <remote> <refspec>` - bash git_push: None when it
         landed, else git's status and stderr, whose reason its caller
         derives (git_push_reason)."""
-        return self._push([remote, refspec])
+        return self._failure(["push", remote, refspec])
 
     # The claim create's operations, run where the adapter runs, as bash's
     # adapter_claim_create ran its git.
@@ -878,7 +881,8 @@ class Git:
         """`git push --force-with-lease=<ref>: <remote> <commit>:<ref>`: the
         push lands only where <remote> holds no <ref>. None when it landed,
         else git's status and stderr (its reason: git_push_reason)."""
-        return self._push(["--force-with-lease=%s:" % ref, remote, "%s:%s" % (commit, ref)])
+        return self._failure(["push", "--force-with-lease=%s:" % ref, remote,
+                              "%s:%s" % (commit, ref)])
 
     # The claim list's operations, run where the adapter runs, as bash's
     # adapter_claim_list ran its git.
@@ -953,16 +957,13 @@ class Git:
         """`git push -q -u <remote> <refspec>`: None when it landed and the
         branch tracks what it pushed, else git's status and stderr (its
         reason: git_push_reason)."""
-        return self._push(["-q", "-u", remote, refspec])
+        return self._failure(["push", "-q", "-u", remote, refspec])
 
     def remote_delete(self, remote: str, ref: str) -> Optional[GitFailure]:
         """`git push -q <remote> --delete <ref>`: None when <remote> no longer
         holds <ref>, else git's status and stderr (its reason:
         git_push_reason)."""
-        return self._push(["-q", remote, "--delete", ref])
-
-    def _push(self, args: List[str]) -> Optional[GitFailure]:
-        return self._failure(["push", *args])
+        return self._failure(["push", "-q", remote, "--delete", ref])
 
     # Branch off's and branch create's operations (orch.branch): a branch
     # checked out where the adapter runs, new for the fork, existing for
@@ -1064,20 +1065,6 @@ class Git:
         or names no commit."""
         return self._output(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"]) or None
 
-    # The clean-tree check's operation (orch.common) and the discard
-    # sequence's (orch.checkout), each run in the checkout it names. The
-    # sequence's steps answer only whether they ran, their output captured
-    # and dropped.
-
-    def status_at(self, path: str) -> Union[str, GitFailure]:
-        """`git -C <path> status --porcelain`'s text, empty for a clean
-        tree; when status cannot run, git's status and stderr instead, never
-        a str, so it cannot read as a clean tree."""
-        output = self._output_or_failure(["-C", path, "status", "--porcelain"])
-        if isinstance(output, GitFailure):
-            return output
-        return output.decode("utf-8", "surrogateescape")
-
     # The dev width hook's operation (orch.width_hook), run in the checkout it
     # names.
 
@@ -1111,6 +1098,21 @@ class Git:
         if len(hashes) != len(paths) or not all(hashes):
             return None
         return list(zip(hashes, paths))
+
+    # The clean-tree check's operation (orch.common), autopilot-up's short
+    # commit read (short_head_at, orch.autopilot_up) and the discard
+    # sequence's (orch.checkout), each run in the checkout it names. The
+    # sequence's steps answer None when done, else git's status and stderr;
+    # what they print on stdout is dropped.
+
+    def status_at(self, path: str) -> Union[str, GitFailure]:
+        """`git -C <path> status --porcelain`'s text, empty for a clean
+        tree; when status cannot run, git's status and stderr instead, never
+        a str, so it cannot read as a clean tree."""
+        output = self._output_or_failure(["-C", path, "status", "--porcelain"])
+        if isinstance(output, GitFailure):
+            return output
+        return output.decode("utf-8", "surrogateescape")
 
     def short_head_at(self, path: str) -> Optional[str]:
         """`git -C <path> rev-parse --short HEAD`, the checkout's commit
