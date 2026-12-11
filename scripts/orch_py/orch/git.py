@@ -229,6 +229,9 @@ def _is_full_sha(text: str) -> bool:
 
 
 _CONFIG_SCOPES = ("local", "global")
+# The order `git config --get` reads the scopes' files in, so the first it
+# cannot read is the one its refusal names.
+_CONFIG_READ_ORDER = ("global", "local")
 # `git config --unset-all`'s exit status when the key was not set.
 _CONFIG_KEY_NOT_SET = 5
 # `git config --get`'s exit status when the key is not set.
@@ -1360,12 +1363,13 @@ class FakeGit:
 
     def config_value(self, key: str) -> Union[str, None, GitFailure]:
         """git's refusal to read a config, as `git config --get` reads every
-        scope at once, whenever <config_read_fails> names any scope, ahead of
-        any seeded answer; else the seeded answer for <key>; else, as `git
+        scope at once, whenever <config_read_fails> names any scope - the
+        global one when both are named, as git reads it first - ahead of any
+        seeded answer; else the seeded answer for <key>; else, as `git
         config --get` reads it, its last value in the local config, else in
         the global, blank read as none - so what config_set writes and
         branch_delete drops reads back."""
-        for scope in _CONFIG_SCOPES:
+        for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
         seeded = self._answers.get(_call_key("config_value", (key,)), _UNSEEDED)

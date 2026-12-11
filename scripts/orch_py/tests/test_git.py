@@ -795,17 +795,20 @@ def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_f
     assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
 
 
-@pytest.mark.parametrize("scope, config_file", [
-    ("local", ".git/config"),
-    ("global", "~/.gitconfig"),
+@pytest.mark.parametrize("scopes, config_file", [
+    ({"local"}, ".git/config"),
+    ({"global"}, "~/.gitconfig"),
+    # git reads the global file first, so it names that one.
+    ({"local", "global"}, "~/.gitconfig"),
 ])
 def test_a_config_value_git_cannot_read_answers_git_s_refusal_from_a_real_repo_and_the_fake(
-        config_env, scope, config_file):
+        config_env, scopes, config_file):
     root, home, real = config_env
     run_git(root, "config", "--local", "orchestrator.parallel", "5")
     unreadable = {"local": root / ".git" / "config", "global": home / ".gitconfig"}
-    unreadable[scope].write_text("[broken\n")
-    fake = FakeGit(local_config={"orchestrator.parallel": "5"}, config_read_fails={scope})
+    for scope in scopes:
+        unreadable[scope].write_text("[broken\n")
+    fake = FakeGit(local_config={"orchestrator.parallel": "5"}, config_read_fails=scopes)
     fake.seed("config_value", "orchestrator.parallel", answer="5")
 
     answers = [git.config_value("orchestrator.parallel") for git in (real, fake)]
