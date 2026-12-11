@@ -130,14 +130,15 @@ def ticket_facts_require_parent(git, facts: TicketFacts) -> None:
 
 def ticket_branch_merged(git, branch: str) -> bool:
     """Whether ticket branch <branch> records a forked-from branch and is
-    merged into it, as _merged_into answers - the one merged check."""
+    merged into it, as _merged_into answers."""
     parent = branch_record(git, branch).ticket_parent
     return parent is not None and _merged_into(git, branch, parent)
 
 
 def _merged_into(git, branch: str, parent: str) -> bool:
     """Whether <branch> is an ancestor of <parent>, both named in full, so a
-    tag of either name is never taken for the branch (#2337)."""
+    tag of either name is never taken for the branch (#2337) - the one
+    merged check."""
     return git.is_ancestor("refs/heads/" + branch, "refs/heads/" + parent)
 
 
