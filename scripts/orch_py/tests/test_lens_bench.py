@@ -2,14 +2,19 @@
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
 `claude` runner against a tmp_path git checkout, `claude_runner` in-process
-on real children with a scripted Wakeup, and `measure` and `run` end to end
-through scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every
-case of the bash lens bench's suite carries over, and every golden report in
-lens_bench/ is the output the deleted bash lens bench gave on its directory.
+on real children with a scripted Wakeup, `_stop` in-process on a real child in
+a session of its own with os.killpg made to find the group gone or refuse the
+TERM, and `measure` and `run` end to end through scripts/dev/lens-bench.py from
+a tmp_path copy of the checkout. Every case of the bash lens bench's suite
+carries over, and every golden report in lens_bench/ is the output the deleted
+bash lens bench gave on its directory.
 Each `measure` and `run` test asserts only what a run leaves: its stdout,
-stderr and exit status, the output directory, the worktree list and the
-temporary directory. Each `claude_runner` test asserts only what claude's run
-leaves: its exit status or returncode, and its process group's sleep gone."""
+stderr and exit status, the output directory, the worktree list, the
+temporary directory, and the INT and TERM handlers left in place after it - or
+the stop handler's raise that `run` passes on. Each `claude_runner` and `_stop`
+test asserts only what claude's run or its stop leaves: its exit status or
+returncode, its process group's sleep gone, or the refused TERM's raised
+message."""
 from __future__ import annotations
 
 import errno
@@ -794,7 +799,7 @@ def run_handlers():
     """The run's INT and TERM handler in place, as during `run`; the previous
     handlers put back afterwards."""
     previous = {sig: signal.signal(sig, lens_bench._on_signal)
-                for sig in (signal.SIGINT, signal.SIGTERM)}
+                for sig in STOPS}
     yield
     for sig, handler in previous.items():
         signal.signal(sig, handler)
