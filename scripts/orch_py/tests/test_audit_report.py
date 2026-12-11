@@ -55,7 +55,7 @@ ALONE = ("a finding must read alone, so name no other finding by number and neve
 NOT_SHAPE = "is not <file>:<line> or <file>:<start>-<end>"
 
 # Each malformed run: the file edited, the text replaced and its replacement,
-# and the bash renderer's refusal of it.
+# and the expected refusal of it.
 MALFORMED = [
     ("ranked.md", "@@ scope the audit's `s.sh` scope & \"more\"\n", "",
      "ranked.md has no @@ scope line"),
@@ -143,7 +143,7 @@ def test_report_refuses_a_malformed_run_writing_nothing(tmp_path, capsys, full_r
 
 
 # Each malformed nothing-found run: what follows its ranked file's @@ none
-# line, and the bash renderer's refusal of it.
+# line, and the expected refusal of it.
 MALFORMED_NONE = [
     ("trailing\n", "ranked.md line 5: text after @@ none"),
     ("@@ none\n", "ranked.md line 6: a second @@ none"),
