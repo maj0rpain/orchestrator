@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.162
+
+`orch.sh doctor --flow` asks origin whether it has the flow branch instead of
+inferring it from the branch's upstream, so a branch pushed without `-u`, or
+one still tracking its base, is no longer reported as not on origin. A branch
+origin holds but that does not track `origin/<branch>` gets its own warning
+with the same non-forcing `git push -u` remedy, and an unreachable origin is
+reported as unchecked, with no remedy. A branch tracking `origin/<branch>`
+and a done flow still ask origin nothing. The `branch retire` help line now
+says an unreachable origin exits 1 with nothing changed on any call, not only
+on a rerun.
+
 ## 7.3.161
 
 The read that dies `could not read <path>` on a file that exists but cannot be
