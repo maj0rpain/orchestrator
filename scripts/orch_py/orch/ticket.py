@@ -699,8 +699,8 @@ def ticket_merge(git, root: str, text: str) -> None:
     refusal (exit 1) comes before anything moves. Exit 3 means a rebase
     conflict only: it is aborted, leaving both branches at their prior tips.
     A rebase that fails any other way is aborted too and exits 1, naming
-    git's first line; so does an abort that fails, which leaves the ticket
-    worktree mid-rebase. A failed fast-forward hands git's stderr on and
+    git's first line. An abort that fails hands git's stderr on and exits
+    1, leaving the ticket worktree mid-rebase. A failed fast-forward hands git's stderr on and
     dies, the ticket branch left rebased."""
     n = ticket_worktree_number(text)
     facts = ticket_facts(git, root, n)
@@ -725,7 +725,7 @@ def ticket_merge(git, root: str, text: str) -> None:
         # a refusing hook, say - is a plain failure, named by git's first
         # line.
         unmerged = git.unmerged_paths_at(path)
-        if rebase_in_progress(git, path) and git.rebase_abort_at(path) is not None:
+        if rebase_in_progress(git, path) and git_failed(git.rebase_abort_at(path)):
             die("could not abort the rebase in ticket worktree %s - it is left mid-rebase" % path)
         if unmerged:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
