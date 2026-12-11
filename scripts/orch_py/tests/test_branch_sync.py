@@ -346,9 +346,11 @@ def test_a_merge_in_progress_of_a_ref_not_on_the_base_is_refused(repo, seed, cap
     assert merging(repo.root)
 
 
-def test_a_merge_git_could_not_start_exits_1_as_no_conflict(repo, seed, capsys, monkeypatch):
+def test_a_merge_git_could_not_start_exits_1_as_no_conflict_after_git_s_reason(
+        repo, seed, capsys, monkeypatch):
     # merge.ff=only refuses the diverged merge before git writes any merge
-    # state.
+    # state. Its refusal's wording varies across git versions, so only its
+    # presence before the die line is asserted.
     advance(repo, "ffonly.txt", "ffonly\n")
     before = commit_of(repo.root)
     for key, value in (("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "merge.ff"),
@@ -356,8 +358,10 @@ def test_a_merge_git_could_not_start_exits_1_as_no_conflict(repo, seed, capsys, 
         monkeypatch.setenv(key, value)
     sha_before = base_sha_of(repo.root, FLOW)
 
-    assert sync(capsys, repo, seed) == (
-        1, "", "orch: git could not merge origin/main into %s\n" % FLOW)
+    code, out, err = sync(capsys, repo, seed)
+    die_line = "orch: git could not merge origin/main into %s\n" % FLOW
+    assert (code, out, err.endswith(die_line)) == (1, "", True)
+    assert err[:-len(die_line)].strip()
     assert not merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
 

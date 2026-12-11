@@ -428,7 +428,8 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
     """A plain sync's merge of origin's tip of <base> into <branch>: that
     tip. Ends the run with exit 3 on a pending base merge (nothing fetched)
     or a conflict (the merge left in progress), and dies on another merge in
-    progress, a dirty tree, a failed fetch or a merge git could not start."""
+    progress, a dirty tree, a failed fetch or a merge git could not start,
+    that last after git's stderr."""
     if merge_in_progress(git, root):
         if on_origin_base(git, git.resolve_commit("MERGE_HEAD"), base):
             die("a merge of origin/%s into %s is pending resolution - the merge is left in"
@@ -441,10 +442,13 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
     if git_failed(git.fetch_branch_at(root, base)):
         die("could not fetch %s from origin - nothing was synced" % base)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
-    if git.merge_no_edit_at(root, "refs/remotes/origin/" + base) is not None:
+    failure = git.merge_no_edit_at(root, "refs/remotes/origin/" + base)
+    if failure is not None:
+        # A conflict's line names its cause; any other failure is git's.
         if merge_in_progress(git, root):
             die("merging origin/%s into %s hit a conflict - the merge is left in progress;"
                 " resolve and commit it, then run orch.sh branch sync --finish"
                 % (base, branch), 3)
+        git_failed(failure)
         die("git could not merge origin/%s into %s" % (base, branch))
     return tip
