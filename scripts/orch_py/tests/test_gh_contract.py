@@ -1948,18 +1948,18 @@ def test_an_unparsed_answer_is_a_gh_failure_carrying_its_message_as_stderr():
     assert (failed.value.stderr, failed.value.stdout) == ("not an issue object", "")
 
 
-@pytest.mark.parametrize("message", ADAPTER_UNPARSED_MESSAGES)
-def test_the_rate_limit_handling_passes_an_unparsed_answer_through_untouched(message):
+def test_the_rate_limit_handling_classifies_no_adapter_unparsed_message_as_a_limit():
+    assert [message for message in ADAPTER_UNPARSED_MESSAGES if limit_kind(message)] == []
+
+
+def test_the_rate_limit_handling_passes_an_unparsed_answer_through_untouched():
     slept = []
     limits = Limits({}, lambda: pools(0, 0), slept.append, lambda: NOW)
 
-    def attempt():
-        raise Unparsed(message)
+    with pytest.raises(GhFailed) as failed:
+        limits.run(unparsed_answer)
 
-    with pytest.raises(Unparsed) as failed:
-        limits.run(attempt)
-
-    assert (limit_kind(message), failed.value.stderr, slept) == ("", message, [])
+    assert (type(failed.value), failed.value.stderr, slept) == (Unparsed, "not an issue object", [])
 
 
 def test_an_unparsed_answer_with_no_message_of_its_own_dies_as_any_gh_failure(capsys):
