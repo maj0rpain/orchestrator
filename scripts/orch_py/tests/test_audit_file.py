@@ -182,7 +182,7 @@ def twins(seed):
     seed.title(6, "Closed twin")
 
 
-@pytest.mark.parametrize("title", ["docs name a flag that is gone", "Closed twin"])
+@pytest.mark.parametrize("title", [TITLE.lower(), "Closed twin"])
 def test_a_title_differing_in_case_or_closed_is_filed_anew(
         seed, root, parts, twins, title, capsys):
     code = orch_audit(head_at(root), "file", title, *parts, gh=fake(seed))
