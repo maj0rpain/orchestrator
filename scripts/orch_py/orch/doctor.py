@@ -1137,8 +1137,11 @@ def check_flow_branch(d: Doctor) -> None:
 
 def check_flow_upstream(d: Doctor) -> None:
     """Only from the phase that pushes onwards: before implement, not having
-    pushed is correct. origin/<branch> specifically, not just any upstream:
-    a branch may still track its base until its first push (#1152)."""
+    pushed is correct. Origin's own answer decides whether the branch is on
+    origin: a branch pushed without -u tracks nothing, and one may still track
+    its base (#1152), so its upstream cannot say (#5076). The upstream only
+    short-cuts the branch already tracking origin/<branch>, which asks origin
+    nothing."""
     branch = d.flow["branch"]
     if not branch:
         return
@@ -1151,7 +1154,17 @@ def check_flow_upstream(d: Doctor) -> None:
     if d.flow["phase"] == "done":
         d.ok("upstream: none - expected after merge")
         return
-    d.warn("branch %s is not on origin yet." % branch)
+    on_origin = d.git.origin_has_branch(branch)
+    if on_origin is None:
+        d.warn("branch %s does not track origin/%s, and whether origin has it could not be"
+               " checked - origin is not reachable." % (branch, branch))
+        return
+    if on_origin:
+        d.warn("branch %s is on origin but does not track origin/%s." % (branch, branch))
+    else:
+        d.warn("branch %s is not on origin yet." % branch)
+    # Never forced: it fast-forwards or refuses, and sets the upstream
+    # branch sync's push step needs.
     d.remedy("git push -u origin refs/heads/%s:refs/heads/%s" % (branch, branch))
 
 

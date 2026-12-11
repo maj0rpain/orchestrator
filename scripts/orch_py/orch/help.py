@@ -359,7 +359,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               while origin still has <old>; a rerun of a
                               completed retire changes nothing on origin or
                               in local branches, records the retirement on
-                              <new>, and prints <new>; an unreachable origin on a rerun
+                              <new>, and prints <new>; an unreachable origin
                               exits 1 with nothing changed
   issue publish <title> <body-file>
                               create a GitHub issue under ready-for-agent

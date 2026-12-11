@@ -50,14 +50,15 @@ def stub_path(tmp_path, *names):
     return str(bin_dir)
 
 
-def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED, **kwargs):
-    """A FakeGit checkout at tmp_path, <origin> its origin remote (none when
+def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED,
+                 git_class=FakeGit, **kwargs):
+    """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
     branch names. Its common directory is tmp_path/git-dir, its info/exclude
     holding <exclude> (none when None); <kwargs> go to FakeGit. Its working
     tree is clean, and it is the clone's one worktree."""
-    git = FakeGit(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
-                  **kwargs)
+    git = git_class(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
+                    **kwargs)
     for name in ("main", "develop", "trunk"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer=origin_head)
@@ -1435,9 +1436,10 @@ def test_a_recorded_branch_that_is_gone_fails_with_the_abort_remedy(capsys, seed
     assert run.code == 1
 
 
-def branch_git(tmp_path, branch, upstream=None):
-    """checkout_git's checkout holding <branch>, tracking <upstream>."""
-    git = checkout_git(tmp_path)
+def branch_git(tmp_path, branch, upstream=None, git_class=FakeGit):
+    """checkout_git's <git_class> checkout holding <branch>, tracking
+    <upstream>."""
+    git = checkout_git(tmp_path, git_class=git_class)
     git.branches[branch] = upstream
     return git
 
@@ -1452,24 +1454,71 @@ def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
     assert run.code == 0
 
 
-@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
-def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, upstream):
-    flow(tmp_path, phase="implement", branch="orch/9-x")
+PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n"
 
-    run = flow_doctor(capsys, seed, tmp_path, git=branch_git(tmp_path, "orch/9-x", upstream))
+
+@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
+@pytest.mark.parametrize("phase", ["implement", "review"])
+def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
+        capsys, seed, tmp_path, phase, upstream):
+    flow(tmp_path, phase=phase, branch="orch/9-x", iteration=0)
+    git = branch_git(tmp_path, "orch/9-x", upstream)
+    git.seed("origin_has_branch", "orch/9-x", answer=False)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
 
     assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is not on origin yet.\n"
-            + INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n") in run.out
+            "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY) in run.out
     assert run.code == 0
+
+
+@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
+def test_a_branch_origin_holds_but_it_does_not_track_warns_with_the_push_remedy(
+        capsys, seed, tmp_path, upstream):
+    """Pushed without -u, or still tracking its base: origin has it, and the
+    push sets the upstream branch sync needs."""
+    flow(tmp_path, phase="implement", branch="orch/9-x")
+    git = branch_git(tmp_path, "orch/9-x", upstream)
+    git.seed("origin_has_branch", "orch/9-x", answer=True)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
+
+    assert ("ok    branch: orch/9-x\n"
+            "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
+            + PUSH_REMEDY) in run.out
+    assert "not on origin yet" not in run.out
+    assert run.code == 0
+
+
+def test_an_unreachable_origin_leaves_an_untracked_branch_unchecked_with_no_remedy(
+        capsys, seed, tmp_path):
+    flow(tmp_path, phase="implement", branch="orch/9-x")
+    git = branch_git(tmp_path, "orch/9-x")
+    git.seed("origin_has_branch", "orch/9-x", answer=None)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
+
+    assert ("ok    branch: orch/9-x\n"
+            "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+            " could not be checked - origin is not reachable.\n") in run.out
+    assert "git push -u origin" not in run.out
+    assert run.code == 0
+
+
+class OriginUnasked(FakeGit):
+    """FakeGit whose origin_has_branch fails the test: the upstream alone
+    settles the check, so origin is never asked."""
+
+    def origin_has_branch(self, name):
+        pytest.fail("origin was asked about %s" % name)
 
 
 def test_a_branch_tracking_its_own_origin_branch_reports_its_upstream(capsys, seed, tmp_path):
     flow(tmp_path, phase="implement", branch="orch/9-x")
 
     run = flow_doctor(capsys, seed, tmp_path,
-                      git=branch_git(tmp_path, "orch/9-x", "refs/remotes/origin/orch/9-x"))
+                      git=branch_git(tmp_path, "orch/9-x", "refs/remotes/origin/orch/9-x",
+                                     git_class=OriginUnasked))
 
     assert "ok    upstream: origin/orch/9-x\n" in run.out
 
@@ -1504,7 +1553,8 @@ def test_a_pushed_branch_beside_a_local_origin_branch_still_reports_its_upstream
 def test_a_done_flow_s_branch_gone_is_the_routine_end_of_a_flow(capsys, seed, tmp_path, local):
     seed.issue(11, "closed")
     flow(tmp_path, phase="done", branch="orch/9-merged", issue=11)
-    git = branch_git(tmp_path, "orch/9-merged") if local else checkout_git(tmp_path)
+    git = (branch_git(tmp_path, "orch/9-merged", git_class=OriginUnasked) if local
+           else checkout_git(tmp_path, git_class=OriginUnasked))
 
     run = flow_doctor(capsys, seed, tmp_path, git=git)
 
