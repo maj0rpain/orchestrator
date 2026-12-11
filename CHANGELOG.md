@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.169
+
+Planning message: a flow whose state.json holds no phase is now named "at no recorded phase" rather than "just started". The test suite's fresh-interpreter import probes share one conftest helper, `fresh_loaded`, and the grilling hook's lazy-import comment names the module import it saves.
+
 ## 7.3.168
 
 The unfenced-line reader `unfenced_lines` moves from the docs linter to `orch.common`, beside the code-fence rule, and the PR-writing standard check, doctor's verification lines, the handoff and Standards heading counts and the ticket-heading test read through it instead of their own copies of the fence filter. Two docs-linter locals are renamed for what they hold. No behaviour changes.
