@@ -421,11 +421,12 @@ sys.stderr.write("\\n" + " ".join(m for m in %r if m in sys.modules))
 
 def fresh_loaded(code, *argv, watched):
     """<code> run with <argv> as its sys.argv[1:] in a fresh interpreter
-    started with -I, the orch package first on its path: what it printed,
-    and the modules of <watched> it left loaded, in <watched> order. A
-    failed run raises."""
+    started with -I and -B, so it writes no __pycache__ into the checkout
+    (-I drops PYTHONDONTWRITEBYTECODE), the orch package first on its path:
+    what it printed, and the modules of <watched> it left loaded, in
+    <watched> order. A failed run raises."""
     script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + FRESH_EPILOGUE % (tuple(watched),)
-    run = subprocess.run([sys.executable, "-I", "-c", script, *argv], stdin=subprocess.DEVNULL,
+    run = subprocess.run([sys.executable, "-I", "-B", "-c", script, *argv], stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=30, check=True)
     return run.stdout, run.stderr.rpartition("\n")[2].split()
 
