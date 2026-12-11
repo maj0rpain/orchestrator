@@ -674,8 +674,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               its ranked.md and area files into <out.html>,
                               printing its path. Refused, writing nothing and
                               leaving an earlier report as it was, when the
-                              ranked file does not hold together; the page
-                              goes through a temporary file beside <out.html>
+                              ranked file or an area file it cites does not
+                              hold together; the page goes through a
+                              temporary file beside <out.html>
   audit file --run <dir> <numbers>
                               file the audit run <dir>'s ranked findings
                               <numbers> (comma-separated) as issues, in number
@@ -707,8 +708,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               and refused when the title or the finding file
                               refers to a report's numbering (finding 3,
                               this report).
-                              An open issue with exactly this title files
-                              nothing: its number is printed, with an
+                              An open issue with exactly this title, trimmed,
+                              files nothing: its number is printed, with an
                               already-open line on stderr, exiting 0
   review begin                claim the next iteration, refusing once the
                               flow's budget is spent (5 when none is set)

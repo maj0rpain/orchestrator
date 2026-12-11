@@ -140,71 +140,48 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts)
 # --- an issue already open ---------------------------------------------------
 
 
+TITLE = "Docs name a flag that is gone"
+
+
+@pytest.mark.parametrize("given, stored", [
+    (TITLE, TITLE),
+    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
+    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
+], ids=["exact", "padded", "nbsp-edged"])
+def test_an_open_issue_with_the_title_as_stored_files_nothing_and_prints_its_number(
+        seed, store, root, parts, given, stored, capsys):
+    seed.issue(5, "open")
+    seed.title(5, stored)
+    before = snapshot(store)
+
+    code = orch_audit(head_at(root), "file", given, *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr()) == (
+        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("given, stored", [
+    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
+    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
+], ids=["padded", "nbsp-edged"])
+def test_a_title_with_no_open_twin_is_filed_as_github_stores_it(
+        seed, root, parts, given, stored, capsys):
+    seed.next_issue(31)
+
+    code = orch_audit(head_at(root), "file", given, *parts, gh=fake(seed))
+
+    assert (code, capsys.readouterr().out) == (0, "31\n")
+    assert seed.title_of(31) == stored
+
+
 @pytest.fixture
 def twins(seed):
     """Open issue #5 and closed issue #6, each titled."""
     seed.issue(5, "open")
-    seed.title(5, "Docs name a flag that is gone")
+    seed.title(5, TITLE)
     seed.issue(6, "closed")
     seed.title(6, "Closed twin")
-
-
-def test_an_open_issue_with_the_title_files_nothing_and_prints_its_number(
-        seed, store, root, parts, twins, capsys):
-    before = snapshot(store)
-
-    code = orch_audit(head_at(root), "file", "Docs name a flag that is gone", *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (
-        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
-    assert snapshot(store) == before
-
-
-def test_a_padded_title_matches_the_open_issue_holding_it_trimmed(
-        seed, store, root, parts, twins, capsys):
-    before = snapshot(store)
-
-    code = orch_audit(head_at(root), "file", ASCII_SPACE + "Docs name a flag that is gone"
-                      + ASCII_SPACE, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (
-        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
-    assert snapshot(store) == before
-
-
-def test_a_padded_title_with_no_open_twin_is_filed_trimmed(seed, root, parts, capsys):
-    seed.next_issue(31)
-
-    code = orch_audit(head_at(root), "file", ASCII_SPACE + "Docs name a flag that is gone"
-                      + ASCII_SPACE, *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr().out) == (0, "31\n")
-    assert seed.title_of(31) == "Docs name a flag that is gone"
-
-
-def test_a_non_ascii_space_edged_title_matches_the_open_issue_keeping_it(
-        seed, store, root, parts, capsys):
-    seed.issue(5, "open")
-    seed.title(5, NBSP + "Docs name a flag that is gone" + NBSP)
-    before = snapshot(store)
-
-    code = orch_audit(head_at(root), "file", NBSP + "Docs name a flag that is gone" + NBSP,
-                      *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr()) == (
-        0, ("5\n", "orch: #5 is already open with this title; nothing filed\n"))
-    assert snapshot(store) == before
-
-
-def test_a_non_ascii_space_edged_title_with_no_open_twin_is_filed_keeping_it(
-        seed, root, parts, capsys):
-    seed.next_issue(31)
-
-    code = orch_audit(head_at(root), "file", NBSP + "Docs name a flag that is gone" + NBSP,
-                      *parts, gh=fake(seed))
-
-    assert (code, capsys.readouterr().out) == (0, "31\n")
-    assert seed.title_of(31) == NBSP + "Docs name a flag that is gone" + NBSP
 
 
 @pytest.mark.parametrize("title", ["docs name a flag that is gone", "Closed twin"])
