@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.154
+
+The Bash hook's command walker now reads more plainly, with no change to what
+the hook denies or passes. Each frame is a named record. The walker reaches
+the open compounds only through named operations. One `finish_word` step ends
+the word being read, so the case-pattern check is a pure query. Each branch
+that relied on an invariant held elsewhere now states its condition, and two
+stale docstrings are reworded.
+
 ## 7.3.153
 
 The lens bench's `run` now changes its INT and TERM handlers with both signals held back, so a Ctrl-C or TERM landing as it installs, ignores or restores them no longer leaves them half set or skips the scratch clean-up, and it always puts the caller's handlers back. Its stop of `claude -p` ignores only a process group that is already gone: a refused TERM of the group is named on a `lens-bench.py:` line and the run exits 1 instead of waiting on a child the TERM never reached.
