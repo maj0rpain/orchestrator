@@ -22,6 +22,8 @@ from orch.repo import REPO_REMEDY
 
 # review_ci_flow's short knobs.
 KNOBS = {"ORCH_CI_GRACE": "0.3", "ORCH_CI_TIMEOUT": "1", "ORCH_CI_INTERVAL": "0.05"}
+# A wait spent over several calls: no grace, a short timeout and wait block.
+SPEND = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "2", "ORCH_WAIT_BLOCK": "0.5"}
 HEAD = "a" * 40
 EARLIER = "2" * 40
 NEWER = "4" * 40
@@ -465,8 +467,6 @@ def test_with_the_grace_spent_none_still_says_no_ci_signals_from_one_evidence_re
 
 
 # --- the stored total across calls ----------------------------------------------
-
-SPEND = {"ORCH_CI_GRACE": "0", "ORCH_CI_TIMEOUT": "2", "ORCH_WAIT_BLOCK": "0.5"}
 
 
 def test_a_wait_not_over_within_its_block_exits_75_storing_its_total(flow, seed, capsys):
