@@ -66,7 +66,9 @@ for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
 value, or git's own failure where the read hands it on: toplevel_read_at,
 show_at and status_at answer a GitFailure with git's status and stderr, and
-dirty_paths_at git's first stderr line. Each operation's COULD_NOT entry holds
+dirty_paths_at git's first stderr line. config_value tells a config git
+cannot read, a GitFailure, from an unset key, None, so no caller takes one
+for the other; orch.common's config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
 its "could not" value, what FakeGit answers for a call nothing was seeded for:
 a command's "could not" value is GitFailure(1, ""), a read's is the value its
 entry holds.
@@ -227,6 +229,8 @@ def _is_full_sha(text: str) -> bool:
 _CONFIG_SCOPES = ("local", "global")
 # `git config --unset-all`'s exit status when the key was not set.
 _CONFIG_KEY_NOT_SET = 5
+# `git config --get`'s exit status when the key is not set.
+_CONFIG_GET_UNSET = 1
 
 
 def _check_config_scope(scope: str) -> None:
@@ -695,9 +699,18 @@ class Git:
         """The object name `git hash-object --stdin` gives <text>, as UTF-8."""
         return self._hash(text.encode("utf-8", "surrogateescape"))
 
-    def config_value(self, key: str) -> Optional[str]:
-        """The value git config holds for <key>; None when it holds none."""
-        return self._line_at_top(["config", "--get", key])
+    def config_value(self, key: str) -> Union[str, None, GitFailure]:
+        """The value `git config --get` reads for <key> across every scope,
+        trimmed; None when the key is unset (git's exit 1) or its value is
+        blank, and git's status and stderr for any other exit, such as a
+        config git cannot read - never read as an unset key."""
+        run = self._run_at_top(["config", "--get", key])
+        if run.returncode == _CONFIG_GET_UNSET:
+            return None
+        failure = _run_failure(run)
+        if failure is not None:
+            return failure
+        return run.stdout.decode("utf-8", "surrogateescape").strip() or None
 
     # The checkout scan's operations (orch.checkout), the list, and the main
     # checkout read from it, run where the adapter runs, the others in the
@@ -1189,7 +1202,9 @@ class FakeGit:
     'global') or (scope, key) pairs whose config_set and config_unset calls
     fail, as a locked config file does, both answering git's lock refusal;
     <config_read_fails> names scopes whose config_regexp and
-    config_regexp_entries reads answer None, as an unreadable config does;
+    config_regexp_entries reads answer None, as an unreadable config does,
+    and while it names any, config_value answers git's read refusal, as `git
+    config --get` reads every scope at once;
     <branches> maps each local branch's name to the full ref it
     tracks, None for none:
     branch_rename moves an entry as git moves a branch and its upstream,
@@ -1347,11 +1362,16 @@ class FakeGit:
     def text_hash(self, text: str) -> Optional[str]:
         return self._answer("text_hash", text)
 
-    def config_value(self, key: str) -> Optional[str]:
-        """The seeded answer for <key>; else, as `git config --get` reads it,
-        its last value in the local config, else in the global, blank read
-        as none - so what config_set writes and branch_delete drops reads
-        back."""
+    def config_value(self, key: str) -> Union[str, None, GitFailure]:
+        """git's refusal to read a config, as `git config --get` reads every
+        scope at once, whenever <config_read_fails> names any scope, ahead of
+        any seeded answer; else the seeded answer for <key>; else, as `git
+        config --get` reads it, its last value in the local config, else in
+        the global, blank read as none - so what config_set writes and
+        branch_delete drops reads back."""
+        for scope in _CONFIG_SCOPES:
+            if scope in self.config_read_fails:
+                return _fake_read_refusal(scope)
         seeded = self._answers.get(_call_key("config_value", (key,)), _UNSEEDED)
         if seeded is not _UNSEEDED:
             return seeded
@@ -1570,8 +1590,15 @@ class FakeGit:
         return None
 
 
-# The config file FakeGit's blocked write names in git's lock refusal, per scope.
+# The config file FakeGit's blocked write names in git's lock refusal, and its
+# unreadable config in git's read refusal, per scope.
 _FAKE_CONFIG_FILES = {"local": ".git/config", "global": "~/.gitconfig"}
+
+
+def _fake_read_refusal(scope: str) -> GitFailure:
+    """What `git config --get` answers while the config file of <scope>
+    cannot be read: status 128 and git's bad-config refusal."""
+    return GitFailure(128, "fatal: bad config line 1 in file %s\n" % _FAKE_CONFIG_FILES[scope])
 
 
 def _fake_lock_refusal(scope: str) -> GitFailure:

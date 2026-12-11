@@ -21,7 +21,8 @@ rm -rf make, the move of named files aside into a folder, every name
 checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
 copy gone), the keys a git config scope holds, dying where git cannot read
-it (config_scope_read_or_die), the capture of a call's stderr and death
+it (config_scope_read_or_die), and one key's value, dying the same way
+(config_value_or_die), the capture of a call's stderr and death
 that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
 the status a call ends with that bash's subshell gives (subshell), a
 JSON value as jq's tostring and string interpolation write it (jq_tostring),
@@ -856,6 +857,19 @@ def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
     if keys is None:
         die("cannot read %s git config" % scope)
     return keys
+
+
+def config_value_or_die(git, key: str) -> Optional[str]:
+    """The value of <key>, through the git adapter <git>'s config_value: the
+    trimmed value, or None when it is unset or blank; dies with `cannot read
+    git config` where git cannot read the config, so it never reads as
+    unset. The line names no scope: `git config --get` reads them all and
+    does not say which one failed."""
+    value = git.config_value(key)
+    if value is not None and not isinstance(value, str):
+        # Neither a value nor None: the adapter's GitFailure.
+        die("cannot read git config")
+    return value
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

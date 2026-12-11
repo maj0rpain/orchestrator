@@ -137,8 +137,9 @@ def test_in_a_deleted_directory_the_top_level_reads_fail_without_raising(side, m
     git.config_value("orchestrator.unset")
     shutil.rmtree(s)
 
-    assert [git.config_value("orchestrator.only"), git.tree_state(),
-            git.text_hash("root /r\n")] == [None, None, None]
+    # config_value hands git's failure on, never taking it for an unset key.
+    assert [isinstance(git.config_value("orchestrator.only"), GitFailure), git.tree_state(),
+            git.text_hash("root /r\n")] == [True, None, None]
 
 
 def test_a_pinned_adapter_keeps_reading_its_own_repository_s_config(two_repos, monkeypatch):
@@ -792,6 +793,32 @@ def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_f
                    global_config={"orchestrator.parallel": "2"})
 
     assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
+
+
+def test_a_config_value_git_cannot_read_answers_git_s_failure_from_a_real_repo(config_env):
+    root, _, real = config_env
+    (root / ".git" / "config").write_text("[broken\n")
+
+    failure = real.config_value("orchestrator.parallel")
+
+    assert isinstance(failure, GitFailure) and failure.code not in (0, 1) and failure.stderr
+
+
+def test_a_blank_config_value_reads_as_none_beside_an_unset_one_from_a_real_repo(config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.route", "")
+
+    assert [real.config_value("orchestrator.route"),
+            real.config_value("orchestrator.unset")] == [None, None]
+
+
+@pytest.mark.parametrize("scope", ["local", "global"])
+def test_fake_git_config_read_fails_makes_the_single_key_read_a_failure_over_a_seeded_answer(
+        scope):
+    fake = FakeGit(local_config={"orchestrator.parallel": "5"}, config_read_fails={scope})
+    fake.seed("config_value", "orchestrator.parallel", answer="5")
+
+    assert isinstance(fake.config_value("orchestrator.parallel"), GitFailure)
 
 
 def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, tmp_path):

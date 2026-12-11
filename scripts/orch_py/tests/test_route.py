@@ -32,6 +32,13 @@ def test_the_route_is_none_when_orchestrator_route_is_unset_or_empty(capsys, val
     assert capsys.readouterr() == ("none\n", "")
 
 
+def test_show_refuses_a_git_config_git_cannot_read(capsys):
+    git = FakeGit(toplevel="/nonexistent/checkout", config_read_fails={"global"})
+
+    assert died_of(capsys, lambda: route.run(["show"], "/nonexistent/checkout", git=git)) == (
+        1, "", "orch: cannot read git config\n")
+
+
 @pytest.mark.parametrize("value", ["flow", "quick", "blueprint", "autopilot"])
 def test_a_route_word_set_is_printed(capsys, value):
     assert orch_route("show", value=value) == 0

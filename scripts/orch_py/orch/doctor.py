@@ -790,8 +790,11 @@ def check_base_branch(d: Doctor) -> None:
     branch has gone from origin would send the next fork at nothing, so it
     FAILs; origin unreachable only means it could not be checked. The
     default reuses the branch GitHub answered in the probe, else the local
-    fallback, with no second ask."""
-    branch = base_setting(d.git)
+    fallback, with no second ask. A config git cannot read is the check's
+    one FAIL (answer_or_fail), never the default branch."""
+    branch = d.answer_or_fail(lambda: base_setting(d.git))
+    if branch is None:
+        return
     if not branch:
         d.ok("base branch: %s (default)" % d.default_known())
         return

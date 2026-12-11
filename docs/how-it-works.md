@@ -128,7 +128,7 @@ Leftover ticket worktrees from an interrupted run are reclaimed by
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh parallel show` | Print the parallel cap: the git config key `orchestrator.parallel`, local or global, when set, 3 otherwise. 1 means one ticket at a time. Set it with `git config orchestrator.parallel <n>`: shared by every worktree, never committed. In the autopilot container it is set from `ORCH_PARALLEL`, globally. |
+| `orch.sh parallel show` | Print the parallel cap: the git config key `orchestrator.parallel`, local or global, when set, 3 otherwise. 1 means one ticket at a time. Set it with `git config orchestrator.parallel <n>`: shared by every worktree, never committed. In the autopilot container it is set from `ORCH_PARALLEL`, globally. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 
 ### Review
 
@@ -212,7 +212,7 @@ branch that gathers a multi-ticket project:
 | --- | --- |
 | `orch.sh base set <branch>` | Set the base branch. Refuses a branch `origin` does not have. Stored in the clone's local git config (`orchestrator.base`): shared by every worktree, never committed, kept through `abort` and archiving. Setting the default branch's name clears it, when GitHub or origin's HEAD named that default, and that clear fails with git's status and stderr when git cannot remove the setting; a name that only matches the `main` fallback is stored. |
 | `orch.sh base set <branch> --flow` | Correct the active flow's own base branch instead, leaving the checkout setting alone. Only while the flow has no branch: before `branch create`, or after a redo retires it. Stores the name as given. Refuses an invalid branch name or one `origin` does not have. |
-| `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. |
+| `orch.sh base show` | Print the base branch in effect and its source: `set`, or `default`. A git config git cannot read is refused with `cannot read git config`, never read as unset. |
 | `orch.sh base clear` | Go back to the default branch. Succeeds when nothing was set; fails with git's status and stderr when git cannot remove the setting. |
 | `orch.sh branch sync` | Bring the current plugin-made branch up to date with its base branch: merge `origin`'s tip of the base into it (never a rebase, never the local base), record that tip as its base SHA, and push with a plain push when the branch has an upstream. Exit 3 on a conflict or a pending merge of the base, the merge left in progress for a resolver; exit 1 on a refusal. `--finish`, after the conflict is committed, finishes the sync without fetching: it records the merge's second parent as the base SHA and pushes. |
 | `orch.sh pr release [--force] <title> <body-file>` | Open the **release PR**: a non-draft PR from the base branch into the default branch. Its body starts with one `Closes #N` line per still-open issue that any PR merged into the base branch refers to (`Refs`, `Closes`, `Fixes` or `Resolves #N`, anywhere in the body). Refuses on the default branch, while a release PR is already open, and with nothing to close unless `--force`. Pushes nothing. |
@@ -768,4 +768,4 @@ and `orch.sh init`'s working-tree check catches any at flow start.
 
 | Command | What it does |
 | --- | --- |
-| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, read trimmed, so a padded value such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words. Set it with `git config [--global] orchestrator.route <route>`. |
+| `orch.sh route show` | Print the default route, `flow`, `quick`, `blueprint` or `autopilot`, from the git config key `orchestrator.route`, the clone's local value first, then the user's global one, read trimmed, so a padded value such as `"flow "` prints as `flow`, or `none` when it is unset or empty; any other value is refused, naming the key, the value and the four words, and a git config git cannot read is refused with `cannot read git config`. Set it with `git config [--global] orchestrator.route <route>`. |

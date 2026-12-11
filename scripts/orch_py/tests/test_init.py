@@ -115,6 +115,15 @@ def test_with_no_base_setting_the_seed_records_github_s_default_branch(root, see
     assert json.loads((root / ".orchestrator" / "state.json").read_text())["base"] == "trunk"
 
 
+def test_a_git_config_git_cannot_read_refuses_writing_no_flow_state(root, seed, capsys):
+    git = checkout_git(root)
+    git.config_read_fails.add("global")
+
+    assert orch_init(seed, git, "feat") == 1
+    assert capsys.readouterr() == ("", "orch: cannot read git config\n")
+    assert not (root / ".orchestrator" / "state.json").exists()
+
+
 # --- the planning-allowlist refusal --------------------------------------------
 
 # The planning record redirect as bash wrapped it, fold -s -w 75 under the

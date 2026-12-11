@@ -56,3 +56,10 @@ def test_show_refuses_an_argument(capsys):
 def test_an_op_the_noun_does_not_have_is_refused(capsys, argv, named):
     assert died_of(capsys, lambda: orch_parallel(*argv)) == (
         1, "", "orch: unknown parallel op: %s (want show)\n" % named)
+
+
+def test_show_refuses_a_git_config_git_cannot_read(capsys):
+    git = FakeGit(toplevel="/nonexistent/checkout", config_read_fails={"global"})
+
+    assert died_of(capsys, lambda: parallel.run(["show"], "/nonexistent/checkout", git=git)) == (
+        1, "", "orch: cannot read git config\n")

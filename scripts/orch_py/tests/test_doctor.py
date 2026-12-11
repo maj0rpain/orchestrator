@@ -1085,6 +1085,20 @@ def test_a_set_base_branch_is_checked_on_origin(capsys, seed, tmp_path, on_origi
     assert run.code == code
 
 
+def test_a_base_setting_git_cannot_read_is_the_check_s_one_fail_and_the_report_goes_on(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    git = checkout_git(tmp_path, config_read_fails={"global"})
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
+
+    # The check before it, its one FAIL, and the check after it still run.
+    assert ("ok    .orchestrator/, .scratch/ git-excluded\n"
+            "FAIL  cannot read git config\n"
+            "ok    no 'Ticket verification:' line") in repo_config(run)
+    assert "base branch" not in repo_config(run)
+
+
 # --- repo config: verification lines and commands ---------------------------------
 
 
