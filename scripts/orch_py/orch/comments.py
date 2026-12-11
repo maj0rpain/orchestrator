@@ -77,10 +77,11 @@ def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]],
 
 def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
             code: int = 1) -> List[dict]:
-    """trusted_or_raise's comments, dying through gh_or_die where it raises,
-    exit <code>: a gh failure as "gh could not <what>", then " - <hint>" when
-    a hint is given; an answer that is no comment list as "could not <what>:
-    its comments did not parse", never hinted."""
+    """trusted_or_raise's comments, dying through gh_or_die where gh fails
+    or its answer does not parse, exit <code>: a gh failure as "gh could not
+    <what>", then " - <hint>" when a hint is given; an answer that is no
+    comment list as "could not <what>: its comments did not parse", never
+    hinted. Its ValueError on an unknown <kind> is raised as it is."""
     return gh_or_die(what, trusted_or_raise, gh, n, kind, hint=hint, code=code,
                      unparsed="could not %s: its comments did not parse" % what)
 

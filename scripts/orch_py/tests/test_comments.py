@@ -1,8 +1,9 @@
 """The Comments module's raising trusted reader and the non-dying reader
-over it, as their callers read them: their answer and its untrusted-comment
-count, for an issue and a PR, and what each makes of an answer that does not
-parse, a gh failure and an unknown kind. The dying reader's deaths are
-checked through the nouns whose messages carry them."""
+over it, as their callers read them: each one's answer for an issue and its
+untrusted-comment count, and what each makes of an answer that does not parse
+and of a gh failure; the raising reader's answer for a PR too, and its refusal
+of an unknown kind. The dying reader's deaths are checked through the nouns
+whose messages carry them."""
 from __future__ import annotations
 
 import pytest
