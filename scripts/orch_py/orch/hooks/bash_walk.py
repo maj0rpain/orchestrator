@@ -47,8 +47,9 @@ substitution or array literal spread over several lines keeps its inner lines
 inside an open `(`, so a reader on them is not judged (`x=$(` newline `cat`
 newline `)`). Another: a `#` right after a command substitution's `)`
 (`echo $(date)#tag; pgrep x`) is read as a comment, though bash keeps it in the
-word; the walker does not tell that `)` from a subshell's, and orch.shell_code's
-scanner reads it the same way.
+word; the comment check, which tests only the part's last character against
+the characters a comment may follow, does not tell that `)` from a subshell's,
+and orch.shell_code's scanner reads it the same way.
 
 A heredoc delimiter follows bash's word rule (the whole shell word after `<<`
 or `<<-`, quotes removed), and a `<<` inside arithmetic - while the depth
@@ -241,8 +242,8 @@ class _Compounds:
         in command position; so does the word after `|`, `&`, `;`, `(`, `)`
         or a reserved word (the walker splits parts on `;`, so an unescaped
         one comes only from a substitution walked inside double quotes),
-        except a substitution's `)`, which ends no word. An unquoted `(` or
-        `)` counts wherever it stands."""
+        except after a substitution's `)`, which leaves the next word out of
+        command position. An unquoted `(` or `)` counts wherever it stands."""
         if not text:
             return
         cmd_pos = self._command_position
@@ -361,6 +362,39 @@ class _Compounds:
         elif word == "function":
             self._function = 1
 
+    def depth(self) -> int:
+        """The count of open compounds."""
+        return len(self.open)
+
+    def close_to(self, depth: int) -> None:
+        """Closes every compound opened past <depth>. It only closes them:
+        the caller ends the word being read first, so a reserved word that
+        word holds counts before they close."""
+        self.open = self.open[:depth]
+
+    def in_case(self) -> bool:
+        """Whether a `case` is the innermost open compound."""
+        return self.open.endswith(_OPENERS["case"])
+
+
+class _Frame:
+    """An open frame: its kind (`'`, `"`, `(`, a backtick or _BODY, "" for the
+    frame that stands for none open), the count of open compounds once its
+    opener was read (None for a text frame) and whether it is a text frame -
+    a quote or an unquoted heredoc body - whose characters stay out of the
+    unquoted text."""
+
+    __slots__ = ("kind", "compounds_open", "is_text")
+
+    def __init__(self, kind: str):
+        self.kind = kind
+        self.compounds_open: int | None = None
+        self.is_text = kind in _TEXT_FRAMES
+
+
+# The innermost frame when no frame is open.
+_NO_FRAME = _Frame("")
+
 
 class _Held:
     """A part's test call, held back while the bodies of the heredocs it opened
@@ -444,9 +478,9 @@ class _Walk:
     open compounds have read, whether the part starts inside an open
     compound, the frames open, innermost last - quotes, a body reader's
     heredoc body, and the substitutions inside double quotes or a body - each
-    with the count of open compounds once its opener was read, whether the line before ended in a backslash
-    continuation, the heredocs opened whose bodies have not ended, in order,
-    and the test calls held, in order."""
+    a _Frame, whether the line before ended in a backslash continuation, the
+    heredocs opened whose bodies have not ended, in order, and the test calls
+    held, in order."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -486,7 +520,7 @@ class _Walk:
         self.scan()
         self.compounds.end_part()
         held = _Held(self.part, self.unquoted + self.code, head, self.starts_inside)
-        self.starts_inside = bool(self.compounds.open)
+        self.starts_inside = self.compounds.depth() > 0
         self.arith = max(0, self.arith + arith_count(self.unquoted))
         self.part = self.unquoted = self.code = ""
         self.scanned = 0
@@ -528,7 +562,7 @@ class _Walk:
         separator, written as `;` so the whole substitution reads as one line
         of code."""
         self.part += "\n"
-        if self.frame() not in _TEXT_FRAMES:
+        if not self.frames[-1].is_text:
             self.unquoted += ";"
 
     def scan(self) -> None:
@@ -537,38 +571,43 @@ class _Walk:
         self.compounds.scan(self.unquoted[self.scanned:])
         self.scanned = len(self.unquoted)
 
+    def finish_word(self) -> None:
+        """Updates the open compounds with the part's unquoted text added
+        since the last scan, then ends the word being read."""
+        self.scan()
+        self.compounds.end_word()
+
     def add(self, text: str) -> None:
         """Adds unquoted <text> to the part and its unquoted text."""
         self.part += text
         self.unquoted += text
 
     def frame(self) -> str:
-        """The innermost open frame, or "" outside every frame."""
-        return self.frames[-1][0] if self.frames else ""
+        """The innermost open frame's kind, or "" outside every frame."""
+        return (self.frames[-1] if self.frames else _NO_FRAME).kind
 
-    def open_frame(self, frame: str, text: str, code: str) -> None:
-        """Opens <frame>, adding its opener <text> to the part and <code> to
-        the unquoted text, and noting the count of open compounds once the
-        opener is read."""
+    def open_frame(self, kind: str, text: str, code: str) -> None:
+        """Opens a frame of <kind>, adding its opener <text> to the part and
+        <code> to the unquoted text, and noting, unless it is a text frame,
+        the count of open compounds once the opener is read."""
         self.part += text
         self.unquoted += code
-        if frame in _QUOTES_SET:
-            self.frames.append((frame, -1))
-            return
-        self.scan()
-        self.frames.append((frame, len(self.compounds.open)))
+        frame = _Frame(kind)
+        if not frame.is_text:
+            self.scan()
+            frame.compounds_open = self.compounds.depth()
+        self.frames.append(frame)
 
     def close_frame(self, text: str, code: str) -> None:
         """Closes the innermost frame, adding its closer <text> to the part
-        and <code> to the unquoted text. A compound opened inside the frame
-        and still open closes with it, so none outlives a substitution: a
-        compound bash runs inside one closes there, and one left open is
-        prose read as code (a heredoc body or a comment)."""
-        _, count = self.frames.pop()
-        if count >= 0:
-            self.scan()
-            self.compounds.end_word()
-            self.compounds.open = self.compounds.open[:count]
+        and <code> to the unquoted text. A compound opened inside a frame that
+        is not a text frame and still open closes with it, so none outlives a
+        substitution: a compound bash runs inside one closes there, and one
+        left open is prose read as code (a heredoc body or a comment)."""
+        frame = self.frames.pop()
+        if not frame.is_text:
+            self.finish_word()
+            self.compounds.close_to(frame.compounds_open)
         self.part += text
         self.unquoted += code
 
@@ -577,49 +616,54 @@ class _Walk:
         text frame, and returns the index after what it took: a backslash
         escape inside double quotes or a heredoc body, the closing quote, a
         `$(` or backtick inside double quotes or a heredoc body, which opens a
-        substitution frame, or a `$` that opens none."""
+        substitution frame, or any other character, such as a `$` that opens
+        none."""
         c = line[i]
-        if c == "\\":
+        kind = self.frame()
+        expands = kind != "'"
+        if c == "\\" and expands:
             self.part += line[i:i + 2]
             return i + 2
-        if c == self.frame():
+        if c == kind:
             self.close_frame(c, "")
-        elif line.startswith("$(", i):
+        elif expands and line.startswith("$(", i):
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
-        elif c == _BACKTICK:
+        elif expands and c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         else:
             self.part += c
         return i + 1
 
     def read_substitution(self, c: str) -> None:
-        """Reads <c>, a backtick, `(` or `)` that no run took inside a
-        substitution frame: a backtick closes a backtick frame, or opens one
-        inside a `$(`, written to the unquoted text as ` ) ` and `$( `; a
-        `(` opens a frame and a `)` closes one, unless it ends a case
-        pattern."""
+        """Reads <c>, a character that no run took inside a substitution
+        frame: a backtick closes a backtick frame, or opens one inside a `$(`,
+        written to the unquoted text as ` ) ` and `$( `; a `(` opens a frame;
+        a `)` closes one, unless it ends a case pattern, the word before it
+        finished first; any other character is code."""
         if c == _BACKTICK and self.frame() == _BACKTICK:
             self.close_frame(c, _BACKTICK_CLOSER)
         elif c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         elif c == "(":
             self.open_frame(_PAREN, c, c)
-        elif self.ends_case_pattern():
-            self.add(c)
+        elif c == ")":
+            self.finish_word()
+            if self.ends_case_pattern():
+                self.add(c)
+            else:
+                self.close_frame(c, c)
         else:
-            self.close_frame(c, c)
+            self.add(c)
 
     def ends_case_pattern(self) -> bool:
-        """Whether a `)` read now inside a `(` frame ends a case pattern
-        rather than closing the frame: a `case` is the innermost open compound
-        and the `)` follows a word on its line, since a pattern is never
-        empty."""
-        self.scan()
-        self.compounds.end_word()
+        """Whether a `)` read now inside a `(` frame, the word before it
+        finished, ends a case pattern rather than closing the frame: a `case`
+        is the innermost open compound and the `)` follows a word on its
+        line, since a pattern is never empty."""
         before = self.unquoted.rstrip(BLANK)
         follows_word = before != "" and before[-1] not in _NOT_A_PATTERN
-        return follows_word and self.compounds.open.endswith(_OPENERS["case"])
+        return follows_word and self.compounds.in_case()
 
     def comment_starts(self, line_start: bool) -> bool:
         """Whether an unquoted `#` read now starts a comment: it is at
@@ -640,20 +684,21 @@ class _Walk:
         continued = False
         run_match = _RUN_MATCH
         frames = self.frames
+        no_frame = _NO_FRAME
         n = len(line)
         i = 0
         while i < n:
-            frame = frames[-1][0] if frames else ""
-            run = run_match[frame](line, i)
+            frame = frames[-1] if frames else no_frame
+            run = run_match[frame.kind](line, i)
             if run:
                 chunk = run.group()
                 self.part += chunk
-                if frame not in _TEXT_FRAMES:
+                if not frame.is_text:
                     self.unquoted += chunk
                 i = run.end()
                 continue
             c = line[i]
-            if frame in _TEXT_FRAMES:
+            if frame.is_text:
                 i = self.read_quoted(line, i)
                 continue
             if c in _QUOTES_SET:
@@ -668,7 +713,7 @@ class _Walk:
                 self.escape_end = len(self.part)
                 i += 2
                 continue
-            elif frame:
+            elif frame.kind:
                 self.read_substitution(c)
             elif c == "#":
                 if self.comment_starts(i == 0 and line_start):
