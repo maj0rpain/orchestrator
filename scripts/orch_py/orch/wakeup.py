@@ -71,6 +71,10 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     an undo and running it, and skip the rest; the hold still ends."""
     undo = contextlib.ExitStack()
     held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
+    # Set before the try, so the finally starts with a try and each retry
+    # with the inner one: Python 3.9 runs a pending handler before almost
+    # every instruction, but never before a try's first (SETUP_FINALLY).
+    first: Optional[BaseException] = None
     try:
         with stops_held():
             done = steps(undo)
@@ -80,16 +84,16 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
         # frames where a pending handler may raise before its hold starts:
         # this hold is the first call made, the retries run under it, and a
         # retry repeats no undo, as ExitStack pops each callback as it runs.
-        first: Optional[BaseException] = None
-        closed = False
         try:
-            while not closed:
+            while True:
                 try:
                     signal.pthread_sigmask(signal.SIG_BLOCK, held)
                     undo.close()
-                    closed = True
+                    break
                 # Every exception, a stop among them, is passed on once the
                 # undo has run: the first is kept and the close tried again.
+                # On Python 3.9 a second stop can still raise here, outside
+                # the try, when the first came before the hold began.
                 except BaseException as error:
                     if first is None:
                         first = error
