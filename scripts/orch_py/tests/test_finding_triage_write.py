@@ -287,17 +287,6 @@ CLOSING_AND_OPEN = ["close-fixed", "ready-for-agent"]
 NOT_OPEN = "orch: issue #2 is not open - finding triage takes open filed findings only\n"
 
 
-@pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
-def test_apply_refuses_a_closed_finding_before_any_write(orch, seed, store, comment, outcome):
-    triaged(seed, 2, "review:major", "needs-triage", "bug", state="closed")
-    seed.fail("adapter_issue_comments", GH_502)
-    before = snapshot(store)
-
-    assert orch("apply", "2", outcome, *outcome_args(outcome),
-                "--comment-file", str(comment)) == (1, "", NOT_OPEN)
-    assert snapshot(store) == before
-
-
 NOT_A_FINDING = (
     "orch: issue #2 is not a filed finding - it carries no review:<severity> label for a filed"
     " severity (review:major or review:nit)\n")
@@ -305,20 +294,22 @@ NOT_A_FINDING = (
 
 @pytest.mark.parametrize("outcome", CLOSING_AND_OPEN)
 @pytest.mark.parametrize(
-    "labels",
-    [("needs-triage", "bug"), ("finding-bundle", "ready-for-agent", "bug"),
-     ("review:minor", "needs-triage", "bug")],
-    ids=["no-review-label", "bundle", "minor"],
+    "labels, state, message",
+    [(("review:major", "needs-triage", "bug"), "closed", NOT_OPEN),
+     (("needs-triage", "bug"), "open", NOT_A_FINDING),
+     (("finding-bundle", "ready-for-agent", "bug"), "open", NOT_A_FINDING),
+     (("review:minor", "needs-triage", "bug"), "open", NOT_A_FINDING)],
+    ids=["closed", "no-review-label", "bundle", "minor"],
 )
-def test_apply_refuses_an_issue_that_is_not_a_filed_finding_before_any_write(
-    orch, seed, store, comment, labels, outcome
+def test_apply_refuses_a_closed_or_non_finding_issue_before_any_write(
+    orch, seed, store, comment, labels, state, message, outcome
 ):
-    triaged(seed, 2, *labels)
+    triaged(seed, 2, *labels, state=state)
     seed.fail("adapter_issue_comments", GH_502)
     before = snapshot(store)
 
     assert orch("apply", "2", outcome, *outcome_args(outcome),
-                "--comment-file", str(comment)) == (1, "", NOT_A_FINDING)
+                "--comment-file", str(comment)) == (1, "", message)
     assert snapshot(store) == before
 
 
