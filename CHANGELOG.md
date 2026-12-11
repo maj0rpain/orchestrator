@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.149
+
+The shared test setup's outside-a-checkout message constant is renamed from `OUTSIDE` to `NOT_IN_A_REPOSITORY`, so the entry-point and dispatch tests that import it name the message it holds rather than another module's `OUTSIDE`; the comment on `GENERIC_REMEDY` names it to match. No behaviour change.
+
 ## 7.3.148
 
 A signal that reaches `orch.sh autopilot watch` just before its sleep or its
