@@ -116,6 +116,20 @@ def kill_recorded(*pids, group=False):
             pass
 
 
+# A test run once for INT and once for TERM, the two stop signals, as signum.
+SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
+                                  ids=["INT", "TERM"])
+
+
+class Interrupted(BaseException):
+    """What a raising stop handler raises, as Python's default INT handler
+    raises KeyboardInterrupt."""
+
+
+def raise_interrupted(signum, frame):
+    raise Interrupted()
+
+
 _TMP_SEQ = 0
 
 

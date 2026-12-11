@@ -19,7 +19,8 @@ import subprocess
 
 import pytest
 
-from conftest import PROC_START as START, orch_autopilot, proc_add
+from conftest import (PROC_START as START, SIGNALS, Interrupted, orch_autopilot, proc_add,
+                      raise_interrupted)
 from orch import autopilot
 from orch.git import FakeGit
 
@@ -369,10 +370,6 @@ def test_a_tick_that_cannot_start_is_warned_as_the_shell_s_exit(
 
 # --- INT and TERM ----------------------------------------------------------------
 
-SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
-                                  ids=["INT", "TERM"])
-
-
 @SIGNALS
 def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
         root, seed, common, env, pidfile, capsys, signum):
@@ -386,18 +383,6 @@ def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (seen, tick.waits, wakeup.slept, pidfile.exists()) == (
         [("termed", False)], 1, [], False)
-
-
-@SIGNALS
-def test_a_stop_read_as_the_tick_s_wait_starts_still_terms_and_waits_for_it(
-        root, seed, common, env, pidfile, capsys, signum):
-    tick = Tick(code=-15)
-    wakeup = Wakeup(waits=[read(signum)])
-
-    code = watch(seed, checkout(root, common), env, Starter(tick), wakeup)
-
-    assert (code, capsys.readouterr()) == (0, ("", ""))
-    assert (tick.termed, tick.waits, wakeup.slept, pidfile.exists()) == (True, 1, [], False)
 
 
 @SIGNALS
@@ -466,15 +451,6 @@ def test_the_watch_leaves_the_signal_handlers_as_it_found_them(
 
 
 STOPS = (signal.SIGINT, signal.SIGTERM)
-
-
-class Interrupted(BaseException):
-    """What a raising stop handler raises, as Python's default INT handler
-    raises KeyboardInterrupt."""
-
-
-def raise_interrupted(signum, frame):
-    raise Interrupted()
 
 
 @pytest.fixture

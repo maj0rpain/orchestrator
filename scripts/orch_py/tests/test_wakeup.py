@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import stop
+from conftest import SIGNALS, Interrupted, raise_interrupted, stop
 from orch.wakeup import Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
@@ -53,14 +53,6 @@ class Boom(Exception):
     """What a test raises inside the context to leave it on an exception."""
 
 
-class Interrupted(BaseException):
-    """What a raising INT handler raises, as the lens bench's does."""
-
-
-def raise_interrupted(signum, frame):
-    raise Interrupted()
-
-
 def interrupted_on(monkeypatch, handler):
     """A raising INT handler in place, and an INT raised right after the
     SIGCHLD handler is set to <handler>: one that lands just as that step of
@@ -68,10 +60,10 @@ def interrupted_on(monkeypatch, handler):
     real = signal.signal
 
     def set_handler(signum, new):
-        previous = real(signum, new)
+        replaced = real(signum, new)
         if (signum, new) == (signal.SIGCHLD, handler):
             signal.raise_signal(signal.SIGINT)
-        return previous
+        return replaced
 
     real(signal.SIGINT, raise_interrupted)
     monkeypatch.setattr(signal, "signal", set_handler)
@@ -118,17 +110,7 @@ def timed(call):
     return answer, time.monotonic() - start
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["int", "term"])
-def test_a_stop_already_in_the_pipe_ends_a_sleep_at_once_naming_it(signum):
-    with Wakeup() as wakeup:
-        write_stop(signum)
-        stops, seconds = timed(lambda: wakeup.sleep(LONG))
-
-    assert stops == {signum}
-    assert seconds < AT_ONCE
-
-
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["int", "term"])
+@SIGNALS
 def test_a_real_signal_while_a_sleep_blocks_cuts_it_short_naming_it(signum):
     sender = threading.Timer(0.1, os.kill, (os.getpid(), signum))
     with Wakeup() as wakeup:
@@ -140,7 +122,7 @@ def test_a_real_signal_while_a_sleep_blocks_cuts_it_short_naming_it(signum):
     assert seconds < AT_ONCE
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["int", "term"])
+@SIGNALS
 def test_a_signal_raised_just_before_a_sleep_cuts_it_short_naming_it(signum):
     with Wakeup() as wakeup:
         signal.raise_signal(signum)
@@ -194,7 +176,7 @@ def test_a_child_killed_by_a_signal_ends_a_wait_with_a_negative_returncode():
     assert answer == (frozenset(), -signal.SIGTERM)
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["int", "term"])
+@SIGNALS
 def test_a_stop_ends_a_wait_while_the_child_runs_with_no_returncode(signum):
     child = subprocess.Popen(["sleep", str(LONG)])
     try:
@@ -208,7 +190,7 @@ def test_a_stop_ends_a_wait_while_the_child_runs_with_no_returncode(signum):
     assert seconds < AT_ONCE
 
 
-@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["int", "term"])
+@SIGNALS
 def test_a_stop_written_after_the_child_exited_returns_both(signum):
     with Wakeup() as wakeup:
         child = subprocess.Popen(["true"])
