@@ -15,10 +15,10 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw
+from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw, unfenced_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, relative, skill_and_agent_top_files,
-                                     skill_entry_files, step_section, unfenced_lines)
+                                     skill_entry_files, step_section)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -110,9 +110,9 @@ def scan_agent_settings_section(root: str) -> List[str]:
     lines = reference_lines(root)
     if lines is None:
         return []
-    headings = list(unfenced_lines(lines))
-    settings = next((number for number, line in headings if AGENT_SETTINGS.fullmatch(line)), 0)
-    fallbacks = next((number for number, line in headings if FALLBACKS.fullmatch(line)), 0)
+    unfenced = list(unfenced_lines(lines))
+    settings = next((number for number, line in unfenced if AGENT_SETTINGS.fullmatch(line)), 0)
+    fallbacks = next((number for number, line in unfenced if FALLBACKS.fullmatch(line)), 0)
     row = linked = False
     for line in lines:
         if line.startswith("| Start a fresh subagent |"):

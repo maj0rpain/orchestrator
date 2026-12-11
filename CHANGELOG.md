@@ -1,5 +1,27 @@
 # Changelog
 
+## 7.3.168
+
+The unfenced-line reader `unfenced_lines` moves from the docs linter to `orch.common`, beside the code-fence rule, and the PR-writing standard check, doctor's verification lines, the handoff and Standards heading counts and the ticket-heading test read through it instead of their own copies of the fence filter. Two docs-linter locals are renamed for what they hold. No behaviour changes.
+
+## 7.3.167
+
+The host table in `orch.host` is built from its rows, keyed by each row's own
+`key`, so a host's key is spelled once and a row cannot be filed under another
+host's key. The hook entry's tuple of the hosts `--host` may name is renamed
+`NAMED_HOSTS`, so `HOSTS` means only the host table; doctor's host check names
+its local for the capabilities column `capabilities_column`; and the
+unknown-host skills-only remedy case has a doctor test of its own. Behaviour
+is unchanged.
+
+## 7.3.166
+
+audit: `orch.sh help` now says `audit report` is refused when the ranked file or an area file it cites does not hold together, and that `audit file` matches an open issue holding the title trimmed. The audit skills' report step says to fix a refusal in the file it names. `area_load` names its line and block numbers apart, and the duplicated `audit file` and `issue publish` tests are parametrized. Behaviour is unchanged.
+
+## 7.3.165
+
+Standards tests: each Standards resolution case - every declared-entry refusal, the no-entries rejection, the two-hop crawl and the declaration - is pinned once, as a `Resolution` record in the Standards module's tests; the `review standards` tests keep the `Standards: none` line and one rejection dying with its whole `orch:` line. The doctor CHECKS script names its arguments. No behaviour changes.
+
 ## 7.3.164
 
 gh adapter: the Comments module's dying trusted-comments reader dies through `gh_or_die` by way of one raising reader, `trusted_or_raise`, which the non-dying reader wraps too; Doctor drops its own adapter slot, so `adapter_of` is the one home of the adapter memo; the release verb builds its "<base> into <default>" phrase once; and the rate-limit pass-through contract test is two cases instead of 18 runs. No message or exit code changes.

@@ -154,18 +154,16 @@ def test_publish_files_the_issue_under_ready_for_agent_printing_its_number(
     assert published(seed, "7") == ("OPEN", TITLE, body.read_text(), ["ready-for-agent"])
 
 
-def test_publish_files_a_padded_title_trimmed_printing_its_number(orch, seed, body):
+@pytest.mark.parametrize("given, stored", [
+    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
+    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
+], ids=["padded", "nbsp-edged"])
+def test_publish_files_the_title_as_github_stores_it_printing_its_number(
+        orch, seed, body, given, stored):
     seed.next_issue(7)
 
-    assert orch("publish", ASCII_SPACE + TITLE + ASCII_SPACE, str(body)) == (0, "7\n", "")
-    assert published(seed, "7")[1] == TITLE
-
-
-def test_publish_keeps_a_non_ascii_space_at_the_title_s_edges(orch, seed, body):
-    seed.next_issue(7)
-
-    assert orch("publish", NBSP + TITLE + NBSP, str(body)) == (0, "7\n", "")
-    assert published(seed, "7")[1] == NBSP + TITLE + NBSP
+    assert orch("publish", given, str(body)) == (0, "7\n", "")
+    assert published(seed, "7")[1] == stored
 
 
 @pytest.mark.parametrize("label", ["agent go", "-agent"])
