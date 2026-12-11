@@ -1154,6 +1154,10 @@ def check_flow_upstream(d: Doctor) -> None:
     if d.flow["phase"] == "done":
         d.ok("upstream: none - expected after merge")
         return
+    # branch_upstream's None also means no such branch: check_flow_branch has
+    # already failed it, and a push of a missing ref would be a wrong remedy.
+    if not d.git.branch_exists(branch):
+        return
     on_origin = d.git.origin_has_branch(branch)
     if on_origin is None:
         d.warn("branch %s does not track origin/%s, and whether origin has it could not be"

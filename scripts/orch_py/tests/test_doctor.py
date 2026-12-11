@@ -1574,6 +1574,21 @@ def test_outside_done_a_branch_gone_still_fails(capsys, seed, tmp_path):
     assert "FAIL  branch orch/9-merged no longer exists" in run.out
 
 
+def test_a_gone_branch_origin_still_holds_gets_no_upstream_warning(capsys, seed, tmp_path):
+    """The branch check's FAIL already says the branch is gone: a push
+    remedy for a local ref that does not exist would be a second, wrong
+    claim."""
+    flow(tmp_path, phase="implement", branch="orch/9-gone")
+    git = checkout_git(tmp_path)
+    git.seed("origin_has_branch", "orch/9-gone", answer=True)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
+
+    assert "FAIL  branch orch/9-gone no longer exists" in run.out
+    assert "does not track origin/orch/9-gone" not in run.out
+    assert "git push -u origin" not in run.out
+
+
 @pytest.mark.parametrize("state, labels, line", [
     ("open", ("ready-for-agent",), "ok    issue #11 open"),
     ("open", ("needs-triage",), "ok    issue #11 open"),
