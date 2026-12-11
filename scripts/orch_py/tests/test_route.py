@@ -2,8 +2,10 @@
 are seeded: `route show` prints the default route, orchestrator.route, or
 none when it is unset or empty, and refuses an unknown route, an argument, and
 an op it does not have - each checked by its stdout, its exit code and its
-`orch:` message, as the bash route noun answered - and docs/how-it-works.md
-keeps the Default route heading the README links to."""
+`orch:` message, as the bash route noun answered - and its refusal of a git
+config git cannot read, on an unseeded FakeGit whose config_read_fails names
+the global scope; docs/how-it-works.md keeps the Default route heading the
+README links to."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -30,6 +32,13 @@ def orch_route(*argv, value=None):
 def test_the_route_is_none_when_orchestrator_route_is_unset_or_empty(capsys, value):
     assert orch_route("show", value=value) == 0
     assert capsys.readouterr() == ("none\n", "")
+
+
+def test_show_refuses_a_git_config_git_cannot_read(capsys):
+    git = FakeGit(toplevel="/nonexistent/checkout", config_read_fails={"global"})
+
+    assert died_of(capsys, lambda: route.run(["show"], "/nonexistent/checkout", git=git)) == (
+        1, "", "orch: cannot read git config\n")
 
 
 @pytest.mark.parametrize("value", ["flow", "quick", "blueprint", "autopilot"])

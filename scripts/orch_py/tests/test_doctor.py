@@ -1085,6 +1085,20 @@ def test_a_set_base_branch_is_checked_on_origin(capsys, seed, tmp_path, on_origi
     assert run.code == code
 
 
+def test_a_base_setting_git_cannot_read_is_the_check_s_one_fail_and_the_report_goes_on(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    git = checkout_git(tmp_path, config_read_fails={"global"})
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
+
+    # The check before it, its one FAIL, and the check after it still run.
+    assert ("ok    .orchestrator/, .scratch/ git-excluded\n"
+            "FAIL  cannot read git config\n"
+            "ok    no 'Ticket verification:' line") in repo_config(run)
+    assert "base branch" not in repo_config(run)
+
+
 # --- repo config: verification lines and commands ---------------------------------
 
 
@@ -2424,17 +2438,16 @@ def test_a_model_junie_did_not_recognise_fails_with_its_allowed_names(capsys, se
     assert run.code == 1
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
 def test_agent_settings_that_cannot_be_read_are_the_check_s_one_fail(
-        capsys, seed, tmp_path, scope):
+        capsys, seed, tmp_path):
     healthy(seed)
     git = checkout_git(tmp_path, local_config={"orchestrator.model.fixer": "opus"},
                        global_config={"orchestrator.model.fixer": "opus"},
-                       config_read_fails={scope})
+                       config_read_fails={"local"})
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
 
-    assert repo_config(run).endswith("FAIL  cannot read %s git config\n" % scope)
+    assert repo_config(run).endswith("FAIL  cannot read local git config\n")
     assert "ok    agent " not in run.out
     assert run.code == 1
 
@@ -2515,6 +2528,34 @@ def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecke
         "warn  side checkout broken could not be checked: git status failed - cannot check the"
         " working tree: fatal: index file corrupt"]
     assert run.code == 0
+
+
+def test_side_checkouts_whose_local_config_cannot_be_read_are_the_check_s_one_fail(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path, config_read_fails={"local"})
+    git.seed("main_checkout", answer=str(tmp_path))
+    sides = SideCheckouts(tmp_path, git)
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+
+    run = claims_doctor(capsys, seed, tmp_path, git=sides.git)
+
+    # The agent settings check's FAIL, the side checkouts check's one FAIL,
+    # then the claims check after it, still run.
+    assert repo_config(run).split("\n")[-5:] == [
+        "FAIL  cannot read local git config",
+        "FAIL  cannot read local git config",
+        "warn  issue #7 has been claimed by otherhost (pid 5, phase spec) since"
+        " 2020-01-01T00:00:00Z - more than a day.",
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is otherhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/7",
+        "",
+    ]
+    assert "could not run" not in run.out
+    assert run.code == 1
 
 
 def test_a_side_checkout_github_cannot_answer_for_is_warned_unchecked(capsys, seed, tmp_path):

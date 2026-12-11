@@ -9,13 +9,14 @@ returns the exit code; every error dies through orch.common.die, exit 1. The
 verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
 but for one difference: git config's value is read through the git adapter's
 config_value, which trims it, so a padded value such as "flow " is accepted and
-printed trimmed where bash refused it.
+printed trimmed where bash refused it. A git config git cannot read dies with
+`cannot read git config` (config_value_or_die), never read as unset.
 """
 from __future__ import annotations
 
 from typing import List
 
-from orch.common import die
+from orch.common import config_value_or_die, die
 from orch.git import Git
 
 # The verbs.
@@ -26,10 +27,11 @@ ROUTES = ("flow", "quick", "blueprint", "autopilot")
 
 def show(argv: List[str], git) -> int:
     """`route show`: orchestrator.route, or none when it is unset or empty; a
-    value that names no route dies."""
+    value that names no route dies, and so does a git config git cannot
+    read."""
     if argv:
         die("usage: orch.sh route show")
-    value = git.config_value("orchestrator.route")
+    value = config_value_or_die(git, "orchestrator.route")
     if value and value not in ROUTES:
         die("orchestrator.route is %s - it must be one of flow, quick, blueprint"
             " or autopilot (git config orchestrator.route <route>)" % value)

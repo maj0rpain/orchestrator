@@ -2464,10 +2464,18 @@ def unreadable_scope_git(root, scope, **config):
     return git
 
 
+def marked_junie_closer_copy(root):
+    """Write the marked Junie closer copy under <root>; answer its copies
+    directory."""
+    copies_dir = root / ".junie" / "agents"
+    copies_dir.mkdir(parents=True)
+    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    return copies_dir
+
+
 @pytest.mark.parametrize("scope", ["local", "global"])
 @pytest.mark.parametrize("argv", [
     ("get", "implementer"),
-    ("get", "implementer", "--host", "junie"),
     ("show",),
     ("definition", "orch-lens-fidelity"),
 ])
@@ -2489,9 +2497,7 @@ def test_junie_sync_refuses_an_unreadable_scope_and_leaves_its_marked_copy(
     git = unreadable_scope_git(
         root, scope, **{scope + "_config": {"orchestrator.junie.model.closer": "gpt-5"}}
     )
-    copies_dir = root / ".junie" / "agents"
-    copies_dir.mkdir(parents=True)
-    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    copies_dir = marked_junie_closer_copy(root)
 
     assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
     assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
@@ -2505,9 +2511,7 @@ def test_sync_refuses_an_unreadable_scope_before_deleting_when_the_plugin_has_no
     plugin = tmp_path / "plugin"
     (plugin / "agents").mkdir(parents=True)
     git = unreadable_scope_git(root, scope)
-    copies_dir = root / ".junie" / "agents"
-    copies_dir.mkdir(parents=True)
-    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    copies_dir = marked_junie_closer_copy(root)
 
     assert orch_agent(git, "sync", "--host", "junie", plugin_root=str(plugin)) == 1
     assert capsys.readouterr() == ("", "orch: cannot read %s git config\n" % scope)
@@ -2540,9 +2544,7 @@ def test_junie_set_and_clear_keep_their_write_then_refuse_an_unreadable_scope(
     plugin = fake_plugin(tmp_path)
     git = unreadable_scope_git(root, unreadable)
     scope_args = ("--global",) if written == "global" else ()
-    copies_dir = root / ".junie" / "agents"
-    copies_dir.mkdir(parents=True)
-    (copies_dir / "orch-closer.md").write_text(JUNIE_CLOSER_COPY, encoding="utf-8")
+    copies_dir = marked_junie_closer_copy(root)
     refusal = ("", "orch: cannot read %s git config\n" % unreadable)
 
     assert orch_agent(

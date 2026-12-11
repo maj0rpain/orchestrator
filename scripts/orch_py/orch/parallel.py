@@ -8,13 +8,14 @@ and returns the exit code; every error dies through orch.common.die, exit 1. The
 verb keeps the bash noun's usage line, stdout, exit codes and `orch:` messages,
 but for one difference: git config's value is read through the git adapter's
 config_value, which trims it, so a padded value such as " 5" is accepted and
-printed trimmed where bash refused it.
+printed trimmed where bash refused it. A git config git cannot read dies with
+`cannot read git config` (config_value_or_die), never read as unset.
 """
 from __future__ import annotations
 
 from typing import List
 
-from orch.common import die, is_positive_int
+from orch.common import config_value_or_die, die, is_positive_int
 from orch.git import Git
 
 # The verbs.
@@ -30,10 +31,11 @@ PARALLEL_DEFAULT = 3
 def show(argv: List[str], git) -> int:
     """`parallel show`: orchestrator.parallel in base 10, leading zeros
     dropped, or PARALLEL_DEFAULT when it is unset; a value that is not a whole
-    number of 1 or more dies, as bash's is_positive_int ruled."""
+    number of 1 or more dies, as bash's is_positive_int ruled, and so does a
+    git config git cannot read."""
     if argv:
         die("usage: orch.sh parallel show")
-    value = git.config_value(PARALLEL_KEY) or str(PARALLEL_DEFAULT)
+    value = config_value_or_die(git, PARALLEL_KEY) or str(PARALLEL_DEFAULT)
     if not is_positive_int(value):
         die("%s is %s - it must be a positive integer (git config %s <n>)"
             % (PARALLEL_KEY, value, PARALLEL_KEY))

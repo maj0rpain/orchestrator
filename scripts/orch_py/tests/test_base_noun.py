@@ -99,6 +99,30 @@ def test_a_refused_clear_ends_the_run_with_git_s_status_and_stderr(tmp_path, see
     assert setting(git) == "uat"
 
 
+UNREADABLE_CONFIG = "orch: cannot read git config\n"
+
+
+def local_setting(git):
+    """The checkout's orchestrator.base read from the local scope alone,
+    "<unset>" when none is set there."""
+    return git.config_regexp("local", r"^orchestrator\.base$").get("orchestrator.base", "<unset>")
+
+
+def test_show_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
+    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
+    git.config_read_fails.add("global")
+
+    assert orch(capsys, seed, git, "show") == (1, "", UNREADABLE_CONFIG)
+
+
+def test_clear_keeps_its_unset_then_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
+    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
+    git.config_read_fails.add("global")
+
+    assert orch(capsys, seed, git, "clear") == (1, "", UNREADABLE_CONFIG)
+    assert local_setting(git) == "<unset>"
+
+
 @pytest.mark.parametrize("op", ["show", "clear"])
 def test_show_and_clear_refuse_any_argument_with_their_usage_line(tmp_path, seed, capsys, op):
     git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
@@ -167,6 +191,14 @@ def test_set_accepts_a_branch_origin_has_writing_orchestrator_base(tmp_path, see
 
     assert orch(capsys, seed, git, "set", "uat") == (0, "uat (set)\n", "")
     assert setting(git) == "uat"
+
+
+def test_set_keeps_its_write_then_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
+    git = on_origin(on_origin_head(checkout(tmp_path)), "uat")
+    git.config_read_fails.add("global")
+
+    assert orch(capsys, seed, git, "set", "uat") == (1, "", UNREADABLE_CONFIG)
+    assert local_setting(git) == "uat"
 
 
 def test_setting_the_default_branch_origin_head_names_acts_as_clearing(tmp_path, seed, capsys):
