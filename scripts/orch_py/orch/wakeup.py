@@ -9,6 +9,11 @@ number into a wakeup pipe (signal.set_wakeup_fd) the instant it arrives, and
 its waits select on that pipe, so a byte already written ends them at once.
 The pipe is the record: each wait drains it and returns the stop signals
 (INT, TERM) among the bytes it read.
+
+held_steps is the one shape of a set of steps that is undone on leaving:
+the steps run under stops_held, with INT and TERM held back, and the undo
+is retried until it has run, also when a raising handler fires during it,
+with the first exception caught then passed on. Wakeup is built on it.
 """
 from __future__ import annotations
 
@@ -18,12 +23,14 @@ import select
 import signal
 import subprocess
 import time
-from typing import FrozenSet, Iterator, Optional, Tuple
+from typing import Callable, FrozenSet, Iterator, Optional, Tuple, TypeVar
 
 # The signals a wait reports: the ones that ask its caller to stop.
 STOP_SIGNALS = frozenset({signal.SIGINT, signal.SIGTERM})
 # The most bytes one read of the pipe takes.
 _CHUNK = 512
+# What held_steps' steps return, and it yields.
+T = TypeVar("T")
 
 
 def do_nothing(signum, frame) -> None:
@@ -47,6 +54,44 @@ def stops_held() -> Iterator[None]:
         signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
 
 
+@contextlib.contextmanager
+def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
+    """Runs <steps>(undo) under stops_held, undo a fresh ExitStack each step
+    registers its undo on the moment it has run, and yields what <steps>
+    returns. On leaving, and when a step fails, it closes undo under
+    stops_held, again after each exception raised while closing, until a
+    close completes, then raises the first one caught: a handler raising
+    anywhere in that close, once leaving has reached this generator, cannot
+    skip the undo, and its stop still passes on."""
+    undo = contextlib.ExitStack()
+    try:
+        with stops_held():
+            done = steps(undo)
+        yield done
+    finally:
+        _close_retrying(undo)
+
+
+def _close_retrying(undo: contextlib.ExitStack) -> None:
+    """Closes <undo> under stops_held until a close completes, then raises
+    the first exception caught while closing, if any. A retry repeats no
+    undo: ExitStack pops each callback as it runs it."""
+    first: Optional[BaseException] = None
+    closed = False
+    while not closed:
+        try:
+            with stops_held():
+                undo.close()
+            closed = True
+        # Every exception, a stop among them, is passed on once the undo
+        # has run: the first is kept and the close tried again.
+        except BaseException as error:
+            if first is None:
+                first = error
+    if first is not None:
+        raise first
+
+
 class Wakeup:
     """While entered, routes every arriving signal's number into a
     non-blocking, close-on-exec wakeup pipe (os.pipe's descriptors are
@@ -55,38 +100,36 @@ class Wakeup:
     or TERM handler: the caller does, and it must be a Python one for the
     C-level handler to write the pipe. Leaving it restores the previous
     wakeup fd and SIGCHLD handler and closes the pipe, also on an exception.
-    Entering and leaving run their steps with INT and TERM held back on this
-    thread (stops_held), each step's undo kept the moment it has run, so a
+    Entering runs its steps through held_steps, with INT and TERM held back
+    on this thread, each step's undo kept the moment it has run, so a
     raising handler fires between them only when another thread takes the
-    signal: a stop that arrives meanwhile raises once they are all done, and
-    one raised as entering ends undoes it all.
-    Entering it off the main thread raises ValueError, as set_wakeup_fd
+    signal: a stop that arrives meanwhile raises once they are all done. A
+    failed step, or leaving, retries the undo until it has run, also when a
+    handler raises during it, and then passes the first exception caught
+    on. Entering it off the main thread raises ValueError, as set_wakeup_fd
     does, leaving both as they were and its pipe closed."""
 
     def __enter__(self) -> Wakeup:
-        undo = contextlib.ExitStack()
-        try:
-            with stops_held():
-                self._read_fd, self._write_fd = os.pipe()
-                undo.callback(os.close, self._read_fd)
-                undo.callback(os.close, self._write_fd)
-                os.set_blocking(self._read_fd, False)
-                os.set_blocking(self._write_fd, False)
-                # ValueError off the main thread, the pipe then closed below.
-                previous_fd = signal.set_wakeup_fd(self._write_fd, warn_on_full_buffer=False)
-                undo.callback(signal.set_wakeup_fd, previous_fd)
-                previous_chld = signal.signal(signal.SIGCHLD, do_nothing)
-                undo.callback(signal.signal, signal.SIGCHLD, previous_chld)
-        except BaseException:
-            with stops_held():
-                undo.close()
-            raise
-        self._undo = undo
+        self._held = held_steps(self._steps)
+        self._held.__enter__()
         return self
 
     def __exit__(self, *exc_info) -> None:
-        with stops_held():
-            self._undo.close()
+        self._held.__exit__(*exc_info)
+
+    def _steps(self, undo: contextlib.ExitStack) -> None:
+        """Makes the pipe, routes the wakeup fd into it and installs the
+        do-nothing SIGCHLD handler, each undo on <undo> once it has run."""
+        self._read_fd, self._write_fd = os.pipe()
+        undo.callback(os.close, self._read_fd)
+        undo.callback(os.close, self._write_fd)
+        os.set_blocking(self._read_fd, False)
+        os.set_blocking(self._write_fd, False)
+        # ValueError off the main thread, the pipe then closed by the undo.
+        previous_fd = signal.set_wakeup_fd(self._write_fd, warn_on_full_buffer=False)
+        undo.callback(signal.set_wakeup_fd, previous_fd)
+        previous_chld = signal.signal(signal.SIGCHLD, do_nothing)
+        undo.callback(signal.signal, signal.SIGCHLD, previous_chld)
 
     def sleep(self, seconds: float) -> FrozenSet[signal.Signals]:
         """Waits up to <seconds> for a stop signal, and returns the stop
