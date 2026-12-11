@@ -21,7 +21,7 @@ import pytest
 
 from orch import spec_round
 from orch.spec_round import Round, RoundState
-from conftest import died_of, snapshot, write_files
+from conftest import died_of, snapshot, unreadable, write_files
 
 GOLDEN = Path(__file__).resolve().parent / "spec_round"
 STATES = sorted(path.name for path in (GOLDEN / "states").iterdir())
@@ -196,6 +196,19 @@ def test_the_already_landed_text_of_an_unreadable_applied_log_is_unknown(tmp_pat
     (tmp_path / "applied.log").chmod(mode)
 
     assert Round(str(tmp_path)).landed() == want.format(d=tmp_path)
+
+
+def test_logged_dies_naming_an_applied_log_that_exists_but_cannot_be_read(tmp_path, capsys,
+                                                                         monkeypatch):
+    (tmp_path / "applied.log").write_text("the body of issue #14\n")
+    unreadable(monkeypatch, "%s/applied.log" % tmp_path)
+
+    assert died_of(capsys, lambda: Round(str(tmp_path)).logged("the body of issue #14")) == (
+        1, "", "orch: could not read %s/applied.log\n" % tmp_path)
+
+
+def test_logged_records_nothing_with_no_applied_log(tmp_path):
+    assert Round(str(tmp_path)).logged("the body of issue #14") is False
 
 
 # --- the saved answer ---------------------------------------------------------------

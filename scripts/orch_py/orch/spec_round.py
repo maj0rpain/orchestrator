@@ -42,8 +42,8 @@ import shlex
 from typing import Callable, List, Sequence, Tuple
 
 from orch.common import (ORCH_DIR_NAME, capture, copy_or_die, die, err_line, lines_of,
-                         mkdir_p_or_die, nonempty_file, plain_positive_number, read_raw,
-                         rm_f_or_die,
+                         mkdir_p_or_die, nonempty_file, plain_positive_number, read_or_die,
+                         read_raw, rm_f_or_die,
                          rm_rf_or_die, text_file_append, text_file_write)
 
 # The empty file Round.complete writes in a round's directory, as its last
@@ -275,12 +275,8 @@ class Round:
     def logged(self, label: str) -> bool:
         """Whether applied.log records <label>, as a line of its own; not
         when there is no applied.log. Dies naming the log when it exists but
-        cannot be read, so no write is made a second time."""
-        log = self.path(ROUND_APPLIED_LOG)
-        text = read_raw(log)
-        if text is None and os.path.exists(log):
-            die("could not read " + log)
-        return label in lines_of(text or "")
+        cannot be read (read_or_die), so no write is made a second time."""
+        return label in lines_of(read_or_die(self.path(ROUND_APPLIED_LOG)))
 
     def landed(self) -> str:
         """The writes applied.log records, joined for a message, or "nothing"

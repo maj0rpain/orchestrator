@@ -4,7 +4,9 @@ tmp_path and real tiny subprocesses, with the block, grace, ceiling and poll
 knobs turned down to fractions of a second. Process lifetime is the behaviour
 under test, so no process is faked; a group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
-nothing."""
+nothing. The refusal of a git config git cannot read runs on FakeGit
+instead: a real broken config fails an earlier read before the ceiling
+read."""
 from __future__ import annotations
 
 import os
@@ -19,6 +21,7 @@ import pytest
 from conftest import (
     VERIFICATION_KNOBS,
     committed,
+    died_of,
     git_repo,
     gone,
     kill_recorded,
@@ -32,7 +35,7 @@ from conftest import (
     write,
 )
 from orch import verification
-from orch.git import Git
+from orch.git import FakeGit, Git
 
 # The knobs every call runs under unless a test sets its own: a block long
 # enough to deliver a quick run, over the shared short grace and fast poll.
@@ -209,6 +212,19 @@ def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
     assert (code, capsys.readouterr().err) == (
         1, "orch: orchestrator.verification.timeout is %s - it must be a positive number of"
            " seconds (git config orchestrator.verification.timeout <seconds>)\n" % ceiling)
+
+
+def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, capsys):
+    """Through the in-process fake, whose checkout read still answers, so the
+    run reaches the ceiling read: a real broken config fails that read
+    first."""
+    git = FakeGit(toplevel=str(refusing_repo), config_read_fails={"global"})
+    git.seed("main_checkout", answer=str(refusing_repo))
+
+    assert died_of(capsys, lambda: verification.run(
+        ["run", "true"], str(refusing_repo), git=git, env=dict(os.environ, **KNOBS))) == (
+        1, "", "orch: cannot read git config\n")
+    assert records(refusing_repo) == []
 
 
 @pytest.mark.parametrize("argv, usage", [

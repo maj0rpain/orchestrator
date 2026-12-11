@@ -26,6 +26,7 @@ from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
+from test_adapter_of import counted_adapters
 
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
@@ -50,14 +51,15 @@ def stub_path(tmp_path, *names):
     return str(bin_dir)
 
 
-def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED, **kwargs):
-    """A FakeGit checkout at tmp_path, <origin> its origin remote (none when
+def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED,
+                 git_class=FakeGit, **kwargs):
+    """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
     branch names. Its common directory is tmp_path/git-dir, its info/exclude
-    holding <exclude> (none when None); <kwargs> go to FakeGit. Its working
+    holding <exclude> (none when None); <kwargs> go to <git_class>. Its working
     tree is clean, and it is the clone's one worktree."""
-    git = FakeGit(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
-                  **kwargs)
+    git = git_class(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
+                    **kwargs)
     for name in ("main", "develop", "trunk"):
         git.seed("is_branch_name", name, answer=True)
     git.seed("origin_head_branch", answer=origin_head)
@@ -1085,6 +1087,20 @@ def test_a_set_base_branch_is_checked_on_origin(capsys, seed, tmp_path, on_origi
     assert run.code == code
 
 
+def test_a_base_setting_git_cannot_read_is_the_check_s_one_fail_and_the_report_goes_on(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    git = checkout_git(tmp_path, config_read_fails={"global"})
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
+
+    # The check before it, its one FAIL, and the check after it still run.
+    assert ("ok    .orchestrator/, .scratch/ git-excluded\n"
+            "FAIL  cannot read git config\n"
+            "ok    no 'Ticket verification:' line") in repo_config(run)
+    assert "base branch" not in repo_config(run)
+
+
 # --- repo config: verification lines and commands ---------------------------------
 
 
@@ -1435,9 +1451,10 @@ def test_a_recorded_branch_that_is_gone_fails_with_the_abort_remedy(capsys, seed
     assert run.code == 1
 
 
-def branch_git(tmp_path, branch, upstream=None):
-    """checkout_git's checkout holding <branch>, tracking <upstream>."""
-    git = checkout_git(tmp_path)
+def branch_git(tmp_path, branch, upstream=None, git_class=FakeGit):
+    """checkout_git's <git_class> checkout holding <branch>, tracking
+    <upstream>."""
+    git = checkout_git(tmp_path, git_class=git_class)
     git.branches[branch] = upstream
     return git
 
@@ -1452,24 +1469,71 @@ def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
     assert run.code == 0
 
 
-@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
-def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, upstream):
-    flow(tmp_path, phase="implement", branch="orch/9-x")
+PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n"
 
-    run = flow_doctor(capsys, seed, tmp_path, git=branch_git(tmp_path, "orch/9-x", upstream))
+
+@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
+@pytest.mark.parametrize("phase", ["implement", "review"])
+def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
+        capsys, seed, tmp_path, phase, upstream):
+    flow(tmp_path, phase=phase, branch="orch/9-x", iteration=0)
+    git = branch_git(tmp_path, "orch/9-x", upstream)
+    git.seed("origin_has_branch", "orch/9-x", answer=False)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
 
     assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is not on origin yet.\n"
-            + INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n") in run.out
+            "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY) in run.out
     assert run.code == 0
+
+
+@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
+def test_a_branch_origin_holds_but_it_does_not_track_warns_with_the_push_remedy(
+        capsys, seed, tmp_path, upstream):
+    """Pushed without -u, or still tracking its base: origin has it, and the
+    push sets the upstream branch sync needs."""
+    flow(tmp_path, phase="implement", branch="orch/9-x")
+    git = branch_git(tmp_path, "orch/9-x", upstream)
+    git.seed("origin_has_branch", "orch/9-x", answer=True)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
+
+    assert ("ok    branch: orch/9-x\n"
+            "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
+            + PUSH_REMEDY) in run.out
+    assert "not on origin yet" not in run.out
+    assert run.code == 0
+
+
+def test_an_unreachable_origin_leaves_an_untracked_branch_unchecked_with_no_remedy(
+        capsys, seed, tmp_path):
+    flow(tmp_path, phase="implement", branch="orch/9-x")
+    git = branch_git(tmp_path, "orch/9-x")
+    git.seed("origin_has_branch", "orch/9-x", answer=None)
+
+    run = flow_doctor(capsys, seed, tmp_path, git=git)
+
+    assert ("ok    branch: orch/9-x\n"
+            "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+            " could not be checked - origin is not reachable.\n") in run.out
+    assert "git push -u origin" not in run.out
+    assert run.code == 0
+
+
+class OriginUnasked(FakeGit):
+    """FakeGit whose origin_has_branch fails the test: the upstream alone
+    settles the check, so origin is never asked."""
+
+    def origin_has_branch(self, name):
+        pytest.fail("origin was asked about %s" % name)
 
 
 def test_a_branch_tracking_its_own_origin_branch_reports_its_upstream(capsys, seed, tmp_path):
     flow(tmp_path, phase="implement", branch="orch/9-x")
 
     run = flow_doctor(capsys, seed, tmp_path,
-                      git=branch_git(tmp_path, "orch/9-x", "refs/remotes/origin/orch/9-x"))
+                      git=branch_git(tmp_path, "orch/9-x", "refs/remotes/origin/orch/9-x",
+                                     git_class=OriginUnasked))
 
     assert "ok    upstream: origin/orch/9-x\n" in run.out
 
@@ -1504,7 +1568,8 @@ def test_a_pushed_branch_beside_a_local_origin_branch_still_reports_its_upstream
 def test_a_done_flow_s_branch_gone_is_the_routine_end_of_a_flow(capsys, seed, tmp_path, local):
     seed.issue(11, "closed")
     flow(tmp_path, phase="done", branch="orch/9-merged", issue=11)
-    git = branch_git(tmp_path, "orch/9-merged") if local else checkout_git(tmp_path)
+    git = (branch_git(tmp_path, "orch/9-merged", git_class=OriginUnasked) if local
+           else checkout_git(tmp_path, git_class=OriginUnasked))
 
     run = flow_doctor(capsys, seed, tmp_path, git=git)
 
@@ -1522,6 +1587,20 @@ def test_outside_done_a_branch_gone_still_fails(capsys, seed, tmp_path):
     run = flow_doctor(capsys, seed, tmp_path)
 
     assert "FAIL  branch orch/9-merged no longer exists" in run.out
+
+
+def test_a_gone_branch_gets_no_upstream_line_and_origin_is_not_asked(capsys, seed, tmp_path):
+    """The branch check's FAIL is the only report of a gone branch (#5308):
+    a push remedy for a local ref that does not exist would be a second,
+    wrong claim."""
+    flow(tmp_path, phase="implement", branch="orch/9-gone")
+
+    run = flow_doctor(capsys, seed, tmp_path,
+                      git=checkout_git(tmp_path, git_class=OriginUnasked))
+
+    assert "FAIL  branch orch/9-gone no longer exists" in run.out
+    assert "upstream" not in run.out
+    assert "git push -u origin" not in run.out
 
 
 @pytest.mark.parametrize("state, labels, line", [
@@ -1604,6 +1683,25 @@ def test_offline_the_flow_s_github_checks_are_skipped_never_failed(capsys, seed,
     assert run.group("skipped") == (
         "skipped\nwarn  3 GitHub checks skipped: GitHub is not reachable\n")
     assert run.code == 0
+
+
+def test_a_run_reading_github_more_than_once_makes_one_gh_adapter(
+        capsys, seed, tmp_path, monkeypatch):
+    """No adapter handed in: doctor makes its own, on the store, at its
+    first GitHub read, and the run's later reads - the issue's standing
+    read, the PR's state - go through that same one (#5181)."""
+    made = counted_adapters(monkeypatch)
+    seed.issue(11, "open")
+    seed.pr(7, "open", "orch/9-x", "main")
+    flow(tmp_path, issue=11, pr=7)
+    git = checkout_git(tmp_path)
+    env = flow_env(tmp_path, ORCH_GH_FAKE_STORE=str(seed.store))
+
+    doctor.run(["--flow"], git.toplevel(), git=git, env=env,
+               pin=RepoPin(env, git, ssh_lookup=no_ssh_lookup), plugin=str(tmp_path / PLUGIN))
+    capsys.readouterr()
+
+    assert len(made) == 1
 
 
 # --- the review group -------------------------------------------------------------
@@ -2424,17 +2522,16 @@ def test_a_model_junie_did_not_recognise_fails_with_its_allowed_names(capsys, se
     assert run.code == 1
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
 def test_agent_settings_that_cannot_be_read_are_the_check_s_one_fail(
-        capsys, seed, tmp_path, scope):
+        capsys, seed, tmp_path):
     healthy(seed)
     git = checkout_git(tmp_path, local_config={"orchestrator.model.fixer": "opus"},
                        global_config={"orchestrator.model.fixer": "opus"},
-                       config_read_fails={scope})
+                       config_read_fails={"local"})
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
 
-    assert repo_config(run).endswith("FAIL  cannot read %s git config\n" % scope)
+    assert repo_config(run).endswith("FAIL  cannot read local git config\n")
     assert "ok    agent " not in run.out
     assert run.code == 1
 
@@ -2515,6 +2612,34 @@ def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecke
         "warn  side checkout broken could not be checked: git status failed - cannot check the"
         " working tree: fatal: index file corrupt"]
     assert run.code == 0
+
+
+def test_side_checkouts_whose_local_config_cannot_be_read_are_the_check_s_one_fail(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path, config_read_fails={"local"})
+    git.seed("main_checkout", answer=str(tmp_path))
+    sides = SideCheckouts(tmp_path, git)
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+
+    run = claims_doctor(capsys, seed, tmp_path, git=sides.git)
+
+    # The agent settings check's FAIL, the side checkouts check's one FAIL,
+    # then the claims check after it, still run.
+    assert repo_config(run).split("\n")[-5:] == [
+        "FAIL  cannot read local git config",
+        "FAIL  cannot read local git config",
+        "warn  issue #7 has been claimed by otherhost (pid 5, phase spec) since"
+        " 2020-01-01T00:00:00Z - more than a day.",
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is otherhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/7",
+        "",
+    ]
+    assert "could not run" not in run.out
+    assert run.code == 1
 
 
 def test_a_side_checkout_github_cannot_answer_for_is_warned_unchecked(capsys, seed, tmp_path):

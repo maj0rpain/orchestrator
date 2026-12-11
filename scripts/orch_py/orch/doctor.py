@@ -40,7 +40,8 @@ from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
 from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
-                         fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
+                         fenced, file_lines, int_as_test_reads, list_join, stderr_write,
+                         stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
@@ -86,8 +87,9 @@ SETUP_REMEDY = "see docs/repo-setup.md under the plugin root"
 class Doctor:
     """One run's reporter, its counters, and the probe's answers. <env> is
     the environment the tools are looked for on (its PATH); <git> the
-    checkout at <root>; <pin> the repo pin; <gh_of> the gh adapter, made at
-    first use; <plugin> the plugin root the run reports from."""
+    checkout at <root>; <pin> the repo pin; <gh_of> the gh adapter's maker,
+    adapter_of's, which makes it at first use; <plugin> the plugin root the
+    run reports from."""
 
     def __init__(self, env: Mapping[str, str], git, root: str, pin: RepoPin,
                  gh_of: Callable[[], object], plugin: str = PLUGIN_ROOT) -> None:
@@ -99,7 +101,6 @@ class Doctor:
         # The known host check_host detected; None for none, or one it does not know.
         self.host: Optional[Host] = None
         self._gh_of = gh_of
-        self._gh_adapter = None
         self.oks = self.warns = self.fails = self.groups = 0
         self.gh_skipped = 0
         # "ok", or the reason GitHub could not be asked; "" until probed.
@@ -178,9 +179,7 @@ class Doctor:
 
     @property
     def gh(self):
-        if self._gh_adapter is None:
-            self._gh_adapter = self._gh_of()
-        return self._gh_adapter
+        return self._gh_of()
 
     def probe_gh(self) -> None:
         """Asks GitHub at most once, and only when something needs it: gh's
@@ -217,9 +216,10 @@ class Doctor:
 
     def answer_or_fail(self, call: Callable[[], T]) -> Optional[T]:
         """The answer of <call>, a read in the module of the concept it
-        serves; where it dies, or raises the GhFailed it reports a failed
-        read with, the check's one FAIL carrying the failure's message, and
-        None - never the aborted-check warn, so the exit stays a FAIL's."""
+        serves, any note it printed on stderr passed through; where it dies,
+        or raises the GhFailed it reports a failed read with, the check's
+        one FAIL carrying the failure's message, and None - never the
+        aborted-check warn, so the exit stays a FAIL's."""
         try:
             answer, err, code = capture(call)
         except GhFailed as failed:
@@ -228,6 +228,7 @@ class Doctor:
         if code:
             self.fail(err_line(err))
             return None
+        stderr_write(err)
         return answer
 
     # --- the flow memos ---
@@ -787,8 +788,11 @@ def check_base_branch(d: Doctor) -> None:
     branch has gone from origin would send the next fork at nothing, so it
     FAILs; origin unreachable only means it could not be checked. The
     default reuses the branch GitHub answered in the probe, else the local
-    fallback, with no second ask."""
-    branch = base_setting(d.git)
+    fallback, with no second ask. A config git cannot read is the check's
+    one FAIL (answer_or_fail), never the default branch."""
+    branch = d.answer_or_fail(lambda: base_setting(d.git))
+    if branch is None:
+        return
     if not branch:
         d.ok("base branch: %s (default)" % d.default_known())
         return
@@ -961,7 +965,9 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     side_checkout_finished. With no side checkout there is nothing to ask
     GitHub, so the gate - and a skip with GitHub unreachable - only counts
     once one exists. The test's default branch is the probe's answer:
-    doctor asks GitHub for it only in its probe."""
+    doctor asks GitHub for it only in its probe. A test that dies is this
+    check's one FAIL: every side checkout's record lives in the one local
+    config, so the first death stops the loop."""
     found = checkouts(d.git)
     if found is None:
         d.fail("could not read the checkouts - git worktree list failed, so no side checkout"
@@ -972,7 +978,10 @@ def check_side_checkouts_finished(d: Doctor) -> None:
         return
     for path in sides:
         name = os.path.basename(path)
-        verdict = side_checkout_finished(d.gh, d.git, path, d.default_known)
+        verdict = d.answer_or_fail(
+            lambda: side_checkout_finished(d.gh, d.git, path, d.default_known))
+        if verdict is None:
+            return
         if verdict.code == FINISHED:
             d.warn("side checkout %s is finished - its PR is merged, and it is still standing at"
                    " %s." % (name, path))
@@ -1137,8 +1146,11 @@ def check_flow_branch(d: Doctor) -> None:
 
 def check_flow_upstream(d: Doctor) -> None:
     """Only from the phase that pushes onwards: before implement, not having
-    pushed is correct. origin/<branch> specifically, not just any upstream:
-    a branch may still track its base until its first push (#1152)."""
+    pushed is correct. Origin's own answer decides whether the branch is on
+    origin: a branch pushed without -u tracks nothing, and one may still track
+    its base (#1152), so its upstream cannot say (#5076). The upstream only
+    short-cuts the branch already tracking origin/<branch>, which asks origin
+    nothing."""
     branch = d.flow["branch"]
     if not branch:
         return
@@ -1151,7 +1163,21 @@ def check_flow_upstream(d: Doctor) -> None:
     if d.flow["phase"] == "done":
         d.ok("upstream: none - expected after merge")
         return
-    d.warn("branch %s is not on origin yet." % branch)
+    # branch_upstream's None also means no such branch: check_flow_branch has
+    # already failed it, and a push of a missing ref would be a wrong remedy.
+    if not d.git.branch_exists(branch):
+        return
+    on_origin = d.git.origin_has_branch(branch)
+    if on_origin is None:
+        d.warn("branch %s does not track origin/%s, and whether origin has it could not be"
+               " checked - origin is not reachable." % (branch, branch))
+        return
+    if on_origin:
+        d.warn("branch %s is on origin but does not track origin/%s." % (branch, branch))
+    else:
+        d.warn("branch %s is not on origin yet." % branch)
+    # Never forced: it fast-forwards or refuses, and sets the upstream
+    # branch sync's push step needs.
     d.remedy("git push -u origin refs/heads/%s:refs/heads/%s" % (branch, branch))
 
 

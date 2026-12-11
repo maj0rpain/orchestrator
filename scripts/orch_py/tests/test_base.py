@@ -13,7 +13,7 @@ from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
-from conftest import GH_502, GITHUB_ORIGIN
+from conftest import GH_502, GITHUB_ORIGIN, died_of
 
 BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
@@ -102,6 +102,14 @@ def test_a_branch_recording_its_base_answers_with_no_gh_adapter_made():
     git = FakeGit(GITHUB_ORIGIN, local_config={"branch.feature.orchestrator-base": "develop"})
 
     assert recorded_base_into(unmade(git), "feature") == "develop"
+
+
+def test_a_recorded_base_dies_where_git_cannot_read_the_local_config(capsys):
+    git = FakeGit(GITHUB_ORIGIN, local_config={"branch.feature.orchestrator-base": "develop"},
+                  config_read_fails=["local"])
+
+    assert died_of(capsys, lambda: recorded_base_into(unmade(git), "feature")) == (
+        1, "", "orch: cannot read local git config\n")
 
 
 def test_a_flow_recording_its_base_answers_with_no_gh_adapter_made():

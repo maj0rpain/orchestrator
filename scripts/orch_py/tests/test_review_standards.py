@@ -1,9 +1,16 @@
 """`review standards` (#1532), review.run in-process in a FakeGit checkout
-under tmp_path holding fixture standards documents - the cases of the bash
-review standards section: the declaration, the two-hop crawl, backticks
-across a line break, links against the file's directory, fences and
-headings, symlinks leaving the repo, and every declared-entry refusal, each
-checked by the one line printed. Its usage line is test_review_noun.py's."""
+under tmp_path holding fixture standards documents: the `Standards: none`
+line, a crawl of one root file, the fallback root files, a path holding a
+comma, links in angle brackets and against the file's directory, backticks
+pairing per paragraph, fences and headings, CRLF line ends, the first root
+file declaring winning, a `Standards:` line in a fence or under no heading,
+heading entries, symlinks in and out of the repo, this repo's own
+declaration, an autopilot session resolving as a plain one, and one rejected
+declaration dying with its `orch:` line and nothing on stdout - each checked
+by what the noun prints. The declared-entry refusals, the no-entries
+rejection, the two-hop crawl and the declaration replacing the crawl are the
+Standards module's, checked by their Resolution records in
+test_standards.py. Its usage line is test_review_noun.py's."""
 from __future__ import annotations
 
 import os
@@ -30,45 +37,11 @@ def printed(seed, root, capsys):
     return out
 
 
-@pytest.fixture
-def docs(root):
-    """The checkout's empty standards documents: docs/agents/{c,p,q}.md,
-    docs/deep/third.md and CONTRIBUTING.md."""
-    for name in ("docs/agents/c.md", "docs/agents/p.md", "docs/agents/q.md",
-                 "docs/deep/third.md", "CONTRIBUTING.md"):
-        write(root, name, raw="")
-    return root
-
-
 def test_a_repo_with_no_standards_document_prints_none(root, capsys, seed):
     assert printed(seed, root, capsys) == "Standards: none\n"
 
 
 # --- the crawl ----------------------------------------------------------------
-
-
-def test_the_crawl_lists_both_root_agent_files_then_two_hops_each_once_and_no_third(
-        root, docs, tmp_path, capsys, seed):
-    # Each refused mention names a file that would exist were its filter to
-    # fail: the path clamped at the root, the absolute path or the URL read as
-    # relative.
-    write(root, "outside/out.md", raw="")
-    write(root, "etc/x.md", raw="")
-    write(root, "docs/agents/etc/x.md", raw="")
-    write(root, "docs/agents/https:/example.com/README.md", raw="")
-    write(root, "CLAUDE.md", "# claude",
-          "See `docs/agents/a.md` and [the guide](docs/agents/missing.md).",
-          "Also `AGENTS.md`, `CONTRIBUTING.md#develop` and `docs/agents/` itself.")
-    write(root, "AGENTS.md", "# agents", "Read [c](docs/agents/c.md#section) first.")
-    write(root, "docs/agents/a.md", "# a", "Then [b](b.md#top), `CONTRIBUTING.md` again,",
-          "[out](../../../outside/out.md), [abs](/etc/x.md),",
-          "[url](https://example.com/README.md), `/etc/x.md` and `docs/agents/gone.md`.")
-    write(root, "docs/agents/b.md", "# b",
-          "A third hop: [third](../deep/third.md), `docs/deep/third.md`.")
-
-    assert printed(seed, root, capsys) == (
-        "Standards: CLAUDE.md, AGENTS.md, docs/agents/a.md, CONTRIBUTING.md, docs/agents/c.md,"
-        " docs/agents/b.md\n")
 
 
 def test_only_claude_md_is_listed_when_agents_md_is_missing(root, docs, capsys, seed):
@@ -138,15 +111,6 @@ def test_a_fence_under_and_over_a_paragraph_line_keeps_each_path_in_its_own_para
 # --- the declaration ----------------------------------------------------------
 
 
-def test_a_declaration_replaces_the_crawl_in_its_order_wrapped_whole_first_paragraph_only(
-        root, docs, capsys, seed):
-    write(root, "CLAUDE.md", "# claude", "See `docs/agents/p.md`.", "",
-          "Standards: `docs/agents/q.md`, then prose", "wrapped with `docs/agents/c.md`.", "",
-          "Standards: `docs/agents/p.md`")
-
-    assert printed(seed, root, capsys) == "Standards: docs/agents/q.md, docs/agents/c.md\n"
-
-
 @pytest.mark.parametrize("files, want", [
     ({"CLAUDE.md": "# claude\nNothing.\n", "AGENTS.md": "Standards: `docs/agents/p.md`\n"},
      "Standards: docs/agents/p.md\n"),
@@ -214,39 +178,6 @@ def test_a_symlink_to_a_file_inside_the_repo_resolves(root, docs, capsys, seed):
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/in.md`")
 
     assert printed(seed, root, capsys) == "Standards: docs/agents/in.md\n"
-
-
-@pytest.mark.parametrize("entry, reason", [
-    ("docs/agents/nope.txt", "names a missing file"),
-    ("/etc/passwd", "is an absolute path (want a repo-relative path)"),
-    ("https://example.com/a", "is a URL (want a repo-relative path)"),
-    ("../outside.md", "leaves the repo (want a path inside it)"),
-    ("docs/adir", "is not a regular file"),
-    ("docs/agents/out.md", "leaves the repo (want a path inside it)"),
-    ("docs/agents/h.md#develop", "names a missing heading"),
-    ("docs/agents/h.md#Fenced", "names a missing heading"),
-    ("docs/agents/h.md#Blanked", "names a missing heading"),
-    ("docs/agents/h.md#Twice", "names an ambiguous heading (matches 2 times)"),
-], ids=["missing", "absolute", "url", "dotdot", "directory", "symlink-out", "case",
-        "fenced", "fenced-after-blank", "ambiguous"])
-def test_each_declared_entry_that_does_not_resolve_dies_naming_it_after_a_valid_one(
-        root, docs, capsys, entry, reason, seed):
-    (root / "docs/adir").mkdir()
-    os.symlink("/etc/passwd", str(root / "docs/agents/out.md"))
-    write(root, "docs/agents/h.md", "# Top", "", "## Develop ##", "text", "### Sub", "", "```",
-          "# Fenced", "", "# Blanked", "", "```", "## Twice", "## Twice")
-    write(root, "CONTRIBUTING.md", "Standards: `docs/agents/p.md`, `%s`" % entry)
-
-    assert standards(seed, root, capsys) == (
-        1, "", "orch: Standards entry `%s` %s\n" % (entry, reason))
-
-
-def test_a_declaration_with_no_entries_dies_saying_so(root, docs, capsys, seed):
-    write(root, "CONTRIBUTING.md", "Standards: nothing backticked")
-
-    assert standards(seed, root, capsys) == (
-        1, "", "orch: CONTRIBUTING.md declares Standards: with no entries (want backticked"
-               " paths)\n")
 
 
 # --- symlinks leaving the repo (#2177) ----------------------------------------
@@ -320,7 +251,9 @@ def test_an_autopilot_session_resolves_as_a_plain_one(root, docs, capsys, text, 
     assert standards(seed, root, capsys, AUTOPILOT) == standards(seed, root, capsys, CLAUDE)
 
 
-def test_a_rejected_declaration_prints_nothing_on_stdout(root, docs, capsys, seed):
+def test_a_rejected_declaration_dies_naming_the_entry_with_nothing_on_stdout(root, docs, capsys,
+                                                                            seed):
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/q.md`, `docs/agents/gone.md`")
 
-    assert standards(seed, root, capsys)[1] == ""
+    assert standards(seed, root, capsys) == (
+        1, "", "orch: Standards entry `docs/agents/gone.md` names a missing file\n")
