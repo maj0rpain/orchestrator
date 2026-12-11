@@ -298,6 +298,16 @@ def test_a_silent_refusing_hook_is_named_by_git_s_own_line(ticket_repo, seed, ca
     assert not rebasing(wt)
 
 
+def test_a_rebase_failing_with_no_stderr_says_git_gave_no_reason(ticket_repo, seed, capsys,
+                                                                 monkeypatch):
+    added(capsys)
+    monkeypatch.setattr(Git, "rebase_at", lambda self, path, onto: GitFailure(1, ""))
+
+    refused_changing_nothing(ticket_repo, seed, capsys,
+                             "orch: rebasing %s onto %s failed: git gave no reason\n"
+                             % (TICKET7, TICKET_PARENT))
+
+
 def test_a_fast_forward_failing_after_a_clean_rebase_leaves_the_ticket_branch_rebased(ticket_repo,
                                                                                       seed, capsys):
     wt = added(capsys)

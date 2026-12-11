@@ -87,11 +87,17 @@ class Docker:
         out = run.stdout.decode("utf-8", "surrogateescape") if capture else ""
         return Run(run.returncode, out)
 
+    def _read(self, args: List[str], cwd: Optional[str],
+              env: Mapping[str, str]) -> Optional[str]:
+        """What `docker <args>` in <cwd> with <env> prints, trailing newlines
+        stripped; None when it fails."""
+        run = self._run(args, cwd, env, capture=True)
+        return run.out.rstrip("\n") if run.status == 0 else None
+
     def engine(self, env: Mapping[str, str]) -> Optional[str]:
         """The name of the engine `docker info` reports; None when it
         fails."""
-        run = self._run(["info", "--format", "{{.Name}}"], None, env, capture=True)
-        return run.out.rstrip("\n") if run.status == 0 else None
+        return self._read(["info", "--format", "{{.Name}}"], None, env)
 
     def project_name(self, compose: Compose) -> str:
         """The project's name from the first `name:` line of its `compose
@@ -105,10 +111,8 @@ class Docker:
     def _lists(self, compose: Compose, *args: str) -> Optional[bool]:
         """Whether `compose <args>` lists anything; None when it fails, so
         a failed read is never taken for an empty one."""
-        run = self._run(compose.argv(*args), compose.cwd, compose.env, capture=True)
-        if run.status != 0:
-            return None
-        return run.out.rstrip("\n") != ""
+        out = self._read(compose.argv(*args), compose.cwd, compose.env)
+        return None if out is None else out != ""
 
     def has_containers(self, compose: Compose) -> Optional[bool]:
         """Whether `compose ps -a -q` lists a container of the project,
@@ -123,9 +127,8 @@ class Docker:
     def probe(self, compose: Compose, script: str) -> Optional[str]:
         """What `sh -c <script>` prints in the project's autopilot container,
         run through `compose exec -T`; None when the run fails."""
-        run = self._run(compose.argv("exec", "-T", SERVICE, "sh", "-c", script),
-                        compose.cwd, compose.env, capture=True)
-        return run.out.rstrip("\n") if run.status == 0 else None
+        return self._read(compose.argv("exec", "-T", SERVICE, "sh", "-c", script),
+                          compose.cwd, compose.env)
 
     def image_names(self, compose: Compose) -> List[str]:
         """The image names `compose config --images` lists; none when it

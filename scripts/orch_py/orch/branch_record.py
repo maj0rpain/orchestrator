@@ -51,8 +51,9 @@ class BranchRecord(NamedTuple):
         return self.kind in ("flow", "quick")
 
 
-# The fields a record writes, in the order branch_record_set writes them.
-_FIELDS = BranchRecord._fields[1:]
+# The fields a record writes, in the order branch_record_set writes them:
+# base before base SHA, then the PR, the ticket parent and the retired mark.
+_FIELDS = ("base", "base_sha", "pr", "ticket_parent", "retired")
 
 
 def branch_issue_of(name: str) -> Optional[str]:
@@ -72,7 +73,9 @@ def branch_issue_of(name: str) -> Optional[str]:
 def branch_record_key(branch: str, field: str) -> str:
     """The git config key recording <field> of <branch>'s record:
     branch.<branch>.orchestrator-<field>, the field's underscores as
-    hyphens."""
+    hyphens. A field the record does not have raises TypeError."""
+    if field not in _FIELDS:
+        raise TypeError("a branch record has no field %s" % field)
     return "branch.%s.orchestrator-%s" % (branch, field.replace("_", "-"))
 
 

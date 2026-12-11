@@ -39,7 +39,7 @@ from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, 
 from orch.common import read_raw
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
-from orch.git import FakeGit, Git, Worktree
+from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
 from orch.marked_comment import marked_comment_write
 from orch.repo import RepoPin
@@ -787,6 +787,13 @@ def run_git_failing(root, *args):
     ran = subprocess.run(git_argv(root, *args), stdin=subprocess.DEVNULL,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     assert ran.returncode != 0, "git %s succeeded in %s" % (" ".join(args), root)
+
+
+def declined_push(ref_line):
+    """git's failure for a push origin's hook declined: its ` ! ` <ref_line>
+    among git's lines."""
+    return GitFailure(1, "To origin\n %s\nerror: failed to push some refs to 'origin'\n"
+                      % ref_line)
 
 
 def git_identity(root):
