@@ -55,7 +55,7 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED,
     """A <git_class> checkout at tmp_path, <origin> its origin remote (none when
     None) and origin/HEAD naming <origin_head>; main, develop and trunk are
     branch names. Its common directory is tmp_path/git-dir, its info/exclude
-    holding <exclude> (none when None); <kwargs> go to FakeGit. Its working
+    holding <exclude> (none when None); <kwargs> go to <git_class>. Its working
     tree is clean, and it is the clone's one worktree."""
     git = git_class(remotes={} if origin is None else {"origin": origin}, toplevel=str(tmp_path),
                     **kwargs)
