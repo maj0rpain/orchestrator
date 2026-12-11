@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.155
+
+Three git failures now print git's own reason before their unchanged die or
+stop line: `ticket merge`'s rebase abort after a failed rebase, `branch sync`'s
+merge of origin's base tip when it fails without a conflict, and the lens
+bench's checkout of its snapshot in a temporary worktree. Branch sync's
+conflict path, and every exit status, are unchanged.
+
 ## 7.3.154
 
 The Bash hook's command walker now reads more plainly, with no change to what
