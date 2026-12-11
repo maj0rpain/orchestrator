@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.163
+
+The issue trust rule, the quick autopilot's verdict and the gh adapter's open-issue listing now say what they do: an issue's authorship travels as one `Authorship` record from the gh adapter into the trust rule, the verdict's helper is named `verdict_from`, each trust-rule case is tested once, and the listing cut's docstrings state the effective cut and why. No behaviour changes.
+
 ## 7.3.162
 
 `orch.sh doctor --flow` asks origin whether it has the flow branch instead of
