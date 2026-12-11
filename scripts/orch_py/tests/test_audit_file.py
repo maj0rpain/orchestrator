@@ -21,6 +21,7 @@ from conftest import (
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 FINDING = "A doc says --force is required.\n\nThe code takes no such flag.\n\n\n"
+TITLE = "Docs name a flag that is gone"
 # The one-finding form's usage line: the last form of the audit usage.
 USAGE = "orch: usage: " + AUDIT_USAGE.rpartition("   or: ")[2]
 
@@ -64,10 +65,10 @@ def head_at(root, sha=SHA):
 def test_a_finding_is_filed_and_its_number_alone_printed(seed, root, parts, capsys):
     seed.next_issue(31)
 
-    code = orch_audit(head_at(root), "file", "Docs name a flag that is gone", *parts, gh=fake(seed))
+    code = orch_audit(head_at(root), "file", TITLE, *parts, gh=fake(seed))
 
     assert (code, capsys.readouterr()) == (0, ("31\n", ""))
-    assert seed.title_of(31) == "Docs name a flag that is gone"
+    assert seed.title_of(31) == TITLE
 
 
 def test_the_body_holds_the_finding_each_location_in_order_and_head(seed, root, parts):
@@ -138,9 +139,6 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts)
 
 
 # --- an issue already open ---------------------------------------------------
-
-
-TITLE = "Docs name a flag that is gone"
 
 
 @pytest.mark.parametrize("given, stored", [
