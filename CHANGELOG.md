@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.3.160
+
+A git config git cannot read is no longer taken for an unset key. `parallel
+show`, `route show`, `base show`, `base set` and `base clear` (after their
+write), the verification ceiling, flow start, the PR, branch and side-checkout
+commands, review pass and branch sync now die with `orch: cannot read git
+config` where they read a single key, instead of quietly taking a default;
+branch sync reads its upstream before it merges, so nothing is merged, recorded
+or pushed. Every reader of a branch's record dies with `orch: cannot read local
+git config` instead of reading an empty record. Doctor reports each as its
+base-branch or side-checkouts check's one FAIL and runs the rest of the report.
+An unset or blank key still takes its default. Five test and helper nits from
+the same work are fixed.
+
 ## 7.3.159
 
 autopilot-up: the no-env-file failure text and the `.env.default` refusal each have one source, and every target is built with named fields. No output changes.
