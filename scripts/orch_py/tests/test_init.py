@@ -1,10 +1,11 @@
-"""The init noun, which starts a flow. Its argument parsing, the busy and
-planning-allowlist refusals, the adoption gate, the trust warning, the seed
-and the folders it makes run in-process against FakeGit and the gh fake, the
-dirty list faked through FakeGit's dirty_paths_at; the archive of a done flow and
-the git exclude run against real repositories under tmp_path, since git's
-worktree semantics are git's. Every expected message is the exact text
-init prints."""
+"""The init noun, which starts a flow. Its argument parsing, the busy,
+unreadable-git-config and planning-allowlist refusals, the adoption gate, the
+trust warning, the seed and the folders it makes run in-process against
+FakeGit and the gh fake, the dirty list faked through FakeGit's
+dirty_paths_at, an unreadable config through its config_read_fails; the
+archive of a done flow and the git exclude run against real repositories under
+tmp_path, since git's worktree semantics are git's. Every expected message is
+the exact text init prints."""
 from __future__ import annotations
 
 import json
@@ -113,6 +114,15 @@ def test_with_no_base_setting_the_seed_records_github_s_default_branch(root, see
     assert orch_init(seed, git, "feat") == 0
 
     assert json.loads((root / ".orchestrator" / "state.json").read_text())["base"] == "trunk"
+
+
+def test_a_git_config_git_cannot_read_refuses_writing_no_flow_state(root, seed, capsys):
+    git = checkout_git(root)
+    git.config_read_fails.add("global")
+
+    assert orch_init(seed, git, "feat") == 1
+    assert capsys.readouterr() == ("", "orch: cannot read git config\n")
+    assert not (root / ".orchestrator" / "state.json").exists()
 
 
 # --- the planning-allowlist refusal --------------------------------------------

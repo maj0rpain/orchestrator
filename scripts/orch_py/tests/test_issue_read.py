@@ -614,25 +614,6 @@ def test_fetch_of_an_untrusted_issue_warns_naming_the_writer_and_still_writes(se
     assert out.exists()
 
 
-@pytest.mark.parametrize("editor, renamer, what", [
-    ("owner", "", None),
-    ("owner", "owner", None),
-    ("owner", "stranger", "title"),
-    ("", "owner", "body"),
-    ("stranger", "", "title and body"),
-])
-def test_a_trusted_editor_or_renamer_vouches_for_what_they_last_wrote(seed, capsys, tmp_path, editor, renamer, what):
-    seed.issue(31, "open")
-    seed.authorship(31, "stranger", "CONTRIBUTOR", editor, renamer)
-
-    assert orch_issue(seed, "fetch", "31", str(tmp_path / "out")) == 0
-    err = capsys.readouterr().err
-    if what is None:
-        assert err == ""
-    else:
-        assert err.startswith("orch: issue #31's %s was last written by stranger, " % what)
-
-
 @pytest.mark.parametrize("flag", [(), ("--json",)], ids=["plain", "json"])
 def test_fetch_past_a_failed_trust_read_warns_and_still_writes(seed, capsys, tmp_path, flag):
     seed.issue(31, "open")

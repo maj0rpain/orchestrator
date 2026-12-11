@@ -8,7 +8,9 @@ regex character class (SPACE_CLASS), the whitespace trim over it, the word
 split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the lines printed to stdout, each ended by a
 newline (lines_print), the file read as bash's
-$(<file) gives it, the file's bytes, none when it cannot be read, the lines
+$(<file) gives it, the file's bytes, none when it cannot be read, the file's
+text that dies `could not read <path>` when it exists but cannot be read, ""
+when it is missing (read_or_die), the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
 bytes its print writes them back as, the
 markdown code-fence rule and the unfenced-line reader built on it
@@ -22,7 +24,8 @@ rm -rf make, the move of named files aside into a folder, every name
 checked before the first move, as bash's move_files_aside made it (its bash
 copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
 copy gone), the keys a git config scope holds, dying where git cannot read
-it (config_scope_read_or_die), the capture of a call's stderr and death
+it (config_scope_read_or_die), and one key's value, dying the same way
+(config_value_or_die), the capture of a call's stderr and death
 that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
 the status a call ends with that bash's subshell gives (subshell), a
 JSON value as jq's tostring and string interpolation write it (jq_tostring),
@@ -342,6 +345,18 @@ def read_raw(path: str) -> Optional[str]:
             return f.read().decode("utf-8", "surrogateescape")
     except OSError:
         return None
+
+
+def read_or_die(path: str) -> str:
+    """The text of the file at <path> (read_raw); "" when it does not exist.
+    Dies `could not read <path>` when it exists but cannot be read, so a
+    caller never takes an unreadable record for none."""
+    text = read_raw(path)
+    if text is not None:
+        return text
+    if os.path.exists(path):
+        die("could not read " + path)
+    return ""
 
 
 def lines_of(text: str) -> List[str]:
@@ -866,6 +881,19 @@ def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
     if keys is None:
         die("cannot read %s git config" % scope)
     return keys
+
+
+def config_value_or_die(git, key: str) -> Optional[str]:
+    """The value of <key>, through the git adapter <git>'s config_value: the
+    trimmed value, or None when it is unset or blank; dies with `cannot read
+    git config` where git cannot read the config, so it never reads as
+    unset. The line names no scope: `git config --get` reads them all and
+    does not say which one failed."""
+    value = git.config_value(key)
+    if value is not None and not isinstance(value, str):
+        # Neither a value nor None: the adapter's GitFailure.
+        die("cannot read git config")
+    return value
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

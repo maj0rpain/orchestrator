@@ -109,6 +109,7 @@ import orch
 from orch.checkout import main_checkout_or_die, ticket_path
 from orch.common import (
     ORCH_DIR_NAME,
+    config_value_or_die,
     die,
     exit_status,
     file_write_atomic,
@@ -346,7 +347,10 @@ class Verification:
         return float(self.block_text) - (time.monotonic() - self.started)
 
     def ceiling(self) -> str:
-        value = self.git.config_value(CEILING_KEY) or CEILING_DEFAULT
+        """The ceiling, CEILING_KEY or CEILING_DEFAULT when it is unset; dies
+        on a value that is no positive number, and where git cannot read the
+        config (config_value_or_die)."""
+        value = config_value_or_die(self.git, CEILING_KEY) or CEILING_DEFAULT
         if not is_positive_number(value):
             die("%s is %s - it must be a positive number of seconds (git config %s <seconds>)"
                 % (CEILING_KEY, value, CEILING_KEY))

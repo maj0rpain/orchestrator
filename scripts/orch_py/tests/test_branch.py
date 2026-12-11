@@ -1,13 +1,17 @@
 """The branch concept module: branch retire's arms, on FakeGit's local
-branches and seeded origin answers, and the discard rule's own-branch proof,
-its discards in a real repository. The branch's record, its kinds and its
+branches and seeded origin answers, the help noun's branch retire entry, and
+the discard rule's own-branch proof, its discards in a real repository. The
+branch's record, its kinds and its
 keys are the Branch record module's, tested in test_branch_record.py."""
 from __future__ import annotations
+
+import re
 
 import pytest
 
 from conftest import (AUTOPILOT_ONLY, committed, declined_push, died_of, git_repo, origin_clone,
                       run_git)
+from orch import cli
 from orch.branch import branch_retire, discard_own_branch_work
 from orch.git import FakeGit, Git
 
@@ -310,3 +314,24 @@ def test_a_rename_git_refuses_ends_the_retire_with_git_s_status_and_stderr(capsy
     assert (code, out, err.split("\n")[0]) == (
         128, "", "fatal: 'bad..name' is not a valid branch name")
     assert (git.branch_exists(B), retired(git)) == (True, None)
+
+
+# --- branch retire's help entry -------------------------------------------------------
+
+
+def help_entry(capsys, command):
+    """The help noun's entry for <command>, read in-process: from its
+    two-space-indented line to the next entry's, every run of whitespace
+    collapsed to one space so where it wraps does not matter."""
+    assert cli.main(["help"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
+    lines = capsys.readouterr().out.split("\n")
+    start = next(i for i, line in enumerate(lines) if line.startswith("  " + command + " "))
+    end = next(i for i in range(start + 1, len(lines)) if re.match(r"  \S", lines[i]))
+    return " ".join(" ".join(lines[start:end]).split())
+
+
+def test_the_retire_help_says_an_unreachable_origin_exits_1_on_any_call(capsys):
+    entry = help_entry(capsys, "branch retire")
+
+    assert "an unreachable origin exits 1 with nothing changed" in entry
+    assert "on a rerun" not in entry

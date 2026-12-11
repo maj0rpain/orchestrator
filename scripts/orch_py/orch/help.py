@@ -33,7 +33,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               not have. Shared by every worktree, never
                               committed; the default branch's name clears it,
                               when GitHub or origin's HEAD named that default.
-                              An active flow keeps the base it started with
+                              A git config git cannot read fails it with
+                              cannot read git config after the write, which
+                              is kept. An active flow keeps the base it
+                              started with
   base set <branch> --flow    correct the active flow's own base branch
                               instead, leaving the checkout setting alone;
                               only while the flow has no branch (before
@@ -43,7 +46,10 @@ orch.sh - deterministic operations for the orchestrator flow
   base show                   print the base branch in effect and its source:
                               set, or default
   base clear                  remove the setting, falling back to the default
-                              branch; succeeds when nothing was set
+                              branch; succeeds when nothing was set, save
+                              that a git config git cannot read fails it with
+                              cannot read git config after the unset, which
+                              is kept
   parallel show               print the parallel cap, how many ticket
                               subagents a frontier runs at once: git config
                               orchestrator.parallel, else 3; 1 is sequential.
@@ -320,7 +326,8 @@ orch.sh - deterministic operations for the orchestrator flow
                               changes outside the planning allowlist, checked
                               in that order. Exit 0 printing nothing when
                               free; exit 3 printing the first that holds; exit
-                              1 when the working tree cannot be read
+                              1 when the working tree or the local git config
+                              cannot be read
   branch base-sha             print the current branch's base SHA as branch
                               off, branch create or branch sync recorded it;
                               a branch without one falls
@@ -359,7 +366,7 @@ orch.sh - deterministic operations for the orchestrator flow
                               while origin still has <old>; a rerun of a
                               completed retire changes nothing on origin or
                               in local branches, records the retirement on
-                              <new>, and prints <new>; an unreachable origin on a rerun
+                              <new>, and prints <new>; an unreachable origin
                               exits 1 with nothing changed
   issue publish <title> <body-file>
                               create a GitHub issue under ready-for-agent

@@ -137,8 +137,9 @@ def test_in_a_deleted_directory_the_top_level_reads_fail_without_raising(side, m
     git.config_value("orchestrator.unset")
     shutil.rmtree(s)
 
-    assert [git.config_value("orchestrator.only"), git.tree_state(),
-            git.text_hash("root /r\n")] == [None, None, None]
+    # config_value hands git's failure on, never taking it for an unset key.
+    assert [isinstance(git.config_value("orchestrator.only"), GitFailure), git.tree_state(),
+            git.text_hash("root /r\n")] == [True, None, None]
 
 
 def test_a_pinned_adapter_keeps_reading_its_own_repository_s_config(two_repos, monkeypatch):
@@ -794,6 +795,41 @@ def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_f
                    global_config={"orchestrator.parallel": "2"})
 
     assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
+
+
+@pytest.mark.parametrize("scopes, config_file", [
+    ({"local"}, ".git/config"),
+    ({"global"}, "~/.gitconfig"),
+    # git reads the global file first, so it names that one.
+    ({"local", "global"}, "~/.gitconfig"),
+])
+def test_a_config_value_git_cannot_read_answers_git_s_refusal_from_a_real_repo_and_the_fake(
+        config_env, scopes, config_file):
+    root, home, real = config_env
+    run_git(root, "config", "--local", "orchestrator.parallel", "5")
+    unreadable = {"local": root / ".git" / "config", "global": home / ".gitconfig"}
+    for scope in scopes:
+        unreadable[scope].write_text("[broken\n")
+    fake = FakeGit(local_config={"orchestrator.parallel": "5"}, config_read_fails=scopes)
+    fake.seed("config_value", "orchestrator.parallel", answer="5")
+
+    answers = [git.config_value("orchestrator.parallel") for git in (real, fake)]
+    # git names the global config by its absolute path, the fake by `~`.
+    as_named = [answer._replace(stderr=answer.stderr.replace(str(home), "~"))
+                for answer in answers]
+
+    assert as_named == [
+        GitFailure(128, "fatal: bad config line 1 in file %s\n" % config_file)] * 2
+
+
+def test_a_blank_config_value_reads_as_none_beside_an_unset_one_from_a_real_repo_and_the_fake(
+        config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.route", "")
+    fake = FakeGit(local_config={"orchestrator.route": ""})
+
+    assert [git.config_value(key) for git in (real, fake)
+            for key in ("orchestrator.route", "orchestrator.unset")] == [None] * 4
 
 
 def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, tmp_path):
@@ -1563,14 +1599,8 @@ def test_config_regexp_entries_answers_none_where_git_cannot_read_the_config(con
     root, _, real = config_env
     (root / ".git" / "config").write_text("[broken\n")
 
-    assert real.config_regexp_entries("local", r"^orchestrator\.") is None
-
-
-def test_config_regexp_answers_none_where_git_cannot_read_the_config(config_env):
-    root, _, real = config_env
-    (root / ".git" / "config").write_text("[broken\n")
-
-    assert real.config_regexp("local", r"^orchestrator\.") is None
+    assert (real.config_regexp_entries("local", r"^orchestrator\."),
+            real.config_regexp("local", r"^orchestrator\.")) == (None, None)
 
 
 @pytest.mark.parametrize("scope", ["local", "global"])

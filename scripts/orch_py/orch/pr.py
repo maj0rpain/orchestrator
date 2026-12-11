@@ -635,12 +635,13 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     if base == default:
         die("the base branch is the default branch (%s) - there is nothing to release;"
             " set another with base set" % default)
-    pair = "%s into %s" % (base, default)
-    open_prs = gh_or_die("list the open PRs from " + pair, cmd.gh().prs_open, base, default,
-                         unparsed="the open PRs from %s could not be read" % pair)
+    base_into_default = "%s into %s" % (base, default)
+    open_prs = gh_or_die("list the open PRs from " + base_into_default, cmd.gh().prs_open,
+                         base, default,
+                         unparsed="the open PRs from %s could not be read" % base_into_default)
     kept = trust_filter_prs(base, open_prs)
     if kept:
-        die("a release PR from %s into %s is already open: #%d" % (base, default, kept[0].number))
+        die("a release PR from %s is already open: #%d" % (base_into_default, kept[0].number))
     # Read from the merged PRs' bodies rather than GitHub's closing-issue
     # links: GitHub only links closing keywords on PRs into the default
     # branch, and a Refs line never links at all.
@@ -664,7 +665,7 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     with temp_text_file(text, "could not create a temp file for the release PR body",
                         "could not write the release PR body") as tmp:
         # Not a draft: nothing after this would ever mark it ready.
-        number = gh_or_die("open the release PR from %s into %s" % (base, default),
+        number = gh_or_die("open the release PR from " + base_into_default,
                            cmd.gh().pr_create, default, base, title, tmp)
     stdout_write("%d\n" % number)
     return None

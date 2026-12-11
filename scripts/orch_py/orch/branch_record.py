@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import NamedTuple, Optional
 
-from orch.common import plain_number
+from orch.common import config_scope_read_or_die, plain_number
 from orch.git import GitFailure
 
 # Every plugin-made branch's record keys, read in one run; branch_record picks
@@ -82,9 +82,10 @@ def branch_record_key(branch: str, field: str) -> str:
 def branch_record(git, branch: str) -> BranchRecord:
     """<branch>'s record, read through the git adapter <git> in one
     local-scope config read: each value stripped, a blank one read as none,
-    retired only for the value true. A config that cannot be read reads as
-    an empty record, as config_value reads each key of one as none."""
-    entries = git.config_regexp("local", _RECORD_KEYS) or {}
+    retired only for the value true. Dies with `cannot read local git
+    config` where git cannot read the local config
+    (config_scope_read_or_die), so it never reads as an empty record."""
+    entries = config_scope_read_or_die(git, "local", _RECORD_KEYS)
 
     def recorded(field: str) -> Optional[str]:
         value = entries.get(branch_record_key(branch, field), "").strip()
