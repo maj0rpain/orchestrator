@@ -22,7 +22,7 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
                            merge_in_progress, refuse_busy_checkout, require_flow_branch,
                            work_to_discard)
-from orch.common import die, require_clean_tree, stdout_write
+from orch.common import config_value_or_die, die, require_clean_tree, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
 from orch.git import Git, exit_on_failure, git_failed, git_push_reason
@@ -367,8 +367,10 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     cmd.adapters), else one whose git config records a base. Exit 3
     is a conflict, or a pending base merge a failed sync left, the merge left
     in progress for a resolver with nothing else moved; every refusal is exit 1
-    with nothing moved. A failed push is the one exit 1 after something
-    moved: the merge and base SHA stand, and a rerun retries the push.
+    with nothing moved, a git config git cannot read among them (its upstream
+    read through config_value_or_die before the merge). A failed push is the
+    one exit 1 after something moved: the merge and base SHA stand, and a
+    rerun retries the push.
     --finish never fetches: the newest merge on HEAD's first-parent chain,
     fix commits above it accepted, must have its second parent on the local
     origin/<base>; that parent is recorded as the base SHA, then pushed."""
@@ -394,6 +396,10 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
         base = record.base or ""
     if branch == base:
         die("%s is its own base branch - nothing was synced" % branch)
+    # Read before anything moves, so a config git cannot read dies with
+    # nothing merged, recorded or pushed.
+    upstream = config_value_or_die(git, "branch.%s.merge" % branch)
+    remote = config_value_or_die(git, "branch.%s.remote" % branch) or "origin"
     if finish:
         if merge_in_progress(git, root):
             die("a merge is in progress on %s - commit it (or git merge --abort), then rerun"
@@ -413,8 +419,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
         state_write_many(state_file, [("base_sha", tip, True)])
     # Its own upstream only: a branch made before branch create and branch off
     # passed --no-track (#1152) may still track its base until its first push.
-    if git.config_value("branch.%s.merge" % branch) == "refs/heads/" + branch:
-        remote = git.config_value("branch.%s.remote" % branch) or "origin"
+    if upstream == "refs/heads/" + branch:
         failure = git.push(remote, "refs/heads/%s:refs/heads/%s" % (branch, branch))
         if failure is not None:
             die("could not push %s - the merge and base SHA are recorded; rerun orch.sh branch"

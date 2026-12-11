@@ -17,6 +17,7 @@ from conftest import (base_sha_of, commit_of, committed, copied_origin, exclude_
                       git_identity, git_of, hold_flow, maintenance_off, origin_main_clone, outcome,
                       record_base, run_git, state_json, tip)
 from orch import branch as module
+from orch.branch_record import branch_record
 from orch.git import FakeGit, Git, GitFailure
 
 FLOW = "orch/11-bsync"
@@ -574,3 +575,63 @@ def test_a_base_sha_git_will_not_record_ends_the_run_with_git_s_refusal(repo, se
     assert err.startswith("error: could not lock config file")
     assert commit_of(repo.root, "HEAD^2") == new_tip
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (sha_before, sha_before)
+
+
+# --- an unreadable git config ----------------------------------------------------------
+
+
+class Sent(FakeGit):
+    """FakeGit keeping in <sent>, in order, each merge and push asked of it:
+    the checkout's merge and origin are the boundary, so what reached them is
+    the sync's behaviour."""
+
+    def __init__(self, **fake):
+        super().__init__(**fake)
+        self.sent = []
+
+    def merge_no_edit_at(self, path, ref):
+        self.sent.append(("merge", ref))
+        return super().merge_no_edit_at(path, ref)
+
+    def push(self, remote, refspec):
+        self.sent.append(("push", remote, refspec))
+        return super().push(remote, refspec)
+
+
+def ready_to_sync(root, branch):
+    """A Sent at <root> on <branch>, clean, recording base main and base SHA
+    b0 and tracking its own name on origin, where a plain sync's fetch,
+    merge and push of origin's main tip t1 would each succeed."""
+    git = Sent(toplevel=str(root), local_config={
+        "branch.%s.orchestrator-base" % branch: "main",
+        "branch.%s.orchestrator-base-sha" % branch: "b0",
+        "branch.%s.remote" % branch: "origin",
+        "branch.%s.merge" % branch: "refs/heads/" + branch})
+    git.seed("current_branch", answer=branch)
+    git.seed("merge_in_progress_at", str(root), answer=False)
+    git.seed("status_at", str(root), answer="")
+    git.seed("fetch_branch_at", str(root), "main", answer=None)
+    git.seed("resolve_commit", "refs/remotes/origin/main", answer="t1")
+    git.seed("merge_no_edit_at", str(root), "refs/remotes/origin/main", answer=None)
+    git.seed("push", "origin", "refs/heads/%s:refs/heads/%s" % (branch, branch), answer=None)
+    return git
+
+
+@pytest.mark.parametrize("branch, held", [(FLOW, True), (QUICK, False)], ids=["held", "unheld"])
+def test_a_git_config_git_cannot_read_is_refused_merging_recording_and_pushing_nothing(
+        tmp_path, seed, capsys, branch, held):
+    # Only global unreadable: a held branch's base is the flow's, and an
+    # unheld one's recorded-base lookup reads local keys alone, so the
+    # upstream reads are what dies.
+    if held:
+        hold_flow(tmp_path, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
+                  base_sha="b0")
+    state_before = state_json(tmp_path).read_text() if held else None
+    git = ready_to_sync(tmp_path, branch)
+    git.config_read_fails.add("global")
+
+    assert outcome(capsys, lambda: module.run(
+        ["sync"], str(tmp_path), gh=fake(seed), git=git, env={})) == (
+            1, "", "orch: cannot read git config\n")
+    assert (git.sent, branch_record(git, branch).base_sha) == ([], "b0")
+    assert (state_json(tmp_path).read_text() if held else None) == state_before
