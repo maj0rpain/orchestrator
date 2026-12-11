@@ -429,7 +429,7 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
     tip. Ends the run with exit 3 on a pending base merge (nothing fetched)
     or a conflict (the merge left in progress), and dies on another merge in
     progress, a dirty tree, a failed fetch or a merge git could not start,
-    that last after git's stderr."""
+    both after git's stderr."""
     if merge_in_progress(git, root):
         if on_origin_base(git, git.resolve_commit("MERGE_HEAD"), base):
             die("a merge of origin/%s into %s is pending resolution - the merge is left in"
