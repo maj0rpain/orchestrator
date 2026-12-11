@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.168
+
+The unfenced-line reader `unfenced_lines` moves from the docs linter to `orch.common`, beside the code-fence rule, and the PR-writing standard check, doctor's verification lines, the handoff and Standards heading counts and the ticket-heading test read through it instead of their own copies of the fence filter. Two docs-linter locals are renamed for what they hold. No behaviour changes.
+
 ## 7.3.167
 
 The host table in `orch.host` is built from its rows, keyed by each row's own
