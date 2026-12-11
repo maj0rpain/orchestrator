@@ -26,6 +26,7 @@ from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
+from test_adapter_of import counted_adapters
 
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
@@ -1604,6 +1605,25 @@ def test_offline_the_flow_s_github_checks_are_skipped_never_failed(capsys, seed,
     assert run.group("skipped") == (
         "skipped\nwarn  3 GitHub checks skipped: GitHub is not reachable\n")
     assert run.code == 0
+
+
+def test_a_run_reading_github_more_than_once_makes_one_gh_adapter(
+        capsys, seed, tmp_path, monkeypatch):
+    """No adapter handed in: doctor makes its own, on the store, at its
+    first GitHub read - the issue's state - and reads the PR's state on
+    that same one (#5181)."""
+    made = counted_adapters(monkeypatch)
+    seed.issue(11, "open")
+    seed.pr(7, "open", "orch/9-x", "main")
+    flow(tmp_path, issue=11, pr=7)
+    git = checkout_git(tmp_path)
+    env = flow_env(tmp_path, ORCH_GH_FAKE_STORE=str(seed.store))
+
+    doctor.run(["--flow"], git.toplevel(), git=git, env=env,
+               pin=RepoPin(env, git, ssh_lookup=no_ssh_lookup), plugin=str(tmp_path / PLUGIN))
+    capsys.readouterr()
+
+    assert len(made) == 1
 
 
 # --- the review group -------------------------------------------------------------
