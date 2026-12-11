@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.165
+
+Standards tests: each Standards resolution case - every declared-entry refusal, the no-entries rejection, the two-hop crawl and the declaration - is pinned once, as a `Resolution` record in the Standards module's tests; the `review standards` tests keep the `Standards: none` line and one rejection dying with its whole `orch:` line. The doctor CHECKS script names its arguments. No behaviour changes.
+
 ## 7.3.164
 
 gh adapter: the Comments module's dying trusted-comments reader dies through `gh_or_die` by way of one raising reader, `trusted_or_raise`, which the non-dying reader wraps too; Doctor drops its own adapter slot, so `adapter_of` is the one home of the adapter memo; the release verb builds its "<base> into <default>" phrase once; and the rate-limit pass-through contract test is two cases instead of 18 runs. No message or exit code changes.
