@@ -449,8 +449,8 @@ def bench(tmp_path, checkout, monkeypatch, claude_bin):
 
 
 # The refusal claude_runner passes on when the TERM of claude's process group
-# is refused.
-REFUSED_TERM = "cannot TERM claude's process group 4321: Operation not permitted"
+# is refused, formatted with the group's id.
+REFUSED_TERM = "cannot TERM claude's process group %d: Operation not permitted"
 
 
 class FakeClaude:
@@ -480,7 +480,7 @@ class FakeClaude:
         if n == self.fail:
             return 3
         if n == self.refused:
-            raise lens_bench._Failed(REFUSED_TERM)
+            raise lens_bench._Failed(REFUSED_TERM % 4321)
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
         session = ("%d" if self.numeric else "session-%d") % n
         if n != self.lost:
@@ -581,7 +581,7 @@ def test_a_numeric_session_id_finds_its_transcript_under_jq_s_digits(bench, capf
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
     ({"lost": 2, "numeric": True}, "run-2: no lens transcript for session 2"),
-    ({"refused": 2}, REFUSED_TERM),
+    ({"refused": 2}, REFUSED_TERM % 4321),
 ], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript",
         "a refused TERM of claude's process group"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):
@@ -721,11 +721,11 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
 # --- run's signal state -----------------------------------------------------------------
 
 
-def bench_run_two(bench, capfd, runner=None):
+def bench_run_two(bench, capfd):
     """`run` of two runs into a fresh output directory in-process from the
     bench, as bench_run runs it: (exit status, stdout, stderr)."""
     return bench_run(bench, capfd, "implementability", "--definition", bench.definition,
-                     "--out", str(bench.outs / "runs"), "-n", "2", runner=runner)
+                     "--out", str(bench.outs / "runs"), "-n", "2")
 
 
 def test_a_stop_between_installing_the_two_handlers_exits_130_and_both_come_back(
@@ -871,7 +871,7 @@ def test_a_refused_term_raises_the_refusal_naming_the_group_leaving_the_child_un
             lens_bench._stop(child)
 
         assert (str(refusal.value), child.returncode) == (
-            "cannot TERM claude's process group %d: Operation not permitted" % child.pid, None)
+            REFUSED_TERM % child.pid, None)
     finally:
         stop(child, group=True)
 
@@ -887,8 +887,7 @@ def test_a_refused_term_of_a_stopped_claude_passes_the_refusal_on_not_signalled(
             lens_bench.claude_runner(["sh", "-c", GROUP_CLAUDE, "sh", str(pid_file)],
                                      str(tmp_path), subprocess.DEVNULL, wakeup=lambda: wakeup)
 
-        assert str(refusal.value) == (
-            "cannot TERM claude's process group %d: Operation not permitted" % wakeup.child.pid)
+        assert str(refusal.value) == REFUSED_TERM % wakeup.child.pid
     finally:
         if wakeup.child is not None:
             stop(wakeup.child, group=True)
