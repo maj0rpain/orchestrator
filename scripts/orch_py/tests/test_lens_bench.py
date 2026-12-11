@@ -2,16 +2,22 @@
 `measure` run in-process on the hand-built output directories in lens_bench/
 (and tmp_path copies of them with a file changed), `run` in-process with a fake
 `claude` runner against a tmp_path git checkout, `claude_runner` in-process
-on real children with a scripted Wakeup, and `measure` and `run` end to end
-through scripts/dev/lens-bench.py from a tmp_path copy of the checkout. Every
-case of the bash lens bench's suite carries over, and every golden report in
-lens_bench/ is the output the deleted bash lens bench gave on its directory.
+on real children with a scripted Wakeup, `_stop` in-process on a real child in
+a session of its own with os.killpg made to find the group gone or refuse the
+TERM, and `measure` and `run` end to end through scripts/dev/lens-bench.py from
+a tmp_path copy of the checkout. Every case of the bash lens bench's suite
+carries over, and every golden report in lens_bench/ is the output the deleted
+bash lens bench gave on its directory.
 Each `measure` and `run` test asserts only what a run leaves: its stdout,
-stderr and exit status, the output directory, the worktree list and the
-temporary directory. Each `claude_runner` test asserts only what claude's run
-leaves: its exit status or returncode, and its process group's sleep gone."""
+stderr and exit status, the output directory, the worktree list, the
+temporary directory, and the INT and TERM handlers left in place after it - or
+the stop handler's raise that `run` passes on. Each `claude_runner` and `_stop`
+test asserts only what claude's run or its stop leaves: its exit status or
+returncode, its process group's sleep gone, or the refused TERM's raised
+message."""
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -24,7 +30,8 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import alive, git_repo, run_git, stop, until
+from conftest import (OTHER_STOP, STOPS, Interrupted, alive, git_repo, raise_interrupted, run_git,
+                      stop, stop_raised_once_set, until)
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -441,19 +448,26 @@ def bench(tmp_path, checkout, monkeypatch, claude_bin):
     return made
 
 
+# The refusal claude_runner passes on when the TERM of claude's process group
+# is refused, formatted with the group's id.
+REFUSED_TERM = "cannot TERM claude's process group %d: Operation not permitted"
+
+
 class FakeClaude:
     """The `claude -p` runner, standing in for the live one: it records each
     call's arguments, working directory and the commit checked out there,
     writes a map to the prompt's map path, leaves a lens-new transcript (and
     another agent's) under the config directory's projects/ and prints its
-    session id. Its <fail>th call exits 3, its <lost>th leaves no transcript,
-    and with <only> it leaves one transcript whose meta names another
-    agent. With <numeric> its session id is the call's number, a JSON
+    session id. Its <fail>th call exits 3, its <refused>th raises the
+    refusal of a TERM claude's process group did not take (REFUSED_TERM), as
+    claude_runner passes it on, its <lost>th leaves no transcript, and with
+    <only> it leaves one transcript whose meta names another agent. With <numeric> its session id is the call's number, a JSON
     number, not session-<n>."""
 
-    def __init__(self, config, fail=0, lost=0, only=False, numeric=False):
+    def __init__(self, config, fail=0, refused=0, lost=0, only=False, numeric=False):
         self.config = config
         self.fail = fail
+        self.refused = refused
         self.lost = lost
         self.only = only
         self.numeric = numeric
@@ -465,6 +479,8 @@ class FakeClaude:
         n = len(self.calls)
         if n == self.fail:
             return 3
+        if n == self.refused:
+            raise lens_bench._Failed(REFUSED_TERM % 4321)
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
         session = ("%d" if self.numeric else "session-%d") % n
         if n != self.lost:
@@ -565,7 +581,9 @@ def test_a_numeric_session_id_finds_its_transcript_under_jq_s_digits(bench, capf
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
     ({"lost": 2, "numeric": True}, "run-2: no lens transcript for session 2"),
-], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript"])
+    ({"refused": 2}, REFUSED_TERM % 4321),
+], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript",
+        "a refused TERM of claude's process group"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):
     claude = FakeClaude(bench.config, **how)
     out = bench.outs / "runs"
@@ -700,6 +718,47 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
         [], False, 1, [])
 
 
+# --- run's signal state -----------------------------------------------------------------
+
+
+def bench_run_two(bench, capfd):
+    """`run` of two runs into a fresh output directory in-process from the
+    bench, as bench_run runs it: (exit status, stdout, stderr)."""
+    return bench_run(bench, capfd, "implementability", "--definition", bench.definition,
+                     "--out", str(bench.outs / "runs"), "-n", "2")
+
+
+def test_a_stop_between_installing_the_two_handlers_exits_130_and_both_come_back(
+        bench, capfd, raising_stops, monkeypatch):
+    stop_raised_once_set(monkeypatch, lens_bench._on_signal, OTHER_STOP.get)
+
+    status = bench_run_two(bench, capfd)[0]
+
+    assert (status, [signal.getsignal(signum) for signum in STOPS]) == (
+        130, [raise_interrupted] * 2)
+
+
+def test_a_stop_between_ignoring_the_two_signals_is_ignored_the_scratch_cleaned_and_both_back(
+        bench, capfd, raising_stops, monkeypatch):
+    stop_raised_once_set(monkeypatch, signal.SIG_IGN, OTHER_STOP.get)
+
+    status = bench_run_two(bench, capfd)[0]
+
+    assert (status, bench.worktrees(), bench.leftovers()) == (0, 1, [])
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+
+
+def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_back(
+        bench, capfd, raising_stops, monkeypatch):
+    stop_raised_once_set(monkeypatch, raise_interrupted, lambda signum: signum)
+
+    with pytest.raises(Interrupted):
+        bench_run_two(bench, capfd)
+
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+    assert (bench.worktrees(), bench.leftovers()) == (1, [])
+
+
 # --- claude_runner ---------------------------------------------------------------------
 
 # A claude that starts a long sleep in its process group, writes the sleep's
@@ -740,7 +799,7 @@ def run_handlers():
     """The run's INT and TERM handler in place, as during `run`; the previous
     handlers put back afterwards."""
     previous = {sig: signal.signal(sig, lens_bench._on_signal)
-                for sig in (signal.SIGINT, signal.SIGTERM)}
+                for sig in STOPS}
     yield
     for sig, handler in previous.items():
         signal.signal(sig, handler)
@@ -777,6 +836,61 @@ def test_a_signal_inside_the_stop_still_terms_and_waits_for_the_group_passing_on
 
     assert returncode is not None
     assert until(lambda: not alive(sleep))
+
+
+def killpg_raising(error_number):
+    """An os.killpg that sends nothing and raises the OSError of
+    <error_number>, as the kernel's refusal would."""
+    def killpg(pid, signum):
+        raise OSError(error_number, os.strerror(error_number))
+    return killpg
+
+
+def session_child(*argv):
+    """<argv> started in a session of its own, reading nothing."""
+    return subprocess.Popen(list(argv), stdin=subprocess.DEVNULL, start_new_session=True)
+
+
+def test_a_stop_finding_the_group_already_gone_still_waits_for_the_child(monkeypatch):
+    child = session_child("sh", "-c", "exit 0")
+    monkeypatch.setattr(os, "killpg", killpg_raising(errno.ESRCH))
+    try:
+        lens_bench._stop(child)
+
+        assert child.returncode == 0
+    finally:
+        stop(child, group=True)
+
+
+def test_a_refused_term_raises_the_refusal_naming_the_group_leaving_the_child_unwaited(
+        monkeypatch):
+    child = session_child("sleep", "300")
+    monkeypatch.setattr(os, "killpg", killpg_raising(errno.EPERM))
+    try:
+        with pytest.raises(lens_bench._Failed) as refusal:
+            lens_bench._stop(child)
+
+        assert (str(refusal.value), child.returncode) == (
+            REFUSED_TERM % child.pid, None)
+    finally:
+        stop(child, group=True)
+
+
+def test_a_refused_term_of_a_stopped_claude_passes_the_refusal_on_not_signalled(
+        tmp_path, run_handlers, monkeypatch):
+    pid_file = tmp_path / "sleep.pid"
+    pid_file.touch()
+    wakeup = StopWakeup(pid_file)
+    monkeypatch.setattr(os, "killpg", killpg_raising(errno.EPERM))
+    try:
+        with pytest.raises(lens_bench._Failed) as refusal:
+            lens_bench.claude_runner(["sh", "-c", GROUP_CLAUDE, "sh", str(pid_file)],
+                                     str(tmp_path), subprocess.DEVNULL, wakeup=lambda: wakeup)
+
+        assert str(refusal.value) == REFUSED_TERM % wakeup.child.pid
+    finally:
+        if wakeup.child is not None:
+            stop(wakeup.child, group=True)
 
 
 @pytest.mark.parametrize("argv, status", [

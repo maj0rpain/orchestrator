@@ -20,7 +20,8 @@ worktree, defining the definition as the agent `lens-new` and asking the
 session to start it with the six paths. The worktree is removed when the runs
 end or fail; an INT or TERM stops the running `claude -p` (its process group,
 so what it started too), removes the worktree and exits 130, keeping the runs
-already finished.
+already finished. A TERM of that group the system refuses is named on a
+`lens-bench.py:` line instead, exiting 1, `claude -p` perhaps still running.
 
 A directory holds `lens`, `revision` (the full SHA) and `model`, one line
 each; `spec.md`, the fixture's spec body; `map.md`, the fixture's baseline
@@ -79,6 +80,7 @@ transcript. Messages read `lens-bench.py: <message>`.
 """
 from __future__ import annotations
 
+import contextlib
 import glob
 import json
 import locale
@@ -97,7 +99,7 @@ from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_s
                          file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
                          read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure
-from orch.wakeup import Wakeup
+from orch.wakeup import STOP_SIGNALS, Wakeup, stops_held
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -963,18 +965,30 @@ class _Stdout:
 # --- run -------------------------------------------------------------------------------
 
 
+def _term_group(child: "subprocess.Popen[bytes]") -> None:
+    """TERMs <child>'s process group, a group already gone included. Any
+    other failure to TERM it is the refusal naming the group and the
+    error."""
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass  # The group is already gone: there is nothing to TERM.
+    except OSError as error:
+        raise _Failed("cannot TERM claude's process group %d: %s"
+                      % (child.pid, error.strerror)) from error
+
+
 def _stop(child: "subprocess.Popen[bytes]") -> None:
     """TERMs <child>'s process group and waits for the child. Shielded: a
     _Signalled raised meanwhile - a pending handler firing at last, or a
     second signal - makes it TERM the group and wait again rather than stop
-    half-way, and once the child is waited for, one _Signalled passes on."""
+    half-way, and once the child is waited for, one _Signalled passes on.
+    A refused TERM raises the refusal at once, the child not waited for:
+    the wait could block forever on a group the TERM never reached."""
     signalled = None
     while True:
         try:
-            try:
-                os.killpg(child.pid, signal.SIGTERM)
-            except OSError:
-                pass  # The group is already gone: there is nothing to TERM.
+            _term_group(child)
             child.wait()
             break
         except _Signalled as caught:
@@ -993,7 +1007,9 @@ def claude_runner(argv: List[str], cwd: str, stdout: IO[bytes], *,
     itself. Stopped by an exception - the run's INT or TERM - it TERMs the
     child's process group, what the child started included, and waits for it
     before passing the exception on; a _Signalled raised during that stop
-    makes it TERM and wait again (_stop), and one _Signalled passes on."""
+    makes it TERM and wait again (_stop), and one _Signalled passes on. A
+    refused TERM passes the refusal on in its place, the child not waited
+    for."""
     with wakeup() as armed:
         try:
             child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout,
@@ -1248,34 +1264,45 @@ def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
     """`run` on <args>, the fixtures under <bench_dir>/lens-bench/, the
     checkout the one <bench_dir> is in, each `claude -p` started through
     <runner>: the exit status. From the worktree's checkout on, an INT or
-    TERM raises _Signalled, which the cleanup turns into 130."""
+    TERM raises _Signalled, which the cleanup turns into 130. The install of
+    its INT and TERM handlers, their swap to "ignore" before the cleanup and
+    the restore of the previous ones after it each hold INT and TERM back
+    (stops_held), each previous handler's restore kept the moment it is
+    replaced: a stop landing in the install exits 130, one in the swap is
+    ignored, and one in the restore reaches the restored handler once both
+    are back. The cleanup itself starts git, so it runs unheld. Whatever
+    ends it, the previous handlers are back."""
     try:
         plan = _planned(args, bench_dir)
     except _Failed as failed:
         _complain(failed)
         return 1
     scratch = _Scratch(plan.repo)
-    previous = {sig: signal.signal(sig, _on_signal) for sig in (signal.SIGINT, signal.SIGTERM)}
-    try:
+    with contextlib.ExitStack() as restore:
         try:
-            _collect(plan, scratch, runner)
-            status = 0
-        except _Failed as failed:
-            _complain(failed)
-            status = 1
-        except _Exited as exited:
-            status = exited.args[0]
-        except OSError as error:
-            _complain(_Failed("%s: %s" % (error.filename, error.strerror)))
-            status = 1
-        except _Signalled:
-            status = 130
-    finally:
-        for sig in previous:
-            signal.signal(sig, signal.SIG_IGN)
-        scratch.clean()
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+            try:
+                with stops_held():
+                    for sig in STOP_SIGNALS:
+                        restore.callback(signal.signal, sig, signal.signal(sig, _on_signal))
+                _collect(plan, scratch, runner)
+                status = 0
+            except _Failed as failed:
+                _complain(failed)
+                status = 1
+            except _Exited as exited:
+                status = exited.args[0]
+            except OSError as error:
+                _complain(_Failed("%s: %s" % (error.filename, error.strerror)))
+                status = 1
+            except _Signalled:
+                status = 130
+        finally:
+            with stops_held():
+                for sig in STOP_SIGNALS:
+                    signal.signal(sig, signal.SIG_IGN)
+            scratch.clean()
+            with stops_held():
+                restore.close()
     return status
 
 

@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import stop
+from conftest import Interrupted, raise_interrupted, stop
 from orch.wakeup import Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
@@ -51,14 +51,6 @@ def do_nothing(signum, frame):
 
 class Boom(Exception):
     """What a test raises inside the context to leave it on an exception."""
-
-
-class Interrupted(BaseException):
-    """What a raising INT handler raises, as the lens bench's does."""
-
-
-def raise_interrupted(signum, frame):
-    raise Interrupted()
 
 
 def interrupted_on(monkeypatch, handler):
