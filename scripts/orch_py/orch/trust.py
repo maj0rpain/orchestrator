@@ -5,14 +5,14 @@ trusted-issue warning, and the issue trust rule, issue check and writer text
 autopilot's pickup trust step and candidates verdict read.
 
 The issue trust rule has one copy, authorship_check: a pure rule over an
-issue's four authorship fields - its author's login and association, its
-body's last editor and its title's latest renamer - that answers trusted or
-who made the issue untrusted, and starts no `gh` process. The issue check,
-issue_check, reads those fields through the gh adapter's issue_authorship and
-applies that rule; the attended reads' warning, autopilot's pickup trust step
-and the candidates verdict on a named issue call the issue check, and the
-candidates verdict on a listed issue applies the rule to the fields its
-listing row carries.
+issue's Authorship record, the gh adapter's - its author's login and
+association, its body's last editor and its title's latest renamer - that
+answers trusted or who made the issue untrusted, and starts no `gh` process.
+The issue check, issue_check, reads that record through the gh adapter's
+issue_authorship and applies that rule; the attended reads' warning,
+autopilot's pickup trust step and the candidates verdict on a named issue call
+the issue check, and the candidates verdict on a listed issue applies the rule
+to the record its listing row carries.
 
 A trusted comment is one whose authorAssociation is OWNER, MEMBER or
 COLLABORATOR (ADR-0057); every other comment is dropped, once per read, before
@@ -27,8 +27,8 @@ from typing import List, Mapping, NamedTuple, Optional, Sequence, TypeVar
 
 from orch.autopilot_session import autopilot_active
 from orch.common import warn
-from orch.gh import (GhFailed, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody,
-                     gh_reason)
+from orch.gh import (Authorship, GhFailed, ListedPr, MergedPr, MergedPrHead, OpenPr,
+                     OpenPrBody, gh_reason)
 
 ASSOCIATIONS = ("OWNER", "MEMBER", "COLLABORATOR")
 
@@ -67,15 +67,12 @@ class Untrusted(NamedTuple):
     what: str
 
 
-def authorship_check(author: str, association: str, editor: str,
-                     renamer: str) -> Optional[Untrusted]:
-    """The trust rule over an issue's authorship, reading nothing: None when
-    it is trusted, else who made it untrusted. <author> and <association> are
-    its author's login and association, <editor> its body's last editor and
-    <renamer> its title's latest renamer, each "" where GitHub answers
-    none."""
-    if association in ASSOCIATIONS:
+def authorship_check(authorship: Authorship) -> Optional[Untrusted]:
+    """The trust rule over an issue's <authorship>, reading nothing: None
+    when it is trusted, else who made it untrusted."""
+    if authorship.association in ASSOCIATIONS:
         return None
+    author, editor, renamer = authorship.author, authorship.editor, authorship.renamer
     body_ok = bool(editor) and editor != author
     title_ok = body_ok if not renamer else renamer != author
     if body_ok and title_ok:
@@ -94,8 +91,7 @@ def issue_check(gh, n: int) -> Optional[Untrusted]:
     authorship_check over its authorship as the gh adapter reads it. Raises
     GhFailed when the authorship read fails: a failed read is never
     trusted."""
-    author, association, editor, renamer = gh.issue_authorship(n)
-    return authorship_check(author, association, editor, renamer)
+    return authorship_check(gh.issue_authorship(n))
 
 
 def writer_text(subject: str, untrusted: Untrusted) -> str:
