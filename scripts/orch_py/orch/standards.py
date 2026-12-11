@@ -20,7 +20,7 @@ import re
 from typing import List, NamedTuple, Optional, Tuple
 
 from orch.common import (FENCE_DELIMITER, IN_FENCE, SPACE, SPACE_CLASS, fenced, file_lines,
-                         lines_of, read_raw, trim)
+                         lines_of, read_raw, trim, unfenced_lines)
 
 # A URL's scheme: a letter, then any letters, digits, +, . or -, then a colon.
 URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -93,9 +93,8 @@ def standards_heading_count(root: str, relative: str, heading: str) -> int:
     <heading>. Lines inside a fenced code block, blank ones and its
     delimiters too, are no headings."""
     rows = file_lines(os.path.join(root, relative))
-    return sum(1 for line, fence in zip(rows, fenced(rows))
-               if not fence and standards_is_heading(line)
-               and standards_heading_text(line) == heading)
+    return sum(1 for _, line in unfenced_lines(rows)
+               if standards_is_heading(line) and standards_heading_text(line) == heading)
 
 
 def standards_resolve(base: str, target: str) -> Optional[str]:

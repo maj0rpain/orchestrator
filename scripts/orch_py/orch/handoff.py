@@ -58,7 +58,7 @@ from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Seque
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, is_positive_int,
                          lines_of, lines_print, move_files_aside, read_raw, rm_f, stdout_write,
-                         temp_text_file, trim, warn)
+                         temp_text_file, trim, unfenced_lines, warn)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
@@ -95,7 +95,7 @@ def section_count(text: str, heading: str) -> int:
     """The number of lines of <text> exactly equal to <heading> outside any
     code fence."""
     lines = lines_of(text)
-    return sum(1 for line, fence in zip(lines, fenced(lines)) if not fence and line == heading)
+    return sum(1 for _, line in unfenced_lines(lines) if line == heading)
 
 
 # The `## Autopilot` block's keys, in the order its report checks them.
