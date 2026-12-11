@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.156
+
+The git adapter reads more plainly, with no change to any `orch:` message or
+to the reason a failed push gives. Each push command calls the adapter's
+failure runner directly, without a one-line wrapper. The "git gave no reason"
+fallback is spelled once, as `NO_GIT_REASON`, for the push reason, the dirty
+paths check, the claim list and the ticket rebase. The section comment over
+the discard sequence now says its steps answer git's status and stderr on a
+failure. The tests build a declined push through one shared helper, and a new
+test covers the ticket rebase's "git gave no reason" message.
+
 ## 7.3.155
 
 Three git failures now print git's own reason before their unchanged die or
