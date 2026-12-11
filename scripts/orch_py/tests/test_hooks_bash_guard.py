@@ -269,6 +269,48 @@ def test_a_pgrep_inside_a_heredoc_body_passes(command):
     assert guard(command) == ("", "", 0)
 
 
+# bash expands the substitutions in an unquoted-delimiter heredoc body, so
+# their pgrep or pkill word counts as unquoted (#5133).
+@pytest.mark.parametrize("command", [
+    "cat <<EOF\n$(pgrep x)\nEOF", "cat <<EOF\n`pgrep x`\nEOF", "cat <<EOF\n$(pkill x)\nEOF",
+    "cat <<EOF\n$(( $(pgrep -c x) + 1 ))\nEOF", "cat <<-EOF\n\t$(pgrep x)\n\tEOF",
+    "cat <<EOF\n$(echo a\npgrep x)\nEOF", "cat <<EOF \\\n$(pgrep x)\nEOF",
+    "cat <<A <<B\na\nA\n$(pgrep x)\nB", "cat <<A; cat <<B\na\nA\n$(pgrep x)\nB",
+    "cat <<A <<'B'\n$(pgrep x)\nA\nb\nB", "cat <<EOF; echo done\n$(pgrep x)\nEOF",
+    "cat <<EOF && pgrep x\n$(date)\nEOF", "cat <<EOF || pgrep x\n$(date)\nEOF",
+    "{ cat <<EOF; pgrep x; }\n$(date)\nEOF", "x=$(cat <<EOF\n$(pgrep x)\nEOF\n)",
+    "cat <<EOF\n$(pgrep x)", "cat <<EOF; pgrep x\n$(date)",
+    'cat <<EOF\na " b\n$(pgrep x)\nEOF', "cat <<EOF |\n$(pgrep x)\nEOF\ngrep y",
+    "cat <<EOF\nEO\\\nF\npgrep x",
+], ids=shown)
+def test_a_pgrep_or_pkill_word_in_an_unquoted_heredoc_body_substitution_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "cat <<EOF; cat\n$(date)\nEOF", "cat <<EOF\n$(date)\nEOF\ncat",
+    "cat <<EOF\n$(date\nEOF\ncat",
+], ids=shown)
+def test_a_reader_held_past_or_after_an_unquoted_heredoc_body_is_denied(command):
+    assert reason(guard(command)).startswith("This Bash call reads stdin")
+
+
+def test_the_reader_deny_on_a_heredoc_part_quotes_the_part_with_none_of_its_body():
+    assert "hang: 'cat | grep y <<EOF'." in reason(guard("cat | grep y <<EOF\n$(date)\nEOF"))
+
+
+@pytest.mark.parametrize("command", [
+    "cat <<EOF\na\\\nEOF\npgrep x\nEOF", "cat <<EOF |\n$(date)\nEOF\ncat",
+    "cat <<'EOF'\n$(pgrep x)\nEOF", 'cat <<"EOF"\n$(pgrep x)\nEOF',
+    "cat <<\\EOF\n$(pgrep x)\nEOF", 'cat <<E"O"F\n$(pgrep x)\nEOF',
+    "cat <<EOF\n\\$(pgrep x)\nEOF", "cat <<EOF\n\\`pgrep x\\`\nEOF", "cat <<EOF\npgrep x\nEOF",
+    'cat <<EOF\na " pgrep x\nEOF', "cat <<EOF\n$(date)\ncat\nEOF",
+    "cat <<'A' <<B\n$(pgrep x)\nA\nb\nB",
+], ids=shown)
+def test_a_quoted_escaped_or_plain_heredoc_body_passes(command):
+    assert guard(command) == ("", "", 0)
+
+
 LOOP = 'while read -r k; do\n  IFS= read -r value\n  echo "$k $value"\ndone < pairs.txt'
 
 
