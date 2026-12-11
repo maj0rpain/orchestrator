@@ -64,7 +64,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_writ
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
-from orch.git import Git, git_failed
+from orch.git import NO_GIT_REASON, Git, git_failed
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
@@ -731,7 +731,7 @@ def ticket_merge(git, root: str, text: str) -> None:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
                 % (wt_branch, parent), 3)
         said = failed.stderr.split("\n", 1)[0]
-        die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or "git gave no reason"))
+        die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or NO_GIT_REASON))
     if git_failed(git.merge_ff_only_at(parent_checkout, "refs/heads/" + wt_branch)):
         die("could not fast-forward %s to %s in %s" % (parent, wt_branch, parent_checkout))
 

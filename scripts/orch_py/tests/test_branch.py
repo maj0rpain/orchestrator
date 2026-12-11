@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, committed, died_of, git_repo, origin_clone, run_git
+from conftest import (AUTOPILOT_ONLY, committed, declined_push, died_of, git_repo, origin_clone,
+                      run_git)
 from orch.branch import branch_retire, discard_own_branch_work
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import FakeGit, Git
 
 B = "orch/12-foo"
 
@@ -65,8 +66,7 @@ DELETE = ("origin", "refs/heads/" + B)
 # The reason git_push_reason derives from a push origin's hook declined, and
 # that push's failure as git answers it, its ` ! ` ref line among git's lines.
 REJECTED = "! [remote rejected] %s (pre-receive hook declined)" % B
-DECLINED = GitFailure(1, "To origin\n %s\nerror: failed to push some refs to 'origin'\n"
-                      % REJECTED)
+DECLINED = declined_push(REJECTED)
 RERUN = "rerun orch.sh branch retire %s %s" % (B, NEW)
 
 
