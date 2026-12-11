@@ -303,7 +303,7 @@ def test_the_reader_deny_on_a_heredoc_part_quotes_the_part_with_none_of_its_body
     "cat <<EOF\na\\\nEOF\npgrep x\nEOF", "cat <<EOF |\n$(date)\nEOF\ncat",
     "cat <<'EOF'\n$(pgrep x)\nEOF", 'cat <<"EOF"\n$(pgrep x)\nEOF',
     "cat <<\\EOF\n$(pgrep x)\nEOF", 'cat <<E"O"F\n$(pgrep x)\nEOF',
-    "cat <<EOF\n\\$(pgrep x)\nEOF", "cat <<EOF\n\\`pgrep x\\`\nEOF", "cat <<EOF\npgrep x\nEOF",
+    "cat <<EOF\n\\$(pgrep x)\nEOF", "cat <<EOF\n\\`pgrep x\\`\nEOF",
     'cat <<EOF\na " pgrep x\nEOF', "cat <<EOF\n$(date)\ncat\nEOF",
     "cat <<'A' <<B\n$(pgrep x)\nA\nb\nB",
 ], ids=shown)

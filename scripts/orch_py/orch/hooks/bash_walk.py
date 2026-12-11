@@ -379,6 +379,16 @@ class _Held:
         it starts inside an open compound."""
         return test(self.part, self.unquoted, self.head, self.inside)
 
+    def open_body(self) -> None:
+        """Counts one more of its heredoc bodies as open."""
+        self.bodies += 1
+
+    def end_body(self, code: str) -> None:
+        """Ends one of its open heredoc bodies, joining the body's
+        substitution <code> to its unquoted text."""
+        self.unquoted += code
+        self.bodies -= 1
+
 
 class _Heredoc:
     """A heredoc opened on a line: its delimiter word, whether tabs are
@@ -491,7 +501,7 @@ class _Walk:
         for heredoc in self.heredocs:
             if heredoc.held is None:
                 heredoc.held = held
-                held.bodies += 1
+                held.open_body()
         if held.bodies or self.held:
             self.held.append(held)
             return False
@@ -506,8 +516,7 @@ class _Walk:
         if heredoc.held is None:
             self.code += heredoc.code()
             return False
-        heredoc.held.unquoted += heredoc.code()
-        heredoc.held.bodies -= 1
+        heredoc.held.end_body(heredoc.code())
         while self.held and not self.held[0].bodies:
             if self.held.pop(0).call(self.test):
                 return True
