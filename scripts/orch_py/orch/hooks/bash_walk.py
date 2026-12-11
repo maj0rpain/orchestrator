@@ -2,17 +2,18 @@
 of its own because its concept is the walker (#2085).
 
 walk splits a command into parts - on `;`, `&&`, `||` and newlines, outside
-single and double quotes and outside heredoc bodies; an unquoted `#` at a word
-start (a line's start that no backslash continuation joined, the part's
-start, or right after an unescaped blank or one of `;&|()`; the part, and so
-its last character, carries over a line continuation) ends its line - and
-calls a test with each part, its unquoted text (the part with every quoted
-span, quotes included, replaced by a space, except that the text of a command
-substitution inside double quotes is kept as code, as bash runs it), its head
-and whether it starts inside an open compound command. The head
-is the part's text before its first unquoted single `|` (a `|&` counts as that
-`|`; the head holds neither), or the whole part when it holds none, also across
-a trailing-`|` line continuation.
+single and double quotes and outside heredoc bodies, whose substitution code
+joins the part holding the `<<` (see below); an unquoted `#` at a word start
+(a line's start that no backslash continuation joined, the part's start, or
+right after an unescaped blank or one of `;&|()`; the part, and so its last
+character, carries over a line continuation) ends its line - and calls a test
+with each part, its unquoted text (the part with every quoted span, quotes
+included, replaced by a space, except that the text of a command substitution
+inside double quotes or in an unquoted heredoc body is kept as code, as bash
+runs it), its head and whether it starts inside an open compound command.
+The head is the part's text before its first unquoted single `|` (a `|&`
+counts as that `|`; the head holds neither), or the whole part when it holds
+none, also across a trailing-`|` line continuation.
 
 An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
 included, opens a substitution frame, closed by its matching `)` or the next
@@ -24,10 +25,11 @@ characters go into the unquoted text, its backticks as `$( ` and ` ) ` and each
 newline as `;`, while a quoted span inside it is replaced by a space, its own
 substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
 and `|` are plain characters, so a heredoc body or a comment inside a
-double-quoted substitution is read as code: an accepted false deny. Two
-accepted false negatives beside it. A `)` in such a comment or heredoc body
-closes the frame early, so the double quote resumes and the code after it
-reads as quoted text (`echo "$(echo a # )` newline `pgrep x)"`). And a `case`
+substitution inside double quotes or an unquoted heredoc body (see below) is
+read as code: an accepted false deny. Two accepted false negatives beside it.
+A `)` in such a comment or heredoc body closes the frame early, so the double
+quote or the heredoc body text resumes and the code after it reads as quoted
+text or body text (`echo "$(echo a # )` newline `pgrep x)"`). And a `case`
 in command position there - a body line starting `case`, or one after a `;`
 in a comment - makes a later `)` that follows a word on its line end a case
 pattern, so the frame stays open and the rest of the command can be read
@@ -52,9 +54,31 @@ A heredoc delimiter follows bash's word rule (the whole shell word after `<<`
 or `<<-`, quotes removed), and a `<<` inside arithmetic - while the depth
 carried across parts (each one's `((` minus `))`, stopped at 0 at a split)
 plus the current part's count is above 0 - is a shift and opens no heredoc.
+Every heredoc a line opens is queued in order, with its own word, `<<-` flag
+and quotedness (a word holding any `'`, `"` or `\\` is quoted), and their
+bodies are read in turn from the next line on, each by its own rule (#5133).
+Each body line is matched against the current heredoc's terminator before it
+is read: after `<<-` strips the tabs of its first physical line and, in an
+unquoted body, after each physical line ending in an unescaped backslash is
+joined to the next, as bash joins them. A quoted body is skipped whole, as
+bash expands nothing in it. An unquoted body is read like double-quoted text
+in which `"` is a plain character: a backslash escapes, and a `$(` or backtick
+opens a substitution frame, its code kept as a double-quoted substitution's
+is, each newline in it written as `;`; the frame carries across body lines,
+and the terminator closes any frame still open. Body text outside a
+substitution stays out of the unquoted text, so no body line is ever a part
+or a head. The body's code joins the unquoted text of the part holding the
+`<<`, never its text, so that part's test call waits for its last body's
+terminator, and every later part of its line is held with it, so the test
+calls keep their order on the line; each part's open-compound and arithmetic
+bookkeeping is still done at its split. A part that a backslash continuation
+or a trailing `|` carries past the `<<` line goes on past the terminator. The
+walk's end is the terminator of every body still open, as bash reads
+end-of-file.
 
 The walker began as a port of the bash walker, character by character, and
-now also reads double-quoted substitutions as code (#5077). It is not built on
+now also reads double-quoted substitutions (#5077) and unquoted heredoc
+bodies' substitutions (#5133) as code. It is not built on
 shlex, which knows no heredocs or compound commands and would change which
 commands the hook denies. No external command.
 """
@@ -98,15 +122,22 @@ _BACKTICK = "`"
 # neighbouring parenthesis into a `((` or `))`, which reads as arithmetic.
 _BACKTICK_OPENER = "$( "
 _BACKTICK_CLOSER = " ) "
+# The frame an unquoted heredoc body is read in: text, read like double-quoted
+# text except that `"` is a plain character, which no character closes.
+_BODY = "<<"
+# The frames whose characters stay out of the unquoted text.
+_TEXT_FRAMES = frozenset(_QUOTES + (_BODY,))
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
-# single quotes, inside double quotes, inside a `$(` and inside backticks.
+# single quotes, inside double quotes, inside a `$(`, inside backticks and in
+# an unquoted heredoc body.
 _RUNS = {
     "": re.compile(r"""[^'"\\#;&|<]+"""),
     "'": re.compile(r"[^']+"),
     '"': re.compile(r'[^"\\$`]+'),
     _PAREN: re.compile(r"""[^'"\\`()]+"""),
     _BACKTICK: re.compile(r"""[^'"\\`]+"""),
+    _BODY: re.compile(r"[^\\$`]+"),
 }
 
 # The reserved words that open a compound, each with its letter on the open
@@ -143,9 +174,10 @@ def heredoc_word(text: str):
     """The heredoc delimiter at the start of <text> (the text after `<<`),
     read as bash's whole shell word: after `-` and blanks, unquoted
     characters other than blanks and `;&|<>()`, single- and double-quoted
-    spans and backslash escapes, with quotes removed. A pair of the word and
-    whether tabs are stripped (`<<-`), or None when no character forms a word
-    (an empty quoted word is a word)."""
+    spans and backslash escapes, with quotes removed. A triple of the word,
+    whether tabs are stripped (`<<-`) and whether the delimiter is quoted
+    (holds any `'`, `"` or `\\`, so bash expands nothing in the body), or None
+    when no character forms a word (an empty quoted word is a word)."""
     strip = text[:1] == "-"
     if strip:
         text = text[1:]
@@ -182,7 +214,8 @@ def heredoc_word(text: str):
             j += 1
     if j == 0:
         return None
-    return word, strip
+    quoted = any(ch in text[:j] for ch in "'\"\\")
+    return word, strip, quoted
 
 
 class _Compounds:
@@ -329,44 +362,174 @@ class _Compounds:
             self._function = 1
 
 
+class _Held:
+    """A part's test call, held back while the bodies of the heredocs it opened
+    are read, or while an earlier part's is held: the part, its unquoted text,
+    to which each body's substitution code joins, its head, whether it starts
+    inside an open compound, and the count of its bodies still open."""
+
+    def __init__(self, part: str, unquoted: str, head: str, inside: bool):
+        self.part = part
+        self.unquoted = unquoted
+        self.head = head
+        self.inside = inside
+        self.bodies = 0
+
+    def call(self, test: Test) -> bool:
+        """Calls <test> with the part, its unquoted text, its head and whether
+        it starts inside an open compound."""
+        return test(self.part, self.unquoted, self.head, self.inside)
+
+    def open_body(self) -> None:
+        """Counts one more of its heredoc bodies as open."""
+        self.bodies += 1
+
+    def end_body(self, code: str) -> None:
+        """Ends one of its open heredoc bodies, joining the body's
+        substitution <code> to its unquoted text."""
+        self.unquoted += code
+        self.bodies -= 1
+
+
+class _Heredoc:
+    """A heredoc opened on a line: its delimiter word, whether tabs are
+    stripped (`<<-`), its body's reader (None for a quoted delimiter, whose
+    body is skipped whole) and the held call of the part holding its `<<`,
+    None until that part splits."""
+
+    def __init__(self, word: str, strip: bool, quoted: bool):
+        self.word = word
+        self.strip = strip
+        self.reader = None if quoted else _Walk.body_reader()
+        self.held = None
+
+    def body_line(self, lines: list, k: int):
+        """The body line starting at physical line <k> of <lines>, and the
+        index after it: tabs stripped from its first physical line under
+        `<<-`, then, in an unquoted body, each physical line ending in an
+        unescaped backslash joined to the next, the backslash and newline
+        removed, as bash joins them."""
+        line = lines[k]
+        if self.strip:
+            line = line.lstrip("\t")
+        k += 1
+        while self.reader is not None and k < len(lines) and _continues(line):
+            line = line[:-1] + lines[k]
+            k += 1
+        return line, k
+
+    def read(self, line: str) -> None:
+        """Reads body <line>, and the newline after it, in an unquoted body."""
+        if self.reader is not None:
+            self.reader.read_line(line)
+            self.reader.newline()
+
+    def code(self) -> str:
+        """The body's substitution code, as unquoted text: "" for a quoted
+        body."""
+        return "" if self.reader is None else self.reader.unquoted
+
+
+def _continues(line: str) -> bool:
+    """Whether <line> ends in an unescaped backslash, which joins the next
+    line to it."""
+    return (len(line) - len(line.rstrip("\\"))) % 2 == 1
+
+
 class _Walk:
-    """One walk's state: the part being read, its unquoted text and head,
-    where the part's last backslash escape ended, the arithmetic depth and the
-    open compounds carried across parts, how much of the part's unquoted text
-    the open compounds have read, whether the part starts inside an open
-    compound, and the frames open, innermost last - quotes, and the
-    substitutions inside double quotes - each with the count of open
-    compounds once its opener was read."""
+    """One walk's state: the part being read, its unquoted text and head, the
+    substitution code of the heredoc bodies it opened that have ended, where
+    the part's last backslash escape ended, the arithmetic depth and the open
+    compounds carried across parts, how much of the part's unquoted text the
+    open compounds have read, whether the part starts inside an open
+    compound, the frames open, innermost last - quotes, a body reader's
+    heredoc body, and the substitutions inside double quotes or a body - each
+    with the count of open compounds once its opener was read, whether the line before ended in a backslash
+    continuation, the heredocs opened whose bodies have not ended, in order,
+    and the test calls held, in order."""
 
     def __init__(self, test: Test):
         self.test = test
         self.part = ""
         self.unquoted = ""
         self.head = None
+        self.code = ""
         self.escape_end = None
         self.arith = 0
         self.compounds = _Compounds()
         self.scanned = 0
         self.starts_inside = False
         self.frames = []
+        self.joined = False
+        self.heredocs = []
+        self.held = []
 
-    def call(self) -> bool:
-        """Calls the test with the part, its unquoted text, its head (the
-        captured head when one was set, else the whole part) and whether it
-        starts inside an open compound, the open compounds having been
-        updated from the whole part just before the call; then clears the part
-        and carries its arithmetic count into the depth, stopped at 0."""
+    @classmethod
+    def body_reader(cls) -> _Walk:
+        """A walker that reads an unquoted heredoc body line by line: it
+        starts inside a _BODY frame, which no character closes, so it never
+        splits a part or calls a test, and its unquoted text holds only the
+        body's substitution code."""
+        reader = cls(None)
+        reader.open_frame(_BODY, "", " ")
+        return reader
+
+    def split(self) -> _Held:
+        """Ends the part, returning its test call: the part, its unquoted text
+        with the code of its ended bodies, its head (the captured head when
+        one was set, else the whole part) and whether it starts inside an open
+        compound, the open compounds having been updated from the whole part
+        just before. Then clears the part and carries its arithmetic count
+        into the depth, stopped at 0."""
         head = self.part if self.head is None else self.head
         self.head = None
         self.scan()
         self.compounds.end_part()
-        hit = self.test(self.part, self.unquoted, head, self.starts_inside)
+        held = _Held(self.part, self.unquoted + self.code, head, self.starts_inside)
         self.starts_inside = bool(self.compounds.open)
         self.arith = max(0, self.arith + arith_count(self.unquoted))
-        self.part = self.unquoted = ""
+        self.part = self.unquoted = self.code = ""
         self.scanned = 0
         self.escape_end = None
-        return hit
+        return held
+
+    def call(self) -> bool:
+        """Ends the part and calls the test with it, unless the part opened a
+        heredoc whose body is still to be read or a call before it is held,
+        in which case the call is held too; True when the test ended the
+        walk."""
+        held = self.split()
+        for heredoc in self.heredocs:
+            if heredoc.held is None:
+                heredoc.held = held
+                held.open_body()
+        if held.bodies or self.held:
+            self.held.append(held)
+            return False
+        return held.call(self.test)
+
+    def end_body(self, heredoc: _Heredoc) -> bool:
+        """Ends <heredoc>'s body: its substitution code joins the unquoted
+        text of the part holding its `<<` (the part being read when that one
+        has not split yet), and every held call that is now complete, with
+        every call before it, is made in order. True when a test ended the
+        walk."""
+        if heredoc.held is None:
+            self.code += heredoc.code()
+            return False
+        heredoc.held.end_body(heredoc.code())
+        while self.held and not self.held[0].bodies:
+            if self.held.pop(0).call(self.test):
+                return True
+        return False
+
+    def newline(self) -> None:
+        """Adds a newline read inside an open frame: inside a substitution, a
+        separator, written as `;` so the whole substitution reads as one line
+        of code."""
+        self.part += "\n"
+        if self.frame() not in _TEXT_FRAMES:
+            self.unquoted += ";"
 
     def scan(self) -> None:
         """Updates the open compounds with the part's unquoted text added
@@ -411,10 +574,10 @@ class _Walk:
 
     def read_quoted(self, line: str, i: int) -> int:
         """Reads the character at <i> of <line> that no run took inside a
-        quote frame, and returns the index after what it took: a backslash
-        escape inside double quotes, the closing quote, a `$(` or backtick
-        inside double quotes, which opens a substitution frame, or a `$`
-        that opens none."""
+        text frame, and returns the index after what it took: a backslash
+        escape inside double quotes or a heredoc body, the closing quote, a
+        `$(` or backtick inside double quotes or a heredoc body, which opens a
+        substitution frame, or a `$` that opens none."""
         c = line[i]
         if c == "\\":
             self.part += line[i:i + 2]
@@ -469,107 +632,119 @@ class _Walk:
         escaped = self.escape_end == len(self.part)
         return self.part[-1] in _COMMENT_AFTER and not escaped
 
-    def run(self, command: str) -> bool:
-        heredoc_end = None
-        strip_tabs = False
-        # Whether the line before ended in a backslash continuation, which
-        # joins this line to it with no word break.
-        joined = False
+    def read_line(self, line: str) -> bool:
+        """Reads physical <line> up to its end or its comment, splitting parts
+        and queueing each heredoc it opens; True when a test ended the
+        walk."""
+        line_start = not self.joined
+        continued = False
         run_match = _RUN_MATCH
-        quotes = _QUOTES_SET
         frames = self.frames
-        for line in command.split("\n"):
-            if heredoc_end is not None:
-                if strip_tabs:
-                    line = line.lstrip("\t")
-                if line == heredoc_end:
-                    heredoc_end = None
+        n = len(line)
+        i = 0
+        while i < n:
+            frame = frames[-1][0] if frames else ""
+            run = run_match[frame](line, i)
+            if run:
+                chunk = run.group()
+                self.part += chunk
+                if frame not in _TEXT_FRAMES:
+                    self.unquoted += chunk
+                i = run.end()
                 continue
-            n = len(line)
-            i = 0
-            continued = False
-            while i < n:
-                frame = frames[-1][0] if frames else ""
-                run = run_match[frame](line, i)
-                if run:
-                    chunk = run.group()
-                    self.part += chunk
-                    if frame not in quotes:
-                        self.unquoted += chunk
-                    i = run.end()
-                    continue
-                c = line[i]
-                if frame in quotes:
-                    i = self.read_quoted(line, i)
-                    continue
-                if c in quotes:
-                    self.open_frame(c, c, " ")
-                elif c == "\\":
-                    if i + 1 >= n:
-                        continued = True
-                        i += 2
-                        continue
-                    pair = line[i:i + 2]
-                    self.part += pair
-                    self.unquoted += pair
-                    self.escape_end = len(self.part)
-                    i += 2
-                    continue
-                elif frame:
-                    self.read_substitution(c)
-                elif c == "#":
-                    if self.comment_starts(i == 0 and not joined):
-                        break
-                    self.part += c
-                    self.unquoted += c
-                elif c == ";":
-                    if self.call():
-                        return True
-                elif c in "&|":
-                    if i + 1 < n and line[i + 1] == c:
-                        if self.call():
-                            return True
-                        i += 2
-                        continue
-                    if c == "|" and self.head is None:
-                        self.head = self.part
-                    self.part += c
-                    self.unquoted += c
-                elif c == "<":
-                    if line.startswith("<<<", i):
-                        self.part += "<<<"
-                        self.unquoted += "<<<"
-                        i += 3
-                        continue
-                    if not line.startswith("<<", i):
-                        self.part += c
-                        self.unquoted += c
-                        i += 1
-                        continue
-                    if self.arith + arith_count(self.unquoted) <= 0:
-                        found = heredoc_word(line[i + 2:])
-                        if found is not None:
-                            heredoc_end, strip_tabs = found
-                    self.part += "<<"
-                    self.unquoted += "<<"
-                    i += 2
-                    continue
-                else:
-                    self.part += c
-                    self.unquoted += c
-                i += 1
-            joined = continued
-            if continued or (not frames and self.part.rstrip(SPACE).endswith("|")):
+            c = line[i]
+            if frame in _TEXT_FRAMES:
+                i = self.read_quoted(line, i)
                 continue
-            if not frames:
+            if c in _QUOTES_SET:
+                self.open_frame(c, c, " ")
+            elif c == "\\":
+                if i + 1 >= n:
+                    continued = True
+                    break
+                pair = line[i:i + 2]
+                self.part += pair
+                self.unquoted += pair
+                self.escape_end = len(self.part)
+                i += 2
+                continue
+            elif frame:
+                self.read_substitution(c)
+            elif c == "#":
+                if self.comment_starts(i == 0 and line_start):
+                    break
+                self.part += c
+                self.unquoted += c
+            elif c == ";":
                 if self.call():
                     return True
+            elif c in "&|":
+                if i + 1 < n and line[i + 1] == c:
+                    if self.call():
+                        return True
+                    i += 2
+                    continue
+                if c == "|" and self.head is None:
+                    self.head = self.part
+                self.part += c
+                self.unquoted += c
+            elif c == "<":
+                i = self.read_redirect(line, i)
+                continue
             else:
-                # A newline inside a substitution is a separator, written as
-                # `;` so the whole substitution reads as one line of code.
-                self.part += "\n"
-                if frames[-1][0] not in quotes:
-                    self.unquoted += ";"
+                self.part += c
+                self.unquoted += c
+            i += 1
+        self.joined = continued
+        return False
+
+    def read_redirect(self, line: str, i: int) -> int:
+        """Reads the unquoted `<` at <i> of <line>, and returns the index after
+        what it took: a `<<<`, a `<<`, which queues a heredoc unless it is a
+        shift inside arithmetic, or a single `<`."""
+        if line.startswith("<<<", i):
+            self.add("<<<")
+            return i + 3
+        if not line.startswith("<<", i):
+            self.add("<")
+            return i + 1
+        if self.arith + arith_count(self.unquoted) <= 0:
+            found = heredoc_word(line[i + 2:])
+            if found is not None:
+                self.heredocs.append(_Heredoc(*found))
+        self.add("<<")
+        return i + 2
+
+    def run(self, command: str) -> bool:
+        """Walks <command> line by line. After a line that opened heredocs,
+        their bodies are read in turn, each line matched against the current
+        heredoc's terminator before it is read; the walk's end is the
+        terminator of every body still open. True when a test ended the
+        walk."""
+        lines = command.split("\n")
+        k = 0
+        while k < len(lines):
+            if self.heredocs:
+                heredoc = self.heredocs[0]
+                line, k = heredoc.body_line(lines, k)
+                if line != heredoc.word:
+                    heredoc.read(line)
+                elif self.end_body(self.heredocs.pop(0)):
+                    return True
+                continue
+            line = lines[k]
+            k += 1
+            if self.read_line(line):
+                return True
+            if self.joined or (not self.frames and self.part.rstrip(SPACE).endswith("|")):
+                continue
+            if self.frames:
+                self.newline()
+            elif self.call():
+                return True
+        while self.heredocs:
+            if self.end_body(self.heredocs.pop(0)):
+                return True
         return self.call()
 
 
