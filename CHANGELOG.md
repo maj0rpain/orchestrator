@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.166
+
+audit: `orch.sh help` now says `audit report` is refused when the ranked file or an area file it cites does not hold together, and that `audit file` matches an open issue holding the title trimmed. The audit skills' report step says to fix a refusal in the file it names. `area_load` names its line and block numbers apart, and the duplicated `audit file` and `issue publish` tests are parametrized. Behaviour is unchanged.
+
 ## 7.3.165
 
 Standards tests: each Standards resolution case - every declared-entry refusal, the no-entries rejection, the two-hop crawl and the declaration - is pinned once, as a `Resolution` record in the Standards module's tests; the `review standards` tests keep the `Standards: none` line and one rejection dying with its whole `orch:` line. The doctor CHECKS script names its arguments. No behaviour changes.
