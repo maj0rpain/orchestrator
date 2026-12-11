@@ -14,8 +14,9 @@ exactly one decision, in this order:
      every permission mode. `pgrep -f x` in a wait loop matches the polling
      shell's own command line, so the loop never ends; `pkill -f x` kills
      that shell. A word inside a `$(...)` or backtick substitution within
-     double quotes counts as unquoted, as bash runs it (#5077). The walk
-     goes on past a stdin reader looking for one.
+     double quotes (#5077) or in an unquoted-delimiter heredoc body (#5133)
+     counts as unquoted, as bash runs it; a quoted-delimiter body is still
+     text. The walk goes on past a stdin reader looking for one.
   2. else deny, when a part is a plain stdin read (is_reader), naming the
      first such part, under any mode but bypassPermissions: nothing will feed
      it, so it would hang. A part that starts inside an open compound command
