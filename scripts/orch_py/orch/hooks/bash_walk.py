@@ -25,10 +25,11 @@ characters go into the unquoted text, its backticks as `$( ` and ` ) ` and each
 newline as `;`, while a quoted span inside it is replaced by a space, its own
 substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
 and `|` are plain characters, so a heredoc body or a comment inside a
-double-quoted substitution is read as code: an accepted false deny. Two
-accepted false negatives beside it. A `)` in such a comment or heredoc body
-closes the frame early, so the double quote resumes and the code after it
-reads as quoted text (`echo "$(echo a # )` newline `pgrep x)"`). And a `case`
+substitution inside double quotes or an unquoted heredoc body (see below) is
+read as code: an accepted false deny. Two accepted false negatives beside it.
+A `)` in such a comment or heredoc body closes the frame early, so the double
+quote or the heredoc body text resumes and the code after it reads as quoted
+text or body text (`echo "$(echo a # )` newline `pgrep x)"`). And a `case`
 in command position there - a body line starting `case`, or one after a `;`
 in a comment - makes a later `)` that follows a word on its line end a case
 pattern, so the frame stays open and the rest of the command can be read
