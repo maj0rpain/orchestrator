@@ -129,22 +129,27 @@ def ticket_facts_require_parent(git, facts: TicketFacts) -> None:
 
 
 def ticket_branch_merged(git, branch: str) -> bool:
-    """Whether ticket branch <branch> records a forked-from branch and is an
-    ancestor of it - the one merged check. Both are named in full, so a tag
-    of either name is never taken for the branch (#2337)."""
+    """Whether ticket branch <branch> records a forked-from branch and is
+    merged into it, as _merged_into answers."""
     parent = branch_record(git, branch).ticket_parent
-    return parent is not None and git.is_ancestor("refs/heads/" + branch,
-                                                  "refs/heads/" + parent)
+    return parent is not None and _merged_into(git, branch, parent)
+
+
+def _merged_into(git, branch: str, parent: str) -> bool:
+    """Whether <branch> is an ancestor of <parent>, both named in full, so a
+    tag of either name is never taken for the branch (#2337) - the one
+    merged check."""
+    return git.is_ancestor("refs/heads/" + branch, "refs/heads/" + parent)
 
 
 def ticket_branch_merged_or_die(git, branch: str, what: str) -> None:
     """Dies unless ticket_branch_merged holds, shared by ticket-worktree
-    remove and ticket close. Each refusal ends "pass --unmerged to <what>",
-    <what> naming the command's act."""
+    remove and ticket close, reading <branch>'s record once. Each refusal
+    ends "pass --unmerged to <what>", <what> naming the command's act."""
     parent = branch_record(git, branch).ticket_parent
     if parent is None:
         die("branch %s records no forked-from branch - pass --unmerged to %s" % (branch, what))
-    if not ticket_branch_merged(git, branch):
+    if not _merged_into(git, branch, parent):
         die("branch %s is not merged into %s - merge it first, or pass --unmerged to %s"
             % (branch, parent, what))
 
