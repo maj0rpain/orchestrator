@@ -67,7 +67,7 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     stop's handler raising cannot skip the undo, and its stop still passes
     on. A raising handler for another signal, or for a stop another thread
     takes, can still fire between two tries, or in ExitStack between taking
-    an undo and running it, and skip the rest."""
+    an undo and running it, and skip the rest; the hold still ends."""
     undo = contextlib.ExitStack()
     held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
@@ -81,25 +81,29 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
         # retry repeats no undo, as ExitStack pops each callback as it runs.
         first: Optional[BaseException] = None
         closed = False
-        while not closed:
+        try:
+            while not closed:
+                try:
+                    signal.pthread_sigmask(signal.SIG_BLOCK, held)
+                    undo.close()
+                    closed = True
+                # Every exception, a stop among them, is passed on once the
+                # undo has run: the first is kept and the close tried again.
+                except BaseException as error:
+                    if first is None:
+                        first = error
+        # The hold ends also when a raise escapes the retries, as one between
+        # two tries does, and the first exception caught still passes on.
+        finally:
             try:
-                signal.pthread_sigmask(signal.SIG_BLOCK, held)
-                undo.close()
-                closed = True
-            # Every exception, a stop among them, is passed on once the undo
-            # has run: the first is kept and the close tried again.
+                signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+            # A stop held back during the close raises as the hold ends: it
+            # passes on only when the close caught nothing.
             except BaseException as error:
                 if first is None:
                     first = error
-        try:
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
-        # A stop held back during the close raises as the hold ends: it
-        # passes on only when the close caught nothing.
-        except BaseException as error:
-            if first is None:
-                first = error
-        if first is not None:
-            raise first
+            if first is not None:
+                raise first
 
 
 class Wakeup:

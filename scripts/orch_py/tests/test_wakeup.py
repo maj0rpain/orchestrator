@@ -17,7 +17,7 @@ import pytest
 
 from conftest import SIGNALS, Interrupted, raise_interrupted, raised_before, stop
 from orch import wakeup
-from orch.wakeup import Wakeup
+from orch.wakeup import STOP_SIGNALS, Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
 # A sleep's seconds no stop test should come near: a stopped sleep returns
@@ -91,28 +91,36 @@ def open_fds():
     return sorted(os.listdir("/dev/fd"))
 
 
+def blocked():
+    """The signals blocked on this thread."""
+    return signal.pthread_sigmask(signal.SIG_BLOCK, ())
+
+
 @pytest.fixture(autouse=True)
 def handlers():
     """Do-nothing INT and TERM handlers, the way the watch installs them,
-    with the process's wakeup fd and INT, TERM and SIGCHLD handlers put back
-    after the test."""
-    saved = {signum: signal.getsignal(signum)
-             for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGCHLD)}
+    with the process's wakeup fd, signal mask and INT, TERM, SIGCHLD and
+    SIGUSR1 handlers put back after the test."""
+    saved = {signum: signal.getsignal(signum) for signum
+             in (signal.SIGINT, signal.SIGTERM, signal.SIGCHLD, signal.SIGUSR1)}
     saved_fd = current_wakeup_fd()
+    saved_mask = blocked()
     signal.signal(signal.SIGINT, do_nothing)
     signal.signal(signal.SIGTERM, do_nothing)
     yield
+    # The mask goes back first, so a stop it held lands on a do-nothing handler.
+    signal.pthread_sigmask(signal.SIG_SETMASK, saved_mask)
     signal.set_wakeup_fd(saved_fd)
     for signum, handler in saved.items():
         signal.signal(signum, handler)
 
 
-def stops_at(numbers, passed):
+def stops_at(signum, numbers, passed):
     """The trace and profile functions for a Wakeup's leave that count, in
     <passed>, each point of the wakeup module's own frames where the
     interpreter may run a pending signal's handler - a frame's first
     instruction on entry or resume, the one after a call, a backward jump -
-    and raise a real INT at each point whose number, from 0, is in
+    and raise a real <signum> at each point whose number, from 0, is in
     <numbers>: one that lands there, held back by any hold then in place.
     Wakeup.__exit__'s frame is left out: it is the residual window before
     the leave reaches held_steps. A raise in a trace function switches
@@ -140,7 +148,7 @@ def stops_at(numbers, passed):
         if last_opname is None or last_opname.startswith("CALL") or backward:
             passed.append(instruction)
             if len(passed) - 1 in numbers:
-                signal.raise_signal(signal.SIGINT)
+                signal.raise_signal(signum)
         return opcode
 
     def call(frame, event, arg):
@@ -163,15 +171,14 @@ def stops_at(numbers, passed):
     return call, rearm
 
 
-def changed_by_leaving(numbers, before_entering):
-    """Whether a Wakeup left with an INT landing at each point of its leave
-    whose number is in <numbers> (stops_at's) leaves the wakeup fd, the
-    SIGCHLD handler or the open fds other than as they were before it was
-    entered, and the number of points that leave passed."""
-    fds = open_fds()
+def leave_with(signum, numbers):
+    """Enters and leaves a Wakeup with a real <signum>, its handler raising,
+    landing at each point of the leave whose number is in <numbers>
+    (stops_at's), the Interrupted that passes on caught, and returns the
+    number of points that leave passed."""
     passed = []
-    trace, profile = stops_at(numbers, passed)
-    signal.signal(signal.SIGINT, raise_interrupted)
+    trace, profile = stops_at(signum, numbers, passed)
+    signal.signal(signum, raise_interrupted)
     with contextlib.suppress(Interrupted):
         try:
             with Wakeup():
@@ -180,8 +187,18 @@ def changed_by_leaving(numbers, before_entering):
         finally:
             sys.setprofile(None)
             sys.settrace(None)
+    return len(passed)
+
+
+def changed_by_leaving(numbers, before_entering):
+    """Whether a Wakeup left with an INT landing at each point of its leave
+    whose number is in <numbers> (stops_at's) leaves the wakeup fd, the
+    SIGCHLD handler or the open fds other than as they were before it was
+    entered, and the number of points that leave passed."""
+    fds = open_fds()
+    points = leave_with(signal.SIGINT, numbers)
     left = (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds())
-    return left != (*before_entering, fds), len(passed)
+    return left != (*before_entering, fds), points
 
 
 def timed(call):
@@ -407,3 +424,15 @@ def test_two_ints_landing_anywhere_in_leaving_past_its_residual_window_restore_e
     changed = next((pair for pair in pairs if changed_by_leaving(pair, previous)[0]), None)
 
     assert changed is None
+
+
+def test_another_signals_raise_anywhere_in_leaving_leaves_int_and_term_unblocked():
+    still_held = {}
+    for point in range(leave_with(signal.SIGUSR1, ())):
+        leave_with(signal.SIGUSR1, (point,))
+        held = blocked() & STOP_SIGNALS
+        if held:
+            still_held[point] = held
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+
+    assert still_held == {}
