@@ -5,9 +5,12 @@ wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
 a checkout with nothing to crawl, every declared-entry refusal and the
 no-entries rejection, a rejection coming back as a value rather than a death.
-The other resolution cases are pinned through `review standards`, in
-test_review_standards.py, beside the line it prints and its death; doctor's
-report lines built from the record are test_doctor.py's."""
+Last, the import graph, checked by what a fresh interpreter prints: the
+Standards module and doctor's loading without the review noun, and doctor's
+Standards check running without it. The other resolution cases are pinned
+through `review standards`, in test_review_standards.py, beside the line it
+prints and its death; doctor's report lines built from the record are
+test_doctor.py's."""
 from __future__ import annotations
 
 import os
