@@ -87,8 +87,9 @@ SETUP_REMEDY = "see docs/repo-setup.md under the plugin root"
 class Doctor:
     """One run's reporter, its counters, and the probe's answers. <env> is
     the environment the tools are looked for on (its PATH); <git> the
-    checkout at <root>; <pin> the repo pin; <gh_of> the gh adapter, made at
-    first use; <plugin> the plugin root the run reports from."""
+    checkout at <root>; <pin> the repo pin; <gh_of> the gh adapter's maker,
+    adapter_of's, which makes it at first use; <plugin> the plugin root the
+    run reports from."""
 
     def __init__(self, env: Mapping[str, str], git, root: str, pin: RepoPin,
                  gh_of: Callable[[], object], plugin: str = PLUGIN_ROOT) -> None:
@@ -100,7 +101,6 @@ class Doctor:
         # The known host check_host detected; None for none, or one it does not know.
         self.host: Optional[Host] = None
         self._gh_of = gh_of
-        self._gh_adapter = None
         self.oks = self.warns = self.fails = self.groups = 0
         self.gh_skipped = 0
         # "ok", or the reason GitHub could not be asked; "" until probed.
@@ -179,9 +179,7 @@ class Doctor:
 
     @property
     def gh(self):
-        if self._gh_adapter is None:
-            self._gh_adapter = self._gh_of()
-        return self._gh_adapter
+        return self._gh_of()
 
     def probe_gh(self) -> None:
         """Asks GitHub at most once, and only when something needs it: gh's

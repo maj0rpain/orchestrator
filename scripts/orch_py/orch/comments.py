@@ -1,9 +1,10 @@
 """The Comments module, holding what the issue, finding-triage, review-pass
 and pr nouns, the issue timeline and the ticket module's `ticket retire` (run
 by spec-review apply) use: the one reader of an issue's or a PR's trusted
-comments, in a dying form and one that hands its failure back, the rendered
-shape every comments read writes, the rendered read, and the split of a
-rendered text into its comments.
+comments, which raises where it fails, and the two forms that wrap it - a
+dying one and one that hands its failure back - the rendered shape every
+comments read writes, the rendered read, and the split of a rendered text
+into its comments.
 
 The adapter answers gh's raw comment objects; here they are normalised to
 {author, createdAt, body, url}, the author its login, and the untrusted ones
@@ -15,9 +16,9 @@ import re
 from typing import List, Optional, Tuple
 
 from orch import trust
-from orch.common import die, jq_tostring, lines_of
+from orch.common import jq_tostring, lines_of
 from orch.flow_state import recorded_number
-from orch.gh import GhFailed, Unparsed, gh_die, gh_reason
+from orch.gh import GhFailed, Unparsed, gh_or_die, gh_reason
 
 FIELDS = ("createdAt", "body", "url")
 # The kinds of thing a comment read reads the comments of.
@@ -45,41 +46,44 @@ def normalised(comments: List[object]) -> List[dict]:
     return out
 
 
-def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:
+def trusted_or_raise(gh, n: str, kind: str = "issue") -> List[dict]:
     """Issue or PR <n>'s trusted comments, by <kind> (issue or pr), each
-    {author, createdAt, body, url}, and "" - never dying: on a gh failure
-    None and gh's reason; on an answer that is no comment list None and "".
-    <n> goes to gh through recorded_number, so one that is no plain number
-    reaches gh as it is. The trust filter's line names #<n>. Any
-    other <kind> is a programming error, a ValueError."""
+    {author, createdAt, body, url}: Unparsed on an answer that is no comment
+    list, GhFailed with gh's stderr on a gh failure. <n> goes to gh through
+    recorded_number, so one that is no plain number reaches gh as it is. The
+    trust filter's line names #<n>. Any other <kind> is a programming error,
+    a ValueError."""
     if kind not in KINDS:
         raise ValueError("comments: unknown kind: %s (want issue|pr)" % kind)
     read = gh.issue_comments if kind == "issue" else gh.pr_comments
+    comments = normalised(read(recorded_number(n)))
+    kept = trust.filter_comments(n, comments)
+    for comment in kept:
+        del comment["authorAssociation"]
+    return kept
+
+
+def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:
+    """trusted_or_raise's comments and "", never dying: on an answer that is
+    no comment list None and ""; on a gh failure None and gh's reason. Its
+    ValueError on an unknown <kind> is raised as it is."""
     try:
-        raw = read(recorded_number(n))
-        comments = normalised(raw)
+        return trusted_or_raise(gh, n, kind), ""
     except Unparsed:
         return None, ""
     except GhFailed as failed:
         return None, gh_reason(failed.stderr)
-    kept = trust.filter_comments(n, comments)
-    for comment in kept:
-        del comment["authorAssociation"]
-    return kept, ""
 
 
 def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
             code: int = 1) -> List[dict]:
-    """trusted_read's comments, dying where it fails, exit <code>: a gh
-    failure as "gh could not <what>", then " - <hint>" when a hint is given;
-    an answer that is no comment list as "could not <what>: its comments did
-    not parse", never hinted."""
-    kept, reason = trusted_read(gh, n, kind)
-    if kept is None:
-        if reason:
-            gh_die(what, reason, hint, code)
-        die("could not %s: its comments did not parse" % what, code)
-    return kept
+    """trusted_or_raise's comments, dying through gh_or_die where gh fails
+    or its answer does not parse, exit <code>: a gh failure as "gh could not
+    <what>", then " - <hint>" when a hint is given; an answer that is no
+    comment list as "could not <what>: its comments did not parse", never
+    hinted. Its ValueError on an unknown <kind> is raised as it is."""
+    return gh_or_die(what, trusted_or_raise, gh, n, kind, hint=hint, code=code,
+                     unparsed="could not %s: its comments did not parse" % what)
 
 
 def render(comments: List[dict]) -> str:
