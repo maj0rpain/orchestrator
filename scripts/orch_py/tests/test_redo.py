@@ -19,8 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, died_of, fake,
-                      files_under, hold_flow, record, snapshot, state_json, write)
+from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, declined_push,
+                      died_of, fake, files_under, hold_flow, record, snapshot, state_json,
+                      write)
 from orch import redo
 from orch.git import FakeGit, GitFailure, Worktree
 
@@ -665,7 +666,7 @@ def test_a_rejected_push_after_the_pr_close_is_finished_by_a_rerun_with_one_note
     git = checkout(root, BRANCH, pushes=False)
     git.seed("push_set_upstream", "origin",
              "refs/heads/%s:refs/heads/%s" % (redone(1), redone(1)),
-             answer=GitFailure(1, " ! [remote rejected] (pre-receive hook declined)\n"))
+             answer=declined_push("! [remote rejected] (pre-receive hook declined)"))
     git.seed("remote_delete", "origin", "refs/heads/" + BRANCH, answer=None)
 
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (

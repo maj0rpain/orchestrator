@@ -1088,7 +1088,8 @@ class Git:
             return None
         return list(zip(hashes, paths))
 
-    # The clean-tree check's operation (orch.common) and the discard
+    # The clean-tree check's operation (orch.common), autopilot-up's short
+    # commit read (short_head_at, orch.autopilot_up) and the discard
     # sequence's (orch.checkout), each run in the checkout it names. The
     # sequence's steps answer None when done, else git's status and stderr;
     # what they print on stdout is dropped.
