@@ -12,9 +12,10 @@ The pipe is the record: each wait drains it and returns the stop signals
 
 held_steps is the one shape of a set of steps that is undone on leaving:
 the steps run under stops_held, with INT and TERM held back, and the undo
-runs under one hold of them and is retried until it has run, so a stop's
-raising handler cannot skip it, with the first exception caught then
-passed on. Wakeup is built on it.
+runs under one hold of them and is retried until it has run, so once the
+leave has reached held_steps a raising INT or TERM handler on the calling
+thread cannot skip it, with the first exception caught then passed on.
+Wakeup is built on it.
 """
 from __future__ import annotations
 
@@ -119,21 +120,25 @@ class Wakeup:
     raising handler fires between them only when another thread takes the
     signal: a stop that arrives meanwhile raises once they are all done. A
     failed step, or leaving, holds INT and TERM back again and retries the
-    undo until it has run, also when a stop's handler raises during it, and
-    then passes the first exception caught on. Entering it off the main thread raises ValueError, as set_wakeup_fd
-    does, leaving both as they were and its pipe closed."""
+    undo until it has run, so once the leave has reached held_steps a
+    raising INT or TERM handler on this thread cannot skip it, and then
+    passes the first exception caught on. Entering it off the main thread
+    raises ValueError, as set_wakeup_fd does, leaving both as they were and
+    its pipe closed."""
 
     def __enter__(self) -> Wakeup:
         self._held = held_steps(self._steps)
-        self._held.__enter__()
-        return self
+        # The Wakeup is what held_steps yields, so this frame only returns it:
+        # no step of its own follows the yield (the enter-side window).
+        return self._held.__enter__()
 
     def __exit__(self, *exc_info) -> None:
         self._held.__exit__(*exc_info)
 
-    def _steps(self, undo: contextlib.ExitStack) -> None:
+    def _steps(self, undo: contextlib.ExitStack) -> Wakeup:
         """Makes the pipe, routes the wakeup fd into it and installs the
-        do-nothing SIGCHLD handler, each undo on <undo> once it has run."""
+        do-nothing SIGCHLD handler, each undo on <undo> once it has run, and
+        returns the Wakeup, for held_steps to yield."""
         self._read_fd, self._write_fd = os.pipe()
         undo.callback(os.close, self._read_fd)
         undo.callback(os.close, self._write_fd)
@@ -144,6 +149,7 @@ class Wakeup:
         undo.callback(signal.set_wakeup_fd, previous_fd)
         previous_chld = signal.signal(signal.SIGCHLD, do_nothing)
         undo.callback(signal.signal, signal.SIGCHLD, previous_chld)
+        return self
 
     def sleep(self, seconds: float) -> FrozenSet[signal.Signals]:
         """Waits up to <seconds> for a stop signal, and returns the stop
