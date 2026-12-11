@@ -717,8 +717,9 @@ def stops_recorded() -> ContextManager[None]:
     restores the previous handlers, in reverse order, also on an exception,
     under the hold too, so a stop between the two restores raises only once
     both are back; the restore is retried until it has run, also when
-    another signal's handler raises during it, and the first exception
-    caught then passes on."""
+    another signal's handler raises during it - but for the points
+    held_steps names, where such a raise can still skip the rest - and the
+    first exception caught then passes on."""
     return held_steps(_stops_installed)
 
 

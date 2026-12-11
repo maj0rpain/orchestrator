@@ -12,8 +12,9 @@ The pipe is the record: each wait drains it and returns the stop signals
 
 held_steps is the one shape of a set of steps that is undone on leaving:
 the steps run under stops_held, with INT and TERM held back, and the undo
-is retried until it has run, also when a raising handler fires during it,
-with the first exception caught then passed on. Wakeup is built on it.
+runs under one hold of them and is retried until it has run, so a stop's
+raising handler cannot skip it, with the first exception caught then
+passed on. Wakeup is built on it.
 """
 from __future__ import annotations
 
@@ -58,38 +59,47 @@ def stops_held() -> Iterator[None]:
 def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     """Runs <steps>(undo) under stops_held, undo a fresh ExitStack each step
     registers its undo on the moment it has run, and yields what <steps>
-    returns. On leaving, and when a step fails, it closes undo under
-    stops_held, again after each exception raised while closing, until a
-    close completes, then raises the first one caught: a handler raising
-    anywhere in that close, once leaving has reached this generator, cannot
-    skip the undo, and its stop still passes on."""
+    returns. On leaving, and when a step fails, it closes undo, again after
+    each exception raised while closing, until a close completes, then
+    raises the first one caught. The close holds back the stop signals not
+    blocked when it was entered, from the first call leaving makes here
+    until the undo has run, so once leaving has reached this generator a
+    stop's handler raising cannot skip the undo, and its stop still passes
+    on. A raising handler for another signal, or for a stop another thread
+    takes, can still fire between two tries, or in ExitStack between taking
+    an undo and running it, and skip the rest."""
     undo = contextlib.ExitStack()
+    held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
     try:
         with stops_held():
             done = steps(undo)
         yield done
     finally:
-        _close_retrying(undo)
-
-
-def _close_retrying(undo: contextlib.ExitStack) -> None:
-    """Closes <undo> under stops_held until a close completes, then raises
-    the first exception caught while closing, if any. A retry repeats no
-    undo: ExitStack pops each callback as it runs it."""
-    first: Optional[BaseException] = None
-    closed = False
-    while not closed:
-        try:
-            with stops_held():
+        # The close is held here rather than by stops_held, whose entry runs
+        # frames where a pending handler may raise before its hold starts:
+        # this hold is the first call made, the retries run under it, and a
+        # retry repeats no undo, as ExitStack pops each callback as it runs.
+        first: Optional[BaseException] = None
+        closed = False
+        while not closed:
+            try:
+                signal.pthread_sigmask(signal.SIG_BLOCK, held)
                 undo.close()
-            closed = True
-        # Every exception, a stop among them, is passed on once the undo
-        # has run: the first is kept and the close tried again.
+                closed = True
+            # Every exception, a stop among them, is passed on once the undo
+            # has run: the first is kept and the close tried again.
+            except BaseException as error:
+                if first is None:
+                    first = error
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
+        # A stop held back during the close raises as the hold ends: it
+        # passes on only when the close caught nothing.
         except BaseException as error:
             if first is None:
                 first = error
-    if first is not None:
-        raise first
+        if first is not None:
+            raise first
 
 
 class Wakeup:
@@ -104,9 +114,9 @@ class Wakeup:
     on this thread, each step's undo kept the moment it has run, so a
     raising handler fires between them only when another thread takes the
     signal: a stop that arrives meanwhile raises once they are all done. A
-    failed step, or leaving, retries the undo until it has run, also when a
-    handler raises during it, and then passes the first exception caught
-    on. Entering it off the main thread raises ValueError, as set_wakeup_fd
+    failed step, or leaving, holds INT and TERM back again and retries the
+    undo until it has run, also when a stop's handler raises during it, and
+    then passes the first exception caught on. Entering it off the main thread raises ValueError, as set_wakeup_fd
     does, leaving both as they were and its pipe closed."""
 
     def __enter__(self) -> Wakeup:

@@ -4,15 +4,19 @@ child's exit ends a child wait but not a sleep; and leaving restores what
 entering replaced."""
 from __future__ import annotations
 
+import contextlib
+import dis
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 
 import pytest
 
 from conftest import SIGNALS, Interrupted, raise_interrupted, raised_before, stop
+from orch import wakeup
 from orch.wakeup import Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
@@ -101,6 +105,83 @@ def handlers():
     signal.set_wakeup_fd(saved_fd)
     for signum, handler in saved.items():
         signal.signal(signum, handler)
+
+
+def stops_at(numbers, passed):
+    """The trace and profile functions for a Wakeup's leave that count, in
+    <passed>, each point of the wakeup module's own frames where the
+    interpreter may run a pending signal's handler - a frame's first
+    instruction on entry or resume, the one after a call, a backward jump -
+    and raise a real INT at each point whose number, from 0, is in
+    <numbers>: one that lands there, held back by any hold then in place.
+    Wakeup.__exit__'s frame is left out: it is the residual window before
+    the leave reaches held_steps. A raise in a trace function switches
+    tracing off, so the profile function, which a raise in the trace
+    function leaves on, switches it back on for the next point."""
+    # Each traced frame's last instruction's name, "exception" once one is
+    # raised there; a frame not in it has just been entered or resumed.
+    before = {}
+
+    def traced(frame):
+        return (frame.f_code.co_filename == wakeup.__file__
+                and frame.f_code is not Wakeup.__exit__.__code__)
+
+    def opcode(frame, event, arg):
+        if event == "exception":
+            before[frame] = "exception"
+        if event != "opcode":
+            return opcode
+        instruction = next(each for each in dis.get_instructions(frame.f_code)
+                           if each.offset == frame.f_lasti)
+        backward = (instruction.opcode in dis.hasjrel + dis.hasjabs
+                    and instruction.argval <= instruction.offset)
+        previous = before.get(frame)
+        before[frame] = instruction.opname
+        if previous is None or previous.startswith("CALL") or backward:
+            passed.append(instruction)
+            if len(passed) - 1 in numbers:
+                signal.raise_signal(signal.SIGINT)
+        return opcode
+
+    def call(frame, event, arg):
+        if not traced(frame):
+            return None
+        before.pop(frame, None)
+        frame.f_trace_opcodes = True
+        return opcode
+
+    def rearm(frame, event, arg):
+        if sys.gettrace() is not None:
+            return
+        sys.settrace(call)
+        while frame is not None:
+            if traced(frame):
+                before[frame] = "exception"
+                frame.f_trace, frame.f_trace_opcodes = opcode, True
+            frame = frame.f_back
+
+    return call, rearm
+
+
+def changed_by_leaving(numbers, previous):
+    """Whether a Wakeup left with an INT landing at each point of its leave
+    whose number is in <numbers> (stops_at's) leaves the wakeup fd, the
+    SIGCHLD handler or the open fds other than as they were before it was
+    entered, and the number of points that leave passed."""
+    fds = open_fds()
+    passed = []
+    trace, profile = stops_at(numbers, passed)
+    signal.signal(signal.SIGINT, raise_interrupted)
+    with contextlib.suppress(Interrupted):
+        try:
+            with Wakeup():
+                sys.setprofile(profile)
+                sys.settrace(trace)
+        finally:
+            sys.setprofile(None)
+            sys.settrace(None)
+    left = (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds())
+    return left != (*previous, fds), len(passed)
 
 
 def timed(call):
@@ -315,3 +396,14 @@ def test_an_int_as_leaving_on_an_exception_starts_passes_on_after_the_exception(
     assert isinstance(passed.value.__context__, Boom)
     assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
         *previous, fds)
+
+
+def test_two_ints_landing_anywhere_in_leaving_past_its_residual_window_restore_everything(
+        previous):
+    _, points = changed_by_leaving((), previous)
+    pairs = [(first, second) for first in range(points)
+             for second in range(first + 1, 2 * points)]
+
+    changed = next((pair for pair in pairs if changed_by_leaving(pair, previous)[0]), None)
+
+    assert changed is None
