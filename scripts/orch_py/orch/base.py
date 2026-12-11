@@ -130,7 +130,9 @@ def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
     branch read by default_branch, through the lookup's adapters <adapters>
     - the gh adapter made only when neither a recorded base nor the base
     setting answers. Dies with `cannot read local git config` where git
-    cannot read the local config that records the base (branch_record)."""
+    cannot read the local config that records the base (branch_record),
+    and, when <branch> records no base, with `cannot read git config`
+    where git cannot read any scope of the config (base_setting)."""
     return recorded_base_of(adapters.git, branch, lambda: default_branch(adapters).name)
 
 

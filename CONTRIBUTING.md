@@ -317,7 +317,9 @@ so the global config it writes is the test's own.
   their "could not" value for a call nothing was seeded for - a command's
   `GitFailure(1, "")`, a read's the value its entry holds - but for
   `config_value`, which falls back to the fake's stored local, then global,
-  config before giving None, so what `config_set` writes reads back.
+  config before giving None, so what `config_set` writes reads back. While
+  the fake's `config_read_fails` names any scope, `config_value` answers
+  git's read refusal, a `GitFailure`, over any seeded answer.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter
   with its one process boundary, the `docker` run, answered from the on-disk
   store `ORCH_DOCKER_FAKE_STORE` names, each run recorded in the store's

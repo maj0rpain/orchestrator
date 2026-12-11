@@ -309,9 +309,10 @@ def busy_verb(argv: List[str], cmd: _Run) -> int:
     """`branch busy`: whether the checkout at cmd.root, read through cmd.git
     under cmd.env, is a busy checkout, every signal applying - exit 3 with
     the one line naming what holds it on stdout, exit 0 printing nothing
-    when it is free, exit 1 on a usage error or a working tree that cannot
-    be read. Exit 3 is used by no other failure, so a skill can branch on
-    it."""
+    when it is free, exit 1 on a usage error, a working tree that cannot
+    be read, or a local git config that cannot be read (the branch
+    signal's branch_record). Exit 3 is used by no other failure, so a
+    skill can branch on it."""
     if argv:
         die("usage: orch.sh branch busy")
     git, root, env = cmd.git, cmd.root, cmd.env

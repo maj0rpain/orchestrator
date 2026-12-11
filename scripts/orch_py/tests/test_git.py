@@ -795,30 +795,36 @@ def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_f
     assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
 
 
-def test_a_config_value_git_cannot_read_answers_git_s_failure_from_a_real_repo(config_env):
-    root, _, real = config_env
-    (root / ".git" / "config").write_text("[broken\n")
-
-    failure = real.config_value("orchestrator.parallel")
-
-    assert isinstance(failure, GitFailure) and failure.code not in (0, 1) and failure.stderr
-
-
-def test_a_blank_config_value_reads_as_none_beside_an_unset_one_from_a_real_repo(config_env):
-    root, _, real = config_env
-    run_git(root, "config", "--local", "orchestrator.route", "")
-
-    assert [real.config_value("orchestrator.route"),
-            real.config_value("orchestrator.unset")] == [None, None]
-
-
-@pytest.mark.parametrize("scope", ["local", "global"])
-def test_fake_git_config_read_fails_makes_the_single_key_read_a_failure_over_a_seeded_answer(
-        scope):
+@pytest.mark.parametrize("scope, config_file", [
+    ("local", ".git/config"),
+    ("global", "~/.gitconfig"),
+])
+def test_a_config_value_git_cannot_read_answers_git_s_refusal_from_a_real_repo_and_the_fake(
+        config_env, scope, config_file):
+    root, home, real = config_env
+    run_git(root, "config", "--local", "orchestrator.parallel", "5")
+    unreadable = {"local": root / ".git" / "config", "global": home / ".gitconfig"}
+    unreadable[scope].write_text("[broken\n")
     fake = FakeGit(local_config={"orchestrator.parallel": "5"}, config_read_fails={scope})
     fake.seed("config_value", "orchestrator.parallel", answer="5")
 
-    assert isinstance(fake.config_value("orchestrator.parallel"), GitFailure)
+    answers = [git.config_value("orchestrator.parallel") for git in (real, fake)]
+    # git names the global config by its absolute path, the fake by `~`.
+    as_named = [answer._replace(stderr=answer.stderr.replace(str(home), "~"))
+                for answer in answers]
+
+    assert as_named == [
+        GitFailure(128, "fatal: bad config line 1 in file %s\n" % config_file)] * 2
+
+
+def test_a_blank_config_value_reads_as_none_beside_an_unset_one_from_a_real_repo_and_the_fake(
+        config_env):
+    root, _, real = config_env
+    run_git(root, "config", "--local", "orchestrator.route", "")
+    fake = FakeGit(local_config={"orchestrator.route": ""})
+
+    assert [git.config_value(key) for git in (real, fake)
+            for key in ("orchestrator.route", "orchestrator.unset")] == [None] * 4
 
 
 def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, tmp_path):
