@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.161
+
+The read that dies `could not read <path>` on a file that exists but cannot be
+read now has one copy, in the primitives no concept owns: the breakdown save
+point's reads, `breakdown publish`'s read of the given draft and the spec
+review's applied.log check all use it. The breakdown noun's docs now say
+publish dies before the GitHub write the read would have decided, and before
+the published marker, rather than before any GitHub call. No command's output,
+exit codes or messages change.
+
 ## 7.3.160
 
 A git config git cannot read is no longer taken for an unset key. `parallel
