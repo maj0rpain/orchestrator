@@ -1610,8 +1610,8 @@ def test_offline_the_flow_s_github_checks_are_skipped_never_failed(capsys, seed,
 def test_a_run_reading_github_more_than_once_makes_one_gh_adapter(
         capsys, seed, tmp_path, monkeypatch):
     """No adapter handed in: doctor makes its own, on the store, at its
-    first GitHub read - the issue's state - and reads the PR's state on
-    that same one (#5181)."""
+    first GitHub read, and the run's later reads - the issue's standing
+    read, the PR's state - go through that same one (#5181)."""
     made = counted_adapters(monkeypatch)
     seed.issue(11, "open")
     seed.pr(7, "open", "orch/9-x", "main")
