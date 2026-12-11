@@ -1384,6 +1384,13 @@ def unreadable(monkeypatch, *paths):
     return blocked
 
 
+def gone_after_check(monkeypatch, path):
+    """os.path.isfile made to answer yes for <path>, which does not exist, as
+    for a file removed between a caller's existence check and its read."""
+    isfile = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: p == path or isfile(p))
+
+
 def outcome(capsys, call):
     """(exit code, stdout, stderr) of <call>: what it returned (0 for None),
     or the exit it died with."""
