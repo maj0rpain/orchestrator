@@ -1,13 +1,12 @@
-"""The breakdown save point module's BreakdownSavePoint and read_or_die,
-against save points under a tmp_path checkout, checked by the files they
-leave, what they answer and the `orch:` messages they die with."""
+"""The breakdown save point module's BreakdownSavePoint, against save
+points under a tmp_path checkout, checked by the files they leave, what they
+answer and the `orch:` messages they die with."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import died_of
-from orch import breakdown_save_point
-from orch.breakdown_save_point import BreakdownSavePoint, read_or_die
+from conftest import died_of, unreadable
+from orch.breakdown_save_point import BreakdownSavePoint
 
 
 def directory_of(root, parent=50):
@@ -23,15 +22,6 @@ def planted(root, files, parent=50):
     for name, text in files.items():
         (directory / name).write_text(text)
     return BreakdownSavePoint(str(root), str(parent))
-
-
-def unreadable(monkeypatch, *paths):
-    """The save point module's raw read made to answer no text for each of
-    <paths>, as for a file that exists but cannot be read - a mode change
-    would not do, as root reads any file."""
-    read = breakdown_save_point.read_raw
-    monkeypatch.setattr(breakdown_save_point, "read_raw",
-                        lambda path: None if path in paths else read(path))
 
 
 # --- a missing save point -------------------------------------------------------
@@ -204,17 +194,3 @@ def test_an_unreadable_numbers_file_dies_naming_it(root, capsys, monkeypatch, re
 
     assert died_of(capsys, lambda: read(save_point)) == (
         1, "", "orch: could not read %s/numbers\n" % directory_of(root))
-
-
-def test_read_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path, capsys,
-                                                                     monkeypatch):
-    path = tmp_path / "draft"
-    path.write_text("text\n")
-    unreadable(monkeypatch, str(path))
-
-    assert died_of(capsys, lambda: read_or_die(str(path))) == (
-        1, "", "orch: could not read %s\n" % path)
-
-
-def test_read_or_die_reads_a_missing_file_as_empty(tmp_path):
-    assert read_or_die(str(tmp_path / "nowhere")) == ""

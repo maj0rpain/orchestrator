@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import GH_502, labels_doc, snapshot, write_labels_doc
-from orch import breakdown, breakdown_save_point
+from conftest import GH_502, labels_doc, snapshot, unreadable, write_labels_doc
+from orch import breakdown
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -45,18 +45,6 @@ def save_point(root, parent, *names):
     for name in names:
         (directory / name).write_text("")
     return directory
-
-
-def unreadable(monkeypatch, *paths):
-    """The save point module's raw read made to answer no text for each of
-    <paths>, as for a file that exists but cannot be read - a mode change
-    would not do, as root reads any file: the set of those paths, which a
-    test may add to mid-run."""
-    blocked = set(paths)
-    read = breakdown_save_point.read_raw
-    monkeypatch.setattr(breakdown_save_point, "read_raw",
-                        lambda path: None if path in blocked else read(path))
-    return blocked
 
 
 # --- breakdown state ----------------------------------------------------------
@@ -798,6 +786,27 @@ def test_an_unwritable_numbers_file_dies_at_the_linked_record_and_the_rerun_reli
     assert save_point_left(root) == ("1 100 created\n1 100 linked\n", True)
     assert spec.sub_issues_of(50) == [100]
     assert spec.body_of(100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
+
+
+def test_a_numbers_file_unreadable_after_the_first_link_dies_before_the_second_ticket(
+        root, spec, tmp_path, capsys, monkeypatch):
+    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
+    blocked = unreadable(monkeypatch)
+    record = BreakdownSavePoint.record
+
+    def record_then_lose_numbers(this, k, n, status):
+        record(this, k, n, status)
+        if (k, status) == ("1", "linked"):
+            blocked.add(numbers)
+
+    monkeypatch.setattr(BreakdownSavePoint, "record", record_then_lose_numbers)
+    draft = draft_file(tmp_path, "@@ ticket 1 First\nx\n@@ end\n@@ ticket 2 Second\ny\n@@ end\n")
+
+    assert orch_breakdown(root, spec, "publish", "50", draft) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
+    assert (spec.title_of(101), spec.sub_issues_of(50)) == (None, [100])
+    assert not save_point_left(root)[1]
 
 
 def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_marker(

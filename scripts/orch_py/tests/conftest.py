@@ -36,6 +36,7 @@ import pytest
 
 from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
                   spec_review, ticket_worktree, verification)
+from orch.common import read_raw
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, Worktree
@@ -1370,6 +1371,18 @@ def died_of(capsys, run):
         run()
     out, err = capsys.readouterr()
     return died.value.code, out, err
+
+
+def unreadable(monkeypatch, *paths):
+    """orch.common's raw read, the one read_or_die looks up, made to answer
+    no text for each of <paths>, as for a file that exists but cannot be
+    read - a mode change would not do, as root reads any file: the set of
+    those paths, which a test may add to mid-run."""
+    blocked = set(paths)
+    read = read_raw
+    monkeypatch.setattr("orch.common.read_raw",
+                        lambda path: None if path in blocked else read(path))
+    return blocked
 
 
 def outcome(capsys, call):
