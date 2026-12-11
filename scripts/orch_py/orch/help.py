@@ -33,7 +33,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               not have. Shared by every worktree, never
                               committed; the default branch's name clears it,
                               when GitHub or origin's HEAD named that default.
-                              An active flow keeps the base it started with
+                              A git config git cannot read fails it with
+                              cannot read git config after the write, which
+                              is kept. An active flow keeps the base it
+                              started with
   base set <branch> --flow    correct the active flow's own base branch
                               instead, leaving the checkout setting alone;
                               only while the flow has no branch (before
@@ -43,7 +46,10 @@ orch.sh - deterministic operations for the orchestrator flow
   base show                   print the base branch in effect and its source:
                               set, or default
   base clear                  remove the setting, falling back to the default
-                              branch; succeeds when nothing was set
+                              branch; succeeds when nothing was set, save
+                              that a git config git cannot read fails it with
+                              cannot read git config after the unset, which
+                              is kept
   parallel show               print the parallel cap, how many ticket
                               subagents a frontier runs at once: git config
                               orchestrator.parallel, else 3; 1 is sequential.

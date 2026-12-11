@@ -3,7 +3,8 @@ answers are seeded: `parallel show` prints the clone's parallel cap,
 orchestrator.parallel in base 10, or 3 when it is unset, and refuses a value
 that is not a positive integer, an argument, and an op it does not have - each
 checked by its stdout, its exit code and its `orch:` message, as the bash
-parallel noun answered."""
+parallel noun answered. So is its refusal of a git config git cannot read, on
+an unseeded FakeGit whose config_read_fails names the global scope."""
 from __future__ import annotations
 
 import pytest

@@ -2,8 +2,10 @@
 are seeded: `route show` prints the default route, orchestrator.route, or
 none when it is unset or empty, and refuses an unknown route, an argument, and
 an op it does not have - each checked by its stdout, its exit code and its
-`orch:` message, as the bash route noun answered - and docs/how-it-works.md
-keeps the Default route heading the README links to."""
+`orch:` message, as the bash route noun answered - and its refusal of a git
+config git cannot read, on an unseeded FakeGit whose config_read_fails names
+the global scope; docs/how-it-works.md keeps the Default route heading the
+README links to."""
 from __future__ import annotations
 
 from pathlib import Path

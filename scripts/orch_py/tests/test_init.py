@@ -1,10 +1,11 @@
-"""The init noun, which starts a flow. Its argument parsing, the busy and
-planning-allowlist refusals, the adoption gate, the trust warning, the seed
-and the folders it makes run in-process against FakeGit and the gh fake, the
-dirty list faked through FakeGit's dirty_paths_at; the archive of a done flow and
-the git exclude run against real repositories under tmp_path, since git's
-worktree semantics are git's. Every expected message is the exact text
-init prints."""
+"""The init noun, which starts a flow. Its argument parsing, the busy,
+unreadable-git-config and planning-allowlist refusals, the adoption gate, the
+trust warning, the seed and the folders it makes run in-process against
+FakeGit and the gh fake, the dirty list faked through FakeGit's
+dirty_paths_at, an unreadable config through its config_read_fails; the
+archive of a done flow and the git exclude run against real repositories under
+tmp_path, since git's worktree semantics are git's. Every expected message is
+the exact text init prints."""
 from __future__ import annotations
 
 import json
