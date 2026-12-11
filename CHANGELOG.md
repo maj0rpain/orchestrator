@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.158
+
+The docker adapter and its in-process fake each spell their fail-or-answer
+read once: the adapter's `engine`, `probe` and container-list reads share one
+reader that maps a failed run to None, and the fake answers `info`, `ps` and
+the `exec` probe through one helper that serves a canned store file or its
+`-fail` counterpart. Behaviour is unchanged.
+
 ## 7.3.157
 
 The branch record module now states the order it writes a record's fields
