@@ -531,18 +531,16 @@ class _Walk:
             continued = False
             while i < n:
                 frame = frames[-1] if frames else no_frame
-                kind = frame.kind
-                in_quote = frame.is_quote
-                run = run_match[kind](line, i)
+                run = run_match[frame.kind](line, i)
                 if run:
                     chunk = run.group()
                     self.part += chunk
-                    if not in_quote:
+                    if not frame.is_quote:
                         self.unquoted += chunk
                     i = run.end()
                     continue
                 c = line[i]
-                if in_quote:
+                if frame.is_quote:
                     i = self.read_quoted(line, i)
                     continue
                 if c in quotes:
@@ -558,7 +556,7 @@ class _Walk:
                     self.escape_end = len(self.part)
                     i += 2
                     continue
-                elif kind:
+                elif frame.kind:
                     self.read_substitution(c)
                 elif c == "#":
                     if self.comment_starts(i == 0 and not joined):
