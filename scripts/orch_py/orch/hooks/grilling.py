@@ -102,7 +102,7 @@ def _flow_branches(flow: Flow, next_redo: str) -> str:
     yet", else neither; plus its phase. Init seeds the phase, so a null or
     missing one comes only from an older or hand-edited state.json. Only
     state that cannot be read leaves it unnamed, with no phase claimed."""
-    flow_at = "at phase " + flow.phase if flow.phase else "just started"
+    flow_at = "at phase " + flow.phase if flow.phase else "at no recorded phase"
     if not flow.readable:
         named, subject = "a flow is active in this checkout", "that flow's own work"
     elif flow.issue:
@@ -327,8 +327,7 @@ def _message(host: str, env: Mapping[str, str], root: str, point_to_closing: boo
     <plan_confirmed>, Junie's closing question again; pointed at the
     `## Closing` section by absolute path on <point_to_closing>."""
     # Imported only here, as the message is built only once it is sent: a
-    # call that sends nothing pays for none of the planning allowlist's or the
-    # triage labels' reads.
+    # call that sends nothing pays for neither module's import.
     from orch.planning_allowlist import planning_allowlist_text, planning_records_text
     from orch.triage_labels import TriageLabels
 
