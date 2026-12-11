@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.3.151
+
+The review ci test module now defines its `SPEND` knobs beside `KNOBS` at its
+top, with a one-line comment, so no test uses a knob set defined further down.
+
 ## 7.3.150
 
 The version-bump test module's docstring now names the departures from the deleted bash suite that its cases cover: the refusal of a `changelog.d/` that cannot be listed, and a failed write or delete that stops the run at once with exit 1.
