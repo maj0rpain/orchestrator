@@ -712,8 +712,8 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
 
     assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
                      "--out", str(out), runner=claude) == (
-        1, "", "lens-bench.py: %s: cannot check out the snapshot in a worktree\n"
-        % bench.snapshot)
+        1, "", "fatal: refused\nlens-bench.py: %s: cannot check out the snapshot in a"
+        " worktree\n" % bench.snapshot)
     assert (claude.calls, out.exists(), bench.worktrees(), bench.leftovers()) == (
         [], False, 1, [])
 
