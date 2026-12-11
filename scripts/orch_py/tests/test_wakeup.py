@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from conftest import SIGNALS, Interrupted, raise_interrupted, stop
+from conftest import SIGNALS, Interrupted, raise_interrupted, raised_before, stop
 from orch.wakeup import Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
@@ -67,30 +67,6 @@ def interrupted_on(monkeypatch, handler):
 
     real(signal.SIGINT, raise_interrupted)
     monkeypatch.setattr(signal, "signal", set_handler)
-
-
-def interrupted_before(monkeypatch, hows):
-    """A raising INT handler in place, and an INT raised just before each of
-    the next pthread_sigmask calls whose how is <hows>' next, in order: one
-    that lands just before a hold starts (SIG_BLOCK) or ends (SIG_UNBLOCK).
-    Returns the list of the exceptions the handler raises, in order."""
-    raised = []
-    left = list(hows)
-    real = signal.pthread_sigmask
-
-    def record_and_raise(signum, frame):
-        raised.append(Interrupted())
-        raise raised[-1]
-
-    def sigmask(how, mask):
-        if left and how == left[0]:
-            left.pop(0)
-            signal.raise_signal(signal.SIGINT)
-        return real(how, mask)
-
-    signal.signal(signal.SIGINT, record_and_raise)
-    monkeypatch.setattr(signal, "pthread_sigmask", sigmask)
-    return raised
 
 
 @pytest.fixture
@@ -291,7 +267,7 @@ def test_an_int_raised_as_leaving_starts_its_hold_still_restores_everything(
 
     with pytest.raises(Interrupted):
         with Wakeup():
-            interrupted_before(monkeypatch, [signal.SIG_BLOCK])
+            raised_before(monkeypatch, signal.SIGINT, [signal.SIG_BLOCK], [])
 
     assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
         *previous, fds)
@@ -300,7 +276,8 @@ def test_an_int_raised_as_leaving_starts_its_hold_still_restores_everything(
 def test_an_int_raised_as_a_failed_enter_starts_its_undo_passes_on_after_it(
         previous, monkeypatch):
     fds = open_fds()
-    raised = interrupted_before(monkeypatch, [signal.SIG_UNBLOCK, signal.SIG_BLOCK])
+    raised = []
+    raised_before(monkeypatch, signal.SIGINT, [signal.SIG_UNBLOCK, signal.SIG_BLOCK], raised)
 
     with pytest.raises(Interrupted) as passed:
         with Wakeup():
@@ -315,10 +292,11 @@ def test_a_second_int_as_the_undo_is_retried_still_restores_and_passes_the_first
         previous, monkeypatch):
     fds = open_fds()
 
+    raised = []
     with pytest.raises(Interrupted) as passed:
         with Wakeup():
-            raised = interrupted_before(
-                monkeypatch, [signal.SIG_BLOCK, signal.SIG_BLOCK])
+            raised_before(monkeypatch, signal.SIGINT, [signal.SIG_BLOCK, signal.SIG_BLOCK],
+                          raised)
 
     assert (passed.value, len(raised)) == (raised[0], 2)
     assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
@@ -331,7 +309,7 @@ def test_an_int_as_leaving_on_an_exception_starts_passes_on_after_the_exception(
 
     with pytest.raises(Interrupted) as passed:
         with Wakeup():
-            interrupted_before(monkeypatch, [signal.SIG_BLOCK])
+            raised_before(monkeypatch, signal.SIGINT, [signal.SIG_BLOCK], [])
             raise Boom()
 
     assert isinstance(passed.value.__context__, Boom)

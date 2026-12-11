@@ -34,8 +34,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import (Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional,
-                    Set, Tuple)
+from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
+                    Optional, Set, Tuple)
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -706,20 +706,20 @@ class Watch:
         self.tick.wait()
 
 
-@contextlib.contextmanager
-def stops_recorded() -> Iterator[None]:
-    """Do-nothing INT and TERM handlers while entered, record-and-wake:
-    under an armed wakeup a stop is only written into its pipe, where the
-    next wait reads it, and nothing raises. Built on wakeup.held_steps: the
-    handlers are installed under the hold, each restore kept the moment its
-    handler is replaced, so a stop between the two installs is recorded once
-    both are in. Leaving restores the previous handlers, in reverse order,
-    also on an exception, under the hold too, so a stop between the two
-    restores raises only once both are back; the restore is retried until
-    it has run, also when another signal's handler raises during it, and
-    the first exception caught then passes on."""
-    with held_steps(_stops_installed):
-        yield
+def stops_recorded() -> ContextManager[None]:
+    """A context of do-nothing INT and TERM handlers while entered,
+    record-and-wake: under an armed wakeup a stop is only written into its
+    pipe, where the next wait reads it, and nothing raises. It is
+    wakeup.held_steps over the two installs, so no frame of its own lies
+    between leaving and held_steps' restore: the handlers are installed
+    under the hold, each restore kept the moment its handler is replaced, so
+    a stop between the two installs is recorded once both are in. Leaving
+    restores the previous handlers, in reverse order, also on an exception,
+    under the hold too, so a stop between the two restores raises only once
+    both are back; the restore is retried until it has run, also when
+    another signal's handler raises during it, and the first exception
+    caught then passes on."""
+    return held_steps(_stops_installed)
 
 
 def _stops_installed(undo: contextlib.ExitStack) -> None:

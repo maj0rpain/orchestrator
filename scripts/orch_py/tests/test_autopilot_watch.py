@@ -21,7 +21,7 @@ import subprocess
 import pytest
 
 from conftest import (PROC_START as START, SIGNALS, Interrupted, orch_autopilot, proc_add,
-                      raise_interrupted)
+                      raise_interrupted, raised_before)
 from orch import autopilot
 from orch.git import FakeGit
 
@@ -504,46 +504,27 @@ def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_bac
 
 
 @pytest.fixture
-def raising_usr1():
-    """A raising SIGUSR1 handler in place, another signal than a stop, and
-    the process's own put back after the test: the list of the exceptions
-    it raises, in order."""
-    raised = []
-
-    def record_and_raise(signum, frame):
-        raised.append(Interrupted())
-        raise raised[-1]
-
-    saved = signal.signal(signal.SIGUSR1, record_and_raise)
-    yield raised
+def usr1_restored():
+    """The process's own SIGUSR1 handler put back after the test."""
+    saved = signal.getsignal(signal.SIGUSR1)
+    yield
     signal.signal(signal.SIGUSR1, saved)
 
 
-def usr1_before_the_next_block(monkeypatch):
-    """A SIGUSR1 raised for real just before the next
-    pthread_sigmask(SIG_BLOCK, ...) blocks, once: the first step of the
-    next hold."""
-    real = signal.pthread_sigmask
-
-    def sigmask(how, mask):
-        if how == signal.SIG_BLOCK:
-            monkeypatch.setattr(signal, "pthread_sigmask", real)
-            signal.raise_signal(signal.SIGUSR1)
-        return real(how, mask)
-
-    monkeypatch.setattr(signal, "pthread_sigmask", sigmask)
-
-
 def test_another_signal_raising_as_the_handlers_are_restored_passes_on_and_both_come_back(
-        root, seed, common, env, capsys, raising_stops, raising_usr1, monkeypatch):
-    # The tick is waited for once the stop is read, as the watch's body ends.
-    tick = Tick(during=lambda: usr1_before_the_next_block(monkeypatch))
+        root, seed, common, env, capsys, raising_stops, usr1_restored, monkeypatch):
+    # SIGUSR1, another signal than a stop, raises just before the next hold
+    # starts: the tick is waited for once the stop is read, as the watch's
+    # body ends.
+    raised = []
+    tick = Tick(during=lambda: raised_before(
+        monkeypatch, signal.SIGUSR1, [signal.SIG_BLOCK], raised))
     wakeup = Wakeup(waits=[read(signal.SIGINT)])
 
     with pytest.raises(Interrupted) as passed:
         watch(seed, checkout(root, common), env, Starter(tick), wakeup)
 
-    assert passed.value is raising_usr1[0]
+    assert passed.value is raised[0]
     assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
 
 
