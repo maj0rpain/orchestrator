@@ -2517,6 +2517,34 @@ def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecke
     assert run.code == 0
 
 
+def test_side_checkouts_whose_local_config_cannot_be_read_are_the_check_s_one_fail(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path, config_read_fails={"local"})
+    git.seed("main_checkout", answer=str(tmp_path))
+    sides = SideCheckouts(tmp_path, git)
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+
+    run = claims_doctor(capsys, seed, tmp_path, git=sides.git)
+
+    # The agent settings check's FAIL, the side checkouts check's one FAIL,
+    # then the claims check after it, still run.
+    assert repo_config(run).split("\n")[-5:] == [
+        "FAIL  cannot read local git config",
+        "FAIL  cannot read local git config",
+        "warn  issue #7 has been claimed by otherhost (pid 5, phase spec) since"
+        " 2020-01-01T00:00:00Z - more than a day.",
+        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
+        " identity is otherhost; if no clone holds that identity any more, delete the claim"
+        " ref: git push origin :refs/orch/claims/7",
+        "",
+    ]
+    assert "could not run" not in run.out
+    assert run.code == 1
+
+
 def test_a_side_checkout_github_cannot_answer_for_is_warned_unchecked(capsys, seed, tmp_path):
     healthy(seed)
     sides = SideCheckouts(tmp_path, checkout_git(tmp_path))

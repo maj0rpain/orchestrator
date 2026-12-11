@@ -11,6 +11,8 @@ from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, br
                                 branch_record_set)
 from orch.git import FakeGit
 
+from conftest import died_of
+
 B = "orch/12-foo"
 
 
@@ -58,11 +60,12 @@ def test_a_branch_is_retired_only_when_its_record_says_true(value, retired):
     assert branch_record(recording(retired=value), B).retired is retired
 
 
-def test_a_config_that_cannot_be_read_reads_as_an_empty_record():
+def test_a_config_that_cannot_be_read_dies_rather_than_read_as_an_empty_record(capsys):
     git = FakeGit(local_config=[("branch.%s.orchestrator-base" % B, "main")],
                   config_read_fails=["local"])
 
-    assert branch_record(git, B) == BranchRecord(B)
+    assert died_of(capsys, lambda: branch_record(git, B)) == (
+        1, "", "orch: cannot read local git config\n")
 
 
 def test_a_branch_name_with_regex_characters_reads_its_own_record_and_no_neighbour_s():

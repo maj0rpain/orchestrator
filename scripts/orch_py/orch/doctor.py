@@ -40,7 +40,8 @@ from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
 from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
-                         fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
+                         fenced, file_lines, int_as_test_reads, list_join, stderr_write,
+                         stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
@@ -217,9 +218,10 @@ class Doctor:
 
     def answer_or_fail(self, call: Callable[[], T]) -> Optional[T]:
         """The answer of <call>, a read in the module of the concept it
-        serves; where it dies, or raises the GhFailed it reports a failed
-        read with, the check's one FAIL carrying the failure's message, and
-        None - never the aborted-check warn, so the exit stays a FAIL's."""
+        serves, any note it printed on stderr passed through; where it dies,
+        or raises the GhFailed it reports a failed read with, the check's
+        one FAIL carrying the failure's message, and None - never the
+        aborted-check warn, so the exit stays a FAIL's."""
         try:
             answer, err, code = capture(call)
         except GhFailed as failed:
@@ -228,6 +230,7 @@ class Doctor:
         if code:
             self.fail(err_line(err))
             return None
+        stderr_write(err)
         return answer
 
     # --- the flow memos ---
@@ -961,7 +964,9 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     side_checkout_finished. With no side checkout there is nothing to ask
     GitHub, so the gate - and a skip with GitHub unreachable - only counts
     once one exists. The test's default branch is the probe's answer:
-    doctor asks GitHub for it only in its probe."""
+    doctor asks GitHub for it only in its probe. A test that dies is this
+    check's one FAIL: every side checkout's record lives in the one local
+    config, so the first death stops the loop."""
     found = checkouts(d.git)
     if found is None:
         d.fail("could not read the checkouts - git worktree list failed, so no side checkout"
@@ -972,7 +977,10 @@ def check_side_checkouts_finished(d: Doctor) -> None:
         return
     for path in sides:
         name = os.path.basename(path)
-        verdict = side_checkout_finished(d.gh, d.git, path, d.default_known)
+        verdict = d.answer_or_fail(
+            lambda: side_checkout_finished(d.gh, d.git, path, d.default_known))
+        if verdict is None:
+            return
         if verdict.code == FINISHED:
             d.warn("side checkout %s is finished - its PR is merged, and it is still standing at"
                    " %s." % (name, path))

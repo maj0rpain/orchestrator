@@ -402,7 +402,8 @@ def checkout_busy(git, root: str, env: Mapping[str, str],
               cannot be read counts as one
       branch  the branch checked out at <root> records a base but no PR; a
               detached HEAD there never does, nor does a branch a redo
-              retired, nor a ticket branch
+              retired, nor a ticket branch; a local config that cannot be
+              read dies, exit 1, never read as free
       tree    the working tree at <root> has changes outside the planning
               allowlist; a tree that cannot be read dies, exit 1, never
               read as free
