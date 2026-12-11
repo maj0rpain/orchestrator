@@ -58,9 +58,10 @@ NBSP = "\u00a0"
 CHECKOUT = "/nonexistent/checkout"
 # The line orch.sh dies with outside a checkout: its directory, then its
 # remedy, the place to cd into.
-OUTSIDE = ("orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
-           " a mktemp path is for files, not the working directory\n")
-# OUTSIDE's remedy when no checkout is known to send the caller back to.
+NOT_IN_A_REPOSITORY = (
+    "orch: not inside a git repository (%s) - cd into %s and run orch.sh there;"
+    " a mktemp path is for files, not the working directory\n")
+# NOT_IN_A_REPOSITORY's remedy when no checkout is known to send the caller back to.
 GENERIC_REMEDY = "the repo's checkout (its root or a worktree)"
 # The variables naming a git config file other than $HOME's, unset so a test's
 # HOME holds the only global config git reads or writes.

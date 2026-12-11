@@ -28,7 +28,7 @@ import pytest
 from conftest import (
     GENERIC_REMEDY,
     GLOBAL_CONFIG,
-    OUTSIDE,
+    NOT_IN_A_REPOSITORY,
     VERIFICATION_KNOBS,
     both_markers,
     committed,
@@ -174,7 +174,8 @@ def test_an_oldpwd_inside_a_linked_worktree_names_that_worktree_s_toplevel(
 
     assert orch_sh(tmp_path, outside, seed, "status",
                    knobs={"OLDPWD": str(linked / "sub" / "dir")}) == (
-        "", OUTSIDE % (outside, "the checkout you came from, %s," % os.path.realpath(str(linked))),
+        "", NOT_IN_A_REPOSITORY % (outside, "the checkout you came from, %s,"
+                                   % os.path.realpath(str(linked))),
         1)
 
 
@@ -185,7 +186,7 @@ def test_an_oldpwd_in_no_checkout_gives_the_generic_remedy(tmp_path, outside, se
         came_from = str(tmp_path / came_from)
 
     assert orch_sh(tmp_path, outside, seed, "status", knobs={"OLDPWD": came_from}) == (
-        "", OUTSIDE % (outside, GENERIC_REMEDY), 1)
+        "", NOT_IN_A_REPOSITORY % (outside, GENERIC_REMEDY), 1)
 
 
 @pytest.mark.parametrize("argv, named", [((), "help"), (("bogus",), "bogus")],
