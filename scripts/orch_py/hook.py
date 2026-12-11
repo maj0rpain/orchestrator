@@ -12,8 +12,8 @@ hook_event_name. With no argument, or one naming no hook, it prints
 host shows, never exit 2, which would block.
 
 The root hooks.json names its host outright: `--host <host>` after the hook
-name, its one value in HOSTS, sets core.HOST_KEY to it in the env the hook
-is handed, as core.ENTRY_KEY is set, and the hook reads agy's payload and
+name, its one value in NAMED_HOSTS, sets core.HOST_KEY to it in the env the
+hook is handed, as core.ENTRY_KEY is set, and the hook reads agy's payload and
 writes agy's shapes. Without `--host` any inherited HOST_KEY is removed, so a
 hooks/hooks.json line behaves as it always has. `--host` with another value,
 or none, prints `orch: hook.py: unknown host <value>` and exits 1; `--host`
@@ -47,7 +47,7 @@ HOOKS = {
 
 # The hosts `--host` may name, after the hook name: those whose hooks file
 # names its host outright, Antigravity's root hooks.json.
-HOSTS = (ANTIGRAVITY,)
+NAMED_HOSTS = (ANTIGRAVITY,)
 
 
 def refuse(what, value):
@@ -63,7 +63,7 @@ def main(argv):
         return refuse("unknown hook", hook)
     host_given = argv[2:3] == ["--host"]
     host = argv[3] if host_given and len(argv) > 3 else ""
-    if host_given and host not in HOSTS:
+    if host_given and host not in NAMED_HOSTS:
         return refuse("unknown host", host)
     from orch.hooks import core
 

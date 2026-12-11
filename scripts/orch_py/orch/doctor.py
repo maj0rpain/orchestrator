@@ -513,18 +513,18 @@ def check_host(d: Doctor) -> None:
         d.remedy(HOST_REMEDY)
         return
     d.host = row
-    name = row.capabilities_column
-    lacks = host_marked(d.plugin, name, "Fallback")
-    unverified = host_marked(d.plugin, name, "Unverified")
+    capabilities_column = row.capabilities_column
+    lacks = host_marked(d.plugin, capabilities_column, "Fallback")
+    unverified = host_marked(d.plugin, capabilities_column, "Unverified")
     if not lacks + unverified:
-        d.ok("host: " + name)
+        d.ok("host: " + capabilities_column)
         return
     detail = []
     if lacks:
         detail.append("lacks: " + list_join(lacks))
     if unverified:
         detail.append("unverified: " + list_join(unverified))
-    d.warn("host: %s %s - fallbacks in %s" % (name, "; ".join(detail), HOST_REF))
+    d.warn("host: %s %s - fallbacks in %s" % (capabilities_column, "; ".join(detail), HOST_REF))
 
 
 def check_plugin_root(d: Doctor) -> None:
