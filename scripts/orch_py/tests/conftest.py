@@ -1228,6 +1228,40 @@ def until(check, bound=5.0):
     return True
 
 
+# The stop signals, INT and TERM, in the order a stop handler's install sets them.
+STOPS = (signal.SIGINT, signal.SIGTERM)
+# Each stop signal's other one.
+OTHER_STOP = {signal.SIGINT: signal.SIGTERM, signal.SIGTERM: signal.SIGINT}
+
+
+@pytest.fixture
+def raising_stops():
+    """Raising INT and TERM handlers in place before the code under test,
+    and the process's own put back after the test."""
+    real = signal.signal
+    saved = {signum: real(signum, raise_interrupted) for signum in STOPS}
+    yield
+    for signum, handler in saved.items():
+        real(signum, handler)
+
+
+def stop_raised_once_set(monkeypatch, handler, pick):
+    """A stop raised for real the first time the code under test sets INT or
+    TERM to <handler>: <pick>(the signal just set). It lands right between
+    two of its handler steps."""
+    real = signal.signal
+    raised = []
+
+    def set_handler(signum, new):
+        previous = real(signum, new)
+        if signum in STOPS and new is handler and not raised:
+            raised.append(pick(signum))
+            signal.raise_signal(raised[0])
+        return previous
+
+    monkeypatch.setattr(signal, "signal", set_handler)
+
+
 def gone(group):
     """Whether the process group <group> is gone, the verification module's
     in-process runners reaped first, so an ended one is never counted as a

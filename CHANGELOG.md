@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.3.153
+
+The lens bench's `run` now changes its INT and TERM handlers with both signals held back, so a Ctrl-C or TERM landing as it installs, ignores or restores them no longer leaves them half set or skips the scratch clean-up, and it always puts the caller's handlers back. Its stop of `claude -p` ignores only a process group that is already gone: a refused TERM of the group is named on a `lens-bench.py:` line and the run exits 1 instead of waiting on a child the TERM never reached.
+
+## 7.3.152
+
+The Bash hook now denies a `pgrep` or `pkill` word inside a `$(...)`,
+`$((...))` or backtick substitution in an unquoted-delimiter heredoc body,
+such as `cat <<EOF`, `$(pgrep x)`, `EOF`, since bash runs it. The walker
+reads each heredoc a line opens by its own delimiter: a quoted-delimiter body,
+escaped text and plain body lines still pass, and the deny reasons are
+unchanged.
+
 ## 7.3.151
 
 The review ci test module now defines its `SPEND` knobs beside `KNOBS` at its
