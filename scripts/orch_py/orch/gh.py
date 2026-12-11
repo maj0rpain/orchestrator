@@ -1123,7 +1123,7 @@ class Gh:
              "-F", "number=%d" % n, "-f", "query=" + ISSUE_AUTHORSHIP_QUERY,
              "--jq", ISSUE_AUTHORSHIP_JQ]
         ))
-        lines += [""] * (4 - len(lines))
+        lines += [""] * (len(Authorship._fields) - len(lines))
         return Authorship(author=lines[0], association=lines[1], editor=lines[2],
                           renamer=lines[3])
 
