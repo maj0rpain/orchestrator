@@ -418,7 +418,7 @@ class _Walk:
 
     def frame(self) -> str:
         """The innermost open frame's kind, or "" outside every frame."""
-        return self.frames[-1].kind if self.frames else ""
+        return (self.frames[-1] if self.frames else _NO_FRAME).kind
 
     def open_frame(self, kind: str, text: str, code: str) -> None:
         """Opens a frame of <kind>, adding its opener <text> to the part and
