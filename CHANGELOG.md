@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.159
+
+autopilot-up: the no-env-file failure text and the `.env.default` refusal each have one source, and every target is built with named fields. No output changes.
+
 ## 7.3.158
 
 The docker adapter and its in-process fake each spell their fail-or-answer
