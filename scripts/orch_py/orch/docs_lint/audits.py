@@ -12,9 +12,9 @@ import os
 import re
 from typing import List
 
-from orch.common import file_lines
+from orch.common import file_lines, unfenced_lines
 from orch.docs_lint.markdown import (file_text, files_present, flat_lines, flat_text, md_section,
-                                     step_section, unfenced_lines)
+                                     step_section)
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 
 AUDIT_SKILLS = (AUDIT_DOCS_SKILL, AUDIT_CODE_SKILL, AUDIT_TESTS_SKILL)
@@ -99,9 +99,9 @@ def scan_quality_rule_home(root: str) -> List[str]:
         found.append(AUDIT_TESTS_SKILL + ": missing")
     else:
         lines = file_lines(skill)
-        step = next((number for number, line in unfenced_lines(lines)
-                     if _NUMBERED_STEP.match(line)), len(lines) + 1)
-        opening = lines[:step - 1]
+        cut = next((number - 1 for number, line in unfenced_lines(lines)
+                    if _NUMBERED_STEP.match(line)), len(lines))
+        opening = lines[:cut]
         if TEST_AUDITOR not in flat_lines(opening):
             found.append(AUDIT_TESTS_SKILL + ": the opening does not name " + TEST_AUDITOR)
     agent = root + "/" + TEST_AUDITOR

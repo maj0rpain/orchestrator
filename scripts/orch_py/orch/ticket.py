@@ -60,7 +60,7 @@ from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, re
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, fenced, file_write_atomic,
                          lines_of, lines_print, mkdir_p_or_die, nonempty_file, plain_number,
                          read_raw, require_clean_tree, rm_f_or_die, state_word,
-                         stdout_write, subshell, temp_text_file, without_cr)
+                         stdout_write, subshell, temp_text_file, unfenced_lines, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
@@ -123,10 +123,15 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
+def _body_lines(body: str) -> List[str]:
+    """<body>'s lines with their trailing CR dropped."""
+    return [without_cr(line) for line in lines_of(body)]
+
+
 def _read(body: str):
-    """<body>'s lines with their trailing CR dropped, and the fence state of
-    each."""
-    lines = [without_cr(line) for line in lines_of(body)]
+    """<body>'s lines with their trailing CR dropped (_body_lines), and the
+    fence state of each."""
+    lines = _body_lines(body)
     return lines, fenced(lines)
 
 
@@ -134,8 +139,7 @@ def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
     code fence - the test `ticket exists` uses, and the line
     strip_ticket_sections cuts from."""
-    lines, fences = _read(body)
-    return any(not f and line == TICKET_HEADING for line, f in zip(lines, fences))
+    return any(line == TICKET_HEADING for _, line in unfenced_lines(_body_lines(body)))
 
 
 def strip_ticket_sections(body: str) -> str:

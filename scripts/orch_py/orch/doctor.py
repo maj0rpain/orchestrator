@@ -40,7 +40,8 @@ from orch.base import base_setting, default_branch_local
 from orch.checkout import checkouts, ticket_worktrees_under
 from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
-                         fenced, file_lines, int_as_test_reads, list_join, stdout_write, trim)
+                         file_lines, int_as_test_reads, list_join, stdout_write, trim,
+                         unfenced_lines)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
@@ -839,9 +840,7 @@ def verification_lines(root: str) -> List[VerificationLine]:
         if not os.path.isfile(path):
             continue
         lines = file_lines(path)
-        for line, state in zip(lines, fenced(lines)):
-            if state:
-                continue
+        for _, line in unfenced_lines(lines):
             label = next((label for label in VERIFICATION_LABELS
                           if line.startswith(label + ":")), None)
             if label is not None:

@@ -11,7 +11,8 @@ newline (lines_print), the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
 bytes its print writes them back as, the
-markdown code-fence rule and where a markdown file's frontmatter ends
+markdown code-fence rule and the unfenced-line reader built on it
+(unfenced_lines), where a markdown file's frontmatter ends
 (frontmatter_end), the temporary file a comment is handed to gh from, the
 words a list and
 a state read as in a line, the orchestrator's directory name, the UTC stamp
@@ -442,6 +443,15 @@ def fenced(lines: Iterable[str]) -> List[int]:
             else:
                 append(0)
     return states
+
+
+def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
+    """(line number, line) for each of <lines> outside a fenced code block,
+    by the fenced rule - neither a fence delimiter nor inside a fence -
+    numbered from 1: the only lines a heading search reads as headings."""
+    for number, (line, state) in enumerate(zip(lines, fenced(lines)), 1):
+        if state == 0:
+            yield number, line
 
 
 def fence_info(line: str) -> str:

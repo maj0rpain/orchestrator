@@ -1,7 +1,6 @@
 """The docs linter's readers and listers of Markdown and text files, the ones
 most rules share: the file-text and text-file line readers, the grep -n walk
-that keeps a file list's lines a pattern matches, the unfenced-line reader
-every heading search but the section reader reads, the Markdown section
+that keeps a file list's lines a pattern matches, the Markdown section
 reader and its first-block form, the sorted glob, the listers - each skill directory's top-level files
 and its SKILL.md alone, the agent files, the skill-and-agent top-level and
 whole-tree files and the command files - the
@@ -20,7 +19,7 @@ import re
 from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
 from orch.common import (FENCE_DELIMITER, SPACE, SPACE_CLASS, fenced, file_lines, frontmatter_end,
-                         lines_of, read_bytes, read_raw)
+                         lines_of, read_bytes, read_raw, unfenced_lines)
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
@@ -177,15 +176,6 @@ def flat_lines(lines: Optional[List[str]]) -> str:
     """<lines>, each ending in a newline, on one line as flat_text flattens
     them; "" for none."""
     return flat_text("".join(line + "\n" for line in lines or []))
-
-
-def unfenced_lines(lines: List[str]) -> Iterator[Tuple[int, str]]:
-    """(line number, line) for each of <lines> outside a fenced code block,
-    by common's fenced rule - neither a fence delimiter nor inside a fence -
-    numbered from 1: the only lines a heading search reads as headings."""
-    for number, (line, state) in enumerate(zip(lines, fenced(lines)), 1):
-        if state == 0:
-            yield number, line
 
 
 def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
