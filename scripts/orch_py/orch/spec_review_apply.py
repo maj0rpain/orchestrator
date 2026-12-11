@@ -44,7 +44,7 @@ from typing import Callable, Dict, List, Mapping, Tuple
 
 from orch import ticket
 from orch.autopilot_session import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_raw,
+from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_or_die, read_raw,
                          stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
@@ -316,9 +316,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         if not os.path.isfile(tickets_file):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"
                 % directory)
-        tickets_text = read_raw(tickets_file)
-        if tickets_text is None:
-            die("could not read %s" % tickets_file)
+        tickets_text = read_or_die(tickets_file)
         ticket_items = tickets_parse(tickets_text, Violations(collect=False))
         taken = tickets_answer(ticket_items, ticket_answer)
         ticket_reasons = reasons_read(

@@ -46,8 +46,8 @@ from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
                          die, exit_status, file_write_atomic, is_positive_int, lines_of,
-                         lines_print, plain_number, read_raw, read_text, rm_f, stderr_write,
-                         stdout_write, subshell, temp_text_file, warn)
+                         lines_print, plain_number, read_or_die, read_raw, read_text, rm_f,
+                         stderr_write, stdout_write, subshell, temp_text_file, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -426,10 +426,7 @@ def file_text(what: str, path: str) -> str:
     when it cannot be read - bash autopilot_file_text."""
     if not os.path.isfile(path):
         die("%s file not found: %s" % (what, path))
-    text = read_raw(path)
-    if text is None:
-        die("could not read " + path)
-    return text.replace("\0", "")
+    return read_or_die(path).replace("\0", "")
 
 
 def flow_issue(ap: Autopilot, code: int = 1) -> str:
