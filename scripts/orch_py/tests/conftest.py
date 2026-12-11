@@ -414,6 +414,34 @@ def foreign_imports(files):
     return {name: roots for name, roots in foreign.items() if roots}
 
 
+# The orch package's parent directory, put first on a fresh interpreter's path.
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+
+# What fresh_loaded runs before its code: the package root, formatted in,
+# first on the path.
+FRESH_PROLOGUE = "import sys\nsys.path.insert(0, %r)\n"
+
+# What fresh_loaded runs after its code: a line on stderr of the watched
+# modules, formatted in as a tuple, found loaded. Its leading newline keeps
+# it apart from whatever the code wrote to stderr.
+FRESH_EPILOGUE = """
+import sys
+sys.stderr.write("\\n" + " ".join(m for m in %r if m in sys.modules))
+"""
+
+
+def fresh_loaded(code, *argv, watched):
+    """<code> run with <argv> as its sys.argv[1:] in a fresh interpreter
+    started with -I and -B, so it writes no __pycache__ into the checkout
+    (-I drops PYTHONDONTWRITEBYTECODE), the orch package first on its path:
+    what it printed, and the modules of <watched> it left loaded, in
+    <watched> order. A failed run raises."""
+    script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + FRESH_EPILOGUE % (tuple(watched),)
+    run = subprocess.run([sys.executable, "-I", "-B", "-c", script, *argv], stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=30, check=True)
+    return run.stdout, run.stderr.rpartition("\n")[2].split()
+
+
 def has_locale(name):
     """Whether this host can collate by locale <name>."""
     saved = locale.setlocale(locale.LC_COLLATE)

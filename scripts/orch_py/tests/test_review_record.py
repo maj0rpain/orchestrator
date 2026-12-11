@@ -16,15 +16,13 @@ other."""
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 
 import pytest
 
-from conftest import died_of, orch_files
+from conftest import PACKAGE_ROOT, died_of, orch_files
 from orch.review_record import (redo_midway, review_flat_record_gone, review_record_terminal,
                                 review_retire, review_terminal_record, review_terminal_state)
 
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = PACKAGE_ROOT / "tests" / "review_terminal"
 CASES = sorted(path.name for path in GOLDEN.iterdir() if path.is_dir())
 

@@ -5,22 +5,19 @@ wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
 a checkout with nothing to crawl, every declared-entry refusal and the
 no-entries rejection, a rejection coming back as a value rather than a death.
-Last, the import graph, checked by what a fresh interpreter prints: the
-Standards module and doctor's loading without the review noun, and doctor's
-Standards check running without it. The other resolution cases are pinned
-through `review standards`, in test_review_standards.py, beside the line it
-prints and its death; doctor's report lines built from the record are
-test_doctor.py's."""
+Last, the import graph, checked by what a fresh interpreter prints and the
+modules it leaves loaded: the Standards module and doctor's loading without
+the review noun, and doctor's Standards check running without it. The other
+resolution cases are pinned through `review standards`, in
+test_review_standards.py, beside the line it prints and its death; doctor's
+report lines built from the record are test_doctor.py's."""
 from __future__ import annotations
 
 import os
-import subprocess
-import sys
 
 import pytest
 
-import orch
-from conftest import write
+from conftest import fresh_loaded, write
 from orch.standards import Rejected, Resolution, standards_resolution
 
 
@@ -105,49 +102,33 @@ def test_a_declaration_with_no_backticked_entries_is_rejected_at_no_entry(tmp_pa
 
 # --- the import graph -----------------------------------------------------------
 
-# The orch package's parent directory, put first on a fresh interpreter's path.
-PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.abspath(orch.__file__)))
-
-# Imports the module named argv[2] from the package under argv[1], then prints
-# whether the review and doctor nouns' modules were loaded with it.
+# Imports the module named argv[1].
 LOADS = """
 import importlib, sys
-sys.path.insert(0, sys.argv[1])
-importlib.import_module(sys.argv[2])
-print("orch.review" in sys.modules, "orch.doctor" in sys.modules)
+importlib.import_module(sys.argv[1])
 """
 
-# Runs doctor's Standards declaration check on the checkout argv[2], then
-# prints whether the review noun's module was loaded by it: a check that
-# imported the review noun inside a function would load it only here.
+# Runs doctor's Standards declaration check on the checkout argv[1]: a check
+# that imported the review noun inside a function would load it only here.
 CHECKS = """
 import sys
-sys.path.insert(0, sys.argv[1])
 from orch.doctor import Doctor, check_standards_declaration
 check_standards_declaration(
-    Doctor(env={}, git=None, root=sys.argv[2], pin=None, gh_of=lambda: None))
-print("orch.review" in sys.modules)
+    Doctor(env={}, git=None, root=sys.argv[1], pin=None, gh_of=lambda: None))
 """
-
-
-def fresh(script, *argv):
-    """What <script> prints, run with <argv> in a fresh interpreter."""
-    return subprocess.run([sys.executable, "-I", "-c", script, PACKAGE_PARENT, *argv],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                          universal_newlines=True, check=True).stdout
 
 
 @pytest.mark.parametrize("module, loaded", [
-    ("orch.standards", "False False\n"),
-    ("orch.doctor", "False True\n"),
+    ("orch.standards", []),
+    ("orch.doctor", ["orch.doctor"]),
 ])
 def test_the_module_loads_without_the_review_noun(module, loaded):
-    assert fresh(LOADS, module) == loaded
+    assert fresh_loaded(LOADS, module, watched=("orch.review", "orch.doctor")) == ("", loaded)
 
 
 def test_doctor_s_standards_check_runs_without_the_review_noun(tmp_path):
     write(tmp_path, "docs/rules.md", raw="rules\n")
     write(tmp_path, "CLAUDE.md", "Standards: `docs/rules.md`")
 
-    assert fresh(CHECKS, str(tmp_path)) == (
-        "ok    Standards declared in CLAUDE.md: docs/rules.md\nFalse\n")
+    assert fresh_loaded(CHECKS, str(tmp_path), watched=("orch.review",)) == (
+        "ok    Standards declared in CLAUDE.md: docs/rules.md\n", [])

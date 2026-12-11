@@ -7,18 +7,17 @@ import os
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, died_of, foreign_imports,
-                      git_repo, needs_stdlib_module_names, outcome)
+from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
+                      foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
+                      outcome)
 from orch import cli, route, state
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from orch.__main__ import main
 
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = PACKAGE_ROOT.parent.parent
 # The file orch.sh execs: `python3 orch_entry.py <noun> ...`.
 ENTRY_SCRIPT = PACKAGE_ROOT / "orch_entry.py"
@@ -246,22 +245,16 @@ def test_only_slug_and_help_take_no_checkout_root():
     assert {noun for noun, row in cli.NOUNS.items() if not row.takes_root} == {"slug", "help"}
 
 
-# Imports orch.cli from the package under argv[1], then prints each noun
-# module of its table already loaded.
-LOADED_NOUN_MODULES = """
-import sys
-sys.path.insert(0, sys.argv[1])
+# Imports orch.cli, building its noun table.
+IMPORTS_CLI = """
 from orch import cli
-print(sorted({row.module for row in cli.NOUNS.values()} & set(sys.modules)))
 """
 
 
 def test_building_the_noun_table_loads_no_noun_module():
-    loaded = subprocess.run([sys.executable, "-I", "-c", LOADED_NOUN_MODULES, str(PACKAGE_ROOT)],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            universal_newlines=True, check=True, timeout=30)
+    noun_modules = sorted({row.module for row in cli.NOUNS.values()})
 
-    assert loaded.stdout == "[]\n"
+    assert fresh_loaded(IMPORTS_CLI, watched=noun_modules) == ("", [])
 
 
 def test_every_module_imports_with_site_packages_disabled():
