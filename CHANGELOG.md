@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.152
+
+The Bash hook now denies a `pgrep` or `pkill` word inside a `$(...)`,
+`$((...))` or backtick substitution in an unquoted-delimiter heredoc body,
+such as `cat <<EOF`, `$(pgrep x)`, `EOF`, since bash runs it. The walker
+reads each heredoc a line opens by its own delimiter: a quoted-delimiter body,
+escaped text and plain body lines still pass, and the deny reasons are
+unchanged.
+
 ## 7.3.151
 
 The review ci test module now defines its `SPEND` knobs beside `KNOBS` at its
