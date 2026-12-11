@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.164
+
+gh adapter: the Comments module's dying trusted-comments reader dies through `gh_or_die` by way of one raising reader, `trusted_or_raise`, which the non-dying reader wraps too; Doctor drops its own adapter slot, so `adapter_of` is the one home of the adapter memo; the release verb builds its "<base> into <default>" phrase once; and the rate-limit pass-through contract test is two cases instead of 18 runs. No message or exit code changes.
+
 ## 7.3.163
 
 The issue trust rule, the quick autopilot's verdict and the gh adapter's open-issue listing now say what they do: an issue's authorship travels as one `Authorship` record from the gh adapter into the trust rule, the verdict's helper is named `verdict_from`, each trust-rule case is tested once, and the listing cut's docstrings state the effective cut and why. No behaviour changes.
