@@ -4,7 +4,12 @@ plugin manifests, CHANGELOG.md and, under changelog.d/, the fragments - and
 asserting only what the run leaves: the files, stdout, stderr and the exit
 status. The cases are those of the bash suite it replaces, the deleted
 version_bump_test.sh, carried over, with the quirks of the deleted
-version-bump.sh the port keeps."""
+version-bump.sh the port keeps. The suite also covers the departures
+orch.version_bump's docstring names, each asserting the opposite of what that
+script did: the refusal of a changelog.d/ that cannot be listed - missing, not
+a directory or unreadable - where that script exited 0, and a write or delete
+that fails after the checks, which stops the run at once with exit 1 where
+that script carried on and exited 0."""
 from __future__ import annotations
 
 import builtins
