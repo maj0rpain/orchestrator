@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GENERIC_REMEDY, OUTSIDE, died_of, foreign_imports, git_repo,
-                      needs_stdlib_module_names, outcome)
+from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, died_of, foreign_imports,
+                      git_repo, needs_stdlib_module_names, outcome)
 from orch import cli, route, state
 from orch.git import FakeGit, Git
 from orch.help import HELP
@@ -167,7 +167,7 @@ def test_a_python_below_3_9_refuses_a_run_naming_no_noun_as_help(monkeypatch, ca
                          ids=["noun", "unknown-noun", "no-noun"])
 def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
     assert died_of(capsys, lambda: cli.main(list(argv), git=FakeGit(toplevel=None), env={})) == (
-        1, "", OUTSIDE % (os.getcwd(), GENERIC_REMEDY))
+        1, "", NOT_IN_A_REPOSITORY % (os.getcwd(), GENERIC_REMEDY))
 
 
 def removed_directory(monkeypatch, tmp_path):
@@ -184,7 +184,7 @@ def test_from_a_removed_directory_the_line_names_it_as_pwd_does(capsys, monkeypa
     gone = removed_directory(monkeypatch, tmp_path)
 
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
-        1, "", OUTSIDE % (gone, GENERIC_REMEDY))
+        1, "", NOT_IN_A_REPOSITORY % (gone, GENERIC_REMEDY))
 
 
 @pytest.mark.parametrize("env", [{}, {"PWD": "gone"}], ids=["no-pwd", "relative-pwd"])
@@ -193,7 +193,7 @@ def test_from_a_removed_directory_without_an_absolute_pwd_the_line_names_a_stand
     removed_directory(monkeypatch, tmp_path)
 
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
-        1, "", OUTSIDE % ("a deleted directory", GENERIC_REMEDY))
+        1, "", NOT_IN_A_REPOSITORY % ("a deleted directory", GENERIC_REMEDY))
 
 
 def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
@@ -204,8 +204,8 @@ def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
     env = {"PWD": gone, "OLDPWD": str(checkout)}
 
     assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
-        1, "", OUTSIDE % (gone, "the checkout you came from, %s,"
-                          % os.path.realpath(str(checkout))))
+        1, "", NOT_IN_A_REPOSITORY % (gone, "the checkout you came from, %s,"
+                                      % os.path.realpath(str(checkout))))
 
 
 @pytest.mark.parametrize("noun, module", [("state", state), ("route", route)],
