@@ -1379,9 +1379,8 @@ def unreadable(monkeypatch, *paths):
     read - a mode change would not do, as root reads any file: the set of
     those paths, which a test may add to mid-run."""
     blocked = set(paths)
-    read = read_raw
     monkeypatch.setattr("orch.common.read_raw",
-                        lambda path: None if path in blocked else read(path))
+                        lambda path: None if path in blocked else read_raw(path))
     return blocked
 
 
