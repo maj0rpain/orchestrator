@@ -9,8 +9,8 @@ import os
 
 import pytest
 
-from orch import wait
-from conftest import FakeClock, orch_spec_review, unmakeable_wait_folder
+from orch import spec_review, wait
+from conftest import FakeClock, died_of, orch_spec_review, unmakeable_wait_folder
 
 FAST = {"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "1", "ORCH_SPEC_REVIEW_WAIT_INTERVAL": "0.05"}
 USAGE = "orch: usage: orch.sh spec-review wait <dir> <lens>...\n"
@@ -250,6 +250,15 @@ def test_an_unreadable_lens_file_is_named_after_its_total_is_forgotten(root, len
     assert capsys.readouterr() == (
         "", "orch: could not read %s/lens-consistency.md\n" % lenses)
     assert wait_folder(root) == []
+
+
+def test_a_lens_file_gone_before_its_count_is_named_rather_than_counted_none(lenses, capsys):
+    # wait counts a lens only once its file exists; one removed in between is
+    # a failure to read, never a lens with no findings.
+    path = lenses / "lens-consistency.md"
+
+    assert died_of(capsys, lambda: spec_review.finding_count(str(path))) == (
+        1, "", "orch: could not read %s\n" % path)
 
 
 def test_other_lenses_keep_a_total_of_their_own(root, lenses):

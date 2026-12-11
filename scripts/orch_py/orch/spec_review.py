@@ -50,8 +50,8 @@ from typing import Callable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import spec_review_apply, spec_round
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
-                         lines_print, plain_number, read_or_die, read_raw, require_poll_knobs,
-                         rm_f_or_die, stdout_write, text_file_write, warn)
+                         lines_print, plain_number, read_raw, require_poll_knobs, rm_f_or_die,
+                         stdout_write, text_file_write, warn)
 from orch.flow_state import STATE_UNREADABLE_MSG, flow_state_file, flow_state_get_many
 from orch.gh import adapter_of
 from orch.git import Git
@@ -125,7 +125,9 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
 def finding_count(path: str) -> int:
     """The `@@ finding ` lines of the findings file at <path>; dies naming
     <path> when it cannot be read."""
-    text = read_or_die(path)
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
     return sum(1 for line in lines_of(text) if line.startswith("@@ finding "))
 
 
