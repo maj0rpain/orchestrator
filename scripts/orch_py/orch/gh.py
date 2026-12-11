@@ -84,8 +84,8 @@ AUTHORSHIP_JQ_FIELDS = (
     ' (.timelineItems.nodes[0].actor.login // "")'
 )
 
-# The GraphQL query and --jq behind issue_authorship, the bash adapter's: one
-# line, so a logged argv stays one line.
+# The GraphQL query and --jq behind issue_authorship: one line, so a logged
+# argv stays one line.
 ISSUE_AUTHORSHIP_QUERY = (
     "query($owner: String!, $name: String!, $number: Int!) { repository(owner:"
     " $owner, name: $name) { issue(number: $number) { " + AUTHORSHIP_SELECTION
