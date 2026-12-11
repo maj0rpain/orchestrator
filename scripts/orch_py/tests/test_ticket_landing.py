@@ -6,8 +6,8 @@ close, ticket merge, same-named tag and ticket reclaim sections that read
 real git state: close's merged refusal (#1146), --unmerged and the
 no-worktree case; merge's refusals of a worktree that is there before
 anything moves, a clean merge, a conflict's exit 3 with both branches at
-their prior tips, a rebase failing any other way and a fast-forward failing
-after a clean rebase; and reclaim's guard (ADR-0054) in two cases, one per
+their prior tips, an abort failing after that conflict, a rebase failing any
+other way and a fast-forward failing after a clean rebase; and reclaim's guard (ADR-0054) in two cases, one per
 arm, proving a refusal discards nothing, and each leftover's case. Their
 argument and usage refusals, merge's no-worktree refusal, and reclaim's
 other guard cases, detached-checkout refusal and unreadable-state refusal
@@ -234,6 +234,19 @@ def test_a_conflict_exits_3_leaving_both_branches_at_their_prior_tips(ticket_rep
             == run_git(ticket_repo, "status", "--porcelain") == "")
 
 
+def test_an_abort_that_fails_after_a_conflict_hands_git_s_stderr_on_left_mid_rebase(
+        ticket_repo, seed, capsys, monkeypatch):
+    wt = added(capsys)
+    conflicting(ticket_repo, 7)
+    monkeypatch.setattr(Git, "rebase_abort_at",
+                        lambda self, path: GitFailure(128, "fatal: abort refused\n"))
+
+    assert died_of(capsys, lambda: orch_ticket(seed, "merge", "7")) == (
+        1, "", "fatal: abort refused\norch: could not abort the rebase in ticket worktree %s"
+               " - it is left mid-rebase\n" % wt)
+    assert rebasing(wt)
+
+
 def test_a_rebase_already_in_progress_is_refused_and_left_for_its_owner(ticket_repo, seed, capsys):
     wt = added(capsys)
     mid_rebase(ticket_repo, wt)
@@ -283,6 +296,16 @@ def test_a_silent_refusing_hook_is_named_by_git_s_own_line(ticket_repo, seed, ca
                    " rebase.\n" % (TICKET7, TICKET_PARENT, word) for word in ("error", "fatal"))
     assert tips(ticket_repo) == before
     assert not rebasing(wt)
+
+
+def test_a_rebase_failing_with_no_stderr_says_git_gave_no_reason(ticket_repo, seed, capsys,
+                                                                 monkeypatch):
+    added(capsys)
+    monkeypatch.setattr(Git, "rebase_at", lambda self, path, onto: GitFailure(1, ""))
+
+    refused_changing_nothing(ticket_repo, seed, capsys,
+                             "orch: rebasing %s onto %s failed: git gave no reason\n"
+                             % (TICKET7, TICKET_PARENT))
 
 
 def test_a_fast_forward_failing_after_a_clean_rebase_leaves_the_ticket_branch_rebased(ticket_repo,

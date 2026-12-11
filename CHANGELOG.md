@@ -1,5 +1,53 @@
 # Changelog
 
+## 7.3.159
+
+autopilot-up: the no-env-file failure text and the `.env.default` refusal each have one source, and every target is built with named fields. No output changes.
+
+## 7.3.158
+
+The docker adapter and its in-process fake each spell their fail-or-answer
+read once: the adapter's `engine`, `probe` and container-list reads share one
+reader that maps a failed run to None, and the fake answers `info`, `ps` and
+the `exec` probe through one helper that serves a canned store file or its
+`-fail` counterpart. Behaviour is unchanged.
+
+## 7.3.157
+
+The branch record module now states the order it writes a record's fields
+in, and its key spelling refuses a field the record does not have, as its
+write already did. The busy check and the ticket merged check each make their
+check once, and branch retire's and the branch record's tests read more
+plainly. No command's output, exit status or message changes.
+
+## 7.3.156
+
+The git adapter reads more plainly, with no change to any `orch:` message or
+to the reason a failed push gives. Each push command calls the adapter's
+failure runner directly, without a one-line wrapper. The "git gave no reason"
+fallback is spelled once, as `NO_GIT_REASON`, for the push reason, the dirty
+paths check, the claim list and the ticket rebase. The section comment over
+the discard sequence now says its steps answer git's status and stderr on a
+failure. The tests build a declined push through one shared helper, and a new
+test covers the ticket rebase's "git gave no reason" message.
+
+## 7.3.155
+
+Three git failures now print git's own reason before their unchanged die or
+stop line: `ticket merge`'s rebase abort after a failed rebase, `branch sync`'s
+merge of origin's base tip when it fails without a conflict, and the lens
+bench's checkout of its snapshot in a temporary worktree. Branch sync's
+conflict path, and every exit status, are unchanged.
+
+## 7.3.154
+
+The Bash hook's command walker now reads more plainly, with no change to what
+the hook denies or passes. Each frame is a named record. The walker reaches
+the open compounds only through named operations. One `finish_word` step ends
+the word being read, so the case-pattern check is a pure query. Each branch
+that relied on an invariant held elsewhere now states its condition, and two
+stale docstrings are reworded.
+
 ## 7.3.153
 
 The lens bench's `run` now changes its INT and TERM handlers with both signals held back, so a Ctrl-C or TERM landing as it installs, ignores or restores them no longer leaves them half set or skips the scratch clean-up, and it always puts the caller's handlers back. Its stop of `claude -p` ignores only a process group that is already gone: a refused TERM of the group is named on a `lens-bench.py:` line and the run exits 1 instead of waiting on a child the TERM never reached.

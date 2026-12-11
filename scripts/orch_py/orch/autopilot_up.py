@@ -119,11 +119,16 @@ class Target(NamedTuple):
 
 # docker/.env's project: the argument `default` names it, and discovery
 # brings it up when docker/.env exists.
-DEFAULT_TARGET = Target(".env", None, "default")
+DEFAULT_TARGET = Target(file=".env", project=None, label="default")
 # The env file discovery leaves out, and the one it refuses: `default` is the
 # argument's word for docker/.env, so a .env.default could never be named.
 EXAMPLE_FILE = ".env.example"
 RESERVED_FILE = ".env.default"
+# The failure text discovery gives a .env.default.
+RESERVED_REFUSAL = "default is reserved for docker/.env; rename docker/" + RESERVED_FILE
+# The failure text of a target with no env file under docker/, formatted with
+# the file: the missing-file line and the argument `example`'s refusal.
+NO_ENV_FILE = "no env file docker/%s"
 
 
 def discovered_targets(docker_dir: str) -> List[Target]:
@@ -144,12 +149,11 @@ def discovered_targets(docker_dir: str) -> List[Target]:
         if not os.path.isfile(os.path.join(docker_dir, entry)):
             continue
         if entry == RESERVED_FILE:
-            targets.append(Target(entry, None, entry,
-                                  "default is reserved for docker/.env; rename docker/%s"
-                                  % entry))
+            targets.append(Target(file=entry, project=None, label=entry,
+                                  refusal=RESERVED_REFUSAL))
         else:
             name = entry[len(".env."):]
-            targets.append(Target(entry, name, name))
+            targets.append(Target(file=entry, project=name, label=name))
     return targets
 
 
@@ -160,8 +164,9 @@ def named_target(name: str) -> Target:
     if name == "default":
         return DEFAULT_TARGET
     if name == "example":
-        return Target(EXAMPLE_FILE, None, name, "no env file docker/" + EXAMPLE_FILE)
-    return Target(".env." + name, name, name)
+        return Target(file=EXAMPLE_FILE, project=None, label=name,
+                      refusal=NO_ENV_FILE % EXAMPLE_FILE)
+    return Target(file=".env." + name, project=name, label=name)
 
 
 def busy_list(live: str) -> str:
@@ -241,7 +246,7 @@ class Up:
             stdout_write("%s  failed  %s\n" % (target.label, target.refusal))
             return False
         if not os.path.isfile(os.path.join(self.docker_dir, file)):
-            stdout_write("%s  failed  no env file docker/%s\n" % (target.label, file))
+            stdout_write("%s  failed  %s\n" % (target.label, NO_ENV_FILE % file))
             return False
         compose = compose_of(self.docker_dir, self.env, file, project)
         pname = self.docker.project_name(compose) or project or "docker"

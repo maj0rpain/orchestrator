@@ -98,7 +98,7 @@ from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional
 from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_lines,
                          file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
                          read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
-from orch.git import Git, GitFailure
+from orch.git import Git, GitFailure, git_failed
 from orch.wakeup import STOP_SIGNALS, Wakeup, stops_held
 
 NAME = "lens-bench.py"
@@ -1213,7 +1213,7 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     scratch.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
     worktree = scratch.tmp + "/repo"
     git = Git()
-    if git.worktree_add_detached_at(plan.repo, worktree, plan.snapshot) is not None:
+    if git_failed(git.worktree_add_detached_at(plan.repo, worktree, plan.snapshot)):
         raise _Failed("%s: cannot check out the snapshot in a worktree" % plan.snapshot)
     shown = git.show_at(plan.repo, "%s:%s" % (plan.sha, plan.definition))
     if isinstance(shown, GitFailure):

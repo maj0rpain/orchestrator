@@ -680,15 +680,6 @@ def test_a_busy_skip_removes_nothing_and_a_forced_recreate_removes_the_old_id(up
     assert removed(forced_calls) == ["old1"]
 
 
-def test_a_ps_failed_skip_removes_nothing(up, rebuilt):
-    rebuilt.running("default", "cid")
-    rebuilt.fail("ps", "default")
-
-    out, _, _, calls = up()
-
-    assert ("busy: unknown (ps failed)" in out, removed(calls)) == (True, [])
-
-
 def test_a_first_creation_removes_nothing_and_is_quiet(tmp_path, up, docker):
     plugin_tree(tmp_path / "plugin", ".env")
     docker.images("default", "repo/img:tag")

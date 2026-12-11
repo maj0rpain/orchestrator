@@ -82,6 +82,15 @@ class FakeDocker(Docker):
     def _canned(self, name: str) -> str:
         return read_raw(self._path(name)) or ""
 
+    def _canned_or_fail(self, name: str) -> Tuple[int, str, str]:
+        """A read answered from the canned file <name>, or failing with no
+        output when the store holds its fail file: <name> with `-fail` after
+        its head, the part before its first `.`."""
+        head, dot, tail = name.partition(".")
+        if self._has(head + "-fail" + dot + tail):
+            return 1, "", ""
+        return 0, self._canned(name), ""
+
     def _run(self, args: List[str], cwd: Optional[str], env: Mapping[str, str],
              capture: bool, quiet: bool = False) -> Run:
         call = {"argv": list(args), "cwd": os.getcwd() if cwd is None else cwd,
@@ -97,7 +106,7 @@ class FakeDocker(Docker):
     def _answer(self, args: List[str]) -> Tuple[int, str, str]:
         """The run's exit status, stdout and stderr."""
         if args[0] == "info":
-            return (1, "", "") if self._has("info-fail") else (0, self._canned("info"), "")
+            return self._canned_or_fail("info")
         if args[0] == "image":
             return self._image(args)
         rest = args[1:]
@@ -113,13 +122,9 @@ class FakeDocker(Docker):
             return 0, answer, ""
         if verb == "ps":
             read = "psa" if "-a" in rest else "ps"
-            if self._has("%s-fail.%s" % (read, key)):
-                return 1, "", ""
-            return 0, self._canned("%s.%s" % (read, key)), ""
+            return self._canned_or_fail(read + "." + key)
         if verb == "exec":
-            if self._has("probe-fail." + key):
-                return 1, "", ""
-            return 0, self._canned("probe." + key), ""
+            return self._canned_or_fail("probe." + key)
         if verb in ("up", "build"):
             return self._build(verb, key)
         return 0, "", ""

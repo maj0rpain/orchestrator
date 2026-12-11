@@ -54,7 +54,7 @@ from typing import (
 from orch.autopilot_session import epoch_iso, github_limit_record
 from orch.common import (JqUnreadable, die, is_positive_int, jq_alternative, jq_field,
                          jq_tostring, lines_of, message_line, plain_number, warn)
-from orch.git import Git, git_push_reason
+from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.repo import REPO_REMEDY, RepoPin
 
 T = TypeVar("T")
@@ -1311,7 +1311,7 @@ class Gh:
         git = self.repo_pin.git
         failure = git.fetch_prune("origin", CLAIMS_REFSPEC)
         if failure is not None:
-            reason = failure.stderr or "git gave no reason"
+            reason = failure.stderr or NO_GIT_REASON
             raise GhFailed(reason if reason.endswith("\n") else reason + "\n")
         refs = git.refs_contents(CLAIMS_PREFIX)
         if refs is None:
