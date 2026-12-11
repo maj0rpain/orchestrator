@@ -452,11 +452,12 @@ class _Walk:
         inside double quotes, which opens a substitution frame, or any other
         character, such as a `$` that opens none."""
         c = line[i]
-        in_double_quote = self.frame() == '"'
+        quote = self.frame()
+        in_double_quote = quote == '"'
         if c == "\\" and in_double_quote:
             self.part += line[i:i + 2]
             return i + 2
-        if c == self.frame():
+        if c == quote:
             self.close_frame(c, "")
         elif in_double_quote and line.startswith("$(", i):
             self.open_frame(_PAREN, "$(", "$(")
