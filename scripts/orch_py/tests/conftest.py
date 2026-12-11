@@ -427,7 +427,7 @@ def fresh_loaded(code, *argv, watched):
     script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + FRESH_EPILOGUE % (tuple(watched),)
     run = subprocess.run([sys.executable, "-I", "-c", script, *argv], stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=30, check=True)
-    return run.stdout, run.stderr.splitlines()[-1].split()
+    return run.stdout, run.stderr.rpartition("\n")[2].split()
 
 
 def has_locale(name):

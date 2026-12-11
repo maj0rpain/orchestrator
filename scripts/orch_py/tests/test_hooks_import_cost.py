@@ -12,14 +12,12 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-from conftest import (agy_prompt, agy_read, bash_event, claude_prompt_event, edit_event,
-                      fresh_loaded, hook_marker, prompt_event, skill_event)
+from conftest import (PACKAGE_ROOT, agy_prompt, agy_read, bash_event, claude_prompt_event,
+                      edit_event, fresh_loaded, hook_marker, prompt_event, skill_event)
 
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 
 # The planning message's stack: the flow state, git and triage-label modules,
 # and everything they import.

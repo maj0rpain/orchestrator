@@ -7,18 +7,17 @@ import os
 import signal
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, died_of, foreign_imports,
-                      fresh_loaded, git_repo, needs_stdlib_module_names, outcome)
+from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
+                      foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
+                      outcome)
 from orch import cli, route, state
 from orch.git import FakeGit, Git
 from orch.help import HELP
 from orch.__main__ import main
 
-PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 PLUGIN_ROOT = PACKAGE_ROOT.parent.parent
 # The file orch.sh execs: `python3 orch_entry.py <noun> ...`.
 ENTRY_SCRIPT = PACKAGE_ROOT / "orch_entry.py"
