@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.167
+
+The host table in `orch.host` is built from its rows, keyed by each row's own
+`key`, so a host's key is spelled once and a row cannot be filed under another
+host's key. The hook entry's tuple of the hosts `--host` may name is renamed
+`NAMED_HOSTS`, so `HOSTS` means only the host table; doctor's host check names
+its local for the capabilities column `capabilities_column`; and the
+unknown-host skills-only remedy case has a doctor test of its own. Behaviour
+is unchanged.
+
 ## 7.3.166
 
 audit: `orch.sh help` now says `audit report` is refused when the ranked file or an area file it cites does not hold together, and that `audit file` matches an open issue holding the title trimmed. The audit skills' report step says to fix a refusal in the file it names. `area_load` names its line and block numbers apart, and the duplicated `audit file` and `issue publish` tests are parametrized. Behaviour is unchanged.
