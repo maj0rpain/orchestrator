@@ -238,13 +238,6 @@ def _check_config_scope(scope: str) -> None:
         raise ValueError("git config scope must be 'local' or 'global', got %r" % scope)
 
 
-def _config_mapping(entries: Optional[List[Tuple[str, str]]]
-                    ) -> Optional[Dict[str, str]]:
-    """config_regexp_entries' answer as config_regexp's mapping, the last
-    entry winning on a duplicate key: None, an unreadable config, kept."""
-    return None if entries is None else dict(entries)
-
-
 def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailure]:
     """A finished `git` <run>'s failure: None when it succeeded, else its
     status and stderr."""
@@ -1150,7 +1143,8 @@ class Git:
         newlines kept, trailing newlines stripped, the last entry winning on
         duplicate keys; an empty mapping only when no key matches (git's exit
         1), and None where git cannot read the config."""
-        return _config_mapping(self.config_regexp_entries(scope, pattern))
+        entries = self.config_regexp_entries(scope, pattern)
+        return None if entries is None else dict(entries)
 
     def config_regexp_entries(self, scope: str, pattern: str
                               ) -> Optional[List[Tuple[str, str]]]:
@@ -1563,7 +1557,8 @@ class FakeGit:
                 for key, value in self._config[scope] if rx.search(key)]
 
     def config_regexp(self, scope: str, pattern: str) -> Optional[Dict[str, str]]:
-        return _config_mapping(self.config_regexp_entries(scope, pattern))
+        entries = self.config_regexp_entries(scope, pattern)
+        return None if entries is None else dict(entries)
 
     def _config_write_blocked(self, scope: str, key: str) -> bool:
         return scope in self.config_write_fails or (scope, key) in self.config_write_fails

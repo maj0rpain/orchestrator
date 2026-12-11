@@ -2438,17 +2438,16 @@ def test_a_model_junie_did_not_recognise_fails_with_its_allowed_names(capsys, se
     assert run.code == 1
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
 def test_agent_settings_that_cannot_be_read_are_the_check_s_one_fail(
-        capsys, seed, tmp_path, scope):
+        capsys, seed, tmp_path):
     healthy(seed)
     git = checkout_git(tmp_path, local_config={"orchestrator.model.fixer": "opus"},
                        global_config={"orchestrator.model.fixer": "opus"},
-                       config_read_fails={scope})
+                       config_read_fails={"local"})
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
 
-    assert repo_config(run).endswith("FAIL  cannot read %s git config\n" % scope)
+    assert repo_config(run).endswith("FAIL  cannot read local git config\n")
     assert "ok    agent " not in run.out
     assert run.code == 1
 

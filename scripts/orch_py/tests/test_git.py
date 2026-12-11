@@ -1588,14 +1588,8 @@ def test_config_regexp_entries_answers_none_where_git_cannot_read_the_config(con
     root, _, real = config_env
     (root / ".git" / "config").write_text("[broken\n")
 
-    assert real.config_regexp_entries("local", r"^orchestrator\.") is None
-
-
-def test_config_regexp_answers_none_where_git_cannot_read_the_config(config_env):
-    root, _, real = config_env
-    (root / ".git" / "config").write_text("[broken\n")
-
-    assert real.config_regexp("local", r"^orchestrator\.") is None
+    assert (real.config_regexp_entries("local", r"^orchestrator\."),
+            real.config_regexp("local", r"^orchestrator\.")) == (None, None)
 
 
 @pytest.mark.parametrize("scope", ["local", "global"])
