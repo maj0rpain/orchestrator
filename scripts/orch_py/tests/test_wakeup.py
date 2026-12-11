@@ -135,9 +135,9 @@ def stops_at(numbers, passed):
                            if each.offset == frame.f_lasti)
         backward = (instruction.opcode in dis.hasjrel + dis.hasjabs
                     and instruction.argval <= instruction.offset)
-        previous = before.get(frame)
+        last_opname = before.get(frame)
         before[frame] = instruction.opname
-        if previous is None or previous.startswith("CALL") or backward:
+        if last_opname is None or last_opname.startswith("CALL") or backward:
             passed.append(instruction)
             if len(passed) - 1 in numbers:
                 signal.raise_signal(signal.SIGINT)
@@ -163,7 +163,7 @@ def stops_at(numbers, passed):
     return call, rearm
 
 
-def changed_by_leaving(numbers, previous):
+def changed_by_leaving(numbers, before_entering):
     """Whether a Wakeup left with an INT landing at each point of its leave
     whose number is in <numbers> (stops_at's) leaves the wakeup fd, the
     SIGCHLD handler or the open fds other than as they were before it was
@@ -181,7 +181,7 @@ def changed_by_leaving(numbers, previous):
             sys.setprofile(None)
             sys.settrace(None)
     left = (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds())
-    return left != (*previous, fds), len(passed)
+    return left != (*before_entering, fds), len(passed)
 
 
 def timed(call):
