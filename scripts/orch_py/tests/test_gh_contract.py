@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from orch.gh import (CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
+from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
                      MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, limit_kind,
                      parse_checks, parse_user, pools_parse)
 from orch.gh_fake import FakeGh
@@ -278,9 +278,14 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
     page_two = '[9,"OPEN",[],"","OWNER","","cid",null]\n'
     fixture_gh.reply(CANDIDATE_ROWS, page_one + page_two)
 
-    assert real_gh(fixture_gh).issues_open_candidate_rows() == [
-        CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], "ann", "NONE", "bob", "", 12),
-        CandidateRow(9, "OPEN", [], "", "OWNER", "", "cid", None),
+    rows = real_gh(fixture_gh).issues_open_candidate_rows()
+
+    assert [(type(row.authorship), row._replace(authorship=row.authorship._asdict()))
+            for row in rows] == [
+        (Authorship, CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], {
+            "author": "ann", "association": "NONE", "editor": "bob", "renamer": ""}, 12)),
+        (Authorship, CandidateRow(9, "OPEN", [], {
+            "author": "", "association": "OWNER", "editor": "", "renamer": "cid"}, None)),
     ]
     assert capsys.readouterr().err == ""
 
@@ -641,14 +646,17 @@ AUTHORSHIP = [
 
 
 @pytest.mark.parametrize("answer, authorship", [
-    ("ann\nNONE\nbob\ncid\n", ("ann", "NONE", "bob", "cid")),
-    ("ann\nOWNER\n\n\n", ("ann", "OWNER", "", "")),
-    ("\n\n\n\n", ("", "", "", "")),
+    ("ann\nNONE\nbob\ncid\n",
+     Authorship(author="ann", association="NONE", editor="bob", renamer="cid")),
+    ("ann\nOWNER\n\n\n", Authorship(author="ann", association="OWNER", editor="", renamer="")),
+    ("\n\n\n\n", Authorship(author="", association="", editor="", renamer="")),
 ], ids=["all", "never-edited", "ghost"])
 def test_issue_authorship_is_the_author_association_editor_and_renamer(fixture_gh, answer, authorship):
     fixture_gh.reply(AUTHORSHIP, answer)
 
-    assert real_gh(fixture_gh).issue_authorship(5) == authorship
+    answered = real_gh(fixture_gh).issue_authorship(5)
+
+    assert (type(answered), answered._asdict()) == (Authorship, authorship._asdict())
 
 
 # --- issue writes ------------------------------------------------------------

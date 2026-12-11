@@ -115,21 +115,28 @@ class StateRow(NamedTuple):
     labels: List[str]
 
 
-class CandidateRow(NamedTuple):
-    """One open issue of the candidates listing, carrying every field the
-    quick autopilot's verdict reads: its number, its state as GitHub answered
-    it, its labels, its author's login and authorAssociation, the login of
-    its body's last editor and of its title's latest renamer - each "" where
-    GitHub answers none - and the number of the issue it is a sub-issue of,
-    None where it has no parent."""
+class Authorship(NamedTuple):
+    """An issue's authorship as the trust rule reads it, in AUTHORSHIP_JQ_FIELDS'
+    order: its author's login and authorAssociation, the login of its body's
+    last editor and of its title's latest renamer - each "" where GitHub
+    answers none."""
 
-    number: int
-    state: str
-    labels: List[str]
     author: str
     association: str
     editor: str
     renamer: str
+
+
+class CandidateRow(NamedTuple):
+    """One open issue of the candidates listing, carrying every field the
+    quick autopilot's verdict reads: its number, its state as GitHub answered
+    it, its labels, its Authorship, and the number of the issue it is a
+    sub-issue of, None where it has no parent."""
+
+    number: int
+    state: str
+    labels: List[str]
+    authorship: Authorship
     parent: Optional[int]
 
 
@@ -374,15 +381,17 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
+# The paged GraphQL open-issue listing, issues_open_candidate_rows, is no
+# search, but cuts at it too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
-    """The most issues one listing answers - the --limit it asks gh for, or
-    the cut a paged listing makes on its parsed rows: ORCH_ISSUE_LIST_LIMIT,
-    a test's knob, else 1000."""
+    """ORCH_ISSUE_LIST_LIMIT, a test's knob, else 1000: the --limit a search
+    listing asks gh for. Any listing's effective limit is the lesser of this
+    value and GitHub's search cap, ISSUE_SEARCH_CAP."""
     return int(env.get("ORCH_ISSUE_LIST_LIMIT", "") or 1000)
 
 
@@ -481,7 +490,8 @@ def parse_state_rows(text: str) -> List[StateRow]:
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
 # oldest first, 100 a page, each with what the quick autopilot's verdict reads;
 # one line, so a logged argv stays one line. The --jq writes each issue as one
-# JSON array on its own line, in CandidateRow's field order.
+# JSON array on its own line, CandidateRow's fields in order with the authorship
+# written as Authorship's four fields, flat.
 CANDIDATE_ROWS_QUERY = (
     "query($owner: String!, $name: String!, $endCursor: String) { repository(owner:"
     " $owner, name: $name) { issues(states: OPEN, orderBy: {field: CREATED_AT,"
@@ -493,6 +503,9 @@ CANDIDATE_ROWS_JQ = (
     ".data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name], "
     + AUTHORSHIP_JQ_FIELDS + ", .parent.number] | tojson"
 )
+# The width of one CANDIDATE_ROWS_JQ array: CandidateRow's fields but its
+# authorship, and Authorship's four in its place.
+CANDIDATE_ROW_WIDTH = len(CandidateRow._fields) - 1 + len(Authorship._fields)
 
 
 def _candidate_row(line: str) -> CandidateRow:
@@ -503,15 +516,19 @@ def _candidate_row(line: str) -> CandidateRow:
         fields = json.loads(line)
     except ValueError:
         raise Unparsed(LISTING_UNPARSED) from None
-    if not (isinstance(fields, list) and len(fields) == len(CandidateRow._fields)):
+    if not (isinstance(fields, list) and len(fields) == CANDIDATE_ROW_WIDTH):
         raise Unparsed(LISTING_UNPARSED)
-    number, state, labels, *authorship, parent = fields
+    number, state, labels, author, association, editor, renamer, parent = fields
     if not (isinstance(number, int) and isinstance(state, str)
             and isinstance(labels, list)
-            and all(isinstance(value, str) for value in labels + authorship)
+            and all(isinstance(value, str)
+                    for value in labels + [author, association, editor, renamer])
             and (parent is None or isinstance(parent, int))):
         raise Unparsed(LISTING_UNPARSED)
-    return CandidateRow(number, state, labels, *authorship, parent)
+    authorship = Authorship(author=author, association=association, editor=editor,
+                            renamer=renamer)
+    return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
+                        parent=parent)
 
 
 def parse_candidate_rows(text: str) -> List[CandidateRow]:
@@ -1098,18 +1115,17 @@ class Gh:
         fields. Unparsed when gh's answer is no comment list."""
         return parse_comments(self._gh(["issue", "view", str(n), "--json", "comments"]))
 
-    def issue_authorship(self, n: int) -> Tuple[str, str, str, str]:
-        """The issue author's login, the author's authorAssociation, the
-        login of whoever last edited the body and of whoever made the newest
-        rename of the title - each "" where GitHub answers none. One GraphQL
-        read, for the Trust module."""
+    def issue_authorship(self, n: int) -> Authorship:
+        """The issue's Authorship, in one GraphQL read, for the Trust
+        module."""
         lines = _captured_lines(self._gh(
             ["api", "graphql", "-F", "owner={owner}", "-F", "name={repo}",
              "-F", "number=%d" % n, "-f", "query=" + ISSUE_AUTHORSHIP_QUERY,
              "--jq", ISSUE_AUTHORSHIP_JQ]
         ))
         lines += [""] * (4 - len(lines))
-        return lines[0], lines[1], lines[2], lines[3]
+        return Authorship(author=lines[0], association=lines[1], editor=lines[2],
+                          renamer=lines[3])
 
     def issue_state(self, n: int) -> str:
         """OPEN or CLOSED - or PULL where <n> is a pull request's number,
@@ -1179,7 +1195,9 @@ class Gh:
         """Every open issue, oldest first and cut at the issue-list limit -
         the lesser of it and GitHub's search cap, the newest dropped - each
         with everything the quick autopilot's verdict reads, in one paged
-        GraphQL read; warns when the cut is reached."""
+        GraphQL read; warns when the cut is reached. A GraphQL listing has no
+        search cap of its own: the cut keeps the listed issues the ones the
+        old search listing gave."""
         rows = parse_candidate_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              "-f", "query=" + CANDIDATE_ROWS_QUERY, "--jq", CANDIDATE_ROWS_JQ]

@@ -329,18 +329,16 @@ def verdict(gh, triage, n: int, row: Optional[CandidateRow] = None) -> str:
     the repo's triage labels. Writes nothing; dies on any other failed
     read."""
     if row is not None:
-        return exclusions(
-            triage, row.state, row.labels,
-            lambda: authorship_check(row.author, row.association, row.editor, row.renamer),
-            lambda: row.parent)
+        return verdict_from(triage, row.state, row.labels,
+                            lambda: authorship_check(row.authorship), lambda: row.parent)
     try:
         state, labels = gh.issue_state_labels(n)
     except GhFailed as failed:
         if gh_issue_not_found(failed.stderr):
             return "skip missing"
         die("could not read issue #%d: %s" % (n, gh_reason(failed.stderr)))
-    return exclusions(triage, state, labels, lambda: trust_read(gh, n),
-                      lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
+    return verdict_from(triage, state, labels, lambda: trust_read(gh, n),
+                        lambda: gh_or_die("read issue #%d's parent" % n, gh.issue_parent, n))
 
 
 def trust_read(gh, n: int) -> Optional[Untrusted]:
@@ -351,11 +349,12 @@ def trust_read(gh, n: int) -> Optional[Untrusted]:
         die("could not check the trust of issue #%d: %s" % (n, gh_reason(failed.stderr)))
 
 
-def exclusions(triage, state: str, labels: List[str],
-               untrusted_of: Callable[[], Optional[Untrusted]],
-               parent_of: Callable[[], Optional[int]]) -> str:
-    """The verdict on an issue in <state> carrying <labels>, its exclusions
-    in the fixed order after `missing`. <untrusted_of> answers who made it
+def verdict_from(triage, state: str, labels: List[str],
+                 untrusted_of: Callable[[], Optional[Untrusted]],
+                 parent_of: Callable[[], Optional[int]]) -> str:
+    """The verdict on an issue in <state> carrying <labels> - `eligible
+    <none|move|override>` or `skip <reason>` - its exclusions checked in the
+    fixed order after `missing`. <untrusted_of> answers who made it
     untrusted, or None, and <parent_of> its parent's number, or None; each is
     called only once the exclusions before it let the issue through."""
     if state != "OPEN":
