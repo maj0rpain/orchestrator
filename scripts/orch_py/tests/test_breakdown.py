@@ -788,18 +788,25 @@ def test_an_unwritable_numbers_file_dies_at_the_linked_record_and_the_rerun_reli
     assert spec.body_of(100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
 
 
-def test_a_numbers_file_unreadable_after_the_first_link_dies_before_the_second_ticket(
-        root, spec, tmp_path, capsys, monkeypatch):
+def numbers_lost_after_link(monkeypatch, root, k):
+    """Make spec #50's numbers file unreadable once ticket `k`'s linked record
+    is written, and return its path."""
     numbers = "%s/.orchestrator/breakdown/50/numbers" % root
     blocked = unreadable(monkeypatch)
     record = BreakdownSavePoint.record
 
-    def record_then_lose_numbers(this, k, n, status):
-        record(this, k, n, status)
-        if (k, status) == ("1", "linked"):
+    def record_then_lose_numbers(this, position, n, status):
+        record(this, position, n, status)
+        if (position, status) == (k, "linked"):
             blocked.add(numbers)
 
     monkeypatch.setattr(BreakdownSavePoint, "record", record_then_lose_numbers)
+    return numbers
+
+
+def test_a_numbers_file_unreadable_after_the_first_link_dies_before_the_second_ticket(
+        root, spec, tmp_path, capsys, monkeypatch):
+    numbers = numbers_lost_after_link(monkeypatch, root, "1")
     draft = draft_file(tmp_path, "@@ ticket 1 First\nx\n@@ end\n@@ ticket 2 Second\ny\n@@ end\n")
 
     assert orch_breakdown(root, spec, "publish", "50", draft) == 1
@@ -811,16 +818,7 @@ def test_a_numbers_file_unreadable_after_the_first_link_dies_before_the_second_t
 
 def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_marker(
         root, spec, tmp_path, capsys, monkeypatch):
-    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
-    blocked = unreadable(monkeypatch)
-    record = BreakdownSavePoint.record
-
-    def record_then_lose_numbers(this, k, n, status):
-        record(this, k, n, status)
-        if (k, status) == ("3", "linked"):
-            blocked.add(numbers)
-
-    monkeypatch.setattr(BreakdownSavePoint, "record", record_then_lose_numbers)
+    numbers = numbers_lost_after_link(monkeypatch, root, "3")
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 
