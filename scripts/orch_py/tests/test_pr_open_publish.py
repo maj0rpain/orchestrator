@@ -17,9 +17,9 @@ import subprocess
 
 import pytest
 
-from conftest import (GH_502, CLAUDE, CountingGh, hold_flow, lines, orch_pr, outcome,
-                      state_json, write)
-from orch.git import FakeGit, GitFailure
+from conftest import (GH_502, CLAUDE, CountingGh, declined_push, hold_flow, lines, orch_pr,
+                      outcome, state_json, write)
+from orch.git import FakeGit
 
 ORIGIN = "https://github.com/acme/widgets.git"
 FLOW_BRANCH = "orch/16-propen"
@@ -57,8 +57,7 @@ def checkout_git(root, branch, rejected=False, **config):
 def declined(branch):
     """git's failure for a push of <branch> origin's hook refused: its ` ! `
     ref line, whose reason is REJECTED, among git's lines."""
-    return GitFailure(1, "To origin\n %s\nerror: failed to push some refs to 'origin'\n"
-                      % (REJECTED % (branch, branch)))
+    return declined_push(REJECTED % (branch, branch))
 
 
 def body_file(tmp_path, text=COMPLETE_BODY, name="body.md"):
