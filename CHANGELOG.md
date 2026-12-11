@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.157
+
+The branch record module now states the order it writes a record's fields
+in, and its key spelling refuses a field the record does not have, as its
+write already did. The busy check and the ticket merged check each make their
+check once, and branch retire's and the branch record's tests read more
+plainly. No command's output, exit status or message changes.
+
 ## 7.3.156
 
 The git adapter reads more plainly, with no change to any `orch:` message or
