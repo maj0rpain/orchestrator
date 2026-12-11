@@ -12,8 +12,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, hold_flow, marker_of,
-                      orch_autopilot, snapshot, state_json)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, flow_state, gone_after_check,
+                      hold_flow, marker_of, orch_autopilot, snapshot, state_json)
 from orch import autopilot
 from orch.gh import Gh
 from orch.repo import REPO_REMEDY, RepoPin
@@ -109,6 +109,15 @@ def test_ask_with_a_missing_question_file_is_refused(root, seed, capsys, tmp_pat
 
     assert (run_ap(seed, root, AUTOPILOT, "ask", "spec", missing), capsys.readouterr()) == (
         1, ("", "orch: question file not found: %s\n" % missing))
+
+
+def test_a_question_file_gone_after_its_check_is_named_rather_than_read_empty(
+        monkeypatch, capsys, tmp_path):
+    gone = str(tmp_path / "gone.md")
+    gone_after_check(monkeypatch, gone)
+
+    assert died_of(capsys, lambda: autopilot.file_text("question", gone)) == (
+        1, "", "orch: could not read %s\n" % gone)
 
 
 # --- answer ---------------------------------------------------------------------

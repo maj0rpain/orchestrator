@@ -19,9 +19,8 @@ found for position 1; a position field that is not a plain number is kept as
 written and matches no draft position.
 
 A save point file that exists but cannot be read dies `could not read
-<path>` (read_or_die), where bash read it as empty, so a rerun never takes an
-unreadable record for none and creates a ticket twice. Publish's read of the
-given draft file follows the same rule, through the same read_or_die.
+<path>`, through orch.common's read_or_die, where bash read it as empty, so a
+rerun never takes an unreadable record for none and creates a ticket twice.
 
 Standard library only, Python 3.9+ (ADR-0067).
 """
@@ -31,7 +30,7 @@ import os
 from typing import List, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic, lines_of,
-                         mkdir_p_or_die, plain_number, read_raw, read_words, rm_rf_or_die,
+                         mkdir_p_or_die, plain_number, read_or_die, read_words, rm_rf_or_die,
                          text_file_append, text_file_write)
 
 # The save point's files: the approved draft, the numbers records and the
@@ -39,19 +38,6 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
 DRAFT = "draft.md"
 NUMBERS = "numbers"
 PUBLISHED = "published"
-
-
-def read_or_die(path: str) -> str:
-    """The text of the save point file or draft file at <path>; "" when it
-    does not exist. Dies `could not read <path>` when it exists but cannot
-    be read, as the Round directory's applied-log read does, so a rerun
-    never takes an unreadable record for none and creates a ticket twice."""
-    text = read_raw(path)
-    if text is not None:
-        return text
-    if os.path.exists(path):
-        die("could not read " + path)
-    return ""
 
 
 def _position(field: str) -> str:
