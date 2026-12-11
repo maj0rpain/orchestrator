@@ -4,7 +4,9 @@ tmp_path and real tiny subprocesses, with the block, grace, ceiling and poll
 knobs turned down to fractions of a second. Process lifetime is the behaviour
 under test, so no process is faked; a group surviving the KILL, which no
 real process can show, is made with os.killpg monkeypatched to signal
-nothing."""
+nothing. The refusal of a git config git cannot read runs on FakeGit
+instead: a real broken config fails an earlier read before the ceiling
+read."""
 from __future__ import annotations
 
 import os

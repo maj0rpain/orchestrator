@@ -5,7 +5,9 @@ fake would only restate. Checked through tips, merge parents, git config,
 state.json and what reached the bare origin; each expected message, exit
 code and order of checks is the verb's contract, verbatim. The usage errors
 read no git state, so they run through sync_on_fake instead, on a FakeGit at
-tmp_path whose unseeded current branch presents a detached HEAD."""
+tmp_path whose unseeded current branch presents a detached HEAD. So does the
+refusal of a git config git cannot read, on a FakeGit subclass: a real broken
+config fails an earlier read before the sync reaches its upstream reads."""
 from __future__ import annotations
 
 import json
@@ -585,8 +587,8 @@ class Sent(FakeGit):
     the checkout's merge and origin are the boundary, so what reached them is
     the sync's behaviour."""
 
-    def __init__(self, **fake):
-        super().__init__(**fake)
+    def __init__(self, **config):
+        super().__init__(**config)
         self.sent = []
 
     def merge_no_edit_at(self, path, ref):

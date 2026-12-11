@@ -126,8 +126,10 @@ FileDiff.__doc__ = (
 # Each seeded operation's "could not" value: what FakeGit answers for a call
 # nothing was seeded for. A read's is what it answers on a git failure, save
 # the reads that hand git's own failure on - toplevel_read_at, show_at and
-# status_at, whose real failure carries git's status and stderr, and
-# dirty_paths_at, whose carries git's first stderr line when it printed one. A
+# status_at, whose real failure carries git's status and stderr,
+# dirty_paths_at, whose carries git's first stderr line when it printed one,
+# and config_value, whose real failure carries git's status and stderr and
+# whose None is the unset-key answer, never its failure answer. A
 # command's is GitFailure(1, ""), a failure with no stderr, since a real
 # command's failure carries git's own status and stderr.
 COULD_NOT: Dict[str, Any] = {

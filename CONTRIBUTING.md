@@ -243,7 +243,9 @@ in-process test hands a noun's `run` a checkout root and its fakes
 fake would only restate: Lines fate is tested against real repositories; the
 verification noun's `run` is handed the
 real `Git` adapter on real repositories and starts real processes, since process
-lifetime is the behaviour under test; and the init, archive and status nouns'
+lifetime is the behaviour under test, but for its refusal of a git config git
+cannot read, which runs on `FakeGit` because a real broken config fails an
+earlier read first; and the init, archive and status nouns'
 `run` is handed the real `Git` adapter on real repositories where git's worktree
 and git-status semantics are the behaviour under test - init's archive of a done
 flow and its git exclude, archive's side-checkout teardown, status's listing of
@@ -270,7 +272,8 @@ usage errors, `branch base-sha`'s reads of the recorded and merge-base SHAs, and
 `create`'s, `off`'s and `retire`'s full-ref naming beside tags and branches
 named like their refs, and the checkouts of `create` and `off` that git refuses
 over an edit; sync's usage errors and base-sha's argument case, which read no
-git state, run on `FakeGit`. So are
+git state, run on `FakeGit`, as does sync's refusal of a git config git cannot
+read, which a real broken config would refuse at an earlier read first. So are
 the default-branch noun's cases where git's ref-naming and remote-tracking
 semantics are the behaviour under test - origin/HEAD read beside a local branch
 named `origin/main` (#1111), and `--sha`'s remote-tracking tip read with no
