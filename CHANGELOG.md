@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.190
+
+Doctor's untracked-branch test now gives its expected report lines as a list
+of lines, as the rest of its test module does, and `PUSH_REMEDY` is one line
+used as a list element.
+
 ## 7.3.189
 
 The bash guard test case whose `$(pgrep x)` follows a backslash-continued
