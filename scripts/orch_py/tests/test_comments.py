@@ -23,6 +23,16 @@ def seeded(seed):
     seed.comment(66, "eve", "2026-02-02T00:00:00Z", "Bundled into #99", "NONE")
 
 
+TRUSTED_PR = {"author": "ann", "createdAt": "2026-03-01T00:00:00Z", "body": "Looks good",
+              "url": "https://github.com/o/r/issues/70#issuecomment-1"}
+
+
+def seeded_pr(seed):
+    seed.pr(70, "open", "feature", "main")
+    seed.pr_comment(70, "ann", "2026-03-01T00:00:00Z", "Looks good")
+    seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
+
+
 def test_the_non_dying_read_answers_the_trusted_comments(seed, capsys):
     seeded(seed)
 
@@ -46,13 +56,9 @@ def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
 
 
 def test_the_non_dying_read_answers_a_pr_s_trusted_comments(seed):
-    seed.pr(70, "open", "feature", "main")
-    seed.pr_comment(70, "ann", "2026-03-01T00:00:00Z", "Looks good")
-    seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
+    seeded_pr(seed)
 
-    assert comments.trusted_read(fake(seed), "70", kind="pr") == ([
-        {"author": "ann", "createdAt": "2026-03-01T00:00:00Z", "body": "Looks good",
-         "url": "https://github.com/o/r/issues/70#issuecomment-1"}], "")
+    assert comments.trusted_read(fake(seed), "70", kind="pr") == ([TRUSTED_PR], "")
 
 
 def test_the_non_dying_read_raises_the_unknown_kind_refusal_as_it_is(seed):
@@ -91,13 +97,9 @@ def test_the_raising_read_refuses_an_unknown_kind(seed):
 
 
 def test_the_raising_read_answers_a_pr_s_trusted_comments(seed, capsys):
-    seed.pr(70, "open", "feature", "main")
-    seed.pr_comment(70, "ann", "2026-03-01T00:00:00Z", "Looks good")
-    seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
+    seeded_pr(seed)
 
-    assert comments.trusted_or_raise(fake(seed), "70", kind="pr") == [
-        {"author": "ann", "createdAt": "2026-03-01T00:00:00Z", "body": "Looks good",
-         "url": "https://github.com/o/r/issues/70#issuecomment-1"}]
+    assert comments.trusted_or_raise(fake(seed), "70", kind="pr") == [TRUSTED_PR]
     assert capsys.readouterr().err == (
         "orch: ignored 1 comment(s) from untrusted authors on #70\n")
 
