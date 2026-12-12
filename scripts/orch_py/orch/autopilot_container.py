@@ -51,8 +51,8 @@ from enum import Enum
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
-                         subshell, text_file_write, warn)
+from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file,
+                         read_existing_or_die, rm_f, subshell, text_file_write, warn)
 from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
@@ -295,9 +295,7 @@ def _host_id(clone_dir: str) -> str:
         mkdir_p_or_die(folder, "host id: cannot create " + folder)
         text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
                         "host id: cannot write " + path)
-    host_id = read_text(path) if os.path.isfile(path) else ""
-    if host_id is None:
-        die("could not read " + path)
+    host_id = read_existing_or_die(path).rstrip("\n") if os.path.isfile(path) else ""
     if not host_id:
         die("host id: %s is empty" % path)
     return host_id
