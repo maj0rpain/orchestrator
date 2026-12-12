@@ -99,7 +99,7 @@ from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_s
                          file_write, jq_alternative, jq_field, lines_of, plain_positive_number,
                          read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
-from orch.wakeup import STOP_SIGNALS, Wakeup, stops_held
+from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps
 
 NAME = "lens-bench.py"
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
@@ -1260,50 +1260,71 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     stderr_write("%s: %d runs\n" % (plan.out, plan.runs))
 
 
+def _stops_installed(undo: contextlib.ExitStack) -> None:
+    """Installs _on_signal for INT and TERM, each previous handler's restore
+    on <undo> the moment it is replaced."""
+    for sig in STOP_SIGNALS:
+        undo.callback(signal.signal, sig, signal.signal(sig, _on_signal))
+
+
+def _stops_ignored_on_leaving(undo: contextlib.ExitStack) -> None:
+    """Registers on <undo>, for INT and TERM each, its own swap to "ignore":
+    one callback per stop, so a close retried after one raised repeats none
+    and skips none."""
+    for sig in STOP_SIGNALS:
+        undo.callback(signal.signal, sig, signal.SIG_IGN)
+
+
+def _collected(plan: _Plan, runner: Runner) -> None:
+    """Collects the runs (_collect) inside a held_steps whose undo swaps INT
+    and TERM to "ignore", then cleans the scratch up, both stops ignored by
+    then: the cleanup starts git, so it runs unheld, and no stop can raise
+    in it."""
+    scratch = _Scratch(plan.repo)
+    try:
+        with held_steps(_stops_ignored_on_leaving):
+            _collect(plan, scratch, runner)
+    finally:
+        scratch.clean()
+
+
 def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
     """`run` on <args>, the fixtures under <bench_dir>/lens-bench/, the
     checkout the one <bench_dir> is in, each `claude -p` started through
     <runner>: the exit status. From the worktree's checkout on, an INT or
-    TERM raises _Signalled, which the cleanup turns into 130. The install of
-    its INT and TERM handlers, their swap to "ignore" before the cleanup and
-    the restore of the previous ones after it each hold INT and TERM back
-    (stops_held), each previous handler's restore kept the moment it is
-    replaced: a stop landing in the install exits 130, one in the swap is
-    ignored, and one in the restore reaches the restored handler once both
-    are back. The cleanup itself starts git, so it runs unheld. Whatever
-    ends it, the previous handlers are back."""
+    TERM raises _Signalled, which exits 130. It is built on held_steps: an
+    outer one installs the INT and TERM handlers, each previous handler's
+    restore kept the moment it is replaced, and an inner one around the
+    runs collection swaps each stop to "ignore" as its own undo, held and
+    retried until it has run; the scratch cleanup runs after the inner one
+    is left, with both stops ignored. A stop landing in the install exits
+    130 with both previous handlers back; one landing as the leave begins
+    exits 130 with the scratch cleaned up and both back; one in the swap or
+    the cleanup is ignored; and one in the restore reaches the restored
+    handler once both are back. The windows held_steps names remain: the
+    frames before leaving reaches held_steps, where a stop's raise skips
+    the swap or the restore, and the Python 3.9-only one. Whatever ends it
+    otherwise, the scratch is cleaned up and the previous handlers are
+    back."""
     try:
         plan = _planned(args, bench_dir)
     except _Failed as failed:
         _complain(failed)
         return 1
-    scratch = _Scratch(plan.repo)
-    with contextlib.ExitStack() as restore:
-        try:
-            try:
-                with stops_held():
-                    for sig in STOP_SIGNALS:
-                        restore.callback(signal.signal, sig, signal.signal(sig, _on_signal))
-                _collect(plan, scratch, runner)
-                status = 0
-            except _Failed as failed:
-                _complain(failed)
-                status = 1
-            except _Exited as exited:
-                status = exited.args[0]
-            except OSError as error:
-                _complain(_Failed("%s: %s" % (error.filename, error.strerror)))
-                status = 1
-            except _Signalled:
-                status = 130
-        finally:
-            with stops_held():
-                for sig in STOP_SIGNALS:
-                    signal.signal(sig, signal.SIG_IGN)
-            scratch.clean()
-            with stops_held():
-                restore.close()
-    return status
+    try:
+        with held_steps(_stops_installed):
+            _collected(plan, runner)
+        return 0
+    except _Failed as failed:
+        _complain(failed)
+        return 1
+    except _Exited as exited:
+        return exited.args[0]
+    except OSError as error:
+        _complain(_Failed("%s: %s" % (error.filename, error.strerror)))
+        return 1
+    except _Signalled:
+        return 130
 
 
 def main(argv: Sequence[str], bench_dir: str, runner: Runner = claude_runner) -> int:
