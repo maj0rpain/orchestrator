@@ -106,18 +106,18 @@ def scan_quality_rule_home(root: str) -> List[str]:
     if not os.path.isfile(skill):
         found.append(AUDIT_TESTS_SKILL + ": missing")
     else:
-        lines = readable_lines(skill)
-        if lines is None:
+        skill_lines = readable_lines(skill)
+        if skill_lines is None:
             found.append(unread_finding(AUDIT_TESTS_SKILL, "its opening"))
-        elif TEST_AUDITOR not in flat_lines(_opening(lines)):
+        elif TEST_AUDITOR not in flat_lines(_opening(skill_lines)):
             found.append(AUDIT_TESTS_SKILL + ": the opening does not name " + TEST_AUDITOR)
     agent = root + "/" + TEST_AUDITOR
     if not os.path.isfile(agent):
         found.append(TEST_AUDITOR + ": missing")
     else:
-        lines = readable_lines(agent)
-        if lines is None:
+        agent_lines = readable_lines(agent)
+        if agent_lines is None:
             found.append(unread_finding(TEST_AUDITOR, "its ## Brief section"))
-        elif "**The quality rule.**" not in flat_lines(md_section(lines, "## Brief")):
+        elif "**The quality rule.**" not in flat_lines(md_section(agent_lines, "## Brief")):
             found.append(TEST_AUDITOR + ": the Brief section lacks **The quality rule.**")
     return found

@@ -318,7 +318,7 @@ def _file(args: List[str], call: ReviewCall) -> None:
     category = category_for_axis(axis)
     if category is None:
         die("not a review axis: %s (want %s)" % (axis, " or ".join(FILED_AXES)))
-    finding_input_check(title, finding)
+    finding_text = finding_input_check(title, finding)
     finding_location_check(location)
     # Split at the last colon: the line is the part after it, N or N-M.
     file, _, line = location.rpartition(":")
@@ -334,7 +334,7 @@ def _file(args: List[str], call: ReviewCall) -> None:
 
     # The PR's number is left out: the parser reads it off the URL.
     parts = FindingBody(axis, severity, reason, file, line, sha, url, "", why, question)
-    body = finding_body_render(read_raw(finding) or "", parts)
+    body = finding_body_render(finding_text, parts)
     with finding_body_file_new(body) as body_file:
         got = finding_body_parse(body)._replace(pr_number="")
         for field, value, parsed in zip(FindingBody._fields, parts, got):
