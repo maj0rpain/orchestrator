@@ -733,12 +733,16 @@ def section_verb(argv: List[str]) -> int:
     """`handoff section <file> <heading>`: prints the body of <file>'s one
     `## <heading>` section, its leading and trailing blank lines trimmed and
     its inner ones kept as empty lines, so a section holding only whitespace prints
-    nothing. Dies on a missing file, heading, or a repeated one."""
+    nothing. Dies on a missing file, heading, or a repeated one, and dies
+    `could not read <file>` on a file that cannot be read or is gone after
+    its existence check, never reading it as empty."""
     path, title = _args_or_usage(argv, 2, "section <file> <heading>")
     heading = "## " + title
     if not os.path.isfile(path):
         die("handoff not found: " + path)
-    text = read_raw(path) or ""
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
     count = section_count(text, heading)
     if count == 0:
         die("section not found: %s in %s" % (heading, path))

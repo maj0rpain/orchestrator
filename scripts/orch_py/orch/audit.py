@@ -491,11 +491,15 @@ def _para_reference(para: str, starts: List[int], numbers: List[int]) -> Optiona
 
 def _record_read(audit_run: Run) -> None:
     """The run's kind and commit, read from its record: each newline-ended
-    line's first word and the rest, trimmed; the last of each wins."""
+    line's first word and the rest, trimmed; the last of each wins. A record
+    that exists but cannot be read, or is gone after its existence check,
+    dies `could not read <dir>/record`, never parsed as empty."""
     path = audit_run.directory + "/record"
     if not os.path.isfile(path):
         die("%s holds no audit run record: make a run with orch.sh audit begin" % audit_run.directory)
-    text = read_raw(path) or ""
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
     for line in text.split("\n")[:-1]:
         key, value = _RECORD_LINE.fullmatch(line.strip(" \t")).groups()
         if key == "kind":
