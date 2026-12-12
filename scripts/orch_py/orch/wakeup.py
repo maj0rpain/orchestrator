@@ -14,8 +14,9 @@ held_steps is the one shape of a set of steps that is undone on leaving:
 the steps run under stops_held, with INT and TERM held back, and the undo
 runs under one hold of them and is retried until it has run, so once the
 leave has reached held_steps a raising INT or TERM handler on the calling
-thread cannot skip it, with the first exception caught then passed on.
-Wakeup is built on it.
+thread cannot skip it, but for the Python 3.9-only window its docstring
+names, with the first exception caught then passed on. Wakeup is built on
+it.
 """
 from __future__ import annotations
 
@@ -68,7 +69,10 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     stop's handler raising cannot skip the undo, and its stop still passes
     on. A raising handler for another signal, or for a stop another thread
     takes, can still fire between two tries, or in ExitStack between taking
-    an undo and running it, and skip the rest; the hold still ends."""
+    an undo and running it, and skip the rest; the hold still ends. On
+    Python 3.9 alone, when a first stop raises before the hold begins, a
+    second stop can raise inside the retry's except handler, outside every
+    try, and skip the rest too; on 3.10+ the guarantee holds as stated."""
     undo = contextlib.ExitStack()
     held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
     # Set before the try, so the finally starts with a try and each retry
@@ -125,8 +129,9 @@ class Wakeup:
     signal: a stop that arrives meanwhile raises once they are all done. A
     failed step, or leaving, holds INT and TERM back again and retries the
     undo until it has run, so once the leave has reached held_steps a
-    raising INT or TERM handler on this thread cannot skip it, and then
-    passes the first exception caught on. Entering it off the main thread
+    raising INT or TERM handler on this thread cannot skip it - but for the
+    Python 3.9-only window held_steps names - and then passes the first
+    exception caught on. Entering it off the main thread
     raises ValueError, as set_wakeup_fd does, leaving both as they were and
     its pipe closed."""
 
