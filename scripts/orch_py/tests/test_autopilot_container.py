@@ -10,8 +10,8 @@ bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
 ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
-config and the clone directory. Two end-to-end runs start the entry script as
-a process."""
+config and the clone directory. Three runs start the entry script as a
+process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
 import os
@@ -823,9 +823,10 @@ DOCKERFILE = PLUGIN_ROOT / "docker" / "Dockerfile"
 
 
 def run_entry(env, cwd):
-    """The entry script started as the image starts it, with <env>: the
-    process, run to its end, and its pid."""
-    process = subprocess.Popen([sys.executable, str(ENTRY)], env=env, cwd=str(cwd),
+    """The entry script started as the image starts it, with <env>, and with
+    -B, so it writes no __pycache__ into the checkout whatever <env> holds:
+    the process, run to its end, and its pid."""
+    process = subprocess.Popen([sys.executable, "-B", str(ENTRY)], env=env, cwd=str(cwd),
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE)
     out, err = process.communicate(timeout=60)
@@ -841,12 +842,22 @@ def test_the_entry_script_refuses_a_missing_environment_with_no_network(tmp_path
                                     " ANTHROPIC_API_KEY is set\n", 1)
 
 
+def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(tmp_path):
+    prefix = tmp_path / "pycache"
+    prefix.mkdir()
+
+    run_entry({"PATH": os.environ["PATH"], "HOME": str(tmp_path),
+               "PYTHONPYCACHEPREFIX": str(prefix)}, tmp_path)
+
+    assert list(prefix.rglob("*")) == []
+
+
 def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_path, store):
     # Built outside the container fixture: the entry script runs as a process,
     # so nothing is monkeypatched and the stub orch.sh is meant to run.
     box = Container(tmp_path, store, None, [])
 
-    _, err, code, pid = run_entry(dict(box.env, PYTHONDONTWRITEBYTECODE="1"), tmp_path)
+    _, err, code, pid = run_entry(box.env, tmp_path)
 
     host_id = (box.clone / ".orchestrator" / "autopilot" / "host-id").read_text().rstrip("\n")
     assert (code, box.stub_log.read_text()) == (0, "pid=%d pwd=%s host=%s args=autopilot watch\n"

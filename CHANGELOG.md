@@ -1,5 +1,46 @@
 # Changelog
 
+## 7.3.184
+
+The issue-list limit's docstring now says that only a search listing and the
+paged open-issue listing stop at GitHub's search cap, rather than any listing:
+the three `gh pr list` reads that pass no `--search` - `prs_open_bodies`,
+`prs_open_mergeability` and `prs_merged_bodies` - page past 1000 rows and are
+cut at the limit alone. Two gh adapter contract-test assertions are rewritten
+plainly, as an equality against keyword-built `Authorship` records plus a
+type-identity check, with no `_replace` or `_asdict()`. Behaviour is unchanged.
+
+## 7.3.183
+
+Doctor's capabilities-reference reader names its parameter `capabilities_column`, and the two one-store skills-only remedy tests share one helper. Doctor's output is unchanged.
+
+## 7.3.182
+
+The doctor tests for the flow-upstream check's three origin answers - not
+on origin, on origin but untracked, and origin unreachable - are now one
+parametrized test, run for each answer with no upstream and with an
+upstream tracking the base, at implement and at review. Behaviour is
+unchanged.
+
+## 7.3.181
+
+`breakdown publish` now dies `could not read <path>` when its draft file, or
+the save point's saved `draft.md`, is removed between its existence check and
+its read, where it read the draft as empty and died calling it malformed. A
+saved draft gone that way is never taken for no saved draft, so publish never
+falls back to the given draft. The `read_or_die` test's file gets a neutral
+name.
+
+## 7.3.180
+
+The Issue timeline and Standing modules each gain a raising reader,
+`timeline_read_or_raise` and `standing_read_or_raise`: each non-dying reader
+now wraps it, and each dying reader runs it through `gh_or_die` instead of
+taking its sibling's answer apart and working out the death again. Every
+orch.sh message and exit code reads as before. The Comments module's tests
+seed nothing for the unknown-kind refusal and keep the non-dying reader's
+cases together.
+
 ## 7.3.179
 
 The `audit report` entry of `orch.sh help` now names the run's record

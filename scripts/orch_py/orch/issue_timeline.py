@@ -6,8 +6,10 @@ re-entry queries the Standing module and the autopilot noun read.
 
 A reply is any comment after the newest question comment but a re-entry
 comment; a stop is a refusal or a failure comment, never a limit stop. Only
-the read can fail: timeline_read hands the failure back, timeline_die is
-the one dying helper, and timeline_read_or_die the read that dies on failure.
+the read can fail: timeline_read_or_raise raises the failure,
+timeline_read hands it back, timeline_read_or_die is the read that dies on
+it, and timeline_die the dying helper for a caller that learnt of a failed
+read from elsewhere - the handoff module's fetch status.
 """
 from __future__ import annotations
 
@@ -15,7 +17,7 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.common import SPACE, die
-from orch.gh import gh_die
+from orch.gh import GhFailed, Unparsed, gh_die, gh_or_die, gh_reason
 from orch.marked_comment import MarkedInfo, NotText, marked_comment_info
 
 
@@ -26,17 +28,27 @@ class Entry(NamedTuple):
     info: MarkedInfo
 
 
-def timeline_read(gh, issue: str) -> Tuple[Optional[List[Entry]], str]:
-    """Issue <issue>'s trusted comments, each with its info, in order, and
-    "" - never dying: None and gh's reason when gh fails, None and "" when
-    its answer is not a comment list."""
-    kept, reason = comments.trusted_read(gh, issue)
-    if kept is None:
-        return None, reason
+def timeline_read_or_raise(gh, issue: str) -> List[Entry]:
+    """Issue <issue>'s trusted comments, each with its info, in order:
+    Unparsed on an answer that is no comment list or holds a body that is
+    no text, GhFailed with gh's stderr on a gh failure."""
+    kept = comments.trusted_or_raise(gh, issue)
     try:
-        return [Entry(comment, marked_comment_info(comment)) for comment in kept], ""
-    except NotText:
+        return [Entry(comment, marked_comment_info(comment)) for comment in kept]
+    except NotText as error:
+        raise Unparsed(str(error)) from error
+
+
+def timeline_read(gh, issue: str) -> Tuple[Optional[List[Entry]], str]:
+    """timeline_read_or_raise's entries and "", never dying: on an answer
+    that does not parse None and ""; on a gh failure None and gh's
+    reason."""
+    try:
+        return timeline_read_or_raise(gh, issue), ""
+    except Unparsed:
         return None, ""
+    except GhFailed as failed:
+        return None, gh_reason(failed.stderr)
 
 
 def timeline_die(issue: str, reason: str, code: int = 1) -> None:
@@ -50,12 +62,13 @@ def timeline_die(issue: str, reason: str, code: int = 1) -> None:
 
 
 def timeline_read_or_die(gh, issue: str, code: int = 1) -> List[Entry]:
-    """timeline_read's entries for issue <issue>, else timeline_die with
-    exit <code>."""
-    entries, reason = timeline_read(gh, issue)
-    if entries is None:
-        timeline_die(issue, reason, code)
-    return entries
+    """timeline_read_or_raise's entries for issue <issue>, dying through
+    gh_or_die where it fails, exit <code>: a gh failure as "gh could not
+    read the comments of issue #<n>: <reason>", an answer that does not
+    parse as "could not read issue #<n>'s comments" - timeline_die's two
+    deaths."""
+    return gh_or_die("read the comments of issue #" + issue, timeline_read_or_raise, gh, issue,
+                     code=code, unparsed="could not read issue #%s's comments" % issue)
 
 
 def timeline_handoff(entries: List[Entry], name: str) -> Optional[int]:

@@ -3,8 +3,9 @@ bash autopilot noun: where an autopilot flow's issue stands. It owns the label
 set (the phase labels, orch:running, needs-human, orch:limited and orch:sync)
 and the label entries a tick ensures, the phase-label helpers, the label
 verdict against a recorded phase and the phase-redo rule (REDO_PAIRS), the
-host id, the read of an issue's Standing (standing_read, and
-standing_read_or_die, the read that dies on failure) with the sync-request
+host id, the read of an issue's Standing (standing_read_or_raise, the
+read that raises on failure, standing_read, which hands it back, and
+standing_read_or_die, the read that dies on it) with the sync-request
 and Pickup reads on it, the claims on origin (claims_read, one read;
 standing_claim, the create), and every write to an issue's Standing - each a
 transition: begin, sync request, resume, start, ask, reenter, stop, sync
@@ -51,7 +52,7 @@ from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Seq
 from orch.common import (die, plain_number, read_raw, stdout_write, temp_text_file,
                          text_file_append)
 from orch.flow_state import now, phase_write_try, recorded_number
-from orch.gh import ClaimRow, GhFailed, gh_die, gh_reason, label_listed
+from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
 from orch.handoff import handoff_check, handoff_comment_post_url
 from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeline_read,
                                  timeline_reentry_count)
@@ -219,25 +220,29 @@ def standing_of(state: str, labels: Sequence[str]) -> Standing:
                     label_listed(labels, STANDING_SYNC_LABEL))
 
 
-def standing_read(gh, issue) -> Tuple[Optional[Standing], str]:
+def standing_read_or_raise(gh, issue) -> Standing:
     """Issue <issue>'s state and labels, read once through the gh adapter
-    <gh>, as its Standing and "" - bash standing_read; (None, gh's reason)
-    where the read fails, printing nothing, for a caller that words its own
-    death."""
+    <gh>, as its Standing: GhFailed with gh's stderr where the read fails,
+    printing nothing."""
+    state, labels = gh.issue_state_labels(issue)
+    return standing_of(state, labels)
+
+
+def standing_read(gh, issue) -> Tuple[Optional[Standing], str]:
+    """standing_read_or_raise's Standing and "" - bash standing_read; (None,
+    gh's reason) where the read fails, printing nothing, for a caller that
+    words its own death."""
     try:
-        state, labels = gh.issue_state_labels(issue)
+        return standing_read_or_raise(gh, issue), ""
     except GhFailed as failed:
         return None, gh_reason(failed.stderr)
-    return standing_of(state, labels), ""
 
 
 def standing_read_or_die(gh, issue: str) -> Standing:
-    """standing_read of issue #<issue>, dying "gh could not read issue
-    #<issue>: <reason>" where the read fails."""
-    standing, reason = standing_read(gh, int(issue))
-    if standing is None:
-        gh_die("read issue #" + issue, reason)
-    return standing
+    """standing_read_or_raise of issue #<issue>, dying through gh_or_die "gh
+    could not read issue #<issue>: <reason>" where the read fails, an answer
+    that does not parse included."""
+    return gh_or_die("read issue #" + issue, standing_read_or_raise, gh, int(issue))
 
 
 def standing_human_guard(gh, issue: str) -> Standing:

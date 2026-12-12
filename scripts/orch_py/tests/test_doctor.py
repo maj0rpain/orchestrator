@@ -643,6 +643,19 @@ def test_skills_only_copies_warn_once_per_store_with_every_host_s_install(
     ] + [INDENT + line for line in ALL_INSTALLS]) + "\n")
 
 
+def assert_agents_store_remedy(capsys, seed, tmp_path, env, installs):
+    """Seed one orch-flow skill copy in ~/.agents/skills, run doctor --env
+    under <env>, and assert the plugin-environment group ends with that
+    store's skills-only warn line and then each of <installs>, indented."""
+    skill(tmp_path, ".agents/skills", "orch-flow")
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", env=env)
+
+    assert run.group("plugin environment").endswith("\n".join(
+        ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
+         " - a skills-only install."] + [INDENT + line for line in installs]) + "\n")
+
+
 @pytest.mark.parametrize("extra, installs", [
     ({"CLAUDECODE": "1"}, [ALL_INSTALLS[0], ALL_INSTALLS[1], ALL_INSTALLS[4]]),
     ({"JUNIE_EXTENSION_ROOT": "/j"}, [ALL_INSTALLS[2], ALL_INSTALLS[4]]),
@@ -650,25 +663,14 @@ def test_skills_only_copies_warn_once_per_store_with_every_host_s_install(
 ])
 def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
         capsys, seed, tmp_path, extra, installs):
-    skill(tmp_path, ".agents/skills", "orch-flow")
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", env=doctor_env(tmp_path, **extra))
-
-    assert run.group("plugin environment").endswith("\n".join(
-        ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
-         " - a skills-only install."] + [INDENT + line for line in installs]) + "\n")
+    assert_agents_store_remedy(capsys, seed, tmp_path, doctor_env(tmp_path, **extra), installs)
 
 
 def test_an_unknown_host_s_skills_only_remedy_names_every_host_s_install(
         capsys, seed, tmp_path):
-    skill(tmp_path, ".agents/skills", "orch-flow")
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env",
-                      env=doctor_env(tmp_path, ORCHESTRATOR_HOST="vim", CLAUDECODE="1"))
-
-    assert run.group("plugin environment").endswith("\n".join(
-        ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
-         " - a skills-only install."] + [INDENT + line for line in ALL_INSTALLS]) + "\n")
+    assert_agents_store_remedy(
+        capsys, seed, tmp_path,
+        doctor_env(tmp_path, ORCHESTRATOR_HOST="vim", CLAUDECODE="1"), ALL_INSTALLS)
 
 
 def test_a_copy_linked_into_a_second_store_is_reported_once_where_it_lives(
@@ -1483,51 +1485,28 @@ def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
 PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n"
 
 
+@pytest.mark.parametrize("on_origin, lines, absent", [
+    (False, "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY, "is on origin but"),
+    (True, "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
+     + PUSH_REMEDY, "not on origin yet"),
+    (None, "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+     " could not be checked - origin is not reachable.\n", "git push -u origin"),
+])
 @pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
 @pytest.mark.parametrize("phase", ["implement", "review"])
-def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, phase, upstream):
+def test_from_implement_an_untracked_branch_is_reported_by_origin_s_answer(
+        capsys, seed, tmp_path, phase, upstream, on_origin, lines, absent):
+    """Untracked: not tracking origin/<branch>, so an upstream still tracking
+    the base counts too. Origin's answer picks the warning, and whether the
+    push remedy follows it."""
     flow(tmp_path, phase=phase, branch="orch/9-x", iteration=0)
     git = branch_git(tmp_path, "orch/9-x", upstream)
-    git.seed("origin_has_branch", "orch/9-x", answer=False)
+    git.seed("origin_has_branch", "orch/9-x", answer=on_origin)
 
     run = flow_doctor(capsys, seed, tmp_path, git=git)
 
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY) in run.out
-    assert run.code == 0
-
-
-@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
-def test_a_branch_origin_holds_but_it_does_not_track_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, upstream):
-    """Pushed without -u, or still tracking its base: origin has it, and the
-    push sets the upstream branch sync needs."""
-    flow(tmp_path, phase="implement", branch="orch/9-x")
-    git = branch_git(tmp_path, "orch/9-x", upstream)
-    git.seed("origin_has_branch", "orch/9-x", answer=True)
-
-    run = flow_doctor(capsys, seed, tmp_path, git=git)
-
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
-            + PUSH_REMEDY) in run.out
-    assert "not on origin yet" not in run.out
-    assert run.code == 0
-
-
-def test_an_unreachable_origin_leaves_an_untracked_branch_unchecked_with_no_remedy(
-        capsys, seed, tmp_path):
-    flow(tmp_path, phase="implement", branch="orch/9-x")
-    git = branch_git(tmp_path, "orch/9-x")
-    git.seed("origin_has_branch", "orch/9-x", answer=None)
-
-    run = flow_doctor(capsys, seed, tmp_path, git=git)
-
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
-            " could not be checked - origin is not reachable.\n") in run.out
-    assert "git push -u origin" not in run.out
+    assert "ok    branch: orch/9-x\n" + lines in run.out
+    assert absent not in run.out
     assert run.code == 0
 
 

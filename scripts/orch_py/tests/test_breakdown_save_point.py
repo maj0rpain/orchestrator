@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import died_of, unreadable
+from conftest import died_of, gone_after_check, unreadable
 from orch.breakdown_save_point import BreakdownSavePoint
 
 
@@ -180,6 +180,14 @@ def test_a_save_point_that_cannot_be_removed_dies_naming_its_parent(root, capsys
 def test_an_unreadable_saved_draft_dies_naming_it(root, capsys, monkeypatch):
     save_point = planted(root, {"draft.md": "text\n"})
     unreadable(monkeypatch, "%s/draft.md" % directory_of(root))
+
+    assert died_of(capsys, save_point.draft) == (
+        1, "", "orch: could not read %s/draft.md\n" % directory_of(root))
+
+
+def test_a_saved_draft_gone_after_its_check_dies_naming_it(root, capsys, monkeypatch):
+    save_point = planted(root, {})
+    gone_after_check(monkeypatch, "%s/draft.md" % directory_of(root))
 
     assert died_of(capsys, save_point.draft) == (
         1, "", "orch: could not read %s/draft.md\n" % directory_of(root))

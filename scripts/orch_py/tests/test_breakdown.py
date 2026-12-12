@@ -12,7 +12,8 @@ import os
 
 import pytest
 
-from conftest import GH_502, labels_doc, snapshot, unreadable, write_labels_doc
+from conftest import (GH_502, gone_after_check, labels_doc, snapshot, unreadable,
+                      write_labels_doc)
 from orch import breakdown
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.gh_fake import FakeGh
@@ -656,12 +657,37 @@ def test_an_unreadable_given_draft_dies_naming_it_and_saves_nothing(
     assert spec.title_of(100) is None
 
 
+def test_a_given_draft_gone_after_its_check_dies_naming_it_and_saves_nothing(
+        root, spec, tmp_path, capsys, monkeypatch):
+    gone = str(tmp_path / "gone.md")
+    gone_after_check(monkeypatch, gone)
+
+    assert orch_breakdown(root, spec, "publish", "50", gone) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % gone)
+    assert not (root / ".orchestrator").exists()
+    assert spec.title_of(100) is None
+
+
 def test_an_unreadable_saved_draft_dies_naming_it_and_creates_nothing(
         root, spec, tmp_path, capsys, monkeypatch):
     save_point(root, 50)
     saved = "%s/.orchestrator/breakdown/50/draft.md" % root
     (root / ".orchestrator/breakdown/50/draft.md").write_text(DRAFT)
     unreadable(monkeypatch, saved)
+
+    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
+
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % saved)
+    assert spec.title_of(100) is None
+    assert save_point_left(root) == (None, False)
+
+
+def test_a_saved_draft_gone_after_its_check_dies_naming_it_rather_than_publishing_the_given(
+        root, spec, tmp_path, capsys, monkeypatch):
+    save_point(root, 50)
+    saved = "%s/.orchestrator/breakdown/50/draft.md" % root
+    gone_after_check(monkeypatch, saved)
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
 

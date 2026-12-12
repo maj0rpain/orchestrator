@@ -501,12 +501,16 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent
 # first on the path.
 FRESH_PROLOGUE = "import sys\nsys.path.insert(0, %r)\n"
 
-# What fresh_loaded runs after its code: a line on stderr of the watched
-# modules, formatted in as a tuple, found loaded. Its leading newline keeps
-# it apart from whatever the code wrote to stderr.
+# The fixed start of fresh_loaded's report line, so a run that never reached
+# its report is told apart from one that found nothing loaded.
+FRESH_MARKER = "loaded:"
+
+# What fresh_loaded runs after its code: a line on stderr, FRESH_MARKER then
+# the watched modules, formatted in as a tuple, found loaded. Its leading
+# newline keeps it apart from whatever the code wrote to stderr.
 FRESH_EPILOGUE = """
 import sys
-sys.stderr.write("\\n" + " ".join(m for m in %r if m in sys.modules))
+sys.stderr.write("\\n%s " + " ".join(m for m in %r if m in sys.modules))
 """
 
 
@@ -515,11 +519,15 @@ def fresh_loaded(code, *argv, watched):
     started with -I and -B, so it writes no __pycache__ into the checkout
     (-I drops PYTHONDONTWRITEBYTECODE), the orch package first on its path:
     what it printed, and the modules of <watched> it left loaded, in
-    <watched> order. A failed run raises."""
-    script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + FRESH_EPILOGUE % (tuple(watched),)
+    <watched> order. A failed run raises, and so does a run that never
+    reached its report, its stderr the failure's message."""
+    epilogue = FRESH_EPILOGUE % (FRESH_MARKER, tuple(watched))
+    script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + epilogue
     run = subprocess.run([sys.executable, "-I", "-B", "-c", script, *argv], stdin=subprocess.DEVNULL,
                          capture_output=True, text=True, timeout=30, check=True)
-    return run.stdout, run.stderr.rpartition("\n")[2].split()
+    report = run.stderr.rpartition("\n")[2]
+    assert report.startswith(FRESH_MARKER), run.stderr
+    return run.stdout, report[len(FRESH_MARKER):].split()
 
 
 def has_locale(name):
@@ -1455,14 +1463,21 @@ def died_of(capsys, run):
     return died.value.code, out, err
 
 
+# The modules whose raw read unreadable blocks: orch.common's, the one
+# read_or_die looks up, and each module that imports read_raw by name for a
+# read a test makes unreadable.
+RAW_READERS = ("orch.common", "orch.breakdown", "orch.breakdown_save_point")
+
+
 def unreadable(monkeypatch, *paths):
-    """orch.common's raw read, the one read_or_die looks up, made to answer
-    no text for each of <paths>, as for a file that exists but cannot be
-    read - a mode change would not do, as root reads any file: the set of
-    those paths, which a test may add to mid-run."""
+    """The raw read of each RAW_READERS module made to answer no text for
+    each of <paths>, as for a file that exists but cannot be read - a mode
+    change would not do, as root reads any file: the set of those paths,
+    which a test may add to mid-run."""
     blocked = set(paths)
-    monkeypatch.setattr("orch.common.read_raw",
-                        lambda path: None if path in blocked else read_raw(path))
+    for module in RAW_READERS:
+        monkeypatch.setattr(module + ".read_raw",
+                            lambda path: None if path in blocked else read_raw(path))
     return blocked
 
 
