@@ -107,8 +107,9 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
                     if first is None:
                         first = error
         # The hold ends also when a raise escapes the retries, as one between
-        # two tries does; the unblock is the first call made, so another
-        # signal's raise cannot escape before it.
+        # two tries does; the unblock is the first call made, so on Python
+        # 3.10+ another signal's raise cannot escape before it. On 3.9 one
+        # can, at an instruction after the try's first and before the call.
         finally:
             try:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
