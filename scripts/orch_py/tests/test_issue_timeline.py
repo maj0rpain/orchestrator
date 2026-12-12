@@ -52,17 +52,11 @@ def test_the_raising_read_answers_the_entries_of_the_trusted_comments(seed):
         MarkedInfo("handoff", "01-plan", False, ""))]
 
 
-def test_the_raising_read_raises_unparsed_on_a_comment_list_that_does_not_parse(seed):
+@pytest.mark.parametrize("answer", ['{"comments": [1]}', NOT_TEXT],
+                         ids=["a comment list that does not parse", "a body that is not text"])
+def test_the_raising_read_raises_unparsed_on_an_answer_that_does_not_parse(seed, answer):
     seeded(seed)
-    seed.lag("adapter_issue_comments", 1, '{"comments": [1]}')
-
-    with pytest.raises(Unparsed):
-        timeline_read_or_raise(fake(seed), "66")
-
-
-def test_the_raising_read_raises_unparsed_on_a_comment_body_that_is_not_text(seed):
-    seeded(seed)
-    seed.lag("adapter_issue_comments", 1, NOT_TEXT)
+    seed.lag("adapter_issue_comments", 1, answer)
 
     with pytest.raises(Unparsed):
         timeline_read_or_raise(fake(seed), "66")
