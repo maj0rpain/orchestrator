@@ -1,7 +1,10 @@
 """orch.sh's help noun (ADR-0067), a bare global command, also run as
 `orch.sh -h`, `orch.sh --help` and a bare `orch.sh`: the command list, which
-began as bash cmd_help's here-document and is now edited in place here, with
-tests/help/golden.txt pinning the current text byte for byte.
+began as bash cmd_help's here-document and is now edited in place here. The
+whole-text HELP comparisons in tests/test_dispatch.py and
+tests/test_entry_point.py pin the printed output to the HELP constant; per-entry
+checks, such as the `branch retire` one in tests/test_branch.py, pin an entry's
+wording.
 
 run(argv) takes the arguments after `help` and ignores them, as cmd_help did,
 printing the text and returning 0. A pipe closed before the text is all read
@@ -366,8 +369,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               while origin still has <old>; a rerun of a
                               completed retire changes nothing on origin or
                               in local branches, records the retirement on
-                              <new>, and prints <new>; an unreachable origin
-                              exits 1 with nothing changed
+                              <new>, and prints <new>; an origin that cannot
+                              be reached when the run starts exits 1 with
+                              nothing changed
   issue publish <title> <body-file>
                               create a GitHub issue under ready-for-agent
                               and verify its title and label by reading them

@@ -330,8 +330,9 @@ def help_entry(capsys, command):
     return " ".join(" ".join(lines[start:end]).split())
 
 
-def test_the_retire_help_says_an_unreachable_origin_exits_1_on_any_call(capsys):
+def test_the_retire_help_scopes_nothing_changed_to_the_opening_origin_check(capsys):
     entry = help_entry(capsys, "branch retire")
 
-    assert "an unreachable origin exits 1 with nothing changed" in entry
+    assert "an origin that cannot be reached when the run starts exits 1 with nothing changed" in entry
+    assert "an unreachable origin exits 1 with nothing changed" not in entry
     assert "on a rerun" not in entry
