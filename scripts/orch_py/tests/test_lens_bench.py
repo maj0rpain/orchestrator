@@ -31,7 +31,7 @@ from typing import NamedTuple
 import pytest
 
 from conftest import (OTHER_STOP, STOPS, Interrupted, alive, git_repo, raise_interrupted, run_git,
-                      stop, stop_raised_once_set, until)
+                      stop, stop_raised_once_set, stops_set_to, until)
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -451,6 +451,8 @@ def bench(tmp_path, checkout, monkeypatch, claude_bin):
 # The refusal claude_runner passes on when the TERM of claude's process group
 # is refused, formatted with the group's id.
 REFUSED_TERM = "cannot TERM claude's process group %d: Operation not permitted"
+# The made-up process group whose TERM the fake claude's refused call names.
+REFUSED_GROUP = 4321
 
 
 class FakeClaude:
@@ -480,7 +482,7 @@ class FakeClaude:
         if n == self.fail:
             return 3
         if n == self.refused:
-            raise lens_bench._Failed(REFUSED_TERM % 4321)
+            raise lens_bench._Failed(REFUSED_TERM % REFUSED_GROUP)
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
         session = ("%d" if self.numeric else "session-%d") % n
         if n != self.lost:
@@ -581,7 +583,7 @@ def test_a_numeric_session_id_finds_its_transcript_under_jq_s_digits(bench, capf
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
     ({"lost": 2, "numeric": True}, "run-2: no lens transcript for session 2"),
-    ({"refused": 2}, REFUSED_TERM % 4321),
+    ({"refused": 2}, REFUSED_TERM % REFUSED_GROUP),
 ], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript",
         "a refused TERM of claude's process group"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):
@@ -759,6 +761,50 @@ def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_bac
     assert (bench.worktrees(), bench.leftovers()) == (1, [])
 
 
+def signalled_once_ignored(monkeypatch):
+    """_Signalled raised once, as a stop's handler raises it, right after
+    the code under test first sets INT or TERM to "ignore" - a real signal
+    sent there would be held back, then discarded once ignored."""
+    real = signal.signal
+    raised = []
+
+    def set_handler(signum, new):
+        previous = real(signum, new)
+        if signum in STOPS and new is signal.SIG_IGN and not raised:
+            raised.append(signum)
+            raise lens_bench._Signalled()
+        return previous
+
+    monkeypatch.setattr(signal, "signal", set_handler)
+
+
+def cleanup_watched(monkeypatch):
+    """_Scratch.clean wrapped to record, as each cleanup starts, the INT and
+    TERM handlers and which of them are blocked: the list of records."""
+    clean = lens_bench._Scratch.clean
+    seen = []
+
+    def watched(scratch):
+        seen.append(([signal.getsignal(signum) for signum in STOPS],
+                     set(STOPS) & signal.pthread_sigmask(signal.SIG_BLOCK, ())))
+        clean(scratch)
+
+    monkeypatch.setattr(lens_bench._Scratch, "clean", watched)
+    return seen
+
+
+def test_a_stop_raised_as_the_leave_ignores_the_first_signal_exits_130_cleaned_and_both_back(
+        bench, capfd, raising_stops, monkeypatch):
+    signalled_once_ignored(monkeypatch)
+    cleanups = cleanup_watched(monkeypatch)
+
+    status = bench_run_two(bench, capfd)[0]
+
+    assert (status, cleanups) == (130, [([signal.SIG_IGN] * 2, set())])
+    assert (bench.worktrees(), bench.leftovers()) == (1, [])
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+
+
 # --- claude_runner ---------------------------------------------------------------------
 
 # A claude that starts a long sleep in its process group, writes the sleep's
@@ -798,11 +844,8 @@ class StopWakeup:
 def run_handlers():
     """The run's INT and TERM handler in place, as during `run`; the previous
     handlers put back afterwards."""
-    previous = {sig: signal.signal(sig, lens_bench._on_signal)
-                for sig in STOPS}
-    yield
-    for sig, handler in previous.items():
-        signal.signal(sig, handler)
+    with stops_set_to(lens_bench._on_signal):
+        yield
 
 
 def stopped_claude(tmp_path, script):
