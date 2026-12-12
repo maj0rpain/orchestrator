@@ -473,11 +473,11 @@ HOST_REMEDY = "export ORCHESTRATOR_HOST=%s    # or %s" % (_FIRST_HOST, ", ".join
 CAPABILITY_HEADER = re.compile(r"\| *Capability *\|")
 
 
-def host_marked(plugin: str, host: str, mark: str) -> List[str]:
-    """The capabilities whose cell in <host>'s column of the plugin's
-    capabilities reference carries **<mark>** (Fallback or Unverified), read
-    from the reference itself rather than restated here, so doctor and the
-    table can never disagree; none without the reference."""
+def host_marked(plugin: str, capabilities_column: str, mark: str) -> List[str]:
+    """The capabilities whose cell in the column headed <capabilities_column>
+    of the plugin's capabilities reference carries **<mark>** (Fallback or
+    Unverified), read from the reference itself rather than restated here, so
+    doctor and the table can never disagree; none without the reference."""
     path = os.path.join(plugin, HOST_REF)
     if not os.path.isfile(path):
         return []
@@ -487,7 +487,7 @@ def host_marked(plugin: str, host: str, mark: str) -> List[str]:
         fields = line.split("|")
         if CAPABILITY_HEADER.match(line):
             for i in range(1, len(fields) - 1):
-                if fields[i].strip(" ") == host:
+                if fields[i].strip(" ") == capabilities_column:
                     column = i
             continue
         if column and line.startswith("|") and column < len(fields) \
