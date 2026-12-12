@@ -627,6 +627,41 @@ def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, 
     assert (bench.worktrees(), bench.leftovers()) == (1, [])
 
 
+def lens_meta(bench):
+    """The meta file FakeClaude's first call leaves beside its lens-new
+    transcript."""
+    return bench.config / "projects" / "-fake" / "session-1" / "subagents" / "agent-a1.meta.json"
+
+
+def meta_refused(bench, capfd, claude):
+    """`run -n 1` with <claude> exits 1 refusing the lens transcript's meta
+    as unreadable, collecting no run."""
+    out = bench.outs / "runs"
+
+    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
+                     "--out", str(out), "-n", "1", runner=claude) == (
+        1, "", "run-1 of 1...\nlens-bench.py: could not read %s\n" % lens_meta(bench))
+    assert list(out.glob("run-*")) == []
+
+
+def test_run_refuses_a_transcript_meta_it_cannot_read(bench, capfd, monkeypatch):
+    unreadable(monkeypatch, str(lens_meta(bench)))
+
+    meta_refused(bench, capfd, FakeClaude(bench.config))
+
+
+def test_run_refuses_a_transcript_meta_gone_after_its_check(bench, capfd, monkeypatch):
+    claude = FakeClaude(bench.config)
+    gone_after_check(monkeypatch, str(lens_meta(bench)))
+
+    def claude_then_meta_gone(argv, cwd, stdout):
+        status = claude(argv, cwd, stdout)
+        lens_meta(bench).unlink()
+        return status
+
+    meta_refused(bench, capfd, claude_then_meta_gone)
+
+
 def run_refused(bench, capfd, message, *argv, out=None):
     """`run <argv> --out <out>` (a fresh output path when None) exits 1 with
     <message> its one stderr line, starting no claude, leaving no output

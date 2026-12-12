@@ -1171,7 +1171,8 @@ def lens_transcript(session: str) -> Optional[str]:
     """The lens agent's transcript in <session>'s subagents directory, under
     ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects: the one whose meta names
     agent type lens-new, or the only one there is; None when there is
-    none."""
+    none. Refused `could not read <meta>` when a meta it finds does not
+    read."""
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.environ.get("HOME", "") + "/.claude"
     pattern = "%s/*/%s/subagents/agent-*.jsonl" % (glob.escape(config + "/projects"),
                                                    glob.escape(session))
@@ -1183,7 +1184,9 @@ def lens_transcript(session: str) -> Optional[str]:
         count += 1
         meta = path[:-len(".jsonl")] + ".meta.json"
         if os.path.isfile(meta):
-            agent_type, _ = _raw_outputs(read_bytes(meta), "agentType")
+            # surrogateescape gives back the meta's bytes exactly.
+            meta_bytes = _read(read_raw, meta).encode("utf-8", "surrogateescape")
+            agent_type, _ = _raw_outputs(meta_bytes, "agentType")
             if agent_type == AGENT:
                 return path
         found = path
