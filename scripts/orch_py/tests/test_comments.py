@@ -38,6 +38,13 @@ def test_the_non_dying_read_hands_back_no_reason_on_a_comment_list_that_does_not
     assert comments.trusted_read(fake(seed), "66") == (None, "")
 
 
+def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
+    seeded(seed)
+    seed.fail("adapter_issue_comments", "HTTP 502: Bad Gateway\nretry later")
+
+    assert comments.trusted_read(fake(seed), "66") == (None, "HTTP 502: Bad Gateway")
+
+
 def test_the_raising_read_answers_the_trusted_comments(seed, capsys):
     seeded(seed)
 
@@ -64,8 +71,6 @@ def test_the_raising_read_raises_gh_s_failure_with_its_stderr(seed):
 
 
 def test_the_raising_read_refuses_an_unknown_kind(seed):
-    seeded(seed)
-
     with pytest.raises(ValueError, match="comments: unknown kind: commit"):
         comments.trusted_or_raise(fake(seed), "66", kind="commit")
 
@@ -81,9 +86,3 @@ def test_the_raising_read_answers_a_pr_s_trusted_comments(seed, capsys):
     assert capsys.readouterr().err == (
         "orch: ignored 1 comment(s) from untrusted authors on #70\n")
 
-
-def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
-    seeded(seed)
-    seed.fail("adapter_issue_comments", "HTTP 502: Bad Gateway\nretry later")
-
-    assert comments.trusted_read(fake(seed), "66") == (None, "HTTP 502: Bad Gateway")
