@@ -284,7 +284,7 @@ def test_a_pgrep_inside_a_heredoc_body_passes(command):
 @pytest.mark.parametrize("command", [
     "cat <<EOF\n$(pgrep x)\nEOF", "cat <<EOF\n`pgrep x`\nEOF", "cat <<EOF\n$(pkill x)\nEOF",
     "cat <<EOF\n$(( $(pgrep -c x) + 1 ))\nEOF", "cat <<-EOF\n\t$(pgrep x)\n\tEOF",
-    "cat <<EOF\n$(echo a\npgrep x)\nEOF", "cat <<EOF \\\n$(pgrep x)\nEOF",
+    "cat <<EOF\n$(echo a\npgrep x)\nEOF",
     "cat <<A <<B\na\nA\n$(pgrep x)\nB", "cat <<A; cat <<B\na\nA\n$(pgrep x)\nB",
     "cat <<A <<'B'\n$(pgrep x)\nA\nb\nB", "cat <<EOF; echo done\n$(pgrep x)\nEOF",
     "x=$(cat <<EOF\n$(pgrep x)\nEOF\n)", "cat <<EOF\n$(pgrep x)",
@@ -297,7 +297,7 @@ def test_a_pgrep_or_pkill_word_in_an_unquoted_heredoc_body_substitution_is_denie
 @pytest.mark.parametrize("command", [
     "cat <<EOF && pgrep x\n$(date)\nEOF", "cat <<EOF || pgrep x\n$(date)\nEOF",
     "{ cat <<EOF; pgrep x; }\n$(date)\nEOF", "cat <<EOF; pgrep x\n$(date)",
-    "cat <<EOF\nEO\\\nF\npgrep x",
+    "cat <<EOF\nEO\\\nF\npgrep x", "cat <<EOF \\\n$(pgrep x)\nEOF",
 ], ids=shown)
 def test_a_pgrep_held_past_or_after_an_unquoted_heredoc_body_is_denied(command):
     assert decision(guard(command)) == "deny"
