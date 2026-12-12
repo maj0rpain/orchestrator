@@ -581,7 +581,7 @@ def test_a_base_sha_git_will_not_record_ends_the_run_with_git_s_refusal(repo, se
 # --- an unreadable git config ----------------------------------------------------------
 
 
-class Sent(FakeGit):
+class RecordingGit(FakeGit):
     """FakeGit keeping in <sent>, in order, each merge and push asked of it:
     the checkout's merge and origin are the boundary, so what reached them is
     the sync's behaviour."""
@@ -600,10 +600,10 @@ class Sent(FakeGit):
 
 
 def ready_to_sync(root, branch):
-    """A Sent at <root> on <branch>, clean, recording base main and base SHA
-    b0 and tracking its own name on origin, where a plain sync's fetch,
-    merge and push of origin's main tip t1 would each succeed."""
-    git = Sent(toplevel=str(root), local_config={
+    """A RecordingGit at <root> on <branch>, clean, recording base main and
+    base SHA b0 and tracking its own name on origin, where a plain sync's
+    fetch, merge and push of origin's main tip t1 would each succeed."""
+    git = RecordingGit(toplevel=str(root), local_config={
         "branch.%s.orchestrator-base" % branch: "main",
         "branch.%s.orchestrator-base-sha" % branch: "b0",
         "branch.%s.remote" % branch: "origin",
