@@ -25,8 +25,8 @@ from orch.standing import (Chain, Standing, claim_of, claims_read, claims_read_o
                            phase_labels_in, phase_labels_text, redo_phase, standing_ask,
                            standing_begin, standing_claim, standing_claim_release, standing_finish,
                            standing_human_guard, standing_limit_stop, standing_of, standing_read,
-                           standing_reenter, standing_resume, standing_stop, standing_sync_dropped,
-                           standing_sync_finish, standing_sync_request)
+                           standing_read_or_raise, standing_reenter, standing_resume, standing_stop,
+                           standing_sync_dropped, standing_sync_finish, standing_sync_request)
 
 # This machine's claim identity for the main checkout "/": sha256 of "/" starts 8a5edab2.
 ROOT_CLONE_ID = socket.gethostname() + "-8a5edab2"
@@ -184,6 +184,21 @@ def test_a_failed_read_hands_back_gh_s_reason_printing_nothing(seed, capsys):
 
     assert standing_read(fake(seed), 5) == (None, "HTTP 502")
     assert capsys.readouterr() == ("", "")
+
+
+def test_the_raising_read_answers_the_standing_the_non_dying_read_gives(seed):
+    seed.issue(5, "open", "orch:review", "needs-human")
+
+    assert standing_read_or_raise(fake(seed), 5) == standing_read(fake(seed), 5)[0]
+
+
+def test_the_raising_read_raises_gh_s_failure_with_its_stderr(seed):
+    seed.issue(5, "open", "orch:spec")
+    seed.fail("adapter_issue_state_labels", "HTTP 502: Bad Gateway")
+
+    with pytest.raises(GhFailed) as failed:
+        standing_read_or_raise(fake(seed), 5)
+    assert failed.value.stderr == "HTTP 502: Bad Gateway\n"
 
 
 def test_the_human_guard_dies_in_one_line_naming_gh_and_the_reason(seed, capsys):
