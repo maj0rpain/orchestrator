@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.173
+
+`orch.sh autopilot watch` no longer swallows a refused TERM to the tick it
+holds and then waits for that tick forever. When the TERM raises any
+`OSError`, the watch dies with `orch: autopilot watch: cannot TERM the tick
+<pid>: <error>` and exits 1 without waiting, so a `docker stop` no longer
+hangs on a tick the watch could not stop; its signal handlers are still
+restored and its pidfile still released. A TERM that lands, or a tick that
+has already exited, still waits for the tick and exits 0 silently.
+
 ## 7.3.172
 
 A test-only cleanup with no behaviour change: the unfenced-line reader's
