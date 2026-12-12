@@ -27,9 +27,9 @@ numbers record `01 <n> created` for position 1 and prints <n> once. The other
 is a save point file or draft file that exists but cannot be read: where bash
 read it as empty, publish dies `could not read <path>` before the GitHub write
 the read would have decided, and before the published marker. Publish reads
-the given draft file with read_raw after its existence check and dies `could
-not read <path>` on None, so a draft gone after that check is named, never
-parsed as empty.
+the given draft file with read_existing_or_die after its existence check, which
+dies `could not read <path>` when it cannot be read, so a draft gone after that
+check is named, never parsed as empty.
 """
 from __future__ import annotations
 
@@ -39,7 +39,8 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional
 
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line, lines_of,
-                         lines_print, plain_number, read_raw, temp_text_file, without_cr)
+                         lines_print, plain_number, read_existing_or_die, temp_text_file,
+                         without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -198,9 +199,7 @@ def publish(args: List[str], gh_of, root: str) -> int:
     if unsaved:
         if not os.path.isfile(draft):
             die("draft file not found: " + draft)
-        text = read_raw(draft)
-        if text is None:
-            die("could not read " + draft)
+        text = read_existing_or_die(draft)
     tickets = {ticket.position: ticket for ticket in breakdown_parse(text)}
     order, blockers = breakdown_order(list(tickets.values()))
     if unsaved:

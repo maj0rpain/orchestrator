@@ -120,6 +120,13 @@ def test_a_question_file_gone_after_its_check_is_named_rather_than_read_empty(
         1, "", "orch: could not read %s\n" % gone)
 
 
+def test_a_question_file_s_text_comes_back_with_its_nul_bytes_stripped(tmp_path):
+    question = tmp_path / "q.md"
+    question.write_bytes(b"Wh\0ich\0 one?\n")
+
+    assert autopilot.file_text("question", str(question)) == "Which one?\n"
+
+
 # --- answer ---------------------------------------------------------------------
 
 

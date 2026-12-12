@@ -2,8 +2,8 @@
 canonical form, the unfenced-line reader, the move of named files aside into a folder, an integer as bash's test reads
 one, the clean-tree refusal, on FakeGit's status answers, the two
 runners that read a caught death as a status, the file writer the fake
-stores share, and the read that dies on a file that exists but cannot be
-read."""
+stores share, the read that dies on a file that exists but cannot be
+read, and the read that dies on a file that is missing or cannot be read."""
 from __future__ import annotations
 
 import sys
@@ -12,8 +12,8 @@ import pytest
 
 from conftest import died_of, files_under, unreadable
 from orch.common import (canonical_number, capture, file_write, int_as_test_reads,
-                         move_files_aside, read_or_die, read_raw, require_clean_tree,
-                         rm_rf_or_raise, subshell, unfenced_lines)
+                         move_files_aside, read_existing_or_die, read_or_die, read_raw,
+                         require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
 from orch.git import FakeGit, GitFailure
 
 
@@ -214,6 +214,30 @@ def test_read_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path,
 
 def test_read_or_die_reads_a_missing_file_as_empty(tmp_path):
     assert read_or_die(str(tmp_path / "nowhere")) == ""
+
+
+def test_read_existing_or_die_returns_an_existing_file_s_whole_text(tmp_path):
+    path = tmp_path / "file"
+    path.write_text("first\nsecond\n")
+
+    assert read_existing_or_die(str(path)) == "first\nsecond\n"
+
+
+def test_read_existing_or_die_dies_naming_a_missing_file(tmp_path, capsys):
+    path = tmp_path / "nowhere"
+
+    assert died_of(capsys, lambda: read_existing_or_die(str(path))) == (
+        1, "", "orch: could not read %s\n" % path)
+
+
+def test_read_existing_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(
+        tmp_path, capsys, monkeypatch):
+    path = tmp_path / "file"
+    path.write_text("text\n")
+    unreadable(monkeypatch, str(path))
+
+    assert died_of(capsys, lambda: read_existing_or_die(str(path))) == (
+        1, "", "orch: could not read %s\n" % path)
 
 
 # --- the raising removal --------------------------------------------------------

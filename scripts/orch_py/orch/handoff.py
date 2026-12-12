@@ -57,8 +57,8 @@ from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Seque
 
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, is_positive_int,
-                         lines_of, lines_print, move_files_aside, read_raw, rm_f, stdout_write,
-                         temp_text_file, trim, unfenced_lines, warn)
+                         lines_of, lines_print, move_files_aside, read_existing_or_die, read_raw,
+                         rm_f, stdout_write, temp_text_file, trim, unfenced_lines, warn)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
@@ -740,9 +740,7 @@ def section_verb(argv: List[str]) -> int:
     heading = "## " + title
     if not os.path.isfile(path):
         die("handoff not found: " + path)
-    text = read_raw(path)
-    if text is None:
-        die("could not read " + path)
+    text = read_existing_or_die(path)
     count = section_count(text, heading)
     if count == 0:
         die("section not found: %s in %s" % (heading, path))

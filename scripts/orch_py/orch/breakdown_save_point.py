@@ -21,8 +21,9 @@ written and matches no draft position.
 A save point file that exists but cannot be read dies `could not read
 <path>`, where bash read it as empty, so a rerun never takes an unreadable
 record for none and creates a ticket twice. The numbers file dies through
-orch.common's read_or_die; draft.md is read with read_raw after its existence
-check, so one gone after that check dies too rather than reading as empty.
+orch.common's read_or_die; draft.md is read with read_existing_or_die after
+its existence check, so one gone after that check dies too rather than reading
+as empty.
 
 Standard library only, Python 3.9+ (ADR-0067).
 """
@@ -32,8 +33,8 @@ import os
 from typing import List, Optional, Tuple
 
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic, lines_of,
-                         mkdir_p_or_die, plain_number, read_or_die, read_raw, read_words,
-                         rm_rf_or_die, text_file_append, text_file_write)
+                         mkdir_p_or_die, plain_number, read_existing_or_die, read_or_die,
+                         read_words, rm_rf_or_die, text_file_append, text_file_write)
 
 # The save point's files: the approved draft, the numbers records and the
 # published marker, written last.
@@ -63,15 +64,12 @@ class BreakdownSavePoint:
 
     def draft(self) -> Optional[str]:
         """The saved draft's text, None when draft.md is not a file. After
-        that check it is read with read_raw, and dies `could not read
-        <directory>/draft.md` when it cannot be read - one gone after its
+        that check it is read with read_existing_or_die, which dies `could not
+        read <directory>/draft.md` when it cannot be read - one gone after its
         check included, never taken for no saved draft."""
         if not os.path.isfile(self._path(DRAFT)):
             return None
-        text = read_raw(self._path(DRAFT))
-        if text is None:
-            die("could not read " + self._path(DRAFT))
-        return text
+        return read_existing_or_die(self._path(DRAFT))
 
     def save_draft(self, text: str) -> None:
         """The given draft's <text> saved as draft.md, the directory made

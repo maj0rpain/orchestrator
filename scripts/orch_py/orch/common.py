@@ -359,6 +359,16 @@ def read_or_die(path: str) -> str:
     return ""
 
 
+def read_existing_or_die(path: str) -> str:
+    """The text of the file at <path> (read_raw), which must exist: unlike
+    read_or_die, a missing file dies too - a missing file and an unreadable
+    one both die `could not read <path>`."""
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
+    return text
+
+
 def lines_of(text: str) -> List[str]:
     """<text>'s lines, a final newline ending the last rather than starting
     an empty one; none for empty text. Splits on newlines alone."""
