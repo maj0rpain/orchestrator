@@ -18,7 +18,7 @@ from typing import List, NamedTuple, Optional, Tuple, Union
 
 from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, unfenced_lines
 from orch.docs_lint.checks import Check, Run, nothing
-from orch.docs_lint.markdown import md_section
+from orch.docs_lint.markdown import md_section, readable_lines, unread_finding
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
 from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGMENTS, KEEP,
@@ -42,7 +42,9 @@ def scan_changelog(root: str) -> List[str]:
     """.antigravity-plugin/plugin.json matches .claude-plugin/plugin.json,
     the CHANGELOG's first ## heading is exactly ## <version>, its section is
     non-empty, and no other ## <version> heading for that version exists. A
-    line inside a fenced code block is no heading (unfenced_lines)."""
+    line inside a fenced code block is no heading (unfenced_lines). A
+    CHANGELOG that exists but cannot be read gets its failed-read line in
+    place of the checks on its entries."""
     version = version_field(file_lines(os.path.join(root, PLUGIN_JSON)))
     if not version:
         return [PLUGIN_JSON + ": no version"]
@@ -57,7 +59,9 @@ def scan_changelog(root: str) -> List[str]:
     heading = "## " + version
     if not os.path.isfile(path):
         return found + ["%s: missing, so it has no %s entry" % (CHANGELOG, heading)]
-    log = file_lines(path)
+    log = readable_lines(path)
+    if log is None:
+        return found + [unread_finding(CHANGELOG, "its %s entry" % heading)]
     headings = [line.rstrip(SPACE) for _, line in unfenced_lines(log) if line.startswith("## ")]
     top = headings[0] if headings else ""
     if top != heading:

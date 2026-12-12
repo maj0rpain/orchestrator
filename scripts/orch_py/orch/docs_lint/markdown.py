@@ -6,7 +6,8 @@ and its SKILL.md alone, the agent files, the skill-and-agent top-level and
 whole-tree files and the command files - the
 file-tree walk, the grep -r walk, the root-relative path, a skill file's
 frontmatter description, its name: line and its body, the numbered-step
-reader, the files-present reader and the whitespace-flattening helpers. Each
+reader, the files-present reader, the checked-file line reader and its
+failed-read finding, and the whitespace-flattening helpers. Each
 reads a file as awk, find, grep, sed and tr read one: lines split on newlines
 alone, and whitespace POSIX [[:space:]] (orch.common's SPACE) unless a reader
 names its own."""
@@ -101,6 +102,21 @@ def file_text(path: str) -> str:
     """The text of the file at <path>, read through surrogateescape; empty
     when it cannot be read."""
     return read_raw(path) or ""
+
+
+def readable_lines(path: str) -> Optional[List[str]]:
+    """The lines of the file at <path>, as orch.common's file_lines reads
+    them; None when it cannot be read, so a caller that checked the file
+    exists tells an unreadable file apart from an empty one."""
+    text = read_raw(path)
+    return None if text is None else lines_of(text)
+
+
+def unread_finding(name: str, what: str) -> str:
+    """The finding for the file <name>, root-relative, that exists but could
+    not be read: <what>, the part of it a rule would have judged, is
+    unchecked."""
+    return "%s: could not be read, so %s is unchecked" % (name, what)
 
 
 def text_lines(path: str) -> List[str]:

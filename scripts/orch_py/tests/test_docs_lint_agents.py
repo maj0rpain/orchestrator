@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from literal_runs import uncovered
 from orch import agent, docs_lint
 from orch.docs_lint import agents
@@ -250,6 +250,16 @@ def test_the_brief_scan_reads_write_from_a_tools_list_written_without_spaces(tmp
           "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
 
     assert scan_lens_briefs(str(tmp_path)) == []
+
+
+def test_the_brief_scan_reports_a_lens_file_that_cannot_be_read_and_judges_none_of_it(
+        tmp_path, monkeypatch):
+    lens = write(tmp_path, "agents/orch-lens-fidelity.md", "---", "tools: [Read, Write]", "---",
+                 "", "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
+    unreadable(monkeypatch, str(lens))
+
+    assert scan_lens_briefs(str(tmp_path)) == [
+        "agents/orch-lens-fidelity.md: could not be read, so its lens brief is unchecked"]
 
 
 def test_the_description_scan_flags_a_missing_lens_file(tmp_path):
