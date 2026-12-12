@@ -16,7 +16,6 @@ import time
 import pytest
 
 from conftest import SIGNALS, Interrupted, raise_interrupted, raised_before, stop
-from orch import wakeup
 from orch.wakeup import STOP_SIGNALS, Wakeup
 from orch.wakeup import do_nothing as wakeup_do_nothing
 
@@ -91,6 +90,12 @@ def open_fds():
     return sorted(os.listdir("/dev/fd"))
 
 
+def wakeup_state():
+    """What a Wakeup's leave puts back: the wakeup fd, the SIGCHLD handler
+    and the open file descriptors."""
+    return current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()
+
+
 def blocked():
     """The signals blocked on this thread."""
     return signal.pthread_sigmask(signal.SIG_BLOCK, ())
@@ -115,37 +120,54 @@ def handlers():
         signal.signal(signum, handler)
 
 
+def handler_may_run(instruction, last_opname):
+    """Whether the interpreter may run a pending signal's handler before
+    <instruction>, <last_opname> being its frame's previous instruction's
+    name: None on the frame's entry or resume, "exception" after a raise
+    there. It may on entry or resume, after a call (an opname starting
+    CALL) and before a backward jump; after a raise, only before a backward
+    jump. These rules read CPython's bytecode, which differs between Python
+    3.9 and 3.11+, so the points the per-point tests enumerate depend on the
+    interpreter."""
+    backward = (instruction.opcode in dis.hasjrel + dis.hasjabs
+                and instruction.argval <= instruction.offset)
+    return last_opname is None or last_opname.startswith("CALL") or backward
+
+
 def stops_at(signum, numbers, passed):
-    """The trace and profile functions for a Wakeup's leave that count, in
-    <passed>, each point of the wakeup module's own frames where the
-    interpreter may run a pending signal's handler - a frame's first
-    instruction on entry or resume, the one after a call, a backward jump -
-    and raise a real <signum> at each point whose number, from 0, is in
-    <numbers>: one that lands there, held back by any hold then in place.
-    Wakeup.__exit__'s frame is left out: it is the residual window before
-    the leave reaches held_steps. A raise in a trace function switches
-    tracing off, so the profile function, which a raise in the trace
-    function leaves on, switches it back on for the next point."""
+    """The trace and profile functions for a Wakeup's leave that append to
+    <passed> each instruction of the wakeup module's frames before which
+    handler_may_run says a pending signal's handler may run. At each such
+    point whose number, from 0, is in <numbers>, they raise a real
+    <signum>, which lands there unless a hold then in place holds it back."""
+    module_file = Wakeup.__exit__.__code__.co_filename
     # Each traced frame's last instruction's name, "exception" once one is
     # raised there; a frame not in it has just been entered or resumed.
     before = {}
+    # Each traced code object's instructions, by offset.
+    instructions = {}
 
     def traced(frame):
-        return (frame.f_code.co_filename == wakeup.__file__
+        # Wakeup.__exit__'s frame is left out: it is the residual window
+        # before the leave reaches held_steps.
+        return (frame.f_code.co_filename == module_file
                 and frame.f_code is not Wakeup.__exit__.__code__)
+
+    def instruction_at(frame):
+        code = frame.f_code
+        if code not in instructions:
+            instructions[code] = {each.offset: each for each in dis.get_instructions(code)}
+        return instructions[code][frame.f_lasti]
 
     def opcode(frame, event, arg):
         if event == "exception":
             before[frame] = "exception"
         if event != "opcode":
             return opcode
-        instruction = next(each for each in dis.get_instructions(frame.f_code)
-                           if each.offset == frame.f_lasti)
-        backward = (instruction.opcode in dis.hasjrel + dis.hasjabs
-                    and instruction.argval <= instruction.offset)
+        instruction = instruction_at(frame)
         last_opname = before.get(frame)
         before[frame] = instruction.opname
-        if last_opname is None or last_opname.startswith("CALL") or backward:
+        if handler_may_run(instruction, last_opname):
             passed.append(instruction)
             if len(passed) - 1 in numbers:
                 signal.raise_signal(signum)
@@ -158,6 +180,9 @@ def stops_at(signum, numbers, passed):
         frame.f_trace_opcodes = True
         return opcode
 
+    # A raise in a trace function switches tracing off; the profile
+    # function, which that raise leaves on, switches it back on for the next
+    # point.
     def rearm(frame, event, arg):
         if sys.gettrace() is not None:
             return
@@ -197,8 +222,7 @@ def changed_by_leaving(numbers, before_entering):
     entered, and the number of points that leave passed."""
     fds = open_fds()
     points = leave_with(signal.SIGINT, numbers)
-    left = (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds())
-    return left != (*before_entering, fds), points
+    return wakeup_state() != (*before_entering, fds), points
 
 
 def timed(call):
@@ -300,18 +324,22 @@ def test_a_stop_written_after_the_child_exited_returns_both(signum):
 
 
 def test_leaving_restores_the_previous_wakeup_fd_and_sigchld_handler(previous):
+    fds = open_fds()
+
     with Wakeup():
         pass
 
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD)) == previous
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_leaving_on_an_exception_restores_them_too(previous):
+    fds = open_fds()
+
     with pytest.raises(Boom):
         with Wakeup():
             raise Boom()
 
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD)) == previous
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_entering_off_the_main_thread_raises_and_changes_nothing(previous):
@@ -329,8 +357,7 @@ def test_entering_off_the_main_thread_raises_and_changes_nothing(previous):
     thread.join()
 
     assert len(raised) == 1
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD)) == previous
-    assert open_fds() == fds
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_an_int_whose_handler_raises_while_entering_leaves_everything_as_it_was(
@@ -342,8 +369,7 @@ def test_an_int_whose_handler_raises_while_entering_leaves_everything_as_it_was(
         with Wakeup():
             pass
 
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_an_int_whose_handler_raises_while_leaving_still_restores_everything(
@@ -355,8 +381,7 @@ def test_an_int_whose_handler_raises_while_leaving_still_restores_everything(
         with Wakeup():
             pass
 
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_an_int_raised_as_leaving_starts_its_hold_still_restores_everything(
@@ -367,8 +392,7 @@ def test_an_int_raised_as_leaving_starts_its_hold_still_restores_everything(
         with Wakeup():
             raised_before(monkeypatch, signal.SIGINT, [signal.SIG_BLOCK], [])
 
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_an_int_raised_as_a_failed_enter_starts_its_undo_passes_on_after_it(
@@ -382,8 +406,7 @@ def test_an_int_raised_as_a_failed_enter_starts_its_undo_passes_on_after_it(
             pass
 
     assert (passed.value, passed.value.__context__) == (raised[1], raised[0])
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_a_second_int_as_the_undo_is_retried_still_restores_and_passes_the_first(
@@ -397,8 +420,7 @@ def test_a_second_int_as_the_undo_is_retried_still_restores_and_passes_the_first
                           raised)
 
     assert (passed.value, len(raised)) == (raised[0], 2)
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
 def test_an_int_as_leaving_on_an_exception_starts_passes_on_after_the_exception(
@@ -411,10 +433,14 @@ def test_an_int_as_leaving_on_an_exception_starts_passes_on_after_the_exception(
             raise Boom()
 
     assert isinstance(passed.value.__context__, Boom)
-    assert (current_wakeup_fd(), signal.getsignal(signal.SIGCHLD), open_fds()) == (
-        *previous, fds)
+    assert wakeup_state() == (*previous, fds)
 
 
+# The raised_before tests put a signal only just before a pthread_sigmask
+# call. The defects the two tests below caught (7def9df9 and 4e18f9a4: a
+# raise at held_steps' retry loop's back-edge, and one in its except handler)
+# sit at points no pthread_sigmask call marks, so these raise one at every
+# point stops_at finds.
 def test_two_ints_landing_anywhere_in_leaving_past_its_residual_window_restore_everything(
         previous):
     _, points = changed_by_leaving((), previous)
@@ -423,16 +449,19 @@ def test_two_ints_landing_anywhere_in_leaving_past_its_residual_window_restore_e
 
     changed = next((pair for pair in pairs if changed_by_leaving(pair, previous)[0]), None)
 
+    assert points > 0
     assert changed is None
 
 
 def test_another_signals_raise_anywhere_in_leaving_leaves_int_and_term_unblocked():
     still_held = {}
-    for point in range(leave_with(signal.SIGUSR1, ())):
+    points = leave_with(signal.SIGUSR1, ())
+    for point in range(points):
         leave_with(signal.SIGUSR1, (point,))
         held = blocked() & STOP_SIGNALS
         if held:
             still_held[point] = held
             signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
 
+    assert points > 0
     assert still_held == {}

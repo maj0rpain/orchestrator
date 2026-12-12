@@ -117,9 +117,12 @@ def kill_recorded(*pids, group=False):
             pass
 
 
-# A test run once for INT and once for TERM, the two stop signals, as signum.
-SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
-                                  ids=["INT", "TERM"])
+# The stop signals, INT and TERM, in the order a stop handler's install sets them.
+STOPS = (signal.SIGINT, signal.SIGTERM)
+# Each stop signal's other one.
+OTHER_STOP = {signal.SIGINT: signal.SIGTERM, signal.SIGTERM: signal.SIGINT}
+# A test run once for each stop signal, INT then TERM, as signum.
+SIGNALS = pytest.mark.parametrize("signum", STOPS, ids=["INT", "TERM"])
 
 
 class Interrupted(BaseException):
@@ -152,6 +155,46 @@ def raised_before(monkeypatch, signum, hows, raised):
 
     signal.signal(signum, record_and_raise)
     monkeypatch.setattr(signal, "pthread_sigmask", sigmask)
+
+
+@contextlib.contextmanager
+def stops_set_to(handler):
+    """Both stops, INT and TERM, set to <handler> while entered, and the
+    saved ones put back on leaving, each through the real signal.signal,
+    captured on entering - before a test monkeypatches it - so the restore
+    goes through it too."""
+    real = signal.signal
+    saved = {signum: real(signum, handler) for signum in STOPS}
+    try:
+        yield
+    finally:
+        for signum, previous in saved.items():
+            real(signum, previous)
+
+
+@pytest.fixture
+def raising_stops():
+    """Raising INT and TERM handlers in place before the code under test,
+    and the process's own put back after the test."""
+    with stops_set_to(raise_interrupted):
+        yield
+
+
+def stop_raised_once_set(monkeypatch, handler, pick):
+    """A stop raised for real the first time the code under test sets INT or
+    TERM to <handler>: <pick>(the signal just set). It lands right between
+    two of its handler steps."""
+    real = signal.signal
+    raised = []
+
+    def set_handler(signum, new):
+        previous = real(signum, new)
+        if signum in STOPS and new is handler and not raised:
+            raised.append(pick(signum))
+            signal.raise_signal(raised[0])
+        return previous
+
+    monkeypatch.setattr(signal, "signal", set_handler)
 
 
 _TMP_SEQ = 0
@@ -1272,52 +1315,6 @@ def until(check, bound=5.0):
             return False
         time.sleep(0.005)
     return True
-
-
-# The stop signals, INT and TERM, in the order a stop handler's install sets them.
-STOPS = (signal.SIGINT, signal.SIGTERM)
-# Each stop signal's other one.
-OTHER_STOP = {signal.SIGINT: signal.SIGTERM, signal.SIGTERM: signal.SIGINT}
-
-
-@contextlib.contextmanager
-def stops_set_to(handler):
-    """Both stops, INT and TERM, set to <handler> while entered, and the
-    saved ones put back on leaving, each through the real signal.signal,
-    captured on entering - before a test monkeypatches it - so the restore
-    goes through it too."""
-    real = signal.signal
-    saved = {signum: real(signum, handler) for signum in STOPS}
-    try:
-        yield
-    finally:
-        for signum, previous in saved.items():
-            real(signum, previous)
-
-
-@pytest.fixture
-def raising_stops():
-    """Raising INT and TERM handlers in place before the code under test,
-    and the process's own put back after the test."""
-    with stops_set_to(raise_interrupted):
-        yield
-
-
-def stop_raised_once_set(monkeypatch, handler, pick):
-    """A stop raised for real the first time the code under test sets INT or
-    TERM to <handler>: <pick>(the signal just set). It lands right between
-    two of its handler steps."""
-    real = signal.signal
-    raised = []
-
-    def set_handler(signum, new):
-        previous = real(signum, new)
-        if signum in STOPS and new is handler and not raised:
-            raised.append(pick(signum))
-            signal.raise_signal(raised[0])
-        return previous
-
-    monkeypatch.setattr(signal, "signal", set_handler)
 
 
 def gone(group):
