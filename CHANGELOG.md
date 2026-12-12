@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.180
+
+The Issue timeline and Standing modules each gain a raising reader,
+`timeline_read_or_raise` and `standing_read_or_raise`: each non-dying reader
+now wraps it, and each dying reader runs it through `gh_or_die` instead of
+taking its sibling's answer apart and working out the death again. Every
+orch.sh message and exit code reads as before. The Comments module's tests
+seed nothing for the unknown-kind refusal and keep the non-dying reader's
+cases together.
+
 ## 7.3.179
 
 The `audit report` entry of `orch.sh help` now names the run's record
