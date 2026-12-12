@@ -93,10 +93,12 @@ finally:
 def run_entry(entry, arg, payload, env, watched, cwd=None):
     """<entry>, a file beside hook.py, run with <arg> on stdin <payload>, env
     <env> and working directory <cwd> in a fresh interpreter started with -S,
-    as a hook line and orch.sh start it: its exit status, stdout, and in place
-    of its stderr the modules of <watched> it left loaded."""
+    as a hook line and orch.sh start it, and with -B, so it writes no
+    __pycache__ into the checkout whatever <env> holds: its exit status,
+    stdout, and in place of its stderr the modules of <watched> it left
+    loaded."""
     run = subprocess.run(
-        [sys.executable, "-S", "-c", RUN_ENTRY, str(PACKAGE_ROOT / entry), arg, *watched],
+        [sys.executable, "-S", "-B", "-c", RUN_ENTRY, str(PACKAGE_ROOT / entry), arg, *watched],
         input=payload, env=env, cwd=cwd, capture_output=True, text=True, timeout=30)
     return run.returncode, run.stdout, run.stderr
 
@@ -127,3 +129,22 @@ def test_orch_sh_help_loads_neither_typing_nor_dataclasses(hook_env, hook_repo):
                                       ("dataclasses", "typing"), cwd=hook_repo)
 
     assert (returncode, loaded) == (0, "")
+
+
+def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(hook_env, hook_repo, tmp_path):
+    prefix = tmp_path / "pycache"
+    prefix.mkdir()
+
+    run_entry("orch_entry.py", "help", "", dict(hook_env, PYTHONPYCACHEPREFIX=str(prefix)), (),
+              cwd=hook_repo)
+
+    assert list(prefix.rglob("*")) == []
+
+
+@pytest.mark.parametrize("exit_call", ["sys.exit(0)", "os._exit(0)"])
+def test_fresh_loaded_fails_a_probe_that_ends_before_its_report(exit_call):
+    code = ("import os\nsys.stderr.write('probe ended early\\n')\nsys.stderr.flush()\n"
+            + exit_call + "\n")
+
+    with pytest.raises(AssertionError, match="probe ended early"):
+        fresh_loaded(code, watched=("json",))
