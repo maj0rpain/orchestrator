@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.181
+
+`breakdown publish` now dies `could not read <path>` when its draft file, or
+the save point's saved `draft.md`, is removed between its existence check and
+its read, where it read the draft as empty and died calling it malformed. A
+saved draft gone that way is never taken for no saved draft, so publish never
+falls back to the given draft. The `read_or_die` test's file gets a neutral
+name.
+
 ## 7.3.180
 
 The Issue timeline and Standing modules each gain a raising reader,
