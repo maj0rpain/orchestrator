@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, hold_flow, labels_doc, lines,
-                      orch_review, snapshot, write_labels_doc)
+                      orch_review, snapshot, unreadable, write_labels_doc)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -242,6 +242,19 @@ def test_the_title_and_the_finding_file_are_checked_before_the_location(
 
     assert orch_review(seed, root, "file", "major", title, *args) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % (message.replace("%s", str(path))))
+    assert snapshot(store) == before
+
+
+def test_an_unreadable_finding_file_is_refused_as_unread_not_as_empty(
+        root, seed, store, filing, parts, tmp_path, capsys, monkeypatch):
+    path = tmp_path / "given.md"
+    path.write_text("x\n")
+    unreadable(monkeypatch, str(path))
+    args = with_flag(with_flag(parts, "--finding-file", str(path)), "--location", "suite")
+    before = snapshot(store)
+
+    assert orch_review(seed, root, "file", "major", "T", *args) == 1
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % path)
     assert snapshot(store) == before
 
 

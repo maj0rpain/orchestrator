@@ -208,6 +208,21 @@ def test_report_refuses_a_run_with_no_ranked_file(tmp_path, capsys, full_run):
             "%s holds no ranked.md" % full_run)
 
 
+def test_report_refuses_an_unreadable_ranked_file_as_unread(tmp_path, capsys, full_run,
+                                                            monkeypatch):
+    ranked = "%s/ranked.md" % full_run
+    unreadable(monkeypatch, ranked)
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html", "could not read " + ranked)
+
+
+def test_report_refuses_a_cited_area_file_gone_after_its_check_as_unread(tmp_path, capsys,
+                                                                         full_run, monkeypatch):
+    area = "%s/area-2.md" % full_run
+    (full_run / "area-2.md").unlink()
+    gone_after_check(monkeypatch, area)
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html", "could not read " + area)
+
+
 @pytest.mark.parametrize("old, new", [
     ("Confidence: sure, restated\n", "Confidence: the finding\n\n3 is apart; `finding\n4`, and"
                                      " the\nreport reads fine\n"),
