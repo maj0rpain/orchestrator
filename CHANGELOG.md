@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.189
+
+The bash guard test case whose `$(pgrep x)` follows a backslash-continued
+`<<` line now sits in the test for a `pgrep` held past or after an unquoted
+heredoc body, since bash joins that line to the `<<` command line rather
+than reading it as body. The guard still denies it.
+
 ## 7.3.188
 
 The lens bench module's private helper that runs `_collect` inside a held
