@@ -86,6 +86,7 @@ commands the hook denies. No external command.
 from __future__ import annotations
 
 import re
+from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -377,23 +378,20 @@ class _Compounds:
         return self.open.endswith(_OPENERS["case"])
 
 
-class _Frame:
-    """An open frame: its kind (`'`, `"`, `(`, a backtick or _BODY, "" for the
-    frame that stands for none open), the count of open compounds once its
-    opener was read (None for a text frame) and whether it is a text frame -
-    a quote or an unquoted heredoc body - whose characters stay out of the
-    unquoted text."""
-
-    __slots__ = ("kind", "compounds_open", "is_text")
-
-    def __init__(self, kind: str):
-        self.kind = kind
-        self.compounds_open: int | None = None
-        self.is_text = kind in _TEXT_FRAMES
+# A collections.namedtuple: `re` already loads `collections`, so the record
+# adds no start time to the hook.
+_Frame = namedtuple("_Frame", ("kind", "compounds_open", "is_text"))
+_Frame.__doc__ = (
+    """An open frame: its kind (`'`, `"`, `(`, a backtick or _BODY, "" for
+    the frame that stands for none open), the count of open compounds once
+    its opener was read (None for a text frame and for the frame that stands
+    for none open) and whether it is a text frame - a quote or an unquoted
+    heredoc body - whose characters stay out of the unquoted text."""
+)
 
 
 # The innermost frame when no frame is open.
-_NO_FRAME = _Frame("")
+_NO_FRAME = _Frame("", None, False)
 
 
 class _Held:
@@ -582,21 +580,19 @@ class _Walk:
         self.part += text
         self.unquoted += text
 
-    def frame(self) -> str:
-        """The innermost open frame's kind, or "" outside every frame."""
-        return (self.frames[-1] if self.frames else _NO_FRAME).kind
-
     def open_frame(self, kind: str, text: str, code: str) -> None:
         """Opens a frame of <kind>, adding its opener <text> to the part and
-        <code> to the unquoted text, and noting, unless it is a text frame,
-        the count of open compounds once the opener is read."""
+        <code> to the unquoted text. Unless it is a text frame, the frame
+        holds the count of open compounds once the opener is read, scanned
+        before the frame is built."""
         self.part += text
         self.unquoted += code
-        frame = _Frame(kind)
-        if not frame.is_text:
+        is_text = kind in _TEXT_FRAMES
+        compounds_open = None
+        if not is_text:
             self.scan()
-            frame.compounds_open = self.compounds.depth()
-        self.frames.append(frame)
+            compounds_open = self.compounds.depth()
+        self.frames.append(_Frame(kind, compounds_open, is_text))
 
     def close_frame(self, text: str, code: str) -> None:
         """Closes the innermost frame, adding its closer <text> to the part
@@ -611,43 +607,42 @@ class _Walk:
         self.part += text
         self.unquoted += code
 
-    def read_quoted(self, line: str, i: int) -> int:
-        """Reads the character at <i> of <line> that no run took inside a
-        text frame, and returns the index after what it took: a backslash
-        escape inside double quotes or a heredoc body, the closing quote, a
-        `$(` or backtick inside double quotes or a heredoc body, which opens a
-        substitution frame, or any other character, such as a `$` that opens
-        none."""
+    def read_quoted(self, line: str, i: int, kind: str) -> int:
+        """Reads the character at <i> of <line> that no run took inside the
+        innermost frame, a text frame of <kind>, and returns the index after
+        what it took: a backslash escape inside double quotes or a heredoc
+        body, the closing quote, a `$(` or backtick inside double quotes or a
+        heredoc body, which opens a substitution frame, or any other
+        character, such as a `$` that opens none."""
         c = line[i]
-        kind = self.frame()
-        expands = kind != "'"
-        if c == "\\" and expands:
+        if c == "\\" and kind != "'":
             self.part += line[i:i + 2]
             return i + 2
         if c == kind:
             self.close_frame(c, "")
-        elif expands and line.startswith("$(", i):
+        elif kind != "'" and line.startswith("$(", i):
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
-        elif expands and c == _BACKTICK:
+        elif kind != "'" and c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         else:
             self.part += c
         return i + 1
 
-    def read_substitution(self, c: str) -> None:
-        """Reads <c>, a character that no run took inside a substitution
-        frame: a backtick closes a backtick frame, or opens one inside a `$(`,
-        written to the unquoted text as ` ) ` and `$( `; a `(` opens a frame;
-        a `)` closes one, unless it ends a case pattern, the word before it
-        finished first; any other character is code."""
-        if c == _BACKTICK and self.frame() == _BACKTICK:
+    def read_substitution(self, c: str, kind: str) -> None:
+        """Reads <c>, a character that no run took inside the innermost frame,
+        a substitution frame of <kind>: a backtick closes a backtick frame, or
+        opens one inside a `$(`, written to the unquoted text as ` ) ` and
+        `$( `; a `(` opens a frame; a `)` closes a `(` frame, unless it ends a
+        case pattern, the word before it finished first; any other character,
+        a `)` in a backtick frame among them, is code."""
+        if c == _BACKTICK and kind == _BACKTICK:
             self.close_frame(c, _BACKTICK_CLOSER)
         elif c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         elif c == "(":
             self.open_frame(_PAREN, c, c)
-        elif c == ")":
+        elif c == ")" and kind == _PAREN:
             self.finish_word()
             if self.ends_case_pattern():
                 self.add(c)
@@ -688,18 +683,18 @@ class _Walk:
         n = len(line)
         i = 0
         while i < n:
-            frame = frames[-1] if frames else no_frame
-            run = run_match[frame.kind](line, i)
+            kind, _, is_text = frames[-1] if frames else no_frame
+            run = run_match[kind](line, i)
             if run:
                 chunk = run.group()
                 self.part += chunk
-                if not frame.is_text:
+                if not is_text:
                     self.unquoted += chunk
                 i = run.end()
                 continue
             c = line[i]
-            if frame.is_text:
-                i = self.read_quoted(line, i)
+            if is_text:
+                i = self.read_quoted(line, i, kind)
                 continue
             if c in _QUOTES_SET:
                 self.open_frame(c, c, " ")
@@ -713,8 +708,8 @@ class _Walk:
                 self.escape_end = len(self.part)
                 i += 2
                 continue
-            elif frame.kind:
-                self.read_substitution(c)
+            elif kind:
+                self.read_substitution(c, kind)
             elif c == "#":
                 if self.comment_starts(i == 0 and line_start):
                     break

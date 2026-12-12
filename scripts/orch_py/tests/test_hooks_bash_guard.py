@@ -134,6 +134,16 @@ def test_a_pgrep_or_pkill_word_in_a_double_quoted_substitution_is_denied(command
     assert decision(guard(command)) == "deny"
 
 
+# A substitution nested in another, either way round, is code too, bare or
+# inside double quotes.
+@pytest.mark.parametrize("command", [
+    "echo $(echo `pgrep x`)", 'echo "$(echo `pgrep x`)"',
+    "echo `echo $(pgrep x)`", 'echo "`echo $(pgrep x)`"',
+], ids=shown)
+def test_a_pgrep_word_in_a_substitution_nested_in_another_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
 def test_autopilot_denies_a_pkill_word_in_a_double_quoted_substitution():
     assert decision(guard('echo "$(pkill x)"', "default", None, {"ORCH_AUTOPILOT": "1"})) \
         == "deny"
