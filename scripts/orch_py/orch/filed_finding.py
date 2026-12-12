@@ -201,12 +201,13 @@ def finding_flags_parse(usage: str, allowed: Sequence[str],
     return pairs
 
 
-def finding_input_check(title: str, finding_file: str) -> None:
-    """Dies unless the title is not empty and the finding file exists and
-    holds more than whitespace - the checks a finding's filer makes before it
-    renders anything. An unreadable file holds nothing, as bash's `tr` over a
-    failed redirect reads it, and a NUL is dropped, as bash's $(...) drops
-    one."""
+def finding_input_check(title: str, finding_file: str) -> str:
+    """The finding file's raw text, read once: dies unless the title is not
+    empty and the finding file exists and holds more than whitespace - the
+    checks a finding's filer makes before it renders anything. An unreadable
+    file holds nothing, as bash's `tr` over a failed redirect reads it, and a
+    NUL is dropped, as bash's $(...) drops one. The filer renders this text,
+    never a second read of the file, so the text checked is the text filed."""
     if not title:
         die("the title is empty")
     if not os.path.isfile(finding_file):
@@ -214,6 +215,7 @@ def finding_input_check(title: str, finding_file: str) -> None:
     text = read_raw(finding_file) or ""
     if not text.strip(SPACE + "\0"):
         die("finding file is empty: " + finding_file)
+    return text
 
 
 def finding_location_ok(location: str) -> bool:

@@ -55,7 +55,6 @@ from orch.common import (
     mkdir_p_or_die,
     plain_number,
     read_existing_or_die,
-    read_text,
     text_file_write,
     trim,
     warn,
@@ -151,11 +150,11 @@ def audit_file(args: List[str], gh, git) -> int:
     if category not in FILED_CATEGORY_NAMES:
         die(usage)
 
-    finding_input_check(title, finding_file)
+    # Its trailing newlines dropped, as bash's $(<file) dropped them.
+    text = finding_input_check(title, finding_file).rstrip("\n")
     title_reference = ref_find(title)
     if title_reference:
         die("the title says '%s': %s" % (title_reference[0], ALONE))
-    text = read_text(finding_file) or ""
     text_reference = ref_find(text)
     if text_reference:
         die("%s line %d says '%s': %s"
