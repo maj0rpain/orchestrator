@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.171
+
+Tests: the shared conftest fixture that writes a Standards resolution's empty documents is renamed from `docs` to `standards_docs`, at its definition and in every Standards and `review standards` test that requests it, so a test parameter named `docs` no longer gets those files by accident. No behaviour changes.
+
 ## 7.3.170
 
 A signal handler that raises just as `orch.wakeup`'s `Wakeup` is left, or as

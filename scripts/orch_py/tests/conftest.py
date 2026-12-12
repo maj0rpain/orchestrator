@@ -214,7 +214,7 @@ def root(tmp_path):
 
 
 @pytest.fixture
-def docs(root):
+def standards_docs(root):
     """root holding a Standards resolution's empty fixture documents:
     docs/agents/{c,p,q}.md, docs/deep/third.md and CONTRIBUTING.md."""
     for name in ("docs/agents/c.md", "docs/agents/p.md", "docs/agents/q.md",
