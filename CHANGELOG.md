@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.185
+
+The merge step of `orch.sh branch sync` now checks a conflict and then any
+other merge failure as two flat steps, so every `git_failed` call is used as
+a condition, and the `branch sync` tests' recording `FakeGit` double is named
+`RecordingGit`, as in the side-checkout tests. Behaviour is unchanged.
+
 ## 7.3.184
 
 The issue-list limit's docstring now says that only a search listing and the
