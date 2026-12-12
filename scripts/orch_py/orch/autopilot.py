@@ -694,14 +694,17 @@ class Watch:
 
     def stop_tick(self) -> None:
         """The watch's INT/TERM step for the tick it holds, bash
-        autopilot_watch_stop_child: sends it TERM and waits for it to
-        exit."""
+        autopilot_watch_stop_child: sends it TERM and waits for it to exit.
+        A refused TERM dies naming the tick's pid and the error, without the
+        wait, since the tick may still run. A tick already gone needs no
+        catch: Popen.terminate polls first and ignores a gone child itself
+        (bpo-40550, Python 3.9)."""
         if self.tick is None:
             return
         try:
             self.tick.terminate()
-        except OSError:
-            pass
+        except OSError as error:
+            die("autopilot watch: cannot TERM the tick %d: %s" % (self.tick.pid, error.strerror))
         self.tick.wait()
 
 
@@ -740,10 +743,11 @@ def watch_verb(ap: Autopilot, every: int) -> int:
     them, which a signal that has already arrived still cuts short, and
     nothing raises between starting a tick and holding it. On INT or TERM
     it releases its pidfile, TERMs the tick it holds and waits for it, or
-    ends its sleep, and exits 0; a second signal changes nothing. On every
-    exit it restores the previous handlers, then leaves the wakeup, then
-    releases its pidfile: on any other exit, and when the wakeup cannot be
-    armed, whose error passes on. Releasing removes only the pidfile this
+    ends its sleep, and exits 0; a second signal changes nothing. A refused
+    TERM dies with exit 1, naming the tick's pid and the error, without the
+    wait. On every exit it restores the previous handlers, then leaves the
+    wakeup, then releases its pidfile: on any other exit, and when the
+    wakeup cannot be armed, whose error passes on. Releasing removes only the pidfile this
     watch holds, and a second release does nothing. Each tick is a fresh
     orch.sh process, so a tick that dies takes nothing else with it."""
     gate(ap)
