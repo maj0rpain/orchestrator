@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.172
+
+A test-only cleanup with no behaviour change: the unfenced-line reader's
+parametrized test drops its four-tilde-fence row, which restated the fence
+rule's run-length closing. That rule stays checked once, by the width scan's
+four-tilde-fence row.
+
 ## 7.3.171
 
 Tests: the shared conftest fixture that writes a Standards resolution's empty documents is renamed from `docs` to `standards_docs`, at its definition and in every Standards and `review standards` test that requests it, so a test parameter named `docs` no longer gets those files by accident. No behaviour changes.
