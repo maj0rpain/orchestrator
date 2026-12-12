@@ -1483,51 +1483,28 @@ def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
 PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n"
 
 
+@pytest.mark.parametrize("on_origin, lines, absent", [
+    (False, "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY, "is on origin but"),
+    (True, "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
+     + PUSH_REMEDY, "not on origin yet"),
+    (None, "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+     " could not be checked - origin is not reachable.\n", "git push -u origin"),
+])
 @pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
 @pytest.mark.parametrize("phase", ["implement", "review"])
-def test_from_implement_an_unpushed_branch_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, phase, upstream):
+def test_from_implement_an_untracked_branch_is_reported_by_origin_s_answer(
+        capsys, seed, tmp_path, phase, upstream, on_origin, lines, absent):
+    """Untracked: not tracking origin/<branch>, so an upstream still tracking
+    the base counts too. Origin's answer picks the warning, and whether the
+    push remedy follows it."""
     flow(tmp_path, phase=phase, branch="orch/9-x", iteration=0)
     git = branch_git(tmp_path, "orch/9-x", upstream)
-    git.seed("origin_has_branch", "orch/9-x", answer=False)
+    git.seed("origin_has_branch", "orch/9-x", answer=on_origin)
 
     run = flow_doctor(capsys, seed, tmp_path, git=git)
 
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY) in run.out
-    assert run.code == 0
-
-
-@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
-def test_a_branch_origin_holds_but_it_does_not_track_warns_with_the_push_remedy(
-        capsys, seed, tmp_path, upstream):
-    """Pushed without -u, or still tracking its base: origin has it, and the
-    push sets the upstream branch sync needs."""
-    flow(tmp_path, phase="implement", branch="orch/9-x")
-    git = branch_git(tmp_path, "orch/9-x", upstream)
-    git.seed("origin_has_branch", "orch/9-x", answer=True)
-
-    run = flow_doctor(capsys, seed, tmp_path, git=git)
-
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
-            + PUSH_REMEDY) in run.out
-    assert "not on origin yet" not in run.out
-    assert run.code == 0
-
-
-def test_an_unreachable_origin_leaves_an_untracked_branch_unchecked_with_no_remedy(
-        capsys, seed, tmp_path):
-    flow(tmp_path, phase="implement", branch="orch/9-x")
-    git = branch_git(tmp_path, "orch/9-x")
-    git.seed("origin_has_branch", "orch/9-x", answer=None)
-
-    run = flow_doctor(capsys, seed, tmp_path, git=git)
-
-    assert ("ok    branch: orch/9-x\n"
-            "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
-            " could not be checked - origin is not reachable.\n") in run.out
-    assert "git push -u origin" not in run.out
+    assert "ok    branch: orch/9-x\n" + lines in run.out
+    assert absent not in run.out
     assert run.code == 0
 
 
