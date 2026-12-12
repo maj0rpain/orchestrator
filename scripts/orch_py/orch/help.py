@@ -681,9 +681,9 @@ orch.sh - deterministic operations for the orchestrator flow
                               its ranked.md and area files into <out.html>,
                               printing its path. Refused, writing nothing and
                               leaving an earlier report as it was, when the
-                              ranked file or an area file it cites does not
-                              hold together; the page goes through a
-                              temporary file beside <out.html>
+                              run's record, ranked file or an area file it
+                              cites does not hold together; the page goes
+                              through a temporary file beside <out.html>
   audit file --run <dir> <numbers>
                               file the audit run <dir>'s ranked findings
                               <numbers> (comma-separated) as issues, in number

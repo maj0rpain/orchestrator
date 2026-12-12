@@ -22,6 +22,11 @@ from conftest import (
 SHA = "0123456789abcdef0123456789abcdef01234567"
 FINDING = "A doc says --force is required.\n\nThe code takes no such flag.\n\n\n"
 TITLE = "Docs name a flag that is gone"
+# The title edged with whitespace, and the title GitHub stores for it.
+EDGED_TITLES = [
+    pytest.param(ASCII_SPACE + TITLE + ASCII_SPACE, TITLE, id="padded"),
+    pytest.param(NBSP + TITLE + NBSP, NBSP + TITLE + NBSP, id="nbsp-edged"),
+]
 # The one-finding form's usage line: the last form of the audit usage.
 USAGE = "orch: usage: " + AUDIT_USAGE.rpartition("   or: ")[2]
 
@@ -141,11 +146,8 @@ def test_the_triage_label_is_the_repo_s_name_for_needs_triage(seed, root, parts)
 # --- an issue already open ---------------------------------------------------
 
 
-@pytest.mark.parametrize("given, stored", [
-    (TITLE, TITLE),
-    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
-    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
-], ids=["exact", "padded", "nbsp-edged"])
+@pytest.mark.parametrize(
+    "given, stored", [pytest.param(TITLE, TITLE, id="exact")] + EDGED_TITLES)
 def test_an_open_issue_with_the_title_as_stored_files_nothing_and_prints_its_number(
         seed, store, root, parts, given, stored, capsys):
     seed.issue(5, "open")
@@ -159,10 +161,7 @@ def test_an_open_issue_with_the_title_as_stored_files_nothing_and_prints_its_num
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("given, stored", [
-    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
-    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
-], ids=["padded", "nbsp-edged"])
+@pytest.mark.parametrize("given, stored", EDGED_TITLES)
 def test_a_title_with_no_open_twin_is_filed_as_github_stores_it(
         seed, root, parts, given, stored, capsys):
     seed.next_issue(31)
