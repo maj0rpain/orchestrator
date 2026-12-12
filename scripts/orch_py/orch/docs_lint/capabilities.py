@@ -15,10 +15,10 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import SPACE_CLASS, file_lines, lines_of, read_raw, unfenced_lines
+from orch.common import SPACE_CLASS, file_lines, unfenced_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
-                                     md_section, relative, skill_and_agent_top_files,
-                                     skill_entry_files, step_section)
+                                     md_section, readable_lines, relative,
+                                     skill_and_agent_top_files, skill_entry_files, step_section)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -84,8 +84,7 @@ def reference_lines(root: str) -> Optional[List[str]]:
     path = os.path.join(root, REFERENCE)
     if os.path.isdir(path):
         return []
-    text = read_raw(path)
-    return None if text is None else lines_of(text)
+    return readable_lines(path)
 
 
 def cell(line: str, number: int) -> str:

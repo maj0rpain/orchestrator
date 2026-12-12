@@ -19,7 +19,8 @@ whitespace and word characters are Python's Unicode defaults (str.lower, \\s,
 \\w), as gawk's are in a UTF-8 locale.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes and
-`orch:` messages. Every op reads GLOSSARY.md at the repo root only; one that
+`orch:` messages, but for one new death: match dies `could not read '<path>'`,
+exit 2, on a match file that passed its check yet cannot be read. Every op reads GLOSSARY.md at the repo root only; one that
 gives no entries is an error, never "no terms", so no caller mistakes an
 unreadable glossary for an empty one. Exit 2 is an error, so show keeps exit 1
 for "no entry for a term".
