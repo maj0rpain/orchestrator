@@ -280,13 +280,13 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
 
-    assert [(type(row.authorship), row._replace(authorship=row.authorship._asdict()))
-            for row in rows] == [
-        (Authorship, CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], {
-            "author": "ann", "association": "NONE", "editor": "bob", "renamer": ""}, 12)),
-        (Authorship, CandidateRow(9, "OPEN", [], {
-            "author": "", "association": "OWNER", "editor": "", "renamer": "cid"}, None)),
+    assert rows == [
+        CandidateRow(7, "OPEN", ["ready-for-agent", "bug"], Authorship(
+            author="ann", association="NONE", editor="bob", renamer=""), 12),
+        CandidateRow(9, "OPEN", [], Authorship(
+            author="", association="OWNER", editor="", renamer="cid"), None),
     ]
+    assert all(type(row.authorship) is Authorship for row in rows)
     assert capsys.readouterr().err == ""
 
 
@@ -656,7 +656,7 @@ def test_issue_authorship_is_the_author_association_editor_and_renamer(fixture_g
 
     answered = real_gh(fixture_gh).issue_authorship(5)
 
-    assert (type(answered), answered._asdict()) == (Authorship, authorship._asdict())
+    assert type(answered) is Authorship and answered == authorship
 
 
 # --- issue writes ------------------------------------------------------------

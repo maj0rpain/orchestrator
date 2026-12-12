@@ -389,9 +389,10 @@ PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
-    """ORCH_ISSUE_LIST_LIMIT, a test's knob, else 1000: the --limit a search
-    listing asks gh for. Any listing's effective limit is the lesser of this
-    value and GitHub's search cap, ISSUE_SEARCH_CAP."""
+    """ORCH_ISSUE_LIST_LIMIT, a test's knob, else 1000: the --limit a listing
+    asks gh for. A search listing's, and the paged open-issue listing's,
+    effective limit is the lesser of this value and GitHub's search cap,
+    ISSUE_SEARCH_CAP."""
     return int(env.get("ORCH_ISSUE_LIST_LIMIT", "") or 1000)
 
 
