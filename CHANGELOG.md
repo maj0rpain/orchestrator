@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.176
+
+Tidy the retrying close in the wakeup module's `held_steps`, behind `Wakeup`
+and the autopilot watch's stop recording, with the same guarantee: the steps'
+result is named `entered`, and the close's `finally` reads close, unhold,
+raise the first exception caught, with keep-the-first written once. A stop
+held back during the close, when the close already caught an exception, now
+becomes that exception's `__context__` instead of being dropped.
+
 ## 7.3.175
 
 An internal refactor of the command walker the Bash hook reads, with no change
