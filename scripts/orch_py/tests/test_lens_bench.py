@@ -11,7 +11,10 @@ bash lens bench gave on its directory.
 Each `measure` and `run` test asserts only what a run leaves: its stdout,
 stderr and exit status, the output directory, the worktree list, the
 temporary directory, and the INT and TERM handlers left in place after it - or
-the stop handler's raise that `run` passes on. Each `claude_runner` and `_stop`
+the stop handler's raise that `run` passes on. The one exception is the probe
+at cleanup's start: the test of a stop raised as the leave ignores the first
+signal also asserts the INT and TERM handlers and the blocked set as each
+scratch cleanup starts, while the run is still in progress. Each `claude_runner` and `_stop`
 test asserts only what claude's run or its stop leaves: its exit status or
 returncode, its process group's sleep gone, or the refused TERM's raised
 message."""
