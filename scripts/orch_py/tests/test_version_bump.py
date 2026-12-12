@@ -236,15 +236,15 @@ def beside_a_good_one(tmp_path, version="4.5.6"):
     return root
 
 
-def failing_open(monkeypatch, path, mode):
-    """Makes opening <path> in a mode holding <mode>, "r" for a read or "w"
-    for a write, fail, every other open the real one."""
+def failing_open(monkeypatch, path, failing_mode):
+    """Makes opening <path> in a mode holding <failing_mode>, "r" for a read or
+    "w" for a write, fail, every other open the real one."""
     real_open = builtins.open
 
-    def opened(file, open_mode="r", *args, **kwargs):
-        if os.fspath(file) == str(path) and mode in open_mode:
+    def opened(file, mode="r", *args, **kwargs):
+        if os.fspath(file) == str(path) and failing_mode in mode:
             raise PermissionError(errno.EACCES, "Permission denied", file)
-        return real_open(file, open_mode, *args, **kwargs)
+        return real_open(file, mode, *args, **kwargs)
     monkeypatch.setattr(builtins, "open", opened)
 
 
@@ -361,8 +361,9 @@ def test_a_directory_at_a_manifest_s_or_the_changelog_s_path_is_refused_as_missi
     refused(root, capsysbinary, name, "missing")
 
 
-@pytest.mark.parametrize("name", MANIFESTS)
-def test_a_manifest_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch, name):
+@pytest.mark.parametrize("name", MANIFESTS + ("CHANGELOG.md",))
+def test_a_manifest_or_the_changelog_that_cannot_be_read_is_refused(
+        tmp_path, capsysbinary, monkeypatch, name):
     root = beside_a_good_one(tmp_path)
     failing_open(monkeypatch, root / name, "r")
 
@@ -402,13 +403,6 @@ def test_a_missing_changelog_is_refused(tmp_path, capsysbinary):
     (root / "CHANGELOG.md").unlink()
 
     refused(root, capsysbinary, "CHANGELOG.md", "missing")
-
-
-def test_a_changelog_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
-    root = beside_a_good_one(tmp_path)
-    failing_open(monkeypatch, root / "CHANGELOG.md", "r")
-
-    refused(root, capsysbinary, "CHANGELOG.md", "Permission denied")
 
 
 def test_a_changelog_with_no_h2_heading_is_refused(tmp_path, capsysbinary):

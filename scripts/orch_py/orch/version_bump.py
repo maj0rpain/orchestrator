@@ -239,8 +239,9 @@ def removed(root: str, file: str) -> None:
 
 def bump(root: str, entries: List[str]) -> str:
     """Bumps the checkout at <root> from the fragments <entries> name: the new
-    version. Every check runs before the first write; a refusal, or a write or
-    delete that fails, stops the run at once, what it wrote left written."""
+    version. Every check, and every read, runs before the first write; a
+    refusal, or a read, write or delete that fails, stops the run at once, what
+    it wrote left written."""
     level, proses = checked_fragments(root, entries)
     parts, manifests = checked_manifests(root)
     log, top = checked_changelog(root)
