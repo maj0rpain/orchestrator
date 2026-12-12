@@ -44,14 +44,14 @@ def test_a_repo_with_no_standards_document_prints_none(root, capsys, seed):
 # --- the crawl ----------------------------------------------------------------
 
 
-def test_only_claude_md_is_listed_when_agents_md_is_missing(root, docs, capsys, seed):
+def test_only_claude_md_is_listed_when_agents_md_is_missing(root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", "# claude", "Nothing to follow.")
 
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md\n"
 
 
-def test_with_no_root_agent_file_coding_standards_then_contributing_are_crawled(root, docs,
-                                                                               capsys, seed):
+def test_with_no_root_agent_file_coding_standards_then_contributing_are_crawled(
+        root, standards_docs, capsys, seed):
     write(root, "CONTRIBUTING.md", "# contributing", "See [the standards](docs/agents/a.md).")
     write(root, "CODING_STANDARDS.md", "# coding", "Plain.")
     write(root, "docs/agents/a.md", "Then [b](b.md#top).")
@@ -61,7 +61,7 @@ def test_with_no_root_agent_file_coding_standards_then_contributing_are_crawled(
         "Standards: CODING_STANDARDS.md, CONTRIBUTING.md, docs/agents/a.md, docs/agents/b.md\n")
 
 
-def test_a_path_holding_a_comma_is_listed_whole(root, docs, capsys, seed):
+def test_a_path_holding_a_comma_is_listed_whole(root, standards_docs, capsys, seed):
     write(root, "docs/agents/a,b.md", raw="")
     write(root, "CONTRIBUTING.md", "See [the pair](docs/agents/a,b.md) and `docs/agents/c.md`.")
 
@@ -69,8 +69,8 @@ def test_a_path_holding_a_comma_is_listed_whole(root, docs, capsys, seed):
         "Standards: CONTRIBUTING.md, docs/agents/a,b.md, docs/agents/c.md\n")
 
 
-def test_a_link_in_angle_brackets_with_a_title_is_read_to_its_first_space(root, docs, capsys,
-                                                                         seed):
+def test_a_link_in_angle_brackets_with_a_title_is_read_to_its_first_space(
+        root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", 'See [p](<docs/agents/p.md> "the p doc").')
 
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/p.md\n"
@@ -84,14 +84,14 @@ def test_a_link_in_angle_brackets_with_a_title_is_read_to_its_first_space(root, 
     (("# claude", "```sh", "# run `orch.sh branch", "# retire <old> <new>` then see"
       " `docs/agents/p.md`", "```"), "p"),
 ], ids=["wrapped-span", "open-tick", "fence-before", "heading-tick", "fenced-hash"])
-def test_backticks_pair_per_paragraph_never_across_a_blank_line_or_a_heading(root, docs, capsys,
-                                                                            text, want, seed):
+def test_backticks_pair_per_paragraph_never_across_a_blank_line_or_a_heading(
+        root, standards_docs, capsys, text, want, seed):
     write(root, "CLAUDE.md", *text)
 
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/%s.md\n" % want
 
 
-def test_a_crlf_blank_line_ends_a_paragraph(root, docs, capsys, seed):
+def test_a_crlf_blank_line_ends_a_paragraph(root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", raw="# claude\r\nAn open tick ` here.\r\n\r\n"
                                  "Next `docs/agents/q.md` and a stray ` tick.\r\n")
 
@@ -99,7 +99,7 @@ def test_a_crlf_blank_line_ends_a_paragraph(root, docs, capsys, seed):
 
 
 def test_a_fence_under_and_over_a_paragraph_line_keeps_each_path_in_its_own_paragraph(
-        root, docs, capsys, seed):
+        root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", "# claude", "See `docs/agents/q.md` and a stray ` tick", "```sh",
           "a stray ` tick", "", "run `docs/agents/p.md`", "```",
           "then `docs/agents/c.md` and a stray ` tick")
@@ -127,7 +127,7 @@ def test_a_fence_under_and_over_a_paragraph_line_keeps_each_path_in_its_own_para
      "Standards: docs/agents/q.md\n"),
 ], ids=["agents-after-claude", "claude-wins", "contributing", "coding-wins", "coding-silent",
         "claude-present-crawls", "under-a-heading"])
-def test_the_first_root_file_declaring_wins(root, docs, capsys, files, want, seed):
+def test_the_first_root_file_declaring_wins(root, standards_docs, capsys, files, want, seed):
     write_files(root, files)
 
     assert printed(seed, root, capsys) == want
@@ -139,22 +139,22 @@ def test_the_first_root_file_declaring_wins(root, docs, capsys, files, want, see
     "```\n~~~\n\nStandards: `docs/agents/p.md`\n```\n",
     "####### seven\nStandards: `docs/agents/p.md`\n",
 ], ids=["fenced-after-blank", "after-the-fence", "tilde-inside-backticks", "seven-hashes"])
-def test_a_standards_line_in_a_fence_or_under_no_heading_is_no_declaration(root, docs, capsys,
-                                                                          text, seed):
+def test_a_standards_line_in_a_fence_or_under_no_heading_is_no_declaration(
+        root, standards_docs, capsys, text, seed):
     write(root, "CONTRIBUTING.md", raw=text)
 
     assert printed(seed, root, capsys) == "Standards: CONTRIBUTING.md, docs/agents/p.md\n"
 
 
-def test_a_crlf_blank_line_ends_a_declaration_paragraph(root, docs, capsys, seed):
+def test_a_crlf_blank_line_ends_a_declaration_paragraph(root, standards_docs, capsys, seed):
     write(root, "CONTRIBUTING.md",
           raw="Standards: `docs/agents/q.md`\r\n\r\nSee `docs/agents/nope.md`.\r\n")
 
     assert printed(seed, root, capsys) == "Standards: docs/agents/q.md\n"
 
 
-def test_a_crlf_declaration_wrapping_from_its_first_line_keeps_no_cr_in_its_span(root, docs,
-                                                                                capsys, seed):
+def test_a_crlf_declaration_wrapping_from_its_first_line_keeps_no_cr_in_its_span(
+        root, standards_docs, capsys, seed):
     write(root, "docs/agents/wrap.md", raw="# A B\n")
     write(root, "CLAUDE.md", raw="Standards: `docs/agents/wrap.md#A\r\nB`\r\n")
 
@@ -162,7 +162,7 @@ def test_a_crlf_declaration_wrapping_from_its_first_line_keeps_no_cr_in_its_span
 
 
 def test_heading_entries_print_as_declared_the_closed_heading_and_backslashes_literal(
-        root, docs, capsys, seed):
+        root, standards_docs, capsys, seed):
     write(root, "docs/agents/h.md", "# Top", "", "## Develop ##", "text", "### Sub")
     write(root, "docs/agents/bs.md", "# Top", "## a\\b", "## c\\\\d")
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/h.md#Develop`, `docs/agents/h.md#Sub`,"
@@ -173,7 +173,7 @@ def test_heading_entries_print_as_declared_the_closed_heading_and_backslashes_li
         " docs/agents/bs.md#c\\\\d\n")
 
 
-def test_a_symlink_to_a_file_inside_the_repo_resolves(root, docs, capsys, seed):
+def test_a_symlink_to_a_file_inside_the_repo_resolves(root, standards_docs, capsys, seed):
     os.symlink("q.md", str(root / "docs/agents/in.md"))
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/in.md`")
 
@@ -191,16 +191,16 @@ def outside(tmp_path):
     return str(path)
 
 
-def test_a_first_hop_mention_symlinked_out_of_the_repo_is_left_off(root, docs, outside, capsys,
-                                                                    seed):
+def test_a_first_hop_mention_symlinked_out_of_the_repo_is_left_off(root, standards_docs, outside,
+                                                                   capsys, seed):
     write(root, "CLAUDE.md", "# claude", "See `docs/agents/lnk.md` and `docs/agents/p.md`.")
     os.symlink(outside, str(root / "docs/agents/lnk.md"))
 
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/p.md\n"
 
 
-def test_a_second_hop_mention_symlinked_out_of_the_repo_is_left_off(root, docs, outside, capsys,
-                                                                     seed):
+def test_a_second_hop_mention_symlinked_out_of_the_repo_is_left_off(root, standards_docs, outside,
+                                                                    capsys, seed):
     write(root, "CLAUDE.md", "# claude", "See `docs/agents/hop.md`.")
     write(root, "docs/agents/hop.md", "See `docs/agents/lnk.md`.")
     os.symlink(outside, str(root / "docs/agents/lnk.md"))
@@ -208,7 +208,8 @@ def test_a_second_hop_mention_symlinked_out_of_the_repo_is_left_off(root, docs, 
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/hop.md\n"
 
 
-def test_a_mention_symlinked_to_a_file_inside_the_repo_is_still_listed(root, docs, capsys, seed):
+def test_a_mention_symlinked_to_a_file_inside_the_repo_is_still_listed(
+        root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", "# claude", "See `docs/agents/hop.md`.")
     write(root, "docs/agents/hop.md", "See `docs/agents/inlnk.md`.")
     os.symlink("p.md", str(root / "docs/agents/inlnk.md"))
@@ -225,8 +226,8 @@ def test_a_root_file_symlinked_out_of_the_repo_is_left_off(root, outside, capsys
     assert printed(seed, root, capsys) == "Standards: none\n"
 
 
-def test_with_both_root_agent_files_symlinked_out_the_fallback_runs(root, docs, outside, capsys,
-                                                                     seed):
+def test_with_both_root_agent_files_symlinked_out_the_fallback_runs(root, standards_docs, outside,
+                                                                    capsys, seed):
     os.symlink(outside, str(root / "CLAUDE.md"))
     os.symlink(outside, str(root / "AGENTS.md"))
     write(root, "CONTRIBUTING.md", "# contributing", "See `docs/agents/q.md`.")
@@ -245,14 +246,14 @@ def test_the_plugin_root_s_own_declaration_resolves_to_its_three_entries(capsys,
 
 @pytest.mark.parametrize("text", ["Standards: `docs/agents/q.md`\n",
                                   "Standards: `docs/agents/gone.md`\n"], ids=["ok", "refused"])
-def test_an_autopilot_session_resolves_as_a_plain_one(root, docs, capsys, text, seed):
+def test_an_autopilot_session_resolves_as_a_plain_one(root, standards_docs, capsys, text, seed):
     write(root, "CONTRIBUTING.md", raw=text)
 
     assert standards(seed, root, capsys, AUTOPILOT) == standards(seed, root, capsys, CLAUDE)
 
 
-def test_a_rejected_declaration_dies_naming_the_entry_with_nothing_on_stdout(root, docs, capsys,
-                                                                            seed):
+def test_a_rejected_declaration_dies_naming_the_entry_with_nothing_on_stdout(
+        root, standards_docs, capsys, seed):
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/q.md`, `docs/agents/gone.md`")
 
     assert standards(seed, root, capsys) == (

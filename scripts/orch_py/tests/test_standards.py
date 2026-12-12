@@ -22,12 +22,12 @@ from orch.standards import Rejected, Resolution, standards_resolution
 
 
 def test_a_declaration_replaces_the_crawl_in_its_order_wrapped_whole_first_paragraph_only(
-        docs):
-    write(docs, "CLAUDE.md", "# claude", "See `docs/agents/p.md`.", "",
+        standards_docs):
+    write(standards_docs, "CLAUDE.md", "# claude", "See `docs/agents/p.md`.", "",
           "Standards: `docs/agents/q.md`, then prose", "wrapped with `docs/agents/c.md`.", "",
           "Standards: `docs/agents/p.md`")
 
-    assert standards_resolution(str(docs)) == Resolution(
+    assert standards_resolution(str(standards_docs)) == Resolution(
         "CLAUDE.md", ["docs/agents/q.md", "docs/agents/c.md"], None)
 
 
@@ -40,25 +40,27 @@ def test_a_declared_entry_given_twice_is_listed_twice_in_order(tmp_path):
         "docs/rules.md", "docs/more.md", "docs/rules.md"]
 
 
-def test_the_crawl_lists_both_root_agent_files_then_two_hops_each_once_and_no_third(docs):
+def test_the_crawl_lists_both_root_agent_files_then_two_hops_each_once_and_no_third(
+        standards_docs):
     # Each refused mention names a file that would exist were its filter to
     # fail: the path clamped at the root, the absolute path or the URL read as
     # relative.
-    write(docs, "outside/out.md", raw="")
-    write(docs, "etc/x.md", raw="")
-    write(docs, "docs/agents/etc/x.md", raw="")
-    write(docs, "docs/agents/https:/example.com/README.md", raw="")
-    write(docs, "CLAUDE.md", "# claude",
+    write(standards_docs, "outside/out.md", raw="")
+    write(standards_docs, "etc/x.md", raw="")
+    write(standards_docs, "docs/agents/etc/x.md", raw="")
+    write(standards_docs, "docs/agents/https:/example.com/README.md", raw="")
+    write(standards_docs, "CLAUDE.md", "# claude",
           "See `docs/agents/a.md` and [the guide](docs/agents/missing.md).",
           "Also `AGENTS.md`, `CONTRIBUTING.md#develop` and `docs/agents/` itself.")
-    write(docs, "AGENTS.md", "# agents", "Read [c](docs/agents/c.md#section) first.")
-    write(docs, "docs/agents/a.md", "# a", "Then [b](b.md#top), `CONTRIBUTING.md` again,",
+    write(standards_docs, "AGENTS.md", "# agents", "Read [c](docs/agents/c.md#section) first.")
+    write(standards_docs, "docs/agents/a.md", "# a",
+          "Then [b](b.md#top), `CONTRIBUTING.md` again,",
           "[out](../../../outside/out.md), [abs](/etc/x.md),",
           "[url](https://example.com/README.md), `/etc/x.md` and `docs/agents/gone.md`.")
-    write(docs, "docs/agents/b.md", "# b",
+    write(standards_docs, "docs/agents/b.md", "# b",
           "A third hop: [third](../deep/third.md), `docs/deep/third.md`.")
 
-    assert standards_resolution(str(docs)) == Resolution(
+    assert standards_resolution(str(standards_docs)) == Resolution(
         "", ["CLAUDE.md", "AGENTS.md", "docs/agents/a.md", "CONTRIBUTING.md", "docs/agents/c.md",
              "docs/agents/b.md"], None)
 
