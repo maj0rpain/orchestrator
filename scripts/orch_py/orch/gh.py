@@ -9,9 +9,10 @@ cannot parse - its JSON, a listing's record or line, a count, a URL - raises
 Unparsed, the one unparsed-answer path: a GhFailed whose stderr is its
 message, so it dies like any gh failure wherever no caller handles it apart.
 A caller dies through gh_or_die - naming its own words for an unparsed
-answer, where it has them, in its `unparsed` message - or gh_die, or reacts
-another way through gh_reason; a caller reacting to an unparsed answer apart
-catches Unparsed above its GhFailed arm. The CI-evidence reads take
+answer, where it has them, in its `unparsed` message - or gh_die; it hands
+the failure back through gh_or_reason, the non-dying form, which answers
+(answer, reason), or reacts another way through gh_reason; a caller reacting
+to an unparsed answer apart catches Unparsed above its GhFailed arm. The CI-evidence reads take
 gh api's whole answer, as the bash review noun did while it stood, and read
 it here the way its jq expression did, so an error body GitHub answers with
 is read too. The claim list, the claim create and the claim delete are the
@@ -337,6 +338,19 @@ def gh_or_die(
         if unparsed and isinstance(failed, Unparsed):
             die(unparsed, code)
         gh_die(what, failed.stderr, hint, code)
+
+
+def gh_or_reason(operation: Callable[..., T], *args, **kwargs) -> Tuple[Optional[T], str]:
+    """gh_or_die's non-dying twin: the operation's answer and "", the
+    arguments going to the operation. An unparsed answer (Unparsed) hands
+    back None and "", any other gh failure None and gh_reason's reason; an
+    exception that is no GhFailed is raised as it is."""
+    try:
+        return operation(*args, **kwargs), ""
+    except Unparsed:
+        return None, ""
+    except GhFailed as failed:
+        return None, gh_reason(failed.stderr)
 
 
 def verify_twice(what: str, unverified: str, verifier: Callable[[], bool]) -> None:

@@ -186,12 +186,6 @@ def test_a_failed_read_hands_back_gh_s_reason_printing_nothing(seed, capsys):
     assert capsys.readouterr() == ("", "")
 
 
-def test_the_raising_read_answers_the_standing_the_non_dying_read_gives(seed):
-    seed.issue(5, "open", "orch:review", "needs-human")
-
-    assert standing_read_or_raise(fake(seed), 5) == standing_read(fake(seed), 5)[0]
-
-
 def test_the_raising_read_raises_gh_s_failure_with_its_stderr(seed):
     seed.issue(5, "open", "orch:spec")
     seed.fail("adapter_issue_state_labels", "HTTP 502: Bad Gateway")

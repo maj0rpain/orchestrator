@@ -18,7 +18,7 @@ from typing import List, Optional, Tuple
 from orch import trust
 from orch.common import jq_tostring, lines_of
 from orch.flow_state import recorded_number
-from orch.gh import GhFailed, Unparsed, gh_or_die, gh_reason
+from orch.gh import Unparsed, gh_or_die, gh_or_reason
 
 FIELDS = ("createdAt", "body", "url")
 # The kinds of thing a comment read reads the comments of.
@@ -67,12 +67,7 @@ def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]],
     """trusted_or_raise's comments and "", never dying: on an answer that is
     no comment list None and ""; on a gh failure None and gh's reason. Its
     ValueError on an unknown <kind> is raised as it is."""
-    try:
-        return trusted_or_raise(gh, n, kind), ""
-    except Unparsed:
-        return None, ""
-    except GhFailed as failed:
-        return None, gh_reason(failed.stderr)
+    return gh_or_reason(trusted_or_raise, gh, n, kind)
 
 
 def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",

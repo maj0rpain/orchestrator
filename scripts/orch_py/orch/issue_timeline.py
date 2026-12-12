@@ -17,8 +17,14 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.common import SPACE, die
-from orch.gh import GhFailed, Unparsed, gh_die, gh_or_die, gh_reason
+from orch.gh import Unparsed, gh_die, gh_or_die, gh_or_reason
 from orch.marked_comment import MarkedInfo, NotText, marked_comment_info
+
+# The timeline read's two death wordings, each taking the issue number:
+# gh's <what> for a gh failure, and the death for an answer that does not
+# parse - timeline_die's and timeline_read_or_die's alike.
+_COMMENTS_WHAT = "read the comments of issue #%s"
+_COMMENTS_UNPARSED = "could not read issue #%s's comments"
 
 
 class Entry(NamedTuple):
@@ -43,12 +49,7 @@ def timeline_read(gh, issue: str) -> Tuple[Optional[List[Entry]], str]:
     """timeline_read_or_raise's entries and "", never dying: on an answer
     that does not parse None and ""; on a gh failure None and gh's
     reason."""
-    try:
-        return timeline_read_or_raise(gh, issue), ""
-    except Unparsed:
-        return None, ""
-    except GhFailed as failed:
-        return None, gh_reason(failed.stderr)
+    return gh_or_reason(timeline_read_or_raise, gh, issue)
 
 
 def timeline_die(issue: str, reason: str, code: int = 1) -> None:
@@ -57,8 +58,8 @@ def timeline_die(issue: str, reason: str, code: int = 1) -> None:
     answer was not a comment list; exit <code>, 2 where the bash verb died
     through die2."""
     if not reason:
-        die("could not read issue #%s's comments" % issue, code)
-    gh_die("read the comments of issue #" + issue, reason, code=code)
+        die(_COMMENTS_UNPARSED % issue, code)
+    gh_die(_COMMENTS_WHAT % issue, reason, code=code)
 
 
 def timeline_read_or_die(gh, issue: str, code: int = 1) -> List[Entry]:
@@ -67,8 +68,8 @@ def timeline_read_or_die(gh, issue: str, code: int = 1) -> List[Entry]:
     read the comments of issue #<n>: <reason>", an answer that does not
     parse as "could not read issue #<n>'s comments" - timeline_die's two
     deaths."""
-    return gh_or_die("read the comments of issue #" + issue, timeline_read_or_raise, gh, issue,
-                     code=code, unparsed="could not read issue #%s's comments" % issue)
+    return gh_or_die(_COMMENTS_WHAT % issue, timeline_read_or_raise, gh, issue,
+                     code=code, unparsed=_COMMENTS_UNPARSED % issue)
 
 
 def timeline_handoff(entries: List[Entry], name: str) -> Optional[int]:
