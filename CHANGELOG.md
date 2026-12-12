@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.179
+
+The `audit report` entry of `orch.sh help` now names the run's record
+beside the ranked file and area files among what a refusal is about, and
+the Report step of the code, docs and test audit skills now says a refusal
+names what is wrong and where, rather than a file and line. The audit-file
+tests keep their edged-title cases in one shared `EDGED_TITLES` list.
+Behaviour is unchanged.
+
 ## 7.3.178
 
 Tidy the signal-safe wait's tests with nothing they assert lost: `wakeup`
