@@ -421,8 +421,9 @@ def phase_arg(phase: str, code: int = 1) -> None:
 
 
 def file_text(what: str, path: str) -> str:
-    """<path>'s text, exactly; dies, naming <what>, when it is no file, and
-    when it cannot be read - bash autopilot_file_text."""
+    """<path>'s text with its NUL bytes dropped; dies `<what> file not
+    found` when it is no file, and `could not read <path>` when it cannot be
+    read - bash autopilot_file_text."""
     if not os.path.isfile(path):
         die("%s file not found: %s" % (what, path))
     return read_existing_or_die(path).replace("\0", "")
