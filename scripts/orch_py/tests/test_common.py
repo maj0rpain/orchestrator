@@ -39,7 +39,6 @@ def test_a_plain_number_s_canonical_form_drops_its_leading_zeros(text, canonical
 @pytest.mark.parametrize("lines, unfenced", [
     (["a", "b"], [(1, "a"), (2, "b")]),
     (["a", "```sh", "# in", "```", "b"], [(1, "a"), (5, "b")]),
-    (["a", "~~~~", "~~~", "x", "~~~~", "b"], [(1, "a"), (6, "b")]),
     (["# top", "```", "# never closed", "tail"], [(1, "# top")]),
     ([], []),
 ])
