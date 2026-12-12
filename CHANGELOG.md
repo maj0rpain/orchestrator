@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.193
+
+The wakeup module's `held_steps` docstring now names the second Python
+3.9-only window: a raising handler for another signal, or for a stop another
+thread takes, can fire after the inner finally's try begins and before the
+unblock, leaving INT and TERM held as its exception passes on; the undo has
+already run there, so only the unblock is skipped. Its "the hold still ends"
+is qualified to Python 3.10+. The signal-trace test helper `stops_at` reads
+`Wakeup.__exit__`'s code object once. Behaviour is unchanged.
+
 ## 7.3.192
 
 `audit report` and `audit file` now die `could not read <dir>/record` when an
