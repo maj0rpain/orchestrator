@@ -285,14 +285,19 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
 def _host_id(clone_dir: str) -> str:
     """The claim identity: kept in the clone's volume, so a recreated
     container keeps it and another project or machine has its own; written
-    once, again where the file is missing or empty."""
+    once, again where the file is missing or empty. Dies `host id: <path>
+    is empty` when the file is still missing after the write or reads as
+    empty text, and `could not read <path>` when it exists but cannot be
+    read or is gone after its existence check, never read as empty."""
     path = os.path.join(clone_dir, ".orchestrator", "autopilot", "host-id")
     folder = os.path.dirname(path)
     if not nonempty_file(path):
         mkdir_p_or_die(folder, "host id: cannot create " + folder)
         text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
                         "host id: cannot write " + path)
-    host_id = (read_text(path) or "") if os.path.isfile(path) else ""
+    host_id = read_text(path) if os.path.isfile(path) else ""
+    if host_id is None:
+        die("could not read " + path)
     if not host_id:
         die("host id: %s is empty" % path)
     return host_id

@@ -771,7 +771,8 @@ def watch_verb(ap: Autopilot, every: int) -> int:
 def github_paused(tick_run: "TickRun") -> bool:
     """Whether a GitHub pause holds under the run's main checkout at the
     run's clock, saying nothing but the warning of a pause it cut, bash
-    autopilot_github_paused."""
+    autopilot_github_paused. A pause file that exists but cannot be read
+    dies `could not read <path>` (pause_held)."""
     return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True) is not None
 
 
