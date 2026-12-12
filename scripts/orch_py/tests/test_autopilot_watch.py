@@ -14,6 +14,7 @@ section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import signal
 import subprocess
@@ -30,6 +31,8 @@ ORIGIN = "https://github.com/o/r.git"
 MODE_KEY = "orchestrator.autopilot.permission-mode"
 # The other watch's pid, its process started at START, as this process's is.
 OTHER = 4321
+# A held tick's pid.
+TICK_PID = 5678
 TICK = [os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(autopilot.__file__))))), "scripts", "orch.sh"),
     "autopilot", "tick"]
@@ -67,11 +70,13 @@ class Ended(Exception):
 
 
 class Tick:
-    """A started tick: wait() runs <during> once, then answers <code>."""
+    """A started tick, its process <pid>: wait() runs <during> once, then
+    answers <code>."""
 
-    def __init__(self, code=0, during=None):
+    def __init__(self, code=0, during=None, pid=None):
         self.code = code
         self.during = during
+        self.pid = pid
         self.waits = 0
         self.termed = False
 
@@ -420,6 +425,23 @@ def test_a_second_signal_while_the_termed_tick_is_waited_for_changes_nothing(
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (tick.termed, tick.waits, pidfile.exists()) == (True, 1, False)
+
+
+@SIGNALS
+def test_a_refused_term_of_the_tick_dies_naming_it_unwaited_its_pidfile_and_handler_back(
+        root, seed, common, env, pidfile, capsys, signum):
+    before = signal.getsignal(signum)
+    tick = Tick(pid=TICK_PID)
+
+    def refused():
+        raise PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+    tick.terminate = refused
+
+    code = watch(seed, checkout(root, common), env, Starter(tick), Wakeup(waits=[read(signum)]))
+
+    assert (code, capsys.readouterr()) == (1, ("", "orch: autopilot watch: cannot TERM the tick "
+                                               "%d: %s\n" % (TICK_PID, os.strerror(errno.EPERM))))
+    assert (tick.waits, pidfile.exists(), signal.getsignal(signum) is before) == (0, False, True)
 
 
 @SIGNALS
