@@ -16,7 +16,8 @@ import pytest
 
 from orch import common
 from orch.git import FakeGit
-from conftest import AUDIT_FIXTURES, AUDIT_USAGE, CHECKOUT, edit, orch_audit
+from conftest import (AUDIT_FIXTURES, AUDIT_USAGE, CHECKOUT, edit, gone_after_check, orch_audit,
+                      unreadable)
 
 
 def golden(name):
@@ -185,6 +186,20 @@ def test_report_refuses_a_record_naming_no_commit(tmp_path, capsys, full_run):
     (full_run / "record").write_text("kind code\ncommit 0123abc")
     refused(tmp_path, capsys, full_run, tmp_path / "report.html",
             "%s/record names no kind or no commit" % full_run)
+
+
+def test_report_refuses_a_record_gone_after_its_check_as_unread(tmp_path, capsys, full_run,
+                                                                 monkeypatch):
+    record = "%s/record" % full_run
+    (full_run / "record").unlink()
+    gone_after_check(monkeypatch, record)
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html", "could not read " + record)
+
+
+def test_report_refuses_an_unreadable_record_as_unread(tmp_path, capsys, full_run, monkeypatch):
+    record = "%s/record" % full_run
+    unreadable(monkeypatch, record)
+    refused(tmp_path, capsys, full_run, tmp_path / "report.html", "could not read " + record)
 
 
 def test_report_refuses_a_run_with_no_ranked_file(tmp_path, capsys, full_run):

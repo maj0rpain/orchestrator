@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.3.192
+
+`audit report` and `audit file` now die `could not read <dir>/record` when an
+audit run's record cannot be read or is removed after its existence check,
+where they read it as empty and said it names no kind or no commit. `orch.sh
+handoff section` likewise dies `could not read <file>` where it said the
+section was not found. The triage-label mapping now takes the canonical role
+names when the labels doc is removed after its existence check, and still
+answers no labels for a doc that exists but cannot be read, so doctor keeps
+failing an unreadable labels doc.
+
+## 7.3.191
+
+The issue timeline holds its two comment-read death wordings once, and the gh
+failure contract gains `gh_or_reason`, the non-dying twin of `gh_or_die`, which
+the Comments module's trusted read and the timeline's non-dying read now each
+call. The Standing tests lose a circular comparison, and the timeline tests a
+duplicated unparsed-answer parametrize. No message, exit code or answer
+changes.
+
 ## 7.3.190
 
 Doctor's untracked-branch test now gives its expected report lines as a list

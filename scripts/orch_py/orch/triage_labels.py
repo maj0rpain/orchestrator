@@ -67,12 +67,16 @@ def table_rows(text: str) -> List[Tuple[str, str]]:
 def expected_labels(root: str) -> List[str]:
     """The label names the checkout at <root> is expected to carry, in
     order: the doc's labels, every role-table row with one, when the doc is
-    present - none when it parses to none, which doctor's labels doc check
-    reports - else the canonical role names (ADR-0028)."""
+    present - none when it parses to none, or exists but cannot be read,
+    which doctor's labels doc check reports - else, the doc missing or gone
+    after its existence check, the canonical role names (ADR-0028)."""
     path = os.path.join(root, LABELS_DOC)
     if not os.path.isfile(path):
         return list(TRIAGE_ROLES)
-    return [label for _, label in table_rows(read_raw(path) or "") if label]
+    text = read_raw(path)
+    if text is None:
+        return [] if os.path.exists(path) else list(TRIAGE_ROLES)
+    return [label for _, label in table_rows(text) if label]
 
 
 class TriageLabels:

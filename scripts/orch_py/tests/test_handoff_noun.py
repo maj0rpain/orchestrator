@@ -14,8 +14,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, hold_flow, lines,
-                      marker_of, snapshot, state_json, write)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, gone_after_check,
+                      hold_flow, lines, marker_of, snapshot, state_json, unreadable, write)
 from orch import handoff
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
@@ -281,6 +281,23 @@ def test_section_of_a_file_that_does_not_exist_dies_naming_it(root, seed, capsys
 
     assert died_of(capsys, lambda: orch_handoff(root, seed, "section", str(missing), "X")) == (
         1, "", "orch: handoff not found: %s\n" % missing)
+
+
+def test_section_of_a_file_gone_after_its_check_dies_naming_it_unread(root, seed, capsys,
+                                                                        monkeypatch):
+    gone = str(root / "h.md")
+    gone_after_check(monkeypatch, gone)
+
+    assert died_of(capsys, lambda: orch_handoff(root, seed, "section", gone, "X")) == (
+        1, "", "orch: could not read %s\n" % gone)
+
+
+def test_section_of_an_unreadable_file_dies_naming_it_unread(root, seed, capsys, monkeypatch):
+    path = write(root, "h.md", "## X", "Body.")
+    unreadable(monkeypatch, str(path))
+
+    assert died_of(capsys, lambda: orch_handoff(root, seed, "section", str(path), "X")) == (
+        1, "", "orch: could not read %s\n" % path)
 
 
 @pytest.mark.parametrize("heading", ["Open questions", "Rejected"])
