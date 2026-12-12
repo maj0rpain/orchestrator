@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.188
+
+The lens bench module's private helper that runs `_collect` inside a held
+steps block whose undo swaps INT and TERM to "ignore", then cleans up the
+scratch, is renamed to `_collect_then_clean`, so its name says the cleanup it
+adds over `_collect` and no longer reads like a participle naming a value the
+helper returns. Behaviour is unchanged.
+
 ## 7.3.187
 
 The `branch retire` entry of `orch.sh help` now says that an origin that
