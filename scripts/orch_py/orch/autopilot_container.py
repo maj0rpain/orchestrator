@@ -292,7 +292,9 @@ def _host_id(clone_dir: str) -> str:
         mkdir_p_or_die(folder, "host id: cannot create " + folder)
         text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
                         "host id: cannot write " + path)
-    host_id = (read_text(path) or "") if os.path.isfile(path) else ""
+    host_id = read_text(path)
+    if host_id is None:
+        die("host id: cannot read " + path)
     if not host_id:
         die("host id: %s is empty" % path)
     return host_id

@@ -360,13 +360,13 @@ def read_or_die(path: str) -> str:
     return ""
 
 
-def read_existing_or_die(path: str) -> str:
+def read_existing_or_die(path: str, code: int = 1) -> str:
     """The text of the file at <path> (read_raw), which must exist: unlike
     read_or_die, a missing file dies too - a missing file and an unreadable
-    one both die `could not read <path>`."""
+    one both die `could not read <path>`, with exit <code>."""
     text = read_raw(path)
     if text is None:
-        die("could not read " + path)
+        die("could not read " + path, code)
     return text
 
 

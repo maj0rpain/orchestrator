@@ -63,8 +63,8 @@ from orch.branch_record import branch_record_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, file_write_atomic, first_line, is_positive_int,
-                         lines_of, plain_number, read_raw, stdout_write, temp_text_file,
-                         unfenced_lines, warn)
+                         lines_of, plain_number, read_existing_or_die, read_raw, stdout_write,
+                         temp_text_file, unfenced_lines, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
@@ -750,13 +750,14 @@ def pr_update(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
     path = args[0]
     if not os.path.isfile(path):
         die("body file not found: " + path)
+    text = read_existing_or_die(path)
     number = required_open_pr(cmd)
     current = gh_or_die("read the body of PR #%d" % number, cmd.gh().pr_body, number)
     line = first_line(current)
     if not re.fullmatch(r"(Closes|Refs) #[0-9]+", line):
         die("PR #%d's body does not open with a Closes/Refs #<issue> line, so there is no issue"
             " line to keep - refusing to replace it" % number)
-    if first_line(read_raw(path) or "") != line:
+    if first_line(text) != line:
         die("%s must open with PR #%d's issue line, '%s' - refusing to replace the body"
             % (path, number, line))
     gh_or_die("replace the body of PR #%d" % number, cmd.gh().pr_body_edit, number, path)

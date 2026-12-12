@@ -23,7 +23,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, path_without, run_git, writable_after
+from conftest import git_repo, path_without, run_git, unreadable, writable_after
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -755,6 +755,19 @@ def test_a_host_id_file_holding_only_a_newline_is_refused_as_empty(container, ca
 
     assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
         1, ["orch: host id: %s is empty" % host_id_file(container)], [])
+
+
+def test_a_host_id_file_unreadable_at_its_read_is_refused_as_unread(container, capsys,
+                                                                    monkeypatch):
+    reused(container, "https://github.com/%s.git" % REPO)
+    host_id_file(container).parent.mkdir(parents=True)
+    host_id_file(container).write_text("autopilot-0123456789ab\n")
+    unreadable(monkeypatch, str(host_id_file(container)))
+
+    started = start(container, capsys)
+
+    assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
+        1, ["orch: host id: cannot read %s" % host_id_file(container)], [])
 
 
 def test_a_start_leaves_the_caller_s_directory_and_environment_as_it_found_them(

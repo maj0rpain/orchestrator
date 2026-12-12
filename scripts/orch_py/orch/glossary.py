@@ -13,7 +13,8 @@ aliases, split at commas outside parentheses, a trailing period dropped; an
 alias ends at its first (, and one with a parenthetical note is scoped.
 
 Every file is read as UTF-8 with surrogateescape, so bytes that are not UTF-8
-never raise, and one that cannot be opened reads as empty. Case-folding,
+never raise. A glossary that cannot be opened reads as empty, and a file
+given to match that cannot be read dies `could not read <path>`. Case-folding,
 whitespace and word characters are Python's Unicode defaults (str.lower, \\s,
 \\w), as gawk's are in a UTF-8 locale.
 
@@ -30,7 +31,8 @@ import re
 import sys
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import die, lines_of, lines_print, read_raw, stderr_write, stdout_write, warn
+from orch.common import (die, lines_of, lines_print, read_existing_or_die, read_raw, stderr_write,
+                         stdout_write, warn)
 
 # The verbs, in the unknown-op message's order.
 OPS = "terms|show|match"
@@ -241,7 +243,7 @@ def _match(args: List[str], glossary: str) -> int:
     if not os.path.isfile(glossary):
         return 0
     entries = _entries_or_die(glossary)
-    found = matches(entries, [read_raw(path) or "" for path in args])
+    found = matches(entries, [read_existing_or_die(path, 2) for path in args])
     stdout_write("\n".join(entry.text() for entry in found))
     return 0
 

@@ -634,6 +634,16 @@ def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, 
     assert seed.pr_body_of(57) == before
 
 
+def test_update_refuses_a_body_file_unreadable_after_its_check_as_unread(
+        root, seed, capsys, mine, new_body, monkeypatch):
+    unreadable(monkeypatch, str(new_body))
+    before = seed.pr_body_of(57)
+
+    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % new_body)
+    assert (seed.pr_body_of(57), seed.pr_comments_of(57)) == (before, [])
+
+
 @pytest.mark.parametrize("body", ["Hand-edited, no issue line.\n", "", "Closes #12 and more\n"])
 def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys, mine,
                                                              new_body, body):
