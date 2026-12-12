@@ -16,7 +16,8 @@ runs under one hold of them and is retried until it has run, so once the
 leave has reached held_steps a raising INT or TERM handler on the calling
 thread cannot skip it, but for the Python 3.9-only window its docstring
 names, with the first exception caught then passed on. Wakeup is built on
-it.
+it, and so are the autopilot watch's stops_recorded and the lens bench's
+run.
 """
 from __future__ import annotations
 

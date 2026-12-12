@@ -157,15 +157,27 @@ def raised_before(monkeypatch, signum, hows, raised):
     monkeypatch.setattr(signal, "pthread_sigmask", sigmask)
 
 
+@contextlib.contextmanager
+def stops_set_to(handler):
+    """Both stops, INT and TERM, set to <handler> while entered, and the
+    saved ones put back on leaving, each through the real signal.signal,
+    captured on entering - before a test monkeypatches it - so the restore
+    goes through it too."""
+    real = signal.signal
+    saved = {signum: real(signum, handler) for signum in STOPS}
+    try:
+        yield
+    finally:
+        for signum, previous in saved.items():
+            real(signum, previous)
+
+
 @pytest.fixture
 def raising_stops():
     """Raising INT and TERM handlers in place before the code under test,
     and the process's own put back after the test."""
-    real = signal.signal
-    saved = {signum: real(signum, raise_interrupted) for signum in STOPS}
-    yield
-    for signum, handler in saved.items():
-        real(signum, handler)
+    with stops_set_to(raise_interrupted):
+        yield
 
 
 def stop_raised_once_set(monkeypatch, handler, pick):

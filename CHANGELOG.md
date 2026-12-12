@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.177
+
+Fix the lens bench's `run` skipping its cleanup on a stop that lands as it
+begins to leave: an INT or TERM landing there, before the swap of both stops
+to "ignore", now still removes the temporary worktree and directory, puts the
+previous INT and TERM handlers back and exits 130. `run` is built on the wakeup
+module's `held_steps`: an outer one installs its handlers and restores the
+previous ones, and an inner one around the runs swaps each stop to "ignore" as
+its own retried undo, before the cleanup runs. The tests share one conftest
+helper for both stops set to one handler, and name the refused process group
+once.
+
 ## 7.3.176
 
 Tidy the retrying close in the wakeup module's `held_steps`, behind `Wakeup`
