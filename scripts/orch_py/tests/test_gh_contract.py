@@ -13,7 +13,7 @@ import os
 import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, limit_kind,
+                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool, StateRow, SubIssue, Unparsed, gh_die, gh_issue_not_found, gh_or_die, gh_or_reason, limit_kind,
                      parse_checks, parse_user, pools_parse)
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
@@ -1997,6 +1997,40 @@ def test_a_plain_gh_failure_ignores_the_unparsed_message(capsys):
 
     assert (code, out, err) == (
         2, "", "orch: gh could not read the body of issue #5: HTTP 502: Bad Gateway\n")
+
+
+def test_the_non_dying_form_hands_back_the_answer_and_no_reason():
+    assert gh_or_reason(lambda: "Body.") == ("Body.", "")
+
+
+def test_the_non_dying_form_hands_back_no_answer_and_no_reason_on_an_unparsed_answer():
+    assert gh_or_reason(unparsed_answer, 5) == (None, "")
+
+
+@pytest.mark.parametrize("stderr, reason", [
+    ("HTTP 502: Bad Gateway\nretry later\n", "HTTP 502: Bad Gateway"),
+    ("\nsecond line\n", "gh gave no reason"),
+], ids=["a reason", "an empty first line"])
+def test_the_non_dying_form_hands_back_no_answer_and_gh_s_reason_on_a_gh_failure(stderr, reason):
+    def failing():
+        raise GhFailed(stderr)
+
+    assert gh_or_reason(failing) == (None, reason)
+
+
+def test_the_non_dying_form_raises_an_error_that_is_no_gh_failure_as_it_is():
+    def unknown_kind():
+        raise ValueError("comments: unknown kind: wiki (want issue|pr)")
+
+    with pytest.raises(ValueError, match="unknown kind: wiki"):
+        gh_or_reason(unknown_kind)
+
+
+def test_the_non_dying_form_passes_its_arguments_to_the_operation():
+    def body(number, *, kind):
+        return "%s #%s" % (kind, number)
+
+    assert gh_or_reason(body, 5, kind="pr") == ("pr #5", "")
 
 
 @pytest.mark.parametrize("adapter_class", [Gh, FakeGh], ids=["real", "fake"])

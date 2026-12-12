@@ -1,8 +1,8 @@
 """The Comments module's raising trusted reader and the non-dying reader
 over it, as their callers read them: each one's answer for an issue and its
 untrusted-comment count, and what each makes of an answer that does not parse
-and of a gh failure; the raising reader's answer for a PR too, and its refusal
-of an unknown kind. The dying reader's deaths are checked through the nouns
+and of a gh failure; each one's answer for a PR too, and its refusal of an
+unknown kind. The dying reader's deaths are checked through the nouns
 whose messages carry them."""
 from __future__ import annotations
 
@@ -21,6 +21,16 @@ def seeded(seed):
     seed.issue(66, "closed")
     seed.comment(66, "ann", "2026-02-01T00:00:00Z", "Bundled into #63")
     seed.comment(66, "eve", "2026-02-02T00:00:00Z", "Bundled into #99", "NONE")
+
+
+TRUSTED_PR = {"author": "ann", "createdAt": "2026-03-01T00:00:00Z", "body": "Looks good",
+              "url": "https://github.com/o/r/issues/70#issuecomment-1"}
+
+
+def seeded_pr(seed):
+    seed.pr(70, "open", "feature", "main")
+    seed.pr_comment(70, "ann", "2026-03-01T00:00:00Z", "Looks good")
+    seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
 
 
 def test_the_non_dying_read_answers_the_trusted_comments(seed, capsys):
@@ -43,6 +53,17 @@ def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
     seed.fail("adapter_issue_comments", "HTTP 502: Bad Gateway\nretry later")
 
     assert comments.trusted_read(fake(seed), "66") == (None, "HTTP 502: Bad Gateway")
+
+
+def test_the_non_dying_read_answers_a_pr_s_trusted_comments(seed):
+    seeded_pr(seed)
+
+    assert comments.trusted_read(fake(seed), "70", kind="pr") == ([TRUSTED_PR], "")
+
+
+def test_the_non_dying_read_raises_the_unknown_kind_refusal_as_it_is(seed):
+    with pytest.raises(ValueError, match="comments: unknown kind: commit"):
+        comments.trusted_read(fake(seed), "66", kind="commit")
 
 
 def test_the_raising_read_answers_the_trusted_comments(seed, capsys):
@@ -76,13 +97,9 @@ def test_the_raising_read_refuses_an_unknown_kind(seed):
 
 
 def test_the_raising_read_answers_a_pr_s_trusted_comments(seed, capsys):
-    seed.pr(70, "open", "feature", "main")
-    seed.pr_comment(70, "ann", "2026-03-01T00:00:00Z", "Looks good")
-    seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
+    seeded_pr(seed)
 
-    assert comments.trusted_or_raise(fake(seed), "70", kind="pr") == [
-        {"author": "ann", "createdAt": "2026-03-01T00:00:00Z", "body": "Looks good",
-         "url": "https://github.com/o/r/issues/70#issuecomment-1"}]
+    assert comments.trusted_or_raise(fake(seed), "70", kind="pr") == [TRUSTED_PR]
     assert capsys.readouterr().err == (
         "orch: ignored 1 comment(s) from untrusted authors on #70\n")
 
