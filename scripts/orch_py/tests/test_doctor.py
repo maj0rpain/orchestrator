@@ -1482,15 +1482,15 @@ def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
     assert run.code == 0
 
 
-PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x\n"
+PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x"
 
 
 @pytest.mark.parametrize("on_origin, lines, absent", [
-    (False, "warn  branch orch/9-x is not on origin yet.\n" + PUSH_REMEDY, "is on origin but"),
-    (True, "warn  branch orch/9-x is on origin but does not track origin/orch/9-x.\n"
-     + PUSH_REMEDY, "not on origin yet"),
-    (None, "warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
-     " could not be checked - origin is not reachable.\n", "git push -u origin"),
+    (False, ["warn  branch orch/9-x is not on origin yet.", PUSH_REMEDY], "is on origin but"),
+    (True, ["warn  branch orch/9-x is on origin but does not track origin/orch/9-x.",
+            PUSH_REMEDY], "not on origin yet"),
+    (None, ["warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+            " could not be checked - origin is not reachable."], "git push -u origin"),
 ])
 @pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
 @pytest.mark.parametrize("phase", ["implement", "review"])
@@ -1505,7 +1505,7 @@ def test_from_implement_an_untracked_branch_is_reported_by_origin_s_answer(
 
     run = flow_doctor(capsys, seed, tmp_path, git=git)
 
-    assert "ok    branch: orch/9-x\n" + lines in run.out
+    assert "ok    branch: orch/9-x\n" + "\n".join(lines) + "\n" in run.out
     assert absent not in run.out
     assert run.code == 0
 
