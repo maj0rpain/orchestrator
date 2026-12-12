@@ -633,14 +633,15 @@ class _Walk:
         """Reads <c>, a character that no run took inside the innermost frame,
         a substitution frame of <kind>: a backtick closes a backtick frame, or
         opens one inside a `$(`, written to the unquoted text as ` ) ` and
-        `$( `; a `(` opens a frame; a `)` closes a `(` frame, unless it ends a
-        case pattern, the word before it finished first; any other character,
-        a `)` in a backtick frame among them, is code."""
+        `$( `; a `(` inside a `(` frame opens another; a `)` closes a `(`
+        frame, unless it ends a case pattern, the word before it finished
+        first; any other character, a `(` or `)` in a backtick frame among
+        them, is code."""
         if c == _BACKTICK and kind == _BACKTICK:
             self.close_frame(c, _BACKTICK_CLOSER)
         elif c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
-        elif c == "(":
+        elif c == "(" and kind == _PAREN:
             self.open_frame(_PAREN, c, c)
         elif c == ")" and kind == _PAREN:
             self.finish_word()
