@@ -204,7 +204,7 @@ def test_file_write_raises_os_error_where_the_parent_is_a_file(tmp_path):
 
 def test_read_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path, capsys,
                                                                      monkeypatch):
-    path = tmp_path / "draft"
+    path = tmp_path / "file"
     path.write_text("text\n")
     unreadable(monkeypatch, str(path))
 

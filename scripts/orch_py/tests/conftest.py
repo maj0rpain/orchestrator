@@ -1455,14 +1455,21 @@ def died_of(capsys, run):
     return died.value.code, out, err
 
 
+# The modules whose raw read unreadable blocks: orch.common's, the one
+# read_or_die looks up, and each module that imports read_raw by name for a
+# read a test makes unreadable.
+RAW_READERS = ("orch.common", "orch.breakdown", "orch.breakdown_save_point")
+
+
 def unreadable(monkeypatch, *paths):
-    """orch.common's raw read, the one read_or_die looks up, made to answer
-    no text for each of <paths>, as for a file that exists but cannot be
-    read - a mode change would not do, as root reads any file: the set of
-    those paths, which a test may add to mid-run."""
+    """The raw read of each RAW_READERS module made to answer no text for
+    each of <paths>, as for a file that exists but cannot be read - a mode
+    change would not do, as root reads any file: the set of those paths,
+    which a test may add to mid-run."""
     blocked = set(paths)
-    monkeypatch.setattr("orch.common.read_raw",
-                        lambda path: None if path in blocked else read_raw(path))
+    for module in RAW_READERS:
+        monkeypatch.setattr(module + ".read_raw",
+                            lambda path: None if path in blocked else read_raw(path))
     return blocked
 
 
