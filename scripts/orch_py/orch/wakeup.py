@@ -81,14 +81,19 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     first: Optional[BaseException] = None
     try:
         with stops_held():
-            done = steps(undo)
-        yield done
+            entered = steps(undo)
+        yield entered
     finally:
-        # The close is held here rather than by stops_held, whose entry runs
-        # frames where a pending handler may raise before its hold starts:
-        # this hold is the first call made, the retries run under it, and a
-        # retry repeats no undo, as ExitStack pops each callback as it runs.
+        # Close, unhold, raise the first exception caught. The close is held
+        # here rather than by stops_held, whose entry runs frames where a
+        # pending handler may raise before its hold starts: this hold is the
+        # first call made, the retries run under it, and a retry repeats no
+        # undo, as ExitStack pops each callback as it runs.
         try:
+            # The loop is not a helper: a call's first instruction, and the
+            # one after it returns, are where a pending handler runs, so a
+            # helper would let a stop raise before the hold, outside every
+            # try, and skip the whole undo.
             while True:
                 try:
                     signal.pthread_sigmask(signal.SIG_BLOCK, held)
@@ -102,17 +107,17 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
                     if first is None:
                         first = error
         # The hold ends also when a raise escapes the retries, as one between
-        # two tries does, and the first exception caught still passes on.
+        # two tries does; the unblock is the first call made, so another
+        # signal's raise cannot escape before it.
         finally:
             try:
                 signal.pthread_sigmask(signal.SIG_UNBLOCK, held)
-            # A stop held back during the close raises as the hold ends: it
-            # passes on only when the close caught nothing.
-            except BaseException as error:
-                if first is None:
-                    first = error
-            if first is not None:
-                raise first
+            # The first exception caught passes on. A stop held back during
+            # the close raises as the hold ends: it passes on only when the
+            # close caught nothing, else it becomes the first's __context__.
+            finally:
+                if first is not None:
+                    raise first
 
 
 class Wakeup:
