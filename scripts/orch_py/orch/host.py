@@ -64,9 +64,10 @@ Host.__doc__ = (
 
 _ASK_FOR_NEXT_PHASE = "ask for the next phase with /orch-flow"
 
-# The host table, in Claude Code, Junie, Antigravity order.
-HOSTS: Mapping[str, Host] = MappingProxyType({
-    CLAUDE: Host(
+# The host table, in Claude Code, Junie, Antigravity order, keyed by each
+# row's own key, so a key is spelled once and cannot disagree with its row.
+HOSTS: Mapping[str, Host] = MappingProxyType({row.key: row for row in (
+    Host(
         key=CLAUDE,
         name="Claude Code",
         capabilities_column="Claude Code",
@@ -79,7 +80,7 @@ HOSTS: Mapping[str, Host] = MappingProxyType({
             "             /plugin install orchestrator@orchestrator",
         ),
     ),
-    JUNIE: Host(
+    Host(
         key=JUNIE,
         name="Junie",
         capabilities_column="Junie CLI",
@@ -93,7 +94,7 @@ HOSTS: Mapping[str, Host] = MappingProxyType({
             " (unverified)",
         ),
     ),
-    ANTIGRAVITY: Host(
+    Host(
         key=ANTIGRAVITY,
         name="Antigravity",
         capabilities_column="Antigravity CLI",
@@ -107,7 +108,7 @@ HOSTS: Mapping[str, Host] = MappingProxyType({
             "Antigravity: agy plugin install <path-to-orchestrator-clone>",
         ),
     ),
-})
+)})
 
 # The no-host defaults, for when no host is detected or ORCHESTRATOR_HOST
 # names no row: never a row keyed by "", which would make "" look like a

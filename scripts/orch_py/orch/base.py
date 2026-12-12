@@ -27,7 +27,7 @@ import os
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.branch_record import branch_record
-from orch.common import die, stdout_write
+from orch.common import config_value_or_die, die, stdout_write
 from orch.gh import GhFailed, adapter_of
 from orch.git import Git, exit_on_failure
 from orch.host import flow_cmd
@@ -102,8 +102,11 @@ def default_branch_local(git) -> DefaultBranch:
 
 
 def base_setting(git) -> str:
-    """The checkout's orchestrator.base setting; empty when it is unset."""
-    return git.config_value("orchestrator.base") or ""
+    """The checkout's orchestrator.base setting; empty when it is unset.
+    Dies with `cannot read git config` where git cannot read the config
+    (config_value_or_die), so every reader of the base in effect refuses
+    rather than take the default branch."""
+    return config_value_or_die(git, "orchestrator.base") or ""
 
 
 def base_in_effect(git, default: Callable[[], str]) -> str:
@@ -116,7 +119,9 @@ def base_in_effect(git, default: Callable[[], str]) -> str:
 def base_branch_into(adapters: LookupAdapters) -> str:
     """The base branch in effect now: base_in_effect, the default branch
     read by default_branch, through the lookup's adapters <adapters> - the
-    gh adapter made only when the base setting is unset. Never fails."""
+    gh adapter made only when the base setting is unset. Dies where git
+    cannot read the config (base_setting); a failed default-branch read
+    falls through to its fallback, never failing."""
     return base_in_effect(adapters.git, lambda: default_branch(adapters).name)
 
 
@@ -124,7 +129,10 @@ def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
     """The base branch <branch> belongs to: recorded_base_of, the default
     branch read by default_branch, through the lookup's adapters <adapters>
     - the gh adapter made only when neither a recorded base nor the base
-    setting answers. Never fails."""
+    setting answers. Dies with `cannot read local git config` where git
+    cannot read the local config that records the base (branch_record),
+    and, when <branch> records no base, with `cannot read git config`
+    where git cannot read any scope of the config (base_setting)."""
     return recorded_base_of(adapters.git, branch, lambda: default_branch(adapters).name)
 
 
@@ -195,7 +203,9 @@ def run(argv: List[str], root: str, gh=None, git=None,
 def base_note(git, default: Callable[[], str]) -> None:
     """Prints the base note, "<base> (<source>)": the base branch in effect
     now (base_in_effect, <default> answering the default branch), its source
-    `set` when the base setting is set, else `default`."""
+    `set` when the base setting is set, else `default`. Where git cannot read
+    the config it dies instead, so `base set` and `base clear` keep their
+    write and then refuse."""
     source = "set" if base_setting(git) else "default"
     stdout_write("%s (%s)\n" % (base_in_effect(git, default), source))
 

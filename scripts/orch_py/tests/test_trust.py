@@ -3,13 +3,13 @@ pinned on orch/trust.py's filter_comments - which associations it keeps,
 which it drops, a lower-case and an empty association among them, and its
 one message - its fork-PR filter, trust_filter_prs, on the gh adapter's
 PR records, and its pure issue trust rule, authorship_check, over an issue's
-author, association, body editor and title renamer."""
+Authorship."""
 from __future__ import annotations
 
 import pytest
 
 from orch import trust
-from orch.gh import ListedPr, MergedPrHead
+from orch.gh import Authorship, ListedPr, MergedPrHead
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 UNTRUSTED = ("CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "FIRST_TIMER", "MANNEQUIN", "NONE",
@@ -61,23 +61,39 @@ def test_records_with_no_fork_pr_are_kept_in_order_saying_nothing(capsys):
 
 
 def test_a_role_holding_author_s_issue_is_trusted_whoever_wrote_it_last():
-    assert trust.authorship_check("ann", "MEMBER", "ann", "ann") is None
+    assert trust.authorship_check(Authorship(
+        author="ann", association="MEMBER", editor="ann", renamer="ann")) is None
 
 
 def test_a_stranger_s_body_another_user_edited_with_a_title_never_renamed_is_trusted():
-    assert trust.authorship_check("eve", "NONE", "ann", "") is None
+    assert trust.authorship_check(Authorship(
+        author="eve", association="NONE", editor="ann", renamer="")) is None
+
+
+def test_a_stranger_s_body_and_title_both_last_written_by_another_user_are_trusted():
+    assert trust.authorship_check(Authorship(
+        author="eve", association="CONTRIBUTOR", editor="ann", renamer="ann")) is None
 
 
 def test_a_stranger_s_issue_whose_title_another_user_renamed_is_untrusted_by_its_body():
-    assert trust.authorship_check("eve", "CONTRIBUTOR", "", "ann") == trust.Untrusted(
+    assert trust.authorship_check(Authorship(
+        author="eve", association="CONTRIBUTOR", editor="", renamer="ann")) == trust.Untrusted(
         "eve", "body")
 
 
 def test_a_stranger_s_issue_nobody_else_edited_or_renamed_is_untrusted_by_both():
-    assert trust.authorship_check("eve", "NONE", "", "") == trust.Untrusted(
+    assert trust.authorship_check(Authorship(
+        author="eve", association="NONE", editor="", renamer="")) == trust.Untrusted(
+        "eve", "title and body")
+
+
+def test_a_stranger_s_own_body_edit_with_no_rename_is_untrusted_by_title_and_body():
+    assert trust.authorship_check(Authorship(
+        author="eve", association="CONTRIBUTOR", editor="eve", renamer="")) == trust.Untrusted(
         "eve", "title and body")
 
 
 def test_a_stranger_s_edited_body_under_a_title_the_stranger_renamed_is_untrusted_by_its_title():
-    assert trust.authorship_check("eve", "NONE", "ann", "eve") == trust.Untrusted(
+    assert trust.authorship_check(Authorship(
+        author="eve", association="NONE", editor="ann", renamer="eve")) == trust.Untrusted(
         "eve", "title")

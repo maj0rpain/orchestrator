@@ -410,14 +410,15 @@ def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
         return None
     blocks: Dict[str, List] = {}
     key = ""
-    for number, line in enumerate(file_lines(path), 1):
+    for line_number, line in enumerate(file_lines(path), 1):
         match = _AREA_BLOCK.fullmatch(line)
         if match:
-            key = "%s:%s" % (name, match.group(1))
+            block = match.group(1)
+            key = "%s:%s" % (name, block)
             if key in blocks:
                 die("%s.md line %d: a second @@ finding %s"
-                    % (name, number, match.group(1)))
-            blocks[key] = ["", number + 1]
+                    % (name, line_number, block))
+            blocks[key] = ["", line_number + 1]
         elif line.startswith("@@"):
             key = ""
         elif key:

@@ -3,7 +3,8 @@ answers are seeded: `parallel show` prints the clone's parallel cap,
 orchestrator.parallel in base 10, or 3 when it is unset, and refuses a value
 that is not a positive integer, an argument, and an op it does not have - each
 checked by its stdout, its exit code and its `orch:` message, as the bash
-parallel noun answered."""
+parallel noun answered. So is its refusal of a git config git cannot read, on
+an unseeded FakeGit whose config_read_fails names the global scope."""
 from __future__ import annotations
 
 import pytest
@@ -56,3 +57,10 @@ def test_show_refuses_an_argument(capsys):
 def test_an_op_the_noun_does_not_have_is_refused(capsys, argv, named):
     assert died_of(capsys, lambda: orch_parallel(*argv)) == (
         1, "", "orch: unknown parallel op: %s (want show)\n" % named)
+
+
+def test_show_refuses_a_git_config_git_cannot_read(capsys):
+    git = FakeGit(toplevel="/nonexistent/checkout", config_read_fails={"global"})
+
+    assert died_of(capsys, lambda: parallel.run(["show"], "/nonexistent/checkout", git=git)) == (
+        1, "", "orch: cannot read git config\n")

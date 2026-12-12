@@ -36,6 +36,7 @@ import pytest
 
 from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
                   spec_review, ticket_worktree, verification)
+from orch.common import read_raw
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -210,6 +211,16 @@ def root(tmp_path):
     path = tmp_path.resolve() / "repo"
     path.mkdir()
     return path
+
+
+@pytest.fixture
+def docs(root):
+    """root holding a Standards resolution's empty fixture documents:
+    docs/agents/{c,p,q}.md, docs/deep/third.md and CONTRIBUTING.md."""
+    for name in ("docs/agents/c.md", "docs/agents/p.md", "docs/agents/q.md",
+                 "docs/deep/third.md", "CONTRIBUTING.md"):
+        write(root, name, raw="")
+    return root
 
 
 @pytest.fixture
@@ -438,6 +449,34 @@ def foreign_imports(files):
     native = set(sys.stdlib_module_names) | {"orch"}
     foreign = {path.name: sorted(_imported_roots(path) - native) for path in files}
     return {name: roots for name, roots in foreign.items() if roots}
+
+
+# The orch package's parent directory, put first on a fresh interpreter's path.
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent
+
+# What fresh_loaded runs before its code: the package root, formatted in,
+# first on the path.
+FRESH_PROLOGUE = "import sys\nsys.path.insert(0, %r)\n"
+
+# What fresh_loaded runs after its code: a line on stderr of the watched
+# modules, formatted in as a tuple, found loaded. Its leading newline keeps
+# it apart from whatever the code wrote to stderr.
+FRESH_EPILOGUE = """
+import sys
+sys.stderr.write("\\n" + " ".join(m for m in %r if m in sys.modules))
+"""
+
+
+def fresh_loaded(code, *argv, watched):
+    """<code> run with <argv> as its sys.argv[1:] in a fresh interpreter
+    started with -I and -B, so it writes no __pycache__ into the checkout
+    (-I drops PYTHONDONTWRITEBYTECODE), the orch package first on its path:
+    what it printed, and the modules of <watched> it left loaded, in
+    <watched> order. A failed run raises."""
+    script = FRESH_PROLOGUE % str(PACKAGE_ROOT) + code + FRESH_EPILOGUE % (tuple(watched),)
+    run = subprocess.run([sys.executable, "-I", "-B", "-c", script, *argv], stdin=subprocess.DEVNULL,
+                         capture_output=True, text=True, timeout=30, check=True)
+    return run.stdout, run.stderr.rpartition("\n")[2].split()
 
 
 def has_locale(name):
@@ -1405,6 +1444,24 @@ def died_of(capsys, run):
         run()
     out, err = capsys.readouterr()
     return died.value.code, out, err
+
+
+def unreadable(monkeypatch, *paths):
+    """orch.common's raw read, the one read_or_die looks up, made to answer
+    no text for each of <paths>, as for a file that exists but cannot be
+    read - a mode change would not do, as root reads any file: the set of
+    those paths, which a test may add to mid-run."""
+    blocked = set(paths)
+    monkeypatch.setattr("orch.common.read_raw",
+                        lambda path: None if path in blocked else read_raw(path))
+    return blocked
+
+
+def gone_after_check(monkeypatch, path):
+    """os.path.isfile made to answer yes for <path>, which does not exist, as
+    for a file removed between a caller's existence check and its read."""
+    isfile = os.path.isfile
+    monkeypatch.setattr(os.path, "isfile", lambda p: p == path or isfile(p))
 
 
 def outcome(capsys, call):

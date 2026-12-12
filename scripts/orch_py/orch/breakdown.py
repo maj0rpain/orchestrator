@@ -25,9 +25,10 @@ against `@@ ticket 1` now publishes, one with `@@ ticket 1` and
 `@@ ticket 01` dies as a position that appears twice, and a resume finds a
 numbers record `01 <n> created` for position 1 and prints <n> once. The other
 is a save point file or draft file that exists but cannot be read: where bash
-read it as empty, publish dies `could not read <path>` before any GitHub call.
-Publish's read of the given draft file follows the save point module's rule
-for that (read_or_die).
+read it as empty, publish dies `could not read <path>` before the GitHub write
+the read would have decided, and before the published marker. Publish's read
+of the given draft file follows orch.common's read_or_die, as the save
+point's reads do.
 """
 from __future__ import annotations
 
@@ -35,9 +36,9 @@ import os
 import re
 from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional, Tuple, TypeVar
 
-from orch.breakdown_save_point import BreakdownSavePoint, read_or_die
+from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line, lines_of,
-                         lines_print, plain_number, temp_text_file, without_cr)
+                         lines_print, plain_number, read_or_die, temp_text_file, without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
@@ -253,9 +254,10 @@ def state(args: List[str], gh_of, root: str) -> int:
         die(PARENT_NOT_PLAIN + parent, 2)
     parent = canonical_number(parent)
     said = BreakdownSavePoint(root, parent).state()
-    if said is None:
-        said = "none" if ticket_exists(gh_of(), parent) is None else "complete"
-    print(said)
+    if said is not None:
+        print(said)
+        return 0
+    print("none" if ticket_exists(gh_of(), parent) is None else "complete")
     return 0
 
 

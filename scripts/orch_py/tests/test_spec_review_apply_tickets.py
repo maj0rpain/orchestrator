@@ -12,7 +12,7 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, edit, fake, flow_state, snapshot
+from conftest import AUTOPILOT_ONLY, edit, fake, flow_state, gone_after_check, snapshot
 from orch.common import read_raw
 from test_spec_review_apply import (BODY, CLEAN, ROOT_USER, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
@@ -432,6 +432,16 @@ def test_tickets_md_missing_is_refused(root, seed, store, capsys):
     assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
                           "recommended") == (
         "orch: tickets.md not found in %s - --tickets answers the ticket items it holds\n" % d)
+
+
+def test_a_tickets_md_gone_after_its_check_is_refused_naming_it(
+        root, seed, store, capsys, monkeypatch):
+    d = tickets_dir(root, seed)
+    os.remove(str(d / "tickets.md"))
+    gone_after_check(monkeypatch, str(d / "tickets.md"))
+
+    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
+                          "recommended") == "orch: could not read %s/tickets.md\n" % d
 
 
 @pytest.mark.skipif(ROOT_USER, reason="root reads any file")

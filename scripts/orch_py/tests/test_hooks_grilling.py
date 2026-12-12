@@ -198,7 +198,7 @@ def test_an_unwritable_temp_directory_sends_no_planning_message(hook_repo, hook_
      "the flow my-change is active in this checkout, at phase implement; it has no issue yet",
      "about this flow's change"),
     ({"slug": "x", "phase": None, "issue": None},
-     "the flow x is active in this checkout, just started; it has no issue yet",
+     "the flow x is active in this checkout, at no recorded phase; it has no issue yet",
      "about this flow's change"),
     ({"phase": "spec"},
      "a flow with no issue or slug is active in this checkout, at phase spec",
@@ -206,7 +206,7 @@ def test_an_unwritable_temp_directory_sends_no_planning_message(hook_repo, hook_
     ({"slug": "x", "phase": "spec", "issue": 42},
      "the flow for #42 is active in this checkout, at phase spec",
      "about this flow's issue, #42"),
-], ids=["slug-only", "just-started", "phase-only", "issue"])
+], ids=["slug-only", "no-recorded-phase", "phase-only", "issue"])
 def test_a_flow_beside_the_planning_is_named_by_what_its_state_holds(hook_repo, hook_env, state,
                                                                     named, subject):
     hold_flow(hook_repo, **state)

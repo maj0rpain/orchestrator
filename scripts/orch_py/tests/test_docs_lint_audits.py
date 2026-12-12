@@ -169,6 +169,31 @@ def test_an_opening_naming_the_brief_after_a_fenced_step_heading_is_spared(tmp_p
     assert scan_quality_rule_home(str(tmp_path)) == []
 
 
+def test_an_opening_naming_the_brief_on_the_line_before_the_first_step_heading_is_spared(
+        tmp_path):
+    write(tmp_path, TESTS, "# A", "", "Apply agents/orch-test-auditor.md.", "## 1. Scope")
+    write(tmp_path, AUDITOR, *BRIEF)
+
+    assert scan_quality_rule_home(str(tmp_path)) == []
+
+
+def test_a_skill_naming_the_brief_only_on_its_first_step_heading_is_flagged(tmp_path):
+    write(tmp_path, TESTS, "# A", "", "Every candidate passes the rule.", "",
+          "## 1. Scope agents/orch-test-auditor.md", "", "Scope it.")
+    write(tmp_path, AUDITOR, *BRIEF)
+
+    assert scan_quality_rule_home(str(tmp_path)) == [NO_BRIEF]
+
+
+def test_a_skill_with_no_step_heading_naming_the_brief_only_on_its_last_line_is_spared(
+        tmp_path):
+    write(tmp_path, TESTS, "# A", "", "Every candidate passes the rule.",
+          "Apply agents/orch-test-auditor.md.")
+    write(tmp_path, AUDITOR, *BRIEF)
+
+    assert scan_quality_rule_home(str(tmp_path)) == []
+
+
 def test_a_brief_whose_brief_section_lacks_the_quality_rule_is_flagged(tmp_path):
     write(tmp_path, TESTS, "# A", "", "Apply agents/orch-test-auditor.md.", "", "## 1. Scope")
     write(tmp_path, AUDITOR, "# B", "", "## Brief", "", "Read the tests.", "",

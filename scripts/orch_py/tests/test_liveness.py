@@ -19,7 +19,7 @@ import time
 
 import pytest
 
-from conftest import PINNED_CLOCK, kill_recorded, refuse
+from conftest import PACKAGE_ROOT, PINNED_CLOCK, kill_recorded, refuse
 from orch import liveness
 from orch.common import file_write
 
@@ -405,8 +405,7 @@ os._exit(0)
 
 
 def test_a_child_the_holder_started_never_holds_the_lock(pidfile):
-    package = os.path.dirname(os.path.dirname(os.path.abspath(liveness.__file__)))
-    holder = subprocess.run([sys.executable, "-c", CRASHING_HOLDER, package, pidfile],
+    holder = subprocess.run([sys.executable, "-c", CRASHING_HOLDER, str(PACKAGE_ROOT), pidfile],
                             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
     child = int(holder.stdout)
     try:

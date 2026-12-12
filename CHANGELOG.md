@@ -1,5 +1,75 @@
 # Changelog
 
+## 7.3.169
+
+Planning message: a flow whose state.json holds no phase is now named "at no recorded phase" rather than "just started". The test suite's fresh-interpreter import probes share one conftest helper, `fresh_loaded`, and the grilling hook's lazy-import comment names the module import it saves.
+
+## 7.3.168
+
+The unfenced-line reader `unfenced_lines` moves from the docs linter to `orch.common`, beside the code-fence rule, and the PR-writing standard check, doctor's verification lines, the handoff and Standards heading counts and the ticket-heading test read through it instead of their own copies of the fence filter. Two docs-linter locals are renamed for what they hold. No behaviour changes.
+
+## 7.3.167
+
+The host table in `orch.host` is built from its rows, keyed by each row's own
+`key`, so a host's key is spelled once and a row cannot be filed under another
+host's key. The hook entry's tuple of the hosts `--host` may name is renamed
+`NAMED_HOSTS`, so `HOSTS` means only the host table; doctor's host check names
+its local for the capabilities column `capabilities_column`; and the
+unknown-host skills-only remedy case has a doctor test of its own. Behaviour
+is unchanged.
+
+## 7.3.166
+
+audit: `orch.sh help` now says `audit report` is refused when the ranked file or an area file it cites does not hold together, and that `audit file` matches an open issue holding the title trimmed. The audit skills' report step says to fix a refusal in the file it names. `area_load` names its line and block numbers apart, and the duplicated `audit file` and `issue publish` tests are parametrized. Behaviour is unchanged.
+
+## 7.3.165
+
+Standards tests: each Standards resolution case - every declared-entry refusal, the no-entries rejection, the two-hop crawl and the declaration - is pinned once, as a `Resolution` record in the Standards module's tests; the `review standards` tests keep the `Standards: none` line and one rejection dying with its whole `orch:` line. The doctor CHECKS script names its arguments. No behaviour changes.
+
+## 7.3.164
+
+gh adapter: the Comments module's dying trusted-comments reader dies through `gh_or_die` by way of one raising reader, `trusted_or_raise`, which the non-dying reader wraps too; Doctor drops its own adapter slot, so `adapter_of` is the one home of the adapter memo; the release verb builds its "<base> into <default>" phrase once; and the rate-limit pass-through contract test is two cases instead of 18 runs. No message or exit code changes.
+
+## 7.3.163
+
+The issue trust rule, the quick autopilot's verdict and the gh adapter's open-issue listing now say what they do: an issue's authorship travels as one `Authorship` record from the gh adapter into the trust rule, the verdict's helper is named `verdict_from`, each trust-rule case is tested once, and the listing cut's docstrings state the effective cut and why. No behaviour changes.
+
+## 7.3.162
+
+`orch.sh doctor --flow` asks origin whether it has the flow branch instead of
+inferring it from the branch's upstream, so a branch pushed without `-u`, or
+one still tracking its base, is no longer reported as not on origin. A branch
+origin holds but that does not track `origin/<branch>` gets its own warning
+with the same non-forcing `git push -u` remedy, and an unreachable origin is
+reported as unchecked, with no remedy. A branch tracking `origin/<branch>`
+and a done flow still ask origin nothing. The `branch retire` help line now
+says an unreachable origin exits 1 with nothing changed on any call, not only
+on a rerun.
+
+## 7.3.161
+
+The read that dies `could not read <path>` on a file that exists but cannot be
+read now has one copy, in the primitives no concept owns: the breakdown save
+point's reads, `breakdown publish`'s read of the given draft and the spec
+review's applied.log check all use it. The breakdown noun's docs now say
+publish dies before the GitHub write the read would have decided, and before
+the published marker, rather than before any GitHub call. No command's output,
+exit codes or messages change.
+
+## 7.3.160
+
+A git config git cannot read is no longer taken for an unset key. `parallel
+show`, `route show`, `base show`, `base set` and `base clear` (after their
+write), the verification ceiling, flow start, the PR, branch and side-checkout
+commands, review pass and branch sync now die with `orch: cannot read git
+config` where they read a single key, instead of quietly taking a default;
+branch sync reads its upstream before it merges, so nothing is merged, recorded
+or pushed. Every reader of a branch's record dies with `orch: cannot read local
+git config` instead of reading an empty record. Doctor reports each as its
+base-branch or side-checkouts check's one FAIL and runs the rest of the report.
+An unset or blank key still takes its default. Five test and helper nits from
+the same work are fixed.
+
 ## 7.3.159
 
 autopilot-up: the no-env-file failure text and the `.env.default` refusal each have one source, and every target is built with named fields. No output changes.
