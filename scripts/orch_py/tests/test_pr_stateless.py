@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, UnparsedPrComments,
-                      orch_pr, outcome, read_once, snapshot, unreadable)
+                      orch_pr, read_once, snapshot, unreadable)
 from orch.common import read_raw
 from orch.gh import parse_open_pr_bodies
 from orch.gh_fake import FakeGh
@@ -241,9 +241,9 @@ def test_release_refuses_a_body_file_unreadable_at_its_summary_check(
         seed, capsys, monkeypatch, released, release_body, referring):
     unreadable(monkeypatch, release_body)
 
-    assert outcome(capsys, lambda: orch_pr(seed, released, "release", "Release", release_body,
-                                           env=CLAUDE)) == (
-        1, "", "orch: could not read the PR body from %s - no PR was opened\n" % release_body)
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not read the PR body from %s - no PR was opened\n" % release_body)
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
