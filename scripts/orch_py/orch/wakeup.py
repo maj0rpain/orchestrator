@@ -70,10 +70,15 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     stop's handler raising cannot skip the undo, and its stop still passes
     on. A raising handler for another signal, or for a stop another thread
     takes, can still fire between two tries, or in ExitStack between taking
-    an undo and running it, and skip the rest; the hold still ends. On
-    Python 3.9 alone, when a first stop raises before the hold begins, a
-    second stop can raise inside the retry's except handler, outside every
-    try, and skip the rest too; on 3.10+ the guarantee holds as stated."""
+    an undo and running it, and skip the rest; on Python 3.10+ the hold
+    still ends. On Python 3.9 alone, when a first stop raises before the
+    hold begins, a second stop can raise inside the retry's except handler,
+    outside every try, and skip the rest too. Also on 3.9 alone, a raising
+    handler for another signal, or for a stop another thread takes, can
+    fire after the inner finally's try begins and before the unblock,
+    leaving INT and TERM held as its exception passes on; the undo has
+    already run there, so such a raise skips only the unblock, never the
+    undo. On 3.10+ the guarantee holds as stated."""
     undo = contextlib.ExitStack()
     held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
     # Set before the try, so the finally starts with a try and each retry
