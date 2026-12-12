@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.174
+
+Tidy the Bash guard's command walker with no change in what it allows or
+denies: the ended heredoc bodies' code and the queue of held test calls get
+names that say what they hold, a heredoc now builds and ends the link to its
+held call itself, `read_line` adds unquoted text through one helper, and five
+misfiled heredoc guard test cases move into a test named for what they check.
+
 ## 7.3.173
 
 `orch.sh autopilot watch` no longer swallows a refused TERM to the tick it

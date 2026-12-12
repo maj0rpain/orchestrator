@@ -427,7 +427,7 @@ class _Heredoc:
     """A heredoc opened on a line: its delimiter word, whether tabs are
     stripped (`<<-`), its body's reader (None for a quoted delimiter, whose
     body is skipped whole) and the held call of the part holding its `<<`,
-    None until that part splits."""
+    None until that part splits and attaches it."""
 
     def __init__(self, word: str, strip: bool, quoted: bool):
         self.word = word
@@ -461,6 +461,21 @@ class _Heredoc:
         body."""
         return "" if self.reader is None else self.reader.unquoted
 
+    def attach(self, held: _Held) -> None:
+        """Makes <held> its held call, counting one more of <held>'s bodies as
+        open, unless it already has one."""
+        if self.held is None:
+            self.held = held
+            held.open_body()
+
+    def end(self) -> str:
+        """Ends its body: hands the body's substitution code to its held call
+        and returns "", or returns the code while it has no held call."""
+        if self.held is None:
+            return self.code()
+        self.held.end_body(self.code())
+        return ""
+
 
 def _continues(line: str) -> bool:
     """Whether <line> ends in an unescaped backslash, which joins the next
@@ -477,15 +492,15 @@ class _Walk:
     compound, the frames open, innermost last - quotes, a body reader's
     heredoc body, and the substitutions inside double quotes or a body - each
     a _Frame, whether the line before ended in a backslash continuation, the
-    heredocs opened whose bodies have not ended, in order, and the test calls
-    held, in order."""
+    heredocs opened whose bodies have not ended, in order, and the held test
+    calls, in order."""
 
     def __init__(self, test: Test):
         self.test = test
         self.part = ""
         self.unquoted = ""
         self.head = None
-        self.code = ""
+        self.body_code = ""
         self.escape_end = None
         self.arith = 0
         self.compounds = _Compounds()
@@ -494,7 +509,7 @@ class _Walk:
         self.frames = []
         self.joined = False
         self.heredocs = []
-        self.held = []
+        self.held_calls = []
 
     @classmethod
     def body_reader(cls) -> _Walk:
@@ -517,10 +532,10 @@ class _Walk:
         self.head = None
         self.scan()
         self.compounds.end_part()
-        held = _Held(self.part, self.unquoted + self.code, head, self.starts_inside)
+        held = _Held(self.part, self.unquoted + self.body_code, head, self.starts_inside)
         self.starts_inside = self.compounds.depth() > 0
         self.arith = max(0, self.arith + arith_count(self.unquoted))
-        self.part = self.unquoted = self.code = ""
+        self.part = self.unquoted = self.body_code = ""
         self.scanned = 0
         self.escape_end = None
         return held
@@ -532,26 +547,22 @@ class _Walk:
         walk."""
         held = self.split()
         for heredoc in self.heredocs:
-            if heredoc.held is None:
-                heredoc.held = held
-                held.open_body()
-        if held.bodies or self.held:
-            self.held.append(held)
+            heredoc.attach(held)
+        if held.bodies or self.held_calls:
+            self.held_calls.append(held)
             return False
         return held.call(self.test)
 
     def end_body(self, heredoc: _Heredoc) -> bool:
         """Ends <heredoc>'s body: its substitution code joins the unquoted
-        text of the part holding its `<<` (the part being read when that one
-        has not split yet), and every held call that is now complete, with
-        every call before it, is made in order. True when a test ended the
-        walk."""
-        if heredoc.held is None:
-            self.code += heredoc.code()
-            return False
-        heredoc.held.end_body(heredoc.code())
-        while self.held and not self.held[0].bodies:
-            if self.held.pop(0).call(self.test):
+        text of the part holding its `<<`, or, when that part has not split
+        yet, the body code it splits with. Then every held call that is now
+        complete, with every call before it, is made in order - none when the
+        part has not split, since no part has split since its `<<`. True when
+        a test ended the walk."""
+        self.body_code += heredoc.end()
+        while self.held_calls and not self.held_calls[0].bodies:
+            if self.held_calls.pop(0).call(self.test):
                 return True
         return False
 
@@ -703,9 +714,7 @@ class _Walk:
                 if i + 1 >= n:
                     continued = True
                     break
-                pair = line[i:i + 2]
-                self.part += pair
-                self.unquoted += pair
+                self.add(line[i:i + 2])
                 self.escape_end = len(self.part)
                 i += 2
                 continue
@@ -714,8 +723,7 @@ class _Walk:
             elif c == "#":
                 if self.comment_starts(i == 0 and line_start):
                     break
-                self.part += c
-                self.unquoted += c
+                self.add(c)
             elif c == ";":
                 if self.call():
                     return True
@@ -727,14 +735,12 @@ class _Walk:
                     continue
                 if c == "|" and self.head is None:
                     self.head = self.part
-                self.part += c
-                self.unquoted += c
+                self.add(c)
             elif c == "<":
                 i = self.read_redirect(line, i)
                 continue
             else:
-                self.part += c
-                self.unquoted += c
+                self.add(c)
             i += 1
         self.joined = continued
         return False
