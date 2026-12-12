@@ -54,7 +54,7 @@ from orch.common import (
     file_write_atomic,
     mkdir_p_or_die,
     plain_number,
-    read_raw,
+    read_existing_or_die,
     read_text,
     text_file_write,
     trim,
@@ -497,9 +497,7 @@ def _record_read(audit_run: Run) -> None:
     path = audit_run.directory + "/record"
     if not os.path.isfile(path):
         die("%s holds no audit run record: make a run with orch.sh audit begin" % audit_run.directory)
-    text = read_raw(path)
-    if text is None:
-        die("could not read " + path)
+    text = read_existing_or_die(path)
     for line in text.split("\n")[:-1]:
         key, value = _RECORD_LINE.fullmatch(line.strip(" \t")).groups()
         if key == "kind":

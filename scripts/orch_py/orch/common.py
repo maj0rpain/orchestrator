@@ -10,7 +10,8 @@ stdout and stderr writes, the lines printed to stdout, each ended by a
 newline (lines_print), the file read as bash's
 $(<file) gives it, the file's bytes, none when it cannot be read, the file's
 text that dies `could not read <path>` when it exists but cannot be read, ""
-when it is missing (read_or_die), the lines
+when it is missing (read_or_die), and the one that dies the same way when
+it is missing too (read_existing_or_die), the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
 bytes its print writes them back as, the
 markdown code-fence rule and the unfenced-line reader built on it
@@ -357,6 +358,16 @@ def read_or_die(path: str) -> str:
     if os.path.exists(path):
         die("could not read " + path)
     return ""
+
+
+def read_existing_or_die(path: str) -> str:
+    """The text of the file at <path> (read_raw), which must exist: unlike
+    read_or_die, a missing file dies too - a missing file and an unreadable
+    one both die `could not read <path>`."""
+    text = read_raw(path)
+    if text is None:
+        die("could not read " + path)
+    return text
 
 
 def lines_of(text: str) -> List[str]:
