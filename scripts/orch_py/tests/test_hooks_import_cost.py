@@ -137,10 +137,10 @@ def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(hook_env, hook_re
     prefix = tmp_path / "pycache"
     prefix.mkdir()
 
-    run_entry("orch_entry.py", "help", "", dict(hook_env, PYTHONPYCACHEPREFIX=str(prefix)), (),
-              cwd=hook_repo)
+    returncode = run_entry("orch_entry.py", "help", "",
+                           dict(hook_env, PYTHONPYCACHEPREFIX=str(prefix)), (), cwd=hook_repo)[0]
 
-    assert list(prefix.rglob("*")) == []
+    assert (returncode, list(prefix.rglob("*"))) == (0, [])
 
 
 @pytest.mark.parametrize("exit_call", ["sys.exit(0)", "os._exit(0)"])
