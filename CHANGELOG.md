@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.191
+
+The issue timeline holds its two comment-read death wordings once, and the gh
+failure contract gains `gh_or_reason`, the non-dying twin of `gh_or_die`, which
+the Comments module's trusted read and the timeline's non-dying read now each
+call. The Standing tests lose a circular comparison, and the timeline tests a
+duplicated unparsed-answer parametrize. No message, exit code or answer
+changes.
+
 ## 7.3.190
 
 Doctor's untracked-branch test now gives its expected report lines as a list
