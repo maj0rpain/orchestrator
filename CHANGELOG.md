@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.183
+
+Doctor's capabilities-reference reader names its parameter `capabilities_column`, and the two one-store skills-only remedy tests share one helper. Doctor's output is unchanged.
+
 ## 7.3.182
 
 The doctor tests for the flow-upstream check's three origin answers - not
