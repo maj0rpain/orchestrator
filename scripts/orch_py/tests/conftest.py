@@ -506,11 +506,12 @@ FRESH_PROLOGUE = "import sys\nsys.path.insert(0, %r)\n"
 FRESH_MARKER = "loaded:"
 
 # What fresh_loaded runs after its code: a line on stderr, FRESH_MARKER then
-# the watched modules, formatted in as a tuple, found loaded. Its leading
-# newline keeps it apart from whatever the code wrote to stderr.
+# the watched modules found loaded, the marker and the watched tuple both
+# formatted in as literals. Its leading newline keeps it apart from whatever
+# the code wrote to stderr.
 FRESH_EPILOGUE = """
 import sys
-sys.stderr.write("\\n%s " + " ".join(m for m in %r if m in sys.modules))
+sys.stderr.write("\\n" + %r + " " + " ".join(m for m in %r if m in sys.modules))
 """
 
 

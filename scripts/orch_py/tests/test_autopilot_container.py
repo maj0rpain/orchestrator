@@ -846,10 +846,10 @@ def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(tmp_path):
     prefix = tmp_path / "pycache"
     prefix.mkdir()
 
-    run_entry({"PATH": os.environ["PATH"], "HOME": str(tmp_path),
-               "PYTHONPYCACHEPREFIX": str(prefix)}, tmp_path)
+    code = run_entry({"PATH": os.environ["PATH"], "HOME": str(tmp_path),
+                      "PYTHONPYCACHEPREFIX": str(prefix)}, tmp_path)[2]
 
-    assert list(prefix.rglob("*")) == []
+    assert (code, list(prefix.rglob("*"))) == (1, [])
 
 
 def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_path, store):
