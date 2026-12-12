@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.170
+
+A signal handler that raises just as `orch.wakeup`'s `Wakeup` is left, or as
+its failed enter is undone, no longer skips the undo: the wakeup fd, the
+SIGCHLD handler and the pipe's fds are always put back. The same holds for
+the INT and TERM handlers of `orch.sh autopilot watch`. A new `held_steps`
+helper runs the enter steps under the INT/TERM hold and retries the undo
+until it has run, passing on the first exception it caught; `Wakeup` and the
+watch's handler install are both built on it. The watch's stop branch now
+returns a literal 0 status, and the wakeup and watch tests share one copy of
+their stop-signal helpers, with two duplicate tests dropped.
+
 ## 7.3.169
 
 Planning message: a flow whose state.json holds no phase is now named "at no recorded phase" rather than "just started". The test suite's fresh-interpreter import probes share one conftest helper, `fresh_loaded`, and the grilling hook's lazy-import comment names the module import it saves.
