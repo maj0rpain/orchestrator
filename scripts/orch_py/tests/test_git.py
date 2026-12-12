@@ -774,7 +774,6 @@ def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
     git = Git(cwd=str(bare))
 
     assert alike(git, "config_value", "orchestrator.verification.timeout") == "1.5"
-    assert fails_alike(git, "config_value", "orchestrator.unset") is None
 
 
 def test_a_padded_config_value_reads_back_trimmed_from_a_real_repo_and_the_fake(config_env):

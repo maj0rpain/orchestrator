@@ -237,7 +237,8 @@ _CONFIG_SCOPES = ("local", "global")
 _CONFIG_READ_ORDER = ("global", "local")
 # `git config --unset-all`'s exit status when the key was not set.
 _CONFIG_KEY_NOT_SET = 5
-# `git config --get`'s exit status when the key is not set.
+# `git config --get`'s exit status when the key is not set, and
+# `--get-regexp`'s when no key matches.
 _CONFIG_GET_UNSET = 1
 
 
@@ -1162,7 +1163,7 @@ class Git:
         must not take an unreadable config for one with no match."""
         _check_config_scope(scope)
         run = self._run(["config", "--" + scope, "-z", "--get-regexp", "--", pattern])
-        if run.returncode == 1:
+        if run.returncode == _CONFIG_GET_UNSET:
             return []
         if run.returncode != 0:
             return None
