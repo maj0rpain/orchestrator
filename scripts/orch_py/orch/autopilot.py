@@ -916,7 +916,9 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
     is a failure stop, quoting its session log's backstop line when it has
     one, and both of the issue's records go with the claim. A stop that
     cannot land is contained: the claim and the records stay held for a
-    later tick, and a GitHub pause holding after it ends the cleanup early.
+    later tick, and a GitHub pause holding after it ends the cleanup early;
+    a GitHub pause file that exists but cannot be read dies `could not read
+    <path>` there (github_paused), ending the tick with the claim held.
     Other claim identities' claims - another clone's or another machine's -
     are never touched. The number of claims it released."""
     ap, main = tick_run.ap, tick_run.main
@@ -1287,8 +1289,10 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     the claim stays held for a later tick's stale cleanup. A step that
     failed on a GitHub API rate limit - a GitHub pause holds once it has
     failed - only deletes the claim ref (no stop, no label, nothing
-    counted); if that fails the claim stays held for stale cleanup. Past
-    every step, the run starts."""
+    counted); if that fails the claim stays held for stale cleanup. A GitHub
+    pause file that exists but cannot be read dies `could not read <path>`
+    at that check after a failed step (github_paused): no stop, the claim
+    held and the tick ended. Past every step, the run starts."""
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
@@ -1639,7 +1643,9 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     exit while it still names this run; then stops the session's
     verification runs, writes the GitHub usage line and hands over to
     session_end. A start-up read, or a first-loop review's budget record,
-    that met a GitHub limit only releases the claim."""
+    that met a GitHub limit only releases the claim; a GitHub pause file
+    that exists but cannot be read dies `could not read <path>` at that
+    check (github_paused), the claim left held."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     issue = canonical_number(issue)

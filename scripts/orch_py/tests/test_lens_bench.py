@@ -370,8 +370,7 @@ def test_measure_refuses_a_file_it_cannot_read(tmp_path, capsys, monkeypatch, na
 
 @pytest.mark.parametrize("name", ["lens", "map.md"])
 def test_measure_refuses_a_file_gone_after_its_check(tmp_path, capsys, monkeypatch, name):
-    path = copied(tmp_path, "with-baseline")
-    (path / name).unlink()
+    path = broken(tmp_path, "gone-" + name, name)
     gone_after_check(monkeypatch, "%s/%s" % (path, name))
 
     refused_in_report(capsys, str(path), "could not read %s/%s" % (path, name))
