@@ -7,7 +7,7 @@ import os
 import pytest
 
 from conftest import LABELS_TABLE, gone_after_check, labels_doc, unreadable, write_labels_doc
-from orch.triage_labels import TriageLabels, expected_labels
+from orch.triage_labels import LABELS_DOC, TriageLabels, expected_labels
 
 
 def mapping(tmp_path, doc):
@@ -70,7 +70,7 @@ def test_nothing_after_the_role_table_is_read(tmp_path):
 
 
 def test_a_labels_doc_gone_after_its_check_expects_the_canonical_roles(tmp_path, monkeypatch):
-    gone_after_check(monkeypatch, os.path.join(str(tmp_path), "docs", "agents", "triage-labels.md"))
+    gone_after_check(monkeypatch, os.path.join(str(tmp_path), LABELS_DOC))
 
     assert expected_labels(str(tmp_path)) == [
         "needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"]
@@ -78,6 +78,6 @@ def test_a_labels_doc_gone_after_its_check_expects_the_canonical_roles(tmp_path,
 
 def test_an_unreadable_labels_doc_expects_no_labels(tmp_path, monkeypatch):
     write_labels_doc(tmp_path, labels_doc(("ready-for-agent", "agent go")))
-    unreadable(monkeypatch, os.path.join(str(tmp_path), "docs", "agents", "triage-labels.md"))
+    unreadable(monkeypatch, os.path.join(str(tmp_path), LABELS_DOC))
 
     assert expected_labels(str(tmp_path)) == []
