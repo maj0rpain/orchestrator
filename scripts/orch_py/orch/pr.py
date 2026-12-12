@@ -429,8 +429,9 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> str:
     or naming the file when it cannot be read. Run after the caller's
     argument and state checks, which it would otherwise mask, and before any
     push or create, so a refusal leaves nothing behind for the caller to
-    undo. A caller that sends the text sends this one, never a second read
-    of the file, so the text checked is the text sent."""
+    undo. pr release sends the returned text, so the text it checks is the
+    text it sends; pr open and pr publish ignore it, and pr_push_and_body
+    reads the file again, dying on a failed read."""
     text = read_raw(body_file)
     if text is None:
         die("could not read the PR body from %s - no PR was opened" % body_file)

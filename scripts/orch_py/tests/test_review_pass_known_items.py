@@ -358,12 +358,12 @@ def test_each_refusal_comes_in_bash_s_order_leaving_the_path_as_it_was(
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads an unreadable file")
 def test_an_unreadable_deviations_file_is_refused_after_a_missing_one_would_be(
         seed, git, pr, kept, tmp_path, capsys):
-    unreadable = tmp_path / "unreadable.md"
-    unreadable.write_text("- secret\n")
-    unreadable.chmod(0)
+    locked = tmp_path / "unreadable.md"
+    locked.write_text("- secret\n")
+    locked.chmod(0)
 
-    assert known_items(seed, git, "21", str(kept), "--deviations", str(unreadable)) == 1
-    assert capsys.readouterr() == ("", "orch: deviations file not readable: %s\n" % unreadable)
+    assert known_items(seed, git, "21", str(kept), "--deviations", str(locked)) == 1
+    assert capsys.readouterr() == ("", "orch: deviations file not readable: %s\n" % locked)
     assert_left_as_it_was(kept)
 
 
