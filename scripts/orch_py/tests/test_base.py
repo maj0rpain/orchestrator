@@ -104,12 +104,11 @@ def test_a_branch_recording_its_base_answers_with_no_gh_adapter_made():
     assert recorded_base_into(unmade(git), "feature") == "develop"
 
 
-def test_a_recorded_base_dies_where_git_cannot_read_the_local_config(capsys):
-    git = FakeGit(GITHUB_ORIGIN, local_config={"branch.feature.orchestrator-base": "develop"},
-                  config_read_fails=["local"])
+def test_a_branch_recording_no_base_dies_where_git_cannot_read_the_global_config(capsys):
+    git = FakeGit(GITHUB_ORIGIN, config_read_fails=["global"])
 
     assert died_of(capsys, lambda: recorded_base_into(unmade(git), "feature")) == (
-        1, "", "orch: cannot read local git config\n")
+        1, "", "orch: cannot read git config\n")
 
 
 def test_a_flow_recording_its_base_answers_with_no_gh_adapter_made():
