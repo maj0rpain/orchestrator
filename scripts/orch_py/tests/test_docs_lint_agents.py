@@ -259,7 +259,8 @@ def test_the_brief_scan_reports_a_lens_file_that_cannot_be_read_and_judges_none_
     unreadable(monkeypatch, str(lens))
 
     assert scan_lens_briefs(str(tmp_path)) == [
-        "agents/orch-lens-fidelity.md: could not be read, so its lens brief is unchecked"]
+        "agents/orch-lens-fidelity.md: could not be read, so each of its ## Brief section,"
+        " tools: list and ## The findings file section is unchecked"]
 
 
 def test_the_description_scan_flags_a_missing_lens_file(tmp_path):

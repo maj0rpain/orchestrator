@@ -217,7 +217,8 @@ def _lens_brief_faults(path: str, lines: Optional[List[str]]) -> List[str]:
     findings file section. Its failed-read finding alone when <lines> is
     None, the file unreadable."""
     if lines is None:
-        return [unread_finding(path, "its lens brief")]
+        return [unread_finding(path, "each of its ## Brief section, tools: list and "
+                                     "## The findings file section")]
     found: List[str] = []
     brief = md_section(lines, "## Brief")
     if brief is None:
