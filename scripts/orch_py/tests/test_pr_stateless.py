@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, UnparsedPrComments,
-                      orch_pr, snapshot)
+                      orch_pr, outcome, read_once, snapshot, unreadable)
 from orch.common import read_raw
 from orch.gh import parse_open_pr_bodies
 from orch.gh_fake import FakeGh
@@ -222,6 +222,28 @@ def test_release_refuses_a_body_without_a_summary(seed, capsys, released,
                                                   summaryless, referring, force):
     assert orch_pr(seed, released, "release", *force, "Release", summaryless, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", BODY_REFUSED + "no ## Summary heading\n")
+    assert seed.pr_numbers() == [62, 63, 64, 65]
+
+
+def test_release_sends_the_body_its_summary_check_read(seed, capsys, monkeypatch, released,
+                                                      release_body, referring):
+    seed.next_pr(73)
+    read_once(monkeypatch, release_body, "orch.pr")
+
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
+    assert capsys.readouterr() == ("73\n", "")
+    assert seed.pr_body_of(73) == (
+        "Closes #5\nCloses #6\nCloses #7\nCloses #9\n\n"
+        "## Summary\n\nShips the uat project.\n\nSome detail.\n")
+
+
+def test_release_refuses_a_body_file_unreadable_at_its_summary_check(
+        seed, capsys, monkeypatch, released, release_body, referring):
+    unreadable(monkeypatch, release_body)
+
+    assert outcome(capsys, lambda: orch_pr(seed, released, "release", "Release", release_body,
+                                           env=CLAUDE)) == (
+        1, "", "orch: could not read the PR body from %s - no PR was opened\n" % release_body)
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 

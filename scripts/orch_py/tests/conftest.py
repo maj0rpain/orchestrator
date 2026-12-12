@@ -1467,7 +1467,7 @@ def died_of(capsys, run):
 # The modules whose raw read unreadable blocks: orch.common's, the one
 # read_or_die and read_existing_or_die look up, and each module that imports
 # read_raw by name for a read a test makes unreadable.
-RAW_READERS = ("orch.common", "orch.handoff", "orch.triage_labels")
+RAW_READERS = ("orch.common", "orch.handoff", "orch.pr", "orch.triage_labels")
 
 
 def unreadable(monkeypatch, *paths):
@@ -1480,6 +1480,22 @@ def unreadable(monkeypatch, *paths):
         monkeypatch.setattr(module + ".read_raw",
                             lambda path: None if path in blocked else read_raw(path))
     return blocked
+
+
+def read_once(monkeypatch, path, *modules):
+    """The raw read of each of <modules> made to answer <path>'s text on its
+    first read, through any of them, and no text on every later read - as
+    for a file made unreadable right after a check read it. Every other
+    path reads as it is."""
+    reads = []
+
+    def read(given):
+        if given != path:
+            return read_raw(given)
+        reads.append(given)
+        return read_raw(given) if len(reads) == 1 else None
+    for module in modules:
+        monkeypatch.setattr(module + ".read_raw", read)
 
 
 def gone_after_check(monkeypatch, path):

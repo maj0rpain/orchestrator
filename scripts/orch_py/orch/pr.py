@@ -423,12 +423,14 @@ def pr_body_problems(text: str, required: Sequence[str]) -> List[str]:
     return problems
 
 
-def pr_body_check(body_file: str, required: Sequence[str]) -> None:
-    """Dies, naming in one message every problem pr_body_problems finds in
-    <body_file> against the <required> headings - or naming the file when it
-    cannot be read. Run after the caller's argument and state checks, which
-    it would otherwise mask, and before any push or create, so a refusal
-    leaves nothing behind for the caller to undo."""
+def pr_body_check(body_file: str, required: Sequence[str]) -> str:
+    """The text of <body_file>, read once: dies, naming in one message every
+    problem pr_body_problems finds in it against the <required> headings -
+    or naming the file when it cannot be read. Run after the caller's
+    argument and state checks, which it would otherwise mask, and before any
+    push or create, so a refusal leaves nothing behind for the caller to
+    undo. A caller that sends the text sends this one, never a second read
+    of the file, so the text checked is the text sent."""
     text = read_raw(body_file)
     if text is None:
         die("could not read the PR body from %s - no PR was opened" % body_file)
@@ -436,6 +438,7 @@ def pr_body_check(body_file: str, required: Sequence[str]) -> None:
     if problems:
         die("the PR body does not meet the PR-writing standard - no PR was opened: "
             + "; ".join(problems))
+    return text
 
 
 @contextmanager
@@ -659,9 +662,9 @@ def pr_release(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
         die("nothing to close: no PR merged into %s refers to a still-open issue"
             " - pass --force to release anyway" % base)
     # Only Summary: a release PR carries PRs already reviewed (#1387).
-    pr_body_check(body_file, ("Summary",))
+    body = pr_body_check(body_file, ("Summary",))
     head = "".join("Closes #%s\n" % n for n in issues) + ("\n" if issues else "")
-    text = head + (read_raw(body_file) or "")
+    text = head + body
     with temp_text_file(text, "could not create a temp file for the release PR body",
                         "could not write the release PR body") as tmp:
         # Not a draft: nothing after this would ever mark it ready.
