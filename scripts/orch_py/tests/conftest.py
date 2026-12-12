@@ -1468,7 +1468,7 @@ def died_of(capsys, run):
 # read_or_die looks up, and each module that imports read_raw by name for a
 # read a test makes unreadable.
 RAW_READERS = ("orch.common", "orch.audit", "orch.breakdown", "orch.breakdown_save_point",
-               "orch.handoff", "orch.triage_labels")
+               "orch.handoff", "orch.lens_bench", "orch.triage_labels")
 
 
 def unreadable(monkeypatch, *paths):

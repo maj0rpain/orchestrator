@@ -33,8 +33,9 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (OTHER_STOP, STOPS, Interrupted, alive, git_repo, raise_interrupted, run_git,
-                      stop, stop_raised_once_set, stops_set_to, until)
+from conftest import (OTHER_STOP, STOPS, Interrupted, alive, git_repo, gone_after_check,
+                      raise_interrupted, run_git, stop, stop_raised_once_set, stops_set_to,
+                      unreadable, until)
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
@@ -351,6 +352,31 @@ def test_a_transcript_that_does_not_parse_is_refused_naming_it_after_the_rows_be
                                     "| run-1 | 2 | 300 | 1 0 | - | 3 | 5 5 1 |", ""]
 
 
+def refused_in_report(capsys, directory, message):
+    """measure on <directory>: exit 1 and <message> its one stderr line,
+    refused as its report is written."""
+    status, _, err = measured(capsys, directory)
+    assert (status, err) == (1, "lens-bench.py: %s\n" % message)
+
+
+@pytest.mark.parametrize("name", ["lens", "revision", "model", "spec.md", "map.md",
+                                  "run-1/map.md"])
+def test_measure_refuses_a_file_it_cannot_read(tmp_path, capsys, monkeypatch, name):
+    path = copied(tmp_path, "with-baseline")
+    unreadable(monkeypatch, "%s/%s" % (path, name))
+
+    refused_in_report(capsys, str(path), "could not read %s/%s" % (path, name))
+
+
+@pytest.mark.parametrize("name", ["lens", "map.md"])
+def test_measure_refuses_a_file_gone_after_its_check(tmp_path, capsys, monkeypatch, name):
+    path = copied(tmp_path, "with-baseline")
+    (path / name).unlink()
+    gone_after_check(monkeypatch, "%s/%s" % (path, name))
+
+    refused_in_report(capsys, str(path), "could not read %s/%s" % (path, name))
+
+
 # --- usage -----------------------------------------------------------------------------
 
 
@@ -644,6 +670,21 @@ def test_run_refuses_a_snapshot_that_is_not_a_commit(bench, capfd):
     (bench.fixture / "snapshot").write_text("nosuchsnap\n")
 
     run_refused(bench, capfd, "%s/snapshot: nosuchsnap is not a commit" % bench.fixture,
+                "implementability", "--definition", bench.definition)
+
+
+def test_run_refuses_a_snapshot_it_cannot_read(bench, capfd, monkeypatch):
+    unreadable(monkeypatch, str(bench.fixture / "snapshot"))
+
+    run_refused(bench, capfd, "could not read %s/snapshot" % bench.fixture,
+                "implementability", "--definition", bench.definition)
+
+
+def test_run_refuses_a_snapshot_gone_after_its_check(bench, capfd, monkeypatch):
+    (bench.fixture / "snapshot").unlink()
+    gone_after_check(monkeypatch, str(bench.fixture / "snapshot"))
+
+    run_refused(bench, capfd, "could not read %s/snapshot" % bench.fixture,
                 "implementability", "--definition", bench.definition)
 
 
