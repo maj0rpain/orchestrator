@@ -12,10 +12,10 @@ A caller dies through gh_or_die - naming its own words for an unparsed
 answer, where it has them, in its `unparsed` message - or gh_die; it hands
 the failure back through gh_or_reason, the non-dying form, which answers
 (answer, reason), or reacts another way through gh_reason; a caller reacting
-to an unparsed answer apart catches Unparsed above its GhFailed arm. The CI-evidence reads take
-gh api's whole answer, as the bash review noun did while it stood, and read
-it here the way its jq expression did, so an error body GitHub answers with
-is read too. The claim list, the claim create and the claim delete are the
+to an unparsed answer apart catches Unparsed above its GhFailed arm. The
+CI-evidence reads take gh api's whole answer, as the bash review noun did
+while it stood, and read it here the way its jq expression did, so an error
+body GitHub answers with is read too. The claim list, the claim create and the claim delete are the
 three operations the real adapter makes through git rather than gh, as the
 bash adapter's were: a claim is a ref on origin.
 
