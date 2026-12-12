@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.186
+
+The git adapter's tests read an unset config key only as a plain read, in
+the blank-value test, never as a failed one. The base module's tests now
+pin `recorded_base_into`'s death through `base_setting` when a branch
+records no base and git cannot read the global config, in place of a
+repeat of the branch record's unreadable-local-config death. The git
+adapter's `config_regexp_entries` checks git config's no-match exit by its
+named constant. Behaviour is unchanged.
+
 ## 7.3.185
 
 The merge step of `orch.sh branch sync` now checks a conflict and then any
