@@ -449,12 +449,11 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
         die("could not fetch %s from origin - nothing was synced" % base)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
     failure = git.merge_no_edit_at(root, "refs/remotes/origin/" + base)
-    if failure is not None:
-        # A conflict's line names its cause; any other failure is git's.
-        if merge_in_progress(git, root):
-            die("merging origin/%s into %s hit a conflict - the merge is left in progress;"
-                " resolve and commit it, then run orch.sh branch sync --finish"
-                % (base, branch), 3)
-        git_failed(failure)
+    # A conflict's line names its cause; any other failure is git's.
+    if failure is not None and merge_in_progress(git, root):
+        die("merging origin/%s into %s hit a conflict - the merge is left in progress;"
+            " resolve and commit it, then run orch.sh branch sync --finish"
+            % (base, branch), 3)
+    if git_failed(failure):
         die("git could not merge origin/%s into %s" % (base, branch))
     return tip
