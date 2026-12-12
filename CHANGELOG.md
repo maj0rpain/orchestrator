@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.182
+
+The doctor tests for the flow-upstream check's three origin answers - not
+on origin, on origin but untracked, and origin unreachable - are now one
+parametrized test, run for each answer with no upstream and with an
+upstream tracking the base, at implement and at review. Behaviour is
+unchanged.
+
 ## 7.3.181
 
 `breakdown publish` now dies `could not read <path>` when its draft file, or
