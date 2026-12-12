@@ -10,8 +10,8 @@ bash suite's fake orch.sh, and the watcher exec monkeypatched to a recorder.
 ORCH_SH names a stub orch.sh that logs each run: in-process, nothing may run
 it. Assertions are on what a start leaves: its exit status, stderr, the gh
 calls the fake records, the orch calls and the watcher exec recorded, the git
-config and the clone directory. Two end-to-end runs start the entry script as
-a process."""
+config and the clone directory. Three runs start the entry script as a
+process: two end to end, and one that checks the process writes no bytecode."""
 from __future__ import annotations
 
 import os

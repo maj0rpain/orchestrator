@@ -6,7 +6,9 @@ leaves the planning message's whole stack unloaded (#5083). And what every
 hook call loads before its hook says anything: hook.py run as a hook line
 runs it leaves the standard library's slow starters unloaded (#5224), and each
 guard call that allows at once leaves json and its own later branches' modules
-unloaded too, as orch.sh help leaves typing and dataclasses (#5222)."""
+unloaded too, as orch.sh help leaves typing and dataclasses (#5222). Two
+more test the probe helpers themselves: run_entry writes no bytecode, and
+fresh_loaded fails a probe that ends before its report."""
 from __future__ import annotations
 
 import json
@@ -143,7 +145,7 @@ def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(hook_env, hook_re
 
 @pytest.mark.parametrize("exit_call", ["sys.exit(0)", "os._exit(0)"])
 def test_fresh_loaded_fails_a_probe_that_ends_before_its_report(exit_call):
-    code = ("import os\nsys.stderr.write('probe ended early\\n')\nsys.stderr.flush()\n"
+    code = ("import os, sys\nsys.stderr.write('probe ended early\\n')\nsys.stderr.flush()\n"
             + exit_call + "\n")
 
     with pytest.raises(AssertionError, match="probe ended early"):
