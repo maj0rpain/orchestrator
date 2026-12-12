@@ -1275,7 +1275,7 @@ def _stops_ignored_on_leaving(undo: contextlib.ExitStack) -> None:
         undo.callback(signal.signal, sig, signal.SIG_IGN)
 
 
-def _collected(plan: _Plan, runner: Runner) -> None:
+def _collect_then_clean(plan: _Plan, runner: Runner) -> None:
     """Collects the runs (_collect) inside a held_steps whose undo swaps INT
     and TERM to "ignore", then cleans the scratch up, both stops ignored by
     then: the cleanup starts git, so it runs unheld, and no stop can raise
@@ -1313,7 +1313,7 @@ def run(args: List[str], bench_dir: str, runner: Runner = claude_runner) -> int:
         return 1
     try:
         with held_steps(_stops_installed):
-            _collected(plan, runner)
+            _collect_then_clean(plan, runner)
         return 0
     except _Failed as failed:
         _complain(failed)
