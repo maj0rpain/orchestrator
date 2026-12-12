@@ -286,7 +286,6 @@ CLOSING_AND_OPEN = ["close-fixed", "ready-for-agent"]
 
 NOT_OPEN = "orch: issue #2 is not open - finding triage takes open filed findings only\n"
 
-
 NOT_A_FINDING = (
     "orch: issue #2 is not a filed finding - it carries no review:<severity> label for a filed"
     " severity (review:major or review:nit)\n")
