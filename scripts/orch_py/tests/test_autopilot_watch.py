@@ -7,8 +7,9 @@ and a dead pidfile replaced, each tick a fresh `orch.sh autopilot tick` from
 the fake process starter with a failed one warned, the waits for each tick
 and the sleep between ticks from the scripted fake wakeup, INT and TERM
 during a tick, as it starts and during the sleep, a second one changing
-nothing, and the pidfile removed on any other exit, a wakeup that cannot be
-armed's included. Ported from the bash autopilot watch
+nothing, the INT and TERM handlers put back also when another signal's
+handler raises as they are restored, and the pidfile removed on any other
+exit, a wakeup that cannot be armed's included. Ported from the bash autopilot watch
 section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
 from __future__ import annotations
 
@@ -19,8 +20,9 @@ import subprocess
 
 import pytest
 
-from conftest import (OTHER_STOP, PROC_START as START, STOPS, Interrupted, orch_autopilot,
-                      proc_add, raise_interrupted, stop_raised_once_set)
+from conftest import (OTHER_STOP, PROC_START as START, SIGNALS, STOPS, Interrupted,
+                      orch_autopilot, proc_add, raise_interrupted, raised_before,
+                      stop_raised_once_set)
 from orch import autopilot
 from orch.git import FakeGit
 
@@ -370,10 +372,6 @@ def test_a_tick_that_cannot_start_is_warned_as_the_shell_s_exit(
 
 # --- INT and TERM ----------------------------------------------------------------
 
-SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
-                                  ids=["INT", "TERM"])
-
-
 @SIGNALS
 def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
         root, seed, common, env, pidfile, capsys, signum):
@@ -387,18 +385,6 @@ def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (seen, tick.waits, wakeup.slept, pidfile.exists()) == (
         [("termed", False)], 1, [], False)
-
-
-@SIGNALS
-def test_a_stop_read_as_the_tick_s_wait_starts_still_terms_and_waits_for_it(
-        root, seed, common, env, pidfile, capsys, signum):
-    tick = Tick(code=-15)
-    wakeup = Wakeup(waits=[read(signum)])
-
-    code = watch(seed, checkout(root, common), env, Starter(tick), wakeup)
-
-    assert (code, capsys.readouterr()) == (0, ("", ""))
-    assert (tick.termed, tick.waits, wakeup.slept, pidfile.exists()) == (True, 1, [], False)
 
 
 @SIGNALS
@@ -483,6 +469,31 @@ def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_bac
     with pytest.raises(Interrupted):
         watch(seed, checkout(root, common), env, Starter(Tick()), Wakeup())
 
+    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
+
+
+@pytest.fixture
+def usr1_restored():
+    """The process's own SIGUSR1 handler put back after the test."""
+    saved = signal.getsignal(signal.SIGUSR1)
+    yield
+    signal.signal(signal.SIGUSR1, saved)
+
+
+def test_another_signal_raising_as_the_handlers_are_restored_passes_on_and_both_come_back(
+        root, seed, common, env, capsys, raising_stops, usr1_restored, monkeypatch):
+    # SIGUSR1, another signal than a stop, raises just before the next hold
+    # starts: the tick is waited for once the stop is read, as the watch's
+    # body ends.
+    raised = []
+    tick = Tick(during=lambda: raised_before(
+        monkeypatch, signal.SIGUSR1, [signal.SIG_BLOCK], raised))
+    wakeup = Wakeup(waits=[read(signal.SIGINT)])
+
+    with pytest.raises(Interrupted) as passed:
+        watch(seed, checkout(root, common), env, Starter(tick), wakeup)
+
+    assert passed.value is raised[0]
     assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
 
 

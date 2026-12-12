@@ -34,8 +34,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import (Any, Callable, Dict, FrozenSet, Iterator, List, Mapping, NamedTuple, Optional,
-                    Set, Tuple)
+from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mapping, NamedTuple,
+                    Optional, Set, Tuple)
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
@@ -78,7 +78,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)
-from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, stops_held
+from orch.wakeup import STOP_SIGNALS, Wakeup, do_nothing, held_steps
 
 
 # --- the noun -------------------------------------------------------------------
@@ -678,8 +678,9 @@ class Watch:
         """Starts one tick, a fresh `orch.sh autopilot tick` with stdin from
         /dev/null and stdout dropped, held as the tick the watch waits on,
         and waits for it through the wakeup: the stop signals the wait read,
-        the tick still held when it read any, and otherwise the tick's exit
-        status as started reports it."""
+        and the status. When the wait read a stop, the tick is still held
+        and the status is 0; otherwise the status is the tick's exit status
+        as started reports it."""
         tick, status = child_start(self.ap, [orch_sh(), "autopilot", "tick"],
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         if tick is None:
@@ -687,7 +688,7 @@ class Watch:
         self.tick = tick
         stops, returncode = self.wakeup.wait(tick)
         if stops:
-            return stops, status
+            return stops, 0
         self.tick = None
         return stops, exit_status(returncode)
 
@@ -704,25 +705,28 @@ class Watch:
         self.tick.wait()
 
 
-@contextlib.contextmanager
-def stops_recorded() -> Iterator[None]:
-    """Do-nothing INT and TERM handlers while entered, record-and-wake:
-    under an armed wakeup a stop is only written into its pipe, where the
-    next wait reads it, and nothing raises. Leaving restores the previous
-    handlers, in reverse order, also on an exception. Entering and leaving
-    hold INT and TERM back (wakeup.stops_held), each handler's restore kept
-    the moment it is replaced, so a stop that lands between the two steps
-    reaches the handler in place once both have run: recorded as entering
-    ends, raised by a restored handler that raises as leaving ends."""
-    undo = contextlib.ExitStack()
-    try:
-        with stops_held():
-            for signum in STOP_SIGNALS:
-                undo.callback(signal.signal, signum, signal.signal(signum, do_nothing))
-        yield
-    finally:
-        with stops_held():
-            undo.close()
+def stops_recorded() -> ContextManager[None]:
+    """A context of do-nothing INT and TERM handlers while entered,
+    record-and-wake: under an armed wakeup a stop is only written into its
+    pipe, where the next wait reads it, and nothing raises. It is
+    wakeup.held_steps over the two installs, so no frame of its own lies
+    between leaving and held_steps' restore: the handlers are installed
+    under the hold, each restore kept the moment its handler is replaced, so
+    a stop between the two installs is recorded once both are in. Leaving
+    restores the previous handlers, in reverse order, also on an exception,
+    under the hold too, so a stop between the two restores raises only once
+    both are back; the restore is retried until it has run, also when
+    another signal's handler raises during it - but for the points
+    held_steps names, where such a raise can still skip the rest - and the
+    first exception caught then passes on."""
+    return held_steps(_stops_installed)
+
+
+def _stops_installed(undo: contextlib.ExitStack) -> None:
+    """Installs the do-nothing INT and TERM handlers, each previous one's
+    restore on <undo> the moment it is replaced."""
+    for signum in STOP_SIGNALS:
+        undo.callback(signal.signal, signum, signal.signal(signum, do_nothing))
 
 
 def watch_verb(ap: Autopilot, every: int) -> int:

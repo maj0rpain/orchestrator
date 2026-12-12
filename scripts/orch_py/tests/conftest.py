@@ -117,6 +117,43 @@ def kill_recorded(*pids, group=False):
             pass
 
 
+# A test run once for INT and once for TERM, the two stop signals, as signum.
+SIGNALS = pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM],
+                                  ids=["INT", "TERM"])
+
+
+class Interrupted(BaseException):
+    """What a raising stop handler raises, as Python's default INT handler
+    raises KeyboardInterrupt."""
+
+
+def raise_interrupted(signum, frame):
+    raise Interrupted()
+
+
+def raised_before(monkeypatch, signum, hows, raised):
+    """A raising <signum> handler in place, each Interrupted it raises
+    appended to <raised>, in order, and <signum> raised for real just before
+    each of the next pthread_sigmask calls whose how is <hows>' next, in
+    order: one that lands just before a hold starts (SIG_BLOCK) or ends
+    (SIG_UNBLOCK). The caller puts <signum>'s own handler back."""
+    left = list(hows)
+    real = signal.pthread_sigmask
+
+    def record_and_raise(received, frame):
+        raised.append(Interrupted())
+        raise raised[-1]
+
+    def sigmask(how, mask):
+        if left and how == left[0]:
+            left.pop(0)
+            signal.raise_signal(signum)
+        return real(how, mask)
+
+    signal.signal(signum, record_and_raise)
+    monkeypatch.setattr(signal, "pthread_sigmask", sigmask)
+
+
 _TMP_SEQ = 0
 
 
@@ -1241,15 +1278,6 @@ def until(check, bound=5.0):
 STOPS = (signal.SIGINT, signal.SIGTERM)
 # Each stop signal's other one.
 OTHER_STOP = {signal.SIGINT: signal.SIGTERM, signal.SIGTERM: signal.SIGINT}
-
-
-class Interrupted(BaseException):
-    """What a raising stop handler raises, as Python's default INT handler
-    raises KeyboardInterrupt."""
-
-
-def raise_interrupted(signum, frame):
-    raise Interrupted()
 
 
 @pytest.fixture
