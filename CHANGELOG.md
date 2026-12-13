@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.226
+
+Sweeping finished side checkouts - `side-checkout add`, `side-checkout prune`
+and doctor's finished check - now reads the base setting and every branch's
+record once per sweep, not once per side checkout, and takes each checkout's
+branch from the worktree scan instead of running `git symbolic-ref` in it.
+`branch base-sha` reads its branch's record once, not twice. Verdicts, output
+and exit statuses are unchanged.
+
 ## 7.3.225
 
 The merged-PR backstop of `/orchestrator:finish` and the watcher's sweep now
