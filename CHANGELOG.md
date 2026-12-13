@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.224
+
+With `auto-sync` on, a watcher tick no longer lists the open PRs when no open
+`orch:done` issue can take a sync request - every one carries `orch:running`,
+`orch:sync` or `needs-human` - saving one GitHub call per tick while a sync
+session runs or a done issue waits on its human. Such a tick also skips the
+fork-PR notice of the listing it no longer makes; a tick with an issue that
+can take a sync request lists the open PRs once, as before.
+
 ## 7.3.223
 
 `orch.sh verification stop <checkout>` now stops the named checkout's live
