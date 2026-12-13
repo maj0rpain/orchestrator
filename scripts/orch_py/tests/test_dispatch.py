@@ -27,6 +27,7 @@ from conftest import (
     gone,
     origin_clone,
     path_without,
+    plant_raising_modules,
     run_git,
     until,
     verification_records,
@@ -131,9 +132,8 @@ def test_a_converted_verb_runs_with_site_packages_disabled(tmp_path, repo, seed)
     assert (tmp_path / "shim.log").read_text() == "ran\n"
 
 
-@pytest.mark.parametrize("module", ["json.py", "orch.py"])
-def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, seed, module):
-    (repo / module).write_text("import sys\nsys.stderr.write('shadowed\\n')\nsys.exit(7)\n")
+def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, seed):
+    plant_raising_modules(repo)
 
     assert orch_sh(tmp_path, repo, seed, "issue", "labels") == (
         "", "orch: usage: orch.sh issue labels <n>...\n", 1)
