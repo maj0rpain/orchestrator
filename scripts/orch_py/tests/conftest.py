@@ -1236,7 +1236,8 @@ class VerdictReadCounting(FakeGit):
     checkout's finished verdict can make: record_reads, the config_regexp
     reads over the branch records' keys; base_reads, the config_value reads
     of the base setting; and branch_ats. <records_unreadable> answers every
-    record read as an unreadable config does, the base setting still read."""
+    record read as an unreadable config does, the base setting still read.
+    Any test counting reads of the branch records uses its record_reads."""
 
     def __init__(self, *args, records_unreadable=False, **kwargs):
         super().__init__(*args, **kwargs)
