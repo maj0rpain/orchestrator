@@ -69,9 +69,10 @@ ISSUE_JSON_JQ = "{number, title, body, labels: [.labels[].name]}"
 
 # A parent's sub-issues as sub_issues reads them, the bash adapter's jq.
 # GitHub can leave the dependency summary off an issue; its blocker field is then
-# empty rather than a count.
+# empty rather than a count. The close reason is GitHub's state_reason as given,
+# empty where it gives none.
 SUB_ISSUES_JQ = ('.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-                 '\\(.issue_dependencies_summary.blocked_by // "")"')
+                 '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"')
 
 # An issue's authorship as the trust rule reads it - its author's login and
 # authorAssociation, its body's last editor and its title's latest renamer -
@@ -154,13 +155,16 @@ class LabelledBody(NamedTuple):
 
 
 class SubIssue(NamedTuple):
-    """One sub-issue of a parent: its number, OPEN or CLOSED, and the count
-    of its blockers still open - None where GitHub gave no dependency
-    summary, never a stand-in zero."""
+    """One sub-issue of a parent: its number, OPEN or CLOSED, the count of
+    its blockers still open - None where GitHub gave no dependency summary,
+    never a stand-in zero - and its close reason, GitHub's state_reason as
+    given (completed, not_planned, duplicate, or reopened for an issue
+    reopened after a close), "" where GitHub gives none."""
 
     number: int
     state: str
     open_blockers: Optional[int]
+    close_reason: str
 
 
 class ListedPr(NamedTuple):
@@ -611,16 +615,19 @@ def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
 
 
 def parse_sub_issues(text: str) -> List[SubIssue]:
-    """<number><TAB><state><TAB><open blockers> lines, the count empty where
-    GitHub gave no dependency summary; Unparsed on a line that is not one."""
+    """<number><TAB><state><TAB><open blockers><TAB><close reason> lines, the
+    count empty where GitHub gave no dependency summary and the reason, passed
+    through unchecked, empty where GitHub gave none; Unparsed on a line that
+    is not one - any field count but four included, so drift in the query is
+    caught rather than read as no reason."""
     rows = []
     for line in _captured_lines(text):
         fields = line.split("\t")
-        if (len(fields) != 3 or not plain_number(fields[0])
+        if (len(fields) != 4 or not plain_number(fields[0])
                 or not (fields[2] == "" or plain_number(fields[2]))):
             raise Unparsed("gh answered a sub-issue that does not parse: " + line)
-        rows.append(SubIssue(int(fields[0]), fields[1],
-                             int(fields[2]) if fields[2] else None))
+        number, state, blockers, reason = fields
+        rows.append(SubIssue(int(number), state, int(blockers) if blockers else None, reason))
     return rows
 
 

@@ -437,6 +437,14 @@ def _reason(store: str, n: int) -> Optional[str]:
     return read_text(_issue_path(store, n, "reason"))
 
 
+def _state_reason(store: str, n: int) -> str:
+    """Issue #n's close reason in the store at <store> as GitHub's
+    state_reason spells it: not planned as not_planned, completed and
+    duplicate as they are; "" where it has none."""
+    reason = _reason(store, n) or ""
+    return "not_planned" if reason == "not planned" else reason
+
+
 def _duplicate_of_write(store: str, n: int, duplicate_of: int) -> None:
     """The issue a duplicate close of #n named, in the store at <store>."""
     file_write(_issue_path(store, n, "duplicate_of"), "%d\n" % duplicate_of)
@@ -1356,14 +1364,18 @@ class FakeGh:
         return not os.path.exists(_store_path(self.store, "no_sub_issues"))
 
     def sub_issues(self, parent: int) -> List[real.SubIssue]:
-        """The stored sub-issues, in link order, each with its stored state
-        and its count of open blockers."""
+        """The stored sub-issues, in link order, each with its stored state,
+        its count of open blockers and its stored close reason in GitHub's
+        state_reason spelling - not planned as not_planned, completed and
+        duplicate as they are, "" where it has none, as for every open
+        issue."""
         self._failing("adapter_sub_issues")
         stale = self._lagging("adapter_sub_issues")
         if stale is not None:
             return real.parse_sub_issues(stale)
         self._known(parent)
-        return [real.SubIssue(n, _state(self.store, n), self._open_count(n))
+        return [real.SubIssue(n, _state(self.store, n), self._open_count(n),
+                              _state_reason(self.store, n))
                 for n in _sub_issues(self.store, parent)]
 
     def blockers(self, n: int) -> List[int]:
@@ -1731,12 +1743,15 @@ class FakeStore:
     def __init__(self, store: str) -> None:
         self.store = store
 
-    def issue(self, n: int, state: str, *labels: str) -> None:
+    def issue(self, n: int, state: str, *labels: str, reason: str = "") -> None:
         """Issue #n afresh, open or closed, carrying the labels named - no
-        title, body or comments."""
+        title, body or comments - and, where <reason> is given, that close
+        reason: completed, not planned or duplicate; none otherwise."""
         rm_rf_or_raise(_issue_path(self.store, n))
         _state_write(self.store, n, state.upper())
         self.labels(n, *labels)
+        if reason:
+            _reason_write(self.store, n, reason)
 
     def labels(self, n: int, *labels: str) -> None:
         _labels_write(self.store, n, labels)
