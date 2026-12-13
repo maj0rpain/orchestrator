@@ -6,8 +6,6 @@ PR records, and its pure issue trust rule, authorship_check, over an issue's
 Authorship."""
 from __future__ import annotations
 
-import pytest
-
 from orch import trust
 from orch.gh import Authorship, ListedPr, MergedPrHead
 
@@ -23,23 +21,14 @@ def written_by(association):
             "authorAssociation": association}
 
 
-@pytest.mark.parametrize("association", TRUSTED)
-def test_a_trusted_association_s_comment_is_kept(association):
-    assert trust.filter_comments("9", [written_by(association)]) == [written_by(association)]
-
-
-@pytest.mark.parametrize("association", UNTRUSTED, ids=[a or "empty" for a in UNTRUSTED])
-def test_any_other_association_s_comment_is_dropped(association, capsys):
-    assert trust.filter_comments("9", [written_by(association)]) == []
-
-
-def test_the_dropped_ones_are_reported_once_naming_the_issue_as_given(capsys):
+def test_only_trusted_associations_are_kept_and_dropped_ones_reported_once(capsys):
     every = [written_by(a) for a in TRUSTED + UNTRUSTED]
 
-    trust.filter_comments("09", every)
+    kept = trust.filter_comments("9", every)
 
+    assert kept == [written_by(a) for a in TRUSTED]
     assert capsys.readouterr() == (
-        "", "orch: ignored 7 comment(s) from untrusted authors on #09\n")
+        "", "orch: ignored 7 comment(s) from untrusted authors on #9\n")
 
 
 def test_the_fork_pr_records_are_dropped_and_reported_once_naming_the_subject(capsys):

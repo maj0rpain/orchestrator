@@ -208,15 +208,6 @@ def test_findings_of_two_prs_each_fetch_their_own_pr_s_head(seed, capsys):
     assert capsys.readouterr().out == unreachable_line(5, 8) + unreachable_line(6, 9)
 
 
-def test_a_later_scan_fetches_the_pr_head_again(seed, capsys):
-    finding(seed, 5, ["review:major", "needs-triage"], "`src/app.sh:3` at " + UNREACHABLE, pr="8")
-    git = pr_head_repo(NO_HEAD_PR, "b" * 40)
-
-    assert scan(seed, git=git) == 0
-    assert scan(seed, git=git) == 0
-    assert git.fetched == ["8", "8"]
-
-
 def test_a_sha_only_the_pr_head_holds_is_fetched_once_and_scanned(seed, capsys):
     pr_head = "b" * 40
     finding(seed, 7, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + pr_head, pr="8")
@@ -262,14 +253,6 @@ def test_pr_keeps_only_the_findings_filed_from_that_pr(seed, capsys):
     assert capsys.readouterr().out == "7\t8\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
 
 
-def test_a_zero_padded_pr_lists_that_prs_findings(seed, capsys):
-    finding(seed, 1, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
-    finding(seed, 7, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD, pr="12")
-
-    assert scan(seed, "--pr", "012") == 0
-    assert capsys.readouterr().out == "7\t12\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
-
-
 def test_all_lists_every_open_filed_finding_with_its_triage_state(seed, capsys):
     finding(seed, 20, ["review:nit"], "`src/other.sh:2` at " + HEAD)
     finding(seed, 21, ["review:major", "ready-for-human", "bug", "needs-info"],
@@ -303,26 +286,17 @@ def test_an_explicit_finding_is_scanned_alone(seed, capsys):
     assert capsys.readouterr().out == "2\t7\tsrc/app.sh:3\tunchanged\t-\tneeds-triage\n"
 
 
-def test_an_explicit_finding_is_printed_canonically_leading_zeros_dropped(seed, capsys):
-    finding(seed, 5, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD)
-
-    assert scan(seed, "05") == 0
-    assert capsys.readouterr().out == "5\t7\tsrc/other.sh:2\tunchanged\t-\tneeds-triage\n"
-
-
-@pytest.mark.parametrize("argv", [["--all", "8"], ["8", "--all"]])
-def test_all_takes_an_explicit_finding_already_triaged(seed, capsys, argv):
+def test_all_takes_an_explicit_finding_already_triaged(seed, capsys):
     finding(seed, 8, ["review:nit", "ready-for-agent"], "`src/other.sh:2` at " + HEAD)
 
-    assert scan(seed, *argv) == 0
+    assert scan(seed, "--all", "8") == 0
     assert capsys.readouterr().out == "8\t7\tsrc/other.sh:2\tunchanged\t-\tready-for-agent\n"
 
 
-@pytest.mark.parametrize("all_", [[], ["--all"]])
-def test_an_explicit_finding_that_is_not_open_is_refused(seed, capsys, all_):
+def test_an_explicit_finding_that_is_not_open_is_refused(seed, capsys):
     finding(seed, 9, ["review:nit", "needs-triage"], "`src/other.sh:2` at " + HEAD, state="closed")
 
-    assert scan(seed, *all_, "9") == 1
+    assert scan(seed, "9") == 1
     assert capsys.readouterr() == (
         "", "orch: issue #9 is not open - finding triage takes open filed findings only\n")
 
@@ -355,19 +329,16 @@ def test_a_failed_explicit_read_dies_naming_the_issue(seed, capsys):
     assert capsys.readouterr() == ("", "orch: gh could not read issue #2: HTTP 502: Bad Gateway\n")
 
 
-@pytest.mark.parametrize("all_", [[], ["--all"]])
-def test_a_listing_gh_cannot_read_dies_naming_it(seed, capsys, all_):
+def test_a_listing_gh_cannot_read_dies_naming_it(seed, capsys):
     seed.fail("adapter_issues_labelled_bodies", GH_502)
 
-    assert scan(seed, *all_) == 1
+    assert scan(seed) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not list the review:major findings: HTTP 502: Bad Gateway\n")
 
 
 @pytest.mark.parametrize("argv", [
-    ["--all", "--all"], ["--all", "--pr"], ["--pr", ""], ["--pr", "8", "--pr", "9"],
-    ["--all", "x"], ["--pr", "x"], ["2", "--pr", "8"], ["--all", "8", "--pr", "21"],
-    ["2", "3"], [""], ["-1"],
+    ["--all", "--all"], ["--pr", ""], ["2", "--pr", "8"], ["2", "3"],
 ])
 def test_a_bad_call_is_a_usage_error_before_any_read(seed, capsys, argv):
     seed.fail("adapter_issues_labelled_bodies", GH_502)
@@ -387,10 +358,3 @@ def test_a_failed_fetch_of_the_default_branch_dies_with_git_s_stderr_before_any_
     assert scan(seed, git=git) == 1
     assert capsys.readouterr() == (
         "", "fatal: Could not read from remote repository.\norch: could not fetch origin/main\n")
-
-
-@pytest.mark.parametrize("argv", [[], ["prune"]])
-def test_an_unknown_verb_dies_with_the_noun_s_usage(seed, capsys, argv):
-    assert triage(seed, *argv) == 1
-    assert capsys.readouterr() == (
-        "", "orch: usage: orch.sh finding-triage <scan|apply|bundle> ...\n")

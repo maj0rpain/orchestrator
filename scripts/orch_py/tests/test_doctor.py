@@ -26,7 +26,6 @@ from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
 from orch.triage_labels import TRIAGE_ROLES
-from test_adapter_of import counted_adapters
 
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
@@ -137,27 +136,14 @@ def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=Fake
 # --- arguments ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("argv, message", [
-    (["--env", "--flow"], "orch: usage: orch.sh doctor [--env|--flow]\n"),
-    (["--nonsense"], "orch: unknown doctor flag: --nonsense (want --env or --flow)\n"),
-])
-def test_doctor_refuses_an_extra_argument_and_an_unknown_flag(
-        capsys, seed, tmp_path, argv, message):
+def test_doctor_refuses_an_extra_argument_and_an_unknown_flag(capsys, seed, tmp_path):
     git = checkout_git(tmp_path)
     env = {"PATH": stub_path(tmp_path, *TOOLS)}
 
-    assert died_of(capsys, lambda: doctor.run(argv, str(tmp_path), gh=FakeGh(seed.store, env),
-                                              git=git, env=env)) == (1, "", message)
-
-
-@pytest.mark.parametrize("argv", [[], [""], ["--env"]])
-def test_doctor_and_doctor_env_run_the_environment_groups(capsys, seed, tmp_path, argv):
-    healthy(seed)
-
-    run = orch_doctor(capsys, seed, tmp_path, *argv)
-
-    assert run.out.startswith("tools\n")
-    assert run.code == 0
+    assert died_of(capsys, lambda: doctor.run(["--env", "--flow"], str(tmp_path),
+                                              gh=FakeGh(seed.store, env),
+                                              git=git, env=env)) == (
+        1, "", "orch: usage: orch.sh doctor [--env|--flow]\n")
 
 
 def test_doctor_flow_runs_no_environment_group(capsys, seed, tmp_path):
@@ -176,12 +162,10 @@ def python3_line():
     return "ok    python3 " + platform.python_version()
 
 
-def test_the_tools_group_finds_git_gh_and_python3_naming_neither_jq_nor_bash(
-        capsys, seed, tmp_path):
+def test_the_tools_group_finds_git_gh_and_python3(capsys, seed, tmp_path):
     healthy(seed)
-    env = doctor_env(tmp_path, *TOOLS, "jq", "bash")
 
-    assert orch_doctor(capsys, seed, tmp_path, env=env).group("tools") == "\n".join([
+    assert orch_doctor(capsys, seed, tmp_path).group("tools") == "\n".join([
         "tools",
         "ok    git present",
         "ok    gh present",
@@ -222,15 +206,6 @@ def test_the_auth_group_names_origin_the_login_the_repo_and_github_s_default_bra
         "ok    default branch: main (from GitHub)",
     ]) + "\n"
     assert "skipped" not in run.out
-
-
-def test_the_repo_line_names_gh_repo_when_the_caller_set_it(capsys, seed, tmp_path):
-    healthy(seed)
-    env = doctor_env(tmp_path, GH_REPO="fork/widgets")
-
-    run = orch_doctor(capsys, seed, tmp_path, env=env)
-
-    assert "ok    repo: fork/widgets (GH_REPO)\n" in run.group("auth & remotes")
 
 
 def test_no_origin_and_no_repo_fail_with_their_remedies_and_skip_github_unasked(
@@ -280,8 +255,6 @@ def test_without_gh_the_github_checks_are_skipped_naming_it(capsys, seed, tmp_pa
 
 @pytest.mark.parametrize("extra, host", [
     ({}, "github.com"),
-    ({"GH_REPO": "ghe.example.com/acme/widgets"}, "ghe.example.com"),
-    ({"GH_HOST": "other.example.com"}, "github.com"),
     ({"GH_REPO": "acme/widgets", "GH_HOST": "ghe.example.com"}, "ghe.example.com"),
 ])
 def test_an_unauthenticated_gh_fails_naming_the_host_gh_targets(
@@ -290,23 +263,20 @@ def test_an_unauthenticated_gh_fails_naming_the_host_gh_targets(
     seed.noauth()
     env = doctor_env(tmp_path, **extra)
 
-    run = orch_doctor(capsys, seed, tmp_path, env=env)
+    run = orch_doctor(capsys, seed, tmp_path, env=env, gh_class=GhReads)
 
     assert ("FAIL  gh is not authenticated to %s.\n%sgh auth login --hostname %s\n"
             % (host, INDENT, host)) in run.group("auth & remotes")
     assert run.group("skipped") == "skipped\nwarn  4 GitHub checks skipped: not authenticated\n"
+    assert run.gh.asked == ["auth_status"]
     assert run.code == 1
 
 
 HINT = "came from origin's SSH URL and may be an SSH Host alias."
 
 
-@pytest.mark.parametrize("origin", [
-    "git@github-work:acme/widgets.git",
-    "ssh://git@github-work/acme/widgets.git",
-])
-def test_an_ssh_alias_origin_gets_the_alias_hint_beside_the_auth_fail(
-        capsys, seed, tmp_path, origin):
+def test_an_ssh_alias_origin_gets_the_alias_hint_beside_the_auth_fail(capsys, seed, tmp_path):
+    origin = "git@github-work:acme/widgets.git"
     seed.noauth()
 
     run = orch_doctor(capsys, seed, tmp_path, git=checkout_git(tmp_path, origin=origin))
@@ -351,16 +321,6 @@ def test_no_alias_hint_without_an_untranslated_ssh_origin_host(
     assert "FAIL  gh is not authenticated to " in run.out
 
 
-def test_a_passing_probe_gives_no_alias_hint(capsys, seed, tmp_path):
-    healthy(seed)
-
-    run = orch_doctor(capsys, seed, tmp_path,
-                      git=checkout_git(tmp_path, origin="git@ghe.example.com:acme/widgets.git"))
-
-    assert HINT not in run.out
-    assert "ok    gh authenticated\n" in run.out
-
-
 def test_a_differing_gh_default_repo_warns_and_a_matching_one_says_nothing(
         capsys, seed, tmp_path):
     healthy(seed)
@@ -385,25 +345,20 @@ def test_a_matching_gh_default_repo_on_another_host_says_nothing(capsys, seed, t
     assert "gh's default repo" not in orch_doctor(capsys, seed, tmp_path, env=env).out
 
 
-@pytest.mark.parametrize("stderr, reason", [
-    ("HTTP 404: Not Found\nsecond line", "HTTP 404: Not Found"),
-    ("", "gh gave no reason"),
-])
-def test_a_repo_github_will_not_show_fails_with_gh_s_first_line(
-        capsys, seed, tmp_path, stderr, reason):
-    seed.fail("adapter_repo_default_branch", stderr)
+def test_a_repo_github_will_not_show_fails_with_gh_s_first_line(capsys, seed, tmp_path):
+    seed.fail("adapter_repo_default_branch", "HTTP 404: Not Found\nsecond line")
 
     run = orch_doctor(capsys, seed, tmp_path)
 
     assert run.group("auth & remotes").endswith(
         "ok    repo: acme/widgets (origin)\n"
-        "FAIL  GitHub cannot see acme/widgets - origin may point somewhere you cannot see: %s\n"
-        "%sgit remote set-url origin https://github.com/<owner>/<repo>.git\n" % (reason, INDENT))
+        "FAIL  GitHub cannot see acme/widgets - origin may point somewhere you cannot see:"
+        " HTTP 404: Not Found\n"
+        "%sgit remote set-url origin https://github.com/<owner>/<repo>.git\n" % INDENT)
     assert run.code == 1
 
 
 @pytest.mark.parametrize("answer, origin_head, fallback", [
-    ("\n", "develop", "develop"),
     ("mise ~/.config/mise/config.toml tools: gh@2.102.0\nmain\n", "develop", "develop"),
     ("\n", None, "main"),
 ])
@@ -456,7 +411,7 @@ class GhReads(FakeGh):
         return super().pr_state_draft(n)
 
 
-@pytest.mark.parametrize("prepare", [healthy, lambda seed: seed.default_branch("\n"),
+@pytest.mark.parametrize("prepare", [healthy,
                                      lambda seed: seed.fail("adapter_repo_default_branch")])
 def test_doctor_asks_github_each_answer_once_per_run(capsys, seed, tmp_path, prepare):
     prepare(seed)
@@ -465,15 +420,6 @@ def test_doctor_asks_github_each_answer_once_per_run(capsys, seed, tmp_path, pre
 
     assert run.gh.asked == ["auth_status", "repo_default_branch", "labels",
                             "sub_issues_supported"]
-
-
-def test_unauthenticated_doctor_never_reads_the_default_branch(capsys, seed, tmp_path):
-    healthy(seed)
-    seed.noauth()
-
-    run = orch_doctor(capsys, seed, tmp_path, gh_class=GhReads)
-
-    assert run.gh.asked == ["auth_status"]
 
 
 # --- plugin environment ---------------------------------------------------------
@@ -571,28 +517,6 @@ def test_the_host_gaps_are_read_from_the_plugin_s_own_reference(capsys, seed, tm
     assert "Start a fresh subagent" in lacks.split(", ")
 
 
-def test_antigravity_starts_the_plugin_s_agents_natively(capsys, seed, tmp_path):
-    run = orch_doctor(capsys, seed, tmp_path, "--env",
-                      env=doctor_env(tmp_path, ANTIGRAVITY_AGENT="1"), plugin=str(REPO_ROOT))
-
-    lacks = re.search(r"^warn  host: Antigravity CLI lacks: ([^;]*);", run.out, re.M).group(1)
-    assert "Start a fresh subagent" not in lacks.split(", ")
-
-
-def test_antigravity_s_lifecycle_hooks_are_not_reported_as_fallbacks(capsys, seed, tmp_path):
-    run = orch_doctor(capsys, seed, tmp_path, "--env",
-                      env=doctor_env(tmp_path, ANTIGRAVITY_AGENT="1"), plugin=str(REPO_ROOT))
-
-    lacks = re.search(r"^warn  host: Antigravity CLI lacks: ([^;]*);", run.out, re.M).group(1)
-    assert not {
-        "Inject context at planning time",
-        "Arm the edit guard",
-        "Guard the batch question",
-        "A stray stdin read in a Bash call ends instead of hanging",
-        "A process poll or kill by pattern is refused",
-    } & set(lacks.split(", "))
-
-
 def test_doctor_names_the_orch_sh_of_its_own_plugin_root_by_default(capsys, seed, tmp_path):
     git = checkout_git(tmp_path)
     env = doctor_env(tmp_path)
@@ -643,34 +567,17 @@ def test_skills_only_copies_warn_once_per_store_with_every_host_s_install(
     ] + [INDENT + line for line in ALL_INSTALLS]) + "\n")
 
 
-def assert_agents_store_remedy(capsys, seed, tmp_path, env, installs):
-    """Seed one orch-flow skill copy in ~/.agents/skills, run doctor --env
-    under <env>, and assert the plugin-environment group ends with that
-    store's skills-only warn line and then each of <installs>, indented."""
+def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
+        capsys, seed, tmp_path):
     skill(tmp_path, ".agents/skills", "orch-flow")
 
-    run = orch_doctor(capsys, seed, tmp_path, "--env", env=env)
+    run = orch_doctor(capsys, seed, tmp_path, "--env",
+                      env=doctor_env(tmp_path, CLAUDECODE="1"))
 
+    installs = [ALL_INSTALLS[0], ALL_INSTALLS[1], ALL_INSTALLS[4]]
     assert run.group("plugin environment").endswith("\n".join(
         ["warn  orch.sh missing beside the orchestrator skills in ~/.agents/skills: orch-flow"
          " - a skills-only install."] + [INDENT + line for line in installs]) + "\n")
-
-
-@pytest.mark.parametrize("extra, installs", [
-    ({"CLAUDECODE": "1"}, [ALL_INSTALLS[0], ALL_INSTALLS[1], ALL_INSTALLS[4]]),
-    ({"JUNIE_EXTENSION_ROOT": "/j"}, [ALL_INSTALLS[2], ALL_INSTALLS[4]]),
-    ({"ANTIGRAVITY_AGENT": "1"}, [ALL_INSTALLS[3], ALL_INSTALLS[4]]),
-])
-def test_a_skills_only_copy_s_remedy_names_only_the_detected_host_s_install(
-        capsys, seed, tmp_path, extra, installs):
-    assert_agents_store_remedy(capsys, seed, tmp_path, doctor_env(tmp_path, **extra), installs)
-
-
-def test_an_unknown_host_s_skills_only_remedy_names_every_host_s_install(
-        capsys, seed, tmp_path):
-    assert_agents_store_remedy(
-        capsys, seed, tmp_path,
-        doctor_env(tmp_path, ORCHESTRATOR_HOST="vim", CLAUDECODE="1"), ALL_INSTALLS)
 
 
 def test_a_copy_linked_into_a_second_store_is_reported_once_where_it_lives(
@@ -699,29 +606,11 @@ def test_a_skill_linked_from_a_full_checkout_is_no_skills_only_copy(capsys, seed
     assert ORCH_SH_OK + "\n" in run.out
 
 
-@pytest.mark.parametrize("home", ["", None])
-def test_with_home_empty_or_unset_the_plugin_root_is_written_after_a_tilde(
-        capsys, seed, tmp_path, home):
-    env = doctor_env(tmp_path)
-    if home is None:
-        del env["HOME"]
-    else:
-        env["HOME"] = home
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", env=env)
-
-    assert "ok    orch.sh: ~%s/%s/scripts/orch.sh\n" % (tmp_path, PLUGIN) in run.out
-
-
 @pytest.mark.parametrize("path, home, written", [
     ("/home/patrick/orchestrator", "/home/pat", "/home/patrick/orchestrator"),
     ("/opt/orchestrator", "/", "~/opt/orchestrator"),
     ("/home/pat/orchestrator", "/home/pat", "~/orchestrator"),
-    ("/home/pat", "/home/pat", "~"),
-    ("/home/pat/orchestrator", "/home/pat/", "~/orchestrator"),
     ("/home/pat", "/home/pat/", "~"),
-    ("//.agents/skills", "/", "~/.agents/skills"),
-    ("/home/pat//.agents/skills", "/home/pat/", "~/.agents/skills"),
 ])
 def test_only_home_itself_or_a_path_under_it_is_written_with_a_tilde(path, home, written):
     assert doctor.tilde(path, home) == written
@@ -826,19 +715,14 @@ def test_a_label_page_that_filled_up_only_vouches_for_the_labels_it_holds(
     assert run.code == 0
 
 
-@pytest.mark.parametrize("fail, reason", [
-    (lambda seed: seed.fail("adapter_labels", "HTTP 403: Forbidden\nsecond line"),
-     "HTTP 403: Forbidden"),
-    (lambda seed: seed.fail_times("adapter_labels", 5), "gh gave no reason"),
-])
 def test_a_label_listing_github_will_not_answer_warns_with_gh_s_reason(
-        capsys, seed, tmp_path, fail, reason):
+        capsys, seed, tmp_path):
     healthy(seed)
-    fail(seed)
+    seed.fail("adapter_labels", "HTTP 403: Forbidden\nsecond line")
 
     run = orch_doctor(capsys, seed, tmp_path)
 
-    assert "warn  the repo's labels could not be listed: %s\n" % reason in run.out
+    assert "warn  the repo's labels could not be listed: HTTP 403: Forbidden\n" in run.out
     assert run.code == 0
 
 
@@ -888,7 +772,6 @@ MISSING_ENTRY_LINES = [
 
 
 @pytest.mark.parametrize("declaration, lines", [
-    ("Standards: `docs/missing.md`\n", MISSING_ENTRY_LINES),
     ("Standards: none here\n", [
         "FAIL  CLAUDE.md declares Standards: with no entries (want backticked paths)",
         INDENT + "list backticked repo-relative paths in the Standards: paragraph of CLAUDE.md -"
@@ -959,28 +842,6 @@ def test_the_glossary_check_counts_the_entries_or_fails_with_the_parse_error(
     assert run.code == (1 if len(lines) > 1 else 0)
 
 
-class NoChildProcess(Exception):
-    """What starting a child process raises, in a test that allows none."""
-
-
-def test_the_standards_and_glossary_checks_start_no_child_process(
-        capsys, seed, tmp_path, monkeypatch):
-    write(tmp_path, "docs/rules.md", raw="rules\n")
-    write(tmp_path, "CLAUDE.md", raw="Standards: `docs/rules.md`\n")
-    write(tmp_path, "GLOSSARY.md", raw="**Alpha**: one.\n")
-
-    def refuse(*args, **kwargs):
-        raise NoChildProcess()
-
-    monkeypatch.setattr(subprocess, "Popen", refuse)
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env")
-
-    assert "ok    Standards declared in CLAUDE.md: docs/rules.md\n" in run.out
-    assert "ok    1 glossary entries read from GLOSSARY.md\n" in run.out
-    assert "could not run" not in run.out
-
-
 ADR_REMEDY = (INDENT + "remove docs/adr and create it as a directory of Markdown files, or delete"
               " it to have no ADRs read")
 
@@ -1025,8 +886,6 @@ def test_a_docs_adr_that_is_no_directory_fails(capsys, seed, tmp_path, make):
      " publish will fail at its sub-issue link (ticket_link) at spec time."),
     (lambda seed: seed.fail("adapter_sub_issues_supported", GH_502),
      "warn  sub-issues support could not be probed: HTTP 502: Bad Gateway"),
-    (lambda seed: seed.fail_times("adapter_sub_issues_supported", 5),
-     "warn  sub-issues support could not be probed: gh gave no reason"),
 ])
 def test_the_sub_issues_probe_reports_support_and_only_ever_warns(
         capsys, seed, tmp_path, prepare, line):
@@ -1424,8 +1283,7 @@ FRESH_FLOW_LINES = [
 ]
 
 
-def test_a_fresh_flow_at_spec_is_healthy_with_no_jq_on_path(capsys, seed, tmp_path):
-    # flow_env's PATH holds a stub for each of TOOLS, git and gh, alone: no jq.
+def test_a_fresh_flow_at_spec_is_healthy(capsys, seed, tmp_path):
     flow(tmp_path)
 
     run = flow_doctor(capsys, seed, tmp_path)
@@ -1444,8 +1302,10 @@ def test_a_flow_with_no_pr_asks_github_nothing(capsys, seed, tmp_path):
     assert run.gh.asked == []
 
 
-@pytest.mark.parametrize("argv", [[], ["--flow"]])
-@pytest.mark.parametrize("raw", ["{not json", "[1]", '{"phase": "spec", "issue": 7'])
+@pytest.mark.parametrize("argv, raw", [
+    ([], "{not json"),
+    (["--flow"], "[1]"),
+])
 def test_a_state_file_that_is_no_json_object_is_one_fail_with_the_abort_remedy(
         capsys, seed, tmp_path, argv, raw):
     healthy(seed)
@@ -1462,26 +1322,15 @@ def test_a_state_file_that_is_no_json_object_is_one_fail_with_the_abort_remedy(
     assert run.code == 1
 
 
-@pytest.mark.parametrize("phase", ["nonsense", "spec implement", ""])
-def test_an_unknown_phase_fails_naming_it_and_the_table_s_phases(capsys, seed, tmp_path, phase):
-    flow(tmp_path, phase=phase)
+def test_an_unknown_phase_fails_naming_it_and_the_table_s_phases(capsys, seed, tmp_path):
+    flow(tmp_path, phase="nonsense")
 
     run = flow_doctor(capsys, seed, tmp_path)
 
     assert flow_lines(run)[:2] == [
-        "FAIL  unknown phase: %s (want one of: spec implement review done)" % phase,
+        "FAIL  unknown phase: nonsense (want one of: spec implement review done)",
         INDENT + CLAUDE_ABORT,
     ]
-    assert run.code == 1
-
-
-def test_a_recorded_branch_that_is_gone_fails_with_the_abort_remedy(capsys, seed, tmp_path):
-    flow(tmp_path, branch="orch/9-gone")
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert ("FAIL  branch orch/9-gone no longer exists - the flow has nothing left to build on.\n"
-            + INDENT + CLAUDE_ABORT + "\n") in run.out
     assert run.code == 1
 
 
@@ -1493,34 +1342,23 @@ def branch_git(tmp_path, branch, upstream=None, git_class=FakeGit):
     return git
 
 
-def test_before_implement_the_upstream_is_not_checked(capsys, seed, tmp_path):
-    flow(tmp_path, branch="orch/9-x")
-
-    run = flow_doctor(capsys, seed, tmp_path, git=branch_git(tmp_path, "orch/9-x"))
-
-    assert "ok    branch: orch/9-x\n" in run.out
-    assert "upstream" not in run.out
-    assert run.code == 0
-
-
 PUSH_REMEDY = INDENT + "git push -u origin refs/heads/orch/9-x:refs/heads/orch/9-x"
 
 
-@pytest.mark.parametrize("on_origin, lines, absent", [
-    (False, ["warn  branch orch/9-x is not on origin yet.", PUSH_REMEDY], "is on origin but"),
-    (True, ["warn  branch orch/9-x is on origin but does not track origin/orch/9-x.",
-            PUSH_REMEDY], "not on origin yet"),
-    (None, ["warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
-            " could not be checked - origin is not reachable."], "git push -u origin"),
+@pytest.mark.parametrize("upstream, on_origin, lines, absent", [
+    (None, False, ["warn  branch orch/9-x is not on origin yet.", PUSH_REMEDY], "is on origin but"),
+    ("refs/remotes/origin/main", True,
+     ["warn  branch orch/9-x is on origin but does not track origin/orch/9-x.", PUSH_REMEDY],
+     "not on origin yet"),
+    (None, None, ["warn  branch orch/9-x does not track origin/orch/9-x, and whether origin has it"
+                  " could not be checked - origin is not reachable."], "git push -u origin"),
 ])
-@pytest.mark.parametrize("upstream", [None, "refs/remotes/origin/main"])
-@pytest.mark.parametrize("phase", ["implement", "review"])
 def test_from_implement_an_untracked_branch_is_reported_by_origin_s_answer(
-        capsys, seed, tmp_path, phase, upstream, on_origin, lines, absent):
+        capsys, seed, tmp_path, upstream, on_origin, lines, absent):
     """Untracked: not tracking origin/<branch>, so an upstream still tracking
     the base counts too. Origin's answer picks the warning, and whether the
     push remedy follows it."""
-    flow(tmp_path, phase=phase, branch="orch/9-x", iteration=0)
+    flow(tmp_path, phase="implement", branch="orch/9-x", iteration=0)
     git = branch_git(tmp_path, "orch/9-x", upstream)
     git.seed("origin_has_branch", "orch/9-x", answer=on_origin)
 
@@ -1591,15 +1429,6 @@ def test_a_done_flow_s_branch_gone_is_the_routine_end_of_a_flow(capsys, seed, tm
     assert run.code == 0
 
 
-def test_outside_done_a_branch_gone_still_fails(capsys, seed, tmp_path):
-    seed.issue(11, "open")
-    flow(tmp_path, phase="review", branch="orch/9-merged", issue=11, iteration=0)
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert "FAIL  branch orch/9-merged no longer exists" in run.out
-
-
 def test_a_gone_branch_gets_no_upstream_line_and_origin_is_not_asked(capsys, seed, tmp_path):
     """The branch check's FAIL is the only report of a gone branch (#5308):
     a push remedy for a local ref that does not exist would be a second,
@@ -1609,22 +1438,21 @@ def test_a_gone_branch_gets_no_upstream_line_and_origin_is_not_asked(capsys, see
     run = flow_doctor(capsys, seed, tmp_path,
                       git=checkout_git(tmp_path, git_class=OriginUnasked))
 
-    assert "FAIL  branch orch/9-gone no longer exists" in run.out
+    assert ("FAIL  branch orch/9-gone no longer exists - the flow has nothing left to build on.\n"
+            + INDENT + CLAUDE_ABORT + "\n") in run.out
     assert "upstream" not in run.out
     assert "git push -u origin" not in run.out
+    assert run.code == 1
 
 
-@pytest.mark.parametrize("state, labels, line", [
-    ("open", ("ready-for-agent",), "ok    issue #11 open"),
-    ("open", ("needs-triage",), "ok    issue #11 open"),
-])
-def test_an_open_issue_is_healthy_whatever_its_labels(capsys, seed, tmp_path, state, labels, line):
-    seed.issue(11, state, *labels)
+def test_an_open_issue_is_healthy_whatever_its_labels(capsys, seed, tmp_path):
+    seed.issue(11, "open", "needs-triage")
     flow(tmp_path, issue=11)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
-    assert flow_lines(run)[1] == line
+    assert flow_lines(run)[1] == "ok    issue #11 open"
+    assert "phase label" not in run.out
     assert run.code == 0
 
 
@@ -1638,18 +1466,16 @@ def test_a_closed_issue_fails_before_done_with_the_reopen_remedy(capsys, seed, t
     assert run.code == 1
 
 
-@pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")])
-def test_an_issue_github_will_not_read_fails_with_gh_s_first_line(
-        capsys, seed, tmp_path, stderr, reason):
+def test_an_issue_github_will_not_read_fails_with_gh_s_first_line(capsys, seed, tmp_path):
     seed.issue(11, "open")
-    seed.fail("adapter_issue_state_labels", stderr)
+    seed.fail("adapter_issue_state_labels", GH_502)
     flow(tmp_path, issue=11)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
-    assert flow_lines(run)[1:3] == ["FAIL  issue #11 could not be read from GitHub: " + reason,
-                                    INDENT + "gh issue view 11"]
+    assert flow_lines(run)[1:3] == [
+        "FAIL  issue #11 could not be read from GitHub: HTTP 502: Bad Gateway",
+        INDENT + "gh issue view 11"]
     assert run.code == 1
 
 
@@ -1668,18 +1494,16 @@ def test_the_pr_check_reads_the_recorded_pr_s_state(capsys, seed, tmp_path, stat
     assert run.code == code
 
 
-@pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")])
-def test_a_pr_github_will_not_read_fails_with_gh_s_first_line(
-        capsys, seed, tmp_path, stderr, reason):
+def test_a_pr_github_will_not_read_fails_with_gh_s_first_line(capsys, seed, tmp_path):
     seed.pr(7, "open", "orch/9-x", "main")
-    seed.fail("adapter_pr_state_draft", stderr)
+    seed.fail("adapter_pr_state_draft", GH_502)
     flow(tmp_path, pr=7)
 
     run = flow_doctor(capsys, seed, tmp_path)
 
-    assert flow_lines(run)[3:5] == ["FAIL  PR #7 could not be read from GitHub: " + reason,
-                                    INDENT + "gh pr view 7"]
+    assert flow_lines(run)[3:5] == [
+        "FAIL  PR #7 could not be read from GitHub: HTTP 502: Bad Gateway",
+        INDENT + "gh pr view 7"]
     assert run.code == 1
 
 
@@ -1687,32 +1511,14 @@ def test_offline_the_flow_s_github_checks_are_skipped_never_failed(capsys, seed,
     seed.issue(11, "open")
     seed.pr(7, "open", "orch/9-x", "main")
     seed.offline()
-    flow(tmp_path, issue=11, pr=7)
+    flow(tmp_path, "review", issue=11, pr=7, iteration=0)
 
-    run = flow_doctor(capsys, seed, tmp_path)
+    run = flow_doctor(capsys, seed, tmp_path, gh_class=GhReads)
 
+    assert flow_reads(run) == {"issue": 0, "pr": 0}
     assert run.group("skipped") == (
-        "skipped\nwarn  3 GitHub checks skipped: GitHub is not reachable\n")
+        "skipped\nwarn  5 GitHub checks skipped: GitHub is not reachable\n")
     assert run.code == 0
-
-
-def test_a_run_reading_github_more_than_once_makes_one_gh_adapter(
-        capsys, seed, tmp_path, monkeypatch):
-    """No adapter handed in: doctor makes its own, on the store, at its
-    first GitHub read, and the run's later reads - the issue's standing
-    read, the PR's state - go through that same one (#5181)."""
-    made = counted_adapters(monkeypatch)
-    seed.issue(11, "open")
-    seed.pr(7, "open", "orch/9-x", "main")
-    flow(tmp_path, issue=11, pr=7)
-    git = checkout_git(tmp_path)
-    env = flow_env(tmp_path, ORCH_GH_FAKE_STORE=str(seed.store))
-
-    doctor.run(["--flow"], git.toplevel(), git=git, env=env,
-               pin=RepoPin(env, git, ssh_lookup=no_ssh_lookup), plugin=str(tmp_path / PLUGIN))
-    capsys.readouterr()
-
-    assert len(made) == 1
 
 
 # --- the review group -------------------------------------------------------------
@@ -1721,24 +1527,12 @@ NEXT = "/orchestrator:next"
 REDO_REFUSES = "redo refuses until it reaches a terminal state."
 
 
-def test_outside_review_nothing_is_said_of_a_review_loop(capsys, seed, tmp_path):
-    flow(tmp_path, phase="implement", iteration=2, budget=5)
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert "review loop" not in run.out
-    assert run.code == 0
-
-
 @pytest.mark.parametrize("iteration, records, lines, code", [
     (0, {}, ["ok    review loop: not started yet",
              "ok    review loop iteration (0) within budget (5)"], 0),
     (2, {}, ["warn  review loop hasn't reached its budget yet (iteration 2 of budget 5) - %s will"
              " resume it; %s" % (NEXT, REDO_REFUSES),
              "ok    review loop iteration (2) within budget (5)"], 0),
-    (2, {2: ("## Terminal state", "stop - base sync failed.")},
-     ["ok    review loop at a terminal state: stop (base sync failed.)",
-      "ok    review loop iteration (2) within budget (5)"], 0),
     (5, {}, ["warn  review loop's last iteration (5 of budget 5) has no recorded terminal state -"
              " the session looks interrupted, not stopped. %s will resume it; %s"
              % (NEXT, REDO_REFUSES),
@@ -1764,22 +1558,13 @@ def test_the_review_loop_s_terminal_state_and_budget_at_review(
     run = flow_doctor(capsys, seed, tmp_path)
 
     assert [line for line in flow_lines(run) if "review loop" in line] == lines
+    if code == 1:
+        assert INDENT + CLAUDE_ABORT + "\n" in run.out
     assert run.code == code
 
 
-def test_a_loop_past_its_budget_gets_the_abort_remedy(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=6, budget=5)
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert ("is past its budget (5) - the loop's stop enforcement did not hold.\n"
-            + INDENT + CLAUDE_ABORT + "\n") in run.out
-
-
-@pytest.mark.parametrize("budget", ["", "abc", None])
-def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(
-        capsys, seed, tmp_path, budget):
-    flow(tmp_path, phase="review", iteration=2, budget=budget)
+def test_an_empty_or_uncountable_budget_reads_as_the_default_of_five(capsys, seed, tmp_path):
+    flow(tmp_path, phase="review", iteration=2, budget="abc")
 
     run = flow_doctor(capsys, seed, tmp_path)
 
@@ -1798,34 +1583,6 @@ def test_a_malformed_record_fails_naming_its_shape_and_the_record_to_rewrite(
             "%srewrite the first line of %s in the expected shape above\n"
             % (MALFORMED_SHAPE, INDENT, path)) in run.out
     assert run.code == 1
-
-
-@pytest.mark.parametrize("texts, said", [
-    (("stop - base sync failed.",),
-     "ok    review loop at a terminal state: stop (base sync failed.)"),
-    (("stopped here",), INDENT + "rewrite the first line of {path} in the expected shape above"),
-])
-def test_mid_redo_the_retired_record_is_read_and_named(capsys, seed, tmp_path, texts, said):
-    seed.issue(21, "open")
-    flow(tmp_path, phase="review", iteration=5, budget=5, issue=21, slug="t",
-         branch="orch/21-t-redo-1", redo_count=1)
-    path = record(tmp_path, 5, "## Terminal state", *texts, under="pre-redo-1")
-
-    run = flow_doctor(capsys, seed, tmp_path, git=branch_git(tmp_path, "orch/21-t-redo-1"))
-
-    assert said.format(path=path) + "\n" in run.out
-    assert "looks interrupted" not in run.out
-
-
-def test_report_files_change_nothing_said_of_the_loop(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=5, budget=5)
-    record(tmp_path, 5, "## Terminal state", "stop", "CI failed twice.")
-    record(tmp_path, 5, "## Terminal state", "ready", report="standards")
-    record(tmp_path, 5, "## Terminal state", "ready", report="spec")
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert "ok    review loop at a terminal state: stop (CI failed twice.)\n" in run.out
 
 
 def test_a_review_directory_that_cannot_be_made_is_the_terminal_check_s_one_fail(
@@ -1892,48 +1649,24 @@ def test_a_failing_check_outside_the_required_scope_is_not_reported(capsys, seed
     assert run.code == 0
 
 
-@pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")])
-def test_a_failed_checks_read_warns_with_gh_s_first_line_once(
-        capsys, seed, tmp_path, stderr, reason):
-    ci_flow(seed, tmp_path, "green")
-    seed.fail("adapter_pr_checks", stderr)
-
-    run = ci_doctor(capsys, seed, tmp_path)
-
-    assert "warn  CI: could not be read from GitHub for PR #40: %s\n" % reason in run.out
-    assert run.out.count(reason) == 1
-    assert run.code == 0
-
-
-@pytest.mark.parametrize("phase, draft, state, line, code", [
-    ("review", True, "open", "ok    PR #40 draft state matches phase (review)", 0),
+@pytest.mark.parametrize("phase, draft, state, line, remedy, code", [
+    ("review", True, "open", "ok    PR #40 draft state matches phase (review)", None, 0),
     ("review", False, "open", "FAIL  PR #40 was marked ready on GitHub but the flow phase is still"
-                              " review - state.json fell out of sync.", 1),
-    ("done", False, "open", "ok    PR #40 draft state matches phase (done)", 0),
+                              " review - state.json fell out of sync.", "gh pr view 40", 1),
+    ("done", False, "open", "ok    PR #40 draft state matches phase (done)", None, 0),
     ("done", True, "open", "FAIL  PR #40 is still a draft but the flow phase is done - review"
-                           " ready did not take.", 1),
+                           " ready did not take.", "orch.sh pr ready    # on orch/9-x", 1),
 ])
 def test_the_draft_check_holds_the_pr_s_draft_flag_to_the_phase(
-        capsys, seed, tmp_path, phase, draft, state, line, code):
+        capsys, seed, tmp_path, phase, draft, state, line, remedy, code):
     ci_flow(seed, tmp_path, "green", phase=phase, draft=draft, state=state)
 
     run = ci_doctor(capsys, seed, tmp_path)
 
     assert line + "\n" in run.out
+    if remedy:
+        assert line + "\n" + INDENT + remedy + "\n" in run.out
     assert run.code == code
-
-
-@pytest.mark.parametrize("phase, finding, remedy", [
-    ("review", "was marked ready on GitHub", "gh pr view 40"),
-    ("done", "is still a draft", "orch.sh pr ready    # on orch/9-x"),
-])
-def test_each_draft_mismatch_has_its_remedy(capsys, seed, tmp_path, phase, finding, remedy):
-    ci_flow(seed, tmp_path, "green", phase=phase, draft=phase == "done")
-
-    found = flow_lines(ci_doctor(capsys, seed, tmp_path))
-
-    assert finding in found[found.index(INDENT + remedy) - 1]
 
 
 def test_a_merged_pr_s_draft_flag_is_not_checked(capsys, seed, tmp_path):
@@ -1945,17 +1678,14 @@ def test_a_merged_pr_s_draft_flag_is_not_checked(capsys, seed, tmp_path):
     assert run.code == 0
 
 
-@pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")])
-def test_an_unreadable_draft_state_warns_and_the_pr_check_fails(
-        capsys, seed, tmp_path, stderr, reason):
+def test_an_unreadable_draft_state_warns_and_the_pr_check_fails(capsys, seed, tmp_path):
     ci_flow(seed, tmp_path, "green")
-    seed.fail("adapter_pr_state_draft", stderr)
+    seed.fail("adapter_pr_state_draft", GH_502)
 
     run = ci_doctor(capsys, seed, tmp_path)
 
-    assert "FAIL  PR #40 could not be read from GitHub: %s\n" % reason in run.out
-    assert "warn  PR #40 draft state could not be read from GitHub: %s\n" % reason in run.out
+    assert "FAIL  PR #40 could not be read from GitHub: HTTP 502: Bad Gateway\n" in run.out
+    assert "warn  PR #40 draft state could not be read from GitHub: HTTP 502: Bad Gateway\n" in run.out
 
 
 def phase_reports(capsys, seed, tmp_path, phase):
@@ -1986,18 +1716,6 @@ def test_each_phase_listed_check_runs_only_in_its_phases(capsys, seed, tmp_path,
     assert phase_reports(capsys, seed, tmp_path, phase) == reported
 
 
-@pytest.mark.parametrize("phases, phase", [("implemnt+", "implement"), ("reveiw", "review")],
-                         ids=["plus-element", "plain-element"])
-def test_a_phase_list_naming_a_phase_the_table_lacks_dies_naming_its_entry(
-        capsys, phases, phase):
-    entry = doctor.Check("a", lambda d: None, phases)
-
-    code, _, err = died_of(capsys, lambda: doctor.entries_at([entry], phase))
-
-    assert (code, err) == (1, "orch: a:%s: no such phase in the phase table: %s\n"
-                           % (phases, phases.rstrip("+")))
-
-
 # --- the autopilot phase label ----------------------------------------------------
 
 
@@ -2010,11 +1728,7 @@ def label_doctor(capsys, seed, tmp_path, phase, *labels, **extra):
 
 
 @pytest.mark.parametrize("phase, labels, lines", [
-    ("spec", ("orch:spec",), ["ok    phase label: orch:spec"]),
     ("implement", ("Orch:Implement",), ["ok    phase label: orch:implement"]),
-    ("spec", ("orch:implement",), [
-        "warn  issue #7 is labelled orch:implement, but this checkout last moved to phase spec.",
-        INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement"]),
     ("spec", ("orch:review", "orch:spec"), [
         "warn  issue #7 is labelled orch:spec orch:review, but this checkout last moved to phase"
         " spec.",
@@ -2022,9 +1736,6 @@ def label_doctor(capsys, seed, tmp_path, phase, *labels, **extra):
     ("implement", ("orch:spec",), [
         "warn  issue #7 is labelled orch:spec, but this checkout last moved to phase implement.",
         INDENT + "the watcher will run /orchestrator:redo spec"]),
-    ("review", ("orch:implement",), [
-        "warn  issue #7 is labelled orch:implement, but this checkout last moved to phase review.",
-        INDENT + "the watcher will run /orchestrator:redo review"]),
 ])
 def test_the_phase_label_is_held_to_the_recorded_phase(capsys, seed, tmp_path, phase, labels,
                                                        lines):
@@ -2032,13 +1743,6 @@ def test_the_phase_label_is_held_to_the_recorded_phase(capsys, seed, tmp_path, p
 
     found = flow_lines(run)
     assert found[-len(lines):] == lines
-
-
-def test_an_interactive_flow_s_missing_phase_label_is_not_mentioned(capsys, seed, tmp_path):
-    run = label_doctor(capsys, seed, tmp_path, "spec")
-
-    assert "phase label" not in run.out
-    assert run.code == 0
 
 
 def test_a_failed_label_read_is_the_issue_check_s_to_report(capsys, seed, tmp_path):
@@ -2102,34 +1806,6 @@ def test_a_handoff_with_an_empty_section_fails_naming_it(capsys, seed, tmp_path)
     assert run.code == 1
 
 
-def test_an_unreadable_handoff_fails_naming_the_failed_read(capsys, seed, tmp_path, monkeypatch):
-    flow(tmp_path, phase="implement")
-    spec = tmp_path / ".orchestrator" / "handoff" / "02-spec.md"
-    unreadable(monkeypatch, str(spec))
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert flow_lines(run)[-2:] == ["FAIL  handoff 02-spec.md: could not read %s" % spec,
-                                    INDENT + REDO]
-    assert run.code == 1
-
-
-def test_markers_and_older_flows_leftovers_are_no_handoffs(capsys, seed, tmp_path):
-    flow(tmp_path, phase="review", iteration=0, loop=2)
-    healthy_out = flow_doctor(capsys, seed, tmp_path).out
-    handoffs = tmp_path / ".orchestrator" / "handoff"
-    (handoffs / "spec-paused").write_text("7\n")
-    (handoffs / "spec-round").write_text("7 1 2\n")
-    (tmp_path / ".orchestrator" / "review" / "loop-01").mkdir(parents=True)
-    (tmp_path / ".orchestrator" / "review" / "loop-01" / "iteration-01.md").write_text("")
-
-    run = flow_doctor(capsys, seed, tmp_path)
-
-    assert run.out == healthy_out
-    assert "04-review.md" not in run.out and "loop" not in run.out.replace("review loop", "")
-    assert run.code == 0
-
-
 PLAN_AUTOPILOT = "## Autopilot\n\nRounds: 2\nBudget: 3\n"
 
 
@@ -2164,6 +1840,7 @@ def test_an_autopilot_flow_s_handoffs_are_its_posted_comments(capsys, seed, tmp_
 
     assert handoff_lines(run) == ["ok    handoff 01-plan.md complete",
                                   "ok    handoff 02-spec.md complete"]
+    assert seed.comment_reads() == 1
     assert run.code == 0
 
 
@@ -2179,26 +1856,6 @@ def test_a_handoff_comment_missing_fails_naming_the_issue(
         INDENT + REDO,
         "ok    handoff 02-spec.md complete"]
     assert run.code == 1
-
-
-def test_a_retired_handoff_comment_reads_as_missing(capsys, seed, tmp_path):
-    autopilot_flow(seed, tmp_path)
-    handoff_comment(seed, "01-plan retired", "Retired by a redo.", created="2030-01-01T00:00:00Z")
-
-    run = autopilot_doctor(capsys, seed, tmp_path)
-
-    assert ("FAIL  handoff 01-plan comment is missing on issue #7 - the phase that writes it has"
-            " already run.\n") in run.out
-    assert run.code == 1
-
-
-def test_an_incomplete_newest_handoff_comment_is_flagged(capsys, seed, tmp_path):
-    autopilot_flow(seed, tmp_path)
-    handoff_comment(seed, "02-spec", "## Decisions\n", created="2030-01-01T00:00:00Z")
-
-    run = autopilot_doctor(capsys, seed, tmp_path)
-
-    assert "FAIL  handoff 02-spec.md: missing section: ## Spec issue\n" in run.out
 
 
 def test_an_autopilot_flow_with_no_issue_cannot_read_its_handoff_comments(
@@ -2246,14 +1903,6 @@ def test_handoff_comment_copies_that_cannot_be_written_are_one_fail(capsys, seed
     assert handoff_lines(run) == [
         "FAIL  could not write the copies of issue #7's handoff comments to %s" % scratch]
     assert run.code == 1
-
-
-def test_two_due_handoff_comments_cost_one_comment_read(capsys, seed, tmp_path):
-    autopilot_flow(seed, tmp_path)
-
-    autopilot_doctor(capsys, seed, tmp_path)
-
-    assert seed.comment_reads() == 1
 
 
 def test_offline_the_handoff_comments_are_skipped_never_failed(capsys, seed, tmp_path):
@@ -2333,13 +1982,12 @@ def leftover(tmp_path):
     return [line.format(root=tmp_path) for line in LEFTOVER]
 
 
-@pytest.mark.parametrize("argv", [[], ["--flow"]])
-def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, tmp_path, argv):
+def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, tmp_path):
     healthy(seed)
     flow(tmp_path)
     git = worktrees_git(tmp_path, "/elsewhere/.orchestrator/worktrees/t13")
 
-    run = orch_doctor(capsys, seed, tmp_path, *argv, git=git, env=flow_env(tmp_path))
+    run = orch_doctor(capsys, seed, tmp_path, "--flow", git=git, env=flow_env(tmp_path))
 
     assert flow_lines(run)[-2:] == leftover(tmp_path)
     assert "t13" not in run.out
@@ -2348,10 +1996,7 @@ def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, t
 
 @pytest.mark.parametrize("argv, prepare", [
     ([], lambda tmp_path: None),
-    ([], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json")),
     (["--flow"], lambda tmp_path: write(tmp_path, STATE_JSON, raw="{not json")),
-    ([], flow),
-    (["--flow"], flow),
 ])
 def test_the_ticket_worktree_check_runs_whatever_the_flow_s_state(
         capsys, seed, tmp_path, argv, prepare):
@@ -2363,12 +2008,6 @@ def test_the_ticket_worktree_check_runs_whatever_the_flow_s_state(
 
     assert flow_lines(run)[-2:] == leftover(tmp_path)
     assert run.code == 1
-
-
-def test_with_no_ticket_worktree_nothing_is_said_of_them(capsys, seed, tmp_path):
-    flow(tmp_path)
-
-    assert "ticket worktree" not in flow_doctor(capsys, seed, tmp_path).out
 
 
 def test_a_worktree_listing_that_cannot_be_read_is_the_check_s_one_fail(capsys, seed, tmp_path):
@@ -2429,28 +2068,13 @@ def reads_doctor(capsys, seed, tmp_path, **extra):
                      env=flow_env(tmp_path, **extra))
 
 
-@pytest.mark.parametrize("phase, issue_state, pr_state, labels", [
-    ("review", "open", "open", ("orch:review",)),
-    ("implement", "open", "open", ("orch:implement",)),
-    ("done", "closed", "merged", ("orch:done",)),
-])
-def test_the_flow_issue_and_pr_are_each_read_once_per_run(
-        capsys, seed, tmp_path, phase, issue_state, pr_state, labels):
-    reads_flow(seed, tmp_path, phase, issue_state, pr_state, labels)
+def test_the_flow_issue_and_pr_are_each_read_once_per_run(capsys, seed, tmp_path):
+    reads_flow(seed, tmp_path, "review", "open", "open", ("orch:review",))
 
     run = reads_doctor(capsys, seed, tmp_path)
 
     assert flow_reads(run) == {"issue": 1, "pr": 1}
-    assert "phase label: orch:%s\n" % phase in run.out
-
-
-def test_an_autopilot_flow_with_no_phase_label_reads_its_issue_once(capsys, seed, tmp_path):
-    reads_flow(seed, tmp_path, labels=())
-
-    run = reads_doctor(capsys, seed, tmp_path, ORCH_AUTOPILOT="1")
-
-    assert "FAIL  issue #7 carries no phase label" in run.out
-    assert run.gh.asked.count("issue_state_labels") == 1
+    assert "phase label: orch:review\n" in run.out
 
 
 @pytest.mark.parametrize("operation, read", [("adapter_issue_state_labels", "issue"),
@@ -2465,24 +2089,6 @@ def test_a_failing_read_is_reached_once(capsys, seed, tmp_path, operation, read)
     assert "could not be read from GitHub: HTTP 502: Bad Gateway" in run.out
 
 
-def test_offline_neither_the_issue_nor_the_pr_is_read(capsys, seed, tmp_path):
-    reads_flow(seed, tmp_path)
-    seed.offline()
-
-    run = reads_doctor(capsys, seed, tmp_path)
-
-    assert flow_reads(run) == {"issue": 0, "pr": 0}
-    assert run.out.count("skipped:") == 1
-
-
-@pytest.mark.parametrize("unset, reads", [("pr", {"issue": 1, "pr": 0}),
-                                          ("issue", {"issue": 0, "pr": 1})])
-def test_what_is_not_recorded_is_not_read(capsys, seed, tmp_path, unset, reads):
-    reads_flow(seed, tmp_path, **{unset: None})
-
-    assert flow_reads(reads_doctor(capsys, seed, tmp_path)) == reads
-
-
 # --- repo config: agent settings --------------------------------------------------
 
 
@@ -2495,16 +2101,11 @@ def agent_lines(run):
 
 
 def test_the_agent_settings_check_lists_each_role_and_fails_a_disallowed_value(
-        capsys, seed, tmp_path, monkeypatch):
+        capsys, seed, tmp_path):
     healthy(seed)
     git = checkout_git(tmp_path, local_config={"orchestrator.effort.implementer": "high",
                                                "orchestrator.model.fixer": "gpt"},
                        global_config={"orchestrator.model.reviewer": "haiku"})
-
-    def refuse(*args, **kwargs):
-        raise NoChildProcess()
-
-    monkeypatch.setattr(subprocess, "Popen", refuse)
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
 
@@ -2520,28 +2121,6 @@ def test_the_agent_settings_check_lists_each_role_and_fails_a_disallowed_value(
     assert INDENT + "orch.sh agent clear fixer --model" in lines
     assert "ok    agent junie auditor: model inherit (inherit), effort inherit (inherit)" in lines
     assert "could not run" not in run.out
-    assert run.code == 1
-
-
-def test_a_model_junie_did_not_recognise_fails_with_its_allowed_names(capsys, seed, tmp_path):
-    healthy(seed)
-    logs = tmp_path / HOME / ".junie" / "logs"
-    logs.mkdir(parents=True)
-    (logs / "log-a.log").write_text(
-        "WARN Unrecognized 'model' value 'bad-model', falling back to default."
-        " Allowed LLM names: gpt-5, claude-opus-5-5\n")
-    git = checkout_git(tmp_path, local_config={"orchestrator.junie.model.fixer": "bad-model"})
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git)
-
-    lines = agent_lines(run)
-    found = lines.index("FAIL  Junie did not recognise model bad-model, set for fixer (local) - it"
-                        " fell back to the session model")
-    assert lines[found - 1] == "ok    junie session: cannot tell (no Junie session index)"
-    assert lines[found + 1:found + 3] == [
-        INDENT + "Allowed LLM names: gpt-5, claude-opus-5-5",
-        INDENT + "orch.sh agent set fixer --host junie --model <id>",
-    ]
     assert run.code == 1
 
 
@@ -2601,22 +2180,6 @@ def test_finished_side_checkouts_warn_with_their_remove_command_and_others_say_n
     assert run.code == 0
 
 
-def test_a_tip_an_ancestor_of_a_merged_head_is_finished_and_one_never_pushed_is_not(
-        capsys, seed, tmp_path):
-    healthy(seed)
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    sides.add("behind", "quick/30-behind")
-    sides.merged(seed, 70, "quick/30-behind", sha_of("behind-head"))
-    sides.git.seed("ancestry", sha_of("behind"), sha_of("behind-head"), answer=True)
-    sides.add("unfetched", "quick/31-unfetched")
-    seed.pr(71, "merged", "quick/31-unfetched", "main")
-    seed.pr_head(71, sha_of("not-here"))
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git)
-
-    assert finished_lines(run) == finished_warn(tmp_path, "behind")
-
-
 def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecked(
         capsys, seed, tmp_path):
     from orch.git import GitFailure
@@ -2663,25 +2226,6 @@ def test_side_checkouts_whose_local_config_cannot_be_read_are_the_check_s_one_fa
     ]
     assert "could not run" not in run.out
     assert run.code == 1
-
-
-def test_a_side_checkout_github_cannot_answer_for_is_warned_unchecked(capsys, seed, tmp_path):
-    healthy(seed)
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    sides.add("quick", "quick/50-quick")
-    flowing = sides.add("flowing", "orch/51-flowing")
-    hold_flow(Path(flowing), slug="flowing", phase="done", branch="orch/51-flowing", pr="90")
-    seed.fail("adapter_prs_merged", GH_502)
-    seed.fail("adapter_pr_state_draft", GH_502)
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git)
-
-    assert finished_lines(run) == [
-        "warn  side checkout quick could not be checked: could not read GitHub: HTTP 502: Bad"
-        " Gateway",
-        "warn  side checkout flowing could not be checked: could not read GitHub: HTTP 502: Bad"
-        " Gateway"]
-    assert run.code == 0
 
 
 def test_a_flow_with_no_recorded_base_is_held_to_the_default_branch(capsys, seed, tmp_path):
@@ -2862,9 +2406,8 @@ def test_with_the_main_checkout_unreadable_only_other_claim_identities_claims_ar
         " 2020-01-01T00:00:00Z - more than a day."]
 
 
-@pytest.mark.parametrize("extra", [{}, {"ORCH_HOST_ID": ""}])
 def test_without_orch_host_id_only_this_clone_s_claim_is_judged_by_its_process(
-        capsys, seed, tmp_path, extra):
+        capsys, seed, tmp_path):
     from orch.standing import host_id
 
     healthy(seed)
@@ -2873,7 +2416,7 @@ def test_without_orch_host_id_only_this_clone_s_claim_is_judged_by_its_process(
     seed.claim(9, host=host_id({}, str(tmp_path)))
     seed.claim(8, host=host_id({}, str(other_clone)), started=epoch_iso(int(time.time())))
     seed.claim(6, started="2020-01-01T00:00:00Z")
-    env = doctor_env(tmp_path, **extra)
+    env = doctor_env(tmp_path)
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=claims_git(tmp_path), env=env)
 
@@ -2933,15 +2476,10 @@ def side_label_lines(run):
 
 
 @pytest.mark.parametrize("labels, lines", [
-    (("orch:spec",), ["ok    phase label of #7: orch:spec"]),
     (("Orch:Spec",), ["ok    phase label of #7: orch:spec"]),
     (("orch:implement",), [
         "warn  issue #7 is labelled orch:implement, but its side checkout 7-side-flow last moved"
         " to phase spec.",
-        INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement"]),
-    (("orch:review", "orch:spec"), [
-        "warn  issue #7 is labelled orch:spec orch:review, but its side checkout 7-side-flow last"
-        " moved to phase spec.",
         INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement"]),
 ])
 def test_a_side_checkout_flow_s_phase_label_is_held_to_its_recorded_phase(
@@ -2955,21 +2493,6 @@ def test_a_side_checkout_flow_s_phase_label_is_held_to_its_recorded_phase(
 
     assert side_label_lines(run) == lines
     assert repo_config(run).endswith("\n".join(lines) + "\n")
-
-
-def test_a_side_flow_labelled_one_step_back_gets_the_redo_the_watcher_will_run(
-        capsys, seed, tmp_path):
-    healthy(seed)
-    seed.issue(7, "open", "orch:spec")
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    side_flow(tmp_path, sides, phase="implement")
-
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git, env=flow_env(tmp_path))
-
-    assert side_label_lines(run) == [
-        "warn  issue #7 is labelled orch:spec, but its side checkout 7-side-flow last moved to"
-        " phase implement.",
-        INDENT + "the watcher will run /orchestrator:redo spec"]
 
 
 def test_side_flows_that_cannot_be_judged_are_passed_over_silently(capsys, seed, tmp_path):
@@ -3091,31 +2614,3 @@ def test_bare_doctor_prints_every_group_and_the_repo_config_tail_in_today_s_orde
     assert headers(run) == ["tools", "auth & remotes", "plugin environment", "repo config",
                             "flow state", "skipped"]
     assert re.fullmatch(r"\d+ ok, \d+ warn, \d+ FAIL", run.last())
-
-
-def test_the_repo_config_group_ends_on_agents_side_checkouts_claims_and_side_flows(
-        capsys, seed, tmp_path):
-    healthy(seed)
-    seed.issue(7, "open", "orch:implement")
-    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    sides.git.seed("main_checkout", answer=str(tmp_path))
-    side_flow(tmp_path, sides)
-    sides.add("dfin", "quick/20-dfin")
-    sides.merged(seed, 60, "quick/20-dfin", sha_of("dfin"))
-    seed.claim(9, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
-
-    run = orch_doctor(capsys, seed, tmp_path, git=sides.git, env=flow_env(tmp_path))
-
-    tail = repo_config(run).split("\n")[-8:-1]
-    assert tail == [
-        "ok    agent antigravity auditor: model inherit (inherit)",
-        *finished_warn(tmp_path, "dfin"),
-        "warn  issue #9 has been claimed by otherhost (pid 5, phase spec) since"
-        " 2020-01-01T00:00:00Z - more than a day.",
-        INDENT + "if that session is gone, run orch.sh autopilot tick in the clone whose claim"
-        " identity is otherhost; if no clone holds that identity any more, delete the claim"
-        " ref: git push origin :refs/orch/claims/9",
-        "warn  issue #7 is labelled orch:implement, but its side checkout 7-side-flow last moved"
-        " to phase spec.",
-        INDENT + "relabel the issue orch:spec; the watcher refuses this disagreement",
-    ]

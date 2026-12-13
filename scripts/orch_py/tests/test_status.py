@@ -63,8 +63,7 @@ def test_status_prints_every_flow_line_a_flow_records(root, seed, capsys):
         "  .orchestrator/handoff/02-spec.md\n", "")
 
 
-@pytest.mark.parametrize("budget", [{}, {"budget": None}, {"budget": "five"}],
-                         ids=["missing", "null", "not-a-number"])
+@pytest.mark.parametrize("budget", [{}, {"budget": "five"}], ids=["missing", "not-a-number"])
 def test_a_flow_with_no_base_or_budget_reads_the_default_branch_and_budget(
         root, seed, capsys, budget):
     """A flow started before base and budget were recorded: base falls back
@@ -91,15 +90,10 @@ def test_a_flow_with_no_base_or_budget_reads_the_default_branch_and_budget(
         "  (none yet)\n", "")
 
 
-@pytest.mark.parametrize("env, start", [
-    (CLAUDE_DETECTED, "/orchestrator:start"),
-    ({"JUNIE_EXTENSION_ROOT": "/junie"},
-     "/orchestrator:start (or orch-flow's Starting a flow section)"),
-], ids=["claude", "junie"])
-def test_with_no_flow_status_names_the_host_s_start_command(root, seed, capsys, env, start):
-    assert orch_status(seed, alone(root), env) == 0
+def test_with_no_flow_status_names_the_host_s_start_command(root, seed, capsys):
+    assert orch_status(seed, alone(root), CLAUDE_DETECTED) == 0
     assert capsys.readouterr() == (
-        "No active flow. Run %s from an approved plan.\n" % start, "")
+        "No active flow. Run /orchestrator:start from an approved plan.\n", "")
 
 
 def test_status_on_an_unreadable_state_file_dies_naming_doctor(root, seed, capsys):

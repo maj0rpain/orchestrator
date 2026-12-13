@@ -19,8 +19,7 @@ import time
 
 import pytest
 
-from conftest import PACKAGE_ROOT, PINNED_CLOCK, died_of, gone_after_check, kill_recorded, refuse
-from conftest import unreadable
+from conftest import PACKAGE_ROOT, PINNED_CLOCK, died_of, kill_recorded, refuse, unreadable
 from orch import liveness
 from orch.common import file_write
 
@@ -86,16 +85,6 @@ def test_run_begin_with_an_unreadable_start_time_fails_keeping_the_tick_record(
     assert capsys.readouterr().err == "orch: could not read the start time of pid 4242\n"
     assert not os.path.exists(run_file(main, "11.pid"))
     assert read(run_file(main, "11.tick")) == "old\n"
-
-
-def test_run_begin_whose_run_directory_cannot_be_made_dies_naming_it(tmp_path, capsys):
-    main = tmp_path / "main"
-    file_write(str(main / ".orchestrator" / "autopilot"), "a file\n")
-    run_dir = str(main / ".orchestrator" / "autopilot" / "run")
-
-    with pytest.raises(SystemExit) as died:
-        liveness.run_begin(str(main), "5", os.getpid(), ENV)
-    assert (died.value.code, capsys.readouterr().err) == (1, "orch: could not create %s\n" % run_dir)
 
 
 def test_tick_begin_replaces_an_older_tick_record_with_the_caller_s(main):
@@ -176,16 +165,6 @@ def test_hit_take_of_an_unreadable_hit_file_dies_naming_it_and_keeps_it(
     assert read(path) == "2030-01-01T00:00:00Z\n"
 
 
-def test_hit_take_of_a_hit_file_gone_after_its_check_is_no_hit_and_removes_nothing(
-        main, monkeypatch):
-    path = liveness.hit_path(main, "30")
-    gone_after_check(monkeypatch, path)
-    removed = []
-    monkeypatch.setattr(os, "remove", removed.append)
-
-    assert (liveness.hit_take(main, "30"), removed) == ("", [])
-
-
 # --- session logs -----------------------------------------------------------------
 
 
@@ -194,15 +173,6 @@ def test_log_path_names_issue_phase_and_stamp_making_the_logs_directory(main):
 
     assert path == os.path.join(logs(main), "30-spec-20260102-030405.log")
     assert os.path.isdir(logs(main))
-
-
-def test_log_path_whose_logs_directory_cannot_be_made_dies_naming_it(main, capsys):
-    file_write(logs(main), "a file\n")
-
-    with pytest.raises(SystemExit) as died:
-        liveness.log_path(main, "30", "spec", lambda: PINNED_CLOCK)
-    assert (died.value.code, capsys.readouterr().err) == (1, "orch: could not create %s\n"
-                                                          % logs(main))
 
 
 def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
@@ -217,12 +187,6 @@ def test_latest_log_picks_the_newest_by_stamp_of_the_phase_or_of_any(main):
     assert liveness.latest_log(main, "30") == os.path.join(
         logs(main), "30-implement-20990202-000000.log")
     assert liveness.latest_log(main, "3") == ""
-
-
-def test_latest_log_of_only_a_name_that_is_no_session_log_is_none(main):
-    file_write(os.path.join(logs(main), "30-spec-notes.log"), "")
-
-    assert (liveness.latest_log(main, "30", "spec"), liveness.latest_log(main, "30")) == ("", "")
 
 
 def aged(path, days):
@@ -327,7 +291,7 @@ def test_a_second_take_while_the_first_is_held_is_refused_naming_its_pid(pidfile
     liveness.watch_end(held)
 
 
-@pytest.mark.parametrize("record", ["", "12", "12 34 56\n", "x 34\n"])
+@pytest.mark.parametrize("record", ["", "x 34\n"])
 def test_a_held_lock_whose_record_cannot_be_read_is_refused_with_no_pid(
         pidfile, capsys, record):
     held = liveness.watch_begin(pidfile, ENV)

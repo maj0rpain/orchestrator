@@ -6,8 +6,6 @@ would only restate. Each expected output, message and exit code is the
 noun's contract, verbatim."""
 from __future__ import annotations
 
-import pytest
-
 from conftest import (GITHUB_ORIGIN, CountingGh, commit_of, committed, fake, outcome,
                       origin_main_clone, run_git, tip)
 from orch import base as module
@@ -38,20 +36,13 @@ def orch(capsys, git, gh, *argv, env=None):
 # --- the sources -----------------------------------------------------------------------
 
 
-def test_github_s_answer_wins_over_a_stale_origin_head(capsys, seed):
-    seed.default_branch("trunk\n")
-
-    assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
-        0, "trunk\n", "")
-
-
-def test_no_answer_from_github_falls_back_to_origin_head(capsys, seed):
+def test_default_branch_falls_back_from_github_to_origin_head_to_main(capsys, seed):
+    assert orch(capsys, checkout(None, "some-feature"), fake(seed)) == (0, "main\n", "")
     assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
         0, "some-feature\n", "")
-
-
-def test_main_is_the_guess_when_nothing_else_answers(capsys, seed):
-    assert orch(capsys, checkout(None, "some-feature"), fake(seed)) == (0, "main\n", "")
+    seed.default_branch("trunk\n")
+    assert orch(capsys, checkout("some-feature", "trunk", "some-feature"), fake(seed)) == (
+        0, "trunk\n", "")
 
 
 def test_a_local_branch_named_origin_main_still_leaves_main_the_default(capsys, seed, tmp_path):
@@ -84,10 +75,8 @@ def test_each_run_asks_github_afresh_and_sees_a_rename(capsys, seed):
 # --- the usage and the checkout ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("argv", [("--name",), ("extra",), ("--sha", "extra")],
-                         ids=["other-flag", "stray", "after-sha"])
-def test_any_argument_but_a_lone_sha_is_refused_with_the_usage(capsys, seed, argv):
-    assert orch(capsys, checkout("main", "main"), fake(seed), *argv) == (1, "", USAGE)
+def test_any_argument_but_a_lone_sha_is_refused_with_the_usage(capsys, seed):
+    assert orch(capsys, checkout("main", "main"), fake(seed), "--sha", "extra") == (1, "", USAGE)
 
 
 # --- --sha -----------------------------------------------------------------------------

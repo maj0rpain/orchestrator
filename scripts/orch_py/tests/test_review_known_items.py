@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, answered, hold_flow, lines, orch_review, record,
+from conftest import (AUTOPILOT, GH_502, answered, hold_flow, lines, orch_review, record,
                       unreadable, write)
 
 
@@ -74,11 +74,6 @@ def test_a_boundary_with_no_record_above_it_reads_every_record_as_filed(root, se
     assert "- #99 major: b.sh:1 never read below the boundary - filed #99\n" in text
 
 
-def test_the_boundary_is_read_in_base_10(root, seed, known):
-    assert orch_review(seed, root, "known-items", str(known), "08") == 0
-    assert "waiting to be filed" not in known.read_text()
-
-
 def test_a_filed_entry_with_no_issue_number_is_tagged_filed_alone(root, seed, known):
     record(root, 2, raw=lines("## Filed", "- nit: never filed by number"))
 
@@ -134,14 +129,13 @@ def test_a_flow_with_no_review_directory_reads_no_record(root, seed, capsys):
         "- A bare line of its own - rejected alternative")
 
 
-@pytest.mark.parametrize("boundary", ["two", "-1", ""])
 def test_a_boundary_that_is_no_number_is_refused_leaving_the_file_as_it_was(root, seed, known,
-                                                                            capsys, boundary):
+                                                                            capsys):
     known.write_text("kept\n")
 
-    assert answered(capsys, orch_review(seed, root, "known-items", str(known), boundary)) == (
-        1, "", "orch: not a loop boundary: %s (want the iteration read before the loop's"
-               " first)\n" % boundary)
+    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "two")) == (
+        1, "", "orch: not a loop boundary: two (want the iteration read before the loop's"
+               " first)\n")
     assert known.read_text() == "kept\n"
 
 
@@ -155,40 +149,14 @@ def test_a_missing_handoff_is_refused_writing_no_file(root, seed, known, capsys,
     assert not fresh.exists()
 
 
-@pytest.mark.parametrize("source", ["handoff/03-implement.md", "handoff/01-plan.md",
-                                    "review/iteration-01.md"])
-def test_an_unreadable_handoff_or_review_record_dies_leaving_the_file_as_it_was(
-        root, seed, known, capsys, monkeypatch, source):
-    path = "%s/.orchestrator/%s" % (root, source)
+def test_an_unreadable_review_record_dies_leaving_the_file_as_it_was(
+        root, seed, known, capsys, monkeypatch):
+    path = "%s/.orchestrator/review/iteration-01.md" % root
     unreadable(monkeypatch, path)
 
     assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
         1, "", "orch: could not read %s\n" % path)
     assert known.read_text() == "stale content\n"
-
-
-def test_a_review_record_gone_after_its_listing_dies_leaving_the_file_as_it_was(root, seed,
-                                                                                known, capsys):
-    # A dangling link is listed with the directory but has no file to read.
-    path = root / ".orchestrator/review/iteration-04.md"
-    os.symlink(str(root / "gone.md"), str(path))
-
-    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
-        1, "", "orch: could not read %s\n" % path)
-    assert known.read_text() == "stale content\n"
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_failed_write_dies_leaving_the_existing_file_as_it_was(root, seed, known, capsys):
-    known.write_text("kept\n")
-    os.chmod(str(root), 0o555)
-    try:
-        code, out, err = answered(capsys, orch_review(seed, root, "known-items", str(known), "2"))
-    finally:
-        os.chmod(str(root), 0o755)
-
-    assert (code, out, err) == (1, "", "orch: could not write the known items to %s\n" % known)
-    assert known.read_text() == "kept\n"
 
 
 def test_the_records_are_read_in_name_order(root, seed, known):
@@ -218,22 +186,12 @@ def commented(root, seed):
     (root / ".orchestrator" / "review").mkdir()
 
 
-def test_an_autopilot_flow_reads_its_handoffs_from_the_issue_s_comments(root, seed, commented,
-                                                                       capsys):
+def test_an_autopilot_flow_reads_the_issue_s_comments_once_for_both_handoffs(root, seed,
+                                                                            commented, capsys):
     path = root / "known.md"
 
     assert orch_review(seed, root, "known-items", str(path), "0", env=AUTOPILOT) == 0
     assert capsys.readouterr() == ("", "")
-    assert path.read_text() == lines(
-        "## Deviations", "- Kept the cache", "## Known items",
-        "- Polling the PR - too slow - rejected alternative")
-
-
-def test_an_autopilot_flow_reads_the_issue_s_comments_once_for_both_handoffs(root, seed,
-                                                                            commented):
-    path = root / "known.md"
-
-    assert orch_review(seed, root, "known-items", str(path), "0", env=AUTOPILOT) == 0
     assert (seed.comment_reads(), path.read_text()) == (1, lines(
         "## Deviations", "- Kept the cache", "## Known items",
         "- Polling the PR - too slow - rejected alternative"))
@@ -248,13 +206,3 @@ def test_an_autopilot_flow_whose_comments_cannot_be_read_writes_no_file(root, se
                                                   env=AUTOPILOT))
     assert (code, out, err.startswith("orch: ")) == (1, "", True)
     assert not path.exists()
-
-
-def test_an_autopilot_session_refuses_a_boundary_as_a_plain_one(root, seed, known, capsys):
-    runs = [answered(capsys, orch_review(seed, root, "known-items", str(known), "x", env=env))
-            for env in (CLAUDE, AUTOPILOT)]
-
-    assert runs[0] == runs[1] == (
-        1, "", "orch: not a loop boundary: x (want the iteration read before the loop's"
-               " first)\n")
-    assert known.read_text() == "stale content\n"

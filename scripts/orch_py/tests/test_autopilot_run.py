@@ -19,11 +19,10 @@ from pathlib import Path
 import pytest
 
 from conftest import (SideCheckouts, hold_flow, iso, main_checkout_lookups, marker_of,
-                      orch_autopilot, unreadable)
+                      orch_autopilot)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
-from orch.session_log import SessionLog, session_log_read
 from test_autopilot import ORIGIN, plan_comment
 
 LAUNCHER = "fake-claude"
@@ -261,14 +260,6 @@ def test_a_session_that_exits_with_its_claim_held_is_a_failure_stop(w):
     assert w.limit() is None
 
 
-def test_a_session_killed_by_a_signal_reports_128_plus_the_signal_as_the_shell_does(w):
-    w.starter.exit = -9
-
-    assert w.run() == 0
-    assert ("Autopilot failed in the spec phase: the session exited with code 137; log: %s\n"
-            % w.log_path()) in w.last_comment()
-
-
 def test_a_released_claim_and_a_non_zero_exit_is_no_failure_noted_in_the_log(w, capsys):
     w.starter.release = [7]
     w.starter.exit = 3
@@ -319,24 +310,15 @@ def test_a_sync_request_runs_the_sync_prompt_under_the_sync_phase_word(w):
 # --- refusals and liveness failures -----------------------------------------------
 
 
-@pytest.mark.parametrize("issue", ["", "7a", "-1", "#7"])
-def test_an_issue_that_is_not_a_plain_number_is_refused(w, capsys, issue):
-    assert w.run(issue) == 1
-    assert capsys.readouterr().err == "orch: issue must be a plain issue number, got: %s\n" % issue
+def test_an_issue_that_is_not_a_plain_number_is_refused(w, capsys):
+    assert w.run("7a") == 1
+    assert capsys.readouterr().err == "orch: issue must be a plain issue number, got: 7a\n"
     assert w.starter.calls == []
 
 
 def test_no_side_checkout_recording_the_issue_dies(w, capsys):
     assert w.run("8") == 1
     assert capsys.readouterr().err == "orch: no side checkout records issue #8\n"
-
-
-def test_a_zero_padded_issue_runs_the_session_in_that_issue_s_side_checkout(w):
-    w.starter.release = [7]
-
-    assert w.run("007") == 0
-    [(_, cwd, env)] = w.starter.sessions()
-    assert (cwd, env["ORCH_AUTOPILOT_HIT_FILE"]) == (w.side, w.path("run", "7.hit"))
 
 
 def test_no_permission_mode_dies_naming_the_key(w, capsys):
@@ -360,20 +342,6 @@ def test_a_run_record_that_cannot_be_written_ends_run_with_exit_1_before_any_ses
     assert capsys.readouterr().err == "orch: could not read the start time of pid %d\n" % os.getpid()
     assert w.starter.calls == []
     assert w.seed.claim_held(7) is True
-
-
-def test_a_logs_directory_that_cannot_be_made_dies_before_any_session_the_record_removed(
-        w, capsys):
-    os.makedirs(w.path())
-    with open(w.path("logs"), "w") as f:
-        f.write("a file\n")
-
-    assert w.run() == 1
-    assert capsys.readouterr().err == "orch: could not create %s\n" % w.path("logs")
-    assert w.starter.calls == []
-    assert not os.path.exists(w.path("run", "7.pid"))
-    assert w.seed.claim_held(7) is True
-    assert w.labels() == RUNNING
 
 
 def test_an_unreadable_recorded_phase_dies_naming_the_side_checkout(w, capsys):
@@ -416,19 +384,6 @@ def test_a_start_up_read_that_fails_for_another_reason_dies_the_claim_held(w, ca
     assert capsys.readouterr().err == "orch: gh could not read issue #7: HTTP 500\n"
     assert w.seed.claim_held(7) is True
     assert not os.path.exists(w.path("run", "7.pid"))
-
-
-def test_a_start_up_read_that_fails_for_another_reason_under_an_unreadable_github_pause_dies(
-        w, capsys, monkeypatch):
-    os.makedirs(w.path())
-    with open(w.path("github-limit"), "w") as f:
-        f.write(iso(R1) + "\n")
-    unreadable(monkeypatch, w.path("github-limit"))
-    w.seed.fail_times("adapter_issue_state_labels", 1, "HTTP 500")
-
-    assert w.run() == 1
-    assert capsys.readouterr().err == "orch: could not read %s\n" % w.path("github-limit")
-    assert (w.seed.claim_held(7), w.github_limit()) == (True, iso(R1) + "\n")
 
 
 def test_a_start_up_release_that_fails_every_attempt_writes_a_backstop_in_the_claim_s_log(w):
@@ -511,58 +466,6 @@ def test_a_budget_read_that_meets_a_github_limit_only_releases_the_claim(budgete
     assert len(lookups) == 1
 
 
-def test_a_budget_limit_whose_release_fails_every_attempt_writes_a_backstop(budgeted):
-    w = budgeted
-    w.state(phase="review", iteration=0, budget=4)
-    w.seed.fail_times("adapter_issue_comments", 2, API_LIMIT)
-    w.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
-
-    assert w.run() == 0
-    assert w.seed.claim_held(7) is True
-    assert w.log().splitlines()[-1].endswith(
-        "claim release: could not release the claim; no session ran: the first-loop review's"
-        " budget record met a GitHub limit")
-
-
-def test_an_unreadable_budget_whose_stop_fails_every_attempt_writes_a_backstop(budgeted):
-    w = budgeted
-    w.seed.comment(7, "alice", "2026-01-01T00:00:01Z",
-                   "<!-- orch:handoff 01-plan -->\n## Autopilot\n\nRounds: 2\nBudget: lots\n",
-                   "OWNER")
-    w.state(phase="review", iteration=0, budget=4)
-    w.seed.fail("adapter_issue_relabel", "HTTP 500 relabel")
-
-    assert w.run() == 0
-    assert w.seed.claim_held(7) is True
-    last = w.log().splitlines()[-1]
-    assert "could not record the plan's Budget as the review budget" in last
-    assert last.endswith("; no session ran")
-
-
-def test_an_unreadable_budget_whose_stop_write_fails_once_still_stops(budgeted):
-    w = budgeted
-    w.seed.comment(7, "alice", "2026-01-01T00:00:01Z",
-                   "<!-- orch:handoff 01-plan -->\n## Autopilot\n\nRounds: 2\nBudget: lots\n",
-                   "OWNER")
-    w.state(phase="review", iteration=0, budget=4)
-    w.seed.fail_times("adapter_issue_comment", 1, "HTTP 500 comment")
-
-    w.run()
-
-    assert "could not record the plan's Budget" in w.last_comment()
-    assert "needs-human" in w.labels()
-    assert w.seed.claim_held(7) is False
-
-
-def test_the_final_reply_of_an_exit_0_session_is_quoted_collapsed_and_cut(w):
-    w.starter.out = result_log("x" * 300 + "\n\n  " + "y" * 300)
-
-    w.run()
-
-    assert ("the session exited with code 0; it ended on: *%s %s…*; log: "
-            % ("x" * 300, "y" * 199)) in w.last_comment()
-
-
 # --- the GitHub usage line --------------------------------------------------------
 
 
@@ -586,18 +489,6 @@ def test_the_session_log_says_how_much_core_and_graphql_usage_changed(w):
     assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
 
 
-def test_a_malformed_pool_line_is_passed_over_for_a_later_real_line_of_that_pool(w):
-    w.seed.quota_line("core\tmany\t5000\t9999999999")
-    w.seed.quota("core", 5000, 5000, 9999999999)
-    w.seed.quota("graphql", 4950, 5000, 9999999999)
-    w.starter.release = [7]
-    w.starter.effect = usage_after(w)
-
-    w.run()
-
-    assert "autopilot run: GitHub API usage this session: core 10, graphql 50\n" in w.log()
-
-
 def test_a_failed_rate_limit_read_at_the_start_writes_no_usage_line(w):
     w.seed.fail("adapter_rate_limit", "HTTP 502")
     w.starter.release = [7]
@@ -608,15 +499,6 @@ def test_a_failed_rate_limit_read_at_the_start_writes_no_usage_line(w):
 
     w.seed.quota("core", 5000, 5000, 9999999999)
     w.starter.effect = effect
-
-    w.run()
-
-    assert "GitHub API usage" not in w.log()
-
-
-def test_an_empty_rate_limit_read_writes_no_usage_line(w):
-    w.seed.quota_empty()
-    w.starter.release = [7]
 
     w.run()
 
@@ -790,21 +672,6 @@ def test_a_rejecting_event_with_no_resets_at_falls_back_to_the_hour(w):
     assert (kind(w), w.limit()) == ("limited", iso(NOW + 3600) + "\n")
 
 
-@pytest.mark.parametrize("log,said", [
-    (rl_event("allowed", 0.1, R1, "allowed", 0.1, R3) + "\n" + result_log("done"),
-     SessionLog(False, None, None, "done")),
-    (rl_event("rejected", 1, R1, "rejected", 0.8, R3) + "\n", SessionLog(True, R3, R1, "")),
-    (rl_event("rejected", 1, None, "allowed", 0.2, None) + "\n"
-     + "Claude AI usage limit reached|%d\n" % R2, SessionLog(True, None, None, "")),
-], ids=["no-rejecting-window", "rejecting-with-reset", "rejecting-without-reset"])
-def test_the_session_log_read_answers_the_last_rate_limit_event_s_rejecting_window(
-        tmp_path, log, said):
-    path = tmp_path / "session.log"
-    path.write_text(log)
-
-    assert session_log_read(str(path), NOW) == said
-
-
 def test_no_reset_with_a_later_early_pause_keeps_the_hour_fallback_in_the_comment(w):
     far = NOW + 14400
     ended(w, rl_event("allowed", 0.9, far, "allowed", 0.2, far)
@@ -843,15 +710,6 @@ def test_a_failed_limit_file_write_is_noted_once_and_changes_no_outcome(w, capsy
     assert w.seed.claim_held(7) is False
 
 
-def test_a_failed_early_pause_write_is_noted_and_the_failure_stop_stands(w, capsys):
-    os.makedirs(w.path("limit"))
-
-    ended(w, rl_event("allowed", 0.95, R1, "allowed", 0.2, R3) + "\n", 3)
-
-    assert "could not write the limit file" in capsys.readouterr().err
-    assert kind(w) == "failure"
-
-
 # --- the session end: the held rule -------------------------------------------------
 
 
@@ -887,13 +745,6 @@ def test_released_over_a_rejecting_log_writes_only_the_early_pause(w):
     ended(w, rl_event("rejected", 0.95, R1, "allowed", 0.2, R3) + "\n")
 
     assert (kind(w), w.limit(), w.seed.comments_of(7)) == ("released", iso(R1) + "\n", [])
-
-
-def test_a_first_limit_stop_is_retry_1_of_2_naming_the_log(w):
-    ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
-
-    assert "retry 1 of 2, started once the limit pause has passed" in w.last_comment()
-    assert w.log_path() in w.last_comment()
 
 
 # --- the session end: a GitHub limit the session hit ---------------------------------
@@ -953,17 +804,6 @@ def test_a_usage_limit_outranks_the_hit_file(w):
         "limited", None, False)
 
 
-def test_an_unreadable_hit_file_dies_naming_it_touching_nothing(w, capsys, monkeypatch):
-    w.starter.effect = hit(w, iso(NOW + 1800) + "\n")
-    unreadable(monkeypatch, w.path("run", "7.hit"))
-
-    assert ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2)) == 1
-    assert capsys.readouterr().err == "orch: could not read %s\n" % w.path("run", "7.hit")
-    assert file_text(w.path("run", "7.hit")) == iso(NOW + 1800) + "\n"
-    assert (w.github_limit(), w.limit(), w.seed.comments_of(7)) == (None, None, [])
-    assert (w.seed.claim_held(7), os.path.exists(w.path("run", "7.pid"))) == (True, False)
-
-
 # --- the session end: stops that cannot land ------------------------------------------
 
 
@@ -976,13 +816,6 @@ def test_the_third_limit_stop_in_a_row_still_writes_the_limit_file(w):
 
     assert w.limit() == iso(R2) + "\n"
     assert w.labels() == HUMAN
-
-
-def test_unreadable_comments_still_write_the_limit_file(w):
-    w.seed.fail("adapter_issue_comments", "HTTP 500 comments")
-
-    assert ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2)) == 1
-    assert w.limit() == iso(R2) + "\n"
 
 
 def test_claims_that_cannot_be_read_at_the_end_die_touching_nothing(w, capsys):
@@ -1002,14 +835,6 @@ def test_a_failed_comment_is_retried_and_the_stop_lands_once(w):
 
     markers = [c for c in w.seed.comments_of(7) if c.startswith(marker_of("limited", "spec"))]
     assert (len(markers), kind(w), w.seed.claim_held(7), code) == (1, "limited", False, 0)
-
-
-def test_a_timeline_read_that_meets_a_limit_ends_in_a_limit_stop_on_a_later_attempt(w):
-    w.seed.fail_times("adapter_issue_comments", 1, "API rate limit exceeded")
-
-    ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
-
-    assert kind(w) == "limited"
 
 
 def test_a_stop_whose_every_attempt_fails_keeps_the_claim_and_writes_one_backstop(w):

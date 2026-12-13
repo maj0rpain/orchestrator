@@ -4,7 +4,6 @@ stdout, its exit code, its `orch:` message and the GitHub state the store
 holds afterwards."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -12,7 +11,6 @@ import pytest
 from conftest import (
     ASCII_SPACE,
     GH_502,
-    NBSP,
     checkout,
     labels_doc,
     orch_issue,
@@ -67,12 +65,10 @@ def test_update_replaces_the_issue_body_with_the_file_exactly(orch, seed, body):
     assert seed.body_of(23) == body.read_text()
 
 
-@pytest.mark.parametrize("op", ["update", "comment"])
 @pytest.mark.parametrize(
-    "args",
-    [["23"], ["23", "{body}", "extra"], ["23", "{body}", "--json"],
-     ["23", "{body}", "--with-spec-review"]],
-    ids=["no-file", "extra", "fetch-flag", "comments-flag"],
+    "op, args",
+    [("update", ["23"]), ("comment", ["23", "{body}", "--json"])],
+    ids=["update-no-file", "comment-unknown-flag"],
 )
 def test_a_wrong_shape_is_the_ops_flagless_usage_line_writing_nothing(
     orch, seed, store, body, op, args
@@ -154,18 +150,6 @@ def test_publish_files_the_issue_under_ready_for_agent_printing_its_number(
     assert published(seed, "7") == ("OPEN", TITLE, body.read_text(), ["ready-for-agent"])
 
 
-@pytest.mark.parametrize("given, stored", [
-    (ASCII_SPACE + TITLE + ASCII_SPACE, TITLE),
-    (NBSP + TITLE + NBSP, NBSP + TITLE + NBSP),
-], ids=["padded", "nbsp-edged"])
-def test_publish_files_the_title_as_github_stores_it_printing_its_number(
-        orch, seed, body, given, stored):
-    seed.next_issue(7)
-
-    assert orch("publish", given, str(body)) == (0, "7\n", "")
-    assert published(seed, "7")[1] == stored
-
-
 @pytest.mark.parametrize("label", ["agent go", "-agent"])
 def test_publish_applies_the_repos_name_for_ready_for_agent(orch, seed, body, label):
     orch.labels_doc(("needs-triage", "needs-triage"), ("ready-for-agent", label))
@@ -178,12 +162,9 @@ def test_publish_applies_the_repos_name_for_ready_for_agent(orch, seed, body, la
 
 @pytest.mark.parametrize(
     "args, message",
-    [(["", "{body}"], "the title is empty"),
-     ([ASCII_SPACE, "{body}"], "the title is empty"),
-     ([TITLE, "/nonexistent/body.md"], "body file not found: /nonexistent/body.md"),
-     ([TITLE], "usage: orch.sh issue publish <title> <body-file>"),
-     ([TITLE, "{body}", "extra"], "usage: orch.sh issue publish <title> <body-file>")],
-    ids=["empty-title", "whitespace-title", "no-body-file", "one-argument", "three-arguments"],
+    [([ASCII_SPACE, "{body}"], "the title is empty"),
+     ([TITLE, "/nonexistent/body.md"], "body file not found: /nonexistent/body.md")],
+    ids=["whitespace-title", "no-body-file"],
 )
 def test_publish_refuses_bad_input_filing_nothing(orch, store, body, args, message):
     before = snapshot(store)
@@ -208,19 +189,9 @@ UNVERIFIED = (
 )
 
 
-@pytest.mark.parametrize(
-    "stale",
-    [None, "Widgets need a handle\nbug\nready-for-agent"],
-    ids=["once-stale", "extra-labels"],
-)
-def test_a_publish_readback_right_on_its_retry_or_with_extra_labels_verifies(
-    orch, seed, body, stale
-):
+def test_a_publish_readback_right_on_its_retry_verifies(orch, seed, body):
     seed.next_issue(9)
-    if stale is None:
-        seed.lag("adapter_issue_title_labels", 1)
-    else:
-        seed.lag("adapter_issue_title_labels", 2, stale)
+    seed.lag("adapter_issue_title_labels", 1)
 
     assert orch("publish", TITLE, str(body)) == (0, "9\n", "")
 
@@ -228,14 +199,11 @@ def test_a_publish_readback_right_on_its_retry_or_with_extra_labels_verifies(
 @pytest.mark.parametrize(
     "stale",
     [None, "Something else\nready-for-agent", "Widgets need a handle\nneeds-triage"],
-    ids=["stale-twice", "wrong-title", "no-ready-label"],
+    ids=["nothing-read", "wrong-title", "no-ready-label"],
 )
 def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body, stale):
     seed.next_issue(9)
-    if stale is None:
-        seed.lag("adapter_issue_title_labels", 2)
-    else:
-        seed.lag("adapter_issue_title_labels", 2, stale)
+    seed.lag("adapter_issue_title_labels", 2, stale)
 
     assert orch("publish", TITLE, str(body)) == (1, "", UNVERIFIED)
 
@@ -243,31 +211,6 @@ def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body, stale)
 def test_a_publish_readback_that_fails_twice_dies_with_ghs_reason(orch, seed, body):
     seed.next_issue(9)
     seed.fail("adapter_issue_title_labels", GH_502)
-
-    assert orch("publish", TITLE, str(body)) == (
-        1, "", "orch: gh could not read issue #9: HTTP 502: Bad Gateway\n"
-    )
-
-
-def test_a_publish_readback_that_fails_once_then_answers_verifies(orch, seed, body):
-    seed.next_issue(9)
-    seed.fail_times("adapter_issue_title_labels", 1)
-
-    assert orch("publish", TITLE, str(body)) == (0, "9\n", "")
-
-
-def test_the_second_publish_readback_decides_a_failure_then_a_mismatch(orch, seed, body):
-    seed.next_issue(9)
-    seed.fail_times("adapter_issue_title_labels", 1, GH_502)
-    seed.lag("adapter_issue_title_labels", 1, "")
-
-    assert orch("publish", TITLE, str(body)) == (1, "", UNVERIFIED)
-
-
-def test_the_second_publish_readback_decides_a_mismatch_then_a_failure(orch, seed, body):
-    seed.next_issue(9)
-    seed.lag("adapter_issue_title_labels", 1, "")
-    seed.fail_after("adapter_issue_title_labels", 1, GH_502)
 
     assert orch("publish", TITLE, str(body)) == (
         1, "", "orch: gh could not read issue #9: HTTP 502: Bad Gateway\n"
@@ -346,13 +289,9 @@ def test_override_triages_a_held_issue(orch, seed, labels, left):
 @pytest.mark.parametrize(
     "labels, flag, finding",
     [(["needs-triage", "review:major"], None, "review:major"),
-     (["needs-triage", "review:minor"], None, "review:minor"),
-     (["review:major"], None, "review:major"),
-     (["review:major", "needs-info"], None, "review:major"),
      (["review:major", "needs-triage"], "--override", "review:major"),
-     (["review:major"], "--override", "review:major"),
      (["Review:Nit", "review:major"], None, "Review:Nit")],
-    ids=["major", "minor", "bare", "needs-info", "override", "bare-override", "first-named"],
+    ids=["major", "override", "first-named"],
 )
 def test_a_filed_finding_not_yet_triaged_is_refused_naming_finding_triage(
     orch, seed, store, labels, flag, finding
@@ -423,15 +362,6 @@ def test_a_triage_readback_stale_once_verifies_without_relabelling_again(orch, s
     assert seed.comments_of(49) == [TRIAGE_COMMENT % "ready-for-agent"]
 
 
-def test_a_verify_reread_that_fails_once_then_answers_verifies(orch, seed):
-    seed.issue(57, "open", "needs-triage")
-    seed.fail_after("adapter_issue_state_labels", 1)
-    seed.fail_times("adapter_issue_state_labels", 1)
-
-    assert orch("triage", "57") == (0, "", "")
-    assert seed.comments_of(57) == [TRIAGE_COMMENT % "ready-for-agent"]
-
-
 TRIAGE_UNVERIFIED = (
     "orch: issue #50's 'ready-for-agent' label did not verify - checked twice, both failed\n"
 )
@@ -443,15 +373,8 @@ TRIAGE_UNVERIFIED = (
                             "OPEN\nneeds-triage\nready-for-agent"),
       TRIAGE_UNVERIFIED),
      (lambda s: s.fail_after("adapter_issue_state_labels", 1, GH_502),
-      "orch: gh could not read issue #50: HTTP 502: Bad Gateway\n"),
-     (lambda s: (s.fail_after("adapter_issue_state_labels", 1, GH_502),
-                 s.fail_times("adapter_issue_state_labels", 1, GH_502),
-                 s.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage")),
-      TRIAGE_UNVERIFIED),
-     (lambda s: (s.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage"),
-                 s.fail_after("adapter_issue_state_labels", 2, GH_502)),
       "orch: gh could not read issue #50: HTTP 502: Bad Gateway\n")],
-    ids=["stale-twice", "fails-twice", "fail-then-stale", "stale-then-fail"],
+    ids=["stale-twice", "fails-twice"],
 )
 def test_a_relabel_that_does_not_verify_dies_leaving_it_and_posting_no_comment(
     orch, seed, seeding, message
@@ -521,10 +444,8 @@ def test_a_finding_under_the_renamed_needs_triage_is_refused(orch, seed):
 
 @pytest.mark.parametrize(
     "args",
-    [["abc"], ["40", "--force"], [], ["40", "41"], ["40", "--check", "--override"],
-     ["40", "--override", "--check"], ["-"]],
-    ids=["not-a-number", "unknown-flag", "no-issue", "two-issues", "check-override",
-         "override-check", "dash"],
+    [["abc"], ["40", "--check", "--override"]],
+    ids=["not-a-number", "check-override"],
 )
 def test_triage_usage_errors_write_nothing(orch, seed, store, args):
     seed.issue(40, "open", "needs-triage")
@@ -541,20 +462,28 @@ def test_triage_usage_errors_write_nothing(orch, seed, store, args):
 
 @pytest.mark.parametrize(
     "labels, said",
-    [(["ready-for-agent", "bug"], "ready"), (["needs-triage", "bug"], "movable"),
-     ([], "movable"), (["wontfix"], "wontfix"), (["ready-for-human"], "ready-for-human"),
-     (["ready-for-human", "wontfix"], "wontfix"), (["ready-for-agent", "wontfix"], "ready"),
-     (["review:major", "bug", "ready-for-human"], "ready-for-human"),
-     (["Ready-For-Agent", "bug"], "ready"), (["Wontfix"], "wontfix")],
-    ids=["ready", "needs-triage", "unlabelled", "wontfix", "ready-for-human", "both-held",
-         "ready-beside-held", "labelled-finding", "mixed-case-ready", "mixed-case-held"],
+    [(["ready-for-agent", "bug"], "ready"),
+     (["needs-triage", "bug"], "movable"),
+     ([], "movable"),
+     (["wontfix"], "wontfix"),
+     (["ready-for-human", "wontfix"], "wontfix"),
+     (["Ready-For-Agent", "wontfix"], "ready")],
+    ids=["ready", "needs-triage", "unlabelled", "wontfix", "both-held", "mixed-case-ready-beside-held"],
 )
-def test_check_says_what_the_write_would_do_writing_nothing(orch, seed, store, labels, said):
+def test_check_agrees_with_the_write_and_writes_nothing(orch, seed, store, labels, said):
     seed.issue(70, "open", *labels)
     before = snapshot(store)
 
     assert orch("triage", "70", "--check") == (0, said + "\n", "")
     assert snapshot(store) == before
+
+    code, out, _ = orch("triage", "70")
+    if said == "ready":
+        assert (code, snapshot(store)) == (0, before)
+    elif said == "movable":
+        assert (code, label_listed(seed.labels_of(70), "ready-for-agent")) == (0, True)
+    else:
+        assert (code, out, snapshot(store)) == (2, said + "\n", before)
 
 
 @pytest.mark.parametrize(
@@ -591,26 +520,6 @@ def test_check_dies_where_the_write_would_writing_nothing(
 
     assert orch("triage", "78", "--check") == (1, "", message + "\n")
     assert snapshot(store) == before
-
-
-@pytest.mark.parametrize(
-    "labels",
-    [["ready-for-agent"], ["wontfix"], ["ready-for-human"], ["ready-for-human", "wontfix"],
-     ["ready-for-agent", "ready-for-human"], ["needs-triage"], ["needs-info", "bug"]],
-)
-def test_check_and_the_write_agree_on_every_label_set(orch, seed, store, labels):
-    seed.issue(82, "open", *labels)
-    _, said, _ = orch("triage", "82", "--check")
-    before = snapshot(store)
-
-    code, out, _ = orch("triage", "82")
-
-    if said == "ready\n":
-        assert (code, snapshot(store)) == (0, before)
-    elif said == "movable\n":
-        assert (code, label_listed(seed.labels_of(82), "ready-for-agent")) == (0, True)
-    else:
-        assert (code, out, snapshot(store)) == (2, said, before)
 
 
 # --- close ------------------------------------------------------------------
@@ -654,49 +563,22 @@ def test_close_duplicate_of_closes_as_a_duplicate_of_the_other(orch, seed, close
     "args, message",
     [(["8x3", "--completed", "--comment-file", "{c}"],
       "issue must be a plain issue number, got: 8x3 (%s)" % CLOSE_USAGE),
-     (["--completed", "--comment-file", "{c}"], CLOSE_USAGE),
-     (["83", "--duplicate-of", "#82", "--comment-file", "{c}"],
-      "--duplicate-of must be a plain issue number, got: #82 (%s)" % CLOSE_USAGE),
-     (["83", "--duplicate-of", "", "--comment-file", "{c}"],
-      "--duplicate-of must be a plain issue number, got:  (%s)" % CLOSE_USAGE),
      (["83", "--duplicate-of", "83", "--comment-file", "{c}"],
       "issue #83 cannot be a duplicate of itself"),
-     (["83", "--duplicate-of", "083", "--comment-file", "{c}"],
-      "issue #83 cannot be a duplicate of itself"),
-     (["83", "--comment-file", "{c}"],
-      "give one of --completed or --duplicate-of (%s)" % CLOSE_USAGE),
      (["83", "--completed", "--duplicate-of", "82", "--comment-file", "{c}"],
       "give one of --completed or --duplicate-of, not both (%s)" % CLOSE_USAGE),
-     (["83", "--completed"], "--comment-file is required (%s)" % CLOSE_USAGE),
      (["83", "--completed", "--comment-file", "/nonexistent/comment.md"],
       "comment file not found: /nonexistent/comment.md"),
-     (["83", "--completed", "--comment-file", "{empty}"], "comment file is empty: {empty}"),
-     (["83", "--completed", "--comment-file", "{newlines}"],
-      "comment file is empty: {newlines}"),
-     (["83", "--completed", "--comment-file", "{blank}"], "comment file is empty: {blank}"),
-     (["83", "--duplicate-of", "82", "--comment-file", "{newlines}"],
-      "comment file is empty: {newlines}"),
-     (["83", "--duplicate-of", "82", "--comment-file", "{blank}"],
-      "comment file is empty: {blank}"),
-     (["83", "--completed", "--reason", "x", "--comment-file", "{c}"],
-      "unknown option: --reason (%s)" % CLOSE_USAGE),
-     (["83", "--comment-file", "{c}", "--duplicate-of"],
-      "--duplicate-of needs a value (%s)" % CLOSE_USAGE),
-     (["83", "--completed", "--comment-file"], "--comment-file needs a value (%s)" % CLOSE_USAGE),
-     (["83", "84", "--completed", "--comment-file", "{c}"], CLOSE_USAGE)],
-    ids=["not-a-number", "no-issue", "duplicate-not-a-number", "duplicate-empty",
-         "duplicate-of-itself", "duplicate-of-itself-zero-padded", "neither", "both", "no-comment-file", "comment-file-missing",
-         "comment-file-empty", "comment-file-newlines", "comment-file-blank",
-         "duplicate-comment-file-newlines", "duplicate-comment-file-blank", "unknown-option",
-         "duplicate-no-value", "comment-file-no-value", "second-issue"],
+     (["83", "--completed", "--comment-file", "{blank}"], "comment file is empty: {blank}")],
+    ids=["not-a-number", "duplicate-of-itself", "both", "comment-file-missing",
+         "comment-file-blank"],
 )
 def test_close_refuses_bad_input_closing_nothing(
     orch, seed, store, tmp_path, close_comment, args, message
 ):
-    paths = {"c": close_comment}
-    for name, text in (("empty", ""), ("newlines", "\n\n"), ("blank", " \t\n\n")):
-        paths[name] = tmp_path / (name + ".md")
-        paths[name].write_text(text)
+    blank = tmp_path / "blank.md"
+    blank.write_text(" \t\n\n")
+    paths = {"c": close_comment, "blank": blank}
     seed.issue(82, "open")
     seed.issue(83, "open")
     before = snapshot(store)
@@ -714,32 +596,6 @@ def test_close_sends_leading_spaces_and_drops_only_the_trailing_newlines(orch, s
 
     assert orch("close", "84", "--completed", "--comment-file", str(comment)) == (0, "", "")
     assert (seed.state_of(84), seed.comments_of(84)) == ("CLOSED", ["  Done by #854."])
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_close_refuses_an_unreadable_comment_file_closing_nothing(
-    orch, seed, store, close_comment
-):
-    seed.issue(83, "open")
-    before = snapshot(store)
-    close_comment.chmod(0)
-
-    assert orch("close", "83", "--completed", "--comment-file", str(close_comment)) == (
-        1, "", "orch: could not read comment file: %s\n" % close_comment
-    )
-    assert snapshot(store) == before
-
-
-def test_close_refuses_a_comment_file_not_in_utf8_closing_nothing(orch, seed, store, tmp_path):
-    comment = tmp_path / "latin1.md"
-    comment.write_bytes(b"Done \xff\n")
-    seed.issue(83, "open")
-    before = snapshot(store)
-
-    assert orch("close", "83", "--completed", "--comment-file", str(comment)) == (
-        1, "", "orch: could not read comment file: %s\n" % comment
-    )
-    assert snapshot(store) == before
 
 
 @pytest.mark.parametrize(

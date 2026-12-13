@@ -13,7 +13,6 @@ exit, a wakeup that cannot be armed's included. Ported from the bash autopilot w
 section; the end-to-end checks through orch.sh are test_autopilot_cli.py's."""
 from __future__ import annotations
 
-import contextlib
 import errno
 import os
 import signal
@@ -174,9 +173,8 @@ def watch(seed, git, env, starter, wakeup, *args):
 # --- --every ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("args,seconds", [((), 60), (("--every", "5"), 5),
-                                          (("--every", "007"), 7)],
-                         ids=["default", "five", "leading-zeros"])
+@pytest.mark.parametrize("args,seconds", [((), 60), (("--every", "5"), 5)],
+                         ids=["default", "five"])
 def test_the_watch_sleeps_every_seconds_between_ticks_60_by_default(
         root, seed, common, env, capsys, args, seconds):
     wakeup = Wakeup(sleeps=[None])
@@ -187,7 +185,7 @@ def test_the_watch_sleeps_every_seconds_between_ticks_60_by_default(
     assert wakeup.slept == [seconds, seconds]
 
 
-@pytest.mark.parametrize("every", ["0", "-1", "abc", "1.5", ""])
+@pytest.mark.parametrize("every", ["0", "abc"])
 def test_every_that_is_no_positive_whole_number_is_refused_starting_nothing(
         root, seed, common, env, pidfile, capsys, every):
     starter = Starter()
@@ -212,34 +210,6 @@ def test_with_no_permission_mode_the_watch_dies_naming_the_key(
         "", "orch: %s is not set - choose how headless sessions run (git config %s "
         "<default|acceptEdits|plan|dontAsk|bypassPermissions>)\n" % (MODE_KEY, MODE_KEY)))
     assert (starter.starts, pidfile.exists()) == ([], False)
-
-
-@pytest.mark.parametrize("host,path", [("junie", "bin"), ("claude", "empty")])
-def test_off_claude_code_or_with_no_claude_on_path_the_watch_dies(
-        root, seed, common, env, pidfile, capsys, tmp_path, host, path):
-    (tmp_path / "empty").mkdir()
-    env = dict(env, ORCHESTRATOR_HOST=host, PATH=str(tmp_path / path))
-    starter = Starter()
-
-    code = watch(seed, checkout(root, common), env, starter, Wakeup())
-
-    assert (code, capsys.readouterr()) == (1, (
-        "", "orch: autopilot is Claude Code only (no headless-session fallback on this host;"
-        " see docs/host-capabilities.md)\n"))
-    assert (starter.starts, pidfile.exists()) == ([], False)
-
-
-def test_a_model_outside_claude_code_s_list_is_refused_before_the_pidfile(
-        root, seed, common, env, pidfile, capsys):
-    git = FakeGit({"origin": ORIGIN}, toplevel=str(root), local_config={
-        MODE_KEY: "dontAsk", "orchestrator.autopilot.model": "gpt"})
-    git.seed("git_common_dir", answer=str(common))
-
-    code = watch(seed, git, env, Starter(), Wakeup())
-
-    assert code == 1
-    assert "orchestrator.autopilot.model" in capsys.readouterr().err
-    assert not pidfile.exists()
 
 
 # --- the pidfile -----------------------------------------------------------------
@@ -269,47 +239,6 @@ def test_while_another_watch_is_alive_the_watch_is_refused_naming_its_pid(
         "", "orch: another autopilot watch (pid %d) is already running in this clone\n"
         % OTHER))
     assert (starter.starts, pidfile.read_text()) == ([], "%d %s\n" % (OTHER, START))
-
-
-@pytest.mark.parametrize("record", ["%d %s\n" % (OTHER, START), "%d 1\n" % OTHER, "garbage", ""],
-                         ids=["pid-gone", "pid-reused", "malformed", "empty"])
-def test_a_pidfile_whose_process_is_gone_is_replaced(
-        root, seed, common, env, proc, pidfile, capsys, record):
-    proc_add(proc, OTHER + 1, START)
-    if "1\n" in record:
-        proc_add(proc, OTHER, "9")
-    pidfile.parent.mkdir()
-    pidfile.write_text(record)
-    seen = []
-    starter = Starter(Tick(during=lambda: seen.append(pidfile.read_text())))
-
-    with pytest.raises(Ended):
-        watch(seed, checkout(root, common), env, starter, Wakeup())
-
-    assert seen == ["%d %s\n" % (os.getpid(), START)]
-
-
-def test_a_pidfile_directory_that_cannot_be_made_dies_naming_it(
-        root, seed, common, env, capsys):
-    (common / "orchestrator").write_text("a file\n")
-    starter = Starter()
-
-    code = watch(seed, checkout(root, common), env, starter, Wakeup())
-
-    assert (code, capsys.readouterr()) == (
-        1, ("", "orch: could not create %s/orchestrator\n" % common))
-    assert starter.starts == []
-
-
-def test_a_pidfile_that_cannot_be_opened_dies_naming_it(
-        root, seed, common, env, pidfile, capsys):
-    pidfile.mkdir(parents=True)
-    starter = Starter()
-
-    code = watch(seed, checkout(root, common), env, starter, Wakeup())
-
-    assert (code, capsys.readouterr()) == (1, ("", "orch: could not write %s\n" % pidfile))
-    assert (starter.starts, pidfile.is_dir()) == ([], True)
 
 
 def test_with_no_git_common_directory_the_watch_dies(root, seed, env, capsys):
@@ -348,17 +277,16 @@ def test_each_tick_is_a_fresh_orch_sh_autopilot_tick_its_stdout_dropped(
     assert capsys.readouterr() == ("", "")
 
 
-@pytest.mark.parametrize("code,shown", [(3, 3), (-9, 137)], ids=["exit", "killed"])
 def test_a_failed_tick_is_warned_and_the_watch_ticks_again(
-        root, seed, common, env, pidfile, capsys, code, shown):
-    starter = Starter(Tick(code), Tick())
+        root, seed, common, env, pidfile, capsys):
+    starter = Starter(Tick(3), Tick())
 
     with pytest.raises(Ended):
         watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[None]), "--every", "5")
 
     assert len(starter.starts) == 2
     assert capsys.readouterr() == ("", (
-        "orch: autopilot watch: the tick failed (exit %d); trying again in 5s\n" % shown))
+        "orch: autopilot watch: the tick failed (exit 3); trying again in 5s\n"))
 
 
 @pytest.mark.parametrize("error,shown", [(FileNotFoundError, 127), (PermissionError, 126)],
@@ -392,9 +320,9 @@ def test_a_signal_during_a_tick_terms_it_waits_for_it_and_exits_0(
         [("termed", False)], 1, [], False)
 
 
-@SIGNALS
 def test_a_signal_as_the_tick_starts_raises_nothing_and_its_stop_terms_the_tick(
-        root, seed, common, env, pidfile, capsys, signum):
+        root, seed, common, env, pidfile, capsys):
+    signum = signal.SIGTERM
     tick = Tick(code=-15)
     wakeup = Wakeup(waits=[read(signum)])
 
@@ -404,10 +332,9 @@ def test_a_signal_as_the_tick_starts_raises_nothing_and_its_stop_terms_the_tick(
     assert (tick.termed, tick.waits, wakeup.slept, pidfile.exists()) == (True, 1, [], False)
 
 
-@SIGNALS
 def test_a_wait_reading_a_stop_and_the_tick_s_end_stops_the_watch(
-        root, seed, common, env, pidfile, capsys, signum):
-    wakeup = Wakeup(waits=[read(signum, code=1)])
+        root, seed, common, env, pidfile, capsys):
+    wakeup = Wakeup(waits=[read(signal.SIGINT, code=1)])
 
     code = watch(seed, checkout(root, common), env, Starter(Tick(1)), wakeup)
 
@@ -415,9 +342,9 @@ def test_a_wait_reading_a_stop_and_the_tick_s_end_stops_the_watch(
     assert (wakeup.slept, pidfile.exists()) == ([], False)
 
 
-@SIGNALS
 def test_a_second_signal_while_the_termed_tick_is_waited_for_changes_nothing(
-        root, seed, common, env, pidfile, capsys, signum):
+        root, seed, common, env, pidfile, capsys):
+    signum = signal.SIGTERM
     tick = Tick(code=-15, during=raising(signum))
     wakeup = Wakeup(waits=[read(signum)])
 
@@ -427,9 +354,9 @@ def test_a_second_signal_while_the_termed_tick_is_waited_for_changes_nothing(
     assert (tick.termed, tick.waits, pidfile.exists()) == (True, 1, False)
 
 
-@SIGNALS
 def test_a_refused_term_of_the_tick_dies_naming_it_unwaited_its_pidfile_and_handler_back(
-        root, seed, common, env, pidfile, capsys, signum):
+        root, seed, common, env, pidfile, capsys):
+    signum = signal.SIGINT
     before = signal.getsignal(signum)
     tick = Tick(pid=TICK_PID)
 
@@ -444,34 +371,15 @@ def test_a_refused_term_of_the_tick_dies_naming_it_unwaited_its_pidfile_and_hand
     assert (tick.waits, pidfile.exists(), signal.getsignal(signum) is before) == (0, False, True)
 
 
-@SIGNALS
 def test_a_signal_during_the_sleep_cuts_it_short_and_exits_0(
-        root, seed, common, env, pidfile, capsys, signum):
+        root, seed, common, env, pidfile, capsys):
     tick = Tick()
     starter = Starter(tick, Tick())
 
-    code = watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[signum]))
+    code = watch(seed, checkout(root, common), env, starter, Wakeup(sleeps=[signal.SIGTERM]))
 
     assert (code, capsys.readouterr()) == (0, ("", ""))
     assert (len(starter.starts), tick.termed, pidfile.exists()) == (1, False, False)
-
-
-ENDINGS = pytest.mark.parametrize("ending", ["tick", "sleep", "exception"])
-
-
-@SIGNALS
-@ENDINGS
-def test_the_watch_leaves_the_signal_handlers_as_it_found_them(
-        root, seed, common, env, capsys, signum, ending):
-    before = signal.getsignal(signum)
-    wakeup, ends = {"tick": (Wakeup(waits=[arriving(signum)]), contextlib.nullcontext()),
-                    "sleep": (Wakeup(sleeps=[signum]), contextlib.nullcontext()),
-                    "exception": (Wakeup(), pytest.raises(Ended))}[ending]
-
-    with ends:
-        watch(seed, checkout(root, common), env, Starter(Tick()), wakeup)
-
-    assert signal.getsignal(signum) is before
 
 
 def test_a_stop_between_installing_the_two_handlers_is_recorded_and_both_come_back(

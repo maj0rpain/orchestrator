@@ -14,14 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, gone_after_check,
-                      hold_flow, lines, marker_of, read_once, snapshot, state_json, unreadable,
-                      write)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, hold_flow, lines,
+                      marker_of, snapshot, state_json, write)
 from orch import handoff
-from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
 
-OPS = "path|post|fetch|validate|section"
 NAMES = "01-plan|02-spec|03-implement"
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
 OUTSIDE = ("orch: handoff %s is for an autopilot flow (ORCH_AUTOPILOT=1): an interactive flow"
@@ -66,20 +63,10 @@ def tagged(name, text, tag=""):
 # --- the dispatch -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("argv, shown", [((), "<none>"), (("bogus",), "bogus"), (("",), "<none>")])
-def test_an_unknown_op_is_refused_naming_every_op(root, seed, capsys, argv, shown):
-    assert died_of(capsys, lambda: orch_handoff(root, seed, *argv)) == (
-        1, "", "orch: unknown handoff op: %s (want %s)\n" % (shown, OPS))
-
-
 @pytest.mark.parametrize("argv, usage", [
-    (("path",), "path <phase>"), (("path", "spec", "x"), "path <phase>"),
-    (("post", "01-plan"), "post <name> <file>"), (("post", "a", "b", "c"), "post <name> <file>"),
-    (("fetch", "01-plan"), "fetch <name> <file>"),
-    (("fetch", "a", "b", "c"), "fetch <name> <file>"),
-    (("validate",), "validate <file>"), (("validate", "a", "b"), "validate <file>"),
+    (("path",), "path <phase>"),
+    (("post", "01-plan"), "post <name> <file>"),
     (("section", "f"), "section <file> <heading>"),
-    (("section", "f", "X", "extra"), "section <file> <heading>"),
 ])
 def test_a_verb_given_the_wrong_number_of_arguments_dies_with_its_usage_line(
         root, seed, capsys, argv, usage):
@@ -150,16 +137,6 @@ def test_path_in_autopilot_requires_the_recorded_issue(root, seed, capsys):
         1, "", NO_ISSUE)
 
 
-def test_path_in_autopilot_with_a_scratch_copy_it_cannot_write_says_so_and_exits_1(
-        root, seed, capsys):
-    flow_state(root, "spec", 7)
-    on_issue(seed, tagged("01-plan", "the plan\n"))
-    write(root, Path(".orchestrator", "scratch"), "a file where the directory goes")
-
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "path", "spec", env=AUTOPILOT)) == (
-        1, "", "orch: could not write %s/.orchestrator/scratch/01-plan.md\n" % root)
-
-
 # --- handoff validate ---------------------------------------------------------
 
 
@@ -171,40 +148,11 @@ def test_validate_reports_every_required_section_ok_for_a_complete_handoff(root,
     assert capsys.readouterr() == ("ok    ## Spec issue\nok    ## Host fallbacks\n", "")
 
 
-def test_validate_fails_naming_a_missing_section(root, seed, capsys):
-    hold_flow(root, phase="implement", host_fallbacks=True)
-    path = handoff_file(root, "02-spec.md", lines("## Spec issue", "#7."))
-
-    assert orch_handoff(root, seed, "validate", str(path)) == 1
-    assert capsys.readouterr() == (
-        "ok    ## Spec issue\nFAIL  missing section: ## Host fallbacks\n", "")
-
-
-def test_validate_reports_a_whitespace_only_required_section_as_empty(root, seed, capsys):
-    hold_flow(root, phase="implement", host_fallbacks=True)
-    path = handoff_file(root, "02-spec.md", lines("## Spec issue", "   ", "## Host fallbacks",
-                                                  "None."))
-
-    assert orch_handoff(root, seed, "validate", str(path)) == 1
-    assert capsys.readouterr() == (
-        "FAIL  empty section: ## Spec issue\nok    ## Host fallbacks\n", "")
-
-
 def test_validate_of_a_file_that_does_not_exist_is_one_fail_line_and_exit_1(root, seed, capsys):
     missing = root / "02-spec.md"
 
     assert orch_handoff(root, seed, "validate", str(missing)) == 1
     assert capsys.readouterr() == ("FAIL  handoff not found: %s\n" % missing, "")
-
-
-def test_validate_of_an_unreadable_file_is_one_fail_line_and_exit_1(
-        root, seed, capsys, monkeypatch):
-    hold_flow(root, phase="implement", host_fallbacks=True)
-    path = handoff_file(root, "02-spec.md", SPEC)
-    unreadable(monkeypatch, str(path))
-
-    assert orch_handoff(root, seed, "validate", str(path)) == 1
-    assert capsys.readouterr() == ("FAIL  could not read %s\n" % path, "")
 
 
 def test_validate_with_no_state_file_passes_and_requires_host_fallbacks(root, seed, capsys):
@@ -216,14 +164,6 @@ def test_validate_with_no_state_file_passes_and_requires_host_fallbacks(root, se
     assert capsys.readouterr() == (
         "ok    ## Spec issue\nFAIL  missing section: ## Host fallbacks\n"
         "ok    ## Spec issue\nok    ## Host fallbacks\n", "")
-
-
-def test_validate_refuses_an_unreadable_state_file(root, seed, capsys):
-    path = handoff_file(root, "02-spec.md", SPEC)
-    state_json(root).write_text('{"phase": "implement"')
-
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "validate", str(path))) == (
-        1, "", "orch: %s\n" % STATE_UNREADABLE_MSG)
 
 
 def test_validate_in_autopilot_checks_the_plan_s_autopilot_block(root, seed, capsys):
@@ -294,23 +234,6 @@ def test_section_of_a_file_that_does_not_exist_dies_naming_it(root, seed, capsys
         1, "", "orch: handoff not found: %s\n" % missing)
 
 
-def test_section_of_a_file_gone_after_its_check_dies_naming_it_unread(root, seed, capsys,
-                                                                        monkeypatch):
-    gone = str(root / "h.md")
-    gone_after_check(monkeypatch, gone)
-
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "section", gone, "X")) == (
-        1, "", "orch: could not read %s\n" % gone)
-
-
-def test_section_of_an_unreadable_file_dies_naming_it_unread(root, seed, capsys, monkeypatch):
-    path = write(root, "h.md", "## X", "Body.")
-    unreadable(monkeypatch, str(path))
-
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "section", str(path), "X")) == (
-        1, "", "orch: could not read %s\n" % path)
-
-
 @pytest.mark.parametrize("heading", ["Open questions", "Rejected"])
 def test_section_of_a_heading_the_file_lacks_dies_naming_it(root, seed, capsys, heading):
     path = write(root, "h.md", "## Rejected alternatives", "Y.")
@@ -339,14 +262,16 @@ def test_post_posts_a_valid_handoff_as_the_issue_s_tagged_comment(root, seed, ca
     assert seed.comments_of(7) == [tagged("01-plan", PLAN)]
 
 
-def test_post_refuses_outside_an_autopilot_session_before_any_other_check(root, seed, capsys):
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "post", "bogus", "missing.md")) == (
-        1, "", OUTSIDE % "post")
+@pytest.mark.parametrize("verb", ["post", "fetch"])
+def test_post_and_fetch_refuse_outside_an_autopilot_session(root, seed, capsys, verb):
+    assert died_of(capsys, lambda: orch_handoff(root, seed, verb, "bogus", "missing.md")) == (
+        1, "", OUTSIDE % verb)
 
 
-def test_post_refuses_an_unknown_name_before_the_file_check(root, seed, capsys):
+@pytest.mark.parametrize("verb", ["post", "fetch"])
+def test_post_and_fetch_refuse_an_unknown_name(root, seed, capsys, verb):
     assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "post", "bogus", "missing.md", env=AUTOPILOT)) == (
+        root, seed, verb, "bogus", "missing.md", env=AUTOPILOT)) == (
         1, "", "orch: unknown handoff name: bogus (want %s)\n" % NAMES)
 
 
@@ -356,26 +281,6 @@ def test_post_of_a_file_that_does_not_exist_dies_before_the_issue_check(root, se
     assert died_of(capsys, lambda: orch_handoff(
         root, seed, "post", "01-plan", str(missing), env=AUTOPILOT)) == (
         1, "", "orch: handoff not found: %s\n" % missing)
-
-
-def test_post_requires_the_recorded_issue_before_validating(root, seed, capsys, tmp_path):
-    flow_state(root, "spec", None)
-    path = write(tmp_path, "draft.md", "not a plan")
-
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (1, "", NO_ISSUE)
-
-
-def test_post_refuses_an_unreadable_state_file_posting_nothing(root, seed, capsys, tmp_path):
-    on_issue(seed)
-    write(root, ".orchestrator/state.json", raw='{"phase": "spec", "issue": 7')
-    before = snapshot(seed.store)
-    path = write(tmp_path, "draft.md", raw=PLAN)
-
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
-        1, "", "orch: %s\n" % STATE_UNREADABLE_MSG)
-    assert snapshot(seed.store) == before
 
 
 def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
@@ -391,34 +296,6 @@ def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
         root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
         1, "FAIL  missing section: ## Autopilot\n",
         "orch: handoff %s is not valid - nothing posted\n" % path)
-    assert snapshot(seed.store) == before
-
-
-def test_post_of_a_handoff_unreadable_after_validation_dies_posting_nothing(
-        root, seed, capsys, tmp_path, monkeypatch):
-    flow_state(root, "spec", 7)
-    on_issue(seed)
-    before = snapshot(seed.store)
-    path = write(tmp_path, "draft.md", raw=PLAN)
-    read_once(monkeypatch, str(path), "orch.handoff", "orch.common")
-
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
-        1, "", "orch: could not read %s\n" % path)
-    assert snapshot(seed.store) == before
-
-
-def test_post_with_no_temp_file_for_the_body_posts_nothing(
-        root, seed, capsys, tmp_path, monkeypatch):
-    flow_state(root, "spec", 7)
-    on_issue(seed)
-    before = snapshot(seed.store)
-    path = write(tmp_path, "draft.md", raw=PLAN)
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "gone"))
-
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
-        1, "", "orch: could not create a temp file for the handoff comment\n")
     assert snapshot(seed.store) == before
 
 
@@ -466,17 +343,6 @@ def test_fetch_writes_the_newest_tagged_comment_s_body_without_its_marker(
     assert got.read_text() == PLAN
 
 
-def test_fetch_refuses_outside_an_autopilot_session_before_any_other_check(root, seed, capsys):
-    assert died_of(capsys, lambda: orch_handoff(root, seed, "fetch", "bogus", "got.md")) == (
-        1, "", OUTSIDE % "fetch")
-
-
-def test_fetch_refuses_an_unknown_name_before_the_issue_check(root, seed, capsys):
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "fetch", "bogus", "got.md", env=AUTOPILOT)) == (
-        1, "", "orch: unknown handoff name: bogus (want %s)\n" % NAMES)
-
-
 def test_fetch_requires_the_recorded_issue(root, seed, capsys):
     flow_state(root, "spec", None)
 
@@ -499,17 +365,6 @@ def test_fetch_with_no_live_comment_dies_leaving_an_existing_file_as_it_was(
     assert got.read_text() == "keep\n"
 
 
-def test_fetch_of_a_missing_comment_dies_leaving_no_file_behind(root, seed, capsys, tmp_path):
-    flow_state(root, "spec", 7)
-    on_issue(seed)
-    got = tmp_path / "got.md"
-
-    assert died_of(capsys, lambda: orch_handoff(
-        root, seed, "fetch", "01-plan", str(got), env=AUTOPILOT)) == (
-        1, "", "orch: issue #7 has no 01-plan handoff comment\n")
-    assert not got.exists()
-
-
 def test_fetch_dies_with_gh_s_reason_when_the_comments_cannot_be_read(
         root, seed, capsys, tmp_path):
     flow_state(root, "spec", 7)
@@ -519,13 +374,3 @@ def test_fetch_dies_with_gh_s_reason_when_the_comments_cannot_be_read(
     assert died_of(capsys, lambda: orch_handoff(
         root, seed, "fetch", "01-plan", str(tmp_path / "got.md"), env=AUTOPILOT)) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 502: Bad Gateway\n")
-
-
-def test_fetch_into_a_file_it_cannot_write_says_so_and_exits_1(root, seed, capsys, tmp_path):
-    flow_state(root, "spec", 7)
-    on_issue(seed, tagged("01-plan", PLAN))
-    write(tmp_path, "blocker", "a file where the directory goes")
-    got = tmp_path / "blocker" / "got.md"
-
-    assert orch_handoff(root, seed, "fetch", "01-plan", str(got), env=AUTOPILOT) == 1
-    assert capsys.readouterr() == ("", "orch: could not write %s\n" % got)

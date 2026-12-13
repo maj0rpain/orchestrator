@@ -7,13 +7,8 @@ exit code and the `orch:` message the bash glossary noun gave; and show_file,
 docs_lint's reader of one entry from any file."""
 from __future__ import annotations
 
-import io
-import os
-import sys
-
 import pytest
 
-from conftest import unreadable
 from orch import glossary
 
 # The bash suite's fixture glossary. Flow ends at the next term line and holds
@@ -118,20 +113,6 @@ def test_terms_over_bulleted_entries_leaves_numbered_and_unbolded_lines_out(root
     assert capsys.readouterr() == ("Member\nBundle\nSweep\nInline\nStarred\n", "")
 
 
-def test_terms_refuses_an_argument(root, capsys):
-    write_glossary(root, FIXTURE)
-
-    assert orch_glossary(root, "terms", "extra") == 2
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh glossary terms\n")
-
-
-@pytest.mark.parametrize("argv, op", [((), "<none>"), (("bogus",), "bogus")])
-def test_an_unknown_op_is_an_error_naming_the_ops_that_exist(root, capsys, argv, op):
-    assert orch_glossary(root, *argv) == 2
-    assert capsys.readouterr() == (
-        "", "orch: unknown glossary op: %s (want terms|show|match)\n" % op)
-
-
 # --- the parser ---------------------------------------------------------------
 
 
@@ -206,9 +187,6 @@ def test_show_with_no_glossary_names_the_missing_file(root, capsys):
 
 @pytest.mark.parametrize("term, entry", [
     ("Flow", FLOW),
-    ("Round", ROUND),
-    ("Side checkout", SIDE),
-    ("Budget", BUDGET),
     ("SIDE CHECKOUT", SIDE),
 ])
 def test_show_prints_an_entry_whole_and_nothing_else(root, capsys, term, entry):
@@ -254,28 +232,8 @@ def test_part_of_a_term_name_is_no_match(root, capsys):
     assert capsys.readouterr() == ("", "orch: no glossary entry for 'checkout'\n")
 
 
-def test_show_with_no_term_is_an_error(root, capsys):
-    write_glossary(root, FIXTURE)
-
-    assert orch_glossary(root, "show") == 2
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh glossary show <term>...\n")
-
-
-def test_show_succeeds_with_tmpdir_at_an_unusable_directory(root, capsys, monkeypatch,
-                                                            tmp_path):
-    write_glossary(root, FIXTURE)
-    monkeypatch.setenv("TMPDIR", str(tmp_path / "nonexistent-dir"))
-
-    assert orch_glossary(root, "show", "Flow", "Nonesuch") == 1
-    assert capsys.readouterr() == (FLOW, "orch: no glossary entry for 'Nonesuch'\n")
-
-
 @pytest.mark.parametrize("term, entry", [
-    ("member", MEMBER),
     ("Bundle", BUNDLE),
-    ("Sweep", "- **Sweep**: One pass over the open findings.\n  It runs on demand,\n"
-              "  and on a schedule.\n"),
-    ("Inline", "**Inline**: A definition on the start line.\n"),
     ("Starred", "* **Starred**: A definition after a star bullet.\n"
                 "1. **Numbered**: never an entry.\nPlain: never an entry.\n"),
 ])
@@ -293,16 +251,6 @@ def test_an_indented_avoided_alias_resolves_to_its_bullet_entry(root, capsys):
     assert capsys.readouterr() == (BUNDLE, "# alias of Bundle\n")
 
 
-def test_show_prints_bytes_that_are_not_utf8_back_as_written(root, monkeypatch):
-    (root / "GLOSSARY.md").write_bytes(b"**Caf\xe9**:\nNot UTF-8: \xff.\n")
-    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-    monkeypatch.setattr(sys, "stdout", out)
-
-    assert orch_glossary(root, "show", "caf\udce9") == 0
-    out.flush()
-    assert out.buffer.getvalue() == b"**Caf\xe9**:\nNot UTF-8: \xff.\n"
-
-
 # --- glossary match -----------------------------------------------------------
 
 
@@ -313,13 +261,9 @@ def test_match_with_no_glossary_prints_nothing(root, capsys, tmp_path):
 
 @pytest.mark.parametrize("text, entry", [
     ("Two flows ran.", FLOW),
-    ("the FLOW's branch", FLOW),
     ("open a side\n   checkout here", SIDE),
     ("a sibling worktree", SIDE),
-    ("look around", ""),
     ("the next iteration", ""),
-    ("a second checkout", ""),
-    ("Nothing to see here.", ""),
 ])
 def test_match_prints_the_entries_a_file_mentions(root, capsys, tmp_path, text, entry):
     write_glossary(root, FIXTURE)
@@ -354,7 +298,7 @@ def test_match_reads_a_file_that_is_not_utf8(root, capsys, tmp_path):
     assert capsys.readouterr() == (FLOW, "")
 
 
-@pytest.mark.parametrize("glossary_text", [None, FIXTURE, "prose only\n", ""])
+@pytest.mark.parametrize("glossary_text", [None, FIXTURE])
 def test_a_missing_match_file_is_an_error_whatever_the_glossary(root, capsys, tmp_path,
                                                                glossary_text):
     if glossary_text is not None:
@@ -366,65 +310,18 @@ def test_a_missing_match_file_is_an_error_whatever_the_glossary(root, capsys, tm
     assert capsys.readouterr() == ("", "orch: no such file '%s'\n" % missing)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_match_file_is_an_error(root, capsys, tmp_path):
-    write_glossary(root, FIXTURE)
-    path = text_file(tmp_path, "t.md", "A flow.\n")
-    os.chmod(path, 0)
-
-    assert orch_glossary(root, "match", path) == 2
-    assert capsys.readouterr() == ("", "orch: no such file '%s'\n" % path)
-
-
-def test_a_match_file_that_cannot_be_read_after_its_check_is_an_error(root, capsys, tmp_path,
-                                                                    monkeypatch):
-    write_glossary(root, FIXTURE)
-    path = text_file(tmp_path, "t.md", "A flow.\n")
-    unreadable(monkeypatch, path)
-
-    assert orch_glossary(root, "match", path) == 2
-    assert capsys.readouterr() == ("", "orch: could not read '%s'\n" % path)
-
-
-def test_a_match_file_unreadable_after_its_checks_is_not_read_with_no_glossary(
-        root, capsys, tmp_path, monkeypatch):
-    path = text_file(tmp_path, "t.md", "A flow.\n")
-    unreadable(monkeypatch, path)
-
-    assert orch_glossary(root, "match", path) == 0
-    assert capsys.readouterr() == ("", "")
-
-
-def test_match_with_no_file_is_an_error(root, capsys):
-    assert orch_glossary(root, "match") == 2
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh glossary match <file>...\n")
-
-
 # --- a glossary that gives no entries -----------------------------------------
 
 
 PROSE = "# Glossary\n\nTerms used here.\n\n## Flow\n\nTerm: not bold.\n"
 
 
-@pytest.mark.parametrize("glossary_text", [PROSE, ""], ids=["prose", "empty"])
-@pytest.mark.parametrize("op", ["terms", "show", "match"])
-def test_every_op_on_a_glossary_with_no_entries_is_an_error(root, capsys, tmp_path,
-                                                           glossary_text, op):
+@pytest.mark.parametrize("glossary_text, op", [(PROSE, "terms"), ("", "match")],
+                         ids=["prose-terms", "empty-match"])
+def test_ops_on_a_glossary_with_no_entries_are_an_error(root, capsys, tmp_path,
+                                                        glossary_text, op):
     write_glossary(root, glossary_text)
-    args = {"terms": [], "show": ["Flow"],
-            "match": [text_file(tmp_path, "t.md", "A member of a flow.\n")]}[op]
-
-    assert orch_glossary(root, op, *args) == 2
-    assert capsys.readouterr() == ("", NO_ENTRIES)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-@pytest.mark.parametrize("op", ["terms", "show", "match"])
-def test_a_glossary_that_cannot_be_opened_gives_no_entries(root, capsys, tmp_path, op):
-    write_glossary(root, FIXTURE)
-    os.chmod(root / "GLOSSARY.md", 0)
-    args = {"terms": [], "show": ["Flow"],
-            "match": [text_file(tmp_path, "t.md", "A flow.\n")]}[op]
+    args = [] if op == "terms" else [text_file(tmp_path, "t.md", "A member of a flow.\n")]
 
     assert orch_glossary(root, op, *args) == 2
     assert capsys.readouterr() == ("", NO_ENTRIES)

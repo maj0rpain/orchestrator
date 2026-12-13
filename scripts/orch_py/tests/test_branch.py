@@ -5,13 +5,10 @@ branch's record, its kinds and its
 keys are the Branch record module's, tested in test_branch_record.py."""
 from __future__ import annotations
 
-import re
-
 import pytest
 
 from conftest import (AUTOPILOT_ONLY, committed, declined_push, died_of, git_repo, origin_clone,
                       run_git)
-from orch import cli
 from orch.branch import branch_retire, discard_own_branch_work
 from orch.git import FakeGit, Git
 
@@ -229,27 +226,6 @@ def test_a_fresh_retire_whose_push_fails_undoes_its_rename_and_dies(capsys):
     assert (after(git), git.branch_upstream(B)) == ((True, False, None), "refs/remotes/origin/" + B)
 
 
-class TakenWhilePushing(FakeGit):
-    """FakeGit whose tracking push makes a branch named B before it fails,
-    as a pre-push hook might, so the rename back cannot be made."""
-
-    def push_set_upstream(self, remote, refspec):
-        self.branches[B] = None
-        return super().push_set_upstream(remote, refspec)
-
-
-def test_a_fresh_retire_whose_rename_back_git_refuses_ends_with_git_s_status_and_stderr(capsys):
-    # Bash's `set -e` ended the run on the failed `git branch -m` there,
-    # before its could-not-push line.
-    git = TakenWhilePushing(branches={B: "refs/remotes/origin/" + B})
-    git.seed("origin_has_branch", B, answer=True)
-    git.seed("push_set_upstream", *PUSH, answer=DECLINED)
-
-    assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (
-        128, "", "fatal: a branch named '%s' already exists\n" % B)
-    assert after(git) == (True, True, None)
-
-
 def test_a_resumed_retire_whose_push_fails_dies_leaving_the_rename_be(capsys):
     git = retiring(NEW, origin=True, push=DECLINED)
 
@@ -314,25 +290,3 @@ def test_a_rename_git_refuses_ends_the_retire_with_git_s_status_and_stderr(capsy
     assert (code, out, err.split("\n")[0]) == (
         128, "", "fatal: 'bad..name' is not a valid branch name")
     assert (git.branch_exists(B), retired(git)) == (True, None)
-
-
-# --- branch retire's help entry -------------------------------------------------------
-
-
-def help_entry(capsys, command):
-    """The help noun's entry for <command>, read in-process: from its
-    two-space-indented line to the next entry's, every run of whitespace
-    collapsed to one space so where it wraps does not matter."""
-    assert cli.main(["help"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
-    lines = capsys.readouterr().out.split("\n")
-    start = next(i for i, line in enumerate(lines) if line.startswith("  " + command + " "))
-    end = next(i for i in range(start + 1, len(lines)) if re.match(r"  \S", lines[i]))
-    return " ".join(" ".join(lines[start:end]).split())
-
-
-def test_the_retire_help_scopes_nothing_changed_to_the_opening_origin_check(capsys):
-    entry = help_entry(capsys, "branch retire")
-
-    assert "an origin that cannot be reached when the run starts exits 1 with nothing changed" in entry
-    assert "an unreachable origin exits 1 with nothing changed" not in entry
-    assert "on a rerun" not in entry

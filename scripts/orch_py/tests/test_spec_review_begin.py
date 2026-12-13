@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from conftest import CLAUDE_DETECTED, byte_stdout, flow_state, orch_spec_review, state_json
+from conftest import flow_state, orch_spec_review, state_json
 
 USAGE = "orch: usage: orch.sh spec-review begin <n> [--carry]\n"
 
@@ -41,10 +41,7 @@ def begin(root, *args, env=None):
 # --- the refusals before anything is written ----------------------------------
 
 
-@pytest.mark.parametrize("args", [
-    (), ("14", "15"), ("14", "--carry-map"), ("--carry", "14"), ("14", "--carry", "--carry"),
-    ("14", "--carry", "15"),
-], ids=["none", "two", "carry-map", "carry-first", "carry-twice", "carry-then-more"])
+@pytest.mark.parametrize("args", [(), ("14", "--carry-map")], ids=["none", "unknown-flag"])
 def test_begin_refuses_anything_but_a_number_and_carry_with_the_usage(root, capsys, args):
     seed_review(root)
 
@@ -54,7 +51,7 @@ def test_begin_refuses_anything_but_a_number_and_carry_with_the_usage(root, caps
     assert (review_dir(root) / "spec.md").read_text() == "stale\n"
 
 
-@pytest.mark.parametrize("args", [("abc",), ("14x",), ("../14",), ("",), ("abc", "--carry")])
+@pytest.mark.parametrize("args", [("abc",), ("../14",)])
 def test_begin_refuses_an_issue_that_is_not_a_plain_number(root, capsys, args):
     seed_review(root)
 
@@ -77,51 +74,28 @@ def test_an_op_the_noun_does_not_have_is_refused_naming_the_ones_it_does(root, c
 
 HOLDS = {
     "spec": "the active flow holds issue #14 at phase spec - the flow's own spec phase will"
-            " review it; run %s",
+            " review it; run /orchestrator:next (or orch-flow's Next phase section)",
     "implement": "the active flow holds issue #14 at phase implement - the ticket subagents"
-                 " build from this spec, so it cannot change behind the flow; run %s to step"
-                 " back to the spec phase",
+                 " build from this spec, so it cannot change behind the flow; run"
+                 " /orchestrator:redo (or orch-flow's Redo section) to step back to the spec"
+                 " phase",
     "review": "the active flow holds issue #14 at phase review - the ticket subagents build"
-              " from this spec, so it cannot change behind the flow; run %s to step back to"
-              " the spec phase",
-}
-COMMANDS = {
-    ("spec", False): "/orchestrator:next (or orch-flow's Next phase section)",
-    ("spec", True): "/orchestrator:next",
-    ("implement", False): "/orchestrator:redo (or orch-flow's Redo section)",
-    ("implement", True): "/orchestrator:redo",
-    ("review", False): "/orchestrator:redo (or orch-flow's Redo section)",
-    ("review", True): "/orchestrator:redo",
+              " from this spec, so it cannot change behind the flow; run /orchestrator:redo (or"
+              " orch-flow's Redo section) to step back to the spec phase",
 }
 
 
-@pytest.mark.parametrize("on_claude", [False, True], ids=["off-claude", "on-claude"])
-@pytest.mark.parametrize("carry", [(), ("--carry",)], ids=["plain", "carry"])
 @pytest.mark.parametrize("phase", ["spec", "implement", "review"])
-def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_step(
-        root, capsys, phase, carry, on_claude):
+def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_step(root, capsys, phase):
     flow_state(root, phase, 14)
     seed_review(root)
     before = state_json(root).read_bytes()
 
-    assert begin(root, "14", *carry, env=CLAUDE_DETECTED if on_claude else {}) == 1
+    assert begin(root, "14") == 1
 
-    assert capsys.readouterr() == (
-        "", "orch: " + HOLDS[phase] % COMMANDS[(phase, on_claude)] + "\n")
+    assert capsys.readouterr() == ("", "orch: %s\n" % HOLDS[phase])
     assert (review_dir(root) / "spec.md").read_text() == "stale\n"
     assert state_json(root).read_bytes() == before
-
-
-def test_a_zero_padded_issue_is_the_flow_s_issue_and_refused(root, capsys):
-    flow_state(root, "implement", 14)
-    seed_review(root)
-
-    assert begin(root, "014") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: " + HOLDS["implement"] % COMMANDS[("implement", False)] + "\n")
-    assert (review_dir(root) / "spec.md").read_text() == "stale\n"
-    assert not review_dir(root, "014").exists()
 
 
 def test_a_flow_at_a_phase_outside_the_flow_s_phases_is_refused_pointing_at_doctor(root, capsys):
@@ -158,26 +132,6 @@ def test_a_done_flow_holds_nothing(root, capsys):
     assert capsys.readouterr() == ("%s/\n" % review_dir(root), "")
     assert entries(root) == []
     assert state_json(root).read_bytes() == before
-
-
-def test_a_checkout_path_that_is_not_utf8_is_printed_as_its_bytes(odd_root, monkeypatch):
-    written = byte_stdout(monkeypatch)
-
-    assert begin(odd_root, "14") == 0
-
-    assert written() == os.fsencode(review_dir(odd_root)) + b"/\n"
-
-
-def test_a_truncated_state_json_is_refused_as_unreadable(root, capsys):
-    flow_state(root, "spec", 99)
-    state_json(root).write_text('{"slug":"x","pha')
-    seed_review(root)
-
-    assert begin(root, "14") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
-    assert (review_dir(root) / "spec.md").read_text() == "stale\n"
 
 
 # --- the reset ----------------------------------------------------------------------

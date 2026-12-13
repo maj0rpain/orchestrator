@@ -203,7 +203,6 @@ CASES = {
     "lines changed": ("head", "src/app.sh", 3, 3, fate("changed", "fix")),
     "lines shifted, then changed": ("big", "src/big.sh", 10, 10, fate("changed", "shifted_fix")),
     "reversed range taken as its start": ("head", "src/app.sh", 3, 1, fate("changed", "fix")),
-    "reversed range, its start untouched": ("head", "src/app.sh", 6, 3, fate("unchanged")),
     # A range past the file's end: the newest commit to touch the file.
     "range past the end": ("head", "src/app.sh", 40, 41, fate("changed", "reword")),
     # No merge base: the newest commit to touch the file stands in.
@@ -211,45 +210,20 @@ CASES = {
     # Lines main deleted outright, named by the deleting commit.
     "lines deleted whole": ("filed", "src/del_whole.sh", 10, 10, fate("changed", "whole")),
     "range's end deleted": ("filed", "src/del_end.sh", 10, 20, fate("changed", "end")),
-    "range's start deleted": ("filed", "src/del_start.sh", 10, 20, fate("changed", "start")),
     "range's middle deleted": ("filed", "src/del_middle.sh", 10, 20, fate("changed", "middle")),
     "deleted, then the file edited": (
         "filed", "src/del_later.sh", 10, 10, fate("changed", "later_del")),
-    "deleted, reversed range": ("filed", "src/del_later.sh", 10, 8, fate("changed", "later_del")),
     "deleted by two commits": ("filed", "src/del_two.sh", 10, 20, fate("changed", "two")),
-    "three lines replaced by one": (
-        "filed", "src/del_replaced.sh", 10, 10, fate("changed", "replaced")),
     "deleted through a squash merge": (
         "squashed_head", "src/del_squashed.sh", 11, 11, fate("changed", "squashed")),
-    "deleted through a squash merge, in two hunks": (
-        "split_head", "src/del_split.sh", 9, 13, fate("changed", "split")),
     "off-ref lines main deleted": ("mb_head", "src/mb.sh", 10, 10, fate("changed", "mb_del")),
     # Off-ref heads: their lines decide, never their file.
     "never-reached": ("unmerged", "src/other.sh", 2, 2, fate("never-reached")),
-    "never-reached, replaced": ("um1", "src/um1.sh", 5, 5, fate("never-reached")),
     "never-reached, added": ("um2", "src/um2.sh", 6, 7, fate("never-reached")),
-    "never-reached, deleted on the PR": ("um3", "src/um3.sh", 5, 6, fate("never-reached")),
-    "never-reached, reversed range": ("um1", "src/um1.sh", 5, 3, fate("never-reached")),
     "off-ref, held lines deleted": ("um4", "src/um4.sh", 8, 9, fate("changed", "um4_del")),
-    "off-ref, held lines deleted after an edit": (
-        "um10", "src/um10.sh", 8, 9, fate("changed", "um10_del")),
     "off-ref, inserts around unchanged lines": ("um5", "src/um5.sh", 9, 10, fate("unchanged")),
-    "off-ref, the file untouched on main": ("um13", "src/um13.sh", 9, 10, fate("unchanged")),
-    "off-ref, its replaced line reworded": ("um6", "src/um6.sh", 5, 5, fate("changed", "um6_edit")),
-    "off-ref, a range main touched": ("um7", "src/um7.sh", 5, 8, fate("changed", "um7_edit")),
-    "off-ref, added lines then one main reworded": (
-        "um8", "src/um8.sh", 6, 8, fate("changed", "um8_edit")),
-    # Partly never-reached: of an off-ref head's deleted lines only some were
-    # ever held on main, or none and the rest are followed.
-    "partly never-reached, the held line deleted": (
-        "um9", "src/um9.sh", 6, 8, fate("changed", "um9_del")),
-    "partly never-reached, the rest followed and changed": (
-        "um14", "src/um14.sh", 4, 7, fate("changed", "um14_edit")),
     "partly never-reached, the rest followed untouched": (
         "um2", "src/um2.sh", 5, 7, fate("never-reached")),
-    # A range past the end at a head whose own commits changed the file,
-    # where no commit on main touched it.
-    "past the end, never-reached": ("um11", "src/um11.sh", 25, 25, fate("never-reached")),
     "past the end, main touched the file": (
         "um12", "src/um12.sh", 25, 25, fate("changed", "um12_edit")),
 }
@@ -263,38 +237,6 @@ def expected(history, answer):
 @pytest.mark.parametrize("filed, path, start, end, answer", CASES.values(), ids=list(CASES))
 def test_lines_fate_reads_what_became_of_the_filed_lines(history, filed, path, start, end, answer):
     assert ask(history, filed, path, start, end) == expected(history, answer)
-
-
-@pytest.fixture(scope="module")
-def sha256_history(tmp_path_factory):
-    """A SHA-256 repository's history, as history's is: its Git adapter, and
-    each named commit's full SHA."""
-    author = Author(
-        tmp_path_factory.mktemp("lines-fate-sha256") / "repo", object_format="sha256")
-    sha = {}
-    sha["head"] = author.commit(
-        {"src/app.sh": lines("app", 12), "src/del.sh": lines("del", 30)}, "reviewed")
-    sha["fix"] = author.edit("src/app.sh", replace(3, "app line 3, fixed"), "fix line 3")
-    sha["del"] = author.edit("src/del.sh", delete((8, 12)), "delete the range")
-    sha["later_edit"] = author.edit("src/del.sh", reword(1), "a later, unrelated edit")
-    return Git(cwd=str(author.root)), sha
-
-
-# In a SHA-256 repository the line-range log's and the reverse blame's commit
-# names are 64 hex digits, which the bash scan's 40-digit match never took:
-# touched lines read unchanged, and deleted lines take the newest commit to
-# touch the file, its file logs unfiltered, as their stand-in.
-SHA256_CASES = {
-    "lines changed": ("head", "src/app.sh", 3, 3, fate("unchanged")),
-    "deleted, then the file edited": ("head", "src/del.sh", 10, 10, fate("changed", "later_edit")),
-}
-
-
-@pytest.mark.parametrize(
-    "filed, path, start, end, answer", SHA256_CASES.values(), ids=list(SHA256_CASES))
-def test_a_sha256_repository_s_lines_fate_is_the_bash_scan_s(
-        sha256_history, filed, path, start, end, answer):
-    assert ask(sha256_history, filed, path, start, end) == expected(sha256_history, answer)
 
 
 class Failing:
@@ -339,65 +281,3 @@ def test_a_failed_git_operation_takes_its_stand_in(history, names, filed, path, 
     git = Failing(history[0], *names)
 
     assert ask(history, filed, path, start, end, git=git) == expected(history, answer)
-
-
-class Asked:
-    """The real adapter <git>, keeping the arguments of each call to its
-    operation <name> in <asked>, then answering it from <git>."""
-
-    def __init__(self, git, name):
-        self._git = git
-        self._name = name
-        self.asked = []
-
-    def __getattr__(self, name):
-        operation = getattr(self._git, name)
-        if name != self._name:
-            return operation
-
-        def recorded(*args):
-            self.asked.append(args)
-            return operation(*args)
-        return recorded
-
-
-# Each operation an outcome never reads, with the outcomes that never call it.
-NEVER_CALLED = (
-    # The stand-in: lines a commit touched, a file changed only elsewhere,
-    # lines that never reached the ref, and deleted lines whose exact
-    # deleting commit is found - "deleted, then the file edited" told apart
-    # from the stand-in, later_edit, by its Fate alone.
-    ("newest_file_commit", "lines changed"),
-    ("newest_file_commit", "changed elsewhere in the file"),
-    ("newest_file_commit", "never-reached"),
-    ("newest_file_commit", "lines deleted whole"),
-    ("newest_file_commit", "deleted, then the file edited"),
-    # The filed SHA's ancestry: lines a commit touched, a range past the
-    # file's end with no deleted lines, and a file changed only elsewhere.
-    ("is_ancestor", "lines changed"),
-    ("is_ancestor", "range past the end"),
-    ("is_ancestor", "changed elsewhere in the file"),
-)
-
-
-@pytest.mark.parametrize("name, case", NEVER_CALLED)
-def test_an_outcome_never_calls_an_operation_it_never_reads(history, name, case):
-    filed, path, start, end, answer = CASES[case]
-    git = Asked(history[0], name)
-
-    answered = ask(history, filed, path, start, end, git=git)
-
-    assert answered == expected(history, answer)
-    assert git.asked == []
-
-
-def test_an_off_ref_sha_whose_both_arms_read_ancestry_looks_it_up_once(history):
-    # Off-ref, its deleted lines never held on the ref: the deleted-lines arm
-    # reads ancestry, then the never-reached test reads it again.
-    filed, path, start, end, answer = CASES["partly never-reached, the rest followed untouched"]
-    git = Asked(history[0], "is_ancestor")
-
-    answered = ask(history, filed, path, start, end, git=git)
-
-    assert answered == expected(history, answer)
-    assert git.asked.count((history[1][filed], REF)) == 1

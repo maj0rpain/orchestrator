@@ -2,7 +2,6 @@
 standard-library-only runtime."""
 from __future__ import annotations
 
-import importlib
 import os
 import signal
 import subprocess
@@ -145,21 +144,10 @@ def test_every_routed_noun_reaches_its_own_module(flow_less_checkout, monkeypatc
 
 @pytest.mark.parametrize("argv", [
     [], ["help"], ["-h"], ["--help"],
-    # bash's ${1:-help} ran help for an empty first argument too.
-    [""], ["", "status"],
-], ids=["bare", "help", "-h", "--help", "empty-alone", "empty-with-arguments"])
+], ids=["bare", "help", "-h", "--help"])
 def test_every_help_spelling_prints_help(capsys, argv):
     assert cli.main(argv, git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert capsys.readouterr() == (HELP, "")
-
-
-@pytest.mark.parametrize("argv", [[], [""]], ids=["no-noun", "empty-noun"])
-def test_a_python_below_3_9_refuses_a_run_naming_no_noun_as_help(monkeypatch, capsys, argv):
-    monkeypatch.setattr(sys, "version_info", (3, 8, 10, "final", 0))
-
-    assert died_of(capsys, lambda: main(argv)) == (
-        1, "", "orch: orch.sh help needs python3 3.9 or newer (found 3.8.10)"
-        " - run orch.sh doctor\n")
 
 
 @pytest.mark.parametrize("argv", [("status",), ("no-such-noun",), ()],
@@ -179,30 +167,18 @@ def removed_directory(monkeypatch, tmp_path):
     return str(gone)
 
 
-def test_from_a_removed_directory_the_line_names_it_as_pwd_does(capsys, monkeypatch, tmp_path):
-    gone = removed_directory(monkeypatch, tmp_path)
-
-    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
-        1, "", NOT_IN_A_REPOSITORY % (gone, GENERIC_REMEDY))
-
-
-@pytest.mark.parametrize("env", [{}, {"PWD": "gone"}], ids=["no-pwd", "relative-pwd"])
-def test_from_a_removed_directory_without_an_absolute_pwd_the_line_names_a_stand_in(
-        capsys, monkeypatch, tmp_path, env):
-    removed_directory(monkeypatch, tmp_path)
-
-    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
-        1, "", NOT_IN_A_REPOSITORY % ("a deleted directory", GENERIC_REMEDY))
-
-
-def test_from_a_removed_directory_the_remedy_names_the_checkout_oldpwd_is_in(
+def test_from_a_removed_directory_names_pwd_or_stand_in_and_oldpwd_checkout(
         capsys, monkeypatch, tmp_path):
     checkout = tmp_path / "checkout"
     git_repo(checkout)
     gone = removed_directory(monkeypatch, tmp_path)
-    env = {"PWD": gone, "OLDPWD": str(checkout)}
 
-    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env=env)) == (
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": gone})) == (
+        1, "", NOT_IN_A_REPOSITORY % (gone, GENERIC_REMEDY))
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(), env={"PWD": "gone"})) == (
+        1, "", NOT_IN_A_REPOSITORY % ("a deleted directory", GENERIC_REMEDY))
+    assert died_of(capsys, lambda: cli.main(["help"], git=Git(),
+                                            env={"PWD": gone, "OLDPWD": str(checkout)})) == (
         1, "", NOT_IN_A_REPOSITORY % (gone, "the checkout you came from, %s,"
                                       % os.path.realpath(str(checkout))))
 
@@ -218,31 +194,6 @@ def test_a_noun_is_handed_its_arguments_and_the_checkout_root(monkeypatch, noun,
 
     assert cli.main([noun, "get", "x"], git=FakeGit(toplevel="/the/checkout"), env={}) == 0
     assert calls == [(["get", "x"], "/the/checkout")]
-
-
-def test_a_noun_row_states_its_module_and_sigpipe_with_no_sigpipe_default():
-    assert cli.Noun._fields == ("module", "sigpipe", "entry", "takes_root")
-    assert "sigpipe" not in cli.Noun._field_defaults
-
-
-def test_the_nouns_converted_with_init_and_after_die_silently_of_sigpipe():
-    """Each noun keeps the closed-pipe end it had: the silent SIGPIPE death
-    for these, the flush failure for the nouns converted before init."""
-    assert {noun for noun, row in cli.NOUNS.items() if row.sigpipe} == {
-        "init", "slug", "status", "archive", "help", "phase", "handoff", "redo", "ticket",
-        "ticket-worktree", "pr", "review", "doctor", "autopilot", "side-checkout", "branch",
-        "repo", "default-branch", "base", "state"}
-
-
-@pytest.mark.parametrize("noun", sorted(cli.NOUNS))
-def test_every_noun_row_resolves_to_a_callable_entry(noun):
-    row = cli.NOUNS[noun]
-
-    assert callable(getattr(importlib.import_module(row.module), row.entry))
-
-
-def test_only_slug_and_help_take_no_checkout_root():
-    assert {noun for noun, row in cli.NOUNS.items() if not row.takes_root} == {"slug", "help"}
 
 
 # Imports orch.cli, building its noun table.

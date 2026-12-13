@@ -73,14 +73,10 @@ def test_a_failed_github_read_falls_through_with_no_death_or_warning(seed, capsy
     assert capsys.readouterr() == ("", "")
 
 
-def test_origin_head_must_name_a_branch_or_main_is_the_guess(seed):
+def test_main_is_the_guess_when_origin_head_is_invalid_or_missing(seed):
     git = branches()
     git.seed("origin_head_branch", answer="not a branch")
-
     assert lookup(seed, git) == ("main", "fallback")
-
-
-def test_main_is_the_guess_when_nothing_answers(seed):
     assert lookup(seed, branches("main")) == ("main", "fallback")
 
 

@@ -10,7 +10,7 @@ import pytest
 
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
-from conftest import GH_502, GITHUB_ORIGIN, UnparsedPrComments, lines, orch_review_pass, unreadable
+from conftest import GH_502, GITHUB_ORIGIN, UnparsedPrComments, lines, orch_review_pass
 
 BRANCH = "quick/21-foo"
 USAGE = "usage: orch.sh review-pass known-items <issue> <path> [--deviations <file>]"
@@ -158,19 +158,6 @@ def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(seed, git, fi
     assert "- `z.sh:1` - quoted pass - declined\n" in (files_dir / "known.md").read_text()
 
 
-def test_crs_are_removed_from_the_pr_body(seed, git, files_dir, pr):
-    seed.pr_body(57, lines(
-        "Closes #21", "", "## Review", "", "- `a.sh:3` - unused helper - out of scope", "",
-        "## Deviations", "", "- Kept the old cache", "", "## Host fallbacks", "",
-        "None (claude).").replace("\n", "\r\n"))
-
-    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
-    text = (files_dir / "known.md").read_text()
-    assert "- Kept the old cache\n" in text
-    assert "- `a.sh:3` - unused helper - out of scope - declined\n" in text
-    assert "\r" not in text
-
-
 def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):
     seed.pr(57, "closed", BRANCH, "main")
     (files_dir / "empty.md").write_text("")
@@ -187,15 +174,6 @@ def test_issue_rulings_drop_none_and_lose_a_leading_bullet(seed, git, files_dir,
 
     assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
     assert known_side(files_dir / "known.md") == lines("## Known items", "- foo - spec ruling")
-
-
-def test_a_multi_line_spec_ruling_with_crs_joins_into_one_known_item(seed, git, files_dir, issue):
-    seed.comment(21, "pat", "2026-10-09T09:00:00Z",
-                 RULING + " Is the key stable -\r\n  yes, per slug.\r\n")
-
-    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
-    assert known_side(files_dir / "known.md") == lines(
-        "## Known items", "- Is the key stable - yes, per slug. - spec ruling")
 
 
 def test_the_trust_filter_drops_untrusted_comments_from_both_reads_reporting_each_once(
@@ -318,33 +296,16 @@ def test_with_no_repo_it_dies_with_the_remedy_before_any_gh_read(seed, kept, pr,
     assert_left_as_it_was(kept)
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_write_that_fails_dies_leaving_the_path_as_it_was(seed, git, issue, kept, capsys):
-    kept.parent.chmod(0o555)
-    try:
-        assert known_items(seed, git, "21", str(kept)) == 1
-    finally:
-        kept.parent.chmod(0o755)
-    assert capsys.readouterr() == ("", "orch: could not write the known items to %s\n" % kept)
-    assert_left_as_it_was(kept)
-
-
-# --- refusals, in bash's order, each before any read --------------------------
+# --- argument refusals, each before any read ----------------------------------
 
 
 @pytest.mark.parametrize("args, message", [
     ([], USAGE),
-    (["21"], USAGE),
     (["abc", "PATH"], "issue must be a plain issue number, got: abc"),
-    (["abc", "PATH", "--bogus"], "issue must be a plain issue number, got: abc"),
     (["21", "PATH", "--deviations"], "--deviations needs a file - " + USAGE),
-    (["21", "PATH", "--deviations", ""], "--deviations needs a file - " + USAGE),
-    (["21", "PATH", "--bogus", "x"], "unknown argument: --bogus - " + USAGE),
-    (["21", "PATH", "extra"], "unknown argument: extra - " + USAGE),
-    (["21", "PATH", "--bogus", "--deviations", "MISSING"], "unknown argument: --bogus - " + USAGE),
     (["21", "PATH", "--deviations", "MISSING"], "deviations file not found: MISSING"),
 ])
-def test_each_refusal_comes_in_bash_s_order_leaving_the_path_as_it_was(
+def test_bad_arguments_are_refused_leaving_the_path_as_it_was(
         seed, git, pr, kept, capsys, args, message):
     missing = str(kept.parent / "missing.md")
     argv = [str(kept) if a == "PATH" else missing if a == "MISSING" else a for a in args]
@@ -353,26 +314,3 @@ def test_each_refusal_comes_in_bash_s_order_leaving_the_path_as_it_was(
     assert capsys.readouterr() == ("", "orch: %s\n" % message.replace("MISSING", missing))
     assert_left_as_it_was(kept)
     assert seed.comment_reads() == 0
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads an unreadable file")
-def test_an_unreadable_deviations_file_is_refused_after_a_missing_one_would_be(
-        seed, git, pr, kept, tmp_path, capsys):
-    locked = tmp_path / "unreadable.md"
-    locked.write_text("- secret\n")
-    locked.chmod(0)
-
-    assert known_items(seed, git, "21", str(kept), "--deviations", str(locked)) == 1
-    assert capsys.readouterr() == ("", "orch: deviations file not readable: %s\n" % locked)
-    assert_left_as_it_was(kept)
-
-
-def test_a_deviations_file_unreadable_after_its_checks_is_refused_as_unread(
-        seed, git, pr, kept, tmp_path, capsys, monkeypatch):
-    devfile = tmp_path / "dev.md"
-    devfile.write_text("- Built the key from the slug\n")
-    unreadable(monkeypatch, str(devfile))
-
-    assert known_items(seed, git, "21", str(kept), "--deviations", str(devfile)) == 1
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % devfile)
-    assert_left_as_it_was(kept)

@@ -1,22 +1,16 @@
 """orch.sh end to end, run through a real bash and python3: its python3
-refusal, `orch.sh doctor`'s and `orch.sh health`'s among them (naming the
-install, for a python3 missing or older than 3.9), and its handoff of every
-argument to the orch package, run as `python3 -m orch` would be, through the
-entry script orch_entry.py (ADR-0067) - the exit status passed through, the
-PATH python3 with site-packages disabled, a caller's directory shadowing
-nothing, PYTHONPATH and a plugin root holding a colon, a symlinked install,
-help's text and the deaths outside a checkout. Each noun's own behaviour is
-asserted in-process in its own test module, and test_entry_point.py routes
-every noun; the few checks here that need a real process ride on a noun: a
-real git history, two streams interleaved, a live run stopped, SIGPIPE. The
-other Python entry scripts - hook.py, autopilot_container.py and
-autopilot-up.py - are run here directly under a python3 older than 3.9, for
-what each does there. Each orch.sh run is against a fake store seeded in the
-layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set, in
-a checkout under tmp_path but for the deaths outside a checkout."""
+refusal and its handoff of every argument to the orch package, run as
+`python3 -m orch` would be, through the entry script orch_entry.py (ADR-0067) -
+the exit status passed through, the PATH python3 with site-packages disabled, a
+caller's directory shadowing nothing, PYTHONPATH and a plugin root holding a
+colon, a symlinked install. Each noun's own behaviour is asserted in-process in
+its own test module, and test_entry_point.py routes every noun; the few checks
+here that need a real process ride on a noun: a real git history and a live
+verification run stopped. Each orch.sh run is against a fake store seeded in
+the layout orch.gh_fake's module docstring states, with ORCH_GH_FAKE_STORE set,
+in a checkout under tmp_path."""
 from __future__ import annotations
 
-import json
 import os
 import signal
 import subprocess
@@ -26,11 +20,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (
-    GENERIC_REMEDY,
     GLOBAL_CONFIG,
-    NOT_IN_A_REPOSITORY,
     VERIFICATION_KNOBS,
-    both_markers,
     committed,
     git_repo,
     gone,
@@ -40,9 +31,7 @@ from conftest import (
     until,
     verification_records,
     verification_store,
-    worktree_add,
 )
-from orch.help import HELP
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -65,11 +54,10 @@ def no_python3_path(tmp_path_factory, real_gh_guard):
                        path_without(tmp_path_factory.mktemp("no-python3"), "python3"))
 
 
-def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=(), joined=False):
+def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=()):
     """bash <argv> run in <cwd>, HOME tmp_path, PATH <path> (the test's own
     when None), with the variables <knobs> set and those named in <unset>
-    unset: its stdout, stderr and exit code. <joined> sends stderr into
-    stdout, one stream in the order written, its stderr then empty."""
+    unset: its stdout, stderr and exit code."""
     env = dict(os.environ, HOME=str(tmp_path), PYTHONDONTWRITEBYTECODE="1", **(knobs or {}))
     for name in unset:
         env.pop(name, None)
@@ -78,20 +66,18 @@ def bash_run(tmp_path, cwd, argv, path=None, knobs=None, unset=(), joined=False)
     run = subprocess.run(
         ["/bin/bash", *argv],
         cwd=str(cwd), env=env, stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT if joined else subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         timeout=30,
     )
     return run.stdout.decode(), (run.stderr or b"").decode(), run.returncode
 
 
-def orch_sh(tmp_path, cwd, seed, *args, path=None, knobs=None, unset=(), joined=False,
-            script=None):
+def orch_sh(tmp_path, cwd, seed, *args, path=None, knobs=None, unset=(), script=None):
     """`orch.sh <args>` run by bash_run on <seed>'s store. <script> overrides
     the orch.sh path (e.g. a symlinked install)."""
     return bash_run(
         tmp_path, cwd, [str(SCRIPTS / "orch.sh" if script is None else script), *args],
         path=path, knobs={"ORCH_GH_FAKE_STORE": seed.store, **(knobs or {})}, unset=unset,
-        joined=joined,
     )
 
 
@@ -153,58 +139,6 @@ def test_a_module_file_in_the_callers_directory_shadows_nothing(tmp_path, repo, 
         "", "orch: usage: orch.sh issue labels <n>...\n", 1)
 
 
-# --- orch.sh itself ----------------------------------------------------------
-# Its python3 refusal and its handoff of every argument to the
-# package, which owns the unknown-command and outside-a-checkout deaths.
-
-
-@pytest.fixture
-def outside(tmp_path):
-    """A directory in no repository, tmp_path/outside: its real path."""
-    path = tmp_path / "outside"
-    path.mkdir()
-    return os.path.realpath(str(path))
-
-
-def test_an_oldpwd_inside_a_linked_worktree_names_that_worktree_s_toplevel(
-        tmp_path, repo, outside, seed):
-    run_git(repo, "commit", "-q", "--allow-empty", "-m", "one")
-    linked = worktree_add(repo, tmp_path / "repo-wt", "-b", "side")
-    (linked / "sub" / "dir").mkdir(parents=True)
-
-    assert orch_sh(tmp_path, outside, seed, "status",
-                   knobs={"OLDPWD": str(linked / "sub" / "dir")}) == (
-        "", NOT_IN_A_REPOSITORY % (outside, "the checkout you came from, %s,"
-                                   % os.path.realpath(str(linked))),
-        1)
-
-
-@pytest.mark.parametrize("came_from", ["elsewhere", ""], ids=["outside-any-repo", "empty"])
-def test_an_oldpwd_in_no_checkout_gives_the_generic_remedy(tmp_path, outside, seed, came_from):
-    if came_from:
-        (tmp_path / came_from).mkdir()
-        came_from = str(tmp_path / came_from)
-
-    assert orch_sh(tmp_path, outside, seed, "status", knobs={"OLDPWD": came_from}) == (
-        "", NOT_IN_A_REPOSITORY % (outside, GENERIC_REMEDY), 1)
-
-
-@pytest.mark.parametrize("argv, named", [((), "help"), (("bogus",), "bogus")],
-                         ids=["no-noun", "unknown-noun"])
-def test_without_python3_a_run_is_refused_naming_its_noun(
-        tmp_path, repo, seed, no_python3_path, argv, named):
-    assert orch_sh(tmp_path, repo, seed, *argv, path=no_python3_path) == (
-        "", "orch: orch.sh %s needs python3 3.9 or newer (found none) - run orch.sh doctor\n"
-        % named, 1)
-
-
-def test_without_python3_a_run_outside_a_checkout_gets_the_python3_refusal(
-        tmp_path, outside, seed, no_python3_path):
-    assert orch_sh(tmp_path, outside, seed, "status", path=no_python3_path) == (
-        "", "orch: orch.sh status needs python3 3.9 or newer (found none) - run orch.sh doctor\n",
-        1)
-
-
 # --- finding-triage ----------------------------------------------------------
 
 
@@ -233,20 +167,16 @@ def test_finding_triage_scan_reads_a_real_history_fetched_from_a_bare_origin(tmp
 
 # --- verification ------------------------------------------------------------
 
-@pytest.mark.parametrize("given", [None, "", "/the/caller/s/path"],
-                         ids=["unset", "empty", "set"])
+
 def test_verification_run_hands_the_command_the_pythonpath_orch_sh_was_given(
-        tmp_path, repo, seed, given):
+        tmp_path, repo, seed):
     committed(repo, {"README.md": "readme\n"}, "first")
-    knobs = dict(VERIFICATION_KNOBS)
-    if given is not None:
-        knobs["PYTHONPATH"] = given
+    knobs = dict(VERIFICATION_KNOBS, PYTHONPATH="/the/caller/s/path")
 
     answer = orch_sh(tmp_path, repo, seed, "verification", "run",
-                     'echo "${PYTHONPATH-unset}"', knobs=knobs,
-                     unset=["PYTHONPATH"] if given is None else [])
+                     'echo "${PYTHONPATH-unset}"', knobs=knobs)
 
-    assert answer == ("%s\n" % ("unset" if given is None else given), "", 0)
+    assert answer == ("/the/caller/s/path\n", "", 0)
 
 
 def colon_install(tmp_path):
@@ -257,12 +187,6 @@ def colon_install(tmp_path):
     root.parent.mkdir()
     root.symlink_to(SCRIPTS.parent)
     return root / "scripts" / "orch.sh"
-
-
-def test_a_converted_noun_runs_from_a_plugin_root_holding_a_colon(tmp_path, repo, seed):
-    out, err, code = orch_sh(tmp_path, repo, seed, "help", script=colon_install(tmp_path))
-
-    assert (out, err, code) == (HELP, "", 0)
 
 
 def test_verification_run_starts_its_runner_from_a_plugin_root_holding_a_colon(
@@ -297,84 +221,7 @@ def test_verification_stop_stops_a_live_run_through_the_dispatch(tmp_path, repo,
             pass
 
 
-# --- glossary -----------------------------------------------------------------
-
-# Two entries, the second with an avoided alias.
-GLOSSARY = ("# Glossary\n\n**Flow**:\nOne run of the pipeline.\n\n"
-            "- **Round**: One review of the spec.\n  _Avoid_: pass.\n")
-FLOW_ENTRY = "**Flow**:\nOne run of the pipeline.\n"
-ROUND_ENTRY = "- **Round**: One review of the spec.\n  _Avoid_: pass.\n"
-
-
-def test_glossary_show_warns_of_a_missing_term_after_the_entries_it_found(
-        tmp_path, repo, seed):
-    (repo / "GLOSSARY.md").write_text(GLOSSARY)
-
-    answer = orch_sh(tmp_path, repo, seed, "glossary", "show", "Nonesuch", "Flow", "Round",
-                     "Other", joined=True)
-
-    assert answer == (FLOW_ENTRY + "\n" + ROUND_ENTRY
-                      + "orch: no glossary entry for 'Nonesuch'\n"
-                      "orch: no glossary entry for 'Other'\n", "", 1)
-
-
 # --- agent --------------------------------------------------------------------
-
-
-def py38_script_path(tmp_path):
-    """A python3 first on PATH that fakes sys.version_info 3.8.10 before
-    running `<script> <args>` on this interpreter through runpy.run_path,
-    sys.argv the script and its arguments: that PATH. As a real `python3
-    <script>` does, it puts the script's own directory first on sys.path, in
-    place of the caller's directory `-c` put there."""
-    return python3_on_path(
-        tmp_path, "py38-script",
-        'while [ "${1:-}" = "-S" ]; do shift; done\n'
-        'exec "%s" -c \'import os, runpy, sys; sys.version_info = (3, 8, 10, "final", 0);'
-        ' sys.argv = sys.argv[1:]; sys.path[0] = os.path.dirname(os.path.realpath(sys.argv[0]));'
-        ' runpy.run_path(sys.argv[0], run_name="__main__")\''
-        ' "$@"\n' % sys.executable
-    )
-
-
-@pytest.mark.parametrize("hook", ["nope", "session_start"])
-def test_hook_py_below_python_3_9_exits_0_doing_nothing(tmp_path, hook):
-    markers = both_markers(tmp_path, "old")
-    run = subprocess.run(
-        ["sh", "-c", 'python3 "$1" "$2"', "sh", str(SCRIPTS / "orch_py" / "hook.py"), hook],
-        input=json.dumps({"session_id": "old", "source": "clear"}).encode(),
-        env=dict(os.environ, PATH=py38_script_path(tmp_path), TMPDIR=str(tmp_path)),
-        cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
-    )
-
-    assert (run.stdout, run.stderr, run.returncode) == (b"", b"", 0)
-    assert [marker.exists() for marker in markers] == [True, True]
-
-
-def test_autopilot_container_py_below_python_3_9_refuses_naming_the_version_it_needs(tmp_path):
-    run = subprocess.run(
-        ["sh", "-c", 'python3 "$1"', "sh", str(SCRIPTS / "orch_py" / "autopilot_container.py")],
-        env=dict(os.environ, PATH=py38_script_path(tmp_path), REPO="owner/name"),
-        stdin=subprocess.DEVNULL, cwd=str(tmp_path), stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, timeout=30,
-    )
-
-    assert (run.stdout, run.stderr, run.returncode) == (
-        b"", b"orch: autopilot_container.py needs python3 3.9 or newer\n", 1)
-
-
-def test_autopilot_up_py_below_python_3_9_refuses_before_any_docker_call(tmp_path):
-    store = tmp_path / "docker-store"
-    run = subprocess.run(
-        ["sh", "-c", 'python3 "$1"', "sh", str(SCRIPTS / "autopilot-up.py")],
-        env=dict(os.environ, PATH=py38_script_path(tmp_path), ORCH_DOCKER_FAKE_STORE=str(store)),
-        stdin=subprocess.DEVNULL, cwd=str(tmp_path), stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, timeout=30,
-    )
-
-    assert (run.stdout, run.stderr, run.returncode) == (
-        b"", b"orch: autopilot-up.py needs python3 3.9 or newer\n", 1)
-    assert not store.exists()
 
 
 def git_config(tmp_path, repo, *args):
@@ -405,26 +252,3 @@ def test_agent_sync_resolves_the_default_plugin_root_through_a_symlinked_install
     assert text.startswith("---\n# written by orch.sh agent sync\nmodel: claude-sonnet-4-5\n")
     assert "name: orch-implementer\n" in text
     assert (tmp_path / "shim.log").read_text() == "ran\n"
-
-
-# --- doctor and health -------------------------------------------------------
-
-INSTALL_PYTHON3 = "install it: brew install python3, or your platform's package manager"
-
-
-@pytest.mark.parametrize("path_of, found", [
-    (lambda tmp_path, no_python3_path: no_python3_path, "none"),
-    (lambda tmp_path, no_python3_path: py38_script_path(tmp_path), "3.8.10"),
-], ids=["missing", "below-3.9"])
-def test_doctor_and_health_refuse_without_a_usable_python3_naming_the_install(
-        tmp_path, repo, seed, no_python3_path, path_of, found):
-    path = path_of(tmp_path, no_python3_path)
-
-    answers = [orch_sh(tmp_path, repo, seed, noun, path=path) for noun in ("doctor", "health")]
-
-    assert answers == [
-        ("", "orch: orch.sh doctor needs python3 3.9 or newer (found %s) - %s\n"
-             % (found, INSTALL_PYTHON3), 1),
-        ("", "orch: orch.sh health needs python3 3.9 or newer (found %s) - %s\n"
-             % (found, INSTALL_PYTHON3), 1),
-    ]

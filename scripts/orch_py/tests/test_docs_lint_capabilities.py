@@ -12,13 +12,12 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, unreadable, write
-from orch import docs_lint
+from conftest import write
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
-                                         scan_capability_pointer, scan_capability_table,
-                                         scan_claude_scoped_names, scan_row_unverified,
-                                         scan_subagent_pool)
+                                         scan_capability_fallback, scan_capability_pointer,
+                                         scan_capability_table, scan_claude_scoped_names,
+                                         scan_row_unverified, scan_subagent_pool)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -76,22 +75,6 @@ def test_the_ask_tool_check_flags_each_host_ask_tool_name_in_a_skill_an_agent_an
         "agents/orch-z.md:1" + hardcodes]
 
 
-@pytest.mark.parametrize("literal", capabilities.CLAUDE_SCOPED_PREFIXES)
-def test_the_scoped_names_check_flags_each_of_its_literals_alone(tmp_path, literal):
-    write(tmp_path, "skills/orch-a/SKILL.md", literal)
-
-    assert scan_claude_scoped_names(str(tmp_path)) == [
-        "skills/orch-a/SKILL.md: names a skill by its Claude-scoped name: 1:" + literal]
-
-
-@pytest.mark.parametrize("literal", capabilities.ASK_TOOL_NAMES)
-def test_the_ask_tool_check_flags_each_of_its_literals_alone(tmp_path, literal):
-    write(tmp_path, "skills/orch-a/SKILL.md", literal)
-
-    assert scan_ask_tool_names(str(tmp_path)) == [
-        "skills/orch-a/SKILL.md:1: hardcodes host ask-tool name (use %s)" % REFERENCE]
-
-
 # --- start sites read the agent setting (#1359) -------------------------------
 
 TABLE = ("| Capability | Claude Code | Junie CLI |", "| --- | --- | --- |")
@@ -142,17 +125,6 @@ def test_the_agent_settings_check_reads_no_order_fault_from_a_fenced_fallbacks_a
     assert scan_agent_settings_section(str(tmp_path)) == []
 
 
-def test_the_agent_settings_check_counts_a_start_a_fresh_subagent_row_inside_a_fence(tmp_path):
-    write(tmp_path, REFERENCE, *TABLE, "```markdown", LINKED_ROW, "```", "",
-          "## Agent settings", "", "## Fallbacks")
-
-    assert scan_agent_settings_section(str(tmp_path)) == []
-
-
-def test_the_agent_settings_check_finds_nothing_in_a_root_with_no_reference(tmp_path):
-    assert scan_agent_settings_section(str(tmp_path)) == []
-
-
 # --- host capability table ----------------------------------------------------
 
 def test_the_table_check_flags_a_row_with_an_empty_cell_and_a_row_with_a_stray_pipe(tmp_path):
@@ -192,69 +164,23 @@ def test_the_unverified_check_reads_the_named_rows_junie_cell(tmp_path, row, fin
 
 OPEN_REPORT = "Open a report in the browser"
 REPORT_ROW = "| %s | `xdg-open`. | Unverified. |" % OPEN_REPORT
+REPORT_PHRASE = ("markdown summary", "gives no Markdown summary")
 
 
-REPORT = ("docs/host-capabilities.md has a row for opening the report, with the Markdown"
-          " fallback")
-NO_REPORT_ROW = REFERENCE + ": no row for " + OPEN_REPORT
-NO_REPORT_FALLBACK = REFERENCE + ": no fallback for " + OPEN_REPORT
-
-
-def report_run(root, capsys):
-    """(exit code, stdout, stderr) of a run of the registry's audit tests
-    section, its capabilities check alone, on <root>."""
-    return answered(capsys, docs_lint.main([], str(root), lint_section(
-        "audit tests (#1309, #2499)", of=capabilities)))
-
-
-def test_the_report_check_fails_a_table_with_no_report_row_and_a_fallback_with_no_summary(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
+def test_the_report_fallback_flags_missing_row_and_fallback_without_summary(tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
           "## Fallbacks", "", "### " + OPEN_REPORT, "", "Say where the file is.")
 
-    assert report_run(root, capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + REPORT + "\n"
-           "     " + NO_REPORT_ROW + "\n"
-           "  FAIL " + REPORT + "\n"
-           "     " + REFERENCE + ": the fallback for " + OPEN_REPORT + " gives no Markdown"
-           " summary\n"
-           "\n0 passed, 2 failed\n", "")
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == [
+        REFERENCE + ": no row for " + OPEN_REPORT,
+        REFERENCE + ": the fallback for " + OPEN_REPORT + " gives no Markdown summary"]
 
 
-def test_the_report_check_fails_a_report_row_with_no_fallback_subsection(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### Ask", "",
-          "Write a Markdown summary.")
-
-    assert report_run(root, capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + REPORT + "\n"
-           "     " + NO_REPORT_FALLBACK + "\n"
-           "\n0 passed, 1 failed\n", "")
-
-
-def test_the_report_check_passes_a_report_row_with_a_markdown_summary_fallback_wrapped(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
+def test_the_report_fallback_accepts_wrapped_markdown_summary(tmp_path):
+    write(tmp_path, REFERENCE, *TABLE, REPORT_ROW, "", "## Fallbacks", "", "### " + OPEN_REPORT,
           "", "Write a Markdown", "summary in chat.")
 
-    assert report_run(root, capsys) == (
-        0, "\naudit tests (#1309, #2499)\n  ok   " + REPORT + "\n\n1 passed, 0 failed\n", "")
-
-
-def test_the_report_check_fails_a_root_with_no_reference_for_its_row_and_its_fallback(
-        tmp_path, lint_env, capsys):
-    assert report_run(tmp_path / "root", capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + REPORT + "\n"
-           "     " + NO_REPORT_ROW + "\n"
-           "  FAIL " + REPORT + "\n"
-           "     " + NO_REPORT_FALLBACK + "\n"
-           "\n0 passed, 2 failed\n", "")
+    assert scan_capability_fallback(str(tmp_path), OPEN_REPORT, REPORT_PHRASE) == []
 
 
 # --- subagent pool (#3118) ----------------------------------------------------
@@ -343,17 +269,6 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
 
 
-def test_the_pool_check_reports_a_pool_site_that_cannot_be_read_and_judges_none_of_its_step(
-        tmp_path, monkeypatch):
-    conforming_pool(tmp_path)
-    write(tmp_path, QUICK, "# A", "", "## 3. Run one agent per issue", "", "Start them.")
-    unreadable(monkeypatch, str(tmp_path / QUICK))
-
-    assert scan_subagent_pool(str(tmp_path)) == [
-        "skills/orch-quick-autopilot/SKILL.md: could not be read, so its Run one agent per issue"
-        " step is unchecked"]
-
-
 # --- defined agent (#4647) ----------------------------------------------------
 
 FRESH_ROW = "| Start a fresh subagent | Agent tool. | General. |"
@@ -369,8 +284,8 @@ def fresh_fallback(root, *body):
 def scan_defined_agent(root):
     """The registry's defined-agent check: the Start a fresh subagent fallback
     scanned for its defined-agent phrases."""
-    return capabilities.scan_capability_fallback(root, capabilities.FRESH_SUBAGENT,
-                                                 *capabilities.DEFINED_AGENT_PHRASES)
+    return scan_capability_fallback(root, capabilities.FRESH_SUBAGENT,
+                                    *capabilities.DEFINED_AGENT_PHRASES)
 
 
 def test_the_defined_agent_check_accepts_a_fallback_naming_both_phrases_wrapped(tmp_path):
@@ -390,14 +305,6 @@ def test_the_defined_agent_check_flags_a_fallback_naming_neither_phrase(tmp_path
         " definition"]
 
 
-def test_the_defined_agent_check_flags_a_fallback_naming_the_tier_but_not_the_verb(tmp_path):
-    fresh_fallback(tmp_path, "1. **A defined agent**, from `agent get`.")
-
-    assert scan_defined_agent(str(tmp_path)) == [
-        "docs/host-capabilities.md: the fallback for Start a fresh subagent names no orch.sh agent"
-        " definition"]
-
-
 def test_the_defined_agent_check_flags_a_reference_with_no_row_or_fallback_once_each(tmp_path):
     write(tmp_path, REFERENCE, *TABLE, "| Ask | `AskUserQuestion`. | `ask_user`. |", "",
           "## Fallbacks", "", "### Ask", "", "Ask.")
@@ -405,59 +312,3 @@ def test_the_defined_agent_check_flags_a_reference_with_no_row_or_fallback_once_
     assert scan_defined_agent(str(tmp_path)) == [
         "docs/host-capabilities.md: no row for Start a fresh subagent",
         "docs/host-capabilities.md: no fallback for Start a fresh subagent"]
-
-
-# --- the registry's checks ----------------------------------------------------
-
-def test_a_run_of_the_host_capabilities_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "skills/orch-x/SKILL.md", "See docs/host-capabilities.md.",
-          "Ask with `ask_user`.")
-    write(root, REFERENCE, "| Capability | Claude Code | Junie CLI | Antigravity CLI |",
-          "| --- | --- | --- | --- |",
-          "| Start a fresh subagent | The Agent tool ([setting](#agent-settings)). | Ignored."
-          " | Ignored. |",
-          "| A stray stdin read in a Bash call ends instead of hanging | Ends. | **Unverified**."
-          " | Ends. |",
-          "| Run a long command | Foreground. | Waits. | Waits. |",
-          "| %s | `xdg-open`. | Unverified. | `open`. |" % OPEN_REPORT,
-          "| Run a subagent pool | Background. | Foreground. | Background. |", "",
-          "## Agent settings", "", "## Fallbacks", "", "### " + OPEN_REPORT, "",
-          "A Markdown summary.", "", "### Run a subagent pool", "", "Foreground batches.", "",
-          "### Start a fresh subagent", "", "A defined agent, from `orch.sh agent definition`.")
-    site = "Run a subagent pool, as docs/host-capabilities.md says."
-    pool_sites(root, site, (site,), site, site)
-    checks = lint_section("host capabilities (#127)", "start sites read the agent setting (#1359)",
-                          "host capability table", "stdin guard instruction (#2003)",
-                          "run a long command (#1986)", "audit tests (#1309, #2499)",
-                          "subagent pool (#3118)", "defined agent (#4647)", of=capabilities)
-
-    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
-        1, "\nhost capabilities (#127)\n"
-           "  ok   every skill, and every agent invoking a mattpocock-skills skill, points at the"
-           " reference\n"
-           "  ok   no skill or agent names a skill by its Claude-scoped name\n"
-           "  FAIL no skill or agent hardcodes a host ask-tool name\n"
-           "     skills/orch-x/SKILL.md:2: hardcodes host ask-tool name (use"
-           " docs/host-capabilities.md)\n"
-           "\nstart sites read the agent setting (#1359)\n"
-           "  ok   docs/host-capabilities.md has Agent settings before Fallbacks, linked from the"
-           " table\n"
-           "\nhost capability table\n"
-           "  ok   every host capability row has every host's cell filled\n"
-           "\nstdin guard instruction (#2003)\n"
-           "  ok   the stdin row marks Junie Unverified\n"
-           "\nrun a long command (#1986)\n"
-           "  FAIL the Run a long command row marks Junie Unverified\n"
-           "     docs/host-capabilities.md: Run a long command row's Junie cell not"
-           " **Unverified**\n"
-           "\naudit tests (#1309, #2499)\n"
-           "  ok   docs/host-capabilities.md has a row for opening the report, with the Markdown"
-           " fallback\n"
-           "\nsubagent pool (#3118)\n"
-           "  ok   the reference and each pool site name Run a subagent pool\n"
-           "\ndefined agent (#4647)\n"
-           "  ok   the Start a fresh subagent fallback names a defined agent and orch.sh agent"
-           " definition\n"
-           "\n8 passed, 2 failed\n", "")

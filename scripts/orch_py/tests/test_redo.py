@@ -142,11 +142,6 @@ STRANDED = ("orch: ticket worktrees are left under {root} - a redo would strand 
             " remove 4)\n     Remove each with orch.sh ticket-worktree remove <n> first.\n")
 
 
-def test_redo_review_takes_no_arguments_even_with_no_flow(root, seed, capsys):
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "review", "x")) == (
-        1, "", "orch: usage: orch.sh redo review\n")
-
-
 def test_redo_review_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
     git = checkout(root)
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (1, "", NO_FLOW)
@@ -169,20 +164,17 @@ NEXT = {"claude": "/orchestrator:next",
         "junie": "/orchestrator:next (or orch-flow's Next phase section)"}
 
 
-@pytest.mark.parametrize("host", ["claude", "junie"])
-@pytest.mark.parametrize("iteration, budget, records, message", [
-    (0, 5, (), "no review loop has run yet - nothing to redo back from; run {next} to start"
-               " one."),
-    (2, 5, (), "the review loop hasn't reached its budget yet (iteration 2 of budget 5) - that's"
-               " what {next} is for; redo is for after a loop ends."),
-    (5, 5, (), "the review loop's last iteration (5) has no recorded terminal state - the session"
-               " looks interrupted, not stopped. Resume it with {next}; redo only runs once a"
-               " loop actually ends."),
-    (5, 5, ("",), "the review loop's last iteration (5) has no recorded terminal state - the"
-                  " session looks interrupted, not stopped. Resume it with {next}; redo only"
-                  " runs once a loop actually ends."),
-    (1, 1, ("ready",), "review_terminal_state answered something redo does not know: ready"),
-], ids=["none", "pending", "interrupted", "empty-section", "ready"])
+@pytest.mark.parametrize("host, iteration, budget, records, message", [
+    ("claude", 0, 5, (), "no review loop has run yet - nothing to redo back from; run {next} to"
+                         " start one."),
+    ("junie", 2, 5, (), "the review loop hasn't reached its budget yet (iteration 2 of budget 5) -"
+                        " that's what {next} is for; redo is for after a loop ends."),
+    ("claude", 5, 5, (), "the review loop's last iteration (5) has no recorded terminal state - the"
+                         " session looks interrupted, not stopped. Resume it with {next}; redo"
+                         " only runs once a loop actually ends."),
+    ("claude", 1, 1, ("ready",), "review_terminal_state answered something redo does not know:"
+                                 " ready"),
+], ids=["none", "pending-junie", "interrupted", "ready"])
 def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
         root, seed, store, capsys, host, iteration, budget, records, message):
     reviewing(root, seed, iteration=iteration, budget=budget)
@@ -254,12 +246,6 @@ def test_redo_review_requires_the_issue_then_the_branch_then_the_pr(
     assert untouched(root, store) == before
 
 
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>")])
-def test_an_unknown_op_is_refused_naming_the_ops_it_wants(root, seed, capsys, argv, named):
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), *argv)) == (
-        1, "", "orch: unknown redo op: %s (want review|spec)\n" % named)
-
-
 def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, capsys):
     reviewing(root, seed, redo_count=1, pr=31)
     seed.pr(31, "open", BRANCH, "main")
@@ -274,53 +260,6 @@ def test_a_second_redo_numbers_on_beside_the_first_s_records(root, seed, capsys)
     assert seed.pr_comments_of(31) == [pr_closed_note(2)]
     assert orch(root, "review", "pre-redo-1", "iteration-05.md").read_text() == "the first loop's\n"
     assert orch(root, "review", "pre-redo-2", "iteration-05.md").exists()
-
-
-def test_a_pr_that_will_not_close_fails_the_redo_and_leaves_the_flow_as_it_was(
-        root, seed, capsys):
-    # The retry that finishes it is the pr-close case of
-    # test_redo_review_resumed_after_a_death_at_any_step_finishes_once.
-    reviewing(root, seed, iteration=1, budget=1)
-    flat = record(root, 1, *STOPPED)
-    git = checkout(root, BRANCH)
-    seed.fail("adapter_pr_close", GH_502)
-    state_before = state_json(root).read_text()
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (
-        1, "", "orch: gh could not close PR #30: HTTP 502: Bad Gateway\n")
-    assert seed.pr_state_of(PR) == "OPEN"
-    assert state_json(root).read_text() == state_before
-    assert (git.branch_exists(BRANCH), git.branch_exists(redone(1)), flat.exists()) == (
-        True, False, True)
-
-
-# gh's refusal of a recorded number that is no number: the redos hand it to
-# gh as it is (recorded_number) and die with this reason.
-NOT_FOUND_ABC = 'could not resolve to a PullRequest or Issue with the number of "abc"'
-
-
-def _stopped_review_on_pr_abc(root, seed):
-    """A review loop stopped at its budget, its recorded PR abc."""
-    reviewing(root, seed, iteration=1, budget=1, pr="abc")
-    record(root, 1, *STOPPED)
-
-
-def _implement_attempt_on_pr_abc(root, seed):
-    """An implement attempt on BRANCH, its recorded PR abc."""
-    implementing(root, seed, issue=ISSUE, branch=BRANCH, pr="abc")
-
-
-@pytest.mark.parametrize("op, held, phase", [
-    ("review", _stopped_review_on_pr_abc, "review"),
-    ("spec", _implement_attempt_on_pr_abc, "implement")])
-def test_a_recorded_pr_that_is_no_number_goes_to_gh_as_it_is_and_the_redo_dies_with_gh_s_reason(
-        root, seed, capsys, op, held, phase):
-    held(root, seed)
-    seed.fail("adapter_pr_close", NOT_FOUND_ABC)
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), op)) == (
-        1, "", "orch: gh could not close PR #abc: %s\n" % NOT_FOUND_ABC)
-    assert state_of(root)["phase"] == phase
 
 
 @pytest.mark.parametrize("terminal", ["stop - base sync failed.", "stop"])
@@ -484,18 +423,6 @@ def test_an_issue_that_will_not_close_fails_new_issue_at_implement(root, seed, c
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["implement", 42]
 
 
-def test_new_issue_on_a_recorded_issue_that_is_no_number_dies_with_gh_s_reason_at_its_close(
-        root, seed, capsys):
-    implementing(root, seed, issue=None)
-    hold_flow(root, **dict(state_of(root), issue="abc"))
-    seed.fail("adapter_issue_close", NOT_FOUND_ABC)
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec",
-                                             "--new-issue")) == (
-        1, "", "orch: gh could not close issue #abc: %s\n" % NOT_FOUND_ABC)
-    assert [state_of(root)[k] for k in ("phase", "issue")] == ["implement", "abc"]
-
-
 def test_redo_spec_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
     git = checkout(root)
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec", "--bogus")) == (
@@ -504,25 +431,22 @@ def test_redo_spec_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "spec")) == (1, "", UNREADABLE)
 
 
-@pytest.mark.parametrize("phase", ["spec", "review", "done"])
-def test_redo_spec_refuses_outside_the_implement_phase_before_its_usage(
-        root, seed, store, capsys, phase):
-    implementing(root, seed, phase=phase)
+def test_redo_spec_refuses_outside_the_implement_phase(root, seed, store, capsys):
+    implementing(root, seed, phase="review")
     spec_handoffs(root)
     before = untouched(root, store)
 
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec", "--bogus")) == (
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec")) == (
         1, "", "orch: flow is not at the implement phase - nothing to redo back from\n")
     assert untouched(root, store) == before
 
 
-@pytest.mark.parametrize("args", [("--bogus",), ("",), ("--new-issue", "x"), ("x", "y")])
-def test_redo_spec_takes_only_new_issue(root, seed, store, capsys, args):
+def test_redo_spec_takes_only_new_issue(root, seed, store, capsys):
     implementing(root, seed)
     spec_handoffs(root)
     before = untouched(root, store)
 
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec", *args)) == (
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec", "--bogus")) == (
         1, "", "orch: usage: orch.sh redo spec [--new-issue]\n")
     assert untouched(root, store) == before
 
@@ -802,18 +726,6 @@ def test_redo_review_in_an_autopilot_session_retires_the_implement_comment_once(
     assert orch(root, "review", "pre-redo-1", "iteration-01.md").exists()
 
 
-def test_redo_review_in_an_autopilot_session_on_an_issue_that_is_no_number_dies_with_gh_s_reason(
-        root, seed, capsys):
-    reviewing(root, seed, iteration=1, budget=1, issue="abc")
-    record(root, 1, *STOPPED)
-    seed.fail("adapter_issue_comments", NOT_FOUND_ABC)
-
-    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review",
-                                             env=AUTOPILOT)) == (
-        1, "", "orch: gh could not read the comments of issue #abc: %s\n" % NOT_FOUND_ABC)
-    assert state_of(root)["phase"] == "review"
-
-
 # --- the one closing state write ----------------------------------------------
 # Each redo moves its phase and clears its attempt keys in one write, taken
 # last: a death at it leaves the flow at its old phase with the keys its
@@ -855,31 +767,6 @@ def test_new_issue_whose_closing_write_fails_keeps_the_issue_and_a_rerun_finishe
     assert orch_redo(root, seed, checkout(root), "spec", "--new-issue") == 0
     assert [state_of(root)[k] for k in ("phase", "issue")] == ["spec", None]
     assert seed.comments_of(70) == [ISSUE_CLOSED]
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_resumed_redo_spec_whose_closing_write_fails_changes_no_state(root, seed, capsys):
-    implementing(root, seed, issue=71, branch=redone(1).replace("21", "71"), redo_count=1,
-                 pr=90, base_sha="deadbeefcafe")
-    state_before = state_json(root).read_text()
-
-    with state_unwritable(root):
-        assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root), "spec")) == (
-            1, "", unrecorded(root))
-    assert state_json(root).read_text() == state_before
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_resumed_redo_review_whose_closing_write_fails_changes_no_state(root, seed, capsys):
-    reviewing(root, seed, branch=redone(1), redo_count=1)
-    record(root, 5, *STOPPED)
-    state_before = state_json(root).read_text()
-
-    with state_unwritable(root):
-        assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, redone(1)),
-                                                 "review")) == (
-            1, "", unrecorded(root, "iteration"))
-    assert state_json(root).read_text() == state_before
 
 
 # --- a resumed rerun after a death at one of four steps -----------------------

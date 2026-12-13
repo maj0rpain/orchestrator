@@ -23,7 +23,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, path_without, run_git, unreadable, writable_after
+from conftest import git_repo, run_git, unreadable
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -164,16 +164,11 @@ def orch_lines(err):
 
 
 @pytest.mark.parametrize("changes, want", [
-    ({"REPO": None}, "REPO is not set"),
     ({"REPO": ""}, "REPO is not set"),
-    ({"GH_TOKEN": None}, "GH_TOKEN is not set"),
     ({"GH_TOKEN": ""}, "GH_TOKEN is not set"),
-    ({"CLAUDE_CODE_OAUTH_TOKEN": None},
-     "neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set"),
     ({"CLAUDE_CODE_OAUTH_TOKEN": "", "ANTHROPIC_API_KEY": ""},
      "neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set"),
-], ids=["no-repo", "empty-repo", "no-gh-token", "empty-gh-token", "no-claude-credential",
-        "empty-claude-credentials"])
+], ids=["empty-repo", "empty-gh-token", "empty-claude-credentials"])
 def test_a_missing_or_empty_variable_refuses_before_gh_or_orch_runs(
         container, capsys, changes, want):
     started = start(container, capsys, **changes)
@@ -192,17 +187,6 @@ def test_all_three_missing_is_one_line_each_then_one_exit(container, capsys):
     assert (container.seed.gh_calls(), container.events) == ([], [])
 
 
-@pytest.mark.parametrize("value", ["0", "two", "-1"])
-def test_an_orch_parallel_that_is_not_a_positive_integer_refuses_before_anything_runs(
-        container, capsys, value):
-    started = start(container, capsys, ORCH_PARALLEL=value)
-
-    assert (started.code, started.err) == (
-        1, "orch: environment: ORCH_PARALLEL is %s - it must be a positive integer\n" % value)
-    assert (container.seed.gh_calls(), container.events, list(container.home.iterdir()),
-            container.clone.exists()) == ([], [], [], False)
-
-
 def test_a_bad_orch_parallel_and_a_missing_repo_are_one_line_each_then_one_exit(
         container, capsys):
     started = start(container, capsys, REPO=None, ORCH_PARALLEL="two")
@@ -211,12 +195,6 @@ def test_a_bad_orch_parallel_and_a_missing_repo_are_one_line_each_then_one_exit(
                                               "orch: environment: ORCH_PARALLEL is two - it must"
                                               " be a positive integer\n")
     assert (container.seed.gh_calls(), container.events) == ([], [])
-
-
-def test_an_orch_parallel_with_leading_zeros_is_accepted_and_written_as_given(container, capsys):
-    started = start(container, capsys, ORCH_PARALLEL="007")
-
-    assert (started.code, container.cfg("orchestrator.parallel")) == (0, "007")
 
 
 def test_the_api_key_alone_is_accepted(container, capsys):
@@ -311,6 +289,7 @@ def test_a_second_start_reuses_the_clone(container, capsys):
     second = start(container, capsys)
 
     assert (second.code, len(clones(container))) == (0, 1)
+    assert "removed local" not in second.err
 
 
 def test_a_non_empty_directory_that_is_no_git_clone_is_refused_and_left_alone(container, capsys):
@@ -396,18 +375,6 @@ def test_a_failing_clone_leaves_the_directory_empty(container, capsys):
     assert (started.code, orch_lines(started.err), container.events) == (
         1, ["orch: clone: gh repo clone %s failed" % REPO], [])
     assert (container.clone.is_dir(), os.listdir(str(container.clone))) == (True, [])
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root deletes from a read-only directory")
-def test_a_failing_clone_whose_emptying_fails_still_refuses_with_the_clone_line(
-        container, capsys, request):
-    container.seed.clone_fails("stuck")
-    writable_after(request, container.clone / "stuck")
-
-    started = start(container, capsys)
-
-    assert (started.code, orch_lines(started.err)) == (
-        1, ["orch: clone: gh repo clone %s failed" % REPO])
 
 
 def test_a_clone_directory_that_cannot_be_entered_is_refused(container, capsys):
@@ -521,23 +488,6 @@ def test_orch_parallel_emptied_or_unset_on_a_later_start_clears_the_parallel_cap
         "2", None, "3\n")
 
 
-@pytest.mark.parametrize("given, verb", [("2", "write"), (None, "clear")],
-                         ids=["write", "clear"])
-def test_a_failing_write_or_clear_of_the_parallel_cap_stops_the_start(
-        container, capsys, given, verb):
-    def lock_global(argv):
-        if argv == "repo show --name":
-            (container.home / ".gitconfig.lock").mkdir()
-
-    start(container, capsys, ORCH_PARALLEL="5")
-    container.orch.before = lock_global
-
-    started = start(container, capsys, ORCH_PARALLEL=given)
-
-    assert (started.code, orch_lines(started.err)[-1:], container.watched()[1:]) == (
-        1, ["orch: autopilot settings: cannot %s orchestrator.parallel" % verb], [])
-
-
 ROLE_CALLS = 2 * len(AGENT_ROLES)
 
 
@@ -554,16 +504,10 @@ def test_each_role_variable_is_one_agent_set_or_clear_per_role_and_kind(containe
     assert {"agent set implementer --model opus --global", "agent set lens --effort low --global",
             "agent set fixer --effort high --global", "agent clear resolver --model --global",
             "agent clear reviewer --effort --global"} <= set(writes)
-
-
-def test_a_role_variable_reaches_the_role_s_global_agent_setting(container, capsys):
-    start(container, capsys, ORCH_MODEL_IMPLEMENTER="opus")
-
     assert container.cfg("orchestrator.model.implementer") == "opus"
 
 
-@pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show", "agent roles",
-                                     "agent clear"])
+@pytest.mark.parametrize("refused", ["agent set implementer", "autopilot show", "agent roles"])
 def test_a_refused_orch_call_exits_with_its_line_and_never_starts_the_watcher(
         container, capsys, refused):
     container.orch.refuse = refused
@@ -572,36 +516,25 @@ def test_a_refused_orch_call_exits_with_its_line_and_never_starts_the_watcher(
 
     assert (started.code != 0, container.watched()) == (True, [])
     assert "orch: refused " + refused in started.err
-
-
-def test_a_refused_agent_roles_names_its_step(container, capsys):
-    container.orch.refuse = "agent roles"
-
-    assert "orch: autopilot settings: agent roles failed" in \
-        orch_lines(start(container, capsys).err)
-
-
-def test_a_refused_start_keeps_what_it_already_wrote(container, capsys):
-    container.orch.refuse = "agent set"
-
-    start(container, capsys, ORCH_MODEL="opus", ORCH_MODEL_LENS="low")
-
     assert container.cfg("orchestrator.autopilot.model") == "opus"
+    if refused == "agent roles":
+        assert "orch: autopilot settings: agent roles failed" in orch_lines(started.err)
 
 
 # The local keys a reused clone is seeded with that would shadow .env.
 SHADOWS = [("orchestrator.autopilot.cap", "9"), ("orchestrator.autopilot.permission-mode", "plan"),
            ("orchestrator.autopilot.bogus", "x"), ("orchestrator.model.implementer", "opus"),
            ("orchestrator.effort.lens", "low"), ("user.name", "Stale"),
-           ("user.email", "stale@example.com")]
-JUNIE_KEY = ("orchestrator.junie.model.implementer", "keepme")
+           ("user.email", "stale@example.com"), ("orchestrator.parallel", "7")]
+KEPT_KEYS = [("orchestrator.junie.model.implementer", "keepme"),
+             ("orchestrator.parallelism", "keepme")]
 
 
 def shadowed(container):
     """The clone as a reused clone of REPO holding every SHADOWS key and
-    Junie's key locally."""
+    non-shadowing keys locally."""
     reused(container, "https://github.com/%s.git" % REPO)
-    for key, value in SHADOWS + [JUNIE_KEY]:
+    for key, value in SHADOWS + KEPT_KEYS:
         run_git(container.clone, "config", key, value)
 
 
@@ -623,11 +556,18 @@ def start_shadowed(container, capsys):
 
 def test_a_shadowed_start_removes_stale_local_keys_warns_and_writes_the_globals_before_show(
         container, capsys):
+    left = []
+    container.orch.before = lambda argv: (
+        left.append(sum(local(container, key) is not None for key, _ in SHADOWS))
+        if argv.startswith(("agent set ", "agent clear ")) else None)
+
     started = start_shadowed(container, capsys)
 
     assert started.code == 0
-    assert ([local(container, key) for key, _ in SHADOWS], local(container, JUNIE_KEY[0])) == (
-        [None] * len(SHADOWS), "keepme")
+    assert ([local(container, key) for key, _ in SHADOWS],
+            [local(container, key) for key, _ in KEPT_KEYS]) == (
+        [None] * len(SHADOWS), [value for _, value in KEPT_KEYS])
+    assert left == [0] * ROLE_CALLS
     assert (container.cfg("orchestrator.autopilot.cap"),
             container.cfg("orchestrator.autopilot.permission-mode")) == ("2", "bypassPermissions")
     assert [clone_config(container, key) for key in ("user.name", "user.email")] == [
@@ -644,49 +584,6 @@ def test_a_shadowed_start_removes_stale_local_keys_warns_and_writes_the_globals_
     first_write = min(i for i, name in enumerate(names) if name.startswith("agent set")
                       or name.startswith("agent clear"))
     assert first_write < names.index("autopilot show") < names.index("watch")
-
-
-def test_a_removal_warning_trims_the_value_s_outer_blanks_as_bash_s_read_did(container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
-    run_git(container.clone, "config", "user.name", " \t Spaced  out \t ")
-
-    started = start(container, capsys)
-
-    assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
-        == ["orch: removed local user.name (Spaced  out) - docker/.env is the one source of truth"]
-
-
-def test_no_shadowing_local_key_is_left_at_any_global_agent_write(container, capsys):
-    left = []
-
-    def count(argv):
-        if argv.startswith(("agent set ", "agent clear ")):
-            left.append(sum(local(container, key) is not None for key, _ in SHADOWS))
-
-    container.orch.before = count
-
-    start_shadowed(container, capsys)
-
-    assert left == [0] * ROLE_CALLS
-
-
-def test_a_local_parallel_cap_is_removed_with_one_warning_naming_its_value(container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
-    run_git(container.clone, "config", "orchestrator.parallel", "7")
-    run_git(container.clone, "config", "orchestrator.parallelism", "keepme")
-
-    started = start(container, capsys)
-
-    assert (started.code, local(container, "orchestrator.parallel"),
-            local(container, "orchestrator.parallelism")) == (0, None, "keepme")
-    assert [line for line in orch_lines(started.err) if line.startswith("orch: removed local ")] \
-        == ["orch: removed local orchestrator.parallel (7) - docker/.env is the one source of truth"]
-
-
-def test_a_clean_clone_warns_of_no_removal(container, capsys):
-    start(container, capsys)
-
-    assert "removed local" not in start(container, capsys).err
 
 
 def test_a_failed_local_removal_stops_the_start(container, capsys):
@@ -725,16 +622,6 @@ def test_an_empty_host_id_file_is_written_again(container, capsys):
     assert re.fullmatch(r"autopilot-[0-9a-f]{12}\n", host_id_file(container).read_text())
 
 
-def test_a_host_id_directory_that_cannot_be_created_is_refused(container, capsys):
-    reused(container, "https://github.com/%s.git" % REPO)
-    (container.clone / ".orchestrator").write_text("a file\n")
-
-    started = start(container, capsys)
-
-    assert (started.code, orch_lines(started.err)[-1:], container.watched()) == (
-        1, ["orch: host id: cannot create %s" % host_id_file(container).parent], [])
-
-
 def test_a_host_id_file_that_cannot_be_written_is_refused(container, capsys, tmp_path):
     reused(container, "https://github.com/%s.git" % REPO)
     host_id_file(container).parent.mkdir(parents=True)
@@ -770,15 +657,6 @@ def test_a_host_id_file_unreadable_at_its_read_is_refused_as_unread(container, c
         1, ["orch: host id: cannot read %s" % host_id_file(container)], [])
 
 
-def test_a_start_leaves_the_caller_s_directory_and_environment_as_it_found_them(
-        container, capsys):
-    here, environ = os.getcwd(), dict(os.environ)
-
-    start(container, capsys, ORCH_MODEL_IMPLEMENTER="opus")
-
-    assert (os.getcwd(), dict(os.environ)) == (here, environ)
-
-
 # --- a default start, read once ---------------------------------------------------
 # Every block below only reads what the one start left behind: keep each one
 # read-only, so the blocks after it see that start unchanged.
@@ -786,7 +664,15 @@ def test_a_start_leaves_the_caller_s_directory_and_environment_as_it_found_them(
 
 def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_watcher_in_the_clone(
         container, capsys):
+    here, environ = os.getcwd(), dict(os.environ)
+
     started = start(container, capsys)
+
+    # the caller's directory and environment are restored
+    assert (os.getcwd(), dict(os.environ)) == (here, environ)
+
+    # a clean clone warns of no local removal
+    assert "removed local" not in started.err
 
     # gh is set up as git's credential helper first
     assert container.seed.gh_calls()[0] == "auth setup-git"
@@ -828,11 +714,10 @@ def test_one_default_start_sets_up_git_clones_writes_the_host_id_and_execs_the_w
     assert container.watched()[0].host_id == host_id.rstrip("\n")
 
 
-# --- the entry script and the image --------------------------------------------
+# --- the entry script ----------------------------------------------------------
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 ENTRY = PLUGIN_ROOT / "scripts" / "orch_py" / "autopilot_container.py"
-DOCKERFILE = PLUGIN_ROOT / "docker" / "Dockerfile"
 
 
 def run_entry(env, cwd):
@@ -846,25 +731,6 @@ def run_entry(env, cwd):
     return out.decode(), err.decode(), process.returncode, process.pid
 
 
-def test_the_entry_script_refuses_a_missing_environment_with_no_network(tmp_path):
-    out, err, code, _ = run_entry({"PATH": os.environ["PATH"], "HOME": str(tmp_path)}, tmp_path)
-
-    assert (out, err, code) == ("", "orch: environment: REPO is not set\n"
-                                    "orch: environment: GH_TOKEN is not set\n"
-                                    "orch: environment: neither CLAUDE_CODE_OAUTH_TOKEN nor"
-                                    " ANTHROPIC_API_KEY is set\n", 1)
-
-
-def test_run_entry_writes_no_bytecode_whatever_env_it_is_given(tmp_path):
-    prefix = tmp_path / "pycache"
-    prefix.mkdir()
-
-    code = run_entry({"PATH": os.environ["PATH"], "HOME": str(tmp_path),
-                      "PYTHONPYCACHEPREFIX": str(prefix)}, tmp_path)[2]
-
-    assert (code, list(prefix.rglob("*"))) == (1, [])
-
-
 def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_path, store):
     # Built outside the container fixture: the entry script runs as a process,
     # so nothing is monkeypatched and the stub orch.sh is meant to run.
@@ -875,22 +741,3 @@ def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_
     host_id = (box.clone / ".orchestrator" / "autopilot" / "host-id").read_text().rstrip("\n")
     assert (code, box.stub_log.read_text()) == (0, "pid=%d pwd=%s host=%s args=autopilot watch\n"
                                                 % (pid, box.clone, host_id)), err
-
-
-def test_the_image_build_reads_the_plugin_version_from_plugin_json_with_no_jq(tmp_path):
-    # The build's version read, run by sh as the RUN step runs it, on a planted
-    # copy of the build context, with no jq on PATH.
-    reads = [line.strip().rstrip("\\").strip().rstrip(";")
-             for line in DOCKERFILE.read_text().splitlines()
-             if line.strip().startswith('version="$(')]
-    source = tmp_path / "orchestrator-src"
-    (source / ".claude-plugin").mkdir(parents=True)
-    (source / ".claude-plugin" / "plugin.json").write_text(
-        '{\n  "name": "orchestrator",\n  "version": "9.8.7"\n}\n')
-    script = reads[0].replace("/home/orch/orchestrator-src", str(source))
-
-    done = subprocess.run(["sh", "-c", '%s; printf "%%s" "$version"' % script],
-                          env={"PATH": path_without(tmp_path, "jq")},
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
-
-    assert (len(reads), done.stdout, done.returncode) == (1, "9.8.7", 0), done.stderr

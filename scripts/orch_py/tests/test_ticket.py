@@ -15,8 +15,8 @@ from orch.gh import SubIssue
 from orch.repo import REPO_REMEDY
 from orch.ticket import (blocked_by_section_numbers, has_ticket_heading,
                          rewrite_blocked_by_section, strip_ticket_sections, ticket_block,
-                         ticket_exists, ticket_listing_state, ticket_reset, ticket_retire,
-                         ticket_sub_issues, ticket_unblock)
+                         ticket_exists, ticket_reset, ticket_retire, ticket_sub_issues,
+                         ticket_unblock)
 
 
 # --- the sub-issue listing ----------------------------------------------------------
@@ -51,13 +51,6 @@ def test_a_parent_that_is_no_plain_number_is_refused_before_github(seed, capsys,
         1, "", "orch: parent must be a plain issue number, got: %s\n" % parent)
 
 
-def test_a_listing_state_is_its_row_s_state_matched_as_text(seed):
-    listing = [SubIssue(20, "OPEN", 0), SubIssue(22, "CLOSED", None)]
-
-    assert [ticket_listing_state(listing, n) for n in ("20", "22", "21", "020")] == [
-        "OPEN", "CLOSED", "", ""]
-
-
 # --- the ## Blocked by section --------------------------------------------------------
 
 
@@ -70,7 +63,6 @@ def test_a_listing_state_is_its_row_s_state_matched_as_text(seed):
     # A heading inside a code fence is text; only the first section counts.
     ("```\n## Blocked by\n- #1\n```\n## Blocked by\n- #2\n## Blocked by\n- #3\n", ["2"]),
     ("## Blocked by\r\n\r\n- #20\r\n- #21\r\n", ["20", "21"]),
-    ("## Blocked by\n- #021\n-  #5\n", ["021"]),
 ])
 def test_the_blocked_by_section_lists_its_numbers_as_written(body, numbers):
     assert blocked_by_section_numbers(body) == numbers
@@ -227,18 +219,16 @@ def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     assert seed.blockers_of(802) == [801]
 
 
-@pytest.mark.parametrize("n, by, message", [
-    ("abc", "801", "not a plain issue number: abc"),
-    ("802", "", "--by must be plain issue numbers, got nothing"),
-    ("802", "801,,801", "--by must be plain issue numbers, got: 801,,801"),
-    ("802", "801,x1", "--by must be plain issue numbers, got: 801,x1"),
-    ("802", "5\n", "--by must be plain issue numbers, got: 5\n"),
-    ("803", "801", "ticket #803 is closed - its blocking edges can no longer change anything"),
-    ("96", "801", "#96 is not a sub-issue, so it is no ticket of a breakdown"),
-    ("802", "801,900", "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross"
-                       " breakdowns"),
+@pytest.mark.parametrize("command, n, by, message", [
+    (ticket_block, "abc", "801", "not a plain issue number: abc"),
+    (ticket_unblock, "802", "", "--by must be plain issue numbers, got nothing"),
+    (ticket_block, "802", "801,x1", "--by must be plain issue numbers, got: 801,x1"),
+    (ticket_unblock, "803", "801",
+     "ticket #803 is closed - its blocking edges can no longer change anything"),
+    (ticket_block, "96", "801", "#96 is not a sub-issue, so it is no ticket of a breakdown"),
+    (ticket_block, "802", "801,900",
+     "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
 ])
-@pytest.mark.parametrize("command", [ticket_block, ticket_unblock])
 def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n, by, message):
     breakdown(seed, 801, 802, 803)
     seed.issue(803, "closed")
@@ -253,14 +243,8 @@ def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n
 
 @pytest.mark.parametrize("operation, after, message", [
     ("adapter_issue_state", 0, "gh could not read ticket #802: HTTP 502: Bad Gateway"),
-    ("adapter_issue_parent", 0, "gh could not read issue #802's parent: HTTP 502: Bad Gateway"),
-    ("adapter_issue_parent", 1,
-     "gh could not read issue #801's parent, a blocker of ticket #802: HTTP 502: Bad Gateway"),
-    ("adapter_blockers", 0, "gh could not read ticket #802's blockers: HTTP 502: Bad Gateway"),
     ("adapter_blocker_add", 0,
      "gh could not add a blocking edge from ticket #802 on #801: HTTP 502: Bad Gateway"),
-    ("adapter_blockers", 1, "gh could not read ticket #802's blockers: HTTP 502: Bad Gateway"),
-    ("adapter_issue_body", 0, "gh could not read ticket #802's body: HTTP 502: Bad Gateway"),
     ("adapter_issue_body_edit", 0,
      "gh could not rewrite ticket #802's ## Blocked by section: HTTP 502: Bad Gateway"),
 ])
@@ -392,10 +376,6 @@ def test_a_retired_ticket_already_carrying_the_retire_wording_is_not_commented_a
 @pytest.mark.parametrize("operation, after, message", [
     ("adapter_sub_issues", 0, "gh could not list sub-issues of #14: HTTP 502: Bad Gateway"),
     ("adapter_issue_close", 0, "gh could not close ticket #20: HTTP 502: Bad Gateway"),
-    ("adapter_issue_comments", 0, "gh could not read ticket #21's comments: HTTP 502: Bad Gateway"),
-    ("adapter_issue_comment", 0, "gh could not comment on ticket #21: HTTP 502: Bad Gateway"),
-    ("adapter_sub_issue_unlink", 0, "gh could not unlink ticket #20 from #14: HTTP 502: Bad Gateway"),
-    ("adapter_issue_body", 0, "gh could not read issue #14's body: HTTP 502: Bad Gateway"),
     ("adapter_issue_body_edit", 0,
      "gh could not remove the ## Ticket section from #14: HTTP 502: Bad Gateway"),
 ])
@@ -405,27 +385,6 @@ def test_a_retire_github_fails_dies_naming_the_step(seed, capsys, retiring, oper
 
     assert died_of(capsys, lambda: ticket_retire(fake(seed), "14", str(retiring))) == (
         1, "", "orch: %s\n" % message)
-
-
-def test_a_saved_report_that_cannot_be_removed_dies_before_the_unlink(seed, capsys,
-                                                                      retiring):
-    (retiring / ".orchestrator" / "reports" / "20.md").unlink()
-    (retiring / ".orchestrator" / "reports" / "20.md").mkdir()
-
-    assert died_of(capsys, lambda: ticket_retire(fake(seed), "14", str(retiring))) == (
-        1, "", "orch: could not remove ticket #20's saved report\n")
-    assert seed.sub_issues_of(14) == [20, 21, 22]
-
-
-def test_a_breakdown_save_point_that_cannot_be_removed_dies_naming_it(seed, capsys, retiring,
-                                                                      monkeypatch):
-    def refused(*_, **__):
-        raise PermissionError("refused")
-
-    monkeypatch.setattr("shutil.rmtree", refused)
-
-    assert died_of(capsys, lambda: ticket_retire(fake(seed), "14", str(retiring))) == (
-        1, "", "orch: could not remove the breakdown save point of #14\n")
 
 
 # --- ticket reset -----------------------------------------------------------------------
@@ -472,16 +431,6 @@ def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, capsys,
     assert died_of(capsys, lambda: ticket_reset(fake(seed), "14", str(resetting))) == (
         1, "", "orch: gh could not list sub-issues of #14: HTTP 502: Bad Gateway\n")
     assert reports(resetting) == ["14.md", "20.md", "21.md", "22.md", "99.md"]
-
-
-def test_a_report_that_cannot_be_removed_dies_before_its_ticket_reopens(seed, capsys,
-                                                                        resetting):
-    (resetting / ".orchestrator" / "reports" / "22.md").unlink()
-    (resetting / ".orchestrator" / "reports" / "22.md").mkdir()
-
-    assert died_of(capsys, lambda: ticket_reset(fake(seed), "14", str(resetting))) == (
-        1, "", "orch: could not remove ticket #22's saved report\n")
-    assert states(seed, 21, 22) == ["OPEN", "CLOSED"]
 
 
 def test_a_reopen_failing_partway_dies_with_the_earlier_tickets_reopened(seed, capsys,

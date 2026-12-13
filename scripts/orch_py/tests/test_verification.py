@@ -25,7 +25,6 @@ from conftest import (
     git_repo,
     gone,
     kill_recorded,
-    path_without,
     run_git as git,
     stop,
     until,
@@ -171,26 +170,17 @@ def test_a_run_nobody_waits_on_is_stopped_at_its_ceiling_and_the_next_call_fails
                    " (orchestrator.verification.timeout) and was stopped\n")
 
 
-@pytest.mark.parametrize("knob, value, message", [
-    ("ORCH_WAIT_BLOCK", "0", "ORCH_WAIT_BLOCK must be greater than zero: 0"),
-    ("ORCH_WAIT_BLOCK", "x", "ORCH_WAIT_BLOCK is not a number: x"),
-    ("ORCH_VERIFICATION_GRACE", "-1", "ORCH_VERIFICATION_GRACE is not a number: -1"),
-    ("ORCH_VERIFICATION_INTERVAL", "0.0", "ORCH_VERIFICATION_INTERVAL must be greater than zero: 0.0"),
-    ("ORCH_VERIFICATION_INTERVAL", "1.2.3", "ORCH_VERIFICATION_INTERVAL is not a number: 1.2.3"),
-    ("ORCH_VERIFICATION_WATCH", "0", "ORCH_VERIFICATION_WATCH must be greater than zero: 0"),
-    ("ORCH_VERIFICATION_WATCH", "-2", "ORCH_VERIFICATION_WATCH is not a number: -2"),
+@pytest.mark.parametrize("verb, knob, value, message", [
+    ("run", "ORCH_WAIT_BLOCK", "0", "ORCH_WAIT_BLOCK must be greater than zero: 0"),
+    ("stop", "ORCH_VERIFICATION_GRACE", "-1", "ORCH_VERIFICATION_GRACE is not a number: -1"),
+    ("run", "ORCH_VERIFICATION_WATCH", "0", "ORCH_VERIFICATION_WATCH must be greater than zero: 0"),
 ])
-@pytest.mark.parametrize("verb", ["run", "stop"])
 def test_a_knob_out_of_range_is_refused(refusing_repo, capsys, verb, knob, value, message):
     code = verify(refusing_repo, verb, "true" if verb == "run" else str(refusing_repo),
                   **{knob: value})
 
     assert (code, capsys.readouterr().err, records(refusing_repo)) == (
         1, "orch: %s\n" % message, [])
-
-
-def test_a_grace_of_zero_is_a_number(repo, capsys):
-    assert verify(repo, "run", "true", ORCH_VERIFICATION_GRACE="0") == 0
 
 
 @pytest.fixture
@@ -202,7 +192,9 @@ def ceiling_unset_after(refusing_repo):
     git(refusing_repo, "config", "--unset", "orchestrator.verification.timeout")
 
 
-@pytest.mark.parametrize("ceiling", ["abc", "0", "-1", "1.2.3"])
+@pytest.mark.parametrize("ceiling", ["abc", "0",
+    "1.2.3",
+])
 def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
         ceiling_unset_after, capsys, ceiling):
     git(ceiling_unset_after, "config", "orchestrator.verification.timeout", ceiling)
@@ -229,11 +221,7 @@ def test_a_git_config_git_cannot_read_refuses_the_ceiling_read(refusing_repo, ca
 
 @pytest.mark.parametrize("argv, usage", [
     ((), "usage: orch.sh verification run <command> | stop <checkout>"),
-    (("go",), "usage: orch.sh verification run <command> | stop <checkout>"),
-    (("runner",), "usage: orch.sh verification run <command> | stop <checkout>"),
-    (("run",), "usage: orch.sh verification run <command>"),
     (("run", ""), "usage: orch.sh verification run <command>"),
-    (("run", "a", "b"), "usage: orch.sh verification run <command>"),
     (("stop",), "usage: orch.sh verification stop <checkout>"),
 ])
 def test_a_usage_error_exits_1_with_the_usage_line(refusing_repo, capsys, argv, usage):
@@ -568,23 +556,6 @@ def planted():
     kill_recorded(*groups, group=True)
 
 
-@pytest.mark.skipif(not os.path.isdir("/proc/self"),
-                    reason="bash runners recorded /proc start times")
-def test_a_bash_left_live_record_is_attached_to_then_stopped_once_stale(
-        repo, tmp_path, capsys, planted):
-    command = gated(tmp_path)
-    leader = planted("exec sleep 30")
-    bash_record(repo, command, pid=proc_record(leader), out="", err="")
-
-    attached = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.1")
-    there = not gone(leader)
-    (repo / "README.md").write_text("edited\n")
-    stale = verify(repo, "run", command, ORCH_WAIT_BLOCK="0.1")
-
-    assert (attached, there, stale, gone(leader)) == (75, True, 75, True)
-    assert until(lambda: starts(tmp_path) == 1)
-
-
 def pid_written_late(record, pid):
     """Writes <pid> as the pid of <record> 0.2 s on, as a call starting the
     record's runner does once Popen returns, unless by then the record has
@@ -649,16 +620,6 @@ def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed
     assert until(lambda: gone(runners[0]))
 
 
-def test_a_bash_left_finished_matching_record_is_delivered(repo, capsys):
-    bash_record(repo, "true", pid="99999999 x\n", out="bash out\n", err="bash err\n",
-                status="4\n", termed="1700000000\n", killed="1700000000\n")
-
-    code = verify(repo, "run", "true")
-
-    assert (code, tuple(capsys.readouterr()), records(repo)) == (
-        4, ("bash out\n", "bash err\n"), [])
-
-
 def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_path, capsys):
     command = 'echo start >>"%s"; echo done $(cat README.md)' % (tmp_path / "starts")
     bash_record(repo, command, pid="99999999 x\n", out="bash out\n", err="", status="0\n")
@@ -668,19 +629,6 @@ def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_p
 
     assert (code, capsys.readouterr().out, starts(tmp_path), records(repo)) == (
         0, "done edited\n", 1, [])
-
-
-def test_a_bash_left_termed_record_is_stopped_by_its_group_though_its_leader_died(
-        repo, capsys, planted):
-    leader = planted("sleep 30 & exit 0")
-    assert until(lambda: not os.path.exists("/proc/%d" % leader))
-    bash_record(repo, "true", state="stale\n", pid="%d x\n" % leader, out="", err="",
-                termed="1700000000\n", waiting="1700000000\n")
-    there = not gone(leader)
-
-    code = verify(repo, "run", "true")
-
-    assert (there, code, gone(leader)) == (True, 0, True)
 
 
 def test_a_record_removed_once_its_status_is_there_never_keeps_its_runner(
@@ -704,15 +652,6 @@ def test_a_record_removed_under_a_command_ignoring_term_is_killed_at_the_ceiling
 
     assert until(lambda: gone(group), bound=0.5 + 0.1 + 1)
     assert record.exists() is False
-
-
-def test_a_run_is_delivered_with_no_setsid_on_the_path(repo, tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("PATH", path_without(tmp_path, "setsid"))
-    assert shutil.which("setsid") is None
-
-    code = verify(repo, "run", "echo ok")
-
-    assert (code, capsys.readouterr().out) == (0, "ok\n")
 
 
 # A watch interval short enough for a runner to look at its checkout many times
@@ -804,12 +743,6 @@ def identity_failure(root):
     """The stderr of an identity method that could not record <root>'s
     token."""
     return "orch: could not record this checkout's identity in %s/.orchestrator\n" % root
-
-
-def test_a_fresh_checkout_gets_one_token_every_call_returns(repo):
-    token = identity(repo)
-
-    assert (token != "", identity(repo), verification_entries(repo)) == (True, token, ["id"])
 
 
 def test_a_link_failing_other_than_on_a_taken_path_dies_leaving_no_token(

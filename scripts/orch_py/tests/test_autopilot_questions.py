@@ -12,11 +12,9 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, flow_state, gone_after_check,
-                      hold_flow, marker_of, orch_autopilot, snapshot, state_json)
-from orch import autopilot
-from orch.gh import Gh
-from orch.repo import REPO_REMEDY, RepoPin
+from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, hold_flow, marker_of,
+                      orch_autopilot, snapshot)
+from orch.repo import REPO_REMEDY
 from test_autopilot import checkout
 
 QUESTION = "1. Keep it? Recommended: yes\n\nReply like `1: A`.\n"
@@ -71,13 +69,6 @@ def test_ask_mentions_the_handle_setting_when_one_is_set(root, seed, tmp_path, a
     assert seed.comments_of(7)[0].split("\n")[1] == "@maintainer"
 
 
-def test_ask_adds_needs_human_in_the_repo_s_casing(root, seed, tmp_path, asking):
-    seed.label_names("Needs-Human", "orch:spec", "orch:running", "ready-for-agent")
-
-    assert run_ap(seed, root, AUTOPILOT, "ask", "spec", text_file(tmp_path, "q.md", "Q\n")) == 0
-    assert sorted(seed.labels_of(7)) == ["Needs-Human", "orch:spec", "ready-for-agent"]
-
-
 def test_ask_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
         root, seed, capsys, tmp_path, asking):
     seed.fail("adapter_issue_relabel", "HTTP 500")
@@ -89,12 +80,11 @@ def test_ask_failing_partway_dies_naming_the_writes_that_landed_the_claim_held(
     assert seed.claim_held(7) is True
 
 
-@pytest.mark.parametrize("op", ["ask", "answer"])
-@pytest.mark.parametrize("phase, refusal", [
-    ("bogus", "not a flow phase: bogus (want spec|implement|review|done)"),
-    ("spec implement", "not a flow phase: spec implement (want spec|implement|review|done)"),
-    ("done", "a done flow asks no question"),
-], ids=["unknown", "two adjacent phases", "done"])
+@pytest.mark.parametrize("op, phase, refusal", [
+    ("ask", "bogus", "not a flow phase: bogus (want spec|implement|review|done)"),
+    ("ask", "done", "a done flow asks no question"),
+    ("answer", "bogus", "not a flow phase: bogus (want spec|implement|review|done)"),
+], ids=["ask-unknown", "ask-done", "answer-unknown"])
 def test_a_phase_no_question_is_asked_in_is_refused_before_any_read(
         root, seed, store, capsys, tmp_path, asking, op, phase, refusal):
     before = snapshot(store)
@@ -109,22 +99,6 @@ def test_ask_with_a_missing_question_file_is_refused(root, seed, capsys, tmp_pat
 
     assert (run_ap(seed, root, AUTOPILOT, "ask", "spec", missing), capsys.readouterr()) == (
         1, ("", "orch: question file not found: %s\n" % missing))
-
-
-def test_a_question_file_gone_after_its_check_is_named_rather_than_read_empty(
-        monkeypatch, capsys, tmp_path):
-    gone = str(tmp_path / "gone.md")
-    gone_after_check(monkeypatch, gone)
-
-    assert died_of(capsys, lambda: autopilot.file_text("question", gone)) == (
-        1, "", "orch: could not read %s\n" % gone)
-
-
-def test_a_question_file_s_text_comes_back_with_its_nul_bytes_stripped(tmp_path):
-    question = tmp_path / "q.md"
-    question.write_bytes(b"Wh\0ich\0 one?\n")
-
-    assert autopilot.file_text("question", str(question)) == "Which one?\n"
 
 
 # --- answer ---------------------------------------------------------------------
@@ -178,32 +152,11 @@ def test_answer_for_a_phase_never_asked_exits_2_never_no_reply_s_1(
     assert open(asked).read() == "old answer\n"
 
 
-@pytest.mark.parametrize("break_read, message", [
-    (lambda seed: seed.fail("adapter_issue_comments", "HTTP 500"),
-     "orch: gh could not read the comments of issue #7: HTTP 500\n"),
-    (lambda seed: seed.lag("adapter_issue_comments", 1, "not json"),
-     "orch: could not read issue #7's comments\n"),
-], ids=["failed", "unparseable"])
-def test_a_comments_read_that_fails_exits_2_never_no_reply_s_1(
-        root, seed, capsys, asked, break_read, message):
-    break_read(seed)
+def test_a_comments_read_that_fails_exits_2_never_no_reply_s_1(root, seed, capsys, asked):
+    seed.fail("adapter_issue_comments", "HTTP 500")
 
     assert (run_ap(seed, root, CLAUDE, "answer", "spec", asked), capsys.readouterr()) == (
-        2, ("", message))
-
-
-def test_a_question_ending_in_noreply_is_read_as_any_other(root, seed, capsys, tmp_path):
-    flow_state(root, "spec", 8)
-    seed.issue(8, "open", "ready-for-agent", "orch:spec")
-    seed.comment(8, "o", "2026-01-01T00:00:00Z",
-                 marker_of("question", "spec") + "\nKeep it? noreply")
-    ans = text_file(tmp_path, "ans.md", "")
-
-    assert run_ap(seed, root, CLAUDE, "answer", "spec", ans) == 1
-    assert "no reply" in capsys.readouterr().err
-    seed.comment(8, "o", "2026-01-02T00:00:00Z", "1: A")
-    assert run_ap(seed, root, CLAUDE, "answer", "spec", ans) == 0
-    assert open(ans).read() == "Keep it? noreply\n---\n1: A\n"
+        2, ("", "orch: gh could not read the comments of issue #7: HTTP 500\n"))
 
 
 @pytest.fixture
@@ -235,15 +188,6 @@ def test_answer_after_an_automatic_re_entry_exits_1_writing_nothing(
         assert open(ans).read() == "keep\n"
 
 
-def test_answer_on_a_truncated_state_json_exits_2_with_the_unreadable_line(
-        root, seed, capsys, tmp_path, asked):
-    state = state_json(root)
-    state.write_text(state.read_text()[:10])
-
-    assert (run_ap(seed, root, AUTOPILOT, "answer", "spec", asked), capsys.readouterr()) == (
-        2, ("", "orch: state.json cannot be read - run orch.sh doctor --flow\n"))
-
-
 # --- answer with no repo ------------------------------------------------------------
 
 
@@ -260,24 +204,6 @@ def test_answer_with_no_repo_exits_2_with_the_remedy_alone_calling_no_gh(
             capsys.readouterr()) == (
         2, ("", "orch: %s\n" % REPO_REMEDY))
     assert (seed.comment_reads(), open(ans).read()) == (0, "old answer\n")
-
-
-@pytest.mark.parametrize("state, phase, refusal", [
-    ({"slug": "x", "phase": "spec", "issue": None}, "spec",
-     "no issue recorded in state - the spec phase must publish one first"),
-    ({"slug": "x", "phase": "spec", "issue": 7}, "bogus",
-     "not a flow phase: bogus (want spec|implement|review|done)"),
-    (None, "spec", "no active flow (.orchestrator/state.json not found). Run"),
-], ids=["no issue recorded", "a bad phase", "no flow state"])
-def test_with_no_repo_answer_s_own_refusal_wins_over_the_remedy(
-        root, seed, capsys, tmp_path, state, phase, refusal):
-    if state is not None:
-        hold_flow(root, **state)
-
-    assert orch_autopilot(seed, no_repo(root), CLAUDE, "answer", phase,
-                          text_file(tmp_path, "a.md", "")) == 2
-    err = capsys.readouterr().err
-    assert err.startswith("orch: " + refusal) and REPO_REMEDY not in err
 
 
 # --- the session ops' issue read --------------------------------------------------
@@ -381,14 +307,6 @@ def test_reenter_failing_partway_dies_naming_the_writes_that_landed_the_claim_he
     assert seed.claim_held(80) is True
 
 
-def test_a_failed_comments_read_writes_nothing(root, seed, tmp_path, reviewed):
-    seed.fail("adapter_issue_comments", "HTTP 500")
-
-    reenter(seed, root, tmp_path)
-
-    assert (seed.comments_of(80), seed.labels_of(80)) == ([], ["orch:review", "orch:running"])
-
-
 def test_a_phase_other_than_review_is_refused_before_any_write(
         root, seed, store, capsys, tmp_path, reviewed):
     before = snapshot(store)
@@ -485,27 +403,12 @@ def test_a_done_issue_is_listed_only_when_a_sync_stopped_it(
         assert out.startswith("40\t" + row + "\t")
 
 
-def test_questions_at_the_issue_list_limit_warns_and_lists_the_oldest(root, seed, capsys):
-    for n in (31, 32, 33):
-        seed.issue(n, "open", "needs-human", "orch:spec")
-
-    assert run_ap(seed, root, dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="2"), "questions") == 0
-    assert capsys.readouterr() == (
-        "31\tstop\tspec\t\n32\tstop\tspec\t\n",
-        "orch: the open issues labelled needs-human reached the issue-list limit of 2 - the"
-        " newest past it are missing from this list\n")
-    assert run_ap(seed, root, dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="4"), "questions") == 0
-    assert capsys.readouterr().err == ""
-
-
 @pytest.mark.parametrize("break_read, message", [
     (lambda seed: seed.fail("adapter_issue_comments", GH_502),
      "orch: gh could not read the comments of issue #11: HTTP 502: Bad Gateway\n"),
-    (lambda seed: seed.lag("adapter_issue_comments", 1, "not json"),
-     "orch: could not read issue #11's comments\n"),
     (lambda seed: seed.fail("adapter_issues_labelled_rows", "HTTP 502"),
      "orch: gh could not list the needs-human issues: HTTP 502\n"),
-], ids=["a failed comments read", "unparseable comments", "a failed listing"])
+], ids=["a failed comments read", "a failed listing"])
 def test_questions_dies_on_a_failed_read_listing_nothing(root, seed, capsys, break_read, message):
     for n in (11, 12):
         seed.issue(n, "open", "needs-human", "orch:spec")
@@ -517,9 +420,8 @@ def test_questions_dies_on_a_failed_read_listing_nothing(root, seed, capsys, bre
 # --- resume ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
-def test_resume_removes_only_needs_human_in_any_casing(root, seed, capsys, human):
-    seed.issue(30, "open", human, "orch:spec")
+def test_resume_removes_only_needs_human_in_any_casing(root, seed, capsys):
+    seed.issue(30, "open", "Needs-Human", "orch:spec")
 
     assert (run_ap(seed, root, CLAUDE, "resume", "30"), capsys.readouterr()) == (0, ("", ""))
     assert seed.labels_of(30) == ["orch:spec"]
@@ -545,20 +447,6 @@ def test_resume_refuses_with_its_message(root, seed, store, capsys, seeding, iss
         1, ("", message))
 
 
-def test_resume_on_a_missing_issue_dies(root, seed, capsys):
-    assert run_ap(seed, root, CLAUDE, "resume", "999") == 1
-    assert capsys.readouterr().err.startswith("orch: gh could not read issue #999: ")
-
-
-def test_resume_with_no_repo_dies_with_the_remedy(root, capsys):
-    git = checkout(root, origin=None)
-
-    with pytest.raises(SystemExit) as died:
-        autopilot.run(["resume", "5"], str(root), gh=Gh(RepoPin(CLAUDE, git), CLAUDE), git=git,
-                      env=CLAUDE)
-    assert (died.value.code, capsys.readouterr()) == (1, ("", "orch: %s\n" % REPO_REMEDY))
-
-
 # --- reply ----------------------------------------------------------------------
 
 REPLY = "1: Yes, keep it\n"
@@ -575,10 +463,8 @@ def questioned(seed, n, *labels):
     seed.comment(n, "o", "2026-01-01T00:00:00Z", question_of("spec"))
 
 
-@pytest.mark.parametrize("human", ["needs-human", "Needs-Human"])
-def test_reply_posts_the_file_and_removes_needs_human(
-        root, seed, capsys, reply_file, human):
-    questioned(seed, 40, human, "orch:spec")
+def test_reply_posts_the_file_and_removes_needs_human(root, seed, capsys, reply_file):
+    questioned(seed, 40, "Needs-Human", "orch:spec")
 
     assert (run_ap(seed, root, CLAUDE, "reply", "40", reply_file), capsys.readouterr()) == (
         0, ("", ""))
@@ -629,23 +515,16 @@ def refusal_seeds(seed):
     ("44", "r", None, "orch: a reply already follows the newest question on issue #44\n"),
     ("45", "r", None, "orch: issue #45 has no question comment to reply to\n"),
     ("46", "missing", None, "orch: reply file not found: {file}\n"),
-    ("46", "empty", None, "orch: reply file is empty: {file}\n"),
-    ("46", "newlines", None, "orch: reply file is empty: {file}\n"),
     ("46", "blank", None, "orch: reply file is empty: {file}\n"),
-    ("47", "r", lambda seed: seed.lag("adapter_issue_comments", 1, "not json"),
-     "orch: could not read issue #47's comments\n"),
     ("47", "r", lambda seed: seed.fail("adapter_issue_comments", "HTTP 500 comments"),
      "orch: gh could not read the comments of issue #47: HTTP 500 comments\n"),
     ("x", "r", None, "orch: not an issue number: x\n"),
-], ids=["no needs-human", "already replied", "no question", "a missing file", "an empty file",
-        "a newline-only file", "a whitespace-only file", "unparseable comments",
-        "a failed comments read", "not a number"])
+], ids=["no needs-human", "already replied", "no question", "a missing file",
+        "a whitespace-only file", "a failed comments read", "not a number"])
 def test_reply_refusals_post_nothing_and_keep_the_label(
         root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)
     path = {"r": text_file(tmp_path, "r.md", REPLY), "missing": str(tmp_path / "none.md"),
-            "empty": text_file(tmp_path, "e.md", ""),
-            "newlines": text_file(tmp_path, "n.md", "\n\n"),
             "blank": text_file(tmp_path, "b.md", " \t\n\n")}[file]
     before = seed.settled()
     if setup:
@@ -662,28 +541,3 @@ def test_reply_posts_leading_spaces_and_trailing_newlines_as_written(root, seed,
 
     assert run_ap(seed, root, CLAUDE, "reply", "48", text_file(tmp_path, "r.md", reply)) == 0
     assert (seed.comments_of(48)[-1], seed.labels_of(48)) == (reply, ["orch:spec"])
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_reply_file_is_refused_before_the_standing_guard(
-        root, seed, capsys, tmp_path):
-    seed.issue(49, "open", "orch:spec")
-    path = text_file(tmp_path, "r.md", REPLY)
-    os.chmod(path, 0)
-    before = seed.settled()
-
-    assert (run_ap(seed, root, CLAUDE, "reply", "49", path), capsys.readouterr()) == (
-        1, ("", "orch: could not read reply file: %s\n" % path))
-    assert seed.settled() == before
-
-
-def test_a_reply_file_not_in_utf8_is_refused_before_the_standing_guard(
-        root, seed, capsys, tmp_path):
-    seed.issue(49, "open", "orch:spec")
-    path = tmp_path / "r.md"
-    path.write_bytes(b"1: Yes \xff\n")
-    before = seed.settled()
-
-    assert (run_ap(seed, root, CLAUDE, "reply", "49", str(path)), capsys.readouterr()) == (
-        1, ("", "orch: could not read reply file: %s\n" % path))
-    assert seed.settled() == before

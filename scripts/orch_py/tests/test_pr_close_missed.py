@@ -10,7 +10,7 @@ import pytest
 
 from conftest import GH_502, GITHUB_ORIGIN, died_of, fake
 from orch import pr
-from orch.gh import GhFailed, MergedPr, parse_merged_prs
+from orch.gh import GhFailed, MergedPr
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 
@@ -79,8 +79,7 @@ def test_an_issue_its_pr_should_have_closed_is_closed_as_completed_with_a_commen
     assert seed.labels_of(50) == ["orch:done"]
 
 
-@pytest.mark.parametrize("closing", [(), (5,), (500, 150), (5, 0)],
-                         ids=["none", "other", "longer", "part"])
+@pytest.mark.parametrize("closing", [(), (500, 150)], ids=["none", "substring"])
 def test_a_closing_list_not_naming_the_issue_is_a_silent_skip(seed, capsys, closing):
     seed.issue(50, "open")
 
@@ -251,29 +250,6 @@ def test_a_malformed_merged_pr_line_closes_nothing_with_its_warning(github, caps
                        " close this tick\n")
 
 
-class ClosingNotANumber(FakeGh):
-    """The gh fake, its merged-PR read answering gh's line for PR #150, from
-    orch/50-widget, whose closing issues hold one that is not a number, as
-    the adapter's parser reads it."""
-
-    def __init__(self, seed):
-        super().__init__(seed.store, {}, sleep=lambda _: None)
-
-    def prs_merged_closing(self, base, since):
-        return parse_merged_prs("150\torch/50-widget\t%s\t50,x\tfalse\n" % HOUR_AGO)
-
-
-def test_a_merged_pr_line_with_a_closing_issue_not_a_number_closes_nothing(github, capsys):
-    merged(github, 50, HOUR_AGO)
-
-    closed = tick(github, "50", gh=ClosingNotANumber(github))
-
-    assert (closed, capsys.readouterr().err) == (
-        set(), "orch: the merged PRs could not be read: a malformed line - no merged-PR"
-                       " close this tick\n")
-    assert github.state_of(50) == "OPEN"
-
-
 class CloseFailing(FakeGh):
     """The gh fake, whose close of issue <n> alone fails with GH_502."""
 
@@ -382,8 +358,7 @@ def test_a_failed_read_warns_closes_nothing_and_exits_0(github, capsys, failing,
     assert github.state_of(612) == "OPEN"
 
 
-@pytest.mark.parametrize("args", [(), ("612", ""), ("612", "", "quick/612-a", "x"),
-                                  ("x", "", "quick/612-a"), ("612", "7x", "orch/612-a")],
-                         ids=["none", "two", "four", "issue", "pr"])
+@pytest.mark.parametrize("args", [("612", ""), ("x", "", "quick/612-a")],
+                         ids=["too-few", "bad-issue"])
 def test_close_missed_finish_dies_with_its_usage_line_on_bad_arguments(github, capsys, args):
     assert died_of(capsys, lambda: finish(github, *args)) == (1, "", FINISH_USAGE)

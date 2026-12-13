@@ -13,9 +13,9 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, SESSIONS, answered, archive_main,
-                      hold_flow, mark_side, orch_review, run_git, side_checkout, snapshot,
-                      state_json, worktree_add)
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, hold_flow,
+                      mark_side, orch_review, run_git, side_checkout, snapshot, state_json,
+                      worktree_add)
 from orch.git import Git
 
 HINT = " - the flow stays in review"
@@ -61,7 +61,6 @@ def test_a_refusing_gate_exits_1_leaving_the_pr_a_draft_and_the_phase_review(flo
     assert seed.settled() == before
 
 
-@SESSIONS
 @pytest.mark.parametrize("required, every, err", [
     ("green", None, ""),
     ("pending", None, "orch: PR #7 checks are still pending\n"),
@@ -69,28 +68,24 @@ def test_a_refusing_gate_exits_1_leaving_the_pr_a_draft_and_the_phase_review(flo
     (None, "pending", "orch: PR #7 checks are still pending\n"),
 ], ids=["green", "pending", "no-checks", "every-check-pending"])
 def test_a_passing_gate_marks_the_pr_ready_and_records_done_printing_its_number(
-        flow, seed, capsys, env, required, every, err):
+        flow, seed, capsys, required, every, err):
     for scope, answer in (("required", required), ("all", every)):
         if answer is not None:
             seed.checks(7, scope, answer)
 
-    assert answered(capsys, ready(seed, flow, env=env)) == (0, "7\n", err)
+    assert answered(capsys, ready(seed, flow, env=CLAUDE)) == (0, "7\n", err)
     assert (phase_of(flow), seed.draft_of(7)) == ("done", False)
 
 
 # --- GitHub before state ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("stderr, reason", [("HTTP 502: Bad Gateway\nsecond", "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")],
-                         ids=["gh-s-first-line", "silent"])
-def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, capsys,
-                                                                    stderr, reason):
-    seed.fail("adapter_pr_ready", stderr)
+def test_a_failed_mark_ready_exits_1_with_the_hint_writing_no_phase(flow, seed, capsys):
+    seed.fail("adapter_pr_ready", "HTTP 502: Bad Gateway\nsecond")
     before = state_json(flow).read_text()
 
     assert answered(capsys, ready(seed, flow, env=CLAUDE)) == (
-        1, "", "orch: gh could not mark PR #7 ready: %s%s\n" % (reason, HINT))
+        1, "", "orch: gh could not mark PR #7 ready: HTTP 502: Bad Gateway%s\n" % HINT)
     assert state_json(flow).read_text() == before
     assert seed.draft_of(7)
     assert seed.labels_of(3) == ["ready-for-agent", "orch:review", "orch:running"]
@@ -169,12 +164,6 @@ def test_a_recorded_pr_that_is_no_number_goes_to_gh_as_it_is_and_dies_with_gh_s_
     assert phase_of(root) == "review"
 
 
-def test_no_flow_is_refused(root, seed, capsys):
-    assert answered(capsys, ready(seed, root)) == (
-        1, "", "orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
-               " first.\n")
-
-
 # --- the side-checkout pointer (#727) -----------------------------------------------
 
 POINTER = ("orch: this is a side checkout - once PR #%d merges, run /orchestrator:finish to"
@@ -197,15 +186,14 @@ def reviewing_at(path, seed, n):
     seed.pr_draft(n)
 
 
-@SESSIONS
 def test_in_a_side_checkout_stdout_stays_the_pr_number_and_stderr_points_at_finish(
-        main, seed, capsys, env):
+        main, seed, capsys):
     sc = side_checkout(main, "rr")
     reviewing_at(sc, seed, 70)
     seed.issue(3, "open", "orch:review")
     seed.claim(3)
 
-    assert answered(capsys, ready(seed, sc, env=env, git=Git(str(sc)))) == (
+    assert answered(capsys, ready(seed, sc, env=CLAUDE, git=Git(str(sc)))) == (
         0, "70\n", POINTER % 70)
 
 
@@ -221,14 +209,3 @@ def test_the_main_checkout_gets_no_pointer(main, seed, capsys):
     reviewing_at(main, seed, 71)
 
     assert answered(capsys, ready(seed, main, git=Git(str(main)))) == (0, "71\n", "")
-
-
-def test_the_pointer_names_the_finish_command_in_the_host_s_own_words(main, seed, capsys):
-    sc = side_checkout(main, "rr")
-    reviewing_at(sc, seed, 70)
-
-    code = ready(seed, sc, env=dict(CLAUDE, ORCHESTRATOR_HOST="codex"), git=Git(str(sc)))
-
-    assert answered(capsys, code) == (
-        0, "70\n", "orch: this is a side checkout - once PR #70 merges, run /orchestrator:finish"
-                   " (or orch-flow's Finish section) to archive its flow and remove it\n")

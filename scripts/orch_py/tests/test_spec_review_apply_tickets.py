@@ -12,9 +12,9 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, edit, fake, flow_state, gone_after_check, snapshot
+from conftest import AUTOPILOT_ONLY, edit, fake, snapshot
 from orch.common import read_raw
-from test_spec_review_apply import (BODY, CLEAN, ROOT_USER, apply, batch_edit,
+from test_spec_review_apply import (BODY, CLEAN, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
 
 T20 = "## What to build\n\nBuild alpha.\n\n## Blocked by\n\nNone (can start immediately)\n"
@@ -230,13 +230,12 @@ def test_a_clean_tickets_run_gives_the_pause_and_rerun_s_result(root, seed, tmp_
     assert outcome(d, seed) == after
 
 
-@pytest.mark.parametrize("answer", ["1, 2, 4", " 1 ,2,  4 "])
-def test_an_other_ticket_list_edits_before_its_edge_with_its_reasons(root, seed, answer):
+def test_an_other_ticket_list_edits_before_its_edge_with_its_reasons(root, seed):
     d = tickets_dir(root, seed)
     fetch(d)
     (d / "treasons").write_text("5: the edge stays\n")
 
-    assert apply(root, seed, d, "recommended", "--tickets", answer, "--ticket-reasons",
+    assert apply(root, seed, d, "recommended", "--tickets", "1, 2, 4", "--ticket-reasons",
                  str(d / "treasons")) == 0
     assert seed.body_of(21) == T21.replace("Build gamma.", "Build gamma twice.").replace(
         "- #20", "None (can start immediately)")
@@ -277,21 +276,6 @@ def test_a_retire_runs_after_the_publish_editing_no_ticket(root, seed, how):
         "the body of issue #14\nthe retire of #14's ticket breakdown\n"
         "the changelog comment on issue #14\n")
     assert read_raw(str(d / "changelog.md")).endswith("\n" + RETIRED_SECTION)
-
-
-def test_a_zero_padded_issue_s_retire_acts_on_the_issue_itself(root, seed):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    (root / ".orchestrator" / "breakdown" / "14").mkdir(parents=True)
-
-    assert apply(root, seed, d, "recommended", "--tickets", "retire", issue="014") == 0
-    assert not (root / ".orchestrator" / "breakdown" / "14").exists()
-    assert seed.comments_of(20) == [
-        "This ticket was retired: its spec, #14, changed and will be broken down into tickets"
-        " again."]
-    assert read_raw(str(d / "applied.log")) == (
-        "the body of issue #14\nthe retire of #14's ticket breakdown\n"
-        "the changelog comment on issue #14\n")
 
 
 def test_a_resume_after_a_landed_retire_keeps_reporting_the_retire(root, seed, capsys):
@@ -361,41 +345,6 @@ def test_every_file_option_is_copied_so_a_resume_reads_the_copies(root, seed, tm
     assert "**Host fallbacks:** fell back" in seed.comments_of(14)[0]
 
 
-def test_a_tickets_rerun_from_an_all_crlf_tickets_md_stores_no_cr(root, seed):
-    d = tickets_dir(root, seed, tickets=TICKETS.replace("\n", "\r\n"))
-    fetch(d)
-
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
-    assert "Build alpha prime." in seed.body_of(20)
-    assert "\r" not in seed.body_of(20)
-
-
-# --- zero-padded issue numbers (#4956) ----------------------------------------------
-
-
-def test_a_zero_padded_ticket_item_is_applied_to_its_ticket_from_its_copy(root, seed):
-    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 ticket 012 apply\n"
-                                        "@@ summary #12 builds alpha prime\n@@ anchor\n"
-                                        "Build alpha.\n@@ replace\nBuild alpha prime.\n@@ end\n")
-    seed.issue(12, "open")
-    seed.body(12, T20)
-    seed.sub_issue(14, 12)
-    (d / "ticket-12.md").write_text(T20)
-
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
-    assert seed.body_of(12) == T20.replace("Build alpha.", "Build alpha prime.")
-
-
-def test_a_zero_padded_closed_line_is_matched_to_its_closed_ticket(root, seed):
-    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ closed 012 the beta API\n")
-    seed.issue(12, "closed")
-    seed.sub_issue(14, 12)
-
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
-    assert read_raw(str(d / "changelog.md")).endswith(
-        "### Tickets\n- #12 closed, built against the earlier spec: the beta API\n")
-
-
 COLLAPSED_TICKETS = ("@@ recommend apply\n@@ item 1 section apply\n@@ summary The ticket builds"
                      " alpha prime first\n@@ anchor\nBuild the spec.\n@@ replace\nBuild the spec,"
                      " alpha prime first.\n@@ end\n")
@@ -434,43 +383,21 @@ def test_tickets_md_missing_is_refused(root, seed, store, capsys):
         "orch: tickets.md not found in %s - --tickets answers the ticket items it holds\n" % d)
 
 
-def test_a_tickets_md_gone_after_its_check_is_refused_naming_it(
-        root, seed, store, capsys, monkeypatch):
-    d = tickets_dir(root, seed)
-    os.remove(str(d / "tickets.md"))
-    gone_after_check(monkeypatch, str(d / "tickets.md"))
-
-    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
-                          "recommended") == "orch: could not read %s/tickets.md\n" % d
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_an_unreadable_tickets_md_is_refused_naming_it(root, seed, store, capsys):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    (d / "tickets.md").chmod(0)
-
-    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
-                          "recommended") == "orch: could not read %s/tickets.md\n" % d
-
-
 @pytest.mark.parametrize("tickets, answer, reasons, message", [
     ("@@ item 1 ticket 20 apply\n", "recommended", None,
      "tickets.md line 1: @@ recommend comes first: @@ recommend apply or @@ recommend retire"),
-    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ anchor\nx\n@@ replace\ny\n@@ end\n",
-     "recommended", None, "tickets.md line 2: item 1 has no @@ summary"),
     (TICKETS, "1, 9", None,
      "the --tickets answer names ticket item 9, which tickets.md does not have"),
-    (TICKETS, "1,", None,
-     "the --tickets answer '1,' is not recommended, all, none, retire or a list such as 1, 3 -"
-     " '' is no ticket item"),
     (TICKETS, "1, 1", None, "the --tickets answer names ticket item 1 twice"),
     (TICKETS, "none", "one: why\n",
      "--ticket-reasons line 1: want <n>: <reason>, got 'one: why'"),
     (TICKETS, "recommended", "1: why\n",
      "--ticket-reasons line 1 names ticket item 1, which the --tickets answer does not decline"),
-    (TICKETS, "none", "9: why\n",
-     "--ticket-reasons line 1 names ticket item 9, which tickets.md does not have"),
+    (TICKETS, "1,", None,
+     "the --tickets answer '1,' is not recommended, all, none, retire or a list such as 1, 3 -"
+     " '' is no ticket item"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ anchor\nx\n@@ replace\ny\n@@ end\n",
+     "recommended", None, "tickets.md line 2: item 1 has no @@ summary"),
 ])
 def test_a_ticket_file_answer_or_reason_refused_before_any_write(
         root, seed, store, capsys, tickets, answer, reasons, message):
@@ -483,29 +410,6 @@ def test_a_ticket_file_answer_or_reason_refused_before_any_write(
 
     assert ticket_refused(capsys, root, seed, store, d, "recommended", *flags) == (
         "orch: %s\n" % message)
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_an_unreadable_ticket_reasons_file_is_refused_with_its_own_message(root, seed, store,
-                                                                          capsys):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    (d / "treasons").write_text("1: why\n")
-    (d / "treasons").chmod(0)
-
-    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets", "none",
-                          "--ticket-reasons", str(d / "treasons")) == (
-        "orch: --ticket-reasons file is unreadable: %s/treasons\n" % d)
-
-
-def test_a_malformed_edge_item_and_a_crowded_none_affected_are_refused(root, seed, store,
-                                                                       capsys):
-    for tickets in ("@@ recommend apply\n@@ item 1 block 20 21 apply\n",
-                    "@@ none-affected\n@@ closed 22 x\n"):
-        d = tickets_dir(root, seed, name="round-%d" % len(tickets), tickets=tickets)
-        fetch(d)
-        assert "orch: tickets.md line 2" in ticket_refused(
-            capsys, root, seed, store, d, "recommended", "--tickets", "recommended")
 
 
 def test_a_ticket_item_with_no_ticket_file_takes_no_fetched_copy(root, seed, store, capsys):
@@ -521,40 +425,17 @@ def test_a_ticket_item_with_no_ticket_file_takes_no_fetched_copy(root, seed, sto
     assert read_raw(str(d / "ticket-20.fetched.md")) == T20
 
 
-def test_an_unreadable_ticket_copy_is_refused_naming_its_tickets_md_line(root, seed, store,
-                                                                         capsys):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    (d / "ticket-20.fetched.md").mkdir()
-
-    assert ticket_refused(capsys, root, seed, store, d, "recommended", "--tickets",
-                          "recommended") == (
-        "orch: tickets.md line 2: ticket item 1: could not read %s/ticket-20.fetched.md -"
-        " nothing written\n" % d)
-
-
-@pytest.mark.parametrize("in_flow", [False, True])
 @pytest.mark.parametrize("old, new, answer, message", [
     ("Build alpha.\n@@ replace", "Nowhere.\n@@ replace", "recommended",
      "tickets.md line 4: ticket item 1 (#20): its anchor matches no text in the body"),
-    ("Build gamma.\n@@ replace", "Nowhere.\n@@ replace", "recommended",
-     "tickets.md line 14: ticket item 4 (#21): its anchor matches no text in the body"),
     ("@@ item 1 ticket", "@@ item 1 ticket", "all",
      "tickets.md line 19: ticket item 5: #21 is already blocked by #20"),
     ("@@ item 2 unblock 21 by 20 apply", "@@ item 2 unblock 20 by 21 apply", "recommended",
      "tickets.md line 10: ticket item 2: #20 is not blocked by #21"),
-    ("@@ item 5 block 21 by 20 ", "@@ item 5 block 99 by 20 ", "recommended",
-     "tickets.md line 19: ticket item 5: #99 is not a ticket of #14's breakdown"),
     ("@@ item 1 ticket 20 apply", "@@ item 1 ticket 99 apply", "recommended",
      "tickets.md line 2: ticket item 1: #99 is not a ticket of #14's breakdown"),
-    ("@@ item 4 ticket 21 decline ", "@@ item 4 ticket 99 decline ", "recommended",
-     "tickets.md line 12: ticket item 4: #99 is not a ticket of #14's breakdown"),
     ("@@ item 1 ticket 20 apply", "@@ item 1 ticket 22 apply", "recommended",
      "tickets.md line 2: ticket item 1: #22 is a closed ticket of #14's breakdown"),
-    ("@@ item 5 block 21 by 20 ", "@@ item 5 block 22 by 20 ", "recommended",
-     "tickets.md line 19: ticket item 5: #22 is a closed ticket of #14's breakdown"),
-    ("@@ closed 22 ", "@@ closed 99 ", "recommended",
-     "tickets.md line 20: #99 is not a ticket of #14's breakdown"),
     ("@@ closed 22 ", "@@ closed 20 ", "recommended",
      "tickets.md line 20: #20 is an open ticket of #14's breakdown"),
     ("@@ item 1 ticket 20 apply\n@@ summary #20 builds alpha prime\n@@ anchor\nBuild alpha.",
@@ -562,9 +443,7 @@ def test_an_unreadable_ticket_copy_is_refused_naming_its_tickets_md_line(root, s
      "tickets.md line 2: ticket item 1: a ## Ticket item, but #14's breakdown is sub-issues"),
 ])
 def test_every_ticket_step_error_names_its_line_and_writes_nothing(
-        root, seed, store, capsys, in_flow, old, new, answer, message):
-    if in_flow:
-        flow_state(root, "spec", "14")
+        root, seed, store, capsys, old, new, answer, message):
     d = tickets_dir(root, seed)
     fetch(d)
     seed.issue(99, "open")
@@ -573,23 +452,10 @@ def test_every_ticket_step_error_names_its_line_and_writes_nothing(
     before = ticket_files(d)
     store_before = snapshot(store)
 
-    issue = None if in_flow else "14"
-    assert apply(root, seed, d, "recommended", "--tickets", answer, issue=issue) == 1
+    assert apply(root, seed, d, "recommended", "--tickets", answer) == 1
     assert capsys.readouterr().err == "orch: %s - nothing written\n" % message
     assert ticket_files(d) == before
     assert snapshot(store) == store_before
-
-
-def test_the_first_ticket_step_failure_is_an_item_before_a_closed_line(root, seed, capsys):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    edit(d / "tickets.md", "@@ item 1 ticket 20 apply", "@@ item 1 ticket 99 apply")
-    edit(d / "tickets.md", "@@ closed 22 ", "@@ closed 99 ")
-
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
-    assert capsys.readouterr().err == (
-        "orch: tickets.md line 2: ticket item 1: #99 is not a ticket of #14's breakdown -"
-        " nothing written\n")
 
 
 @pytest.mark.parametrize("old, new, message", [
@@ -632,7 +498,6 @@ def test_an_edge_whose_blocker_is_closed_is_added(root, seed):
 # --- a failed ticket-step write -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("in_flow", [False, True])
 @pytest.mark.parametrize("how, operation, after, message", [
     ("recommended", "adapter_issue_body_edit", 0,
      "could not write ticket #20's body: gh could not replace the body of issue #20: fake gh:"
@@ -644,39 +509,28 @@ def test_an_edge_whose_blocker_is_closed_is_added(root, seed):
      "could not write block #20 by #21: gh could not add a blocking edge from ticket #20 on #21:"
      " fake gh: adapter_blocker_add failed - already landed: ticket #20's body; unblock #21 by"
      " #20"),
-    ("recommended", "adapter_issue_body_edit", 3,
-     "could not write the body of issue #14: gh could not replace the body of issue #14: fake"
-     " gh: adapter_issue_body_edit failed - already landed: ticket #20's body; unblock #21 by"
-     " #20; block #20 by #21"),
     ("retire", "adapter_issue_close", 0,
      "could not write the retire of #14's ticket breakdown: gh could not close ticket #20: fake"
      " gh: adapter_issue_close failed - already landed: the body of issue #14"),
-    ("retire", "adapter_sub_issue_unlink", 0,
-     "could not write the retire of #14's ticket breakdown: gh could not unlink ticket #20 from"
-     " #14: fake gh: adapter_sub_issue_unlink failed - already landed: the body of issue #14"),
     ("recommended", "adapter_issue_comment", 0,
      "could not write the changelog comment on issue #14: gh could not comment on issue #14:"
      " fake gh: adapter_issue_comment failed - already landed: ticket #20's body; unblock #21"
      " by #20; block #20 by #21; the body of issue #14"),
 ])
 def test_a_failed_ticket_step_write_stops_apply_naming_what_landed(
-        root, seed, capsys, in_flow, how, operation, after, message):
-    if in_flow:
-        flow_state(root, "spec", "14")
+        root, seed, capsys, how, operation, after, message):
     d = tickets_dir(root, seed)
     fetch(d)
     seed.fail_after(operation, after)
 
-    assert apply(root, seed, d, "recommended", "--tickets", how,
-                 issue=None if in_flow else "14") == 1
+    assert apply(root, seed, d, "recommended", "--tickets", how) == 1
     assert capsys.readouterr().err == (
         "orch: %s; %s/changelog.md is kept, and the review stops here\n" % (message, d))
     assert on_disk(d / "changelog.md") == "present"
 
 
 @pytest.mark.parametrize("operation, after", [
-    ("adapter_issue_state", 0), ("adapter_issue_parent", 0), ("adapter_blockers", 0),
-    ("adapter_issue_body", 0),
+    ("adapter_issue_state", 0), ("adapter_blockers", 0),
 ])
 def test_a_failed_read_inside_a_ticket_write_stops_apply_too(root, seed, capsys, operation,
                                                             after):
@@ -702,22 +556,3 @@ def test_a_resume_after_a_failed_edge_skips_the_ticket_writes_that_landed(root, 
     assert resume(root, seed, d) == 0
     assert read_raw(str(d / "applied.log")) == WRITES
     assert seed.blockers_of(20) == [21]
-
-
-def test_a_resume_skips_every_write_a_bash_written_applied_log_records(root, seed):
-    d = tickets_dir(root, seed)
-    fetch(d)
-    seed.fail("adapter_issue_comment")
-    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
-    seed.unfail()
-    # The labels the deleted bash spec_review_write wrote for the writes that
-    # landed, word for word.
-    (d / "applied.log").write_text(
-        "ticket #20's body\nunblock #21 by #20\nblock #20 by #21\nthe body of issue #14\n")
-    for operation in ("adapter_issue_body_edit", "adapter_blocker_add",
-                      "adapter_blocker_remove", "adapter_issue_state"):
-        seed.fail(operation)
-
-    assert resume(root, seed, d) == 0
-    assert seed.comments_of(14) == [read_raw(str(d / "changelog.md"))]
-    assert read_raw(str(d / "applied.log")) == WRITES

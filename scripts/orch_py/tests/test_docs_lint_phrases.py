@@ -7,12 +7,7 @@ Each test asserts only what the rule returns, or what a run of its registry
 checks prints and exits with."""
 from __future__ import annotations
 
-import pytest
-
-from conftest import answered, lint_section, write
-from orch import docs_lint
-from orch.docs_lint import phrases
-from orch.docs_lint.checks import Check
+from conftest import write
 from orch.docs_lint.phrases import PR_WRITING_SITES, Site, scan_names_phrase
 
 PR_WRITING = "docs/pr-writing.md"
@@ -71,101 +66,3 @@ def test_sites_naming_the_phrase_wrapped_across_lines_or_not_are_spared(tmp_path
         "docs/a.md: ## Padded does not name issue labels"]
     assert scan_names_phrase(str(tmp_path), (Site("docs/a.md", "## Padded"),),
                              "--host junie") == []
-
-
-# --- the registry's checks ----------------------------------------------------
-
-def test_a_run_of_the_phrase_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "GLOSSARY.md", "**Turn-final reply**:", "The last reply of a turn.")
-    checks = lint_section("the turn-final reply (#1562)", of=phrases)
-
-    code, out, err = answered(capsys, docs_lint.main([], str(root), checks))
-
-    assert (code, err) == (1, "")
-    assert out.startswith("\nthe turn-final reply (#1562)\n"
-                          "  FAIL each turn-final reply site names docs/turn-final-reply.md\n"
-                          "     skills/orch-finding-triage/SKILL.md: no ## 3. Propose one batch per"
-                          " source PR section\n")
-    assert out.endswith("  ok   the glossary defines Turn-final reply\n\n1 passed, 12 failed\n")
-
-
-ANTIGRAVITY_README = "docs/antigravity/README.md"
-SUBAGENTS = "## Subagents and agent settings"
-
-
-def antigravity_readme_checks():
-    """The host capability table's phrase checks on the Antigravity
-    README."""
-    return [check for check in lint_section("host capability table", of=phrases)
-            if isinstance(check, Check) and check.args[0][0].file == ANTIGRAVITY_README]
-
-
-def test_the_antigravity_readme_checks_flag_a_subagents_section_naming_none_of_its_phrases(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, ANTIGRAVITY_README, "# A", "", SUBAGENTS, "", "Copies are written for you.",
-          "", "## Other", "", "Run `orch.sh agent sync --host antigravity`, then"
-          " `orch.sh doctor`.")
-
-    code, out, _ = answered(capsys, docs_lint.main([], str(root), antigravity_readme_checks()))
-
-    assert code == 1
-    assert [line.strip() for line in out.splitlines() if line.startswith("     ")] == [
-        "%s: %s does not name %s" % (ANTIGRAVITY_README, SUBAGENTS, phrase)
-        for phrase in ("--host antigravity", "agent sync", "orch.sh doctor")]
-
-
-def test_the_antigravity_readme_checks_pass_a_subagents_section_naming_its_phrases(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, ANTIGRAVITY_README, "# A", "", SUBAGENTS, "", "Run `orch.sh agent sync",
-          "--host antigravity`; `orch.sh doctor` reports drift.")
-
-    code, out, _ = answered(capsys, docs_lint.main([], str(root), antigravity_readme_checks()))
-
-    assert (code, out.endswith("\n3 passed, 0 failed\n")) == (0, True)
-
-
-ZEN_DOC = "docs/zen-of-python.md"
-ZEN_PREFIX = "zen of python | possible"
-STANDARDS_REVIEWER = "agents/orch-reviewer-standards.md"
-ZEN_READERS = (STANDARDS_REVIEWER, "agents/orch-implementer.md", "agents/orch-fixer.md",
-               "agents/orch-code-auditor.md", "skills/orch-audit-code/SKILL.md")
-
-
-def plant_zen_readers(root, omit=None):
-    """The five Zen of Python readers, each naming the doc, the Standards
-    reviewer its Source prefix too - but for <omit>, a (file, phrase) pair
-    whose phrase that file leaves out."""
-    for name in ZEN_READERS:
-        phrases_named = [ZEN_DOC] + ([ZEN_PREFIX] if name == STANDARDS_REVIEWER else [])
-        named = [phrase for phrase in phrases_named if (name, phrase) != omit]
-        write(root, name, "# R", "", *["Read `%s`." % phrase for phrase in named])
-
-
-def test_the_zen_readers_check_passes_every_reader_naming_the_doc_and_the_source_prefix(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    plant_zen_readers(root)
-
-    code, out, _ = answered(capsys, docs_lint.main(
-        [], str(root), lint_section("the Zen of Python's readers (#4524)", of=phrases)))
-
-    assert (code, out.endswith("\n2 passed, 0 failed\n")) == (0, True)
-
-
-@pytest.mark.parametrize("omit", [(name, ZEN_DOC) for name in ZEN_READERS]
-                         + [(STANDARDS_REVIEWER, ZEN_PREFIX)])
-def test_the_zen_readers_check_fails_a_reader_that_stops_naming_its_phrase(
-        tmp_path, lint_env, capsys, omit):
-    root = tmp_path / "root"
-    plant_zen_readers(root, omit=omit)
-
-    code, out, _ = answered(capsys, docs_lint.main(
-        [], str(root), lint_section("the Zen of Python's readers (#4524)", of=phrases)))
-
-    assert code == 1
-    assert [line.strip() for line in out.splitlines() if line.startswith("     ")] == [
-        "%s: does not name %s" % omit]

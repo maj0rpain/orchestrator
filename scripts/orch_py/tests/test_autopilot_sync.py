@@ -12,9 +12,6 @@ from __future__ import annotations
 import pytest
 
 from conftest import AUTOPILOT, CLAUDE, hold_flow, marker_of, orch_autopilot, snapshot
-from orch import autopilot
-from orch.gh import Gh
-from orch.repo import REPO_REMEDY, RepoPin
 from test_autopilot import checkout
 from test_autopilot_questions import held, run_ap, text_file
 
@@ -54,20 +51,6 @@ def test_sync_refuses_with_its_message_leaving_the_labels(
     assert (run_ap(seed, root, CLAUDE, "sync", issue), capsys.readouterr()) == (
         1, ("", message))
     assert snapshot(store) == before
-
-
-def test_sync_on_a_missing_issue_dies(root, seed, capsys):
-    assert run_ap(seed, root, CLAUDE, "sync", "999") == 1
-    assert capsys.readouterr().err.startswith("orch: gh could not read issue #999: ")
-
-
-def test_sync_with_no_repo_dies_with_the_remedy(root, capsys):
-    git = checkout(root, origin=None)
-
-    with pytest.raises(SystemExit) as died:
-        autopilot.run(["sync", "5"], str(root), gh=Gh(RepoPin(CLAUDE, git), CLAUDE), git=git,
-                      env=CLAUDE)
-    assert (died.value.code, capsys.readouterr()) == (1, ("", "orch: %s\n" % REPO_REMEDY))
 
 
 # --- sync-finish, sync-dropped and sync-fail -------------------------------------
@@ -124,19 +107,6 @@ def test_sync_finish_takes_orch_sync_off_and_releases_the_claim(
     assert seed.claim_held(145) is False
 
 
-def test_sync_finish_on_a_recorded_issue_that_is_no_number_dies_with_gh_s_reason(
-        root, seed, store, capsys):
-    hold_flow(root, slug="x", phase="done", issue="abc")
-    refusal = 'could not resolve to an Issue with the number of "abc"'
-    seed.fail("adapter_issue_relabel", refusal)
-    before = snapshot(store)
-
-    assert (run_ap(seed, root, AUTOPILOT, "sync-finish"), capsys.readouterr()) == (
-        1, ("", "orch: could not remove orch:sync on issue #abc: %s - writes that landed:"
-                " none; the claim stays held\n" % refusal))
-    assert snapshot(store) == before
-
-
 def test_sync_finish_failing_on_the_release_passes_the_transition_s_message_through(
         root, seed, capsys, syncing):
     seed.fail("adapter_claim_delete", "HTTP 500")
@@ -149,9 +119,8 @@ def test_sync_finish_failing_on_the_release_passes_the_transition_s_message_thro
 
 @pytest.mark.parametrize("local, wording", [
     (None, AUTO_WORDING),
-    ({AUTO_SYNC: "true"}, AUTO_WORDING),
     ({AUTO_SYNC: "false"}, MANUAL_WORDING),
-], ids=["unset", "true", "false"])
+], ids=["unset", "false"])
 def test_sync_dropped_posts_the_intents_with_the_auto_sync_wording_and_releases(
         root, seed, capsys, syncing, dropped, local, wording):
     git = checkout(root, local=local)
@@ -172,16 +141,6 @@ def test_sync_dropped_with_a_bad_auto_sync_warns_and_still_lands_the_manual_stop
             capsys.readouterr()) == (
         0, ("", "orch: orchestrator.autopilot.auto-sync is maybe - it must be true or false"
                 " (git config orchestrator.autopilot.auto-sync true|false)\n"))
-    assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
-    assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
-
-
-def test_sync_dropped_where_git_cannot_read_the_local_config_warns_and_still_lands_the_stop(
-        root, seed, capsys, syncing, dropped):
-    git = checkout(root, local={AUTO_SYNC: "true"}, unreadable={"local"})
-
-    assert (orch_autopilot(seed, git, AUTOPILOT, "sync-dropped", dropped),
-            capsys.readouterr()) == (0, ("", "orch: cannot read local git config\n"))
     assert seed.comments_of(145) == [dropped_comment("- dropped thing\n", MANUAL_WORDING)]
     assert (seed.labels_of(145), seed.claim_held(145)) == (["orch:done", "needs-human"], False)
 

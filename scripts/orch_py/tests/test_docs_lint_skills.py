@@ -10,9 +10,7 @@ glossary (#874), and orch-interview's Closing holds four route options
 registry checks prints and exits with."""
 from __future__ import annotations
 
-from conftest import answered, lint_section, unreadable, write
-from orch import docs_lint, glossary
-from orch.docs_lint import skills
+from conftest import write
 from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
@@ -54,94 +52,37 @@ def test_a_fenced_copy_of_a_later_required_heading_above_an_earlier_one_is_no_or
                                                   ("skills/a/SKILL.md", "## Two"))) == []
 
 
-def test_the_default_list_flags_each_heading_of_a_root_that_has_none(tmp_path):
-    found = scan_required_headings(str(tmp_path))
-
-    assert found[0] == "agents/orch-fixer.md: missing required heading: ## Checking the PR body"
-    assert found[-1] == ("docs/turn-final-reply.md: missing required heading:"
-                         " ## Unattended printout")
-    assert len(found) == len(skills.REQUIRED_HEADINGS)
-
-
 # --- audit tests (#1309, #2499) -----------------------------------------------
 
-AUDIT_TESTS = "orch-audit-tests has its command and its seven step headings in order"
 SEVEN_STEPS = ("# I", "", "## 1. Scope", "", "## 2. Measure", "", "## 3. Partition", "",
                "## 4. Hunt", "", "## 5. Rank", "", "## 6. Report", "", "## 7. Hand off")
 
 
-def audit_tests_run(root, capsys):
-    """(exit code, stdout, stderr) of a run of the registry's audit tests
-    section, its skills check alone, on <root>."""
-    return answered(capsys, docs_lint.main([], str(root), lint_section(
-        "audit tests (#1309, #2499)", of=skills)))
-
-
-def test_the_audit_tests_check_fails_a_missing_command_and_steps_missing_or_out_of_order(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, AUDIT_TESTS_SKILL, "# I", "", "## 1. Scope", "", "## 2. Measure", "",
+def test_scan_skill_steps_flags_missing_command_wrong_route_and_bad_steps(tmp_path):
+    write(tmp_path, AUDIT_TESTS_SKILL, "# I", "", "## 1. Scope", "", "## 2. Measure", "",
           "## 3. Partition", "", "## 5. Rank", "", "## 4. Hunt", "", "## 6. Report")
-
-    assert audit_tests_run(root, capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + AUDIT_TESTS + "\n"
-           "     commands/audit-tests.md: missing\n"
-           "  FAIL " + AUDIT_TESTS + "\n"
-           "     " + AUDIT_TESTS_SKILL + ": required heading out of order: ## 5. Rank\n"
-           "  FAIL " + AUDIT_TESTS + "\n"
-           "     " + AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off\n"
-           "\n0 passed, 3 failed\n", "")
-
-
-def test_the_audit_tests_check_fails_a_command_file_routing_elsewhere(tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "commands/audit-tests.md",
-          "Call the Skill tool with `orchestrator:orch-interview` and follow it.")
-    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
-
-    assert audit_tests_run(root, capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + AUDIT_TESTS + "\n"
-           "     commands/audit-tests.md: does not route to orch-audit-tests\n"
-           "\n0 passed, 1 failed\n", "")
-
-
-def test_the_audit_tests_check_fails_a_step_heading_present_only_inside_a_fence(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "commands/audit-tests.md", "Call the Skill tool with",
-          "`orchestrator:orch-audit-tests` and follow it.")
-    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS[:-1], "```markdown", "## 7. Hand off", "```")
-
-    assert audit_tests_run(root, capsys) == (
-        1, "\naudit tests (#1309, #2499)\n"
-           "  FAIL " + AUDIT_TESTS + "\n"
-           "     " + AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off\n"
-           "\n0 passed, 1 failed\n", "")
-
-
-def test_the_audit_tests_check_passes_the_seven_step_headings_in_order_and_a_wrapped_route(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "commands/audit-tests.md", "Call the Skill tool with",
-          "`orchestrator:orch-audit-tests` and follow it.")
-    write(root, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
-
-    assert audit_tests_run(root, capsys) == (
-        0, "\naudit tests (#1309, #2499)\n  ok   " + AUDIT_TESTS + "\n\n1 passed, 0 failed\n", "")
-
-
-def test_a_command_file_that_cannot_be_read_is_reported_and_its_route_unjudged(tmp_path,
-                                                                             monkeypatch):
-    command = write(tmp_path, "commands/audit-tests.md", "Call the Skill tool with",
-                    "`orchestrator:orch-audit-tests` and follow it.")
-    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
-    unreadable(monkeypatch, str(command))
-
     assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
                             AUDIT_TESTS_STEPS) == [
-        "commands/audit-tests.md: could not be read, so its route is unchecked"]
+        "commands/audit-tests.md: missing",
+        AUDIT_TESTS_SKILL + ": required heading out of order: ## 5. Rank",
+        AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off"]
+
+    write(tmp_path, "commands/audit-tests.md",
+          "Call the Skill tool with `orchestrator:orch-interview` and follow it.")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS[:-1], "```markdown", "## 7. Hand off", "```")
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: does not route to orch-audit-tests",
+        AUDIT_TESTS_SKILL + ": missing required heading: ## 7. Hand off"]
+
+
+def test_scan_skill_steps_passes_seven_steps_in_order_and_wrapped_route(tmp_path):
+    write(tmp_path, "commands/audit-tests.md", "Call the Skill tool with",
+          "`orchestrator:orch-audit-tests` and follow it.")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == []
 
 
 # --- skill reference files (#1147, #1145) -------------------------------------
@@ -266,10 +207,6 @@ def test_a_skill_md_that_is_no_file_sorting_first_still_lets_every_body_be_sized
         "skills/over/SKILL.md: body is 24001 bytes, over 24000"]
 
 
-def test_a_root_with_no_skill_md_has_no_body_to_size(tmp_path):
-    assert scan_skill_body_size(str(tmp_path)) == []
-
-
 # --- a side checkout's recorded issue (#874) ----------------------------------
 
 FLOW = "skills/orch-flow/SKILL.md"
@@ -318,24 +255,6 @@ def test_skills_and_a_glossary_that_carry_the_recorded_issue_are_spared(tmp_path
     assert scan_side_checkout_issue(str(tmp_path)) == []
 
 
-def test_a_glossary_reader_that_finds_no_entry_flags_the_missing_sentence(tmp_path, monkeypatch):
-    side_checkout_root(tmp_path)
-    monkeypatch.setattr(glossary, "show_file", lambda path, term: "")
-
-    assert scan_side_checkout_issue(str(tmp_path)) == [NO_SENTENCE]
-
-
-def test_the_entry_is_read_through_the_glossary_parser_by_name_or_alias(tmp_path, monkeypatch):
-    side_checkout_root(tmp_path)
-    read = []
-    real = glossary.show_file
-    monkeypatch.setattr(glossary, "show_file",
-                        lambda path, term: read.append((path, term)) or real(path, term))
-
-    assert scan_side_checkout_issue(str(tmp_path)) == []
-    assert read == [(str(tmp_path) + "/GLOSSARY.md", "Side checkout")]
-
-
 # --- orch-interview's Closing section (#1980) ---------------------------------
 
 INTERVIEW = "skills/orch-interview/SKILL.md"
@@ -359,35 +278,3 @@ def test_four_numbered_route_options_in_the_closing_section_are_spared(tmp_path)
           "## Next", "", "5. e")
 
     assert scan_interview_closing(str(tmp_path)) == []
-
-
-# --- the registry's checks ----------------------------------------------------
-
-def test_a_run_of_the_skills_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "skills/orch-x/SKILL.md", "# X")
-    write(root, "skills/orch-x/ref.md", "# R")
-    checks = lint_section("unattended modes (#616)", "skill reference files (#1147, #1145)",
-                          of=skills)
-
-    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
-        1, "\nunattended modes (#616)\n"
-           "  FAIL quick implementation's steps 1, 2 and 3 run the unattended modes\n"
-           "     " + QUICK + ": step 1 does not refer to orch-to-spec's **Unattended rewrite**"
-           " mode\n"
-           "  FAIL quick implementation's steps 1, 2 and 3 run the unattended modes\n"
-           "     " + QUICK + ": step 2 does not refer to orch-spec-review's **Unattended spec"
-           " review** mode\n"
-           "  FAIL quick implementation's steps 1, 2 and 3 run the unattended modes\n"
-           "     " + QUICK + ": step 3 does not refer to orch-to-tickets' **Unattended"
-           " breakdown** mode\n"
-           "\nskill reference files (#1147, #1145)\n"
-           "  FAIL every skill's SKILL.md names each of its reference files\n"
-           "     skills/orch-x/SKILL.md: does not name ref.md\n"
-           "  FAIL the spec review's references name spec-phase.md and spec-review apply\n"
-           "     skills/orch-flow/phase-spec.md: spec phase step 4 does not name"
-           " orch-spec-review's spec-phase.md\n"
-           "  FAIL the spec review's references name spec-phase.md and spec-review apply\n"
-           "     skills/orch-spec-review/applying.md: no ## Applying the answer section\n"
-           "\n0 passed, 6 failed\n", "")

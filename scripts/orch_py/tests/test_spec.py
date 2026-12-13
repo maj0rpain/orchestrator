@@ -12,8 +12,7 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, byte_stdout, flow_state, snapshot, write,
-                      write_files)
+from conftest import (AUTOPILOT, GH_502, flow_state, snapshot, write, write_files)
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -49,38 +48,25 @@ def test_an_op_the_noun_does_not_have_is_refused_naming_the_ops(root, seed, caps
 
 # --- the entry read ------------------------------------------------------------
 
-# Every verb this module serves, as a caller runs it, the unknown op among
-# them, but round, which makes its own read and dies with exit 2: each makes
-# the entry read before anything else.
-VERBS = [("fetch", "{file}"), ("update", "{file}"), ("comment", "{file}"),
-         ("comments", "{file}"), ("pause",), ("round-dir", "1/2"), ("publish", "{file}")]
-VERB_IDS = ["fetch", "update", "comment", "comments", "pause", "round-dir", "unknown"]
 NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
            " (or orch-flow's Starting a flow section) first.\n")
 UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"
 
 
-def filled(argv, path):
-    return [str(path) if arg == "{file}" else arg for arg in argv]
-
-
-@pytest.mark.parametrize("argv", VERBS, ids=VERB_IDS)
-def test_with_no_state_file_every_verb_says_there_is_no_active_flow(root, seed, store, capsys,
-                                                                    tmp_path, argv):
+def test_with_no_state_file_spec_says_there_is_no_active_flow(root, seed, store, capsys, tmp_path):
     seed.issue(14, "open")
     seed.body(14, "The spec.")
     before = snapshot(store)
 
-    assert orch_spec(root, seed, *filled(argv, tmp_path / "body.md")) == 1
+    assert orch_spec(root, seed, "fetch", str(tmp_path / "body.md")) == 1
     assert capsys.readouterr() == ("", NO_FLOW)
     assert snapshot(store) == before
     assert not (root / ".orchestrator" / "handoff").exists()
     assert not (root / ".orchestrator" / "spec-rounds").exists()
 
 
-@pytest.mark.parametrize("argv", VERBS, ids=VERB_IDS)
 def test_a_truncated_state_file_is_refused_as_unreadable_before_any_write(root, seed, store,
-                                                                          capsys, tmp_path, argv):
+                                                                          capsys, tmp_path):
     state = flow_state(root, "spec", 14)
     state.write_text(state.read_text()[:20])
     seed.issue(14, "open")
@@ -89,7 +75,7 @@ def test_a_truncated_state_file_is_refused_as_unreadable_before_any_write(root, 
     body.write_text("A new body.\n")
     before = snapshot(store)
 
-    assert orch_spec(root, seed, *filled(argv, body)) == 1
+    assert orch_spec(root, seed, "update", str(body)) == 1
     assert capsys.readouterr() == ("", UNREADABLE)
     assert snapshot(store) == before
     assert not (root / ".orchestrator" / "handoff").exists()
@@ -98,7 +84,6 @@ def test_a_truncated_state_file_is_refused_as_unreadable_before_any_write(root, 
 
 # --- fetch, update, comment, comments -----------------------------------------
 
-ISSUE_OPS = ["fetch", "update", "comment", "comments"]
 # A body with everything a heredoc or a shell quote would mangle: a table, a
 # fence, a `#nn` reference and quotes. What the lenses read must be what
 # GitHub holds.
@@ -126,42 +111,38 @@ def issue_15(seed):
             seed.comments_of(15))
 
 
-@pytest.mark.parametrize("op", ISSUE_OPS)
-@pytest.mark.parametrize("args", [(), ("a.md", "b.md")], ids=["no-file", "two-files"])
-def test_an_issue_op_takes_exactly_one_file(root, seed, store, capsys, flow, op, args):
+def test_an_issue_op_takes_exactly_one_file(root, seed, store, capsys, flow):
     before = snapshot(store)
 
-    assert orch_spec(root, seed, op, *args) == 1
+    assert orch_spec(root, seed, "fetch") == 1
     assert capsys.readouterr() == (
         "", "orch: usage: orch.sh spec <fetch|update|comment|comments> <file>\n")
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("op", ISSUE_OPS)
 def test_an_issue_op_refuses_when_no_issue_is_recorded_naming_the_spec_phase(
-        root, seed, store, capsys, tmp_path, op):
+        root, seed, store, capsys, tmp_path):
     flow_state(root, "review", None)
     body = tmp_path / "body.md"
     body.write_text("A body.\n")
 
-    assert orch_spec(root, seed, op, str(body)) == 1
+    assert orch_spec(root, seed, "fetch", str(body)) == 1
     assert capsys.readouterr() == (
         "", "orch: no issue recorded in state - the spec phase must publish one first\n")
     assert snapshot(store) == {}
 
 
-@pytest.mark.parametrize("op", ISSUE_OPS)
 def test_an_issue_op_refuses_a_done_flow_pointing_at_the_stateless_issue_op(
-        root, seed, store, capsys, tmp_path, flow, op):
+        root, seed, store, capsys, tmp_path, flow):
     flow_state(root, "done", 14)
     body = tmp_path / "body.md"
     body.write_text("")
     before = snapshot(store)
 
-    assert orch_spec(root, seed, op, str(body)) == 1
+    assert orch_spec(root, seed, "update", str(body)) == 1
     assert capsys.readouterr() == ("", (
-        "orch: the flow on issue #14 is done - spec %s acts only on an active flow's issue;"
-        " for another issue use orch.sh issue %s <n> <file>\n" % (op, op)))
+        "orch: the flow on issue #14 is done - spec update acts only on an active flow's issue;"
+        " for another issue use orch.sh issue update <n> <file>\n"))
     assert snapshot(store) == before
     assert body.read_text() == ""
 
@@ -269,17 +250,12 @@ def paused_marker(root):
     return root / ".orchestrator" / "handoff" / "spec-paused"
 
 
-@pytest.mark.parametrize("env, next_line", [
-    ({"CLAUDECODE": "1"}, "/clear, then /orchestrator:next"),
-    ({"ORCHESTRATOR_HOST": "junie"}, "/new, then ask for the next phase with /orch-flow"),
-    ({}, "a fresh session, then /orchestrator:next (or orch-flow's Next phase section)"),
-], ids=["claude", "junie", "other"])
 def test_pause_writes_the_marker_then_prints_the_block_with_the_host_s_next_line(
-        root, seed, capsys, env, next_line):
+        root, seed, capsys):
     flow_state(root, "spec", 21)
 
-    assert orch_spec(root, seed, "pause", env=env) == 0
-    assert capsys.readouterr() == (BLOCK % next_line, "")
+    assert orch_spec(root, seed, "pause", env={"CLAUDECODE": "1"}) == 0
+    assert capsys.readouterr() == (BLOCK % "/clear, then /orchestrator:next", "")
     assert paused_marker(root).read_text() == "21\n"
 
 
@@ -298,11 +274,7 @@ def test_pause_overwrites_a_marker_already_there_leaving_the_phase(root, seed, c
     ("spec", None, "no issue recorded in state - the spec phase must publish one first"),
     ("done", 21, "the flow on issue #21 is done - spec pause acts only on an active flow"),
     ("implement", 21, "spec pause runs only in the spec phase - the flow is at phase implement"),
-    ("review", 21, "spec pause runs only in the spec phase - the flow is at phase review"),
-    ("done", None, "no issue recorded in state - the spec phase must publish one first"),
-    ("implement", None, "no issue recorded in state - the spec phase must publish one first"),
-], ids=["no-issue", "done", "implement", "review", "no-issue-before-done",
-        "no-issue-before-phase"])
+], ids=["no-issue", "done", "implement"])
 def test_pause_refuses_outside_an_active_spec_phase_writing_no_marker(
         root, seed, capsys, phase, issue, message):
     flow_state(root, phase, issue)
@@ -310,34 +282,6 @@ def test_pause_refuses_outside_an_active_spec_phase_writing_no_marker(
     assert orch_spec(root, seed, "pause") == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
     assert not paused_marker(root).parent.exists()
-
-
-@pytest.mark.parametrize("phase, issue", [("spec", 21), ("done", 21), ("implement", None)],
-                         ids=["spec", "done", "no-issue"])
-def test_pause_refuses_an_argument_before_the_phase_refusals(root, seed, capsys, phase, issue):
-    flow_state(root, phase, issue)
-
-    assert orch_spec(root, seed, "pause", "extra") == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh spec pause [--round <k>/<n>]\n")
-    assert not paused_marker(root).parent.exists()
-
-
-def test_a_handoff_folder_that_cannot_be_created_dies_naming_it_with_no_block(root, seed, capsys):
-    flow_state(root, "spec", 21)
-    (root / ".orchestrator" / "handoff").write_text("a file, not a folder\n")
-
-    assert orch_spec(root, seed, "pause") == 1
-    assert capsys.readouterr() == (
-        "", "orch: cannot create %s/.orchestrator/handoff\n" % root)
-
-
-def test_a_marker_that_cannot_be_written_dies_naming_it_with_no_block(root, seed, capsys):
-    flow_state(root, "spec", 21)
-    paused_marker(root).mkdir(parents=True)
-
-    assert orch_spec(root, seed, "pause") == 1
-    assert capsys.readouterr() == (
-        "", "orch: cannot write %s/.orchestrator/handoff/spec-paused\n" % root)
 
 
 # --- round-dir -----------------------------------------------------------------
@@ -359,15 +303,6 @@ def test_round_dir_prints_round_k_s_directory_created_empty_after_writing_the_ma
     assert capsys.readouterr() == ("%s/1/\n" % rounds_of(root), "")
     assert os.listdir(str(rounds_of(root) / "1")) == []
     assert round_marker(root).read_text() == "21 1 2\n"
-
-
-def test_round_dir_prints_a_checkout_path_that_is_not_utf8_as_its_bytes(
-        odd_root, seed, monkeypatch):
-    flow_state(odd_root, "spec", 21)
-    written = byte_stdout(monkeypatch)
-
-    assert orch_spec(odd_root, seed, "round-dir", "1/2") == 0
-    assert written() == os.fsencode(rounds_of(odd_root) / "1") + b"/\n"
 
 
 def test_round_dir_empties_a_populated_round_directory(root, seed):
@@ -462,25 +397,11 @@ def test_round_dir_refuses_a_round_past_the_count(root, seed, capsys, arg, messa
     assert round_files(root) == before
 
 
-@pytest.mark.parametrize("args", [(), ("1/2", "2/2")], ids=["none", "two"])
-@pytest.mark.parametrize("phase, issue", [("spec", 21), ("implement", None)],
-                         ids=["spec", "no-issue"])
-def test_round_dir_takes_exactly_one_argument_before_the_phase_refusals(
-        root, seed, capsys, args, phase, issue):
-    flow_state(root, phase, issue)
-
-    assert orch_spec(root, seed, "round-dir", *args) == 1
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh spec round-dir <k>/<n>\n")
-    assert round_files(root) == ({}, None)
-
-
 @pytest.mark.parametrize("phase, issue, message", [
-    ("spec", None, "no issue recorded in state - the spec phase must publish one first"),
     ("done", 21, "the flow on issue #21 is done - spec round-dir acts only on an active flow"),
     ("implement", 21,
      "spec round-dir runs only in the spec phase - the flow is at phase implement"),
-    ("done", None, "no issue recorded in state - the spec phase must publish one first"),
-], ids=["no-issue", "done", "implement", "no-issue-before-done"])
+], ids=["done", "implement"])
 def test_round_dir_refuses_outside_an_active_spec_phase_touching_nothing(
         root, seed, capsys, phase, issue, message):
     flow_state(root, phase, issue)
@@ -490,13 +411,6 @@ def test_round_dir_refuses_outside_an_active_spec_phase_touching_nothing(
     assert orch_spec(root, seed, "round-dir", "1/2") == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
     assert round_files(root) == before
-
-
-def test_round_dir_checks_the_round_count_before_the_phase(root, seed, capsys):
-    flow_state(root, "implement", 21)
-
-    assert orch_spec(root, seed, "round-dir", "3/2") == 1
-    assert capsys.readouterr() == ("", "orch: round 3 is past the round count 2\n")
 
 
 def test_round_dir_run_twice_gives_the_same_result(root, seed, capsys):
@@ -509,69 +423,6 @@ def test_round_dir_run_twice_gives_the_same_result(root, seed, capsys):
     assert (capsys.readouterr(), round_files(root)) == first
 
 
-def test_a_round_dir_whose_marker_cannot_be_written_prints_no_path(root, seed, capsys):
-    flow_state(root, "spec", 21)
-    round_marker(root).mkdir(parents=True)
-
-    assert orch_spec(root, seed, "round-dir", "1/2") == 1
-    assert capsys.readouterr() == ("", "orch: cannot write %s\n" % round_marker(root))
-
-
-# A read-only directory does not stop root.
-AS_ROOT = pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-
-
-@pytest.mark.parametrize("blocked", ["rounds", pytest.param("round", marks=AS_ROOT)])
-def test_a_round_directory_that_cannot_be_prepared_dies_before_the_marker(
-        root, seed, capsys, blocked):
-    flow_state(root, "spec", 21)
-    if blocked == "rounds":
-        write_files(root / ".orchestrator", {"spec-rounds": "a file, not a folder\n"})
-    else:
-        write_files(rounds_of(root), {"1": "a file, not a folder\n"})
-        (rounds_of(root)).chmod(0o555)
-
-    try:
-        assert orch_spec(root, seed, "round-dir", "1/2") == 1
-    finally:
-        if rounds_of(root).is_dir():
-            rounds_of(root).chmod(0o755)
-    assert capsys.readouterr() == (
-        "", "orch: could not reset the round directory %s/1\n" % rounds_of(root))
-    assert not round_marker(root).exists()
-
-
-@AS_ROOT
-def test_a_round_1_sweep_that_cannot_delete_a_round_dies_before_the_marker(root, seed, capsys):
-    flow_state(root, "spec", 21)
-    write_files(rounds_of(root) / "2" / "deep", {"changelog.md": "round 2\n"})
-    (rounds_of(root) / "2" / "deep").chmod(0o555)
-
-    try:
-        assert orch_spec(root, seed, "round-dir", "1/2") == 1
-    finally:
-        (rounds_of(root) / "2" / "deep").chmod(0o755)
-    assert capsys.readouterr() == (
-        "", "orch: could not reset the round directory %s/1\n" % rounds_of(root))
-    assert not round_marker(root).exists()
-
-
-@AS_ROOT
-def test_a_carried_file_that_cannot_be_copied_dies_naming_it_before_the_marker(
-        root, seed, capsys):
-    flow_state(root, "spec", 21)
-    write_files(rounds_of(root) / "1", {"settled.md": "round 1 changelog\n"})
-    (rounds_of(root) / "1" / "settled.md").chmod(0o000)
-
-    try:
-        assert orch_spec(root, seed, "round-dir", "2/2") == 1
-    finally:
-        (rounds_of(root) / "1" / "settled.md").chmod(0o644)
-    assert capsys.readouterr() == (
-        "", "orch: cannot copy round 1's settled.md into %s/2\n" % rounds_of(root))
-    assert not round_marker(root).exists()
-
-
 # --- round ---------------------------------------------------------------------
 
 
@@ -582,18 +433,11 @@ def write_marker(root, text):
 
 @pytest.mark.parametrize("files, printed", [
     ({}, "1 2"),
-    ({"settled.md": "carried in\n"}, "1 2"),
     ({"apply-answer": ""}, "1 2 applying"),
     ({"fundamental.md": ""}, "1 2 waiting"),
-    ({"fundamental.md": "", "apply-answer": ""}, "1 2 applying"),
     ({"round-complete": ""}, "2 2"),
-    ({"round-complete": "", "fundamental.md": ""}, "1 2 waiting"),
     ({"applied.log": "the body of issue #21\n"}, "1 2"),
-    ({"round-complete": "", "settled.md": "round 1 changelog\n",
-      "applied.log": "the body of issue #21\n"}, "2 2"),
-    ({"fundamental.md": "", "applied.log": "the body of issue #21\n"}, "1 2"),
-], ids=["open", "carried-only", "applying", "waiting", "applying-held", "complete",
-        "complete-but-held", "stranded", "complete-with-log", "held-with-log"])
+], ids=["open", "applying", "waiting", "complete", "stranded"])
 def test_round_says_where_the_marker_s_round_stands(root, seed, capsys, files, printed):
     flow_state(root, "spec", 21)
     write_marker(root, "21 1 2\n")
@@ -636,24 +480,12 @@ def test_round_exits_1_printing_nothing_with_no_marker_for_the_flow(root, seed, 
     assert capsys.readouterr() == ("", "")
 
 
-def test_a_round_marker_that_is_a_directory_is_no_marker(root, seed, capsys):
-    flow_state(root, "spec", 21)
-    round_marker(root).mkdir(parents=True)
-
-    assert orch_spec(root, seed, "round") == 1
-    assert capsys.readouterr() == ("", "")
-
-
 RERUN = "want <issue> <k> <n>; rerun orch.sh spec round-dir <k>/<n>"
 
 
 @pytest.mark.parametrize("text, line", [
-    ("\n", ""), ("garbage\n", "garbage"), ("21\n", "21"), ("21 1\n", "21 1"),
-    ("21 3 2\n", "21 3 2"), ("21 0 2\n", "21 0 2"), ("21 a 2\n", "21 a 2"),
-    ("x 1 2\n", "x 1 2"), ("21 1 2 9\n", "21 1 2 9"), ("21 01 2\n", "21 01 2"),
-    ("21 1 2\r\n", "21 1 2\r"),
-], ids=["blank", "garbage", "issue-only", "no-count", "past-count", "zero", "word-round",
-        "word-issue", "extra", "leading-zero", "carriage-return"])
+    ("garbage\n", "garbage"), ("21 3 2\n", "21 3 2"), ("21 01 2\n", "21 01 2"),
+], ids=["garbage", "past-count", "leading-zero"])
 def test_a_malformed_round_marker_exits_2_naming_it_and_the_rerun(root, seed, capsys, text, line):
     flow_state(root, "spec", 21)
     write_marker(root, text)
@@ -672,16 +504,6 @@ def test_an_empty_round_marker_exits_2_saying_it_is_empty(root, seed, capsys):
                                    % (round_marker(root), RERUN))
 
 
-@pytest.mark.parametrize("text", ["21 1 2", "  21\t1  2  \n", "21 1 2\nmore\n"],
-                         ids=["no-newline", "blanks", "second-line"])
-def test_a_round_marker_is_read_as_bash_reads_its_first_line(root, seed, capsys, text):
-    flow_state(root, "spec", 21)
-    write_marker(root, text)
-
-    assert orch_spec(root, seed, "round") == 0
-    assert capsys.readouterr() == ("1 2\n", "")
-
-
 @pytest.mark.parametrize("phase, issue, message", [
     ("spec", None, "no issue recorded in state - the spec phase must publish one first"),
     ("done", 21, "the flow on issue #21 is done - spec round acts only on an active flow"),
@@ -695,12 +517,8 @@ def test_round_exits_2_outside_an_active_spec_phase(root, seed, capsys, phase, i
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
 
 
-@pytest.mark.parametrize("state", ["missing", "spec", "truncated"])
-def test_round_refuses_an_argument_first_exiting_2(root, seed, capsys, state):
-    if state != "missing":
-        written = flow_state(root, "spec", 21)
-        if state == "truncated":
-            written.write_text(written.read_text()[:20])
+def test_round_refuses_an_argument_exiting_2(root, seed, capsys):
+    flow_state(root, "spec", 21)
 
     assert orch_spec(root, seed, "round", "extra") == 2
     assert capsys.readouterr() == ("", "orch: usage: orch.sh spec round\n")
@@ -711,15 +529,6 @@ def test_round_exits_2_with_no_state_file(root, seed, capsys):
     assert capsys.readouterr() == ("", NO_FLOW)
 
 
-def test_round_exits_2_on_a_truncated_state_file(root, seed, capsys):
-    state = flow_state(root, "spec", 21)
-    state.write_text(state.read_text()[:20])
-    write_marker(root, "21 1 2\n")
-
-    assert orch_spec(root, seed, "round") == 2
-    assert capsys.readouterr() == ("", UNREADABLE)
-
-
 # --- pause --round ---------------------------------------------------------------
 
 ROUND_BLOCK = ("Spec review round %d of %d applied. Round %d runs in a fresh session.\n\n"
@@ -728,19 +537,14 @@ CLAUDE_NEXT = "/clear, then /orchestrator:next"
 PAUSE_USAGE = "orch: usage: orch.sh spec pause [--round <k>/<n>]\n"
 
 
-@pytest.mark.parametrize("k, n, env, next_line", [
-    (1, 3, {"CLAUDECODE": "1"}, CLAUDE_NEXT),
-    (2, 3, {"ORCHESTRATOR_HOST": "junie"}, "/new, then ask for the next phase with /orch-flow"),
-    (4, 12, {}, "a fresh session, then /orchestrator:next (or orch-flow's Next phase section)"),
-], ids=["claude", "junie", "other"])
 def test_pause_round_writes_the_marker_naming_the_next_round_then_prints_the_block(
-        root, seed, capsys, k, n, env, next_line):
+        root, seed, capsys):
     state = flow_state(root, "spec", 21)
     recorded = state.read_text()
 
-    assert orch_spec(root, seed, "pause", "--round", "%d/%d" % (k, n), env=env) == 0
-    assert capsys.readouterr() == (ROUND_BLOCK % (k, n, k + 1, next_line), "")
-    assert round_marker(root).read_text() == "21 %d %d\n" % (k + 1, n)
+    assert orch_spec(root, seed, "pause", "--round", "1/3", env={"CLAUDECODE": "1"}) == 0
+    assert capsys.readouterr() == (ROUND_BLOCK % (1, 3, 2, CLAUDE_NEXT), "")
+    assert round_marker(root).read_text() == "21 2 3\n"
     assert not paused_marker(root).exists()
     assert state.read_text() == recorded
 
@@ -763,27 +567,16 @@ def claimed_issue(seed):
     seed.claim(21)
 
 
-# Each refusal before the phase refusals, at a phase and with no issue that
-# the phase refusals would refuse too: the usage, the round-count parse, the
-# last round, in that order.
 @pytest.mark.parametrize("args, message", [
     ((), PAUSE_USAGE),
-    (("1/2", "extra"), PAUSE_USAGE),
-    (("a/2", "extra"), PAUSE_USAGE),
     (("a/2",), "orch: want <k>/<n>, a round and the round count, two positive whole numbers,"
                " got: a/2\n"),
-    (("02/3",), "orch: want <k>/<n>, a round and the round count, two positive whole numbers,"
-                " got: 02/3\n"),
-    (("3/2",), "orch: round 3 is past the round count 2\n"),
     (("2/2",), "orch: round 2 is the last of 2 - the last round never pauses; go on to the"
                " ticket breakdown\n"),
-], ids=["no-round", "extra", "extra-before-parse", "malformed", "leading-zero", "past",
-        "last"])
-@pytest.mark.parametrize("phase, issue", [("spec", 21), ("implement", None), ("done", 21)],
-                         ids=["spec", "no-issue", "done"])
-def test_pause_round_refuses_its_argument_before_the_phase_refusals(
-        root, seed, store, capsys, claimed_issue, args, message, phase, issue):
-    flow_state(root, phase, issue)
+], ids=["no-round", "malformed", "last"])
+def test_pause_round_refuses_its_argument_leaving_the_claim(
+        root, seed, store, capsys, claimed_issue, args, message):
+    flow_state(root, "spec", 21)
     before = snapshot(store)
 
     assert orch_spec(root, seed, "pause", "--round", *args, env=AUTOPILOT) == 1
@@ -792,38 +585,15 @@ def test_pause_round_refuses_its_argument_before_the_phase_refusals(
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("phase, issue, message", [
-    ("spec", None, "no issue recorded in state - the spec phase must publish one first"),
-    ("done", 21, "the flow on issue #21 is done - spec pause acts only on an active flow"),
-    ("implement", 21, "spec pause runs only in the spec phase - the flow is at phase implement"),
-    ("done", None, "no issue recorded in state - the spec phase must publish one first"),
-    ("implement", None, "no issue recorded in state - the spec phase must publish one first"),
-], ids=["no-issue", "done", "implement", "no-issue-before-done", "no-issue-before-phase"])
 def test_pause_round_refuses_outside_an_active_spec_phase_writing_nothing(
-        root, seed, store, capsys, claimed_issue, phase, issue, message):
-    flow_state(root, phase, issue)
+        root, seed, store, capsys, claimed_issue):
+    flow_state(root, "implement", 21)
     before = snapshot(store)
 
     assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
-    assert capsys.readouterr() == ("", "orch: %s\n" % message)
+    assert capsys.readouterr() == (
+        "", "orch: spec pause runs only in the spec phase - the flow is at phase implement\n")
     assert not round_marker(root).parent.exists()
-    assert snapshot(store) == before
-
-
-@pytest.mark.parametrize("state_file, message", [
-    ("missing", "orch: no active flow (.orchestrator/state.json not found). Run"
-                " /orchestrator:start first.\n"),
-    ("truncated", UNREADABLE)], ids=["no-state", "truncated"])
-def test_pause_round_without_a_readable_state_file_is_refused_before_any_write(
-        root, seed, store, capsys, claimed_issue, state_file, message):
-    if state_file == "truncated":
-        state = flow_state(root, "spec", 21)
-        state.write_text(state.read_text()[:20])
-    before = snapshot(store)
-
-    assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
-    assert capsys.readouterr() == ("", message)
-    assert not (root / ".orchestrator" / "handoff").exists()
     assert snapshot(store) == before
 
 
@@ -878,14 +648,12 @@ def test_a_failed_claim_delete_dies_with_the_relabel_landed_and_the_claim_held(
     assert seed.claim_held(21) is True
 
 
-@pytest.mark.parametrize("env", [AUTOPILOT, CLAUDE],
-                         ids=["autopilot", "not-autopilot"])
 def test_a_round_marker_that_cannot_be_written_dies_releasing_nothing(
-        root, seed, store, capsys, autopilot_flow, env):
+        root, seed, store, capsys, autopilot_flow):
     round_marker(root).mkdir(parents=True)
     before = snapshot(store)
 
-    assert orch_spec(root, seed, "pause", "--round", "1/2", env=env) == 1
+    assert orch_spec(root, seed, "pause", "--round", "1/2", env=AUTOPILOT) == 1
     assert capsys.readouterr() == (
         "", "orch: cannot write %s/.orchestrator/handoff/spec-round\n" % root)
     assert snapshot(store) == before

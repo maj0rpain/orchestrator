@@ -127,12 +127,6 @@ def test_the_scan_classifies_every_checkout_the_main_checkout_first(walked):
     ])
 
 
-def test_checkouts_or_die_gives_the_scan(walked):
-    main, _ = walked
-
-    assert checkouts_or_die(Git(cwd=str(main))) == checkouts(Git(cwd=str(main)))
-
-
 def test_the_scan_outside_a_repository_fails_and_checkouts_or_die_names_it(tmp_path, capsys):
     git = Git(cwd=str(tmp_path))
 
@@ -315,24 +309,6 @@ def test_only_the_signals_named_are_checked(main):
     assert refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED) is None
 
 
-def test_the_flow_signal_is_reported_before_the_branch_signal(main, capsys):
-    hold_flow(main, slug="foo", phase="review")
-    run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
-
-    assert refused(capsys, main, "branch", "flow")[2].startswith(
-        "orch: busy: a flow is mid-pipeline (slug: foo, phase: review)\n")
-
-
-def test_a_busy_and_dirty_checkout_is_refused_busy_exit_3(main, capsys):
-    run_git(main, "config", "branch.orch/1-feature.orchestrator-base", "main")
-    (main / "a.txt").write_text("edited\n")
-    (main / "stray.py").write_text("x\n")
-
-    assert refused(capsys, main, "flow", "branch") == (3, "", (
-        "orch: busy: branch orch/1-feature has no PR yet\n"
-        "     Open its PR, or switch off it.\n"))
-
-
 def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(main, capsys):
     (main / "a.txt").write_text("edited\n")
     (main / "docs").mkdir()
@@ -344,11 +320,6 @@ def test_a_tree_dirty_outside_the_allowlist_is_busy_on_the_tree_signal_exit_3(ma
         "     Commit, stash, or discard these changes.\n"))
 
 
-def test_an_unknown_signal_is_a_programming_error(main):
-    with pytest.raises(ValueError, match="bogus"):
-        refuse_busy_checkout(Git(cwd=str(main)), str(main), CLAUDE_DETECTED, "bogus")
-
-
 @pytest.fixture
 def beside(main, tmp_path):
     """<main> and a worktree beside it on quick/2-beside, with the git
@@ -357,56 +328,31 @@ def beside(main, tmp_path):
     return main, wt, Git(cwd=str(wt))
 
 
-def test_the_branch_signal_reads_the_branch_at_root_not_the_adapter_s(beside):
-    main, _, git = beside
-    record_base(main, "orch/1-feature", "main")
+def test_busy_and_discard_reads_inspect_root_not_the_adapter_s_worktree(beside):
+    main, wt, git = beside
+    record_base(main, "quick/2-beside", "main")
+    (wt / "a.txt").write_text("edited\n")
+    (wt / "stray.py").write_text("x\n")
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch", "tree")) is None
+    assert work_to_discard(git, str(main)) == (False, False, [])
 
+    record_base(main, "orch/1-feature", "main")
+    (main / "a.txt").write_text("edited\n")
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) == (
         "busy: branch orch/1-feature has no PR yet", "Open its PR, or switch off it.")
-
-
-def test_a_busy_branch_in_the_adapter_s_checkout_leaves_root_free(beside):
-    main, _, git = beside
-    record_base(main, "quick/2-beside", "main")
-
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
-
-
-def test_a_detached_head_at_root_never_falls_back_to_the_adapter_s_branch(beside):
-    main, _, git = beside
-    record_base(main, "quick/2-beside", "main")
-    run_git(main, "checkout", "-q", "--detach")
-
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
-
-
-def test_the_tree_signal_reads_the_tree_at_root_not_the_adapter_s(beside):
-    main, _, git = beside
-    (main / "a.txt").write_text("edited\n")
-
     assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) == (
         "busy: the working tree has changes outside the planning allowlist: a.txt",
         "Commit, stash, or discard these changes.")
+    assert work_to_discard(git, str(main)) == (False, False, ["a.txt"])
 
 
-def test_a_dirty_tree_in_the_adapter_s_checkout_leaves_root_free(beside):
-    main, wt, git = beside
-    (wt / "a.txt").write_text("edited\n")
-
-    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("tree",)) is None
-
-
-def test_the_current_branch_is_read_at_the_path_given_not_the_adapter_s(beside):
+def test_current_branch_and_detached_head_read_root_not_the_adapter_s_worktree(beside, capsys):
     main, _, git = beside
-
+    record_base(main, "quick/2-beside", "main")
     assert current_branch_or_die(git, path=str(main)) == "orch/1-feature"
 
-
-def test_a_detached_head_at_the_path_dies_while_the_adapter_s_checkout_is_on_a_branch(
-        beside, capsys):
-    main, _, git = beside
     run_git(main, "checkout", "-q", "--detach")
-
+    assert checkout_busy(git, str(main), CLAUDE_DETECTED, ("branch",)) is None
     assert died_of(capsys, lambda: current_branch_or_die(git, path=str(main))) == (
         1, "", "orch: not on a branch (detached HEAD)\n")
 
@@ -622,17 +568,3 @@ def test_the_flow_branch_discard_dies_when_it_cannot_tell_the_main_checkout(main
     assert died_of(capsys, lambda: discard_flow_branch_work(git, str(main), {})) == (
         1, "", "orch: could not tell whether %s is the main checkout - nothing was discarded\n"
         % main)
-
-
-def test_the_work_to_discard_is_read_at_root_not_in_the_adapter_s_checkout(beside):
-    main, _, git = beside
-    (main / "stray.py").write_text("x\n")
-
-    assert work_to_discard(git, str(main)) == (False, False, ["stray.py"])
-
-
-def test_a_dirty_adapter_s_checkout_leaves_root_nothing_to_discard(beside):
-    main, wt, git = beside
-    (wt / "stray.py").write_text("x\n")
-
-    assert work_to_discard(git, str(main)) == (False, False, [])

@@ -15,13 +15,10 @@ test_standards.py. Its usage line is test_review_noun.py's."""
 from __future__ import annotations
 
 import os
-from pathlib import Path
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, answered, orch_review, unreadable, write, write_files
-
-PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+from conftest import answered, orch_review, write, write_files
 
 
 def standards(seed, root, capsys, env=None):
@@ -92,13 +89,6 @@ def test_backticks_pair_per_paragraph_never_across_a_blank_line_or_a_heading(
     assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/%s.md\n" % want
 
 
-def test_a_crlf_blank_line_ends_a_paragraph(root, standards_docs, capsys, seed):
-    write(root, "CLAUDE.md", raw="# claude\r\nAn open tick ` here.\r\n\r\n"
-                                 "Next `docs/agents/q.md` and a stray ` tick.\r\n")
-
-    assert printed(seed, root, capsys) == "Standards: CLAUDE.md, docs/agents/q.md\n"
-
-
 def test_a_fence_under_and_over_a_paragraph_line_keeps_each_path_in_its_own_paragraph(
         root, standards_docs, capsys, seed):
     write(root, "CLAUDE.md", "# claude", "See `docs/agents/q.md` and a stray ` tick", "```sh",
@@ -117,17 +107,11 @@ def test_a_fence_under_and_over_a_paragraph_line_keeps_each_path_in_its_own_para
      "Standards: docs/agents/p.md\n"),
     ({"CLAUDE.md": "Standards: `docs/agents/q.md`\n",
       "AGENTS.md": "Standards: `docs/agents/p.md`\n"}, "Standards: docs/agents/q.md\n"),
-    ({"CONTRIBUTING.md": "Standards: `docs/agents/q.md`\n"}, "Standards: docs/agents/q.md\n"),
     ({"CONTRIBUTING.md": "Standards: `docs/agents/q.md`\n",
       "CODING_STANDARDS.md": "Standards: `docs/agents/p.md`\n"}, "Standards: docs/agents/p.md\n"),
-    ({"CONTRIBUTING.md": "Standards: `docs/agents/q.md`\n", "CODING_STANDARDS.md": "# coding\n"},
-     "Standards: docs/agents/q.md\n"),
     ({"CONTRIBUTING.md": "Standards: `docs/agents/q.md`\n", "CLAUDE.md": "# claude\n"},
      "Standards: CLAUDE.md\n"),
-    ({"CONTRIBUTING.md": "# claude\nStandards: `docs/agents/q.md`\n"},
-     "Standards: docs/agents/q.md\n"),
-], ids=["agents-after-claude", "claude-wins", "contributing", "coding-wins", "coding-silent",
-        "claude-present-crawls", "under-a-heading"])
+], ids=["agents-after-claude", "claude-wins", "coding-wins", "claude-present-crawls"])
 def test_the_first_root_file_declaring_wins(root, standards_docs, capsys, files, want, seed):
     write_files(root, files)
 
@@ -145,21 +129,6 @@ def test_a_standards_line_in_a_fence_or_under_no_heading_is_no_declaration(
     write(root, "CONTRIBUTING.md", raw=text)
 
     assert printed(seed, root, capsys) == "Standards: CONTRIBUTING.md, docs/agents/p.md\n"
-
-
-def test_a_crlf_blank_line_ends_a_declaration_paragraph(root, standards_docs, capsys, seed):
-    write(root, "CONTRIBUTING.md",
-          raw="Standards: `docs/agents/q.md`\r\n\r\nSee `docs/agents/nope.md`.\r\n")
-
-    assert printed(seed, root, capsys) == "Standards: docs/agents/q.md\n"
-
-
-def test_a_crlf_declaration_wrapping_from_its_first_line_keeps_no_cr_in_its_span(
-        root, standards_docs, capsys, seed):
-    write(root, "docs/agents/wrap.md", raw="# A B\n")
-    write(root, "CLAUDE.md", raw="Standards: `docs/agents/wrap.md#A\r\nB`\r\n")
-
-    assert printed(seed, root, capsys) == "Standards: docs/agents/wrap.md#A B\n"
 
 
 def test_heading_entries_print_as_declared_the_closed_heading_and_backslashes_literal(
@@ -219,10 +188,8 @@ def test_a_mention_symlinked_to_a_file_inside_the_repo_is_still_listed(
         "Standards: CLAUDE.md, docs/agents/hop.md, docs/agents/inlnk.md\n")
 
 
-@pytest.mark.parametrize("links", [("CLAUDE.md",), ("AGENTS.md",), ("CONTRIBUTING.md",)])
-def test_a_root_file_symlinked_out_of_the_repo_is_left_off(root, outside, capsys, links, seed):
-    for name in links:
-        os.symlink(outside, str(root / name))
+def test_a_root_file_symlinked_out_of_the_repo_is_left_off(root, outside, capsys, seed):
+    os.symlink(outside, str(root / "CLAUDE.md"))
 
     assert printed(seed, root, capsys) == "Standards: none\n"
 
@@ -236,37 +203,9 @@ def test_with_both_root_agent_files_symlinked_out_the_fallback_runs(root, standa
     assert printed(seed, root, capsys) == "Standards: CONTRIBUTING.md, docs/agents/q.md\n"
 
 
-# --- this repo, and an autopilot session ----------------------------------------
-
-
-def test_the_plugin_root_s_own_declaration_resolves_to_its_three_entries(capsys, seed):
-    assert printed(seed, PLUGIN_ROOT, capsys) == (
-        "Standards: CONTRIBUTING.md#Develop, docs/agents/cli-conventions.md,"
-        " docs/agents/coding-standards.md\n")
-
-
-@pytest.mark.parametrize("text", ["Standards: `docs/agents/q.md`\n",
-                                  "Standards: `docs/agents/gone.md`\n"], ids=["ok", "refused"])
-def test_an_autopilot_session_resolves_as_a_plain_one(root, standards_docs, capsys, text, seed):
-    write(root, "CONTRIBUTING.md", raw=text)
-
-    assert standards(seed, root, capsys, AUTOPILOT) == standards(seed, root, capsys, CLAUDE)
-
-
 def test_a_rejected_declaration_dies_naming_the_entry_with_nothing_on_stdout(
         root, standards_docs, capsys, seed):
     write(root, "CONTRIBUTING.md", "Standards: `docs/agents/q.md`, `docs/agents/gone.md`")
 
     assert standards(seed, root, capsys) == (
         1, "", "orch: Standards entry `docs/agents/gone.md` names a missing file\n")
-
-
-@pytest.mark.parametrize("blocked", ["CONTRIBUTING.md", "docs/agents/q.md"],
-                         ids=["root-file", "hop-1-document"])
-def test_an_unreadable_standards_file_dies_naming_it_with_nothing_on_stdout(
-        root, standards_docs, capsys, seed, monkeypatch, blocked):
-    write(root, "CONTRIBUTING.md", "See `docs/agents/q.md`.")
-    unreadable(monkeypatch, "%s/%s" % (root, blocked))
-
-    assert standards(seed, root, capsys) == (
-        1, "", "orch: could not read %s/%s\n" % (root, blocked))

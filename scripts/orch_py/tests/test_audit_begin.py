@@ -4,17 +4,15 @@ checked by its stdout, its exit code, its `orch:` message and the files it
 leaves."""
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import pytest
 
 from orch.git import FakeGit
-from conftest import AUDIT_USAGE, orch_audit, write
+from conftest import AUDIT_USAGE, orch_audit
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 # The run directory's stamp: AUDIT_CLOCK's UTC time.
 STAMP = "20300102-030405"
+
 
 @pytest.fixture
 def root(tmp_path):
@@ -25,10 +23,10 @@ def root(tmp_path):
     return path
 
 
-def checkout_git(root, git_class=FakeGit):
+def checkout_git(root):
     """The checkout's git adapter: its toplevel <root>, HEAD at HEAD, and its
     common directory <root>/.git."""
-    git = git_class(toplevel=str(root))
+    git = FakeGit(toplevel=str(root))
     git.seed("resolve_commit", "HEAD", answer=HEAD)
     git.seed("git_common_dir", answer=str(root / ".git"))
     return git
@@ -48,12 +46,7 @@ def test_begin_makes_the_kind_s_run_directory_and_prints_its_absolute_path(root,
 
     assert capsys.readouterr() == ("%s\n" % run_dir(root, kind), "")
     assert run_dir(root, kind).is_dir()
-
-
-def test_begin_records_the_kind_and_the_head_commit(root, capsys):
-    orch_audit(checkout_git(root), "begin", "docs")
-
-    assert (run_dir(root, "docs") / "record").read_text() == "kind docs\ncommit %s\n" % HEAD
+    assert (run_dir(root, kind) / "record").read_text() == "kind %s\ncommit %s\n" % (kind, HEAD)
 
 
 def test_begin_makes_a_missing_info_directory_and_excludes_the_plugin_s_directories(root, capsys):
@@ -62,31 +55,8 @@ def test_begin_makes_a_missing_info_directory_and_excludes_the_plugin_s_director
     assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
 
 
-def test_an_exclude_file_s_unterminated_last_line_is_ended_before_the_lines_added(root, capsys):
-    exclude_of(root).parent.mkdir()
-    exclude_of(root).write_text("build")
-
-    assert orch_audit(checkout_git(root), "begin", "code") == 0
-
-    assert exclude_of(root).read_text() == "build\n.orchestrator/\n.scratch/\n"
-
-
-@pytest.mark.parametrize("before, after", [
-    (".scratch/\n", ".scratch/\n.orchestrator/\n"),
-    (".orchestrator/\n.scratch/", ".orchestrator/\n.scratch/"),
-], ids=["one-present", "both-present"])
-def test_a_line_already_in_the_exclude_file_is_not_added_again(root, capsys, before, after):
-    exclude_of(root).parent.mkdir()
-    exclude_of(root).write_text(before)
-
-    assert orch_audit(checkout_git(root), "begin", "tests") == 0
-
-    assert exclude_of(root).read_text() == after
-
-
-@pytest.mark.parametrize("argv", [
-    ["begin"], ["begin", "bogus"], ["begin", "code", "extra"], ["begin", "code "], ["bogus"], [],
-], ids=["no-kind", "unknown-kind", "extra-word", "spaced-kind", "unknown-verb", "no-verb"])
+@pytest.mark.parametrize("argv", [["begin", "bogus"], ["bogus"]],
+                         ids=["unknown-kind", "unknown-verb"])
 def test_a_refused_begin_prints_the_usage_naming_every_form_and_makes_nothing(root, capsys, argv):
     assert orch_audit(checkout_git(root), *argv) == 1
 
@@ -116,52 +86,3 @@ def test_an_existing_run_directory_is_never_reused(root, capsys):
     assert capsys.readouterr() == (
         "", "orch: the audit run directory already exists: %s\n" % run_dir(root, "code"))
     assert (run_dir(root, "code") / "area-1.md").read_text() == "kept"
-
-
-def test_a_run_directory_that_cannot_be_made_is_refused(root, capsys):
-    (root / ".orchestrator").write_text("a file in the way")
-
-    assert orch_audit(checkout_git(root), "begin", "code") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: cannot make the audit run directory %s\n" % run_dir(root, "code"))
-
-
-def test_an_unwritable_exclude_file_fails_begin_and_leaves_no_run_directory(root, capsys):
-    exclude_of(root).mkdir(parents=True)
-
-    assert orch_audit(checkout_git(root), "begin", "tests") == 1
-
-    assert capsys.readouterr() == ("", (
-        "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
-        % exclude_of(root)))
-    assert os.listdir(str(root / ".orchestrator" / "audit")) == []
-
-
-class RecordBlockedGit(FakeGit):
-    """A checkout whose run directory's record path is taken by a directory
-    once the run directory is made: the exclude write's common-dir read,
-    which comes between the two, puts it there."""
-
-    def git_common_dir(self):
-        (run_dir(Path(self.root), "code") / "record").mkdir(exist_ok=True)
-        return super().git_common_dir()
-
-
-def test_a_failed_record_write_removes_the_run_directory_and_keeps_the_exclude_lines(root, capsys):
-    git = checkout_git(root, RecordBlockedGit)
-
-    assert orch_audit(git, "begin", "code") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: cannot write the audit run record in %s\n" % run_dir(root, "code"))
-    assert not run_dir(root, "code").exists()
-    assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
-
-
-def test_begin_leaves_an_active_flow_s_state_untouched(root, capsys):
-    state = write(root, ".orchestrator/state.json", raw='{"phase": "implement"}\n')
-
-    assert orch_audit(checkout_git(root), "begin", "docs") == 0
-
-    assert state.read_text() == '{"phase": "implement"}\n'

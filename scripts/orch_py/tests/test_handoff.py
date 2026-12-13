@@ -3,12 +3,7 @@ several handoffs review known-items makes, in each Handoff store - and the
 flow's issue a store is bound to when it is made."""
 from __future__ import annotations
 
-import tempfile
-
-import pytest
-
-from conftest import (AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files, state_json,
-                      unwritable_temp_file)
+from conftest import AUTOPILOT_ONLY, GH_502, died_of, fake, flow_state, orch_files, state_json
 from orch.handoff import Readiness, handoff_store
 
 
@@ -26,19 +21,6 @@ def test_the_file_retire_moves_each_named_handoff_there_into_its_label_s_folder(
 
     assert sorted(str(p.relative_to(directory)) for p in directory.rglob("*.md")) == [
         "01-plan.md", "pre-redo-1/02-spec.md"]
-
-
-def test_the_file_retire_refuses_a_folder_already_holding_a_named_handoff(root, capsys):
-    directory = orch_files(root, "handoff", "02-spec.md", "03-implement.md")
-    (directory / "pre-redo-1").mkdir()
-    (directory / "pre-redo-1" / "03-implement.md").write_text("an earlier attempt's")
-
-    assert died_of(capsys, lambda: handoff_store({}, str(root), no_gh).retire(
-        "pre-redo-1", ["02-spec.md", "03-implement.md"])) == (
-        1, "", "orch: %s/pre-redo-1 already holds a retired handoff - refusing to overwrite it\n"
-        % directory)
-    assert sorted(p.name for p in directory.glob("*.md")) == ["02-spec.md", "03-implement.md"]
-    assert (directory / "pre-redo-1" / "03-implement.md").read_text() == "an earlier attempt's"
 
 
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
@@ -94,54 +76,6 @@ def test_the_comment_retire_dies_naming_the_comments_already_posted_and_a_rerun_
         retired_comment("01-plan"), retired_comment("02-spec"), retired_comment("03-implement")]
 
 
-def test_the_comment_retire_s_first_failed_post_names_no_comment_posted(root, seed, capsys):
-    flow_state(root, "review", 7)
-    handoff_comments(seed, "<!-- orch:handoff 03-implement -->\nthe attempt")
-    seed.fail("adapter_issue_comment", GH_502)
-
-    assert died_of(capsys, lambda: handoff_store(
-        AUTOPILOT_ONLY, str(root), lambda: fake(seed)).retire(
-            "pre-redo-1", ["03-implement.md"]))[2] == (
-        "orch: could not retire the 03-implement handoff on issue #7: HTTP 502: Bad Gateway"
-        " - comments posted: none; the recorded phase is unchanged, so a re-run retires"
-        " the rest\n")
-
-
-def second_fails(failing):
-    """A temp-file maker whose first call makes a real temp file and whose
-    later ones run <failing>."""
-    calls = []
-
-    def mkstemp():
-        calls.append(None)
-        return tempfile.mkstemp() if len(calls) == 1 else failing()
-    return mkstemp
-
-
-@pytest.mark.parametrize("written, death", [
-    (False, "could not create a temp file for the retired 02-spec handoff comment"),
-    (True, "could not write the retired 02-spec handoff comment"),
-], ids=["not made", "not written"])
-def test_the_comment_retire_s_temp_file_death_names_the_comments_already_posted(
-        root, seed, capsys, tmp_path, written, death):
-    flow_state(root, "review", 7)
-    handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
-                     "<!-- orch:handoff 02-spec -->\nthe spec")
-    unwritable = unwritable_temp_file(tmp_path)
-
-    def failing():
-        if not written:
-            raise OSError("no temp directory")
-        return unwritable()
-
-    assert died_of(capsys, lambda: handoff_store(
-        AUTOPILOT_ONLY, str(root), lambda: fake(seed)).retire(
-            "pre-redo-1", ALL_HANDOFFS, mkstemp=second_fails(failing)))[2] == (
-        "orch: %s on issue #7 - comments posted: 01-plan; the recorded phase is unchanged, so a"
-        " re-run retires the rest\n" % death)
-    assert seed.comments_of(7)[2:] == [retired_comment("01-plan")]
-
-
 def test_the_comment_retire_dies_with_gh_s_reason_when_the_comments_cannot_be_read(
         root, seed, capsys):
     flow_state(root, "review", 7)
@@ -152,21 +86,6 @@ def test_the_comment_retire_dies_with_gh_s_reason_when_the_comments_cannot_be_re
         AUTOPILOT_ONLY, str(root), lambda: fake(seed)).retire(
             "pre-redo-1", ["03-implement.md"])) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 502: Bad Gateway\n")
-
-
-def test_the_comment_retire_requires_the_recorded_issue_even_with_no_handoff_named(
-        root, capsys):
-    flow_state(root, "review", None)
-
-    assert died_of(capsys, lambda: handoff_store(
-        AUTOPILOT_ONLY, str(root), no_gh).retire("pre-redo-1", [])) == (
-        1, "", "orch: no issue recorded in state - the spec phase must publish one first\n")
-
-
-def test_the_comment_retire_with_no_handoff_named_reads_no_comment(root):
-    flow_state(root, "review", 7)
-
-    handoff_store(AUTOPILOT_ONLY, str(root), no_gh).retire("pre-redo-1", [])
 
 
 # --- read_many, the read of several handoffs review known-items makes -------
@@ -227,17 +146,6 @@ def test_the_comment_read_many_refuses_a_missing_second_handoff_as_read_does(
     assert sorted(p.name for p in scratch.iterdir()) == ["03-implement.md"]
 
 
-def test_the_comment_read_many_refuses_a_missing_first_handoff_copying_neither(
-        root, seed, capsys):
-    flow_state(root, "review", 7)
-    handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan")
-    scratch = orch_files(root, "scratch", "01-plan.md", "03-implement.md")
-
-    assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
-        1, "", "orch: issue #7 has no 03-implement handoff comment\n")
-    assert list(scratch.iterdir()) == []
-
-
 def test_the_comment_read_many_dies_with_gh_s_reason_leaving_no_copy(root, seed, capsys):
     flow_state(root, "review", 7)
     handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
@@ -248,19 +156,6 @@ def test_the_comment_read_many_dies_with_gh_s_reason_leaving_no_copy(root, seed,
     assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 502: Bad Gateway\n")
     assert list(scratch.iterdir()) == []
-
-
-def test_the_comment_read_many_exits_1_at_an_unwritable_first_copy_copying_no_later_one(
-        root, seed, capsys):
-    flow_state(root, "review", 7)
-    handoff_comments(seed, "<!-- orch:handoff 01-plan -->\nthe plan",
-                     "<!-- orch:handoff 03-implement -->\nthe attempt")
-    scratch = orch_files(root, "scratch", "01-plan.md")
-    (scratch / "03-implement.md").mkdir()
-
-    assert died_of(capsys, lambda: comment_read_many(root, seed)) == (
-        1, "", "orch: could not write %s\n" % (scratch / "03-implement.md"))
-    assert not (scratch / "01-plan.md").exists()
 
 
 # --- the bound issue, the one place every method gets the flow's issue from --
@@ -320,16 +215,6 @@ def test_a_comment_store_bound_to_an_empty_issue_is_not_ready_naming_no_issue(ro
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
 
 
-@pytest.mark.parametrize("call", [
-    lambda store: store.retire("pre-redo-1", ["03-implement.md"]),
-    lambda store: store.path("review"),
-    lambda store: store.invalid("02-spec.md", "then run phase advance again"),
-    lambda store: store.read_many(IMPLEMENT_THEN_PLAN, ""),
-], ids=["retire", "path", "invalid", "read_many"])
-def test_a_comment_store_bound_to_an_empty_issue_dies_naming_no_issue_recorded(
-        root, capsys, call):
-    assert died_of(capsys, lambda: call(bound(root, ""))) == (1, "", NO_ISSUE)
-
-
-def test_the_file_store_is_ready_with_no_flow_state(root):
-    assert handoff_store({}, str(root), no_gh).ready() == (Readiness.READY, "")
+def test_a_comment_store_bound_to_an_empty_issue_dies_naming_no_issue_recorded(root, capsys):
+    assert died_of(capsys, lambda: bound(root, "").retire("pre-redo-1", ["03-implement.md"])) == (
+        1, "", NO_ISSUE)

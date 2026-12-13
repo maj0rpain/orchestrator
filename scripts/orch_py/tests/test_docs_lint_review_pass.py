@@ -9,9 +9,7 @@ Decisions (#4516). Each test asserts only what a rule returns, or what a run
 of their registry checks prints and exits with."""
 from __future__ import annotations
 
-from conftest import answered, lint_section, write
-from orch import docs_lint
-from orch.docs_lint import review_pass
+from conftest import write
 from orch.docs_lint.review_pass import (scan_cheapest_test, scan_previously_declined,
                                         scan_review_loop_prompt, scan_review_loop_sheds_pass,
                                         scan_review_pass, scan_review_pass_callers,
@@ -128,28 +126,11 @@ ZEN = "A Source beginning `zen of python` is hidden too."
 NO_SMELLS_HINT = 'argument-hint: "<issue> [--no-smells]"'
 
 
-def test_a_standalone_pass_and_argument_hint_naming_no_smells_are_spared(tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", HIDDEN, ZEN)
-    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
-
-    assert scan_standalone_smells(str(tmp_path)) == []
-
-
-def test_a_standalone_pass_and_argument_hint_naming_only_smells_are_flagged(tmp_path):
+def test_a_standalone_pass_and_argument_hint_missing_no_smells_are_flagged(tmp_path):
     write(tmp_path, PASS, "# R", "", "## Standalone review pass", "",
-          "With `--smells`, keep them: `<N> hidden (--smells).`", ZEN)
-    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue> [--smells]"', "---")
-
-    assert scan_standalone_smells(str(tmp_path)) == [
-        PASS + ": ## Standalone review pass does not name --no-smells",
-        PASS + ": ## Standalone review pass does not name hidden (--no-smells).",
-        COMMAND + ": argument-hint does not name --no-smells"]
-
-
-def test_a_standalone_pass_and_an_argument_hint_naming_neither_flag_are_flagged(tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Standalone review pass", "", "Run the pass.", ZEN, "",
+          "With `--smells`, keep them: `<N> hidden (--smells).`", ZEN, "",
           "## Other", "", "--no-smells")
-    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue>"', "---", "",
+    write(tmp_path, COMMAND, "---", 'argument-hint: "<issue> [--smells]"', "---", "",
           "Pass --no-smells along.")
 
     assert scan_standalone_smells(str(tmp_path)) == [
@@ -158,23 +139,14 @@ def test_a_standalone_pass_and_an_argument_hint_naming_neither_flag_are_flagged(
         COMMAND + ": argument-hint does not name --no-smells"]
 
 
-def test_a_standalone_pass_without_the_hidden_line_is_flagged_though_review_pass_names_it(
+def test_a_standalone_pass_missing_hidden_line_and_zen_rule_is_flagged_though_review_pass_names_them(
         tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Review pass", "", "`0 hidden (--no-smells).`", "",
-          "## Standalone review pass", "", "With `--no-smells`, hide them.", ZEN)
+    write(tmp_path, PASS, "# R", "", "## Review pass", "", "`0 hidden (--no-smells).`", ZEN, "",
+          "## Standalone review pass", "", "With `--no-smells`, hide them.")
     write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
 
     assert scan_standalone_smells(str(tmp_path)) == [
-        PASS + ": ## Standalone review pass does not name hidden (--no-smells)."]
-
-
-def test_a_standalone_pass_without_the_zen_rule_is_flagged_though_review_pass_names_it(
-        tmp_path):
-    write(tmp_path, PASS, "# R", "", "## Review pass", "", ZEN, "",
-          "## Standalone review pass", "", HIDDEN)
-    write(tmp_path, COMMAND, "---", NO_SMELLS_HINT, "---")
-
-    assert scan_standalone_smells(str(tmp_path)) == [
+        PASS + ": ## Standalone review pass does not name hidden (--no-smells).",
         PASS + ": ## Standalone review pass does not name zen of python"]
 
 
@@ -290,33 +262,14 @@ def test_three_sections_naming_testing_decisions_are_spared(tmp_path):
     assert scan_spec_named_tests(str(tmp_path)) == []
 
 
-def test_the_standards_reviewers_test_cost_smells_dropping_testing_decisions_is_flagged(
-        tmp_path):
-    plant_spec_named_homes(tmp_path, standards_line="Read the spec first.")
+def test_spec_named_tests_flags_missing_phrases_and_missing_sections(tmp_path):
+    plant_spec_named_homes(tmp_path, standards_line="Read the spec first.", triage_line=None,
+                           pass_line="Decline what you must.")
 
     assert scan_spec_named_tests(str(tmp_path)) == [
-        STANDARDS + ": " + SMELLS_HEADING + " does not name Testing Decisions"]
-
-
-def test_triages_authority_dropping_testing_decisions_is_flagged(tmp_path):
-    plant_spec_named_homes(tmp_path, triage_line="Covered deviations only.")
-
-    assert scan_spec_named_tests(str(tmp_path)) == [
-        TRIAGE + ": " + AUTHORITY_HEADING + " does not name Testing Decisions"]
-
-
-def test_the_review_pass_dropping_testing_decisions_is_flagged(tmp_path):
-    plant_spec_named_homes(tmp_path, pass_line="Decline what you must.")
-
-    assert scan_spec_named_tests(str(tmp_path)) == [
+        STANDARDS + ": " + SMELLS_HEADING + " does not name Testing Decisions",
+        TRIAGE + ": no " + AUTHORITY_HEADING + " section",
         PASS + ": " + REVIEW_PASS_HEADING + " does not name Testing Decisions"]
-
-
-def test_a_missing_home_section_is_flagged_as_missing(tmp_path):
-    plant_spec_named_homes(tmp_path, triage_line=None)
-
-    assert scan_spec_named_tests(str(tmp_path)) == [
-        TRIAGE + ": no " + AUTHORITY_HEADING + " section"]
 
 
 # --- review pass skill (#1138) ------------------------------------------------
@@ -422,23 +375,3 @@ def test_an_orch_review_with_no_frontmatter_keeps_its_whole_file_as_its_body(tmp
 
     assert REVIEW + ": body does not name orch-review-pass" not in scan_review_loop_sheds_pass(
         str(tmp_path))
-
-
-# --- the registry's checks ----------------------------------------------------
-
-def test_a_run_of_the_review_pass_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, REVIEW, "# R", "", "## The reviewers", "", "```", *LOOP_PROMPT, STANDARDS_LINE, "```")
-    write(root, PASS, "# R", "", "## Standalone review pass", "", HIDDEN, ZEN)
-    checks = lint_section("review loop reviewer prompt (#1532)",
-                          "standalone pass smells (#419, #4524)", of=review_pass)
-
-    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
-        1, "\nreview loop reviewer prompt (#1532)\n"
-           "  ok   the review loop's reviewer prompt is the seven variables\n"
-           "\nstandalone pass smells (#419, #4524)\n"
-           "  FAIL a standalone review pass takes --no-smells, hides zen of python findings with"
-           " it, and review-pass offers it\n"
-           "     " + COMMAND + ": argument-hint does not name --no-smells\n"
-           "\n1 passed, 1 failed\n", "")

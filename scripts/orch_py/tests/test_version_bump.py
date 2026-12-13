@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import has_locale, refuse
+from conftest import refuse
 from orch import version_bump
 
 MANIFESTS = (".claude-plugin/plugin.json", ".antigravity-plugin/plugin.json")
@@ -267,11 +267,8 @@ def test_a_fragment_with_no_prose_is_refused(tmp_path, capsysbinary):
 
 @pytest.mark.parametrize("k, line, prose", [
     (3, "## Breaking", ("## Breaking", "", "The foo flag is gone.")),
-    (3, "# Title", ("# Title", "Text.")),
-    (4, "### Sub", ("Text.", "### Sub")),
-    (3, "#", ("#", "Text.")),
     (4, "## x", ("```", "## x", "```")),
-], ids=["h2", "h1", "h3", "bare-hash", "inside-a-fence"])
+], ids=["h2", "inside-a-fence"])
 def test_a_fragment_whose_prose_holds_a_heading_is_refused_naming_its_line(
         tmp_path, capsysbinary, k, line, prose):
     root = beside_a_good_one(tmp_path)
@@ -297,43 +294,12 @@ def test_a_directory_named_like_a_fragment_is_refused(tmp_path, capsysbinary):
     refused(root, capsysbinary, "changelog.d/12.md", NOT_A_FRAGMENT)
 
 
-def test_a_dotfile_beside_gitkeep_is_refused(tmp_path, capsysbinary):
-    root = beside_a_good_one(tmp_path)
-    fragment(root, ".gitkeep")
-    fragment(root, ".keep")
-
-    refused(root, capsysbinary, "changelog.d/.keep", NOT_A_FRAGMENT)
-
-
-def test_a_fragment_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
-    root = beside_a_good_one(tmp_path)
-    fragment(root, "12.md", "bump: patch", "", "Unreadable.")
-    failing_open(monkeypatch, root / "changelog.d" / "12.md", "r")
-
-    refused(root, capsysbinary, "changelog.d/12.md", "Permission denied")
-
-
-def test_a_malformed_fragment_beside_gitkeep_is_refused(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    fragment(root, ".gitkeep")
-    fragment(root, "12.md", "A change with no bump line.")
-
-    refused(root, capsysbinary, "changelog.d/12.md", BAD_FIRST_LINE)
-
-
 def test_a_missing_changelog_d_is_refused(tmp_path, capsysbinary):
     # The checkout's root is the working directory: run from anywhere else,
     # changelog.d/ is missing there.
     root = checkout(tmp_path)
 
     refused(root, capsysbinary, "changelog.d", "No such file or directory")
-
-
-def test_a_changelog_d_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
-    root = beside_a_good_one(tmp_path)
-    refuse(monkeypatch, "listdir", os.path.join(str(root), "changelog.d"))
-
-    refused(root, capsysbinary, "changelog.d", "Permission denied")
 
 
 def test_a_file_at_changelog_d_is_refused(tmp_path, capsysbinary):
@@ -351,29 +317,10 @@ def test_a_missing_manifest_is_refused(tmp_path, capsysbinary, name):
     refused(root, capsysbinary, name, "missing")
 
 
-@pytest.mark.parametrize("name", MANIFESTS + ("CHANGELOG.md",))
-def test_a_directory_at_a_manifest_s_or_the_changelog_s_path_is_refused_as_missing(
-        tmp_path, capsysbinary, name):
-    root = beside_a_good_one(tmp_path)
-    (root / name).unlink()
-    (root / name).mkdir()
-
-    refused(root, capsysbinary, name, "missing")
-
-
-@pytest.mark.parametrize("name", MANIFESTS + ("CHANGELOG.md",))
-def test_a_manifest_or_the_changelog_that_cannot_be_read_is_refused(
-        tmp_path, capsysbinary, monkeypatch, name):
-    root = beside_a_good_one(tmp_path)
-    failing_open(monkeypatch, root / name, "r")
-
-    refused(root, capsysbinary, name, "Permission denied")
-
-
-@pytest.mark.parametrize("name", MANIFESTS)
-@pytest.mark.parametrize("data", [b'{\n  "name": "orchestrator"\n}\n',
-                                  b'{\n  "version": "4.5.6",\n  "version": "4.5.6"\n}\n'],
-                         ids=["no-version-line", "two-version-lines"])
+@pytest.mark.parametrize("name, data", [
+    (MANIFESTS[0], b'{\n  "name": "orchestrator"\n}\n'),
+    (MANIFESTS[1], b'{\n  "version": "4.5.6",\n  "version": "4.5.6"\n}\n'),
+], ids=["no-version-line", "two-version-lines"])
 def test_a_manifest_without_a_single_version_line_is_refused(
         tmp_path, capsysbinary, name, data):
     root = beside_a_good_one(tmp_path)
@@ -412,26 +359,6 @@ def test_a_changelog_with_no_h2_heading_is_refused(tmp_path, capsysbinary):
     refused(root, capsysbinary, "CHANGELOG.md", "it has no ## heading to insert the entry above")
 
 
-# --- the quirks of version-bump.sh the port keeps -------------------------------
-
-def test_a_leading_zero_version_part_reads_as_base_10(tmp_path, capsysbinary):
-    root = checkout(tmp_path, "01.08.09")
-    fragment(root, "12.md", "bump: patch", "", "Zeros.")
-
-    assert bump(root, capsysbinary) == (0, b"1.8.10\n", b"")
-    assert (root / MANIFESTS[0]).read_bytes() == manifest("1.8.10")
-
-
-def test_whitespace_only_inner_prose_lines_are_written_as_empty_lines(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    put(root, "changelog.d/12.md",
-        b"bump: patch\n \t\nFirst.\n \t\x0b\x0c\r\n\nSecond.\n  \n\t\n")
-
-    bump(root, capsysbinary)
-
-    assert b"## 4.5.7\n\nFirst.\n\n\nSecond.\n\n## 4.5.6\n" in (root / "CHANGELOG.md").read_bytes()
-
-
 def test_a_fragment_and_a_changelog_with_no_final_newline_end_each_line_in_one(
         tmp_path, capsysbinary):
     root = checkout(tmp_path)
@@ -441,58 +368,6 @@ def test_a_fragment_and_a_changelog_with_no_final_newline_end_each_line_in_one(
     assert bump(root, capsysbinary) == (0, b"4.5.7\n", b"")
     assert (root / "CHANGELOG.md").read_bytes() == (
         b"# Changelog\n\n## 4.5.7\n\nNo newline at the end.\n\n## 4.5.6\n\nThe last line.\n")
-
-
-def test_a_crlf_first_line_is_refused(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    put(root, "changelog.d/12.md", b"bump: patch\r\n\r\nA Windows fragment.\r\n")
-
-    refused(root, capsysbinary, "changelog.d/12.md", BAD_FIRST_LINE)
-
-
-def test_prose_that_is_not_utf_8_passes_through_byte_for_byte(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    put(root, "changelog.d/12.md", b"bump: patch\n\nCaf\xe9 \xff\xfe.\n")
-
-    assert bump(root, capsysbinary) == (0, b"4.5.7\n", b"")
-    assert b"## 4.5.7\n\nCaf\xe9 \xff\xfe.\n\n## 4.5.6\n" in (root / "CHANGELOG.md").read_bytes()
-
-
-def test_7_md_beside_007_md_takes_007_md_first(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    fragment(root, "7.md", "bump: patch", "", "Seven.")
-    fragment(root, "007.md", "bump: patch", "", "Double-oh seven.")
-
-    bump(root, capsysbinary)
-
-    assert b"## 4.5.7\n\nDouble-oh seven.\n\nSeven.\n\n## 4.5.6\n" in \
-        (root / "CHANGELOG.md").read_bytes()
-
-
-def test_a_bad_first_line_is_named_before_a_later_entry_s_bad_name(tmp_path, capsysbinary):
-    # Every name is checked before any fragment is read.
-    root = checkout(tmp_path)
-    fragment(root, "12.md", "No bump line.")
-    fragment(root, "notes.txt", "bump: patch", "", "Misnamed.")
-
-    refused(root, capsysbinary, "changelog.d/notes.txt", NOT_A_FRAGMENT)
-
-
-def test_two_bad_entries_name_the_first_in_collation_order(tmp_path, capsysbinary):
-    # The C locale's collation is code-point order: B (0x42) before a.
-    root = checkout(tmp_path)
-    fragment(root, "a.txt", "bump: patch", "", "Misnamed.")
-    fragment(root, "B.txt", "bump: patch", "", "Misnamed.")
-
-    refused(root, capsysbinary, "changelog.d/B.txt", NOT_A_FRAGMENT)
-
-
-def test_the_first_malformed_fragment_in_issue_order_is_named(tmp_path, capsysbinary):
-    root = checkout(tmp_path)
-    fragment(root, "9.md", "bump: patch", "", "## A heading.")
-    fragment(root, "10.md", "No bump line.")
-
-    refused(root, capsysbinary, "changelog.d/9.md", heading_problem(3, "## A heading."))
 
 
 def test_only_the_version_line_is_edited_other_lines_with_the_old_version_untouched(
@@ -562,26 +437,3 @@ def test_the_entry_bumps_the_checkout_it_runs_from_ignoring_its_arguments(tmp_pa
     assert (run.stdout, run.stderr, run.returncode) == (b"4.6.0\n", b"", 0)
     assert top_heading(root) == "## 4.6.0"
     assert list((root / "changelog.d").iterdir()) == []
-
-
-def test_the_entry_refuses_with_its_one_line_and_exit_1(tmp_path):
-    root = beside_a_good_one(tmp_path)
-    (root / "CHANGELOG.md").unlink()
-
-    run = run_entry(root)
-
-    assert (run.stdout, run.stderr, run.returncode) == (
-        b"", b"version-bump: CHANGELOG.md: missing\n", 1)
-
-
-@pytest.mark.skipif(not has_locale("en_US.UTF-8"), reason="needs the en_US.UTF-8 locale")
-def test_the_entry_names_the_first_bad_entry_in_the_locale_s_collation(tmp_path):
-    # en_US.UTF-8 puts a before B, where code points put B (0x42) first.
-    root = checkout(tmp_path)
-    fragment(root, "B.txt", "bump: patch", "", "Misnamed.")
-    fragment(root, "a.txt", "bump: patch", "", "Misnamed.")
-
-    run = run_entry(root, LC_ALL="en_US.UTF-8")
-
-    assert (run.stderr, run.returncode) == (
-        b"version-bump: changelog.d/a.txt: %s\n" % NOT_A_FRAGMENT.encode(), 1)

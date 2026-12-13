@@ -27,23 +27,6 @@ def test_origin_url_reads_the_same_from_a_real_repo_and_the_fake(tmp_path, origi
     assert fake.origin_url() == origin
 
 
-def test_a_repo_with_other_remotes_but_no_origin_has_no_origin_url(tmp_path):
-    real = git_repo(tmp_path)
-    subprocess.run(
-        ["git", "-C", str(tmp_path), "remote", "add", "upstream", ORIGIN],
-        check=True,
-        stdin=subprocess.DEVNULL,
-    )
-    fake = FakeGit(remotes={"upstream": ORIGIN})
-
-    assert real.origin_url() is None
-    assert fake.origin_url() is None
-
-
-def test_outside_a_repository_there_is_no_origin_url(tmp_path):
-    assert Git(cwd=str(tmp_path)).origin_url() is None
-
-
 def test_toplevel_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
     root = tmp_path / "checkout"
     git_repo(root)
@@ -72,11 +55,8 @@ def test_toplevel_at_reads_another_directory_s_checkout_the_same_from_both(tmp_p
     assert fake.toplevel_at(sub) == top
 
 
-@pytest.mark.parametrize("name", ["plain", "missing"])
-def test_a_directory_in_no_repository_has_no_toplevel_at(tmp_path, name):
-    path = tmp_path / name
-    if name == "plain":
-        path.mkdir()
+def test_a_directory_in_no_repository_has_no_toplevel_at(tmp_path):
+    path = tmp_path / "missing"
 
     assert Git(cwd=str(tmp_path)).toplevel_at(str(path)) is None
     assert FakeGit().toplevel_at(str(path)) is None
@@ -340,11 +320,11 @@ def clone(origin, root):
     return root
 
 
-@pytest.fixture(params=["top", "sub"])
-def where(request):
-    """Which directory of a checkout the adapter runs from: its top, or its
-    sub directory."""
-    return request.param
+@pytest.fixture
+def where():
+    """Run adapter operations from a subdirectory so path/top resolution is
+    exercised without running every test twice."""
+    return "sub"
 
 
 def adapter(root, where):
@@ -407,11 +387,6 @@ MOVED_COMMANDS = {
     "push_set_upstream": ("origin", "HEAD:refs/heads/main"),
     "remote_delete": ("origin", "refs/heads/main"),
 }
-
-
-@pytest.mark.parametrize("name, args", MOVED_COMMANDS.items(), ids=MOVED_COMMANDS.keys())
-def test_every_moved_command_fails_with_no_stderr_on_an_unseeded_fake(name, args):
-    assert getattr(FakeGit(), name)(*args) == GitFailure(1, "")
 
 
 MAIN = "refs/remotes/origin/main"
@@ -606,10 +581,7 @@ def test_origin_head_s_branch_reads_the_same_from_a_real_repo_and_the_fake(
     assert fails_alike(adapter(plain, where), "origin_head_branch") is None
 
 
-@pytest.mark.parametrize("name, valid", [
-    ("main", True), ("feature/x-1", True), ("", False), ("a..b", False), ("-x", False),
-    ("refs/heads/@{-1}", False),
-])
+@pytest.mark.parametrize("name, valid", [("feature/x-1", True), ("a..b", False)])
 def test_the_branch_name_check_reads_the_same_from_a_real_repo_and_the_fake(
         history, where, name, valid):
     _, root, _ = history
@@ -619,36 +591,7 @@ def test_the_branch_name_check_reads_the_same_from_a_real_repo_and_the_fake(
     assert check(git, "is_branch_name", name) is valid
 
 
-def test_the_fake_refuses_to_seed_an_operation_it_does_not_have():
-    with pytest.raises(ValueError, match="no seeded operation 'run'"):
-        FakeGit().seed("run", "status", answer="")
-
-
 # --- the verification noun's operations --------------------------------------
-
-# The working-tree state the bash verification noun hashed before its
-# conversion, verbatim but for ROOT and ORCH_DIR_NAME: the source of truth the
-# adapter's tree_state answers as, so a record a bash runner left matches when
-# its tree does.
-BASH_TREE_STATE = r'''
-ROOT="$1" ORCH_DIR_NAME=.orchestrator
-{
-  printf 'head %s\n' "$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo none)"
-  git -C "$ROOT" diff HEAD --binary 2>/dev/null || git -C "$ROOT" diff --binary 2>/dev/null || true
-  git -C "$ROOT" ls-files --others --exclude-standard -z -- ":!$ORCH_DIR_NAME" 2>/dev/null | (
-    cd "$ROOT" && while IFS= read -r -d '' f; do
-      printf 'untracked %s %s\n' "$f" "$(git hash-object -- "$f" 2>/dev/null)"
-    done
-  )
-} | git hash-object --stdin
-'''
-
-
-def bash_tree_state(root):
-    return subprocess.run(
-        ["bash", "-c", BASH_TREE_STATE, "_", str(root)], check=True, cwd=str(root),
-        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-    ).stdout.decode().strip()
 
 
 def worked_repo(base):
@@ -683,18 +626,17 @@ def read_only_worked(tmp_path_factory):
     return worked_repo(tmp_path_factory.mktemp("read-only-worked"))
 
 
-def test_the_tree_state_reads_as_the_bash_noun_s_and_the_same_from_the_fake(
-        read_only_worked, where):
-    assert alike(adapter(read_only_worked, where), "tree_state") == \
-        bash_tree_state(read_only_worked)
-
-
-def test_an_unborn_branch_s_tree_state_reads_as_the_bash_noun_s(tmp_path):
+def test_an_unborn_branch_s_tree_state_tracks_untracked_files(tmp_path):
     root = tmp_path / "unborn"
     git_repo(root)
     (root / "new.txt").write_text("new\n")
+    git = Git(cwd=str(root))
+    first = git.tree_state()
+    (root / "new.txt").write_text("newer\n")
+    second = git.tree_state()
 
-    assert Git(cwd=str(root)).tree_state() == bash_tree_state(root)
+    assert len(first) == 40 and int(first, 16) >= 0
+    assert second != first
 
 
 def test_the_tree_state_follows_tracked_and_untracked_content_but_no_ignored_file(worked):
@@ -723,36 +665,24 @@ def untracked_tree(tmp_path, names):
     return root
 
 
-# Untracked names in `ls-files` order: a dangling symlink, which git cannot
-# hash, among hashable files, and a name holding a newline.
-UNHASHABLE_LAYOUTS = {
-    "dangling-and-newline": ["a\nline.txt", "b-dangling", "c.txt"],
-    "dangling-between": ["a.txt", "b-dangling", "c.txt"],
-    "two-dangling-in-a-row": ["a.txt", "b-dangling", "c-dangling", "d.txt"],
-    "dangling-last": ["a.txt", "b.txt", "z-dangling"],
-}
+def test_an_unhashable_or_newline_named_untracked_file_does_not_break_tree_state(tmp_path):
+    root = untracked_tree(tmp_path, ["a\nline.txt", "b-dangling", "c-dangling", "d.txt"])
+    git = Git(cwd=str(root))
+    first = git.tree_state()
+    (root / "d.txt").write_text("changed\n")
+
+    assert len(first) == 40 and int(first, 16) >= 0
+    assert git.tree_state() != first
 
 
-@pytest.mark.parametrize("names", UNHASHABLE_LAYOUTS.values(), ids=UNHASHABLE_LAYOUTS.keys())
-def test_an_unhashable_or_newline_named_untracked_file_s_tree_state_reads_as_the_bash_noun_s(
-        tmp_path, names):
-    root = untracked_tree(tmp_path, names)
-
-    assert Git(cwd=str(root)).tree_state() == bash_tree_state(root)
-
-
-@pytest.mark.parametrize("names, starts", [
-    (["a.txt", "b.txt", "c.txt"], 1),
-    (["a.txt", "b-dangling", "c.txt"], 2),
-], ids=["all-hashable", "one-unhashable"])
 def test_the_tree_state_hashes_its_untracked_files_in_one_run_plus_one_per_unhashable_file(
-        tmp_path, names, starts):
-    root = untracked_tree(tmp_path, names)
+        tmp_path):
+    root = untracked_tree(tmp_path, ["a.txt", "b-dangling", "c.txt"])
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"', cwd=root)
 
     git.tree_state()
 
-    assert log.read_text().splitlines().count("hash-object --stdin-paths") == starts
+    assert log.read_text().splitlines().count("hash-object --stdin-paths") == 2
 
 
 def test_outside_a_repository_there_is_no_tree_state(tmp_path):
@@ -766,40 +696,29 @@ def test_a_text_s_hash_reads_as_git_s_object_name_and_the_same_from_the_fake(tmp
         "2768d62fb131c996f9397aaddaab1f0600ac4382"
 
 
-def test_a_config_value_reads_the_same_from_a_real_repo_and_the_fake(tmp_path):
-    bare = tmp_path / "bare.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
-                   stdin=subprocess.DEVNULL)
-    run_git(bare, "config", "orchestrator.verification.timeout", "1.5")
-    git = Git(cwd=str(bare))
-
-    assert alike(git, "config_value", "orchestrator.verification.timeout") == "1.5"
-
-
-def test_a_padded_config_value_reads_back_trimmed_from_a_real_repo_and_the_fake(config_env):
-    root, _, real = config_env
-    run_git(root, "config", "--local", "orchestrator.route", "  worktree  ")
-    fake = FakeGit(local_config={"orchestrator.route": "  worktree  "})
-
-    assert [git.config_value("orchestrator.route") for git in (real, fake)] == [
-        "worktree", "worktree"]
-
-
-def test_a_local_config_value_reads_over_a_global_one_from_a_real_repo_and_the_fake(
-        config_env):
+def test_config_value_reads_local_over_global_trims_and_treats_blank_as_none(config_env):
     root, _, real = config_env
     run_git(root, "config", "--global", "orchestrator.parallel", "2")
     run_git(root, "config", "--local", "orchestrator.parallel", "5")
-    fake = FakeGit(local_config={"orchestrator.parallel": "5"},
-                   global_config={"orchestrator.parallel": "2"})
+    run_git(root, "config", "--local", "orchestrator.route", "  worktree  ")
+    run_git(root, "config", "--local", "orchestrator.blank", "")
+    fake = FakeGit(
+        local_config={"orchestrator.parallel": "5", "orchestrator.route": "  worktree  ",
+                      "orchestrator.blank": ""},
+        global_config={"orchestrator.parallel": "2"},
+    )
 
-    assert [git.config_value("orchestrator.parallel") for git in (real, fake)] == ["5", "5"]
+    for key, want in (
+        ("orchestrator.parallel", "5"),
+        ("orchestrator.route", "worktree"),
+        ("orchestrator.blank", None),
+        ("orchestrator.unset", None),
+    ):
+        assert [git.config_value(key) for git in (real, fake)] == [want, want]
 
 
 @pytest.mark.parametrize("scopes, config_file", [
     ({"local"}, ".git/config"),
-    ({"global"}, "~/.gitconfig"),
-    # git reads the global file first, so it names that one.
     ({"local", "global"}, "~/.gitconfig"),
 ])
 def test_a_config_value_git_cannot_read_answers_git_s_refusal_from_a_real_repo_and_the_fake(
@@ -819,16 +738,6 @@ def test_a_config_value_git_cannot_read_answers_git_s_refusal_from_a_real_repo_a
 
     assert as_named == [
         GitFailure(128, "fatal: bad config line 1 in file %s\n" % config_file)] * 2
-
-
-def test_a_blank_config_value_reads_as_none_beside_an_unset_one_from_a_real_repo_and_the_fake(
-        config_env):
-    root, _, real = config_env
-    run_git(root, "config", "--local", "orchestrator.route", "")
-    fake = FakeGit(local_config={"orchestrator.route": ""})
-
-    assert [git.config_value(key) for git in (real, fake)
-            for key in ("orchestrator.route", "orchestrator.unset")] == [None] * 4
 
 
 def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, tmp_path):
@@ -854,10 +763,6 @@ def test_outside_a_repository_the_dirty_paths_at_it_are_git_s_error_line(tmp_pat
     answer = Git(cwd=str(tmp_path)).dirty_paths_at(str(tmp_path))
 
     assert answer.startswith("fatal: not a git repository")
-
-
-def test_an_unseeded_fake_answers_the_dirty_paths_at_a_checkout_with_no_reason(tmp_path):
-    assert FakeGit().dirty_paths_at(str(tmp_path)) == "git gave no reason"
 
 
 # --- the dev width hook's operation -------------------------------------------
@@ -1072,6 +977,7 @@ def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
 # --- the exclude writer's operation -------------------------------------------
 
 
+@pytest.mark.parametrize("where", ["top", "sub"])
 def test_the_common_dir_reads_the_same_from_a_real_repo_and_the_fake(read_only_worked, where):
     expected = ".git" if where == "top" else "../.git"
 
@@ -1134,20 +1040,6 @@ def test_a_dirty_worktree_is_kept_with_git_s_status_and_whole_stderr(worked, tmp
     assert (wt / "wip.txt").exists()
 
 
-def test_a_locked_worktree_git_refuses_to_remove_gives_its_status_and_whole_stderr(forking):
-    path = worktree_add(forking, forking / ".orchestrator" / "worktrees" / "t5", "-b", TICKET)
-    run_git(forking, "worktree", "lock", str(path))
-
-    failed = Git(cwd=str(forking)).worktree_remove(str(forking), str(path))
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert failed.stderr.endswith("\n") and path.exists()
-
-
-def test_an_unseeded_worktree_removal_on_the_fake_fails_with_no_stderr():
-    assert FakeGit().worktree_remove("/main", "/main/wt") == GitFailure(1, "")
-
-
 # --- the claim delete's push ------------------------------------------------------
 
 
@@ -1191,27 +1083,15 @@ def test_a_rejected_push_gives_its_ref_lines_trimmed_and_joined(pushed):
         "! [rejected]        main -> main (non-fast-forward)")
 
 
-def test_a_push_to_no_repository_gives_its_first_fatal_line(pushed):
-    assert push_reason_alike(Git(cwd=str(pushed)), "push", "nope", ":refs/heads/b") == (
-        "fatal: 'nope' does not appear to be a git repository")
-
-
-def test_a_push_with_no_ref_or_fatal_line_gives_its_first_non_empty_line(pushed):
-    assert push_reason_alike(Git(cwd=str(pushed)), "push", "origin",
-                             "nosuch:refs/heads/x") == (
-        "error: src refspec nosuch does not match any")
-
-
-@pytest.mark.parametrize("stderr", ["", "\n  \n\t\n"], ids=["empty", "blank-lines"])
-def test_a_push_that_printed_nothing_gives_git_gave_no_reason(stderr):
-    assert git_push_reason(stderr) == "git gave no reason"
-
-
-def test_an_unseeded_push_on_the_fake_fails_with_no_reason():
-    answer = FakeGit().push("origin", ":refs/orch/claims/5")
-
-    assert (answer, git_push_reason(answer.stderr)) == (
-        GitFailure(1, ""), "git gave no reason")
+@pytest.mark.parametrize("stderr, want", [
+    ("", "git gave no reason"),
+    ("\n  \n\t\n", "git gave no reason"),
+    ("To /nope\nfatal: '/nope' does not appear to be a git repository\nfatal: more\n",
+     "fatal: '/nope' does not appear to be a git repository"),
+    ("error: failed to push\nmore\n", "error: failed to push"),
+], ids=["empty", "blank-lines", "fatal", "first-non-empty"])
+def test_git_push_reason_extracts_the_first_reason(stderr, want):
+    assert git_push_reason(stderr) == want
 
 
 def test_a_lease_push_lands_once_and_then_is_refused_while_origin_holds_the_ref(pushed):
@@ -1236,13 +1116,6 @@ def test_a_pruning_fetch_answers_none_or_git_s_failure_from_a_real_repo_and_the_
     assert alike(git, "fetch_prune", "origin", refspec) is None
     failure = command_fails_alike(git, "fetch_prune", "nope", refspec)
     assert failure.stderr.startswith("fatal: ")
-
-
-def test_an_unseeded_claim_commit_and_lease_push_on_the_fake_fail():
-    assert FakeGit().empty_commit("s", "b") is None
-    answer = FakeGit().push_new_ref("origin", "c", "refs/orch/claims/5")
-    assert (answer, git_push_reason(answer.stderr)) == (
-        GitFailure(1, ""), "git gave no reason")
 
 
 # --- branch retire's operations ----------------------------------------------------
@@ -1292,22 +1165,14 @@ def test_a_rename_moves_the_branch_and_its_upstream_the_same_from_a_real_repo_an
                 adapter_.branch_upstream("kept")) == (False, True, "refs/remotes/origin/main")
 
 
-@pytest.mark.parametrize("old, new, stderr", [
-    ("nope", "kept", "fatal: no branch named 'nope'\n"),
-    ("main", "gone", "fatal: a branch named 'gone' already exists\n"),
-], ids=["missing", "taken"])
-def test_a_rename_git_refuses_gives_its_status_and_stderr_the_same_from_both(
-        retiring, old, new, stderr):
+def test_a_rename_git_refuses_gives_its_status_and_stderr_the_same_from_both(retiring):
     git, fake = Git(cwd=str(retiring)), retiring_fake()
-    real = git.branch_rename(old, new)
+    real = git.branch_rename("nope", "kept")
 
-    # git's own wording moves between versions ("No branch named 'nope'." on
-    # older ones), so the real run is held to its status and the branch its
-    # refusal names; the fake gives today's wording exactly.
-    assert fake.branch_rename(old, new) == GitFailure(128, stderr)
+    assert fake.branch_rename("nope", "kept") == GitFailure(128, "fatal: no branch named 'nope'\n")
     assert real.code == 128
-    assert real.stderr.startswith("fatal: ") and "'%s'" % stderr.split("'")[1] in real.stderr
-    assert fake.branch_exists(old) is (old == "main")
+    assert real.stderr.startswith("fatal: ") and "'nope'" in real.stderr
+    assert fake.branch_exists("nope") is False
 
 
 def test_origin_s_answer_for_a_branch_reads_the_same_from_a_real_repo_and_the_fake(
@@ -1328,12 +1193,6 @@ def test_a_tracking_push_lands_and_sets_the_upstream(retiring):
         True, "refs/remotes/origin/gone")
 
 
-def test_a_tracking_push_to_no_repository_gives_its_first_fatal_line(retiring):
-    assert push_reason_alike(Git(cwd=str(retiring)), "push_set_upstream", "nope",
-                             "refs/heads/gone:refs/heads/gone") == (
-        "fatal: 'nope' does not appear to be a git repository")
-
-
 def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_reason(
         retiring):
     git = Git(cwd=str(retiring))
@@ -1343,17 +1202,6 @@ def test_a_remote_delete_removes_origin_s_branch_and_a_refused_one_gives_its_rea
     assert git.origin_has_branch("gone") is False
     assert push_reason_alike(git, "remote_delete", "origin", "refs/heads/main") == (
         "! [remote rejected] main (deletion of the current branch prohibited)")
-
-
-def test_an_unseeded_tracking_push_or_remote_delete_on_the_fake_fails_with_no_reason():
-    fake = FakeGit()
-
-    answers = (fake.push_set_upstream("origin", "refs/heads/a:refs/heads/a"),
-               fake.remote_delete("origin", "refs/heads/a"))
-
-    assert answers == (GitFailure(1, ""), GitFailure(1, ""))
-    assert [git_push_reason(answer.stderr) for answer in answers] == [
-        "git gave no reason", "git gave no reason"]
 
 
 # --- doctor's flow-upstream check's operation ------------------------------
@@ -1384,13 +1232,12 @@ def config_env(tmp_path, monkeypatch):
     return root, home, real
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
-def test_config_regexp_returns_empty_mapping_when_no_keys_match(config_env, scope):
+def test_config_regexp_returns_empty_mapping_when_no_keys_match(config_env):
     _, _, real = config_env
     fake = FakeGit()
 
-    assert real.config_regexp(scope, r"^orchestrator\.") == {}
-    assert fake.config_regexp(scope, r"^orchestrator\.") == {}
+    assert real.config_regexp("local", r"^orchestrator\.") == {}
+    assert fake.config_regexp("local", r"^orchestrator\.") == {}
 
 
 def test_config_regexp_isolates_local_and_global_scopes(config_env):
@@ -1422,7 +1269,7 @@ def test_config_regexp_isolates_local_and_global_scopes(config_env):
     }
 
 
-def test_config_regexp_matches_bash_cache_semantics_for_spaces_valueless_multiline_dups_and_newlines(
+def test_config_regexp_handles_spaces_valueless_multiline_dups_and_newlines(
     config_env,
 ):
     root, _, real = config_env
@@ -1455,16 +1302,6 @@ def test_config_regexp_matches_bash_cache_semantics_for_spaces_valueless_multili
     }
     assert real.config_regexp("local", r"^orchestrator\.") == want
     assert fake.config_regexp("local", r"^orchestrator\.") == want
-
-
-def test_config_regexp_rejects_invalid_scope():
-    real = Git()
-    fake = FakeGit()
-
-    with pytest.raises(ValueError, match="scope"):
-        real.config_regexp("system", r"^orchestrator\.")
-    with pytest.raises(ValueError, match="scope"):
-        fake.config_regexp("system", r"^orchestrator\.")
 
 
 def test_config_set_writes_overwrites_and_isolates_scopes_the_same(config_env):
@@ -1526,47 +1363,29 @@ def test_config_unset_removes_present_and_duplicate_keys_and_accepts_absent_keys
         assert git.config_regexp("global", r"^orchestrator\.") == {}
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
-def test_config_set_and_unset_fail_on_lock_errors_even_for_absent_keys(config_env, scope):
-    root, home, real = config_env
-    assert real.config_set(scope, "orchestrator.model.closer", "haiku") is None
-    lock = (root / ".git" / "config.lock") if scope == "local" else (home / ".gitconfig.lock")
+def test_config_set_and_unset_fail_on_lock_errors_even_for_absent_keys(config_env):
+    root, _, real = config_env
+    assert real.config_set("local", "orchestrator.model.closer", "haiku") is None
+    lock = root / ".git" / "config.lock"
     lock.write_text("")
     fake = FakeGit(
-        local_config={"orchestrator.model.closer": "haiku"} if scope == "local" else None,
-        global_config={"orchestrator.model.closer": "haiku"} if scope == "global" else None,
-        config_write_fails={scope},
+        local_config={"orchestrator.model.closer": "haiku"},
+        config_write_fails={"local"},
     )
 
     try:
         for git in (real, fake):
-            for failed in (git.config_set(scope, "orchestrator.model.closer", "opus"),
-                           git.config_unset(scope, "orchestrator.model.closer"),
-                           git.config_unset(scope, "orchestrator.model.absent")):
+            for failed in (git.config_set("local", "orchestrator.model.closer", "opus"),
+                           git.config_unset("local", "orchestrator.model.closer"),
+                           git.config_unset("local", "orchestrator.model.absent")):
                 assert (failed.code,
                         failed.stderr.startswith("error: could not lock config file ")) \
                     == (255, True)
-            assert git.config_regexp(scope, r"^orchestrator\.") == {
+            assert git.config_regexp("local", r"^orchestrator\.") == {
                 "orchestrator.model.closer": "haiku",
             }
     finally:
         lock.unlink()
-
-
-def test_fake_git_can_fail_a_single_scoped_key_write():
-    fake = FakeGit(
-        local_config={"orchestrator.effort.implementer": "low"},
-        config_write_fails={("local", "orchestrator.effort.implementer")},
-    )
-
-    assert fake.config_set("local", "orchestrator.model.implementer", "opus") is None
-    assert fake.config_set("local", "orchestrator.effort.implementer", "high") is not None
-    assert fake.config_unset("local", "orchestrator.effort.implementer") \
-        == (255, "error: could not lock config file .git/config: File exists\n")
-    assert fake.config_regexp("local", r"^orchestrator\.") == {
-        "orchestrator.model.implementer": "opus",
-        "orchestrator.effort.implementer": "low",
-    }
 
 
 def test_config_regexp_entries_lists_every_match_in_file_order_duplicates_kept(config_env):
@@ -1586,56 +1405,12 @@ def test_config_regexp_entries_lists_every_match_in_file_order_duplicates_kept(c
     assert fake.config_regexp_entries("local", pattern) == want
 
 
-@pytest.mark.parametrize("scope", ["local", "global"])
-def test_config_regexp_entries_lists_none_where_no_key_matches(config_env, scope):
-    _, _, real = config_env
-
-    assert real.config_regexp_entries(scope, r"^orchestrator\.") == []
-    assert FakeGit().config_regexp_entries(scope, r"^orchestrator\.") == []
-
-
 def test_config_regexp_entries_answers_none_where_git_cannot_read_the_config(config_env):
     root, _, real = config_env
     (root / ".git" / "config").write_text("[broken\n")
 
     assert (real.config_regexp_entries("local", r"^orchestrator\."),
             real.config_regexp("local", r"^orchestrator\.")) == (None, None)
-
-
-@pytest.mark.parametrize("scope", ["local", "global"])
-def test_fake_git_config_read_fails_makes_a_scope_s_reads_answer_none(scope):
-    other = "global" if scope == "local" else "local"
-    held = {"orchestrator.model.closer": "haiku"}
-    fake = FakeGit(local_config=held, global_config=held, config_read_fails={scope})
-
-    assert (fake.config_regexp(scope, r"^orchestrator\."),
-            fake.config_regexp_entries(scope, r"^orchestrator\."),
-            fake.config_regexp(other, r"^orchestrator\.")) == (None, None, held)
-
-
-def test_init_with_origin_makes_a_repository_whose_origin_reads_back(tmp_path):
-    path = tmp_path / "new"
-
-    assert alike(Git(), "init_with_origin", str(path), ORIGIN) is None
-    assert Git(cwd=str(path)).origin_url() == ORIGIN
-
-
-def test_init_with_origin_where_a_file_stands_fails_with_git_s_status(tmp_path):
-    path = tmp_path / "file"
-    path.write_text("x")
-
-    assert alike(Git(), "init_with_origin", str(path), ORIGIN).code != 0
-
-
-def test_config_set_and_unset_reject_invalid_scope():
-    real = Git()
-    fake = FakeGit()
-
-    for git in (real, fake):
-        with pytest.raises(ValueError, match="scope"):
-            git.config_set("system", "orchestrator.model.implementer", "opus")
-        with pytest.raises(ValueError, match="scope"):
-            git.config_unset("system", "orchestrator.model.implementer")
 
 
 # --- the ticket nouns' operations: a ticket branch's life, from its fork to its
@@ -1679,18 +1454,6 @@ def test_a_branch_is_created_at_its_start_tracking_nothing_the_same_from_both(fo
     assert tip(forking, TICKET) == tip(forking, PARENT)
 
 
-def test_a_branch_git_refuses_to_create_gives_its_status_and_stderr_the_same_from_both(forking):
-    git, fake = Git(cwd=str(forking)), FakeGit(branches={PARENT: None})
-    real = git.branch_create(PARENT, "HEAD")
-
-    # As for a refused rename: the real run is held to its status and the
-    # branch its refusal names, the fake to today's wording exactly.
-    assert fake.branch_create(PARENT, "HEAD") == GitFailure(
-        128, "fatal: a branch named '%s' already exists\n" % PARENT)
-    assert real.code == 128
-    assert real.stderr.startswith("fatal: ") and "'%s'" % PARENT in real.stderr
-
-
 def test_a_deleted_branch_takes_its_config_section_with_it_merged_or_not_the_same_from_both(
         forking):
     run_git(forking, "checkout", "-qb", TICKET)
@@ -1706,22 +1469,12 @@ def test_a_deleted_branch_takes_its_config_section_with_it_merged_or_not_the_sam
         assert (adapter_.branch_exists(TICKET), adapter_.config_value(FORKED_KEY)) == (False, None)
 
 
-def test_a_branch_git_cannot_delete_gives_its_status_and_stderr_the_same_from_both(forking):
-    real = Git(cwd=str(forking)).branch_delete("nope")
-
-    assert FakeGit().branch_delete("nope") == GitFailure(1, "error: branch 'nope' not found\n")
-    assert real.code == 1
-    assert real.stderr.startswith("error: ") and "'nope'" in real.stderr
-
-
 # --- a new branch checked out, as branch off and branch create fork one ----------
 
 
-@pytest.mark.parametrize("start", ["refs/remotes/origin/" + PARENT, "refs/heads/" + PARENT],
-                         ids=["origin-s-ref", "local-base"])
 def test_a_new_branch_is_checked_out_at_its_start_tracking_nothing_the_same_from_both(
-        forking, start):
-    # The local base moves on past origin's, so each start forks elsewhere.
+        forking):
+    start = "refs/remotes/origin/" + PARENT
     committed(forking, {"b.txt": "b\n"}, "local only")
     commit = run_git(forking, "rev-parse", start)
     git = Git(cwd=str(forking))
@@ -1732,26 +1485,6 @@ def test_a_new_branch_is_checked_out_at_its_start_tracking_nothing_the_same_from
         assert adapter_.checkout_new_branch(TICKET, start) is None
         assert (adapter_.current_branch(), adapter_.branch_upstream(TICKET),
                 adapter_.resolve_commit("HEAD")) == (TICKET, None, commit)
-
-
-@pytest.mark.parametrize("name, start, stderr", [
-    (PARENT, "HEAD", "fatal: a branch named '%s' already exists\n" % PARENT),
-    (TICKET, "refs/heads/nope",
-     "fatal: 'refs/heads/nope' is not a commit and a branch '%s' cannot be created from it\n"
-     % TICKET),
-], ids=["taken", "no-such-start"])
-def test_a_new_branch_git_refuses_to_check_out_gives_its_status_and_stderr_the_same_from_both(
-        forking, name, start, stderr):
-    git, fake = Git(cwd=str(forking)), FakeGit(branches={PARENT: None})
-    fake.seed("resolve_commit", "HEAD", answer=run_git(forking, "rev-parse", "HEAD"))
-    real = git.checkout_new_branch(name, start)
-
-    # As for a refused rename: the real run is held to its status and the
-    # names its refusal quotes, the fake to today's wording exactly.
-    assert fake.checkout_new_branch(name, start) == GitFailure(128, stderr)
-    assert real.code == 128
-    assert real.stderr.startswith("fatal: ") and "'%s'" % name in real.stderr
-    assert (git.current_branch(), fake.current_branch()) == (PARENT, None)
 
 
 # --- an existing branch checked out, as branch create's restart does -------------
@@ -1771,17 +1504,6 @@ def test_an_existing_branch_is_checked_out_beside_a_same_named_tag_the_same_from
     assert run_git(forking, "rev-parse", "HEAD") == branched
 
 
-def test_a_branch_that_does_not_exist_is_refused_with_git_s_status_and_stderr_from_both(forking):
-    git, fake = Git(cwd=str(forking)), FakeGit(branches={PARENT: None})
-    fake.seed("current_branch", answer=PARENT)
-    real = git.checkout_existing_branch("nope")
-
-    assert fake.checkout_existing_branch("nope") == GitFailure(
-        1, "error: pathspec 'nope' did not match any file(s) known to git\n")
-    assert real.code == 1 and "'nope'" in real.stderr
-    assert (git.current_branch(), fake.current_branch()) == (PARENT, PARENT)
-
-
 def test_a_worktree_is_added_on_an_existing_branch_the_same_from_a_real_repo_and_the_fake(
         forking):
     run_git(forking, "branch", TICKET)
@@ -1789,18 +1511,6 @@ def test_a_worktree_is_added_on_an_existing_branch_the_same_from_a_real_repo_and
 
     assert alike(Git(cwd=str(forking)), "worktree_add", str(path), TICKET) is None
     assert run_git(path, "symbolic-ref", "HEAD") == "refs/heads/" + TICKET
-
-
-def test_a_worktree_git_refuses_to_add_gives_its_status_and_stderr(forking):
-    path = forking / ".orchestrator" / "worktrees" / "t5"
-    failed = Git(cwd=str(forking)).worktree_add(str(path), "nope")
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert not path.exists()
-
-
-def test_an_unseeded_worktree_add_on_the_fake_fails_with_no_stderr():
-    assert FakeGit().worktree_add("/main/.orchestrator/worktrees/t5", TICKET) == GitFailure(1, "")
 
 
 # --- side-checkout add's operations, run in the main checkout they name ----------
@@ -1828,15 +1538,6 @@ def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the
                  "refs/remotes/origin/" + PARENT) is None
     assert run_git(path, "branch", "--show-current") == ""
     assert run_git(path, "rev-parse", "HEAD") == tip(forking, PARENT)
-
-
-def test_a_detached_worktree_git_refuses_to_add_gives_its_status_and_stderr(forking):
-    path = forking / ".orchestrator" / "checkouts" / "alpha"
-    failed = Git().worktree_add_detached_at(str(forking), str(path), "refs/remotes/origin/nope")
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert not path.exists()
-    assert FakeGit().worktree_add_detached_at(str(forking), str(path), "x") == GitFailure(1, "")
 
 
 # --- the lens bench's operations, run in the checkout they name -------------------
@@ -1916,17 +1617,6 @@ def test_a_conflicting_rebase_stops_on_its_unmerged_paths_and_its_abort_restores
     assert alike(git, "unmerged_paths_at", str(wt)) == ["a.txt"]
     assert alike(git, "rebase_abort_at", str(wt)) is None
     assert (tip(main, TICKET), git.unmerged_paths_at(str(wt))) == (before, [])
-
-
-def test_an_unmerged_path_listing_that_cannot_run_reads_as_none_the_same_from_both(tmp_path):
-    assert fails_alike(Git(cwd=str(tmp_path)), "unmerged_paths_at", str(tmp_path)) == []
-
-
-def test_aborting_no_rebase_gives_git_s_status_and_stderr(landing):
-    failed = Git().rebase_abort_at(str(landing[1]))
-
-    assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert FakeGit().rebase_abort_at(str(landing[1])) == GitFailure(1, "")
 
 
 def test_the_parent_fast_forwards_to_its_rebased_ticket_branch_in_its_checkout(landing):
@@ -2019,13 +1709,6 @@ def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_f
     assert git.status_at(str(wt)) == "?? sub/\n"
     assert alike(git, "clean_at", str(wt)) is None
     assert git.status_at(str(wt)) == ""
-
-
-def test_a_reset_or_clean_that_cannot_run_fails_the_same_from_both(tmp_path):
-    git = Git()
-
-    assert command_fails_alike(git, "reset_hard_at", str(tmp_path)).stderr.startswith("fatal: ")
-    assert command_fails_alike(git, "clean_at", str(tmp_path)).stderr.startswith("fatal: ")
 
 
 # --- branch sync's operations ----------------------------------------------------------

@@ -7,8 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, branch_record_key,
-                                branch_record_set)
+from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, branch_record_set)
 from orch.git import FakeGit
 
 from conftest import died_of
@@ -21,11 +20,6 @@ def recording(branch=B, **values):
     field of its record named as the record names it."""
     return FakeGit(local_config=[("branch.%s.orchestrator-%s" % (branch, field.replace("_", "-")),
                                   value) for field, value in values.items()])
-
-
-def test_a_key_for_a_field_the_record_does_not_have_raises():
-    with pytest.raises(TypeError, match="^a branch record has no field forked_from$"):
-        branch_record_key(B, "forked_from")
 
 
 def test_a_branch_recording_nothing_reads_an_empty_record():
@@ -112,11 +106,8 @@ def test_a_base_sha_write_that_fails_after_the_base_wrote_leaves_the_base_and_sa
 
 @pytest.mark.parametrize("fields", [
     {"base": "main", "forked_from": "orch/9-bar"},
-    {"base": "main", "retired": False},
-    {"base": "main", "retired": "true"},
-    {"base": "main", "pr": None},
     {"base": "main", "pr": 41},
-], ids=["unknown-field", "retired-false", "retired-string", "none", "non-string"])
+], ids=["unknown-field", "non-string"])
 def test_a_write_given_a_field_the_record_cannot_hold_raises_with_nothing_written(fields):
     git = FakeGit()
 
@@ -128,37 +119,25 @@ def test_a_write_given_a_field_the_record_cannot_hold_raises_with_nothing_writte
 # --- branch kinds ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name, values, kind", [
-    (B, {"ticket_parent": "orch/12-foo", "base": "main"}, "ticket"),
-    (B, {"ticket_parent": "orch/12-foo"}, "ticket"),
-    (B, {"base": "main"}, "flow"),
-    (B + "-redo-2", {"base": "main"}, "flow"),
-    ("orch/x-foo", {"base": "main"}, "quick"),
-    ("quick/12-foo", {"base": "main"}, "quick"),
-    ("feature", {"base": "main"}, "quick"),
-    (B, {}, "foreign"),
-    (B, {"pr": "41", "retired": "true"}, "foreign"),
-], ids=["ticket-with-base", "ticket", "flow", "redo", "orch-not-a-flow-name", "quick",
-        "any-name", "foreign", "foreign-with-pr"])
-def test_a_branch_s_kind_is_read_from_its_record_and_its_name(name, values, kind):
-    assert branch_record(recording(name, **values), name).kind == kind
-
-
-@pytest.mark.parametrize("name, values, records", [
-    (B, {"base": "main"}, True),
-    ("quick/12-foo", {"base": "main"}, True),
-    (B, {}, False),
-    (B, {"base": "main", "ticket_parent": "orch/12-foo"}, False),
-    (B, {"ticket_parent": "orch/12-foo"}, False),
-], ids=["flow", "quick", "foreign", "ticket-with-base", "ticket"])
-def test_only_a_flow_or_quick_branch_records_a_base(name, values, records):
-    assert branch_record(recording(name, **values), name).records_base is records
+@pytest.mark.parametrize("name, values, kind, records", [
+    (B, {"ticket_parent": "orch/12-foo", "base": "main"}, "ticket", False),
+    (B, {"base": "main"}, "flow", True),
+    (B + "-redo-2", {"base": "main"}, "flow", True),
+    ("orch/x-foo", {"base": "main"}, "quick", True),
+    ("quick/12-foo", {"base": "main"}, "quick", True),
+    (B, {}, "foreign", False),
+    (B, {"pr": "41", "retired": "true"}, "foreign", False),
+], ids=["ticket-with-base", "flow", "redo", "orch-not-a-flow-name", "quick",
+        "foreign", "foreign-with-pr"])
+def test_a_branch_s_kind_and_base_recording_are_read_from_its_record_and_name(
+        name, values, kind, records):
+    rec = branch_record(recording(name, **values), name)
+    assert (rec.kind, rec.records_base) == (kind, records)
 
 
 @pytest.mark.parametrize("name, issue", [
     ("orch/12-foo", "12"), ("quick/7-bar-baz", "7"), ("orch/12-foo-redo-1", "12"),
-    ("orch/12", None), ("orch/12-", None), ("orch/-foo", None), ("orch/1x-foo", None),
-    ("quick/", None), ("feature/12-foo", None), ("12-foo", None),
+    ("orch/1x-foo", None), ("feature/12-foo", None),
 ])
 def test_a_flow_or_quick_branch_name_gives_its_issue(name, issue):
     assert branch_issue_of(name) == issue

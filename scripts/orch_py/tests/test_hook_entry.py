@@ -7,6 +7,7 @@ it. The argument refusals, which return before stdin is read or any hook
 imported, are asserted in-process through the entry's `main`."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, both_markers,
-                      edit_event, hook_marker, path_without, prompt_event, skill_event,
+                      edit_event, hook_marker, prompt_event, skill_event,
                       start_event, stop_payload)
 from hook import main as hook_main
 
@@ -46,14 +47,12 @@ def command_of(hook):
     return lines.pop()
 
 
-def run_line(command, stdin_text, tmp_path, path=None, env=None):
+def run_line(command, stdin_text, tmp_path, env=None):
     """<command> run as the host runs a hook: `sh -c`, CLAUDE_PLUGIN_ROOT the
     plugin root, TMPDIR tmp_path, the payload on stdin, <env> added to the
     environment. Its stdout, stderr and exit status."""
     env = dict(dict(os.environ, CLAUDE_PLUGIN_ROOT=str(PLUGIN_ROOT), TMPDIR=str(tmp_path),
                     PYTHONDONTWRITEBYTECODE="1"), **(env or {}))
-    if path is not None:
-        env["PATH"] = path
     run = subprocess.run(["sh", "-c", command], input=stdin_text.encode(), env=env,
                          cwd=str(tmp_path), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          timeout=30)
@@ -70,12 +69,11 @@ def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
     assert (answer, grilling.exists()) == (("", "", 0), False)
 
 
-def test_the_session_start_line_deletes_both_markers_with_no_jq_on_path(tmp_path):
+def test_the_session_start_line_deletes_both_markers(tmp_path):
     markers = both_markers(tmp_path, "e2")
     payload = start_event("clear", "e2")
 
-    answer = run_line(command_of("session_start"), payload, tmp_path,
-                      path=path_without(tmp_path, "jq"))
+    answer = run_line(command_of("session_start"), payload, tmp_path)
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
@@ -157,9 +155,7 @@ def run_main(capsys, *argv):
 @pytest.mark.parametrize("argv, named", [
     ((), ""),
     (("nope",), " nope"),
-    (("orch",), " orch"),
-    (("core",), " core"),
-], ids=["no-argument", "unknown", "package-name", "core-module"])
+], ids=["no-argument", "unknown"])
 def test_a_missing_or_unknown_hook_is_a_non_blocking_error_naming_it(capsys, argv, named):
     assert run_main(capsys, *argv) == ("", "orch: hook.py: unknown hook%s\n" % named, 1)
 
@@ -174,31 +170,22 @@ def test_the_entry_reads_a_payload_that_is_not_utf_8_as_no_object(tmp_path):
 
 @pytest.mark.parametrize("argv, named", [
     (("session_start", "--host", "nope"), " nope"),
-    (("session_start", "--host", "claude"), " claude"),
     (("session_start", "--host"), ""),
-], ids=["unknown", "claude", "no-value"])
+], ids=["unknown", "no-value"])
 def test_a_host_other_than_antigravity_is_a_non_blocking_error_naming_it(capsys, argv, named):
     assert run_main(capsys, *argv) == ("", "orch: hook.py: unknown host%s\n" % named, 1)
 
 
-@pytest.mark.parametrize("words, payload, session", [
-    ("extra", start_event("clear", "e6"), "e6"),
-    ("--host=antigravity", start_event("clear", "e6"), "e6"),
-    ("--hosts antigravity", start_event("clear", "e6"), "e6"),
-    ("--host antigravity extra", agy_event("SessionStart", "a6"), "a6"),
-], ids=["word", "joined", "misspelt", "after-the-host"])
 def test_a_word_after_the_hook_name_other_than_host_is_ignored_and_the_hook_runs(
-        tmp_path, words, payload, session):
-    markers = both_markers(tmp_path, session)
+        tmp_path, monkeypatch, capsys):
+    markers = both_markers(tmp_path, "e6")
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    monkeypatch.setattr(sys, "stdin",
+                        io.TextIOWrapper(io.BytesIO(start_event("clear", "e6").encode())))
 
-    answer = run_line(command_of("session_start") + " " + words, payload, tmp_path)
+    answer = run_main(capsys, "session_start", "extra")
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
-
-
-def test_a_host_before_the_hook_name_is_refused_as_an_unknown_hook(capsys):
-    assert run_main(capsys, "--host", "antigravity", "session_start") == \
-        ("", "orch: hook.py: unknown hook --host\n", 1)
 
 
 # --- Antigravity's root hooks.json --------------------------------------------

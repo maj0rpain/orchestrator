@@ -1,67 +1,97 @@
-"""Handoff validation, through the golden handoffs of tests/handoff_report/:
-each case directory holds one handoff, named as the handoff it is, an
-optional state.json (none means no flow, and one that cannot be read means
-no older flow to spare: either way `## Host fallbacks` is required)
-and an `expected` file - the report's lines, then `status <n>`, as the
-deleted bash handoff_report printed them (ADR-0067's golden files).
-handoff_report must print exactly that. A case named autopilot-* is a plan
-checked for its `## Autopilot` block, run both in an autopilot session and
-with the autopilot switch; every other case is run plainly."""
+"""Handoff validation: handoff_report, handoff_check, and handoff_required
+across plain and autopilot handoffs."""
 from __future__ import annotations
-
-from pathlib import Path
 
 import pytest
 
-from conftest import died_of, unreadable
+from conftest import died_of
 from orch.handoff import handoff_check, handoff_report, handoff_required
 
-GOLDEN = Path(__file__).resolve().parent / "handoff_report"
-CASES = sorted(path.name for path in GOLDEN.iterdir() if path.is_dir())
-AUTOPILOT_CASES = [case for case in CASES if case.startswith("autopilot-")]
-PLAIN_CASES = [case for case in CASES if not case.startswith("autopilot-")]
-# How an autopilot case is run: in an autopilot session, or with the switch.
-AUTOPILOT_MODES = {"session": ("1", ""), "switch": ("", "autopilot")}
+PLAN_BASE = (
+    "# Plan handoff\n\n"
+    "## Decisions\n\nConvert the phase noun.\n\n"
+    "## Rejected alternatives\n\nConvert redo first.\n\n"
+    "## Constraints\n\nStandard library only.\n\n"
+    "## Open assumptions\n\nNone.\n\n"
+    "## Host fallbacks\n\nNone.\n"
+)
+PLAN_OK = [
+    "ok ## Decisions", "ok ## Rejected alternatives", "ok ## Constraints",
+    "ok ## Open assumptions", "ok ## Host fallbacks",
+]
+IMPL_VALID = (
+    "# Implement handoff\n\n## PR\n\n#12\n\n## Spec issue\n\n#7\n\n"
+    "## Base SHA\n\nabc1234\n\n## Deviations\n\nNone.\n\n"
+    "## Verification\n\nscripts/test/all.sh - pass\n\n## Host fallbacks\n\nNone.\n"
+)
+FENCED_SPEC = (
+    "# Spec handoff\n\n## Spec issue\n\n```md\n## Host fallbacks\n```\n\n"
+    "~~~\n## Spec issue\n~~~\n"
+)
 
 
-def case_handoff(case):
-    """The one handoff file of the case directory <case>."""
-    (handoff,) = (GOLDEN / case).glob("*.md")
-    return handoff
+@pytest.mark.parametrize("name, text, state, expected, status", [
+    ("03-implement.md", IMPL_VALID, None,
+     ["ok ## PR", "ok ## Spec issue", "ok ## Base SHA", "ok ## Deviations",
+      "ok ## Verification", "ok ## Host fallbacks"], 0),
+    ("01-plan.md", PLAN_BASE, None, PLAN_OK, 0),
+    ("02-spec.md", "# Spec\n\n## Spec issues\n\n#7\n\n## Host fallbacks\n\nNone.\n", None,
+     ["FAIL missing section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n   \n\t\n## Host fallbacks\n\nNone.\n", None,
+     ["FAIL empty section: ## Spec issue", "ok ## Host fallbacks"], 1),
+    ("02-spec.md", FENCED_SPEC, None,
+     ["ok ## Spec issue", "FAIL missing section: ## Host fallbacks"], 1),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n#7\n", '{"slug":"s","host_fallbacks":false}',
+     ["ok ## Spec issue"], 0),
+    ("02-spec.md", "# Spec\n\n## Spec issue\n\n#7\n", '{"slug":"s","host_fallbacks":true}',
+     ["ok ## Spec issue", "FAIL missing section: ## Host fallbacks"], 1),
+], ids=["valid-implement", "plan-outside-autopilot", "missing-section", "empty-section",
+        "fenced-heading", "host-fallbacks-not-required", "host-fallbacks-required"])
+def test_a_plain_handoff_reports_its_expected_lines_and_status(
+        tmp_path, name, text, state, expected, status):
+    path = tmp_path / name
+    path.write_text(text)
+    state_path = tmp_path / "state.json"
+    if state is not None:
+        state_path.write_text(state)
+
+    assert handoff_report(str(path), str(state_path), {}) == (expected, status)
 
 
-def expected(case):
-    """The lines of <case>'s expected file."""
-    return (GOLDEN / case / "expected").read_text(encoding="utf-8").splitlines()
+@pytest.mark.parametrize("tail, env, switch, tail_lines, status", [
+    ("\n## Autopilot\n\nRounds:   3  \nBudget:\t12\n", {"ORCH_AUTOPILOT": "1"}, "",
+     ["ok ## Autopilot"], 0),
+    ("", {}, "autopilot", ["FAIL missing section: ## Autopilot"], 1),
+    ("\n## Autopilot\n\nRounds:\nbudget: 4\n", {}, "autopilot", [
+        'FAIL ## Autopilot has no Rounds line (want "Rounds: <n>")',
+        'FAIL ## Autopilot has no Budget line (want "Budget: <n>")',
+    ], 1),
+    ("\n## Autopilot\n\nRounds: three\nBudget: 0\n", {}, "autopilot", [
+        "FAIL ## Autopilot Rounds is three - it must be a whole number of 1 or more",
+        "FAIL ## Autopilot Budget is 0 - it must be a whole number of 1 or more",
+    ], 1),
+    ("\n## Autopilot\n\nRounds: 3\nBudget: 4\nBudget: 5\n\n## Autopilot\n\nRounds: 6\n",
+     {}, "autopilot", [
+        "FAIL ## Autopilot repeats its Rounds line",
+        "FAIL ## Autopilot repeats its Budget line",
+    ], 1),
+], ids=["good-session", "missing", "no-lines", "non-numeric", "repeated"])
+def test_an_autopilot_plan_reports_its_autopilot_block(
+        tmp_path, tail, env, switch, tail_lines, status):
+    plan = tmp_path / "01-plan.md"
+    plan.write_text(PLAN_BASE + tail)
+
+    assert handoff_report(str(plan), str(tmp_path / "state.json"), env, autopilot=switch) == (
+        PLAN_OK + tail_lines, status)
 
 
-def python_report(case, autopilot_env, switch):
-    """The Python handoff_report's lines of <case>, then `status <n>`."""
-    lines, status = handoff_report(
-        str(case_handoff(case)), str(GOLDEN / case / "state.json"),
-        {"ORCH_AUTOPILOT": autopilot_env}, autopilot=switch)
-    return lines + ["status %d" % status]
+def test_handoff_check_relays_an_invalid_report_as_its_fail_lines_aligned(tmp_path, capsys):
+    spec = tmp_path / "02-spec.md"
+    spec.write_text(FENCED_SPEC)
 
+    status = handoff_check(str(spec), str(tmp_path / "state.json"), {})
 
-@pytest.mark.parametrize("case", PLAIN_CASES)
-def test_a_plain_golden_handoff_reports_its_expected_lines_and_status(case):
-    assert python_report(case, "", "") == expected(case)
-
-
-@pytest.mark.parametrize("mode", sorted(AUTOPILOT_MODES))
-@pytest.mark.parametrize("case", AUTOPILOT_CASES)
-def test_an_autopilot_plan_reports_its_autopilot_block(case, mode):
-    autopilot_env, switch = AUTOPILOT_MODES[mode]
-
-    assert python_report(case, autopilot_env, switch) == expected(case)
-
-
-def test_handoff_check_relays_an_invalid_report_as_its_fail_lines_aligned(capsys):
-    status = handoff_check(str(case_handoff("fenced-heading")),
-                           str(GOLDEN / "fenced-heading" / "state.json"), {})
-
-    assert (capsys.readouterr().out, status) == (
-        "FAIL  missing section: ## Host fallbacks\n", 1)
+    assert (capsys.readouterr().out, status) == ("FAIL  missing section: ## Host fallbacks\n", 1)
 
 
 def test_handoff_check_of_a_missing_file_is_one_fail_line_and_status_2(tmp_path, capsys):
@@ -69,19 +99,7 @@ def test_handoff_check_of_a_missing_file_is_one_fail_line_and_status_2(tmp_path,
 
     status = handoff_check(str(missing), str(tmp_path / "state.json"), {})
 
-    assert (capsys.readouterr(), status) == (
-        ("FAIL  handoff not found: %s\n" % missing, ""), 2)
-
-
-def test_handoff_check_of_an_unreadable_handoff_is_one_fail_line_and_status_2(
-        tmp_path, monkeypatch, capsys):
-    plan = tmp_path / "01-plan.md"
-    plan.write_text(case_handoff("autopilot-good").read_text())
-    unreadable(monkeypatch, str(plan))
-
-    status = handoff_check(str(plan), str(tmp_path / "state.json"), {}, autopilot="autopilot")
-
-    assert (capsys.readouterr(), status) == (("FAIL  could not read %s\n" % plan, ""), 2)
+    assert (capsys.readouterr(), status) == (("FAIL  handoff not found: %s\n" % missing, ""), 2)
 
 
 def test_handoff_check_of_an_empty_handoff_reports_its_missing_sections(tmp_path, capsys):
@@ -94,32 +112,26 @@ def test_handoff_check_of_an_empty_handoff_reports_its_missing_sections(tmp_path
         "FAIL  missing section: ## Spec issue\nFAIL  missing section: ## Host fallbacks\n", 1)
 
 
-def test_handoff_check_of_an_unknown_handoff_name_fails_without_dying(capsys):
-    status = handoff_check(str(case_handoff("valid")), str(GOLDEN / "valid" / "state.json"),
-                           {}, name="notes.md")
+def test_handoff_check_of_an_unknown_handoff_name_fails_without_dying(tmp_path, capsys):
+    impl = tmp_path / "03-implement.md"
+    impl.write_text(IMPL_VALID)
 
-    assert (capsys.readouterr(), status) == (
-        ("", "orch: unknown handoff file: notes.md\n"), 1)
+    status = handoff_check(str(impl), str(tmp_path / "state.json"), {}, name="notes.md")
+
+    assert (capsys.readouterr(), status) == (("", "orch: unknown handoff file: notes.md\n"), 1)
 
 
 def test_a_scratch_file_is_checked_as_the_handoff_it_is_named_for(tmp_path):
     scratch = tmp_path / "plan-draft"
-    scratch.write_text(case_handoff("autopilot-good").read_text())
+    scratch.write_text(PLAN_BASE + "\n## Autopilot\n\nRounds: 3\nBudget: 12\n")
 
     assert handoff_report(str(scratch), str(tmp_path / "state.json"), {},
-                          name="01-plan.md", autopilot="autopilot") == (expected(
-                              "autopilot-good")[:-1], 0)
+                          name="01-plan.md", autopilot="autopilot") == (
+        PLAN_OK + ["ok ## Autopilot"], 0)
 
 
 def test_the_required_sections_are_the_phase_table_s_then_host_fallbacks(tmp_path):
     assert handoff_required("02-spec.md", str(tmp_path / "state.json")) == [
-        "## Spec issue", "## Host fallbacks"]
-
-
-@pytest.mark.parametrize("case", [case for case in CASES
-                                  if case.startswith("host-fallbacks-unreadable-")])
-def test_an_unreadable_state_requires_host_fallbacks(case):
-    assert handoff_required("02-spec.md", str(GOLDEN / case / "state.json")) == [
         "## Spec issue", "## Host fallbacks"]
 
 

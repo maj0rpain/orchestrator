@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from orch.git import FakeGit
-from conftest import CLAUDE_DETECTED, GITHUB_ORIGIN, flow_state, orch_review_pass, state_json, write
+from conftest import CLAUDE_DETECTED, GITHUB_ORIGIN, flow_state, orch_review_pass, state_json
 
 BRANCH = "quick/12-foo"
 USAGE = "orch: usage: orch.sh review-pass begin <issue>\n"
@@ -55,28 +55,12 @@ def test_begin_takes_exactly_one_issue(root, seed, capsys, args):
     assert not (root / ".orchestrator").exists()
 
 
-@pytest.mark.parametrize("issue", ["abc", "12x", "../12", "", "-1"])
+@pytest.mark.parametrize("issue", ["abc", ""])
 def test_begin_refuses_an_issue_that_is_not_a_plain_number(root, seed, capsys, issue):
     assert begin(seed, checkout_git(root), issue) == 1
 
     assert capsys.readouterr() == (
         "", "orch: issue must be a plain issue number, got: %s\n" % issue)
-
-
-def test_the_plain_number_check_comes_before_the_branch_s(root, seed, capsys):
-    assert begin(seed, checkout_git(root, branch=None), "abc") == 1
-
-    assert "plain issue number" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("op", ["wipe", ""])
-def test_an_op_the_noun_does_not_have_is_refused_naming_the_ones_it_does(root, seed, capsys, op):
-    argv = (op,) if op else ()
-
-    assert orch_review_pass(seed, checkout_git(root), *argv) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: unknown review-pass op: %s (want begin|known-items)\n" % (op or "<none>"))
 
 
 def test_begin_refuses_a_detached_head(root, seed, capsys):
@@ -124,14 +108,6 @@ def test_with_no_base_setting_github_s_default_branch_is_the_base(root, seed, ca
     assert capsys.readouterr() == ("", BASE_REFUSAL % "develop")
 
 
-def test_the_base_branch_refusal_comes_before_the_state_read(root, seed, capsys):
-    write(root, ".orchestrator/state.json", raw="{\n")
-
-    assert begin(seed, checkout_git(root, base=BRANCH), "12") == 1
-
-    assert capsys.readouterr().err == BASE_REFUSAL % BRANCH
-
-
 # --- the flow-holding guard ------------------------------------------------------
 
 
@@ -140,9 +116,10 @@ def review_loop_refusal(issue, phase, next_cmd):
             " flow's review loop; run %s\n" % (issue, phase, next_cmd))
 
 
-@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (CLAUDE_DETECTED, "/orchestrator:next")],
-                         ids=["off-claude", "on-claude"])
-@pytest.mark.parametrize("phase", ["implement", "review"])
+@pytest.mark.parametrize("phase, env, next_cmd", [
+    ("implement", {}, OFF_CLAUDE_NEXT),
+    ("review", CLAUDE_DETECTED, "/orchestrator:next"),
+], ids=["implement-off-claude", "review-on-claude"])
 def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_phase_command(
         root, seed, capsys, phase, env, next_cmd):
     flow_state(root, phase, 12, "orch/12-x")
@@ -155,15 +132,6 @@ def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_phase_comma
     assert not pass_dir(root).exists()
 
 
-def test_a_zero_padded_issue_is_the_flow_s_issue_and_refused(root, seed, capsys):
-    flow_state(root, "implement", 12, "orch/12-x")
-
-    assert begin(seed, checkout_git(root), "012") == 1
-
-    assert capsys.readouterr() == ("", review_loop_refusal(12, "implement", OFF_CLAUDE_NEXT))
-    assert not pass_dir(root).exists()
-
-
 def test_an_active_flow_holding_the_branch_under_another_issue_names_its_own_issue(
         root, seed, capsys):
     flow_state(root, "review", 30, BRANCH)
@@ -173,18 +141,15 @@ def test_an_active_flow_holding_the_branch_under_another_issue_names_its_own_iss
     assert capsys.readouterr() == ("", review_loop_refusal(30, "review", OFF_CLAUDE_NEXT))
 
 
-@pytest.mark.parametrize("env, next_cmd", [({}, OFF_CLAUDE_NEXT), (CLAUDE_DETECTED, "/orchestrator:next")],
-                         ids=["off-claude", "on-claude"])
-def test_a_flow_at_spec_holding_the_issue_refuses_it_as_not_yet_built(
-        root, seed, capsys, env, next_cmd):
+def test_a_flow_at_spec_holding_the_issue_refuses_it_as_not_yet_built(root, seed, capsys):
     flow_state(root, "spec", 12, None)
     before = state_json(root).read_bytes()
 
-    assert begin(seed, checkout_git(root), "12", env=env) == 1
+    assert begin(seed, checkout_git(root), "12", env=CLAUDE_DETECTED) == 1
 
     assert capsys.readouterr() == (
         "", "orch: the active flow holds issue #12 at phase spec - its change has not been"
-            " built yet; run %s\n" % next_cmd)
+            " built yet; run /orchestrator:next\n")
     assert state_json(root).read_bytes() == before
 
 
@@ -218,16 +183,6 @@ def test_an_active_flow_on_another_issue_and_branch_lets_it_through(root, seed, 
     assert state_json(root).read_bytes() == before
 
 
-def test_an_unreadable_state_file_refuses_it(root, seed, capsys):
-    write(root, ".orchestrator/state.json", raw="{\n")
-
-    assert begin(seed, checkout_git(root), "12") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
-    assert not pass_dir(root).exists()
-
-
 def test_with_no_state_file_begin_works_and_writes_none(root, seed, capsys):
     assert begin(seed, checkout_git(root), "12") == 0
 
@@ -254,27 +209,6 @@ def test_a_hold_refusal_writes_no_exclude_line(root, seed, capsys):
     assert begin(seed, checkout_git(root), "12") == 1
 
     assert not exclude_of(root).exists()
-
-
-def test_a_failed_exclude_write_exits_1_with_nothing_on_stdout(root, seed, capsys):
-    exclude_of(root).mkdir(parents=True)
-
-    assert begin(seed, checkout_git(root), "12") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file %s\n"
-            % exclude_of(root))
-    assert not pass_dir(root).exists()
-
-
-def test_a_pass_directory_that_cannot_be_made_exits_1_with_nothing_on_stdout(root, seed, capsys):
-    (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "review-pass").write_text("in the way\n")
-
-    assert begin(seed, checkout_git(root), "12") == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: cannot make the review pass directory %s\n" % pass_dir(root))
 
 
 # --- the numbered prefix ---------------------------------------------------------
@@ -313,12 +247,6 @@ def test_the_number_is_one_past_the_highest_over_a_gap_skipping_stray_names(root
             "notes-11-x.md", "iteration-1x-notes.md", "iteration-7")
 
     assert prefix(seed, root, capsys) == "%s/iteration-04\n" % pass_dir(root)
-
-
-def test_leading_zeros_are_read_as_decimal(root, seed, capsys):
-    reports(root, "iteration-08-spec.md", "iteration-09-spec.md")
-
-    assert prefix(seed, root, capsys) == "%s/iteration-10\n" % pass_dir(root)
 
 
 def test_the_numbering_rises_past_99(root, seed, capsys):

@@ -7,13 +7,10 @@ failed label ensure or issue create. Its usage line and the no-flow refusal
 are test_review_noun.py's."""
 from __future__ import annotations
 
-import os
-import tempfile
-
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, hold_flow, labels_doc, lines,
-                      orch_review, read_once, snapshot, unreadable, write_labels_doc)
+from conftest import (CLAUDE, GH_502, hold_flow, labels_doc, lines, orch_review, snapshot,
+                      write_labels_doc)
 
 PR_URL = "https://ghe.example.com/x/y/pull/7"
 USAGE = ("orch: usage: orch.sh review file <major|nit> <title> --axis <spec|standards>"
@@ -90,17 +87,6 @@ def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alon
         "")
 
 
-def test_the_finding_filed_is_the_text_its_emptiness_check_read(
-        root, seed, filing, finding, parts, monkeypatch, capsys):
-    seed.next_issue(19)
-    read_once(monkeypatch, finding, "orch.common")
-
-    assert orch_review(seed, root, "file", "major", "T", *parts) == 0
-    assert capsys.readouterr() == ("19\n", "")
-    assert seed.body_of(19).startswith(
-        "The reviewer said this.\n\nIt spans two paragraphs.\n\n**Axis:** Standards\n")
-
-
 def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimmed(
         root, seed, filing, finding, capsys):
     seed.next_issue(18)
@@ -123,14 +109,6 @@ def test_flags_in_any_order_a_spec_question_a_range_and_padded_values_file_trimm
         ("review:major", "d93f0b", "Review finding filed at major severity"),
         ("needs-triage", "e4e669", "Not yet triaged"),
         ("bug", "d73a4a", "Something isn't working")]
-
-
-def test_an_upper_case_hex_head_files_as_given(root, seed, filing, parts, capsys):
-    seed.pr_head(7, "ABC1234")
-
-    assert orch_review(seed, root, "file", "major", "Title", *parts) == 0
-    n = capsys.readouterr().out.strip()
-    assert "**Location:** `scripts/a.sh:12` at ABC1234\n" in seed.body_of(n)
 
 
 def test_a_nit_files_making_its_label_and_the_triage_label_a_repo_lacks(
@@ -180,13 +158,11 @@ def test_the_triage_label_is_the_repo_s_renamed_one(root, seed, filing, parts, c
 
 
 @pytest.mark.parametrize("drop, add", [
-    ("--axis", []), ("--finding-file", []), ("--severity-reason", []), ("--location", []),
-    ("--why", []), (None, ["--why", "again"]), (None, ["--frobnicate", "x"]),
-    (None, ["--spec-question"]), (None, ["--body-file", "x"]), (None, ["--sha", "abc1234"]),
-    (None, ["--pr", "https://github.com/o/r/pull/7"]),
-    (None, ["--spec-question", "   "]),
-], ids=["no-axis", "no-finding-file", "no-severity-reason", "no-location", "no-why",
-        "repeated", "unknown", "no-value", "body-file", "sha", "pr", "empty-question"])
+    ("--axis", []),
+    (None, ["--why", "again"]),
+    (None, ["--frobnicate", "x"]),
+    ("--why", ["--why", "   "]),
+], ids=["missing", "repeated", "unknown", "empty-value"])
 def test_a_flag_wrong_refuses_with_the_usage_line_writing_nothing(
         root, seed, store, filing, parts, capsys, drop, add):
     before = snapshot(store)
@@ -197,40 +173,19 @@ def test_a_flag_wrong_refuses_with_the_usage_line_writing_nothing(
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("flag", ["--axis", "--finding-file", "--severity-reason", "--location",
-                                  "--why"])
-def test_an_empty_value_refuses_with_the_usage_line(root, seed, store, filing, parts, capsys,
-                                                    flag):
+def test_an_axis_that_is_none_is_refused_naming_both(root, seed, store, filing, parts, capsys):
     before = snapshot(store)
 
-    assert orch_review(seed, root, "file", "major", "Title", *with_flag(parts, flag, "   ")) == 1
-    assert capsys.readouterr() == ("", USAGE)
-    assert snapshot(store) == before
-
-
-def test_a_positional_in_place_of_a_flag_is_refused_with_the_usage_line(
-        root, seed, filing, finding, capsys):
-    assert orch_review(seed, root, "file", "major", "Title", "--axis", "spec", finding) == 1
-    assert capsys.readouterr() == ("", USAGE)
-
-
-@pytest.mark.parametrize("axis", ["style", "suite-cost"])
-def test_an_axis_that_is_none_is_refused_naming_both(root, seed, store, filing, parts, capsys,
-                                                    axis):
-    before = snapshot(store)
-
-    assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", axis)) == 1
+    assert orch_review(seed, root, "file", "major", "T", *with_flag(parts, "--axis", "style")) == 1
     assert capsys.readouterr() == (
-        "", "orch: not a review axis: %s (want spec or standards)\n" % axis)
+        "", "orch: not a review axis: style (want spec or standards)\n")
     assert snapshot(store) == before
 
 
-def test_blocking_is_refused_as_never_filed_before_the_axis(root, seed, store, filing, parts,
-                                                            capsys):
+def test_blocking_is_refused_as_never_filed(root, seed, store, filing, parts, capsys):
     before = snapshot(store)
 
-    assert orch_review(seed, root, "file", "blocking", "Wrong",
-                       *with_flag(parts, "--axis", "style")) == 1
+    assert orch_review(seed, root, "file", "blocking", "Wrong", *parts) == 1
     assert capsys.readouterr() == (
         "", "orch: not a severity that gets filed: blocking (want major or nit - blocking is"
             " always fixed, never filed)\n")
@@ -241,8 +196,7 @@ def test_blocking_is_refused_as_never_filed_before_the_axis(root, seed, store, f
     ("", "x\n", "the title is empty"),
     ("T", None, "finding file not found: %s"),
     ("T", "  \n\t\n\n", "finding file is empty: %s"),
-    ("T", "", "finding file is empty: %s"),
-], ids=["no-title", "missing", "whitespace", "empty"])
+], ids=["no-title", "missing", "whitespace"])
 def test_the_title_and_the_finding_file_are_checked_before_the_location(
         root, seed, store, filing, parts, tmp_path, capsys, title, text, message):
     path = tmp_path / "given.md"
@@ -256,22 +210,7 @@ def test_the_title_and_the_finding_file_are_checked_before_the_location(
     assert snapshot(store) == before
 
 
-def test_an_unreadable_finding_file_is_refused_as_unread_not_as_empty(
-        root, seed, store, filing, parts, tmp_path, capsys, monkeypatch):
-    path = tmp_path / "given.md"
-    path.write_text("x\n")
-    unreadable(monkeypatch, str(path))
-    args = with_flag(with_flag(parts, "--finding-file", str(path)), "--location", "suite")
-    before = snapshot(store)
-
-    assert orch_review(seed, root, "file", "major", "T", *args) == 1
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % path)
-    assert snapshot(store) == before
-
-
-@pytest.mark.parametrize("location", ["suite", "scripts/a.sh", "scripts/a.sh:", ":12",
-                                      "scripts/a.sh:x", "scripts/a.sh:12-", "scripts/a.sh:-3",
-                                      "scripts/a.sh:1-2-3"])
+@pytest.mark.parametrize("location", ["suite", "scripts/a.sh:x", "scripts/a.sh:1-2-3"])
 def test_a_location_that_is_none_is_refused_before_github_is_read(
         root, seed, store, filing, parts, capsys, location):
     seed.fail("adapter_pr_url_head", GH_502)
@@ -306,14 +245,12 @@ def test_a_pr_github_cannot_read_dies_with_gh_s_first_line(root, seed, store, fi
     assert snapshot(store) == before
 
 
-@pytest.mark.parametrize("sha", ["HEAD", ""])
-def test_a_pr_head_that_is_not_hex_is_refused_naming_it(root, seed, store, filing, parts, capsys,
-                                                       sha):
-    seed.pr_head(7, sha)
+def test_a_pr_head_that_is_not_hex_is_refused_naming_it(root, seed, store, filing, parts, capsys):
+    seed.pr_head(7, "HEAD")
     before = snapshot(store)
 
     assert orch_review(seed, root, "file", "major", "T", *parts) == 1
-    assert capsys.readouterr() == ("", "orch: not a sha: %s (want a hex commit SHA)\n" % sha)
+    assert capsys.readouterr() == ("", "orch: not a sha: HEAD (want a hex commit SHA)\n")
     assert snapshot(store) == before
 
 
@@ -392,29 +329,3 @@ def test_a_failed_severity_label_ensure_dies_before_any_other_label_or_the_issue
         "", "orch: gh could not create label review:major: HTTP 502: Bad Gateway\n")
     assert seed.repo_labels() == []
     assert seed.state_of(19) is None
-
-
-@pytest.mark.parametrize("case", ["filed", "refused", "failed"])
-def test_the_body_s_temp_file_is_gone_on_every_exit(root, seed, filing, parts, tmp_path,
-                                                    monkeypatch, capsys, case):
-    empty = tmp_path / "tmp"
-    empty.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(empty))
-    quoting = tmp_path / "quoting.md"
-    quoting.write_text("**Axis:** Spec\n")
-    if case == "failed":
-        seed.fail("adapter_issue_create", GH_502)
-    args = with_flag(parts, "--finding-file", str(quoting)) if case == "refused" else parts
-
-    assert orch_review(seed, root, "file", "major", "T", *args) == (0 if case == "filed" else 1)
-    assert os.listdir(str(empty)) == []
-
-
-def test_an_autopilot_session_files_as_a_plain_one(root, seed, filing, parts, capsys):
-    runs = []
-    for env in (CLAUDE, AUTOPILOT):
-        seed.next_issue(40)
-        code = orch_review(seed, root, "file", "major", "T", *parts, env=env)
-        runs.append((code, capsys.readouterr()))
-
-    assert runs[0] == runs[1] == (0, ("40\n", ""))

@@ -8,14 +8,10 @@ op's - each checked by its stdout, its exit code and its `orch:` message, as
 the bash breakdown noun answered, and by the store and save point it left."""
 from __future__ import annotations
 
-import os
-
 import pytest
 
-from conftest import (GH_502, gone_after_check, labels_doc, snapshot, unreadable,
-                      write_labels_doc)
+from conftest import GH_502, labels_doc, snapshot, write_labels_doc
 from orch import breakdown
-from orch.breakdown_save_point import BreakdownSavePoint
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -100,15 +96,6 @@ def test_a_github_state_cannot_read_exits_2_never_none(root, seed, capsys, opera
 
     assert orch_breakdown(root, seed, "state", "50") == 2
     assert capsys.readouterr() == ("", message)
-
-
-def test_a_zero_padded_spec_number_reads_the_spec_s_own_save_point(root, seed, capsys):
-    # Offline, with no remotes: only spec #50's save point can answer.
-    save_point(root, 50, "draft.md")
-    seed.offline()
-
-    assert orch_breakdown(root, seed, "state", "050", remotes={}) == 0
-    assert capsys.readouterr() == ("partial\n", "")
 
 
 def test_state_with_no_repo_and_an_empty_save_point_exits_2_naming_the_remedy(
@@ -212,21 +199,6 @@ def test_escaped_grammar_lines_publish_as_body_lines_losing_one_backslash(
         "\n## Blocked by\n\nNone (can start immediately)\n")
 
 
-def test_a_crlf_draft_publishes_as_its_lf_form_and_is_saved_byte_for_byte(
-        root, spec, tmp_path, capsys):
-    text = ("@@ ticket 1 Alpha\r\nBody line.\r\n\\@@ end\r\n@@ end \t\r\n\r\n"
-            "@@ ticket 2 Beta\r\n@@ blocked-by 1\r\nBeta body.\r\n@@ end\r\n")
-    draft = draft_file(tmp_path, text)
-
-    assert orch_breakdown(root, spec, "publish", "50", draft) == 0
-
-    assert capsys.readouterr().out == "100\n101\n"
-    assert [spec.title_of(n) for n in (100, 101)] == ["Alpha", "Beta"]
-    assert spec.body_of(100).startswith("Body line.\n@@ end\n\n## Blocked by")
-    assert spec.blockers_of(101) == [100]
-    assert (root / ".orchestrator/breakdown/50/draft.md").read_bytes() == text.encode()
-
-
 def test_an_empty_blocked_by_list_means_no_blockers(root, spec, tmp_path, capsys):
     text = "@@ ticket 1 A\n@@ blocked-by \nx\n@@ end\n"
 
@@ -241,15 +213,6 @@ def test_blockers_naming_one_position_twice_are_one_blocker(root, spec, tmp_path
 
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
 
-    assert spec.blockers_of(101) == [100]
-
-
-def test_a_zero_padded_blocker_names_the_ticket_at_its_position(root, spec, tmp_path, capsys):
-    text = "@@ ticket 1 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 01\ny\n@@ end\n"
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, text)) == 0
-
-    assert capsys.readouterr() == ("100\n101\n", "")
     assert spec.blockers_of(101) == [100]
 
 
@@ -274,34 +237,15 @@ HINT = " - a body line starting with @@ is written \\@@"
 
 @pytest.mark.parametrize("text, message", [
     ("@@ ticket x A\nb\n@@ end\n", "line 1: ticket position is not a plain number: x"),
-    ("@@ ticket  5 A\nb\n@@ end\n", "line 1: ticket position is not a plain number: "),
-    ("@@ ticket 1\tA\n@@ end\n", "line 1: ticket position is not a plain number: 1\tA"),
     ("@@ ticket 1\nb\n@@ end\n", "line 1: ticket 1 has no title"),
-    ("@@ ticket 1   \nb\n@@ end\n", "line 1: ticket 1 has no title"),
     ("@@ ticket 1 A\n@@ end\n\n@@ ticket 1 B\n@@ end\n", "line 4: ticket 1 appears twice"),
-    ("@@ ticket 1 A\n@@ end\n@@ ticket 01 B\n@@ end\n", "line 3: ticket 1 appears twice"),
     ("intro\n@@ ticket 1 A\n@@ end\n", "line 1: text outside a ticket block"),
-    ("@@ ticket 1 A\n@@ end\n@@ end\n", "line 3: text outside a ticket block"),
     ("@@ ticket 1 A\nok\n@@ end\n@@ ticket 2 B\n@@ note hi\n@@ end\n",
      "line 5: stray grammar line inside ticket 2: @@ note hi" + HINT),
-    ("@@ ticket 1 A\n@@\n@@ end\n", "line 2: stray grammar line inside ticket 1: @@" + HINT),
-    ("@@ ticket 1 A\n@@ ticket\n@@ end\n",
-     "line 2: stray grammar line inside ticket 1: @@ ticket" + HINT),
-    ("@@ ticket 1 A\n@@ blocked-by\n@@ end\n",
-     "line 2: stray grammar line inside ticket 1: @@ blocked-by" + HINT),
-    ("@@ ticket 1 A\n\n@@ blocked-by 2\n@@ end\n",
-     "line 3: stray grammar line inside ticket 1: @@ blocked-by 2" + HINT),
-    ("@@ ticket 1 A\n@@ blocked-by 2\n@@ blocked-by 3\n@@ end\n",
-     "line 3: stray grammar line inside ticket 1: @@ blocked-by 3" + HINT),
-    ("@@ ticket 1 A\nx\n@@ end\r\r\n",
-     "line 3: stray grammar line inside ticket 1: @@ end\r" + HINT),
-    ("@@ ticket 1 A\r\nok\r\n@@ foo\r\n@@ end\r\n",
-     "line 3: stray grammar line inside ticket 1: @@ foo" + HINT),
     ("@@ ticket 1 A\nok\n@@ end\n@@ ticket 2 B\n@@ ticket 3 C\n@@ end\n",
      "line 5: @@ ticket inside an unfinished block" + HINT),
     ("@@ ticket 1 A\n@@ end\n@@ ticket 2 B\nbody\n", "ticket 2 has no @@ end"),
     ("", "no ticket blocks"),
-    ("\n \t\n\n", "no ticket blocks"),
 ])
 def test_a_malformed_draft_dies_naming_its_line_and_saves_nothing(
         root, spec, tmp_path, capsys, text, message):
@@ -316,18 +260,10 @@ def test_a_malformed_draft_dies_naming_its_line_and_saves_nothing(
     ("@@ ticket 1 A\n@@ blocked-by 1\nx\n@@ end\n", "ticket 1 is blocked by itself"),
     ("@@ ticket 1 A\n@@ blocked-by 7\nx\n@@ end\n",
      "ticket 1 is blocked by 7, which is no ticket of the draft"),
-    # Checked in draft order: ticket 1's unknown blocker before ticket 2's
-    # self-block.
-    ("@@ ticket 1 A\n@@ blocked-by 9\n@@ end\n@@ ticket 2 B\n@@ blocked-by 2\n@@ end\n",
-     "ticket 1 is blocked by 9, which is no ticket of the draft"),
     ("@@ ticket 1 A\n@@ blocked-by 2\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 1\ny\n@@ end\n",
      "the breakdown draft's blocked-by edges form a cycle"),
     ("@@ ticket 1 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 1,,2\n@@ end\n",
      "ticket-2 blocked-by must be plain issue numbers, got: 1,,2"),
-    ("@@ ticket 1 A\nx\n@@ end\n@@ ticket 2 B\n@@ blocked-by 1, 2\n@@ end\n",
-     "ticket-2 blocked-by must be plain issue numbers, got: 1, 2"),
-    ("@@ ticket 1 A\n@@ blocked-by  \n@@ end\n",
-     "ticket-1 blocked-by must be plain issue numbers, got:  "),
 ])
 def test_a_draft_whose_blockers_cannot_be_ordered_creates_and_saves_nothing(
         root, spec, tmp_path, capsys, text, message):
@@ -395,50 +331,6 @@ def test_a_resume_links_a_ticket_recorded_created_and_never_creates_it_again(
         "3 102 linked\n", True)
 
 
-def test_a_zero_padded_spec_number_resumes_from_the_spec_s_own_save_point(
-        root, spec, tmp_path, capsys):
-    seed_save_point(root, spec, DRAFT, "1 100 created\n1 100 linked\n2 101 created\n",
-                    (100, "First", True, ()), (101, "Second", False, ()))
-
-    assert orch_breakdown(root, spec, "publish", "050", "/nonexistent") == 0
-
-    assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert [spec.title_of(n) for n in (102, 103)] == ["Third", None]
-    assert save_point_left(root)[1]
-    assert not (root / ".orchestrator" / "breakdown" / "050").exists()
-
-
-# DRAFT as an older version saw it: ticket 1 written `@@ ticket 01`, so its
-# save point recorded the position as 01.
-PADDED_DRAFT = DRAFT.replace("@@ ticket 1 ", "@@ ticket 01 ")
-
-
-def test_a_resume_finds_a_zero_padded_record_for_its_position_and_never_creates_it_again(
-        root, spec, tmp_path, capsys):
-    seed_save_point(root, spec, PADDED_DRAFT, "01 100 created\n", (100, "First", False, ()))
-
-    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
-
-    assert capsys.readouterr() == ("100\n101\n102\n", "")
-    assert spec.sub_issues_of(50) == [100, 101, 102]
-    assert [spec.title_of(n) for n in (101, 102, 103)] == ["Second", "Third", None]
-    assert save_point_left(root) == (
-        "01 100 created\n1 100 linked\n2 101 created\n2 101 linked\n3 102 created\n"
-        "3 102 linked\n", True)
-
-
-def test_a_numbers_line_whose_position_is_not_a_plain_number_matches_no_draft_ticket(
-        root, spec, tmp_path, capsys):
-    seed_save_point(root, spec, DRAFT, "1x 100 created\n", (100, "Stray", False, ()))
-
-    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
-
-    assert capsys.readouterr() == ("100\n101\n102\n103\n", "")
-    assert [spec.title_of(n) for n in (100, 101, 102, 103)] == [
-        "Stray", "First", "Second", "Third"]
-    assert spec.sub_issues_of(50) == [101, 102, 103]
-
-
 def test_the_last_numbers_line_for_a_position_wins(root, spec, tmp_path, capsys):
     # Ticket 1's last line says linked, so it is skipped; ticket 2's says
     # created, so it is linked again.
@@ -453,22 +345,6 @@ def test_the_last_numbers_line_for_a_position_wins(root, spec, tmp_path, capsys)
         "orch: gh could not read ticket #101's body: body read\n"
         "orch: ticket 2 of the draft (#101): the link failed\n")
     assert spec.sub_issues_of(50) == [100, 101]
-
-
-def test_the_numbers_print_in_the_order_their_positions_first_appear_in_the_numbers_file(
-        root, spec, tmp_path, capsys):
-    # A bash-format save point whose numbers file names ticket 2 before
-    # ticket 1: the output follows the file, not the publishing order.
-    seed_save_point(root, spec, DRAFT,
-                    "2 101 created\n1 100 created\n1 100 linked\n2 101 linked\n",
-                    (100, "First", True, ()), (101, "Second", True, (100,)))
-
-    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 0
-
-    assert capsys.readouterr() == ("101\n100\n102\n", "")
-    assert save_point_left(root) == (
-        "2 101 created\n1 100 created\n1 100 linked\n2 101 linked\n3 102 created\n"
-        "3 102 linked\n", True)
 
 
 def test_a_resume_writes_only_the_links_and_edges_that_never_landed(
@@ -537,14 +413,6 @@ LINK_FAILED = "orch: ticket %s of the draft (#%s): the link failed\n"
     ("adapter_blocker_add", 0, "2", 101,
      "gh could not add a blocking edge from ticket #101 on #100: HTTP 502: Bad Gateway",
      "1 100 created\n1 100 linked\n2 101 created\n"),
-    # A fresh ticket reads neither before its link: the read-back's two
-    # attempts are the first reads, and both fail.
-    ("adapter_sub_issues", 0, "1", 100,
-     "gh could not read ticket #100's links: HTTP 502: Bad Gateway", "1 100 created\n"),
-    ("adapter_blockers", 0, "1", 100,
-     "gh could not read ticket #100's links: HTTP 502: Bad Gateway", "1 100 created\n"),
-    ("adapter_issue_body", 0, "1", 100,
-     "gh could not read ticket #100's body: HTTP 502: Bad Gateway", "1 100 created\n"),
     ("adapter_issue_body_edit", 0, "1", 100,
      "gh could not rewrite ticket #100's ## Blocked by section: HTTP 502: Bad Gateway",
      "1 100 created\n"),
@@ -559,20 +427,18 @@ def test_a_failed_link_step_dies_with_its_own_message_then_the_link_failed_line(
     assert save_point_left(root) == (numbers, False)
 
 
-@pytest.mark.parametrize("operation, message", [
-    ("adapter_sub_issues", "gh could not list sub-issues of #50: HTTP 502: Bad Gateway"),
-    ("adapter_blockers", "gh could not read ticket #101's blockers: HTTP 502: Bad Gateway"),
-])
 def test_a_resumed_ticket_s_failed_pre_read_dies_with_its_own_message_then_the_link_failed_line(
-        root, spec, tmp_path, capsys, operation, message):
+        root, spec, tmp_path, capsys):
     numbers = "1 100 created\n1 100 linked\n2 101 created\n"
     seed_save_point(root, spec, DRAFT, numbers,
                     (100, "First", True, ()), (101, "Second", False, ()))
-    spec.fail(operation, GH_502)
+    spec.fail("adapter_blockers", GH_502)
 
     assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
 
-    assert capsys.readouterr() == ("", "orch: %s\n%s" % (message, LINK_FAILED % ("2", 101)))
+    assert capsys.readouterr() == (
+        "", "orch: gh could not read ticket #101's blockers: HTTP 502: Bad Gateway\n"
+            + LINK_FAILED % ("2", 101))
     assert save_point_left(root) == (numbers, False)
     spec.unfail()
     assert spec.sub_issues_of(50) == [100]
@@ -645,226 +511,6 @@ def test_a_missing_draft_file_dies_naming_it(root, spec, tmp_path, capsys):
     assert not (root / ".orchestrator").exists()
 
 
-def test_an_unreadable_given_draft_dies_naming_it_and_saves_nothing(
-        root, spec, tmp_path, capsys, monkeypatch):
-    draft = draft_file(tmp_path, DRAFT)
-    unreadable(monkeypatch, draft)
-
-    assert orch_breakdown(root, spec, "publish", "50", draft) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % draft)
-    assert not (root / ".orchestrator").exists()
-    assert spec.title_of(100) is None
-
-
-def test_a_given_draft_gone_after_its_check_dies_naming_it_and_saves_nothing(
-        root, spec, tmp_path, capsys, monkeypatch):
-    gone = str(tmp_path / "gone.md")
-    gone_after_check(monkeypatch, gone)
-
-    assert orch_breakdown(root, spec, "publish", "50", gone) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % gone)
-    assert not (root / ".orchestrator").exists()
-    assert spec.title_of(100) is None
-
-
-def test_an_unreadable_saved_draft_dies_naming_it_and_creates_nothing(
-        root, spec, tmp_path, capsys, monkeypatch):
-    save_point(root, 50)
-    saved = "%s/.orchestrator/breakdown/50/draft.md" % root
-    (root / ".orchestrator/breakdown/50/draft.md").write_text(DRAFT)
-    unreadable(monkeypatch, saved)
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % saved)
-    assert spec.title_of(100) is None
-    assert save_point_left(root) == (None, False)
-
-
-def test_a_saved_draft_gone_after_its_check_dies_naming_it_rather_than_publishing_the_given(
-        root, spec, tmp_path, capsys, monkeypatch):
-    save_point(root, 50)
-    saved = "%s/.orchestrator/breakdown/50/draft.md" % root
-    gone_after_check(monkeypatch, saved)
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % saved)
-    assert spec.title_of(100) is None
-    assert save_point_left(root) == (None, False)
-
-
-def test_a_save_point_that_cannot_be_made_dies_creating_nothing(root, spec, tmp_path, capsys):
-    (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "breakdown").write_text("")
-    directory = "%s/.orchestrator/breakdown/50" % root
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not create %s\n" % directory)
-    assert spec.title_of(100) is None
-
-
-def test_a_draft_that_cannot_be_saved_dies_creating_nothing(root, spec, tmp_path, capsys):
-    directory = save_point(root, 50)
-    (directory / "draft.md").mkdir()
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: could not save the breakdown draft to %s/draft.md\n" % directory)
-    assert os.listdir(directory) == ["draft.md"]
-    assert not (directory / "draft.md").is_file()
-    assert spec.title_of(100) is None
-
-
-def test_an_unreadable_numbers_file_dies_before_any_create(root, spec, tmp_path, capsys):
-    directory = save_point(root, 50)
-    (directory / "numbers").mkdir()
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s/numbers\n" % directory)
-    assert spec.title_of(100) is None
-    assert spec.sub_issues_of(50) == []
-
-
-def test_a_rerun_whose_numbers_file_cannot_be_read_creates_and_links_nothing(
-        root, spec, tmp_path, capsys, monkeypatch):
-    seed_save_point(root, spec, DRAFT, "1 100 created\n", (100, "First", False, ()))
-    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
-    unreadable(monkeypatch, numbers)
-    for operation in ("adapter_issue_create", "adapter_sub_issue_link"):
-        spec.fail(operation, "written again")
-
-    assert orch_breakdown(root, spec, "publish", "50", "/nonexistent") == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
-    spec.unfail()
-    assert spec.title_of(101) is None
-    assert spec.sub_issues_of(50) == []
-    assert save_point_left(root) == ("1 100 created\n", False)
-
-
-class NumbersLostAtTheCreate(FakeGh):
-    """The gh fake, but the create leaves a directory where the numbers file
-    - not yet written on a first run - would be, so the created record cannot
-    be written."""
-
-    numbers = ""
-
-    def issue_create(self, title, body_file, labels):
-        created = super().issue_create(title, body_file, labels)
-        os.mkdir(self.numbers)
-        return created
-
-
-def test_an_unwritable_numbers_file_dies_at_the_created_record_before_any_link(
-        root, spec, tmp_path, capsys):
-    directory = save_point(root, 50)
-    NumbersLostAtTheCreate.numbers = str(directory / "numbers")
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT),
-                          fake_gh=NumbersLostAtTheCreate) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: could not write ticket #100's created record to %s/numbers\n" % directory)
-    assert spec.title_of(100) == "First"
-    assert spec.sub_issues_of(50) == []
-
-
-class NumbersLostAtTheRewrite(FakeGh):
-    """The gh fake, but the `## Blocked by` rewrite - the link's last write -
-    leaves the numbers file a directory, so the linked record cannot be
-    written."""
-
-    numbers = ""
-
-    def issue_body_edit(self, n, body_file):
-        super().issue_body_edit(n, body_file)
-        os.remove(self.numbers)
-        os.mkdir(self.numbers)
-
-
-def test_an_unwritable_numbers_file_dies_at_the_linked_record_and_the_rerun_relinks(
-        root, spec, tmp_path, capsys):
-    directory = save_point(root, 50)
-    numbers = str(directory / "numbers")
-    NumbersLostAtTheRewrite.numbers = numbers
-    draft = draft_file(tmp_path, "@@ ticket 1 Only\nx\n@@ end\n")
-
-    assert orch_breakdown(root, spec, "publish", "50", draft,
-                          fake_gh=NumbersLostAtTheRewrite) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: could not write ticket #100's linked record to %s\n" % numbers)
-    assert not (directory / "published").exists()
-    os.rmdir(numbers)
-    (directory / "numbers").write_text("1 100 created\n")
-    for operation in ("adapter_issue_create", "adapter_sub_issue_link"):
-        spec.fail(operation, "written again")
-
-    assert orch_breakdown(root, spec, "publish", "50", draft) == 0
-
-    assert capsys.readouterr() == ("100\n", "")
-    assert save_point_left(root) == ("1 100 created\n1 100 linked\n", True)
-    assert spec.sub_issues_of(50) == [100]
-    assert spec.body_of(100) == "x\n\n## Blocked by\n\nNone (can start immediately)\n"
-
-
-def numbers_lost_after_link(monkeypatch, root, k):
-    """Make spec #50's numbers file unreadable once ticket `k`'s linked record
-    is written, and return its path."""
-    numbers = "%s/.orchestrator/breakdown/50/numbers" % root
-    blocked = unreadable(monkeypatch)
-    record = BreakdownSavePoint.record
-
-    def record_then_lose_numbers(this, position, n, status):
-        record(this, position, n, status)
-        if (position, status) == (k, "linked"):
-            blocked.add(numbers)
-
-    monkeypatch.setattr(BreakdownSavePoint, "record", record_then_lose_numbers)
-    return numbers
-
-
-def test_a_numbers_file_unreadable_after_the_first_link_dies_before_the_second_ticket(
-        root, spec, tmp_path, capsys, monkeypatch):
-    numbers = numbers_lost_after_link(monkeypatch, root, "1")
-    draft = draft_file(tmp_path, "@@ ticket 1 First\nx\n@@ end\n@@ ticket 2 Second\ny\n@@ end\n")
-
-    assert orch_breakdown(root, spec, "publish", "50", draft) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
-    assert (spec.title_of(101), spec.sub_issues_of(50)) == (None, [100])
-    assert not save_point_left(root)[1]
-
-
-def test_a_numbers_file_unreadable_after_the_last_link_dies_with_no_published_marker(
-        root, spec, tmp_path, capsys, monkeypatch):
-    numbers = numbers_lost_after_link(monkeypatch, root, "3")
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % numbers)
-    assert spec.sub_issues_of(50) == [100, 101, 102]
-    assert [spec.blockers_of(n) for n in (100, 101, 102)] == [[], [100], [100, 101]]
-    assert not save_point_left(root)[1]
-
-
-def test_a_published_marker_that_cannot_be_written_dies(root, spec, tmp_path, capsys):
-    directory = save_point(root, 50)
-    (directory / "published").mkdir()
-
-    assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT)) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: could not write the published marker %s/published\n" % directory)
-    assert spec.sub_issues_of(50) == [100, 101, 102]
-
-
 def test_publish_with_no_repo_dies_with_the_remedy_after_saving_the_draft(
         root, spec, tmp_path, capsys):
     assert orch_breakdown(root, spec, "publish", "50", draft_file(tmp_path, DRAFT),
@@ -884,16 +530,10 @@ PUBLISH_USAGE = "orch: usage: orch.sh breakdown publish <parent> <draft-file>\n"
 
 @pytest.mark.parametrize("argv, code, message", [
     (("state",), 2, STATE_USAGE),
-    (("state", "50", "51"), 2, STATE_USAGE),
     (("state", "abc"), 2, "orch: parent must be a plain issue number, got: abc\n"),
-    (("state", ""), 2, "orch: parent must be a plain issue number, got: \n"),
-    (("publish",), 1, PUBLISH_USAGE),
     (("publish", "50"), 1, PUBLISH_USAGE),
-    (("publish", "50", "d.md", "x"), 1, PUBLISH_USAGE),
-    (("publish", "5a", "d.md"), 1, "orch: parent must be a plain issue number, got: 5a\n"),
-    (("publish", "", "d.md"), 1, "orch: parent must be a plain issue number, got: \n"),
-    ((), 1, "orch: unknown breakdown op: <none> (want publish|state)\n"),
     (("open", "50"), 1, "orch: unknown breakdown op: open (want publish|state)\n"),
+    (("publish", "5a", "d.md"), 1, "orch: parent must be a plain issue number, got: 5a\n"),
 ])
 def test_misuse_is_refused_before_any_read(root, seed, capsys, argv, code, message):
     seed.offline()

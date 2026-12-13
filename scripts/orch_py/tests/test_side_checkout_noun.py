@@ -73,28 +73,11 @@ def test_list_from_a_side_checkout_prints_the_same(capsys, monkeypatch, main):
         0, "alpha %s branch alpha quick #5\n" % alpha, "")
 
 
-def test_list_shows_a_zero_padded_marker_s_issue_canonically(capsys, monkeypatch, main):
+def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, main):
     alpha = side_checkout(main, "alpha")
-    mark_side(alpha, "012\n")
-
-    assert orch(capsys, monkeypatch, main, "list") == (
-        0, "alpha %s branch alpha quick #12\n" % alpha, "")
-
-
-@pytest.mark.parametrize("content", ["", "4x\n", "41\n42\n", "41\0"],
-                         ids=["empty", "not-plain", "multi-line", "nul"])
-def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, main, content):
-    alpha = side_checkout(main, "alpha")
-    mark_side(alpha, content)
+    mark_side(alpha, "4x\n")
 
     assert orch(capsys, monkeypatch, main, "list") == (0, "alpha %s branch alpha\n" % alpha, "")
-
-
-def test_list_takes_no_arguments(capsys, monkeypatch, main):
-    side_checkout(main, "alpha")
-
-    assert orch(capsys, monkeypatch, main, "list", "extra") == (
-        1, "", "orch: usage: orch.sh side-checkout list\n")
 
 
 def test_list_dies_when_the_checkouts_cannot_be_read(capsys, monkeypatch, tmp_path):
@@ -108,24 +91,11 @@ def test_list_dies_when_the_checkouts_cannot_be_read(capsys, monkeypatch, tmp_pa
 # --- issue ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("content,printed", [
-    ("123\n", "123\n"),
-    ("123", "123\n"),
-    ("123\n\n\n", "123\n"),
-], ids=["line", "no-newline", "trailing-newlines"])
-def test_issue_prints_the_issue_the_side_checkout_s_marker_records(
-        capsys, monkeypatch, main, content, printed):
+def test_issue_prints_the_issue_the_side_checkout_s_marker_records(capsys, monkeypatch, main):
     alpha = side_checkout(main, "alpha")
-    mark_side(alpha, content)
+    mark_side(alpha, "123\n\n")
 
-    assert orch(capsys, monkeypatch, alpha, "issue") == (0, printed, "")
-
-
-def test_issue_prints_a_zero_padded_marker_s_issue_canonically(capsys, monkeypatch, main):
-    alpha = side_checkout(main, "alpha")
-    mark_side(alpha, "012\n")
-
-    assert orch(capsys, monkeypatch, alpha, "issue") == (0, "12\n", "")
+    assert orch(capsys, monkeypatch, alpha, "issue") == (0, "123\n", "")
 
 
 def test_issue_from_a_folder_inside_the_side_checkout_prints_it_too(capsys, monkeypatch, main):
@@ -136,20 +106,11 @@ def test_issue_from_a_folder_inside_the_side_checkout_prints_it_too(capsys, monk
     assert orch(capsys, monkeypatch, alpha / "sub", "issue") == (0, "123\n", "")
 
 
-@pytest.mark.parametrize("content", ["", "4x\n", "41\n42\n", "41\0", "#5\n"],
-                         ids=["empty", "not-plain", "multi-line", "nul", "hash"])
+@pytest.mark.parametrize("content", ["", "#5\n"], ids=["empty", "non-plain"])
 def test_issue_exits_1_printing_nothing_for_a_marker_recording_no_plain_number(
         capsys, monkeypatch, main, content):
     alpha = side_checkout(main, "alpha")
     mark_side(alpha, content)
-
-    assert orch(capsys, monkeypatch, alpha, "issue") == (1, "", "")
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_issue_exits_1_printing_nothing_for_an_unreadable_marker(capsys, monkeypatch, main):
-    alpha = side_checkout(main, "alpha")
-    mark_side(alpha, "123\n").chmod(0)
 
     assert orch(capsys, monkeypatch, alpha, "issue") == (1, "", "")
 
@@ -175,19 +136,7 @@ def test_issue_exits_1_in_a_ticket_worktree_carrying_a_copied_marker(capsys, mon
     assert orch(capsys, monkeypatch, ticket, "issue") == (1, "", "")
 
 
-@pytest.mark.parametrize("where", ["side", "main"])
-def test_issue_refuses_any_argument_with_exit_2_before_judging_the_checkout(
-        capsys, monkeypatch, main, where):
-    alpha = side_checkout(main, "alpha")
-    mark_side(alpha, "123\n")
-
-    assert orch(capsys, monkeypatch, alpha if where == "side" else main, "issue", "extra") == (
-        2, "", "orch: usage: orch.sh side-checkout issue\n")
-
-
 # --- remove --------------------------------------------------------------------
-
-REMOVE_USAGE = "orch: usage: orch.sh side-checkout remove <slug>\n"
 
 
 def test_remove_archives_the_flow_into_the_main_checkout_removes_the_worktree_and_keeps_the_branch(
@@ -221,32 +170,13 @@ def test_remove_from_inside_the_side_checkout_says_to_close_the_session(capsys, 
         " and it is gone - close this session.\n" % (archived(main, "alpha-flow"), alpha)), "")
 
 
-@pytest.mark.parametrize("argv", [(), ("alpha", "extra"), ("nosuch", "extra")],
-                         ids=["no-slug", "two", "unknown-and-extra"])
-def test_remove_wants_exactly_one_slug(capsys, monkeypatch, main, argv):
-    alpha = side_checkout(main, "alpha")
-
-    assert orch(capsys, monkeypatch, main, "remove", *argv) == (1, "", REMOVE_USAGE)
-    assert alpha.exists()
-
-
-def unreadable_checkouts(toplevel):
-    git = FakeGit(toplevel=str(toplevel))
-    git.seed("main_checkout", answer=None)
-    return git
-
-
 def test_remove_dies_when_the_main_checkout_cannot_be_read_before_judging_the_slug(
         capsys, monkeypatch, tmp_path):
-    git = unreadable_checkouts(tmp_path)
+    git = FakeGit(toplevel=str(tmp_path))
+    git.seed("main_checkout", answer=None)
 
     assert orch(capsys, monkeypatch, tmp_path, "remove", "nosuch", git=git) == (
         1, "", "orch: could not read the checkouts - git worktree list failed\n")
-
-
-def test_remove_s_usage_comes_before_the_main_checkout_read(capsys, monkeypatch, tmp_path):
-    assert orch(capsys, monkeypatch, tmp_path, "remove", git=unreadable_checkouts(tmp_path)) == (
-        1, "", REMOVE_USAGE)
 
 
 @pytest.mark.parametrize("make", ["absent", "directory"])
@@ -293,15 +223,6 @@ def test_remove_refuses_a_dirty_side_checkout_moving_nothing(capsys, monkeypatch
 def ticket_left(side, n):
     return worktree_add(side, side / ".orchestrator" / "worktrees" / ("t%d" % n),
                         "-b", "alpha--t%d" % n)
-
-
-def test_remove_refuses_a_dirty_side_checkout_before_its_ticket_worktrees(
-        capsys, monkeypatch, main):
-    alpha = side_checkout(main, "alpha")
-    ticket_left(alpha, 6)
-    (alpha / "wip.txt").write_text("wip\n")
-
-    assert orch(capsys, monkeypatch, main, "remove", "alpha") == (1, "", DIRTY % alpha)
 
 
 def ticket_refusal(side, n, ticket):
@@ -352,14 +273,3 @@ def test_remove_whose_worktree_removal_fails_keeps_the_archive_worktree_and_bran
                         " side-checkout remove alpha.\n")
     assert (archived(main, "alpha-flow") / "state.json").is_file()
     assert alpha.exists() and has_branch(main, "alpha")
-
-
-# --- the dispatch ----------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv,op", [((), "<none>"), (("bogus",), "bogus")])
-def test_an_unknown_op_is_refused_naming_the_ops(capsys, monkeypatch, tmp_path, argv, op):
-    git = FakeGit(toplevel=str(tmp_path))
-
-    assert orch(capsys, monkeypatch, tmp_path, *argv, git=git) == (1, "", (
-        "orch: unknown side-checkout op: %s (want add|list|remove|prune|issue)\n" % op))

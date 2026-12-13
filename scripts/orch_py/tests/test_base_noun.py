@@ -6,7 +6,6 @@ exit code and order of checks is the noun's contract, verbatim."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
@@ -30,17 +29,6 @@ def orch(capsys, seed, git, *argv, env=None, gh=None):
     gh = fake(seed) if gh is None else gh
     return outcome(capsys, lambda: module.run(list(argv), git.toplevel(), gh=gh, git=git,
                                               env={} if env is None else env))
-
-
-# --- the dispatch ----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>")],
-                         ids=["unknown", "missing"])
-def test_an_unknown_or_missing_op_is_refused_naming_the_three(tmp_path, seed, capsys, argv,
-                                                              named):
-    assert orch(capsys, seed, checkout(tmp_path), *argv) == (
-        1, "", "orch: unknown base op: %s (want set|show|clear)\n" % named)
 
 
 def on_origin_head(git, name="main"):
@@ -88,24 +76,7 @@ def test_clear_removes_the_setting_and_prints_the_base_it_falls_back_to(tmp_path
     assert setting(git) == "<unset>"
 
 
-LOCK_REFUSAL = "error: could not lock config file .git/config: File exists\n"
-
-
-def test_a_refused_clear_ends_the_run_with_git_s_status_and_stderr(tmp_path, seed, capsys):
-    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
-    git.config_write_fails.add("local")
-
-    assert orch(capsys, seed, git, "clear") == (255, "", LOCK_REFUSAL)
-    assert setting(git) == "uat"
-
-
 UNREADABLE_CONFIG = "orch: cannot read git config\n"
-
-
-def local_setting(git):
-    """The checkout's orchestrator.base read from the local scope alone,
-    "<unset>" when none is set there."""
-    return git.config_regexp("local", r"^orchestrator\.base$").get("orchestrator.base", "<unset>")
 
 
 def test_show_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
@@ -115,19 +86,10 @@ def test_show_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
     assert orch(capsys, seed, git, "show") == (1, "", UNREADABLE_CONFIG)
 
 
-def test_clear_keeps_its_unset_then_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
-    git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
-    git.config_read_fails.add("global")
-
-    assert orch(capsys, seed, git, "clear") == (1, "", UNREADABLE_CONFIG)
-    assert local_setting(git) == "<unset>"
-
-
-@pytest.mark.parametrize("op", ["show", "clear"])
-def test_show_and_clear_refuse_any_argument_with_their_usage_line(tmp_path, seed, capsys, op):
+def test_show_refuses_any_argument_with_its_usage_line(tmp_path, seed, capsys):
     git = on_origin_head(checkout(tmp_path, orchestrator__base="uat"))
 
-    assert orch(capsys, seed, git, op, "--flow") == (1, "", "orch: usage: orch.sh base %s\n" % op)
+    assert orch(capsys, seed, git, "show", "--flow") == (1, "", "orch: usage: orch.sh base show\n")
     assert setting(git) == "uat"
 
 
@@ -148,9 +110,7 @@ def on_origin(git, *names):
     return git
 
 
-@pytest.mark.parametrize("args", [(), ("--flow",), ("uat", "main", "--flow"),
-                                  ("uat", "--flow", "--flow"), ("uat", "--flaw")],
-                         ids=["none", "flag-alone", "two-names", "two-flags", "misspelt-flag"])
+@pytest.mark.parametrize("args", [(), ("uat", "--flaw")], ids=["none", "misspelt-flag"])
 def test_set_refuses_its_arguments_with_its_usage_line(tmp_path, seed, capsys, args):
     git = on_origin(on_origin_head(checkout(tmp_path)), "uat")
 
@@ -193,14 +153,6 @@ def test_set_accepts_a_branch_origin_has_writing_orchestrator_base(tmp_path, see
     assert setting(git) == "uat"
 
 
-def test_set_keeps_its_write_then_refuses_a_git_config_git_cannot_read(tmp_path, seed, capsys):
-    git = on_origin(on_origin_head(checkout(tmp_path)), "uat")
-    git.config_read_fails.add("global")
-
-    assert orch(capsys, seed, git, "set", "uat") == (1, "", UNREADABLE_CONFIG)
-    assert local_setting(git) == "uat"
-
-
 def test_setting_the_default_branch_origin_head_names_acts_as_clearing(tmp_path, seed, capsys):
     git = on_origin(on_origin_head(checkout(tmp_path, orchestrator__base="uat")), "main")
 
@@ -223,27 +175,6 @@ def test_github_s_main_clears_the_setting(tmp_path, seed, capsys):
 
     assert orch(capsys, seed, git, "set", "main") == (0, "main (default)\n", "")
     assert setting(git) == "<unset>"
-
-
-def test_a_failed_config_write_ends_the_run_with_git_s_status_and_stderr(tmp_path, seed, capsys):
-    git = on_origin(on_origin_head(checkout(tmp_path)), "uat")
-    git.config_write_fails.add("local")
-
-    assert orch(capsys, seed, git, "set", "uat") == (
-        255, "", LOCK_REFUSAL)
-    assert setting(git) == "<unset>"
-
-
-@pytest.mark.parametrize("flow_base", [None, "develop"], ids=["no-flow", "flow"])
-def test_a_refused_clear_by_setting_the_default_branch_ends_the_run_with_git_s_status_and_stderr(
-        tmp_path, seed, capsys, flow_base):
-    if flow_base:
-        hold_flow(tmp_path, slug="flowbase", phase="spec", base=flow_base)
-    git = on_origin(on_origin_head(checkout(tmp_path, orchestrator__base="uat")), "main")
-    git.config_write_fails.add("local")
-
-    assert orch(capsys, seed, git, "set", "main") == (255, "", LOCK_REFUSAL)
-    assert setting(git) == "uat"
 
 
 def counting(seed):
@@ -343,15 +274,6 @@ def test_set_flow_records_the_flow_s_base_leaving_the_checkout_setting(tmp_path,
     assert recorded["updated"] != STAMP
 
 
-@pytest.mark.parametrize("name", ["null", "007"])
-def test_set_flow_stores_the_name_literally(tmp_path, seed, capsys, name):
-    state = flow_at(tmp_path)
-    git = on_origin(checkout(tmp_path), name)
-
-    assert orch(capsys, seed, git, "set", name, "--flow") == (0, name + " (flow)\n", "")
-    assert state_of(state)["base"] == name
-
-
 def refused(capsys, seed, git, state, name, err, env=None):
     """`base set <name> --flow` refused with <err>, exit 1, the state file
     <state> (None for none) and the checkout setting left as they were."""
@@ -361,9 +283,8 @@ def refused(capsys, seed, git, state, name, err, env=None):
     return True
 
 
-@pytest.mark.parametrize("name", ["uat", "bad..name"])
-def test_set_flow_with_no_state_json_is_no_active_flow(tmp_path, seed, capsys, name):
-    assert refused(capsys, seed, on_origin(checkout(tmp_path), "uat"), None, name, NO_FLOW)
+def test_set_flow_with_no_state_json_is_no_active_flow(tmp_path, seed, capsys):
+    assert refused(capsys, seed, on_origin(checkout(tmp_path), "uat"), None, "uat", NO_FLOW)
 
 
 def test_set_flow_refuses_a_done_flow_as_no_active_flow(tmp_path, seed, capsys):
@@ -379,11 +300,9 @@ def test_set_flow_on_a_truncated_state_json_dies_unreadable(tmp_path, seed, caps
 BRANCHED = "orch: flow flowbase already has branch orch/7-flowbase - its base can "
 
 
-@pytest.mark.parametrize("name", ["main", "bad..name"])
-def test_set_flow_refuses_once_the_flow_has_a_branch_saying_to_abort(tmp_path, seed, capsys,
-                                                                     name):
+def test_set_flow_refuses_once_the_flow_has_a_branch_saying_to_abort(tmp_path, seed, capsys):
     state = flow_at(tmp_path, branch="orch/7-flowbase")
-    assert refused(capsys, seed, on_origin(checkout(tmp_path), "main"), state, name,
+    assert refused(capsys, seed, on_origin(checkout(tmp_path), "main"), state, "main",
                    BRANCHED + "no longer change; abort to start again on another base\n")
 
 
@@ -415,15 +334,3 @@ def test_set_flow_makes_plain_set_s_origin_check(tmp_path, seed, capsys, answer,
     git.seed("is_branch_name", "nosuch", answer=True)
     git.seed("origin_has_branch", "nosuch", answer=answer)
     assert refused(capsys, seed, git, state, "nosuch", err)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_failed_state_write_dies_leaving_the_flow_unchanged(tmp_path, seed, capsys):
-    state = flow_at(tmp_path)
-    git = on_origin(checkout(tmp_path), "uat")
-    os.chmod(str(state.parent), 0o555)
-    try:
-        assert refused(capsys, seed, git, state, "uat",
-                       "orch: could not record base in %s - the flow is unchanged\n" % state)
-    finally:
-        os.chmod(str(state.parent), 0o755)

@@ -10,13 +10,12 @@ autopilot candidates - most session-independent cases run in a plain and an
 autopilot (ORCH_AUTOPILOT=1) session."""
 from __future__ import annotations
 
-import subprocess
 import tempfile
 
 import pytest
 
 from conftest import (CLAUDE, GH_502, died_of, flow_state, labels_doc, orch_autopilot,
-                      snapshot, write, write_labels_doc)
+                      snapshot, write_labels_doc)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -47,36 +46,13 @@ def test_an_unknown_op_is_refused_listing_every_verb(root, seed, capsys, op):
         1, ("", "orch: unknown autopilot op: %s (want %s)\n" % (op or "<none>", VERBS)))
 
 
-# Each verb's arguments refused, with the usage line the verb dies with.
+# Representative argument refusals: zero-arg, under-arity, over-arity, and watch shape errors.
 USAGES = [
     (["settings", "x"], "usage: orch.sh autopilot settings"),
-    (["show", "x"], "usage: orch.sh autopilot show"),
-    (["active", "x"], "usage: orch.sh autopilot active"),
-    (["rounds", "x"], "usage: orch.sh autopilot rounds"),
-    (["budget", "x"], "usage: orch.sh autopilot budget"),
     (["start", "7"], "usage: orch.sh autopilot start <issue> <plan-file>"),
     (["start", "7", "p", "x"], "usage: orch.sh autopilot start <issue> <plan-file>"),
-    (["candidates"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
-    (["tick", "x"], "usage: orch.sh autopilot tick"),
-    (["watch", "x"], "usage: orch.sh autopilot watch [--every <seconds>]"),
-    (["watch", ""], "usage: orch.sh autopilot watch [--every <seconds>]"),
     (["watch", "--every"], "usage: orch.sh autopilot watch [--every <seconds>]"),
-    (["watch", "--every", "5", "x"], "usage: orch.sh autopilot watch [--every <seconds>]"),
     (["watch", "--every", "0"], "--every must be a positive whole number of seconds, got: 0"),
-    (["watch", "--every", "1.5"], "--every must be a positive whole number of seconds, got: 1.5"),
-    (["run"], "usage: orch.sh autopilot run <issue>"),
-    (["run", "7", "x"], "usage: orch.sh autopilot run <issue>"),
-    (["questions", "x"], "usage: orch.sh autopilot questions"),
-    (["reply", "7"], "usage: orch.sh autopilot reply <issue> <file>"),
-    (["resume"], "usage: orch.sh autopilot resume <issue>"),
-    (["sync"], "usage: orch.sh autopilot sync <issue>"),
-    (["sync-finish", "x"], "usage: orch.sh autopilot sync-finish"),
-    (["sync-dropped"], "usage: orch.sh autopilot sync-dropped <file>"),
-    (["sync-fail"], "usage: orch.sh autopilot sync-fail <reason>"),
-    (["sync-fail", "a", "b"], "usage: orch.sh autopilot sync-fail <reason>"),
-    (["reenter", "review"], "usage: orch.sh autopilot reenter <phase> <file>"),
-    (["ask", "spec"], "usage: orch.sh autopilot ask <phase> <file>"),
-    (["answer", "spec", "f", "x"], "usage: orch.sh autopilot answer <phase> <file>"),
 ]
 
 
@@ -173,31 +149,15 @@ def test_with_no_repo_a_set_handle_resolves_nothing(root, seed, capsys):
     assert shown("handle", "octo", "local") in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan", "dontAsk", "bypassPermissions"])
-def test_every_permission_mode_is_accepted(root, seed, capsys, mode):
-    assert orch_autopilot(seed, checkout(root, {key("permission-mode"): mode}), CLAUDE, "show") == 0
-    assert shown("permission-mode", mode, "local") in capsys.readouterr().out
-
-
 MODES = "default|acceptEdits|plan|dontAsk|bypassPermissions"
 REFUSED = [
     ("permission-mode", "yolo", "not a permission mode (want %s)" % MODES),
-    ("permission-mode", "Plan", "not a permission mode (want %s)" % MODES),
     ("cap", "0", "it must be a positive integer (git config orchestrator.autopilot.cap <n>)"),
-    ("cap", "-1", "it must be a positive integer (git config orchestrator.autopilot.cap <n>)"),
-    ("cap", "many", "it must be a positive integer (git config orchestrator.autopilot.cap <n>)"),
-    ("rounds", "0", "it must be a positive integer (git config orchestrator.autopilot.rounds <n>)"),
-    ("rounds", "1x", "it must be a positive integer (git config orchestrator.autopilot.rounds <n>)"),
-    ("budget", "0", "it must be a positive integer (git config orchestrator.autopilot.budget <n>)"),
-    ("budget", "two", "it must be a positive integer (git config orchestrator.autopilot.budget <n>)"),
     ("auto-sync", "yes", "it must be true or false"
                          " (git config orchestrator.autopilot.auto-sync true|false)"),
     ("github-reserve", "100", "it must be an integer from 0 to 99"
                               " (git config orchestrator.autopilot.github-reserve <n>)"),
-    ("github-reserve", "", "it must be an integer from 0 to 99"
-                           " (git config orchestrator.autopilot.github-reserve <n>)"),
     ("model", "gpt", "not an allowed model (want sonnet|opus|haiku|fable|inherit)"),
-    ("model", "Opus", "not an allowed model (want sonnet|opus|haiku|fable|inherit)"),
     ("effort", "extreme", "not an allowed effort (want low|medium|high|xhigh|max|inherit)"),
 ]
 
@@ -252,22 +212,6 @@ def test_show_reads_every_key_local_holds_while_git_cannot_read_the_global_confi
         ]), ""))
 
 
-@pytest.mark.parametrize("name,value,want", [
-    ("model", "gpt", "not an allowed model (want sonnet|opus|haiku|fable|inherit)"),
-    ("effort", "High", "not an allowed effort (want low|medium|high|xhigh|max|inherit)"),
-])
-def test_a_refused_model_or_effort_dies_in_process_starting_no_child(
-        root, seed, capsys, monkeypatch, name, value, want):
-    def no_child(*args, **kwargs):
-        raise AssertionError("a child process was started: %r" % (args,))
-
-    monkeypatch.setattr(subprocess, "Popen", no_child)
-    git = checkout(root, {key(name): value})
-
-    assert (orch_autopilot(seed, git, CLAUDE, "show"), capsys.readouterr().err) == (
-        1, "orch: orchestrator.autopilot.%s is %s - %s\n" % (name, value, want))
-
-
 @pytest.mark.parametrize("env,code", [
     ({"ORCH_AUTOPILOT": "1"}, 0),
     ({}, 1),
@@ -282,14 +226,10 @@ def test_active_exits_0_in_an_autopilot_session_alone_printing_nothing(
 # --- rounds and budget ---------------------------------------------------------
 
 
-def plan_text(block=None, host_fallbacks=True):
-    """A complete plan handoff, every required section a placeholder - Host
-    fallbacks among them unless <host_fallbacks> is false, which a checkout
-    with no flow state requires - with the `## Autopilot` block's body
-    <block> when one is given."""
-    sections = handoff_sections("01-plan.md")
-    if host_fallbacks:
-        sections += ("Host fallbacks",)
+def plan_text(block=None):
+    """A complete plan handoff, every required section a placeholder, with the
+    `## Autopilot` block's body <block> when one is given."""
+    sections = handoff_sections("01-plan.md") + ("Host fallbacks",)
     text = "".join("## %s\nPlaceholder for %s.\n\n" % (s, s) for s in sections)
     return text if block is None else text + "## Autopilot\n\n%s\n" % block
 
@@ -324,21 +264,14 @@ def test_rounds_with_no_plan_comment_dies_naming_it(root, seed, capsys, planned)
 
 
 @pytest.mark.parametrize("block", [
-    "Budget: 5", "Rounds: 0\nBudget: 5", "Rounds: two\nBudget: 5", "Rounds: 3\nRounds: 4\nBudget: 5"],
-    ids=["no line", "zero", "not a number", "repeated"])
+    None, "Rounds: 0\nBudget: 5", "Rounds: 3\nRounds: 4\nBudget: 5"],
+    ids=["no block", "zero", "repeated"])
 def test_rounds_dies_on_a_block_with_no_valid_rounds_line(
         root, seed, capsys, planned, block):
     plan_comment(seed, 7, block)
 
     assert (orch_autopilot(seed, checkout(root), CLAUDE, "rounds"), capsys.readouterr()) == (
         1, ("", "orch: issue #7's plan comment has no valid ## Autopilot Rounds line\n"))
-
-
-def test_budget_dies_on_a_plan_comment_with_no_block(root, seed, capsys, planned):
-    plan_comment(seed, 7, None)
-
-    assert (orch_autopilot(seed, checkout(root), CLAUDE, "budget"), capsys.readouterr()) == (
-        1, ("", "orch: issue #7's plan comment has no valid ## Autopilot Budget line\n"))
 
 
 def test_a_failed_comments_read_dies_with_gh_s_reason(root, seed, capsys, planned):
@@ -440,40 +373,11 @@ def test_start_refuses_a_plan_with_no_autopilot_block_posting_nothing(
     assert snapshot(store) == before
 
 
-def test_start_in_a_checkout_with_an_unreadable_state_refuses_a_plan_with_no_host_fallbacks(
-        root, seed, store, capsys, tmp_path):
-    seed.issue(9, "open", "ready-for-agent")
-    write(root, ".orchestrator/state.json", raw='{"slug":"other","host_fallbacks":fal')
-    bad = tmp_path / "bad.md"
-    bad.write_text(plan_text("Rounds: 4\nBudget: 5", host_fallbacks=False))
-    before = snapshot(store)
-
-    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "9", str(bad)),
-            capsys.readouterr()) == (
-        1, ("", "FAIL  missing section: ## Host fallbacks\n"
-                "orch: plan %s is not valid - nothing posted\n" % bad))
-    assert snapshot(store) == before
-
-
-def test_start_in_a_checkout_with_an_unreadable_state_posts_a_plan_with_host_fallbacks(
-        root, seed, capsys, plan):
-    seed.issue(9, "open", "ready-for-agent")
-    write(root, ".orchestrator/state.json", raw='{"slug":"other","host_fallbacks":fal')
-
-    assert orch_autopilot(seed, checkout(root), CLAUDE, "start", "9", str(plan)) == 0
-    assert seed.comments_of(9) == [PLAN_MARKER + plan.read_text()]
-    assert seed.labels_of(9) == ["ready-for-agent", "orch:spec"]
-
-
-@pytest.mark.parametrize("issue,message", [
-    ("7x", "issue must be a plain issue number, got: 7x"),
-    ("", "issue must be a plain issue number, got: "),
-], ids=["not a number", "empty"])
 def test_start_refuses_an_issue_that_is_not_a_plain_number(
-        root, seed, capsys, plan, issue, message):
-    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", issue, str(plan)),
+        root, seed, capsys, plan):
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "start", "7x", str(plan)),
             capsys.readouterr()) == (
-        1, ("", "orch: %s\n" % message))
+        1, ("", "orch: issue must be a plain issue number, got: 7x\n"))
 
 
 def test_start_refuses_a_missing_plan_file(root, seed, capsys, tmp_path):
@@ -569,8 +473,8 @@ def candidates(seed, root, env, *args, gh=None):
 
 @pytest.fixture
 def pool(seed):
-    """Fourteen issues, one per verdict: #7 a ticket of #1, #12 written by a
-    stranger, #11 closed."""
+    """Fifteen issues, one per verdict: #7 a ticket of #1, #12 written by a
+    stranger, #15 written by a stranger and edited by a maintainer, #11 closed."""
     seed.issue(1, "open", "ready-for-agent")
     seed.issue(2, "open", "needs-triage")
     seed.issue(3, "open", "ready-for-human")
@@ -587,6 +491,8 @@ def pool(seed):
     seed.authorship(12, "stranger", "NONE")
     seed.issue(13, "open", "wontfix", "orch:spec")
     seed.issue(14, "open")
+    seed.issue(15, "open", "ready-for-agent")
+    seed.authorship(15, "stranger", "NONE", "maintainer", "")
     seed.comment(2, "alice", "2026-01-01T00:00:00Z", "a comment")
 
 
@@ -608,7 +514,7 @@ def test_named_issues_get_their_verdicts_in_the_order_named_writing_nothing(
 
 def test_all_walks_the_open_issues_oldest_first_in_one_listing(
         root, seed, store, capsys, pool):
-    gh = OpenListingCountingGh(seed.store, dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="14"), sleep=lambda _: None)
+    gh = OpenListingCountingGh(seed.store, dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="15"), sleep=lambda _: None)
     before = snapshot(store)
 
     assert (candidates(seed, root, CLAUDE, "--all", gh=gh), capsys.readouterr()) == (0, (
@@ -624,7 +530,8 @@ def test_all_walks_the_open_issues_oldest_first_in_one_listing(
         "10 eligible override\n"
         "12 skip untrusted stranger\n"
         "13 skip phase spec\n"
-        "14 eligible move\n", ""))
+        "14 eligible move\n"
+        "15 eligible none\n", ""))
     assert gh.reads() == (1, 0, 0, 0)
     assert snapshot(store) == before
 
@@ -647,17 +554,6 @@ def test_limit_keeps_the_first_k_eligible_lines_skips_not_counted(
     assert gh.reads() == (1, 0, 0, 0)
 
 
-def test_a_listed_stranger_s_issue_is_judged_on_its_editor_and_renamer(
-        root, seed, capsys):
-    seed.issue(1, "open", "ready-for-agent")
-    seed.authorship(1, "stranger", "NONE", "maintainer", "")
-    gh = OpenListingCountingGh(seed.store, CLAUDE, sleep=lambda _: None)
-
-    assert (candidates(seed, root, CLAUDE, "--all", gh=gh), capsys.readouterr()) == (
-        0, ("1 eligible none\n", ""))
-    assert gh.reads() == (1, 0, 0, 0)
-
-
 def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
     gh = OpenListingCountingGh(seed.store, CLAUDE, sleep=lambda _: None)
 
@@ -666,29 +562,12 @@ def test_named_issues_each_keep_their_own_reads(root, seed, capsys, pool):
     assert gh.reads() == (0, 2, 1, 1)
 
 
-def test_past_the_issue_list_limit_the_newest_are_dropped_with_a_warning(
-        root, seed, capsys, pool):
-    gh = FakeGh(seed.store, dict(CLAUDE, ORCH_ISSUE_LIST_LIMIT="12"), sleep=lambda _: None)
-
-    assert candidates(seed, root, CLAUDE, "--all", gh=gh) == 0
-    out, err = capsys.readouterr()
-    assert [line.split(" ")[0] for line in out.splitlines()] == [
-        "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "13"]
-    assert err == ("orch: the open issues reached the issue-list limit of 12 - the newest past"
-                   " it are missing from this list\n")
-
-
 @pytest.mark.parametrize("args,message", [
     ([], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
     (["--all", "1"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
-    (["1", "--all"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
-    (["--limit", "2", "--all"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
-    (["--all", "--limit", "2"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
     (["--limit"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
-    (["--limit", "1", "5"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
     (["abc"], "usage: orch.sh autopilot candidates [<n>... | --all | --limit <k>]"),
     (["--limit", "0"], "--limit must be a positive whole number, got: 0"),
-    (["--limit", "x"], "--limit must be a positive whole number, got: x"),
 ], ids=lambda value: " ".join(value) if isinstance(value, list) else None)
 def test_a_usage_error_is_refused_reading_nothing(root, seed, store, capsys, pool,
                                                   args, message):

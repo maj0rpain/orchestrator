@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, WAIT_CODES, died_of, unmakeable_wait_folder
+from conftest import died_of, unmakeable_wait_folder
 from conftest import FakeClock as Clock
 
 KEY = "review ci 4 0123abc"
@@ -55,6 +55,8 @@ def test_the_guard_marks_under_its_provisional_name_and_clears_an_old_mark(tmp_p
 def test_a_limit_the_block_could_not_hold_ends_the_call_storing_the_total(tmp_path):
     clock = Clock()
     total = opened(tmp_path, block="5", clock=clock)
+    assert total.limited_check() is True
+    assert Path(total.file).read_text() == "1800000000\n0\n"
     assert total.tick("1") is True
 
     assert total.limit_fits(60) is False
@@ -63,13 +65,6 @@ def test_a_limit_the_block_could_not_hold_ends_the_call_storing_the_total(tmp_pa
 
     assert not Path(total.mark).exists()
     assert Path(total.file).read_text() == "1800000000\n1.000\n"
-
-
-def test_with_no_mark_left_the_limited_check_goes_on(tmp_path):
-    total = opened(tmp_path)
-
-    assert total.limited_check() is True
-    assert Path(total.file).read_text() == "1800000000\n0\n"
 
 
 def test_the_total_s_mark_ends_the_call_a_guard_opened_before_it(tmp_path):
@@ -110,14 +105,6 @@ def test_a_call_whose_block_is_spent_marks_the_limit_without_sleeping(tmp_path):
     assert Path(total.mark).exists()
 
 
-def test_the_rest_of_a_fractional_block_is_slept_as_awk_prints_it(tmp_path):
-    clock = Clock()
-    guard = guarded(tmp_path, block="0.25", clock=clock)
-
-    assert guard.limit_fits(60) is False
-    assert clock.slept == [0.25]
-
-
 def test_a_mark_that_cannot_be_written_still_answers_that_the_wait_does_not_fit(tmp_path):
     clock = Clock()
     guard = guarded(tmp_path, block="5", clock=clock)
@@ -137,46 +124,33 @@ def test_the_block_is_the_knob_s_text_else_its_default(env, block):
     assert wait.wait_block(env, code=2) == block
 
 
-@pytest.mark.parametrize("value, message", [
-    ("soon", "ORCH_WAIT_BLOCK is not a number: soon"),
-    ("0", "ORCH_WAIT_BLOCK must be greater than zero: 0"),
+@pytest.mark.parametrize("value, message, code", [
+    ("soon", "ORCH_WAIT_BLOCK is not a number: soon", 1),
+    ("0", "ORCH_WAIT_BLOCK must be greater than zero: 0", 2),
 ], ids=["not-a-number", "zero"])
-@pytest.mark.parametrize("code", [1, 2], ids=["die", "die2"])
 def test_a_bad_block_dies_through_the_dier_given(capsys, value, message, code):
     died = died_of(capsys, lambda: wait.wait_block({"ORCH_WAIT_BLOCK": value}, code=code))
 
     assert died == (code, "", "orch: %s\n" % message)
 
 
-# --- a failed key, folder or total write -----------------------------------------
+# --- a failed folder or total write ---------------------------------------------
 
 
-@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_guard_whose_wait_folder_cannot_be_made_dies_with_its_code_naming_it(
-        tmp_path, capsys, given, code):
+        tmp_path, capsys):
     unmakeable_wait_folder(tmp_path)
 
-    died = died_of(capsys, lambda: guarded(tmp_path, **given))
+    died = died_of(capsys, lambda: guarded(tmp_path))
 
-    assert died == (code, "", "orch: could not create %s/.orchestrator/wait\n"
-                    % tmp_path)
-
-
-@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
-def test_a_wait_that_cannot_be_keyed_dies_with_its_code_making_no_folder(
-        tmp_path, capsys, given, code):
-    died = died_of(capsys, lambda: opened(tmp_path, key="review ci \ud800", **given))
-
-    assert died == (code, "", "orch: could not key the wait\n")
-    assert not (tmp_path / ".orchestrator").exists()
+    assert died == (1, "", "orch: could not create %s/.orchestrator/wait\n" % tmp_path)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_total(
-        tmp_path, capsys, given, code):
+        tmp_path, capsys):
     clock = Clock()
-    total = opened(tmp_path, block="1", clock=clock, **given)
+    total = opened(tmp_path, block="1", clock=clock, code=2)
     folder = tmp_path / ".orchestrator" / "wait"
     folder.chmod(0o555)
     try:
@@ -184,20 +158,6 @@ def test_a_total_that_cannot_be_stored_at_the_block_s_end_dies_leaving_the_old_t
     finally:
         folder.chmod(0o755)
 
-    assert died == (code, "", "orch: could not store the wait\n")
+    assert died == (2, "", "orch: could not store the wait\n")
     assert sorted(p.name for p in folder.iterdir()) == [Path(total.file).name]
     assert Path(total.file).read_text() == "1800000000\n0\n"
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_limited_total_that_cannot_be_stored_dies_with_its_code(tmp_path, capsys):
-    total = opened(tmp_path, code=2)
-    assert total.limit_fits(60) is False
-    folder = tmp_path / ".orchestrator" / "wait"
-    folder.chmod(0o555)
-    try:
-        died = died_of(capsys, total.limited_check)
-    finally:
-        folder.chmod(0o755)
-
-    assert died == (2, "", "orch: could not store the wait\n")

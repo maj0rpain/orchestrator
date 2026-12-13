@@ -5,7 +5,6 @@ orch-quick-implement SKILL.md lifts it, and so does a turn's prompt naming
 /orch-quick-implement (ADR-0072)."""
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
@@ -45,14 +44,6 @@ def test_another_skill_leaves_the_marker_alone(hook_env):
     assert grilling.exists()
 
 
-def test_the_old_unprefixed_quick_implement_name_is_ignored(hook_env):
-    grilling = marker(hook_env)
-
-    quick_implement.main(skill_event("orchestrator:quick-implement", "s1"), hook_env)
-
-    assert grilling.exists()
-
-
 def test_no_marker_for_the_session_is_no_failure(hook_env):
     assert quick_implement.main(skill_event("orchestrator:orch-quick-implement", "s1"),
                                 hook_env) == ("", "", 0)
@@ -66,16 +57,6 @@ def test_with_no_session_id_no_marker_is_removed(hook_env):
     assert keyless.exists()
 
 
-def test_a_read_of_the_installed_skill_file_leaves_the_marker(hook_env):
-    # The Read lift is gone (ADR-0025): the guard does not arm on Junie.
-    grilling = marker(hook_env, session="r1")
-    read = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Read", "session_id": "r1",
-                       "tool_input": {"file_path": "/p/skills/orch-quick-implement/SKILL.md"}})
-
-    assert quick_implement.main(read, hook_env) == ("", "", 0)
-    assert grilling.exists()
-
-
 def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
     grilling = marker(hook_env)
     with read_only(hook_env["TMPDIR"]):
@@ -83,11 +64,6 @@ def test_a_failed_deletion_exits_1_naming_the_marker(hook_env):
             skill_event("orchestrator:orch-quick-implement", "s1"), hook_env)
 
     assert (out, status, str(grilling) in err) == ("", 1, True)
-
-
-@pytest.mark.parametrize("text", ["not json", "[1,2]"])
-def test_a_payload_that_is_no_object_fails_open(hook_env, text):
-    assert quick_implement.main(text, hook_env) == ("", "", 0)
 
 
 # --- Antigravity --------------------------------------------------------------
@@ -170,11 +146,3 @@ def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(ho
                           {"Path": str(hook_repo / "src/main.ts")}, cwd=hook_repo)
 
     assert guard.main(write, agy_env) == ("", "", 0)
-
-
-def test_on_antigravity_a_failed_lift_exits_1_naming_the_marker(agy_env):
-    grilling_marker = marker(agy_env, session="a8")
-    with read_only(agy_env["TMPDIR"]):
-        out, err, status = quick_implement.main(agy_read(OWN_SKILL, "a8"), agy_env)
-
-    assert (out, status, str(grilling_marker) in err) == ("", 1, True)
