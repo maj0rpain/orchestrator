@@ -25,8 +25,12 @@ it has none.
   baseline and the Zen of Python.
 - **Unreadable**: a declaration with no entries, an entry naming a missing
   file, a `#Heading` that matches no heading or several, a path that leaves
-  the repo, or a root file or a document the crawl reads that exists but
-  cannot be read stops the review with a message naming the cause.
+  the repo, or a root file or a document the resolution reads that exists
+  but cannot be read stops the review with a message naming the cause. It
+  reads the root files up to and including the first that declares
+  `Standards:` - a root file after it is never read - and, with no
+  declaration, the root files and the documents they point to (hop 1); a
+  document those point to (hop 2) is listed but never read.
 - **Doctor line**: "Standards declared in ...", or "no Standards: declaration
   - the list is crawled ...", or "no Standards: declaration and nothing to
   crawl - the reviewers apply the smell baseline and the Zen of Python", or a

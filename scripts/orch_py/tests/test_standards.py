@@ -5,7 +5,8 @@ wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
 a checkout with nothing to crawl, every declared-entry refusal and the
 no-entries rejection, a root file or hop-1 document that cannot be read
-rejected naming it, a rejection coming back as a value rather than a death.
+rejected naming it, a hop-2 one listed and rejecting nothing, a rejection
+coming back as a value rather than a death.
 Last, the import graph, checked by what a fresh interpreter prints and the
 modules it leaves loaded: the Standards module and doctor's loading without
 the review noun, and doctor's Standards check running without it. The other
@@ -151,6 +152,16 @@ def test_an_unreadable_hop_1_document_rejects_the_crawl_naming_the_first_met(
 
     assert standards_resolution(str(tmp_path)) == Resolution(
         "", [], Rejected(None, "could not read %s/docs/a.md" % tmp_path, unreadable="docs/a.md"))
+
+
+def test_an_unreadable_hop_2_document_is_listed_and_rejects_nothing(tmp_path, monkeypatch):
+    write(tmp_path, "CLAUDE.md", "See `docs/a.md`.")
+    write(tmp_path, "docs/a.md", "Then `docs/c.md`.")
+    write(tmp_path, "docs/c.md", raw="")
+    unreadable(monkeypatch, "%s/docs/c.md" % tmp_path)
+
+    assert standards_resolution(str(tmp_path)) == Resolution(
+        "", ["CLAUDE.md", "docs/a.md", "docs/c.md"], None)
 
 
 def test_a_root_file_made_unreadable_after_the_declaration_search_rejects_the_crawl(

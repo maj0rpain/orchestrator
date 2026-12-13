@@ -10,10 +10,14 @@ The resolution takes a `Standards:` declaration in the root files when one
 exists, each entry checked (standards_declared), else the two-hop crawl of
 the .md paths the root files mention (standards_mentions), over the one
 paragraph parse (standards_paragraphs). A declaration it rejects, or a root
-file or crawled document that exists but cannot be read, comes back as a
-Rejected record carrying the entry it stopped at, the file it could not read
-and the reason - a file that cannot be read is never read as an empty one;
-nothing here dies, so each caller chooses how to report it.
+file or crawled document it reads that exists but cannot be read, comes back
+as a Rejected record carrying the entry it stopped at, the file it could not
+read and the reason - a file that cannot be read is never read as an empty
+one; nothing here dies, so each caller chooses how to report it. The files
+it reads are the root files the declaration search reads, up to and including
+the first that declares `Standards:` - a root file after it is never read -
+and, with no declaration, the root files and hop-1 documents the crawl reads;
+a hop-2 document is listed but never read.
 """
 from __future__ import annotations
 
@@ -242,9 +246,12 @@ def standards_resolution(root: str) -> Resolution:
     the .md paths they mention, then the ones those mention: two hops, never
     a third, each path listed once at its first place and only when it lies
     inside the repo. A declaration's entries are listed as written, in
-    order, duplicates included; the first entry rejected ends it. The first
-    root file or hop-1 document that exists but cannot be read ends it too,
-    rejected naming that file; a hop-2 document is listed but never read."""
+    order, duplicates included; the first entry rejected ends it. The
+    declaration search reads the root files up to and including the first
+    that declares `Standards:`, never a root file after it; with no
+    declaration, the crawl reads the root files and hop-1 documents. The
+    first of those files that exists but cannot be read ends it too, rejected
+    naming that file; a hop-2 document is listed but never read."""
     listed: List[str] = []
     for names in ROOT_FILES:
         listed = [name for name in names if standards_inside(root, name)]
