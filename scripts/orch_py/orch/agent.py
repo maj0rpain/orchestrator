@@ -1110,9 +1110,9 @@ _JUNIE_EXEC_RE = re.compile(
 _JUNIE_LAST_NAME_RE = re.compile(
     r".*custom_agent_(orch-[A-Za-z0-9-]*)_[0-9]* with parameters"
 )
-_JUNIE_UNRECOGNIZED_RE = re.compile(r".*Unrecognized 'model' value '([^']*)'")
-# The same phrase at every start position, overlapping ones included: a
-# plain match would miss one starting inside an earlier one's value.
+# Junie's unrecognised-model phrase at every start position, overlapping ones
+# included: a plain match would miss one starting inside an earlier one's
+# value.
 _JUNIE_UNRECOGNIZED_AT_RE = re.compile(r"(?=Unrecognized 'model' value '([^']*)')")
 _JUNIE_ALLOWED_NAMES_RE = re.compile(r".*(Allowed LLM names:.*)")
 
@@ -1250,8 +1250,9 @@ def _check_junie_session(
     session for <root>, read from <home>/.junie/sessions/index.jsonl with
     stdlib json (no jq dependency) and the newest of <logs> naming it.
     Returns the lines of the newest of <logs> when it searched them, so the
-    unrecognised-model check never reads that log again; None when it read
-    no log."""
+    unrecognised-model check never reads that log again - none when that log
+    could not be read or there was none; None when it did not search the
+    logs."""
     index = _junie_path(home, "sessions", "index.jsonl")
     if not os.path.isfile(index):
         records.append(("ok", "junie session: cannot tell (no Junie session index)"))
@@ -1351,16 +1352,16 @@ def _check_junie_unrecognized(
     log_lines = _junie_read_log_lines(logs[0]) if newest_lines is None else newest_lines
     values: List[str] = []
     seen = set()
-    # Each value's last line is the last naming it anywhere, not only as the
-    # line's greedy capture: one line can name two values.
+    # A line reports the value of its last occurrence, but each value's last
+    # line is the last naming it anywhere: one line can name two values.
     last_line: Dict[str, str] = {}
     for line in log_lines:
-        match = _JUNIE_UNRECOGNIZED_RE.match(line)
-        if match is None:
+        occurrences = [m.group(1) for m in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line)]
+        if not occurrences:
             continue
-        for occurrence in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line):
-            last_line[occurrence.group(1)] = line
-        val = match.group(1)
+        for occurrence in occurrences:
+            last_line[occurrence] = line
+        val = occurrences[-1]
         if val and val not in seen:
             seen.add(val)
             values.append(val)
