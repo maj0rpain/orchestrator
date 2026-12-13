@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 from typing import List, Mapping, NamedTuple, Optional
 
-from orch.base import LookupAdapters, base_branch_into, recorded_base_into
+from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
 from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_rebasing,
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
@@ -327,19 +327,20 @@ def base_sha_verb(argv: List[str], cmd: _Run) -> int:
     """`branch base-sha`: the current branch's base SHA, as branch off,
     branch create or branch sync recorded it. A branch made before that was
     recorded falls back to the merge-base with the base it belongs to
-    (recorded_base_into, through cmd.adapters),
-    preferring origin's copy of it to the local one. Only a
+    (base_of_record over that one read of its record, else the base in
+    effect through cmd.adapters), preferring origin's copy of it to the
+    local one. Only a
     fallback: a base merged in mid-branch moves the merge-base and silently
     shrinks the diff it bounds."""
     if argv:
         die("usage: orch.sh branch base-sha")
     git = cmd.git
     branch = current_branch_or_die(git)
-    sha = branch_record(git, branch).base_sha
-    if sha:
-        stdout_write(sha + "\n")
+    record = branch_record(git, branch)
+    if record.base_sha:
+        stdout_write(record.base_sha + "\n")
         return 0
-    base = recorded_base_into(cmd.adapters, branch)
+    base = base_of_record(record, lambda: base_branch_into(cmd.adapters))
     ref = next((ref for ref in ("refs/remotes/origin/" + base, "refs/heads/" + base)
                 if git.ref_exists(ref)), None)
     if ref is None:

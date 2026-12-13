@@ -18,9 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, SideCheckouts, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, record, run_git, sha_of, unreadable, write,
-                      write_files, write_labels_doc)
+from conftest import (GH_502, SideCheckouts, VerdictReadCounting, died_of, exclude_orchestrator,
+                      git_repo, hold_flow, labels_doc, linked_worktree, record, run_git, sha_of,
+                      unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -2201,6 +2201,43 @@ def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecke
         "warn  side checkout broken could not be checked: git status failed - cannot check the"
         " working tree: fatal: index file corrupt"]
     assert run.code == 0
+
+
+def flow_less_reads(capsys, seed, tmp_path, n):
+    """The (record reads, base-setting reads) doctor --env makes in a clone
+    of its own under tmp_path with <n> flow-less side checkouts, none
+    recording a base."""
+    clone = tmp_path / ("sides-%d" % n)
+    clone.mkdir()
+    sides = SideCheckouts(clone, checkout_git(clone, git_class=VerdictReadCounting))
+    for i in range(n):
+        sides.add("fl%d" % i, "quick/%d-fl%d" % (50 + i, i))
+    orch_doctor(capsys, seed, clone, "--env", git=sides.git)
+    return sides.git.record_reads, sides.git.base_reads
+
+
+def test_the_finished_check_reads_the_records_and_base_setting_once_for_all_its_side_checkouts(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    none, one, several = (flow_less_reads(capsys, seed, tmp_path, n) for n in (0, 1, 3))
+
+    assert several == one
+    assert (one[0] - none[0], one[1] - none[1] <= 1) == (1, True)
+
+
+def test_a_base_setting_git_cannot_read_is_one_more_fail_from_the_finished_check(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path, config_read_fails={"global"}))
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git)
+
+    # The base-branch check's FAIL and the finished check's one, from its
+    # first death; no side checkout is warned of.
+    assert (repo_config(run).count("FAIL  cannot read git config\n"), finished_lines(run)) == (
+        2, [])
 
 
 def test_side_checkouts_whose_local_config_cannot_be_read_are_the_check_s_one_fail(

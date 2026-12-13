@@ -63,7 +63,7 @@ from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
 from orch.review_record import review_budget_fallback, review_terminal_report
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
-                                side_checkout_marker_issue)
+                                side_checkout_marker_issue, verdict_reads)
 from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
@@ -1029,21 +1029,24 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     side_checkout_finished. With no side checkout there is nothing to ask
     GitHub, so the gate - and a skip with GitHub unreachable - only counts
     once one exists. The test's default branch is the probe's answer:
-    doctor asks GitHub for it only in its probe. A test that dies is this
-    check's one FAIL: every side checkout's record lives in the one local
-    config, so the first death stops the loop."""
+    doctor asks GitHub for it only in its probe. Every test shares one
+    VerdictReads (verdict_reads), so the branch records and the base setting
+    are read at most once per check. A test that dies is this check's one
+    FAIL: every side checkout's record lives in the one local config, so the
+    first death stops the loop."""
     found = d.checkouts()
     if found is None:
         d.fail("could not read the checkouts - git worktree list failed, so no side checkout"
                " could be checked.")
         return
-    sides = [checkout.path for checkout in found if checkout.kind == "side"]
+    sides = [checkout for checkout in found if checkout.kind == "side"]
     if not sides or not d.gh_gate():
         return
-    for path in sides:
+    reads = verdict_reads(d.git, d.default_known)
+    for side in sides:
+        path = side.path
         name = os.path.basename(path)
-        verdict = d.answer_or_fail(
-            lambda: side_checkout_finished(d.gh, d.git, path, d.default_known))
+        verdict = d.answer_or_fail(lambda: side_checkout_finished(d.gh, d.git, side, reads))
         if verdict is None:
             return
         if verdict.code == FINISHED:
