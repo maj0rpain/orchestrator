@@ -13,11 +13,12 @@ paragraph parse (standards_paragraphs). A declaration it rejects, or a root
 file or crawled document it reads that exists but cannot be read, comes back
 as a Rejected record carrying the entry it stopped at, the file it could not
 read and the reason - a file that cannot be read is never read as an empty
-one; nothing here dies, so each caller chooses how to report it. The files
-it reads are the root files the declaration search reads, up to and including
-the first that declares `Standards:` - a root file after it is never read -
-and, with no declaration, the root files and hop-1 documents the crawl reads;
-a hop-2 document is listed but never read.
+one; nothing here dies, so each caller chooses how to report it. Of the root
+files and crawled documents, the ones it reads are the root files the
+declaration search reads, up to and including the first that declares
+`Standards:` - a root file after it is never read - and, with no declaration,
+the root files and hop-1 documents the crawl reads; a hop-2 document is listed
+but never read.
 """
 from __future__ import annotations
 
