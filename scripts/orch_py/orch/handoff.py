@@ -154,7 +154,7 @@ def autopilot_block_values(text: str, key: str) -> List[str]:
     """The value of each `<key>: <value>` line in <text>'s `## Autopilot`
     section, trimmed, in order, from one parse of <text>: a line whose value
     is blank holds none."""
-    return _block_values(section_of(sections_of(text), AUTOPILOT_HEADING).body, key)
+    return _block_values(section_body(text, AUTOPILOT_HEADING), key)
 
 
 def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], int]:
