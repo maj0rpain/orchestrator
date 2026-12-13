@@ -178,7 +178,9 @@ def stops_at(signum, numbers, passed):
         if not traced(frame):
             return None
         before.pop(frame, None)
-        frame.f_trace_opcodes = True
+        # Python 3.13+ arms opcode events only on a frame that already has
+        # an f_trace, so the trace function is set before the flag.
+        frame.f_trace, frame.f_trace_opcodes = opcode, True
         return opcode
 
     # A raise in a trace function switches tracing off; the profile
@@ -209,6 +211,9 @@ def leave_with(signum, numbers):
         try:
             with Wakeup():
                 sys.setprofile(profile)
+                # Python 3.12 arms opcode events only in a settrace made after
+                # some frame set f_trace_opcodes, so one is set before it.
+                sys._getframe().f_trace_opcodes = True
                 sys.settrace(trace)
         finally:
             sys.setprofile(None)
