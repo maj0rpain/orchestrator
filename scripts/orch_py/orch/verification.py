@@ -85,11 +85,16 @@ setsid binary is needed. A runner stays its starter's child until reaped, so
 every runner this process starts is kept in RUNNERS and polled before any
 liveness or group check: one that ended is never counted alive as a zombie.
 
-`verification stop <checkout>` stops every live run whose checkout root is
-<checkout> or one of its ticket worktrees and removes its record, waiting
-first, within the block, for the pid of each run still starting; a finished
-run's record and another checkout's runs are left, and a group surviving the
-KILL keeps its record and makes the call exit 1 after the other runs.
+`verification stop <checkout>` stops every live run of the checkout <checkout>
+names, or of one of its ticket worktrees, and removes its record, waiting
+first, within the block, for the pid of each run still starting. The checkout
+named is <checkout> made absolute against the call's own working directory,
+then the enclosing checkout's top level when that is inside one, else its
+physical path - a removed checkout's included; a <checkout> that cannot be
+made absolute, a relative one under an unreadable working directory, dies
+stopping nothing. A finished run's record and another checkout's runs are
+left, and a group surviving the KILL keeps its record and makes the call exit
+1 after the other runs.
 """
 from __future__ import annotations
 

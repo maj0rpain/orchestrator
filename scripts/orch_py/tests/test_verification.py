@@ -344,7 +344,7 @@ def side_runs(capsys, repo, side, tmp_path, **knobs):
             for name, root in (("side", side_root), ("ticket", ticket), ("main", repo))]
 
 
-def stopped(repo, runs, checkout):
+def stop_outcome(repo, runs, checkout):
     """`verification stop <checkout>` in <repo> with the records <runs>
     live: its exit code, whether each run's group is gone, and the records
     left."""
@@ -354,7 +354,7 @@ def stopped(repo, runs, checkout):
 
 
 def side_stopped(runs):
-    """What stopped gives when the side checkout's run and its ticket
+    """What stop_outcome gives when the side checkout's run and its ticket
     worktree's run of side_runs' <runs> are stopped and the main checkout's
     is left."""
     return 0, [True, True, False], [runs[2].name]
@@ -365,7 +365,7 @@ def test_stop_of_a_relative_dot_stops_the_checkout_the_call_runs_in(
     runs = side_runs(capsys, repo, side, tmp_path)
     monkeypatch.chdir(side[0])
 
-    assert stopped(repo, runs, ".") == side_stopped(runs)
+    assert stop_outcome(repo, runs, ".") == side_stopped(runs)
 
 
 def test_stop_of_a_folder_inside_a_checkout_stops_that_checkout(repo, side, tmp_path, capsys):
@@ -373,7 +373,7 @@ def test_stop_of_a_folder_inside_a_checkout_stops_that_checkout(repo, side, tmp_
     folder = side[0] / "docs"
     folder.mkdir()
 
-    assert stopped(repo, runs, str(folder)) == side_stopped(runs)
+    assert stop_outcome(repo, runs, str(folder)) == side_stopped(runs)
 
 
 def test_stop_through_a_symlinked_directory_stops_the_checkout_it_leads_to(
@@ -382,21 +382,21 @@ def test_stop_through_a_symlinked_directory_stops_the_checkout_it_leads_to(
     link = tmp_path / "link"
     link.symlink_to(side[0])
 
-    assert stopped(repo, runs, str(link)) == side_stopped(runs)
+    assert stop_outcome(repo, runs, str(link)) == side_stopped(runs)
 
 
 def test_stop_of_a_path_with_a_doubled_trailing_slash_stops_that_checkout(
         repo, side, tmp_path, capsys):
     runs = side_runs(capsys, repo, side, tmp_path)
 
-    assert stopped(repo, runs, str(side[0]) + "//") == side_stopped(runs)
+    assert stop_outcome(repo, runs, str(side[0]) + "//") == side_stopped(runs)
 
 
 def test_stop_of_a_removed_checkout_stops_the_runs_recorded_for_it(repo, side, tmp_path, capsys):
     runs = side_runs(capsys, repo, side, tmp_path, **UNWATCHED)
     shutil.rmtree(str(side[0]))
 
-    assert stopped(repo, runs, str(side[0])) == side_stopped(runs)
+    assert stop_outcome(repo, runs, str(side[0])) == side_stopped(runs)
 
 
 def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_nothing(
@@ -407,7 +407,7 @@ def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_no
     monkeypatch.chdir(removed)
     removed.rmdir()
 
-    outcome = stopped(repo, runs, ".")
+    outcome = stop_outcome(repo, runs, ".")
 
     assert (outcome, capsys.readouterr().err) == (
         (1, [False, False, False], sorted(record.name for record in runs)),
