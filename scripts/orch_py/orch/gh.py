@@ -698,18 +698,38 @@ def parse_open_prs(text: str) -> List[OpenPr]:
             for number, (head, mergeable), cross, _ in _pr_rows(text, 2)]
 
 
+def _closing_issues(closing: str, line: str) -> Tuple[int, ...]:
+    """The numbers of a merged-PR line's comma-separated closing issues
+    <closing>, an empty one skipped; Unparsed, naming <line>, on one that
+    is not a plain number."""
+    issues = [issue for issue in closing.split(",") if issue]
+    if not all(plain_number(issue) for issue in issues):
+        raise Unparsed(PR_LINE_UNPARSED + ": " + line)
+    return tuple(map(int, issues))
+
+
 def parse_merged_prs(text: str) -> List[MergedPr]:
     """prs_merged_closing's `<number><TAB><head branch><TAB><mergedAt><TAB>
     <closing issues><TAB><flag>` lines as MergedPr records, the closing
     issues comma-separated, an empty one skipped, an empty line skipped.
     Unparsed on a line that does not parse (_pr_rows) or a closing issue
     that is not a plain number."""
+    return [MergedPr(number, head, merged_at, _closing_issues(closing, line), cross)
+            for number, (head, merged_at, closing), cross, line in _pr_rows(text, 3)]
+
+
+def parse_merged_pr(text: str, base: str) -> List[MergedPr]:
+    """pr_merged_closing's `<number><TAB><head branch><TAB><base branch>
+    <TAB><mergedAt><TAB><closing issues><TAB><flag>` line as zero or one
+    MergedPr record: the PR when it has merged - a merge time neither empty
+    nor `null` - into <base>, and none otherwise. The closing issues are
+    read as parse_merged_prs reads them; Unparsed on a line that does not
+    parse (_pr_rows) or a closing issue that is not a plain number."""
     rows = []
-    for number, (head, merged_at, closing), cross, line in _pr_rows(text, 3):
-        issues = [issue for issue in closing.split(",") if issue]
-        if not all(plain_number(issue) for issue in issues):
-            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
-        rows.append(MergedPr(number, head, merged_at, tuple(map(int, issues)), cross))
+    for number, (head, into, merged_at, closing), cross, line in _pr_rows(text, 4):
+        issues = _closing_issues(closing, line)
+        if into == base and merged_at not in ("", "null"):
+            rows.append(MergedPr(number, head, merged_at, issues, cross))
     return rows
 
 
@@ -1498,6 +1518,24 @@ class Gh:
              '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))\\t'
              '\\(.isCrossRepository)"']
         ))
+
+    def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:
+        """PR #n as a list of zero or one MergedPr record, read from gh's
+        `<number><TAB><head branch><TAB><base branch><TAB><mergedAt><TAB>
+        <closing issues><TAB><flag>` line, mergedAt empty where it is
+        unset: the PR when it has merged into <base>, none otherwise
+        (parse_merged_pr, Unparsed on a line that does not parse) -
+        unfiltered: trust_filter_prs drops a fork PR. The merged-PR
+        backstop's read for a recorded PR (#5497)."""
+        return parse_merged_pr(self._gh(
+            ["pr", "view", str(n),
+             "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
+                       "isCrossRepository",
+             "--jq", '"\\(.number)\\t\\(.headRefName)\\t\\(.baseRefName)'
+                     '\\t\\(.mergedAt // "")\\t'
+                     '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))'
+                     '\\t\\(.isCrossRepository)"']
+        ), base)
 
     def prs_merged_bodies(self, base: str) -> str:
         """The body of every PR merged into <base>, cut at the issue-list

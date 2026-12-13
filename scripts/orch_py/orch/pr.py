@@ -249,8 +249,10 @@ def pr_close_newest(gh, issue: str, default: str, prs: Sequence[MergedPr],
 
 def pr_merged_closing_read(cmd: _Run, skip: str,
                            issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
-    """The backstop's one read: the default branch, then the PRs merged
-    into it since <issue> - the oldest the caller may close - was created,
+    """The backstop's listing read, for a finished checkout with no
+    recorded PR and for the tick's backstop: the default branch, then the
+    PRs merged into it since <issue> - the oldest the caller may close - was
+    created,
     fork PRs dropped (trust_filter_prs), as the adapter's MergedPr
     records. None after a warning ending in <skip>, the caller's words for
     what it gives up, when any read fails or the merged PRs do not
@@ -271,6 +273,25 @@ def pr_merged_closing_read(cmd: _Run, skip: str,
         warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
         return None
     return default, trust_filter_prs("the merged PRs", prs)
+
+
+def pr_merged_recorded(cmd: _Run, skip: str, issue: str,
+                       number: str) -> Optional[Tuple[str, List[MergedPr]]]:
+    """The backstop's read for a recorded PR: the default branch, then PR
+    <number> as zero or one MergedPr record - the PR when it merged into
+    the default branch - a fork PR dropped (trust_filter_prs, naming
+    <issue>). None after a warning ending in <skip>, the caller's words for
+    what it gives up, when the read fails or its answer does not parse."""
+    default = cmd.default()
+    try:
+        prs = cmd.gh().pr_merged_closing(int(number), default)
+    except Unparsed:
+        warn("PR #%s could not be read: a malformed line - %s" % (number, skip))
+        return None
+    except GhFailed as failed:
+        warn("could not read PR #%s: %s - %s" % (number, gh_reason(failed.stderr), skip))
+        return None
+    return default, trust_filter_prs("#" + issue, prs)
 
 
 def close_missed_issues(issues: Sequence[str], gh=None, git=None,
@@ -313,25 +334,28 @@ def close_missed_finish(
 ) -> None:
     """Called in-process by side_checkout.py's sweep once per finished
     checkout whose issue is open: `close_missed_finish <issue> <pr>
-    <branch>`, <pr> the flow's recorded PR or empty. The merged-PR backstop (#2477): reads the
-    PRs merged into the default branch since <issue> was created and closes
-    <issue> through the newest merge among them that is PR <pr>, or, with
-    no <pr>, that is from <branch>. A merge inside the grace period gets a
-    warning, since no later sweep will see it. A failed read or close warns
-    and never fails the sweep. The real adapters, the process's
-    environment and clock unless a test hands in others."""
+    <branch>`, <pr> the flow's recorded PR or empty. The merged-PR backstop
+    (#2477) closes <issue> through PR <pr>, or, with no <pr>, through the
+    newest merge from <branch>. With <pr> it reads the default branch and
+    that one PR (pr_merged_recorded); with none, the listing read
+    (pr_merged_closing_read): the PRs merged into the default branch since
+    <issue> was created. A merge inside the grace period gets a warning,
+    since no later sweep will see it. A failed read or close warns and
+    never fails the sweep. The real adapters, the process's environment
+    and clock unless a test hands in others."""
     if len(args) != 3 or not plain_number(args[0]) or not (args[1] == "" or plain_number(args[1])):
         die(FINISH_USAGE)
     issue, number, branch = args
     cmd = _Run(gh, Git() if git is None else git, os.environ if env is None else env)
-    read = pr_merged_closing_read(cmd, "no merged-PR close for issue #" + issue, issue)
+    skip = "no merged-PR close for issue #" + issue
+    if number:
+        read = pr_merged_recorded(cmd, skip, issue, number)
+    else:
+        read = pr_merged_closing_read(cmd, skip, issue)
     if read is None:
         return
     default, prs = read
-    if number:
-        picked = [merged for merged in prs if str(merged.number) == number]
-    else:
-        picked = [merged for merged in prs if merged.head == branch]
+    picked = prs if number else [merged for merged in prs if merged.head == branch]
     status, closed = pr_close_newest(cmd.gh(), issue, default, picked, now())
     if status == 3:
         warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"

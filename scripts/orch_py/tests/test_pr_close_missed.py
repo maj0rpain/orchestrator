@@ -301,6 +301,94 @@ def test_a_finished_flow_closes_its_issue_through_its_recorded_pr(github, capsys
     assert github.comments_of(601) == [CLOSE_COMMENT % (701, 601)]
 
 
+def test_a_recorded_pr_closes_its_issue_without_the_creation_time_or_the_listing(github, capsys):
+    merged(github, 613, HOUR_AGO, n=713, head="orch/613-ff")
+    github.fail("adapter_issue_created_at", GH_502)
+    github.fail("adapter_prs_merged_closing", GH_502)
+
+    assert finish(github, "613", "713", "orch/613-ff") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert github.comments_of(613) == [CLOSE_COMMENT % (713, 613)]
+
+
+def recorded_pr_open(seed, issue):
+    """Open orch:done issue <issue> and its open PR #(100+issue) from
+    orch/<issue>-widget into main."""
+    seed.issue(issue, "open", "orch:done")
+    seed.pr(100 + issue, "open", "orch/%d-widget" % issue, "main")
+
+
+@pytest.mark.parametrize("plant", [
+    lambda seed: merged(seed, 614, HOUR_AGO, base="release"),
+    lambda seed: recorded_pr_open(seed, 614),
+    lambda seed: merged(seed, 614, HOUR_AGO, 99),
+], ids=["another-base", "not-merged", "not-naming-the-issue"])
+def test_a_recorded_pr_that_should_not_close_its_issue_closes_nothing_silently(
+        github, capsys, plant):
+    plant(github)
+
+    assert finish(github, "614", "714", "orch/614-widget") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert github.state_of(614) == "OPEN"
+
+
+def test_a_recorded_pr_merged_inside_the_grace_period_warns_and_leaves_the_issue_open(
+        github, capsys):
+    merged(github, 615, MINUTE_AGO, n=715)
+
+    assert finish(github, "615", "715", "orch/615-widget") == 0
+
+    assert capsys.readouterr() == ("", GRACE_WARNING % (615, 715))
+    assert github.state_of(615) == "OPEN"
+
+
+def test_a_recorded_fork_pr_is_dropped_and_closes_nothing(github, capsys):
+    merged(github, 616, HOUR_AGO, n=716)
+    github.pr_cross(716)
+
+    assert finish(github, "616", "716", "orch/616-widget") == 0
+
+    assert capsys.readouterr() == ("", "orch: ignored 1 PR(s) from forks for #616\n")
+    assert github.state_of(616) == "OPEN"
+
+
+def test_a_failed_recorded_pr_read_warns_closes_nothing_and_exits_0(github, capsys):
+    merged(github, 617, HOUR_AGO, n=717)
+    github.fail("adapter_pr_merged_closing", GH_502)
+
+    assert finish(github, "617", "717", "orch/617-widget") == 0
+
+    assert capsys.readouterr() == (
+        "", "orch: could not read PR #717: HTTP 502: Bad Gateway - no merged-PR close for"
+            " issue #617\n")
+    assert github.state_of(617) == "OPEN"
+
+
+def test_a_recorded_pr_the_repo_does_not_hold_warns_closes_nothing_and_exits_0(github, capsys):
+    github.issue(619, "open", "orch:done")
+
+    assert finish(github, "619", "719", "orch/619-widget") == 0
+
+    assert capsys.readouterr() == (
+        "", "orch: could not read PR #719: GraphQL: Could not resolve to a PullRequest with the"
+            " number of 719. (repository.pullRequest) - no merged-PR close for issue #619\n")
+    assert github.state_of(619) == "OPEN"
+
+
+def test_a_malformed_recorded_pr_answer_warns_closes_nothing_and_exits_0(github, capsys):
+    merged(github, 618, HOUR_AGO, n=718)
+    github.pr_closing(718, "x")
+
+    assert finish(github, "618", "718", "orch/618-widget") == 0
+
+    assert capsys.readouterr() == (
+        "", "orch: PR #718 could not be read: a malformed line - no merged-PR close for"
+            " issue #618\n")
+    assert github.state_of(618) == "OPEN"
+
+
 def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its_branch(
         github, capsys):
     merged(github, 602, "2026-06-01T10:00:00Z", n=702, head="quick/602-fq")
