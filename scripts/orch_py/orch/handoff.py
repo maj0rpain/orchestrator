@@ -20,9 +20,10 @@ fence-scans the lines once, collecting each `## ` heading's occurrence count
 and body lines. Every heading read here reads from one parse: the handoff
 report, which shares its parse with the `## Autopilot` block report, the
 block's value reader, `handoff section`, and section_body and section_count,
-thin readers over the parser that the review-pass, review-record and review
-nouns call. The comment copy (handoff_comment_write) stays the comment's
-body byte for byte, CRs included: the CR rule lives in the reader alone.
+thin readers over the parser that the review-pass noun and the review-record
+and known-items modules call. The comment copy (handoff_comment_write) stays
+the comment's body byte for byte, CRs included: the CR rule lives in the
+reader alone.
 
 A line inside a code fence (orch.common.fenced), its delimiters included, is
 never a heading: it neither opens nor closes a section, and inside an open
@@ -114,7 +115,7 @@ def sections_of(text: str) -> Dict[str, Section]:
 def section_of(sections: Mapping[str, Section], heading: str) -> Section:
     """The Section of <heading> in the parse <sections>: none, with no body,
     when the heading does not stand in it."""
-    return sections.get(heading) or Section(0, [])
+    return sections.get(heading, Section(0, []))
 
 
 def section_body(text: str, heading: str) -> List[str]:
