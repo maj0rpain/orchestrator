@@ -530,7 +530,7 @@ def test_a_failed_ticket_step_write_stops_apply_naming_what_landed(
 
 
 @pytest.mark.parametrize("operation, after", [
-    ("adapter_issue_state", 0), ("adapter_blockers", 0),
+    ("adapter_issue_parent", 0), ("adapter_blockers", 0),
 ])
 def test_a_failed_read_inside_a_ticket_write_stops_apply_too(root, seed, capsys, operation,
                                                             after):
