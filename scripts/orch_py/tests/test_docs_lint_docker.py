@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import autopilot, autopilot_container, docs_lint
 from orch.docs_lint import docker
 from orch.docs_lint.checks import Check
@@ -119,6 +119,17 @@ def test_a_missing_docker_file_is_the_only_line_flagged(tmp_path, missing):
     (tmp_path / missing).unlink()
 
     assert scan_build_args(str(tmp_path)) == [missing + ": missing"]
+
+
+@pytest.mark.parametrize("name, what", [("docker/compose.yaml", "its build.args block"),
+                                        ("docker/.env.example", "its build arg names")])
+def test_an_unreadable_docker_file_is_the_only_line_flagged(tmp_path, monkeypatch, name, what):
+    write(tmp_path, "docker/compose.yaml", *COMPOSE_ARGS)
+    write(tmp_path, "docker/.env.example", "# FOO=")
+    unreadable(monkeypatch, str(tmp_path) + "/" + name)
+
+    assert scan_build_args(str(tmp_path)) == [name + ": could not be read, so " + what
+                                              + " is unchecked"]
 
 
 def test_a_root_with_neither_docker_file_is_flagged_for_both(tmp_path):
