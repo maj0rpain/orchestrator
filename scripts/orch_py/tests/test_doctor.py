@@ -2643,18 +2643,23 @@ def test_a_bare_run_lists_the_worktrees_once_and_classifies_each_checkout_once(
     assert [opened[pointer] for pointer in pointers] == [1, 1]
 
 
-def test_a_flow_run_lists_the_worktrees_once_and_classifies_no_checkout(
+def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_reference(
         capsys, seed, tmp_path, monkeypatch):
     healthy(seed)
     flow(tmp_path)
     sides, pointers = every_kind_of_worktree(tmp_path)
+    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
+    plugin = capabilities_plugin(tmp_path)
     counting = CountingGit(sides.git)
     opened = opens_tally(monkeypatch)
 
-    flow_doctor(capsys, seed, tmp_path, git=counting)
+    orch_doctor(capsys, seed, tmp_path, "--flow", git=counting,
+                env=flow_env(tmp_path, JUNIE_EXTENSION_ROOT="/j"), plugin=plugin)
 
     assert counting.by_method["worktree_list"] == 1
     assert [opened[pointer] for pointer in pointers] == [0, 0]
+    assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
+            opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (0, 0)
 
 
 def test_a_failed_worktree_list_is_asked_once_and_failed_by_two_checks_alone(
@@ -2725,21 +2730,6 @@ def test_a_bare_run_reads_the_labels_doc_and_the_capabilities_reference_once(
         "ok    5 triage labels documented in docs/agents/triage-labels.md",
         "ok    every triage label exists on the repo",
     ]) + "\n")
-
-
-def test_a_flow_run_reads_neither_the_labels_doc_nor_the_capabilities_reference(
-        capsys, seed, tmp_path, monkeypatch):
-    healthy(seed)
-    flow(tmp_path)
-    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
-    plugin = capabilities_plugin(tmp_path)
-    opened = opens_tally(monkeypatch)
-
-    orch_doctor(capsys, seed, tmp_path, "--flow",
-                env=flow_env(tmp_path, JUNIE_EXTENSION_ROOT="/j"), plugin=plugin)
-
-    assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
-            opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (0, 0)
 
 
 def boom(*_args):

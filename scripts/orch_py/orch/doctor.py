@@ -291,7 +291,6 @@ class Doctor:
             self._labels = expected_labels(self.root)
         return self._labels
 
-
     def worktrees(self) -> Optional[List[Worktree]]:
         """The clone's worktree list as the git adapter's worktree_list
         answers it, None where it fails, read at most once per run: every
