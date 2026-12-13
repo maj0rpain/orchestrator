@@ -425,10 +425,11 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     torn down: archive_flow refuses them when it holds a flow, and this site
     refuses them, before anything moves, when it holds none. Gives (status,
     archive output): 0 removed, 1 removal refused under `warn`, 2 refused
-    before anything moved - the archive failed, or ticket worktrees are left
-    under a checkout holding no flow, or the worktree list could not be read
-    - nothing removed, whatever the policy, the output then the refusal's
-    error as printed. A made archive is noted."""
+    with nothing removed, the worktree standing whatever the policy - the
+    archive failed (partway, the entries it moved stay archived; see
+    archive_flow), or ticket worktrees are left under a checkout holding no
+    flow, or the worktree list could not be read - the output then the
+    refusal's error as printed. A made archive is noted."""
     if checkout_has_flow(path):
         archive_out, err, code = capture(
             lambda: archive_flow(git, path, main_root, here_root, clock))
@@ -447,7 +448,7 @@ def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, her
                                              policy: str, here_root: str,
                                              clock: Callable[[], float] = time.time) -> int:
     """The CLI callers' shape of side_checkout_archive_and_remove - a
-    teardown refused before anything moved relays its error through die,
+    teardown refused with nothing removed relays its error through die,
     everything through its first `orch: ` dropped so it carries one prefix;
     otherwise its status (0 removed, 1 removal refused under `warn`)."""
     status, archive_out = side_checkout_archive_and_remove(
