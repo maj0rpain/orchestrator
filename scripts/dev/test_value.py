@@ -85,6 +85,10 @@ Usage:
                               [--min-score N] [--workers W] [--show-params]
                               [TEST_FILE ...]
 
+  A failed dynamic pass - pytest exiting other than 0 or 1, or collecting no
+  items - prints the tail of pytest's stderr and stdout and exits 1, with no
+  report and no --json file.
+
 A repo-development tool: it does not ship to users. Needs Python 3.9+.
 """
 import sys
@@ -1335,6 +1339,22 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
                                    suffix))
 
 
+# How many trailing lines of each pytest stream a failed dynamic pass shows:
+# the cause sits at the tail, and a full-suite run can print thousands.
+OUTPUT_TAIL_LINES = 40
+
+
+def _write_output_tail(stream, text):
+    """Write the last OUTPUT_TAIL_LINES lines of <text>, pytest's captured
+    <stream>, to stderr under a header; nothing when <text> is empty."""
+    lines = text.splitlines()[-OUTPUT_TAIL_LINES:]
+    if not lines:
+        return
+    sys.stderr.write("Tail of pytest's %s:\n" % stream)
+    for line in lines:
+        sys.stderr.write(line + "\n")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Identify low-value tests in scripts/orch_py/tests/")
     parser.add_argument("--no-dynamic", action="store_true", help="Static analysis only (skip pytest tracing)")
@@ -1368,6 +1388,14 @@ def main(argv):
             sys.stderr.write("Warning: %d test item(s) failed during tracing:\n" % len(failed_items))
             for nid in failed_items[:10]:
                 sys.stderr.write("  FAILED %s\n" % nid)
+        if rc not in (0, 1) or not dynamic_items:
+            sys.stderr.write(
+                "test_value.py: dynamic pass failed (pytest exit %d, %d items collected)\n"
+                % (rc, len(dynamic_items))
+            )
+            _write_output_tail("stderr", err)
+            _write_output_tail("stdout", out)
+            return 1
 
     scored, meta = score_tests(static_records, dynamic_items, args.min_score)
     if args.json_out:
