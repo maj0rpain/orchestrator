@@ -2,18 +2,29 @@
 of its own because its concept is the walker (#2085).
 
 walk splits a command into parts - on `;`, `&&`, `||` and newlines, outside
-single and double quotes and outside heredoc bodies, whose substitution code
-joins the part holding the `<<` (see below); an unquoted `#` at a word start
-(a line's start that no backslash continuation joined, the part's start, or
-right after an unescaped blank or one of `;&|()`; the part, and so its last
-character, carries over a line continuation) ends its line - and calls a test
-with each part, its unquoted text (the part with every quoted span, quotes
-included, replaced by a space, except that the text of a command substitution
-inside double quotes or in an unquoted heredoc body is kept as code, as bash
-runs it), its head and whether it starts inside an open compound command.
+single, double and ANSI-C (`$'...'`) quotes and outside heredoc bodies, whose
+substitution code joins the part holding the `<<` (see below); an unquoted
+`#` at a word start (a line's start that no backslash continuation joined,
+the part's start, or right after an unescaped blank or one of `;&|()`; the
+part, and so its last character, carries over a line continuation) ends its
+line - and calls a test with each part, its unquoted text (the part with
+every quoted span, `$'...'` included, quotes included, replaced by a space -
+the `$` before a `$'...'` stays - except that the text of a command
+substitution inside double quotes or in an unquoted heredoc body is kept as
+code, as bash runs it), its head and whether it starts inside an open
+compound command.
 The head is the part's text before its first unquoted single `|` (a `|&`
 counts as that `|`; the head holds neither), or the whole part when it holds
 none, also across a trailing-`|` line continuation.
+
+An unquoted `'` in code (in no frame, a `$(` frame or a backtick frame) opens
+an ANSI-C quote when the run of `$` ending the part, counted from the end of
+its last backslash escape, has odd length: bash pairs `$$` as the PID, and an
+escaped `$` is literal, so `$$'` and `\\$'` open a plain single quote and
+`\\$$'` an ANSI-C one. Inside it a backslash takes the next character, the
+newline at a line's end included, and only an unescaped `'` closes it; no
+substitution opens in it, as bash runs none in ANSI-C text. Inside double
+quotes and in an unquoted heredoc body `$'` is plain text.
 
 An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
 included, opens a substitution frame, closed by its matching `)` or the next
@@ -90,7 +101,8 @@ end-of-file.
 
 The walker began as a port of the bash walker, character by character, and
 now also reads double-quoted substitutions (#5077) and unquoted heredoc
-bodies' substitutions (#5133) as code. It is not built on
+bodies' substitutions (#5133) as code, and ANSI-C quotes (#5481) as quoted
+text. It is not built on
 shlex, which knows no heredocs or compound commands and would change which
 commands the hook denies. No external command.
 """
@@ -122,9 +134,15 @@ if TYPE_CHECKING:
 else:
     Test = object
 
-# The quote frames: a single- or double-quoted span, whose characters stay
-# out of the unquoted text.
+# The single- and double-quote frame kinds, a single- or double-quoted span
+# whose characters stay out of the unquoted text; their characters open every
+# quote frame, `$'...'` included.
 _QUOTES = ("'", '"')
+# The ANSI-C quote frame: a `$'...'` span, opened by a `'` after a run of `$`
+# of odd length, counted from the end of the part's last backslash escape (see
+# the module docstring), in which a backslash escapes and only an unescaped
+# `'` closes it. Its characters stay out of the unquoted text too.
+_ANSI_C = "$'"
 # The substitution frames, opened inside double quotes: a `(` for a `$(` and
 # for each `(` inside it, a backtick for a backtick substitution. Their
 # characters are code, kept in the unquoted text.
@@ -139,15 +157,20 @@ _BACKTICK_CLOSER = " ) "
 # text except that `"` is a plain character, which no character closes.
 _BODY = "<<"
 # The frames whose characters stay out of the unquoted text.
-_TEXT_FRAMES = frozenset(_QUOTES + (_BODY,))
+_TEXT_FRAMES = frozenset(_QUOTES + (_ANSI_C, _BODY))
+# The character that closes each quote frame.
+_QUOTE_CLOSER = {"'": "'", '"': '"', _ANSI_C: "'"}
+# The text frames in which a `$(` or backtick opens a substitution frame.
+_SUBSTITUTING = ('"', _BODY)
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
-# single quotes, inside double quotes, inside a `$(`, inside backticks and in
-# an unquoted heredoc body.
+# single quotes, inside double quotes, inside ANSI-C quotes, inside a `$(`,
+# inside backticks and in an unquoted heredoc body.
 _RUNS = {
     "": re.compile(r"""[^'"\\#;&|<]+"""),
     "'": re.compile(r"[^']+"),
     '"': re.compile(r'[^"\\$`]+'),
+    _ANSI_C: re.compile(r"[^\\']+"),
     _PAREN: re.compile(r"""[^'"\\`()]+"""),
     _BACKTICK: re.compile(r"""[^'"\\`]+"""),
     _BODY: re.compile(r"[^\\$`]+"),
@@ -393,11 +416,12 @@ class _Compounds:
 # adds no start time to the hook.
 _Frame = namedtuple("_Frame", ("kind", "compounds_open", "is_text"))
 _Frame.__doc__ = (
-    """An open frame: its kind (`'`, `"`, `(`, a backtick or _BODY, "" for
-    the frame that stands for none open), the count of open compounds once
-    its opener was read (None for a text frame and for the frame that stands
-    for none open) and whether it is a text frame - a quote or an unquoted
-    heredoc body - whose characters stay out of the unquoted text."""
+    """An open frame: its kind (`'`, `"`, _ANSI_C, `(`, a backtick or _BODY,
+    "" for the frame that stands for none open), the count of open compounds
+    once its opener was read (None for a text frame and for the frame that
+    stands for none open) and whether it is a text frame - a quote, an ANSI-C
+    quote or an unquoted heredoc body - whose characters stay out of the
+    unquoted text."""
 )
 
 
@@ -502,11 +526,11 @@ class _Walk:
     the part's last backslash escape ended, the arithmetic depth and the open
     compounds carried across parts, how much of the part's unquoted text the
     open compounds have read, whether the part starts inside an open
-    compound, the frames open, innermost last - quotes, a body reader's
-    heredoc body, and the substitutions inside double quotes or a body - each
-    a _Frame, whether the line before ended in a backslash continuation, the
-    heredocs opened whose bodies have not ended, in order, and the held test
-    calls, in order."""
+    compound, the frames open, innermost last - quotes, ANSI-C quotes, a body
+    reader's heredoc body, and the substitutions inside double quotes or a
+    body - each a _Frame, whether the line before ended in a backslash
+    continuation, the heredocs opened whose bodies have not ended, in order,
+    and the held test calls, in order."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -634,20 +658,20 @@ class _Walk:
     def read_quoted(self, line: str, i: int, kind: str) -> int:
         """Reads the character at <i> of <line> that no run took inside the
         innermost frame, a text frame of <kind>, and returns the index after
-        what it took: a backslash escape inside double quotes or a heredoc
-        body, the closing quote, a `$(` or backtick inside double quotes or a
-        heredoc body, which opens a substitution frame, or any other
-        character, such as a `$` that opens none."""
+        what it took: a backslash escape inside double or ANSI-C quotes or a
+        heredoc body, the closing quote, a `$(` or backtick inside double
+        quotes or a heredoc body, which opens a substitution frame, or any
+        other character, such as a `$` that opens none."""
         c = line[i]
         if c == "\\" and kind != "'":
             self.part += line[i:i + 2]
             return i + 2
-        if c == kind:
+        if c == _QUOTE_CLOSER.get(kind):
             self.close_frame(c, "")
-        elif kind != "'" and line.startswith("$(", i):
+        elif kind in _SUBSTITUTING and line.startswith("$(", i):
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
-        elif kind != "'" and c == _BACKTICK:
+        elif kind in _SUBSTITUTING and c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         else:
             self.part += c
@@ -675,6 +699,17 @@ class _Walk:
                 self.close_frame(c, c)
         else:
             self.add(c)
+
+    def quote_kind(self, c: str) -> str:
+        """The kind of quote frame an unquoted quote <c> read now opens:
+        _ANSI_C for a `'` after a run of `$` of odd length, counted from the
+        end of the part's last backslash escape, since bash pairs `$$` and
+        an escaped `$` is literal; else <c>."""
+        if c != "'":
+            return c
+        tail = self.part[self.escape_end or 0:]
+        dollars = len(tail) - len(tail.rstrip("$"))
+        return _ANSI_C if dollars % 2 else c
 
     def ends_case_pattern(self) -> bool:
         """Whether a `)` read now inside a `(` frame, the word before it
@@ -722,7 +757,7 @@ class _Walk:
                 i = self.read_quoted(line, i, kind)
                 continue
             if c in _QUOTES_SET:
-                self.open_frame(c, c, " ")
+                self.open_frame(self.quote_kind(c), c, " ")
             elif c == "\\":
                 if i + 1 >= n:
                     continued = True
