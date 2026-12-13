@@ -893,9 +893,20 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
     the tick (the next tick is the retry). The stop's own failure line
     reaches stderr; when it fails, warns "could not stop issue #<issue> -
     its claim stays held; <tail>" and is False. The stop's Chain is built on
-    the run's one gh adapter."""
-    chain = Chain(tick_run.gh, issue)
+    the run's one gh adapter, its landed record the issue's stop record
+    (liveness.stop_path), so a later tick's retry resumes from the first
+    write that did not land: the record is removed when the stop lands and
+    kept when it fails. A record that cannot be made ready (stop_ready)
+    warns "could not write the stop record for issue #<issue> - the stop
+    runs with no landed record" first, and the stop runs with none."""
+    record = liveness.stop_path(tick_run.main, issue)
+    if not liveness.stop_ready(tick_run.main, issue):
+        warn("could not write the stop record for issue #%s - the stop runs with no landed"
+             " record" % issue)
+        record = ""
+    chain = Chain(tick_run.gh, issue, state_file=record)
     if subshell(lambda: standing_stop(chain, kind, phase, detail)) == 0:
+        liveness.stop_forget(tick_run.main, issue)
         return True
     warn("could not stop issue #%s - its claim stays held; %s" % (issue, tail))
     return False
@@ -915,8 +926,10 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
     identity, standing.host_id) whose process is gone (liveness's to name)
     is a failure stop, quoting its session log's backstop line when it has
     one, and both of the issue's records go with the claim. A stop that
-    cannot land is contained: the claim and the records stay held for a
-    later tick, and a GitHub pause holding after it ends the cleanup early;
+    cannot land is contained: the claim, the records and the issue's stop
+    record stay held for a later tick, whose stop resumes that record -
+    pickup's stop's included - from the first write that did not land
+    (stop_contained), and a GitHub pause holding after it ends the cleanup early;
     a GitHub pause file that exists but cannot be read dies `could not read
     <path>` there (github_paused), ending the tick with the claim held.
     Other claim identities' claims - another clone's or another machine's -
