@@ -45,8 +45,7 @@ or PR number, so no per-issue or per-PR field is spelt there.
 The store's layout (#280), the one statement of it. An issue, PR,
 sub-issue or claim listing reads only the entries named by a canonical
 number, a plain number that is its own canonical_number, so 007 is skipped
-and 0 is kept - the open PRs with their bodies then raise Unparsed, as the
-adapter's parser refuses PR #0 there:
+and 0 is kept:
 
   labels           one label per line,
                    "<name><TAB><colour><TAB><description>";
@@ -673,8 +672,8 @@ def _closing_write(store: str, n: int, lines: Sequence[str]) -> None:
 def _closing(store: str, n: int) -> Tuple[int, ...]:
     """The issue numbers PR #n's closingIssuesReferences lists in the store
     at <store>; none where it is absent. An empty stored line is skipped,
-    as the adapter's parser skips an empty item, and Unparsed is raised on
-    any other line that is not a plain number, as the parser refuses it."""
+    and Unparsed is raised on any other line that is not a plain number, as
+    the adapter's builder refuses a closing issue that is not a number."""
     lines = _lines(_pr_path(store, n, "closing"))
     for line in lines:
         if not plain_number(line):
@@ -690,7 +689,7 @@ def _cross_repository_write(store: str, n: int, flag: str) -> None:
 def _cross_repository_flag(store: str, n: int) -> bool:
     """PR #n's cross-repository flag in the store at <store> as a bool,
     false where it is absent. Unparsed where it is stored as neither `true`
-    nor `false`, as the adapter's parser refuses such a flag."""
+    nor `false`, as the adapter's builder refuses such a flag."""
     cross = read_text(_pr_path(store, n, "cross_repository"))
     if cross is None:
         return False
@@ -1440,18 +1439,12 @@ class FakeGh:
 
     def prs_open_bodies(self) -> List[OpenPrBody]:
         """Every open PR, newest first, as OpenPrBody records - the stored
-        body with every trailing newline dropped, as the adapter's parser
-        drops them (empty where unset), the flag as prs_open reads it.
-        Unparsed when it holds an open PR #0, as the adapter's parser
-        refuses a number that is not a positive integer."""
+        body with every trailing newline dropped, as the adapter's builder
+        drops them (empty where unset), the flag as prs_open reads it."""
         self._failing("adapter_prs_open_bodies")
-        rows = []
-        for n in self._prs("OPEN"):
-            if n == 0:
-                raise Unparsed("the open PRs with their bodies hold PR #0")
-            rows.append(OpenPrBody(n, (_pr_body(self.store, n) or "").rstrip("\n"),
-                                   _cross_repository_flag(self.store, n)))
-        return rows
+        return [OpenPrBody(n, (_pr_body(self.store, n) or "").rstrip("\n"),
+                           _cross_repository_flag(self.store, n))
+                for n in self._prs("OPEN")]
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first, as OpenPr records, the mergeable the
