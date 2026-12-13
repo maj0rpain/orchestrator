@@ -132,7 +132,7 @@ def _unarmed_fast_path(stdin_text: str, env: Mapping[str, str]) -> bool:
     duplicate key or existing grilling marker."""
     if "\\u" in stdin_text:
         return False
-    key = '"rootConversationId"' if env.get(core.HOST_KEY, "") == ANTIGRAVITY else '"session_id"'
+    key = '"rootConversationId"' if core.payload_host(env) == ANTIGRAVITY else '"session_id"'
     idx = stdin_text.find(key)
     if idx < 0:
         return True

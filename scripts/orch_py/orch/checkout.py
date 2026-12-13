@@ -1,8 +1,9 @@
 """The checkout concept's module: the main checkout, the current branch and
 a checkout's branch, the branch a rebase in progress is rebasing, the
-checkout a branch is checked out in, whether a path is a ticket worktree's,
-the checkout scan, one checkout's kind, what a checkout the scan found holds
-(read from its Checkout, never through the git adapter), whether a
+checkout a branch is checked out in, whether a path is a ticket worktree's
+and which of a list of paths are, the checkout scan (of a worktree list it
+reads or of one already read), one checkout's kind, what a checkout the scan
+found holds (read from its Checkout, never through the git adapter), whether a
 merge or a rebase is in progress, the ticket-worktree refusal, the
 busy-checkout refusal, and the discard rule's pieces (ADR-0054): the
 flow-branch proof, the work to discard, the discard sequence in a checkout
@@ -121,15 +122,22 @@ def ticket_path(path: str, checkout: str) -> bool:
 
 def checkouts(git) -> Optional[List[Checkout]]:
     """The one walk over the clone's checkouts, through the git adapter
-    <git>'s worktree list, the main checkout first, as bash checkouts was.
-    Each is
-    main for the first entry; ticket when its path is a ticket path under any
-    listed checkout (whether or not it carries a side marker); side when it
-    carries the side-checkout ownership marker; hand-made for anything else,
-    a worktree whose directory is gone included. None when the list fails."""
+    <git>'s worktree list, the main checkout first, as bash checkouts was:
+    checkouts_of that list. None when the list fails."""
     worktrees = git.worktree_list()
     if worktrees is None:
         return None
+    return checkouts_of(git, worktrees)
+
+
+def checkouts_of(git, worktrees: List[Worktree]) -> List[Checkout]:
+    """The checkouts of <worktrees>, a worktree list already read, in its
+    order, each classified once. Each is
+    main for the first entry; ticket when its path is a ticket path under any
+    listed checkout (whether or not it carries a side marker); side when it
+    carries the side-checkout ownership marker; hand-made for anything else,
+    a worktree whose directory is gone included. Only a git pointer that
+    cannot be read asks the git adapter <git>."""
     paths = [worktree.path for worktree in worktrees]
     return [
         Checkout(checkout_classify(git, i, paths), checkout_has_flow(worktree.path),
@@ -362,10 +370,14 @@ def ticket_worktrees_under(git, root: str) -> List[Tuple[str, str]]:
     in the worktree list's order, read through the git adapter <git>; dies
     when the checkouts cannot be read, never reading that as none."""
     worktrees = worktree_list_or_die(git)
-    return [
-        (os.path.basename(worktree.path)[1:], worktree.path)
-        for worktree in worktrees if ticket_path(worktree.path, root)
-    ]
+    return ticket_worktrees_among([worktree.path for worktree in worktrees], root)
+
+
+def ticket_worktrees_among(paths: List[str], root: str) -> List[Tuple[str, str]]:
+    """(<n>, <path>) for every ticket worktree directly under the checkout at
+    <root> among <paths>, checkout paths, in their order - the one place
+    that pick is spelled. Reads nothing."""
+    return [(os.path.basename(path)[1:], path) for path in paths if ticket_path(path, root)]
 
 
 def refuse_ticket_worktrees(git, root: str, reason: str) -> None:

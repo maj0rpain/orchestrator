@@ -19,7 +19,13 @@ derived from not knowing, and the skipped checks collapse into one warn per
 cause in the skip report, naming the cause. GitHub is asked at most once per
 answer per run: the probe reads gh's auth status (which doubles as the
 reachability probe) and the repo's default branch, and every check takes
-those answers.
+those answers. Local answers are read once per run as well: the run object
+keeps each, filled on first use (the worktree list and the checkout scan of
+it, the expected triage labels, and whether the flow's branch exists), so
+every check that needs one takes the kept answer and a scope that needs none
+costs nothing; the host check reads both marks of the capabilities reference
+in one pass. A fill that raises keeps no answer, so each check reading it
+meets the failure and reports as it would alone.
 
 run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
 returns the exit code, and a usage error dies through orch.common.die, exit 1.
@@ -37,7 +43,8 @@ from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequenc
 from orch import agent, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
-from orch.checkout import checkouts, ticket_worktrees_under
+from orch.checkout import (Checkout, checkouts_of, checkouts_unreadable,
+                           ticket_worktrees_among)
 from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
                          file_lines, int_as_test_reads, list_join, stderr_write, stdout_write,
@@ -45,7 +52,7 @@ from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, e
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
-from orch.git import Git
+from orch.git import Git, Worktree
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store)
 from orch.host import (ALL_HOSTS_INSTALL_LINES, HOSTS, NO_HOST_PLUGIN_ROOT_UNSET, Host, flow_cmd,
@@ -83,6 +90,9 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 SETUP_REMEDY = "see docs/repo-setup.md under the plugin root"
 
+# A memo not yet filled, where None is an answer of its own.
+UNASKED = object()
+
 
 class Doctor:
     """One run's reporter, its counters, and the probe's answers. <env> is
@@ -117,6 +127,14 @@ class Doctor:
         self.flow: Optional[Dict[str, str]] = None
         self._issue: Optional[Tuple[Optional[Standing], str]] = None
         self._pr: Optional[PrRead] = None
+        # The checkout memos; UNASKED until first used, as None is an answer.
+        self._worktrees: object = UNASKED
+        self._checkouts: object = UNASKED
+        # The flow branch memo: whether the flow's recorded branch exists
+        # locally, UNASKED until first used.
+        self._branch_exists: object = UNASKED
+        # The labels memo: the root's expected labels, UNASKED until first used.
+        self._labels: object = UNASKED
 
     # --- the reporter ---
 
@@ -252,6 +270,44 @@ class Doctor:
             except GhFailed as failed:
                 self._pr = PrRead("", False, failed.stderr)
         return self._pr
+
+    def flow_branch_exists(self) -> bool:
+        """Whether the flow's recorded branch exists locally, a branch alone
+        and never a tag, asked of git at most once per run: the flow-branch
+        and flow-upstream checks take that one answer. A read that raises
+        keeps nothing, so each reader meets the failure."""
+        if self._branch_exists is UNASKED:
+            self._branch_exists = self.git.branch_exists(self.flow["branch"])
+        return self._branch_exists
+
+    # --- the local memos ---
+
+    def labels(self) -> List[str]:
+        """The labels the root is expected to carry, as expected_labels
+        answers them, read and parsed at most once per run: the labels-doc
+        and labels-exist checks take that one answer. A read that raises
+        keeps nothing, so each reader meets the failure."""
+        if self._labels is UNASKED:
+            self._labels = expected_labels(self.root)
+        return self._labels
+
+    def worktrees(self) -> Optional[List[Worktree]]:
+        """The clone's worktree list as the git adapter's worktree_list
+        answers it, None where it fails, read at most once per run: every
+        check that needs the checkouts takes that one answer. A read that
+        raises keeps nothing."""
+        if self._worktrees is UNASKED:
+            self._worktrees = self.git.worktree_list()
+        return self._worktrees
+
+    def checkouts(self) -> Optional[List[Checkout]]:
+        """The checkout scan of the kept worktree list, each checkout
+        classified once per run, as orch.checkout's checkouts answers it;
+        None where the list failed."""
+        if self._checkouts is UNASKED:
+            worktrees = self.worktrees()
+            self._checkouts = None if worktrees is None else checkouts_of(self.git, worktrees)
+        return self._checkouts
 
     def probe(self, scope: str) -> None:
         """The answers the checks share, read once. A state file holding
@@ -473,15 +529,17 @@ HOST_REMEDY = "export ORCHESTRATOR_HOST=%s    # or %s" % (_FIRST_HOST, ", ".join
 CAPABILITY_HEADER = re.compile(r"\| *Capability *\|")
 
 
-def host_marked(plugin: str, capabilities_column: str, mark: str) -> List[str]:
+def host_marked(plugin: str, capabilities_column: str) -> Tuple[List[str], List[str]]:
     """The capabilities whose cell in the column headed <capabilities_column>
-    of the plugin's capabilities reference carries **<mark>** (Fallback or
-    Unverified), read from the reference itself rather than restated here, so
-    doctor and the table can never disagree; none without the reference."""
+    of the plugin's capabilities reference carries **Fallback**, and those
+    whose cell carries **Unverified**, as a pair from one read of the
+    reference itself rather than restated here, so doctor and the table can
+    never disagree; none without the reference."""
+    fallback: List[str] = []
+    unverified: List[str] = []
     path = os.path.join(plugin, HOST_REF)
     if not os.path.isfile(path):
-        return []
-    marked = []
+        return fallback, unverified
     column = 0
     for line in file_lines(path):
         fields = line.split("|")
@@ -490,10 +548,14 @@ def host_marked(plugin: str, capabilities_column: str, mark: str) -> List[str]:
                 if fields[i].strip(" ") == capabilities_column:
                     column = i
             continue
-        if column and line.startswith("|") and column < len(fields) \
-                and "**%s**" % mark in fields[column]:
-            marked.append(fields[1].strip(" "))
-    return marked
+        if not column or not line.startswith("|") or column >= len(fields):
+            continue
+        cell = fields[column]
+        if "**Fallback**" in cell:
+            fallback.append(fields[1].strip(" "))
+        if "**Unverified**" in cell:
+            unverified.append(fields[1].strip(" "))
+    return fallback, unverified
 
 
 def check_host(d: Doctor) -> None:
@@ -514,8 +576,7 @@ def check_host(d: Doctor) -> None:
         return
     d.host = row
     capabilities_column = row.capabilities_column
-    lacks = host_marked(d.plugin, capabilities_column, "Fallback")
-    unverified = host_marked(d.plugin, capabilities_column, "Unverified")
+    lacks, unverified = host_marked(d.plugin, capabilities_column)
     if not lacks + unverified:
         d.ok("host: " + capabilities_column)
         return
@@ -629,7 +690,7 @@ def check_labels_doc(d: Doctor) -> None:
     if not os.path.isfile(os.path.join(d.root, LABELS_DOC)):
         d.ok("no %s - the canonical triage label names apply" % LABELS_DOC)
         return
-    n = len(expected_labels(d.root))
+    n = len(d.labels())
     if n:
         d.ok("%d triage labels documented in %s" % (n, LABELS_DOC))
         return
@@ -647,7 +708,7 @@ def check_labels_exist(d: Doctor) -> None:
     spent. A label is matched in any casing, as GitHub attaches one."""
     if not d.gh_gate():
         return
-    want = expected_labels(d.root)
+    want = d.labels()
     # Nothing to compare against, and check_labels_doc has said so: one
     # problem earns one FAIL, never a second derived from the first.
     if not want:
@@ -973,7 +1034,7 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     are read at most once per check. A test that dies is this check's one
     FAIL: every side checkout's record lives in the one local config, so the
     first death stops the loop."""
-    found = checkouts(d.git)
+    found = d.checkouts()
     if found is None:
         d.fail("could not read the checkouts - git worktree list failed, so no side checkout"
                " could be checked.")
@@ -1007,7 +1068,10 @@ def check_autopilot_claims(d: Doctor) -> None:
     for this clone's claims where the main checkout cannot be resolved;
     with neither the main checkout nor ORCH_HOST_ID, this clone's claim
     identity cannot be formed, so no claim is checked."""
-    main, override = d.git.main_checkout(), d.env.get("ORCH_HOST_ID", "")
+    worktrees = d.worktrees()
+    # The main checkout is the list's first entry, as Git.main_checkout reads it.
+    main = worktrees[0].path if worktrees else None
+    override = d.env.get("ORCH_HOST_ID", "")
     if main is None and not override:
         return
     claims, _ = claims_read(d.gh)
@@ -1044,7 +1108,7 @@ def check_autopilot_side_flows(d: Doctor) -> None:
     checkout's recorded phase is seen. One whose marker records no issue,
     with no flow, or whose state file is not exactly one JSON object is
     passed over, and so is one whose issue cannot be read."""
-    found = checkouts(d.git)
+    found = d.checkouts()
     here = os.path.realpath(d.root)
     for checkout in found or ():
         if checkout.kind != "side" or checkout.path == here:
@@ -1138,7 +1202,7 @@ def check_flow_branch(d: Doctor) -> None:
     if not branch:
         d.ok("branch: not created yet")
         return
-    if d.git.branch_exists(branch):
+    if d.flow_branch_exists():
         d.ok("branch: " + branch)
         return
     # A done flow stays put until the next init archives it (ADR-0009), and
@@ -1171,7 +1235,7 @@ def check_flow_upstream(d: Doctor) -> None:
         return
     # branch_upstream's None also means no such branch: check_flow_branch has
     # already failed it, and a push of a missing ref would be a wrong remedy.
-    if not d.git.branch_exists(branch):
+    if not d.flow_branch_exists():
         return
     on_origin = d.git.origin_has_branch(branch)
     if on_origin is None:
@@ -1429,10 +1493,20 @@ def check_ticket_worktrees_left(d: Doctor) -> None:
     there is none - ticket-worktree list's own scope, so another checkout's
     in-flight tickets never fail this one. A listing that cannot be read is
     never read as none: it is this check's one FAIL."""
-    left = d.answer_or_fail(lambda: ticket_worktrees_under(d.git, d.root))
+    left = d.answer_or_fail(lambda: ticket_worktrees_left(d))
     for n, path in left or ():
         d.fail("ticket worktree %s is left over - a ticket run did not finish." % path)
         d.remedy("orch.sh ticket-worktree remove " + n)
+
+
+def ticket_worktrees_left(d: Doctor) -> List[Tuple[str, str]]:
+    """(<n>, <path>) for every ticket worktree under the doctor's root, from
+    the kept worktree list; dies when it could not be read, never reading
+    that as none."""
+    worktrees = d.worktrees()
+    if worktrees is None:
+        checkouts_unreadable()
+    return ticket_worktrees_among([worktree.path for worktree in worktrees], d.root)
 
 
 # The flow checks, in report order, each with the phases it runs in.

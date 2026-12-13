@@ -1,5 +1,23 @@
 # Changelog
 
+## 7.3.230
+
+The planning-message hook no longer parses the payload of a Claude Code or
+Junie call that names no planning entry point: it scans the raw text first and
+returns before loading `json` and `re`, so most prompts and Skill calls start
+faster. Its entry-point patterns, and the quick-implementation hook's
+Antigravity one, are now built only once a prompt holds an entry point's name.
+Every hook result is unchanged.
+
+## 7.3.229
+
+One `orch.sh doctor` run now asks each local answer once: it lists the
+worktrees with one `git worktree list` instead of four and classifies each
+checkout once, reads the triage labels doc and the capabilities reference once
+each, and asks whether the flow's branch exists once. The report - every line,
+its order, every verdict, the tally and the exit code - is unchanged, and a
+`--flow` or `--env` run reads only what its own checks need.
+
 ## 7.3.228
 
 `orch.sh issue next` no longer makes one GitHub read of every open ticket only to skip it: its listing of the ready issues is now one paged GraphQL read carrying each issue's parent, so sub-issues are dropped before any per-issue read, and each issue left gets one read of its open-blocker count alone. The Next issue rule, the output and the exit codes are unchanged.
