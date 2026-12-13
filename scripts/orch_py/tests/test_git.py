@@ -1741,12 +1741,24 @@ def test_a_conflicting_merge_fails_leaving_the_merge_in_progress(landing):
 def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(landing):
     main, _ = landing
     git = Git(cwd=str(main))
-    unmerged = alike(git, "newest_merge_commit", "HEAD")
+    before = tip(main, PARENT)
+    unmerged = alike(git, "newest_merge_commit", "HEAD", before)
     run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
     merge = run_git(main, "rev-parse", "HEAD")
     committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
 
-    assert (unmerged, alike(git, "newest_merge_commit", "HEAD")) == (None, merge)
+    assert (unmerged, alike(git, "newest_merge_commit", "HEAD", before)) == (None, merge)
+
+
+def test_a_merge_at_or_below_the_excluded_ref_is_passed_over(landing):
+    main, _ = landing
+    git = Git(cwd=str(main))
+    run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
+    merge = run_git(main, "rev-parse", "HEAD")
+    committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
+
+    assert alike(git, "newest_merge_commit", "HEAD", merge) is None
+    assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
 
 
 def test_a_commit_s_second_parent_reads_the_same_from_both(landing):
@@ -1760,4 +1772,4 @@ def test_a_commit_s_second_parent_reads_the_same_from_both(landing):
 
 
 def test_there_is_no_newest_merge_where_git_cannot_read_the_chain(tmp_path):
-    assert fails_alike(Git(cwd=str(tmp_path)), "newest_merge_commit", "HEAD") is None
+    assert fails_alike(Git(cwd=str(tmp_path)), "newest_merge_commit", "HEAD", "HEAD~1") is None

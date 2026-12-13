@@ -440,20 +440,25 @@ def _fence_measure(line: str) -> Tuple[str, str, int]:
     return text, char, _run_of(text, char)
 
 
-def _opener_shaped(char: str, run: int) -> bool:
-    """Whether a measured line of first character <char> and leading run
-    <run> is shaped as a fence opener: a run of at least three backticks or
-    tildes."""
-    return char in ("`", "~") and run >= 3
+def _opener_shaped(text: str, char: str, run: int) -> bool:
+    """Whether a measured line <text>, of first character <char> and leading
+    run <run>, is shaped as a fence opener: a run of at least three tildes,
+    whatever follows it, or of at least three backticks with no backtick in
+    the text after the run, as CommonMark refuses a backtick in a backtick
+    fence's info string."""
+    if run < 3:
+        return False
+    return char == "~" or (char == "`" and "`" not in text[run:])
 
 
 def fenced(lines: Iterable[str]) -> List[int]:
-    """The one markdown code-fence rule, as bash's FENCE_AWK was, over
-    <lines> in order: for each, FENCE_DELIMITER (2) for a fence delimiter line
-    (opening or closing), IN_FENCE (1) for a line inside a fence and 0
-    otherwise. A fence opens on a line whose first non-space character, after
-    at most three spaces of indent, starts a run of at least three backticks
-    or tildes; it closes only on a line that, with the same indent allowance,
+    """The one markdown code-fence rule, over <lines> in order: for each,
+    FENCE_DELIMITER (2) for a fence delimiter line (opening or closing),
+    IN_FENCE (1) for a line inside a fence and 0 otherwise. A fence opens on
+    a line whose first non-space character, after at most three spaces of
+    indent, starts a run of at least three backticks or tildes, unless the
+    run is of backticks and the rest of the line holds a
+    backtick: such a line, as "```make test``` runs.", is text; it closes only on a line that, with the same indent allowance,
     is a bare run of the same character at least as long. Each line's CR and
     trailing blanks are ignored."""
     states = []
@@ -478,7 +483,7 @@ def fenced(lines: Iterable[str]) -> List[int]:
                 append(0)
                 continue
             text, char, run = _fence_measure(line)
-            if _opener_shaped(char, run):
+            if _opener_shaped(text, char, run):
                 fence_char, fence_len = char, run
                 append(FENCE_DELIMITER)
             else:
@@ -501,7 +506,7 @@ def fence_info(line: str) -> str:
     run; "" for a line not shaped as an opener. It reads the line alone, so
     pass it only a line fenced marks FENCE_DELIMITER while no fence is open."""
     text, char, run = _fence_measure(line)
-    return trim(text[run:]) if _opener_shaped(char, run) else ""
+    return trim(text[run:]) if _opener_shaped(text, char, run) else ""
 
 
 def frontmatter_end(lines: Sequence[str]) -> int:

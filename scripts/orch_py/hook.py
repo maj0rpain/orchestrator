@@ -3,7 +3,10 @@ which hooks/hooks.json (Claude Code's and Junie's) and the root hooks.json
 (Antigravity's) run once per hook call, the payload on stdin.
 
 Python puts this script's own directory on sys.path, never the caller's
-working directory, so `orch` is the package beside it, with no bootstrap.
+working directory, so `orch` is the package beside it. Only when the
+interpreter's safe-path flag is set (PYTHONSAFEPATH or `-P`, Python 3.11+),
+which leaves that directory out, does this file put it first itself, before
+it imports `orch`; otherwise sys.path stays as Python built it.
 HOOKS maps each <hook> argument to its module in orch.hooks and the function
 there that runs it, each with main's signature, (stdin_text, env) to a
 core.Result; the argument picks the hook, never the payload's
@@ -32,6 +35,9 @@ if tuple(sys.version_info[:2]) < (3, 9):
     sys.exit(0)
 
 import os  # noqa: E402 - after the version check, as every import here
+
+if getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from orch.host import ANTIGRAVITY  # noqa: E402
 

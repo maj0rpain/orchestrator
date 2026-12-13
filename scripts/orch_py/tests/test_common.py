@@ -1,5 +1,5 @@
 """The primitives of orch.common no concept owns: so far a plain number's
-canonical form, the unfenced-line reader, the move of named files aside into a folder, an integer as bash's test reads
+canonical form, the unfenced-line reader and the fence info string, the move of named files aside into a folder, an integer as bash's test reads
 one, the clean-tree refusal, on FakeGit's status answers, the two
 runners that read a caught death as a status, the file writer the fake
 stores share, the read that dies on a file that exists but cannot be
@@ -11,7 +11,7 @@ import sys
 import pytest
 
 from conftest import died_of, files_under, unreadable
-from orch.common import (capture, file_write, int_as_test_reads, move_files_aside,
+from orch.common import (capture, fence_info, file_write, int_as_test_reads, move_files_aside,
                          read_existing_or_die, read_or_die, read_raw, read_text_or_die,
                          require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
 from orch.git import FakeGit, GitFailure
@@ -27,10 +27,23 @@ def test_int_as_test_reads_parses_ascii_integers_and_rejects_non_integers():
     (["a", "b"], [(1, "a"), (2, "b")]),
     (["a", "```sh", "# in", "```", "b"], [(1, "a"), (5, "b")]),
     (["# top", "```", "# never closed", "tail"], [(1, "# top")]),
+    (["```make test``` runs everything.", "# after", "```sh", "# in", "```", "tail"],
+     [(1, "```make test``` runs everything."), (2, "# after"), (6, "tail")]),
+    (["~~~ a `b`", "# in", "~~~", "tail"], [(4, "tail")]),
     ([], []),
 ])
 def test_unfenced_lines_numbers_from_1_and_drops_delimiters_and_fenced_lines(lines, unfenced):
     assert list(unfenced_lines(lines)) == unfenced
+
+
+# Each line and the info string the fence rule reads from it.
+@pytest.mark.parametrize("line, info", [
+    ("```sh", "sh"),
+    ("```make test``` runs everything.", ""),
+    ("~~~ a `b`", "a `b`"),
+])
+def test_fence_info_reads_a_backtick_free_info_string_and_any_tilde_one(line, info):
+    assert fence_info(line) == info
 
 
 def test_the_named_files_that_exist_move_aside_into_the_folder_made_for_them(tmp_path):

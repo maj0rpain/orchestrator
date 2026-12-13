@@ -59,8 +59,9 @@ class _Scanner:
     def __init__(self) -> None:
         self.stack: List[bytes] = [CODE]
         self.depth: List[int] = [0]
-        # Each queued heredoc: its terminator word, whether quoted, whether <<-.
-        self.heredocs: List[Tuple[bytes, bool, bool]] = []
+        # Each queued heredoc: its terminator word, whether quoted, whether
+        # <<-, and the quoting stack's depth at its <<.
+        self.heredocs: List[Tuple[bytes, bool, bool, int]] = []
         self.current = 0      # the 1-based queued heredoc being read, 0 none
         self.prev = b""       # the character before a continuation backslash
         # Whether the last code line ended in a continuation backslash; a
@@ -127,7 +128,7 @@ class _Scanner:
                 word += dc
             k += 1
         if k > j:
-            self.heredocs.append((word, quoted, strip))
+            self.heredocs.append((word, quoted, strip, len(self.stack)))
             return k - 1
         return i + 1
 
@@ -283,12 +284,22 @@ class _Scanner:
             prev = c
             i += 1
 
+    def command_line_ended(self) -> bool:
+        """Whether the code line just scanned ended the command line holding
+        the first queued heredoc's <<, so the queued bodies start on the next
+        line: it did not end in a continuation, and its stack is no deeper
+        than at that <<."""
+        return not self.cont and len(self.stack) <= self.heredocs[0][3]
+
     def step(self, line: bytes) -> bool:
         """<line>'s top-level flag, stepping the state past it and leaving
-        its words view in self.words."""
+        its words view in self.words. The queued heredocs' bodies start on the
+        line after the one that ends the first one's <<'s command line, so a
+        continuation, or a quote or substitution opened after the << and left
+        open, delays them."""
         if self.current:
             self.words = b"q"
-            word, quoted, strip = self.heredocs[self.current - 1]
+            word, quoted, strip, _ = self.heredocs[self.current - 1]
             end = line.lstrip(b"\t") if strip else line
             if end == word:
                 self.current = self.current + 1 if self.current < len(self.heredocs) else 0
@@ -315,7 +326,7 @@ class _Scanner:
         self.cont = False
         self.scan(line)
         self.words = lead + bytes(self.out)
-        if self.heredocs and not self.current:
+        if self.heredocs and not self.current and self.command_line_ended():
             self.current = 1
         return top
 

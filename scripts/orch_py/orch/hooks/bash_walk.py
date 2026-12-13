@@ -68,7 +68,8 @@ carried across parts (each one's `((` minus `))`, stopped at 0 at a split)
 plus the current part's count is above 0 - is a shift and opens no heredoc.
 Every heredoc a line opens is queued in order, with its own word, `<<-` flag
 and quotedness (a word holding any `'`, `"` or `\\` is quoted), and their
-bodies are read in turn from the next line on, each by its own rule (#5133).
+bodies are read in turn from the line after the one that ends the `<<`'s
+command line, each by its own rule (#5133).
 Each body line is matched against the current heredoc's terminator before it
 is read: after `<<-` strips the tabs of its first physical line and, in an
 unquoted body, after each physical line ending in an unescaped backslash is
@@ -83,8 +84,18 @@ or a head. The body's code joins the unquoted text of the part holding the
 `<<`, never its text, so that part's test call waits for its last body's
 terminator, and every later part of its line is held with it, so the test
 calls keep their order on the line; each part's open-compound and arithmetic
-bookkeeping is still done at its split. A part that a backslash continuation
-or a trailing `|` carries past the `<<` line goes on past the terminator. The
+bookkeeping is still done at its split. A trailing `|` carries the part past
+the terminator: the body starts on the next line, as bash starts it there. A
+backslash continuation, or a quote or double-quoted substitution opened after
+the `<<` and still open at the line's end, delays the body instead, until the
+`<<`'s command line ends - the first line that ends unjoined with no frame open
+deeper than at the `<<` (none, since a `<<` inside a frame is a plain
+character) - so the lines between are read as code of the part holding the
+`<<`, as bash runs them. An unquoted `$(` or backtick delays nothing: it is no
+frame (its `(` is an open compound, a backtick plain text), so after a `<<`
+line that ends inside one opened after the `<<` the body starts on the next
+line, though bash reads it only after the substitution closes - an accepted
+false negative, beside the multi-line command substitution one above. The
 walk's end is the terminator of every body still open, as bash reads
 end-of-file.
 
@@ -449,13 +460,15 @@ class _Held:
 
 class _Heredoc:
     """A heredoc opened on a line: its delimiter word, whether tabs are
-    stripped (`<<-`), its body's reader (None for a quoted delimiter, whose
-    body is skipped whole) and the held call of the part holding its `<<`,
-    None until that part splits and attaches it."""
+    stripped (`<<-`), the count of frames open at its `<<`, its body's reader
+    (None for a quoted delimiter, whose body is skipped whole) and the held
+    call of the part holding its `<<`, None until that part splits and
+    attaches it."""
 
-    def __init__(self, word: str, strip: bool, quoted: bool):
+    def __init__(self, word: str, strip: bool, quoted: bool, depth: int):
         self.word = word
         self.strip = strip
+        self.depth = depth
         self.reader = None if quoted else _Walk.body_reader()
         self.held = None
 
@@ -793,20 +806,29 @@ class _Walk:
         if self.arith + arith_count(self.unquoted) <= 0:
             found = heredoc_word(line[i + 2:])
             if found is not None:
-                self.heredocs.append(_Heredoc(*found))
+                self.heredocs.append(_Heredoc(*found, len(self.frames)))
         self.add("<<")
         return i + 2
 
+    def command_line_ended(self) -> bool:
+        """Whether the line just read ended the command line holding the
+        first queued heredoc's `<<`, so the queued bodies start on the next
+        line: it ended unjoined, with no frame open deeper than at that
+        `<<`."""
+        return not self.joined and len(self.frames) <= self.heredocs[0].depth
+
     def run(self, command: str) -> bool:
-        """Walks <command> line by line. After a line that opened heredocs,
-        their bodies are read in turn, each line matched against the current
+        """Walks <command> line by line. Once a line ends the command line
+        holding the first queued heredoc's `<<`, the queued bodies are read in
+        turn from the next line on, each line matched against the current
         heredoc's terminator before it is read; the walk's end is the
         terminator of every body still open. True when a test ended the
         walk."""
         lines = command.split("\n")
         k = 0
+        bodies_started = False
         while k < len(lines):
-            if self.heredocs:
+            if self.heredocs and bodies_started:
                 heredoc = self.heredocs[0]
                 line, k = heredoc.body_line(lines, k)
                 if line != heredoc.word:
@@ -818,6 +840,7 @@ class _Walk:
             k += 1
             if self.read_line(line):
                 return True
+            bodies_started = bool(self.heredocs) and self.command_line_ended()
             if self.joined or (not self.frames and self.part.rstrip(SPACE).endswith("|")):
                 continue
             if self.frames:

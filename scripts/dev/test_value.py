@@ -7,7 +7,9 @@ flag tests that do not provide clear, useful behavioral signal:
 
   Dynamic signals (measured per test item):
     - zero_prod_coverage / fake_only_coverage / test_helper_only_coverage:
-      executes 0 production lines (in orch/ and standalone shipped scripts)
+      a measured run executes 0 production lines (in orch/ and the
+      standalone scripts of PROD_SCRIPTS); they need a measured run, so an
+      unmeasured function never gets them
     - zero_unique_coverage: 0 unique production lines and 0 unique branch arcs
     - file_redundant_coverage: 0 lines/arcs unique within its own test file
     - exact_cov_duplicate / subsumed_in_file / cross_file_subsumed:
@@ -50,6 +52,16 @@ flag tests that do not provide clear, useful behavioral signal:
   report and marked "protected" in the JSON. Protection needs the dynamic
   pass: a --no-dynamic report has none, so do not delete from it.
 
+  Unmeasured: under a dynamic pass, a test function with no measured item
+  is not measured - pytest skipped it by a marker or a fixture, it errored
+  in setup, it skipped inside its body (a call-phase skip is not recorded;
+  an xfail is, as its body ran), or it was lost with an xdist worker that
+  crashed before writing its shard. A missing measurement is not an empty
+  run: such a function gets none of the three zero-coverage signals and is
+  never a candidate, as Protection cannot see it. Its static smells are
+  still listed and scored. It is marked "not_measured" in the JSON and the
+  report counts it. A --no-dynamic report marks none.
+
   Coverage sameness: every dynamic signal but the three zero-coverage ones
   says only that another test runs the same production lines and arcs. That
   is not that the other test checks the same thing: two tests on one path
@@ -60,7 +72,7 @@ flag tests that do not provide clear, useful behavioral signal:
   whose every signal is one of them is counted in the report, marked
   "coverage_only" in the JSON, and not listed. Each JSON record's
   "candidate" is the verdict: at or over --min-score, not protected, not
-  coverage-only.
+  coverage-only, and measured.
 
   Parametrized rows: a row that runs no line or arc of its own within its
   function is recorded in "same_path_param_ids" and shown by --show-params.
@@ -72,6 +84,10 @@ Usage:
     scripts/dev/test_value.py [--no-dynamic] [--json PATH] [--top N]
                               [--min-score N] [--workers W] [--show-params]
                               [TEST_FILE ...]
+
+  A failed dynamic pass - pytest exiting other than 0 or 1, or collecting no
+  items - prints the tail of pytest's stderr and stdout and exits 1, with no
+  report and no --json file.
 
 A repo-development tool: it does not ship to users. Needs Python 3.9+.
 """
@@ -104,6 +120,7 @@ PROD_SCRIPTS = {
     os.path.normpath(os.path.join(REPO_ROOT, "scripts", "autopilot-up.py")),
     os.path.normpath(os.path.join(REPO_ROOT, "scripts", "version-bump.py")),
     os.path.normpath(os.path.join(REPO_ROOT, "scripts", "test", "docs_lint.py")),
+    os.path.normpath(os.path.join(REPO_ROOT, "scripts", "dev", "test_value.py")),
 }
 
 FAKE_PROD_FILES = {
@@ -727,6 +744,10 @@ def pytest_sessionstart(session):
 def pytest_runtest_logreport(report):
     if report.failed:
         _failed_items.append(report.nodeid)
+    # A call that stopped at a real skip ran none of its assertions, so the
+    # lines it ran first are no measurement; an xfail's body did run.
+    if report.when == "call" and report.skipped and not hasattr(report, "wasxfail"):
+        _results.pop(report.nodeid, None)
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -977,6 +998,7 @@ def score_tests(static_records, dynamic_items, min_score=40):
     func_param_count = {}
     func_same_path_param_ids = {}
     func_redundant_sessions = {}
+    func_measured = {}
 
     for rec in static_records:
         key = rec["node_prefix"]
@@ -1027,18 +1049,16 @@ def score_tests(static_records, dynamic_items, min_score=40):
         func_redundant_sessions[key] = bool(
             rec["has_sessions_dec"] and items and _sessions_redundant(items)
         )
+        func_measured[key] = bool(items)
 
     global_line_freq = collections.Counter()
     global_arc_freq = collections.Counter()
     file_line_freq = collections.defaultdict(collections.Counter)
     file_arc_freq = collections.defaultdict(collections.Counter)
-    by_file = collections.defaultdict(list)
-    by_prod_mod = collections.defaultdict(list)
 
     for rec in static_records:
         key = rec["node_prefix"]
         f = rec["file"]
-        by_file[f].append(key)
         pl = func_prod_lines[key]
         pa = func_prod_arcs[key]
         for x in pl:
@@ -1047,10 +1067,6 @@ def score_tests(static_records, dynamic_items, min_score=40):
         for x in pa:
             global_arc_freq[x] += 1
             file_arc_freq[f][x] += 1
-        if pl and not func_py_subproc[key]:
-            # Bucket by rarest production line so cross-file subsumption stays O(N)
-            rarest = min(pl, key=lambda x: global_line_freq[x])
-            by_prod_mod[rarest[0]].append(key)
 
     sig_groups = collections.defaultdict(list)
     for rec in static_records:
@@ -1110,6 +1126,8 @@ def score_tests(static_records, dynamic_items, min_score=40):
         py_subp = func_py_subproc[key]
         dur = func_duration[key]
         pcount = func_param_count[key]
+        # See the module docstring's Unmeasured paragraph.
+        unmeasured = has_dynamic and not func_measured[key]
 
         uniq_lines = sum(1 for x in pl if global_line_freq[x] == 1)
         uniq_arcs = sum(1 for x in pa if global_arc_freq[x] == 1)
@@ -1145,7 +1163,7 @@ def score_tests(static_records, dynamic_items, min_score=40):
             if func_redundant_sessions[key]:
                 reasons.append("redundant_sessions")
                 score += 40
-            if not pl and not py_subp and not rec["uses_mod_fixture"]:
+            if not unmeasured and not pl and not py_subp and not rec["uses_mod_fixture"]:
                 if fl:
                     reasons.append("fake_only_coverage")
                     score += 45
@@ -1215,7 +1233,9 @@ def score_tests(static_records, dynamic_items, min_score=40):
             "score": score,
             "protected": protected,
             "coverage_only": coverage_only,
-            "candidate": score >= min_score and not protected and not coverage_only,
+            "not_measured": unmeasured,
+            "candidate": (score >= min_score and not protected and not coverage_only
+                          and not unmeasured),
         })
 
     scored.sort(key=lambda r: (-r["score"], -r["duration_ms"], r["file"], r["start_line"]))
@@ -1238,6 +1258,7 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
     spared = sum(1 for r in scored if r["score"] >= min_score and r["protected"])
     same_coverage = sum(1 for r in scored if r["score"] >= min_score and r["coverage_only"]
                         and not r["protected"])
+    not_measured = sum(1 for r in scored if r["not_measured"])
     reason_counts = collections.Counter()
     for r in scored:
         for reason in r["reasons"]:
@@ -1256,6 +1277,11 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
             "Same coverage only: %d more scored >= %d on nothing but another test running the"
             " same lines, which does not show it checks the same thing, so they are not"
             " candidates" % (same_coverage, min_score)
+        )
+        print(
+            "Not measured: %d test functions had no traced run (skipped, errored in setup,"
+            " or lost with a worker), so they get no coverage signal and are not candidates"
+            % not_measured
         )
     else:
         print(
@@ -1313,6 +1339,22 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
                                    suffix))
 
 
+# How many trailing lines of each pytest stream a failed dynamic pass shows:
+# the cause sits at the tail, and a full-suite run can print thousands.
+OUTPUT_TAIL_LINES = 40
+
+
+def _write_output_tail(stream, text):
+    """Write the last OUTPUT_TAIL_LINES lines of <text>, pytest's captured
+    <stream>, to stderr under a header; nothing when <text> is empty."""
+    lines = text.splitlines()[-OUTPUT_TAIL_LINES:]
+    if not lines:
+        return
+    sys.stderr.write("Tail of pytest's %s:\n" % stream)
+    for line in lines:
+        sys.stderr.write(line + "\n")
+
+
 def main(argv):
     parser = argparse.ArgumentParser(description="Identify low-value tests in scripts/orch_py/tests/")
     parser.add_argument("--no-dynamic", action="store_true", help="Static analysis only (skip pytest tracing)")
@@ -1346,6 +1388,14 @@ def main(argv):
             sys.stderr.write("Warning: %d test item(s) failed during tracing:\n" % len(failed_items))
             for nid in failed_items[:10]:
                 sys.stderr.write("  FAILED %s\n" % nid)
+        if rc not in (0, 1) or not dynamic_items:
+            sys.stderr.write(
+                "test_value.py: dynamic pass failed (pytest exit %d, %d items collected)\n"
+                % (rc, len(dynamic_items))
+            )
+            _write_output_tail("stderr", err)
+            _write_output_tail("stdout", out)
+            return 1
 
     scored, meta = score_tests(static_records, dynamic_items, args.min_score)
     if args.json_out:

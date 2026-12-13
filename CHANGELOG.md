@@ -1,5 +1,47 @@
 # Changelog
 
+## 7.3.216
+
+The finished sweep (`side-checkout prune`, behind `/orchestrator:finish`, and
+the sweep `side-checkout add`, the autopilot and the watcher run) no longer
+deletes a ticket worktree left under a finished side checkout that holds no
+flow. Such a side checkout is now refused at teardown, as `side-checkout
+remove` and a flow-holding side checkout already were: the sweep warns `could
+not remove side checkout <path>: ticket worktrees are left under <path> ... -
+left as it stands`, keeps the checkout, its ticket worktrees and its branch,
+carries on with the other finished checkouts and exits 1. `side-checkout
+remove`'s refusal is unchanged.
+
+## 7.3.215
+
+A line opening with a three-backtick inline code span, such as
+"```make test``` runs everything.", is now read as text, as GitHub renders
+it, rather than as a code-fence opener: the Doctor finds a `Full
+verification:` line below one, and the heading searches, the Standards reads,
+the docs lint, the width rule, the audit render and the lens benchmark's code
+spans read the lines after it. A tilde fence still opens whatever its info
+string holds.
+
+## 7.3.214
+
+Every `orch.sh` command, plugin hook and the autopilot container's entrypoint
+now run with `PYTHONSAFEPATH` set (or under `python3 -P`, Python 3.11+): each
+entry script puts its own directory first on `sys.path` when the interpreter
+left it out, instead of dying of `ModuleNotFoundError: No module named 'orch'`.
+The caller's working directory still stays off `sys.path`.
+
+## 7.3.213
+
+The Bash guard now denies a `pkill`, `pgrep` or plain stdin read written on the backslash-continuation line of a `<<` line, or after a quote the `<<` line leaves open, such as `cat <<EOF \` followed by ` && pkill -f server`: its command walker, like the docs linter's shell-code scanner, starts a heredoc's body only after the `<<`'s command line ends, as bash does. The scanner reads that continuation line as code, so the early-exit-pipe rule sees a `head` there, and the code after the terminator gets no spurious continuation lead and is marked top-level.
+
+## 7.3.212
+
+A `gh` missing from the PATH, or present but not executable, no longer ends an orch command in a Python traceback: it is a gh failure like any other, so a command that dies prints `orch: gh could not <what>: gh could not be started (<reason>); run orch.sh doctor`, and the commands documented as never failing, such as `orch.sh default-branch`, fall back as documented.
+
+## 7.3.211
+
+`branch sync --finish` no longer records an old pull request's head as the base SHA when the branch holds no sync merge of its own, as after a human aborts a failed sync's merge. It now searches for the newest merge only among the branch's own commits, those not already on origin's base, so a merge commit in the base's history is never taken for a sync merge: such a branch is refused with "no merge commit ... nothing to finish; nothing was synced", nothing recorded or pushed. When origin's base does not resolve locally, --finish now refuses before the search with "origin/<base> does not resolve - nothing to finish; nothing was synced". A sync merge the branch did make, including an earlier one after an aborted later sync, is still found and recorded as before.
+
 ## 7.3.210
 
 autopilot-up no longer prints Docker's `No such image` error and an `orch: warning: could not remove image` line after every rebuild on Docker's containerd image store: an old image Docker already removed during the up is now skipped, while one that still exists is removed as before, never forced, and a refusal still warns.
