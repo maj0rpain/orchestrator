@@ -99,7 +99,7 @@ def ups(calls):
 def has(calls, text):
     """Whether a call's argv holds <text>: its cwd and env file are left out,
     so a word in a directory's name never matches."""
-    return any(text in call.split(" | ")[0] for call in calls)
+    return any(text in argv for argv in argvs(calls))
 
 
 @pytest.fixture
@@ -564,8 +564,8 @@ def rebuilt(tmp_path, docker):
 
 def removed(calls):
     """The image IDs the calls removed, in order."""
-    return [call.split(" | ")[0][len("image rm "):] for call in calls
-            if call.startswith("image rm ")]
+    return [argv[len("image rm "):] for argv in argvs(calls)
+            if argv.startswith("image rm ")]
 
 
 def test_a_rebuild_removes_the_image_it_replaced_never_forced_never_pruning(up, rebuilt):

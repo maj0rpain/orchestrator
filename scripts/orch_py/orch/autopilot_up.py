@@ -24,8 +24,8 @@ changes anything, and warns when the checkout has uncommitted changes.
 
 After a project's rebuild succeeds it removes the images the project used
 before (its tag's old image and its container's old image), never forced; a
-refusal is a warning. An old image Docker already removed itself (the up does
-on the containerd image store) is skipped without a warning. It never prunes the shared build cache or images:
+refusal is a warning. An old image Docker already removed itself (the build
+does on the containerd image store) is skipped without a warning. It never prunes the shared build cache or images:
 `docker builder prune` and `docker image prune` are the manual reclaims.
 
 A port of the deleted autopilot-up.sh, output for output. Every docker call goes through
@@ -220,7 +220,7 @@ class Up:
     def remove_replaced(self, compose: Compose, old_ids: Sequence[str]) -> None:
         """After a successful up, removes each of <old_ids> that is not one
         of the project's new IDs and still exists, never forced; a refusal
-        warns. One Docker already removed (the containerd image store's up
+        warns. One Docker already removed (the containerd image store's build
         deletes the image it replaced) is skipped with no warning."""
         new_ids = self.image_ids(compose)
         if not new_ids:
