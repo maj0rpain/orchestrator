@@ -19,8 +19,8 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import (FENCE_DELIMITER, IN_FENCE, SPACE, SPACE_CLASS, fenced, file_lines,
-                         lines_of, read_raw, trim, unfenced_lines)
+from orch.common import (FENCE_DELIMITER, IN_FENCE, SPACE, SPACE_CLASS, fenced, lines_of,
+                         read_raw, trim, unfenced_lines)
 
 # A URL's scheme: a letter, then any letters, digits, +, . or -, then a colon.
 URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -88,12 +88,15 @@ def standards_paragraphs(root: str, relative: str) -> List[Tuple[bool, str]]:
     return found
 
 
-def standards_heading_count(root: str, relative: str, heading: str) -> int:
+def standards_heading_count(root: str, relative: str, heading: str) -> Optional[int]:
     """How many ATX headings of the repo file <relative> read exactly
-    <heading>. Lines inside a fenced code block, blank ones and its
-    delimiters too, are no headings."""
-    rows = file_lines(os.path.join(root, relative))
-    return sum(1 for _, line in unfenced_lines(rows)
+    <heading>; None when the file cannot be read, never counted as none.
+    Lines inside a fenced code block, blank ones and its delimiters too, are
+    no headings."""
+    text = read_raw(os.path.join(root, relative))
+    if text is None:
+        return None
+    return sum(1 for _, line in unfenced_lines(lines_of(text))
                if standards_is_heading(line) and standards_heading_text(line) == heading)
 
 
@@ -154,7 +157,9 @@ def standards_inside(root: str, relative: str) -> bool:
 def standards_declared(root: str, entry: str) -> Optional[str]:
     """Why the declared <entry> is rejected, or None when it is a
     repo-relative path naming a regular file inside the repo, optionally
-    with a #Heading naming one section that matches exactly once."""
+    with a #Heading naming one section that matches exactly once. An entry
+    with a #Heading whose file cannot be read is rejected as `could not read
+    <path>`, never as a missing heading."""
     named = "Standards entry `%s`" % entry
     if entry.startswith("/"):
         return "%s is an absolute path (want a repo-relative path)" % named
@@ -179,6 +184,8 @@ def standards_declared(root: str, entry: str) -> Optional[str]:
     if not hashed:
         return None
     n = standards_heading_count(root, path, heading)
+    if n is None:
+        return "%s: could not read %s" % (named, full)
     if n < 1:
         return "%s names a missing heading" % named
     if n != 1:

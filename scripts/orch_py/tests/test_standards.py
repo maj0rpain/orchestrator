@@ -17,7 +17,7 @@ import os
 
 import pytest
 
-from conftest import fresh_loaded, write
+from conftest import fresh_loaded, unreadable, write
 from orch.standards import Rejected, Resolution, standards_resolution
 
 
@@ -92,6 +92,18 @@ def test_a_rejected_entry_comes_back_as_a_record_with_no_paths(tmp_path, entry, 
 
     assert standards_resolution(str(tmp_path)) == Resolution(
         "CONTRIBUTING.md", [], Rejected(entry, "Standards entry `%s` %s" % (entry, reason)))
+
+
+def test_an_entry_whose_heading_file_cannot_be_read_is_rejected_naming_the_failed_read(
+        tmp_path, monkeypatch):
+    write(tmp_path, "docs/h.md", "# Top", "## Develop")
+    write(tmp_path, "CONTRIBUTING.md", "Standards: `docs/h.md#Develop`")
+    unreadable(monkeypatch, "%s/docs/h.md" % tmp_path)
+
+    assert standards_resolution(str(tmp_path)) == Resolution(
+        "CONTRIBUTING.md", [], Rejected(
+            "docs/h.md#Develop",
+            "Standards entry `docs/h.md#Develop`: could not read %s/docs/h.md" % tmp_path))
 
 
 def test_a_declaration_with_no_backticked_entries_is_rejected_at_no_entry(tmp_path):
