@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.218
+
+The Bash hook now reads bash's ANSI-C quoting, `$'...'`, as one quoted span in which a backslash escapes the next character, at top level and inside `$(...)` and backtick substitutions. A `pgrep` word in a message such as `git commit -m $'Don\'t poll with pgrep'` is no longer denied, and a real `pkill` after a `$'...'` span holding `\'` is no longer hidden from the poll deny or the stdin-reader deny.
+
 ## 7.3.217
 
 A tick's stop that cannot finish - stale cleanup's failure stop or pickup's
