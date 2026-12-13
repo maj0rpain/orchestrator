@@ -20,6 +20,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -34,6 +35,7 @@ import pytest
 
 from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
                   spec_review, ticket_worktree, verification)
+from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
@@ -1227,6 +1229,38 @@ class SideCheckouts:
         seed.pr(n, "merged", branch, base)
         seed.pr_head(n, head)
         self.git.commits[head] = {}
+
+
+class VerdictReadCounting(FakeGit):
+    """FakeGit counting, at the git adapter's boundary, the reads a side
+    checkout's finished verdict can make: record_reads, the config_regexp
+    reads over the branch records' keys; base_reads, the config_value reads
+    of the base setting; and branch_ats. <records_unreadable> answers every
+    record read as an unreadable config does, the base setting still read."""
+
+    def __init__(self, *args, records_unreadable=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.records_unreadable = records_unreadable
+        self.record_reads = self.base_reads = self.branch_ats = 0
+
+    def config_regexp(self, scope, pattern):
+        if re.search(pattern, branch_record_key("any", "base")):
+            self.record_reads += 1
+            if self.records_unreadable:
+                return None
+        return super().config_regexp(scope, pattern)
+
+    def config_value(self, key):
+        self.base_reads += key == "orchestrator.base"
+        return super().config_value(key)
+
+    def branch_at(self, path):
+        self.branch_ats += 1
+        return super().branch_at(path)
+
+    def reads(self):
+        """(record reads, base-setting reads, branch_at calls) so far."""
+        return self.record_reads, self.base_reads, self.branch_ats
 
 
 def sha_of(name):

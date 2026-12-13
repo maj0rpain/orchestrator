@@ -20,6 +20,7 @@ bash kept each as written.
 from __future__ import annotations
 
 import errno
+import functools
 import os
 import shutil
 import sys
@@ -28,9 +29,9 @@ from contextlib import contextmanager, redirect_stdout
 from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
                     Tuple)
 
-from orch.base import LookupAdapters, base_in_effect, default_branch, recorded_base_of
-from orch.branch_record import branch_issue_of
-from orch.checkout import (SIDE_CHECKOUT_MARKER, checkout_branch, checkout_has_flow,
+from orch.base import LookupAdapters, base_in_effect, base_of_record, default_branch
+from orch.branch_record import BranchRecords, branch_issue_of, branch_records
+from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
                            side_checkout_marker)
@@ -231,40 +232,61 @@ def tip_covered(git, branch: str, prs: Sequence[Tuple[str, str]]) -> Verdict:
                    % (branch, first_n, first_head[:7]))
 
 
-def side_checkout_finished(gh, git, path: str, default: Callable[[], str]) -> Verdict:
-    """Whether the side checkout at <path> is finished, as bash
-    side_checkout_finished judged it - the sweep's own test and the glossary's
-    **Finished**: the verdict side_checkout_verdict gives, without its
-    branch."""
-    return side_checkout_verdict(gh, git, path, default)[0]
+class VerdictReads(NamedTuple):
+    """The clone-wide facts one sweep's verdicts share, each read at most
+    once per sweep: <default>, the default branch; <base>, the base branch in
+    effect, its base setting read at its first call; and <records>, every
+    branch's record, read at its first call - so a sweep with no flow-less
+    side checkout reads none. A read that dies is not kept: the next call
+    reads again."""
+
+    default: Callable[[], str]
+    base: Callable[[], str]
+    records: Callable[[], BranchRecords]
 
 
-def side_checkout_verdict(gh, git, path: str, default: Callable[[], str]
+def verdict_reads(git, default: Callable[[], str]) -> VerdictReads:
+    """One sweep's VerdictReads through the git adapter <git>, <default>
+    answering the default branch: the one place the base memo is made."""
+    return VerdictReads(default, functools.cache(lambda: base_in_effect(git, default)),
+                        functools.cache(lambda: branch_records(git)))
+
+
+def side_checkout_finished(gh, git, checkout: Checkout, reads: VerdictReads) -> Verdict:
+    """Whether the side checkout <checkout>, as the checkout scan found it, is
+    finished, as bash side_checkout_finished judged it - the sweep's own test
+    and the glossary's **Finished**: the verdict side_checkout_verdict gives,
+    without its branch."""
+    return side_checkout_verdict(gh, git, checkout, reads)[0]
+
+
+def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
                           ) -> Tuple[Verdict, str]:
-    """Whether the side checkout at <path> is finished, and the branch the
-    sweep deletes when it is - "" where none was read: a clean tree, and
-    either a finished flow (finished_flow, its recorded branch), or no flow
-    and a PR merged from its checked-out branch into the base branch
-    recorded for it (recorded_base_of, the default branch <default> names) -
-    and the branch's tip held by a merged PR (tip_covered), so the sweep's
-    branch -D never drops a commit. Read through the gh adapter <gh> and the
-    git adapter <git>. A git status that cannot run is unread, as an
-    unreadable GitHub is, so nothing is removed on a tree that could not be
-    read."""
+    """Whether the side checkout <checkout>, as the checkout scan found it,
+    is finished, and the branch the sweep deletes when it is - "" where none
+    was read: a clean tree, and either a finished flow (finished_flow, its
+    recorded branch), or no flow and a PR merged from the branch the scan
+    read for it into the base branch recorded for it (base_of_record over
+    <reads>' records, else <reads>' base in effect) - and the branch's tip
+    held by a merged PR (tip_covered), so the sweep's branch -D never drops
+    a commit. Read through the gh adapter <gh> and the git adapter <git>. A
+    git status that cannot run is unread, as an unreadable GitHub is, so
+    nothing is removed on a tree that could not be read."""
+    path = checkout.path
     status, why = tree_status(git, path)
     if status is None:
         return Verdict(UNREAD, why), ""
     if status:
         return Verdict(NOT_FINISHED, "uncommitted changes or untracked files"), ""
     if checkout_has_flow(path):
-        verdict, branch, merged = finished_flow(gh, flow_state_file(path), default)
+        verdict, branch, merged = finished_flow(gh, flow_state_file(path), reads.default)
         if verdict.code != FINISHED:
             return verdict, branch
         return tip_covered(git, branch, merged), branch
-    branch = checkout_branch(git, path)
+    branch = checkout.branch
     if branch is None:
         return Verdict(NOT_FINISHED, "no branch"), ""
-    base = recorded_base_of(git, branch, default)
+    base = base_of_record(reads.records().of(branch), reads.base)
     try:
         listed = gh.prs_merged(branch, base)
     except Unparsed:
@@ -518,16 +540,18 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, Callable[[], str]]:
+def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, VerdictReads]:
     """<side_run> with its gh asking GitHub for the default branch once
-    (pr's DefaultOnce), and the default branch read through it, the lookup's
-    adapters carrying it: the one memo of the default branch, which a sweep,
-    its merged-PR closes and add share."""
+    (pr's DefaultOnce), and the VerdictReads verdict_reads builds on the
+    default branch read through it, the lookup's adapters carrying it: the
+    one memo of the default branch, with the base memo beside it, which a
+    sweep, its merged-PR closes and add share."""
     from orch.pr import DefaultOnce
 
     once = DefaultOnce(lambda: side_run.gh)
     adapters = LookupAdapters(lambda: once, side_run.git, RepoPin(side_run.env, side_run.git))
-    return side_run._replace(gh=once), lambda: default_branch(adapters).name
+    return side_run._replace(gh=once), verdict_reads(side_run.git,
+                                                      lambda: default_branch(adapters).name)
 
 
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
@@ -568,7 +592,8 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
                                          env=side_run.env, now=side_run.clock))
 
 
-def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
+def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
+                        reads: Optional[VerdictReads] = None) -> int:
     """`side-checkout prune`, the sweep behind /orchestrator:finish, as the
     bash noun ran it. Every verdict is read first, so a GitHub that
     cannot be read removes nothing at all. Then each finished side checkout,
@@ -581,7 +606,9 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
     worktrees and branch kept. The main checkout's finished flow is archived in place, its
     branch left checked out. A hand-made worktree holding a flow is reported
     and left alone. Its status: 0, or 1 when any finished checkout failed;
-    it dies when a verdict could not be read."""
+    it dies when a verdict could not be read. <reads> are the clone-wide
+    facts its verdicts share, a caller's that read some already - its gh
+    then already the one _default_once made - else _default_once's own."""
     if argv:
         die(PRUNE_USAGE)
     git, root, clock = side_run.git, side_run.root, side_run.clock
@@ -590,7 +617,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
     if not walk:
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
-    shared, default = _default_once(side_run)
+    shared, reads = (side_run, reads) if reads is not None else _default_once(side_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -598,9 +625,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(shared.gh, flow_state_file(checkout.path), default)
+                verdict, branch, _ = finished_flow(shared.gh, flow_state_file(checkout.path),
+                                                   reads.default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(shared.gh, git, checkout.path, default)
+                verdict, branch = side_checkout_verdict(shared.gh, git, checkout, reads)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)
@@ -656,13 +684,14 @@ def _archive_main_in_place(git, main_root: str, root: str, clock: Callable[[], f
     return True
 
 
-def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "") -> None:
+def finished_sweep(side_run: SideCheckoutRun, carrying_on: str = "",
+                   reads: Optional[VerdictReads] = None) -> None:
     """The finished sweep as one step of another command: side_checkout_prune
-    in a subshell, its report on stderr, a failed one warned of as "the
-    finished sweep failed - carrying on<carrying_on>" and never stopping the
-    command it runs in."""
+    in a subshell, over the caller's <reads> where it holds them, its report
+    on stderr, a failed one warned of as "the finished sweep failed -
+    carrying on<carrying_on>" and never stopping the command it runs in."""
     with redirect_stdout(sys.stderr):
-        swept = subshell(lambda: side_checkout_prune([], side_run))
+        swept = subshell(lambda: side_checkout_prune([], side_run, reads))
     if swept != 0:
         warn("the finished sweep failed - carrying on" + carrying_on)
 
@@ -696,10 +725,10 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     git = side_run.git
     main_root = main_checkout_or_die(git)
     # The base is read before the sweep, so the sweep shares its one ask of
-    # GitHub for the default branch.
-    shared, default = _default_once(side_run)
-    base = base_in_effect(git, default)
-    finished_sweep(shared, " with add")
+    # GitHub for the default branch and its one read of the base setting.
+    shared, reads = _default_once(side_run)
+    base = reads.base()
+    finished_sweep(shared, " with add", reads)
     with _in_main_checkout(main_root):
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
         if os.path.exists(path):

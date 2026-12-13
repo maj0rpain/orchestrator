@@ -145,15 +145,6 @@ def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
                           lambda: base_branch_into(adapters))
 
 
-def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
-    """The base branch <branch> belongs to: base_of_record over its record,
-    else the base branch in effect now (base_in_effect), the default branch
-    the callable <default> answers - for a caller that already holds it,
-    such as a seeded default-branch memo, so the rule asks GitHub nothing
-    of its own."""
-    return base_of_record(branch_record(git, branch), lambda: base_in_effect(git, default))
-
-
 def run_default_branch(argv: List[str], root: str, gh=None, git=None,
                        env: Optional[Mapping[str, str]] = None, pin=None) -> int:
     """`orch.sh default-branch [--sha]`: the default branch's name, or with
