@@ -149,7 +149,10 @@ def test_a_body_with_no_piece_at_all_names_every_missing_piece_in_one_message(
            "## Merge Danger", "", "~~~~", "**Door:** two-way", "~~~~"),
      "no ## Evidence heading; no **Door:** line under ## Merge Danger;"
      " no **Blast Radius:** line under ## Merge Danger"),
-], ids=["door-value", "second-door-empty-blast", "fenced-or-outside"])
+    (lines("## Summary", "## Evidence", "## Merge Danger", "**Door:**  ",
+           "**Blast Radius:** x"),
+     "an empty **Door:** value"),
+], ids=["door-value", "second-door-empty-blast", "fenced-or-outside", "empty-door"])
 def test_a_wrong_or_misplaced_piece_is_refused_naming_it(tmp_path, root, github, capsys, text,
                                                          named):
     assert publish_refused(tmp_path, root, github, capsys, text) == (1, "", REFUSED + named + "\n")

@@ -23,7 +23,7 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
-from orch.git import FakeGit, Git
+from orch.git import FakeGit, Git, GitFailure
 
 
 def fake_tw(root, *argv):
@@ -124,6 +124,15 @@ def test_a_failed_parent_record_takes_the_worktree_and_branch_back_out(ticket_re
         % (wt_path(ticket_repo, 3), TICKET_PARENT + "--t3"))
     assert not os.path.exists(wt_path(ticket_repo, 3))
     assert not has_branch(ticket_repo, TICKET_PARENT + "--t3")
+
+
+def test_a_branch_git_will_not_create_dies_handing_git_s_stderr_on(ticket_repo, capsys,
+                                                                   monkeypatch):
+    monkeypatch.setattr(Git, "branch_create",
+                        lambda self, name, start: GitFailure(128, "fatal: no\n"))
+
+    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
+        1, "", "fatal: no\norch: could not create branch %s\n" % TICKET7)
 
 
 def test_a_ticket_branch_has_no_upstream_under_auto_setup_merge_inherit(ticket_repo, capsys):
@@ -437,6 +446,17 @@ def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket
     assert err.startswith("error: ")
     assert err.endswith("orch: could not delete branch %s\n" % TICKET7)
     assert not os.path.exists(wt) and has_branch(ticket_repo, TICKET7)
+
+
+def test_remove_exits_1_with_the_teardown_s_message_on_a_failed_worktree_step(ticket_repo,
+                                                                               capsys):
+    wt = added(capsys)
+    run_git(ticket_repo, "worktree", "lock", wt)
+
+    code, out, err = died_of(capsys, lambda: orch_tw("remove", "7"))
+
+    assert (code, out) == (1, "") and err.endswith(
+        "orch: could not remove ticket worktree %s\n" % wt)
 
 
 def test_a_worktree_on_another_branch_is_removed_keeping_that_branch(ticket_repo, capsys):

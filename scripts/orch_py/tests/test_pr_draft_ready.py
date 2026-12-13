@@ -150,13 +150,16 @@ def test_a_done_flow_s_branch_gets_past_the_guard_to_the_gate(seed, git, root, m
 # --- both verbs' shared front ------------------------------------------------
 
 
-def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, capsys):
+@pytest.mark.parametrize("verb", ["draft", "ready"])
+def test_no_open_pr_exits_1_touching_no_closed_or_merged_pr(seed, git, verb, capsys):
     seed.pr(50, "open", "quick/99-other", "main")
     seed.pr(51, "closed", BRANCH, "main")
     seed.pr(52, "merged", BRANCH, "main")
+    if verb == "ready":
+        seed.pr_draft(51)
     before = snapshot(seed.store)
 
-    assert orch_pr(seed, git, "draft", env=CLAUDE) == 1
+    assert orch_pr(seed, git, verb, env=CLAUDE) == 1
 
     assert capsys.readouterr() == ("", "")
     assert snapshot(seed.store) == before

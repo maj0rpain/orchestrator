@@ -255,11 +255,12 @@ def test_a_view_split_across_two_text_blocks_is_refused(tmp_path, armed):
     assert ask_decision(t) == "deny"
 
 
-def test_the_view_re_wrapped_with_its_whitespace_changed_counts(tmp_path, armed):
+@pytest.mark.parametrize("decide", [ask_decision, stop_decision], ids=["ask", "stop"])
+def test_the_view_re_wrapped_with_its_whitespace_changed_counts(tmp_path, armed, decide):
     t = Transcript(tmp_path / "rewrapped.jsonl", armed).text(
         "  ## The   batch\n1. Fidelity:\nname\tthe seam\n### Minor edits\n2.  Consistency:   one term  ")
 
-    assert ask_decision(t) == "allow"
+    assert decide(t) == "allow"
 
 
 def test_the_view_with_one_non_blank_line_missing_is_refused(tmp_path, armed):
@@ -439,6 +440,10 @@ def test_the_guard_arms_on_a_real_spec_review_check_s_result(root, capsys):
 
 # --- failing open
 
+
+@pytest.mark.parametrize("leg", [paste_guard.main, paste_guard.stop_main], ids=["ask", "stop"])
+def test_a_payload_that_is_not_json_prints_nothing(leg):
+    assert leg("not json", NO_WAIT) == ("", "", 0)
 
 @pytest.mark.parametrize("transcript", ["", "none.jsonl"], ids=["no-path", "missing"])
 def test_no_transcript_path_or_a_missing_transcript_allows(tmp_path, transcript):

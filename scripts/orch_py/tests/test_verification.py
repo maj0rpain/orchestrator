@@ -192,7 +192,9 @@ def ceiling_unset_after(refusing_repo):
     git(refusing_repo, "config", "--unset", "orchestrator.verification.timeout")
 
 
-@pytest.mark.parametrize("ceiling", ["abc", "0"])
+@pytest.mark.parametrize("ceiling", ["abc", "0",
+    "1.2.3",
+])
 def test_a_ceiling_that_is_no_positive_number_is_refused_naming_its_key(
         ceiling_unset_after, capsys, ceiling):
     git(ceiling_unset_after, "config", "orchestrator.verification.timeout", ceiling)

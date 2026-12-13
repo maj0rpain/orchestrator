@@ -82,8 +82,9 @@ def test_a_checkout_with_nothing_to_crawl_resolves_to_an_empty_list(tmp_path):
     ("docs/h.md#Gone", "names a missing heading"),
     ("docs/h.md#Twice", "names an ambiguous heading (matches 2 times)"),
     ("docs/h.md#Fenced", "names a missing heading"),
+    ("https://example.com/a.md", "is a URL (want a repo-relative path)"),
 ], ids=["absolute", "dotdot", "missing", "directory", "symlink-out", "missing-heading",
-        "ambiguous-heading", "fenced"])
+        "ambiguous-heading", "fenced", "url"])
 def test_a_rejected_entry_comes_back_as_a_record_with_no_paths(tmp_path, entry, reason):
     (tmp_path / "docs/adir").mkdir(parents=True)
     os.symlink("/etc/passwd", str(tmp_path / "docs/out.md"))

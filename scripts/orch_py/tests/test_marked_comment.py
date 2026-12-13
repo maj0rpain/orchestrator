@@ -22,7 +22,10 @@ def test_marked_comment_write_formats_valid_markers():
     (("spec-review", "x"), "spec-review takes no argument"),
     (("question", "a b"), "question needs an argument without whitespace"),
     (("question", "x", "retired"), "only a handoff can be retired"),
-], ids=["unknown-kind", "unexpected-arg", "whitespace-arg", "wrong-kind-tag"])
+    (("handoff", "x", "github"), "only a limited comment takes a cause"),
+    (("handoff", "x", "bogus"), "unknown tag: bogus"),
+], ids=["unknown-kind", "unexpected-arg", "whitespace-arg", "wrong-kind-tag", "wrong-kind-cause",
+        "unknown-tag"])
 def test_marked_comment_write_refuses_invalid_arguments(capsys, args, message):
     assert died_of(capsys, lambda: marked_comment_write(*args)) == (
         1, "", "orch: marked comment: %s\n" % message)

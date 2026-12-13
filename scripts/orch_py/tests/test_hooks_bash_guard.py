@@ -166,6 +166,8 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     ">o cat", "cat 2>/dev/null", "cat | grep x < f",
     "node --test-only", "node -e1", "python3 -ic1", "python3 - -c1",
     'echo "$(date)" if; cat', "diff <(a) if; cat",
+    "cat > f",
+    'echo "`date`" if; cat',
 ], ids=shown)
 def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command):
     assert decision(guard(command, "default")) == "deny"
@@ -300,6 +302,7 @@ LOOP = 'while read -r k; do\n  IFS= read -r value\n  echo "$k $value"\ndone < pa
     "while a; do\n  echo done\n  echo ${x}\n  echo {a,b}\n  echo $(date)\n"
     "  find . -exec echo {} \\;\n  read -r v\ndone < file",
     "x=$(\ncat\n)",
+    "function f {\n  cat\n}\necho x | f",
 ], ids=shown)
 def test_a_reader_inside_an_open_compound_passes(command):
     assert guard(command) == ("", "", 0)

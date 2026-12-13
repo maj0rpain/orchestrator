@@ -393,6 +393,11 @@ def test_tickets_md_missing_is_refused(root, seed, store, capsys):
      "--ticket-reasons line 1: want <n>: <reason>, got 'one: why'"),
     (TICKETS, "recommended", "1: why\n",
      "--ticket-reasons line 1 names ticket item 1, which the --tickets answer does not decline"),
+    (TICKETS, "1,", None,
+     "the --tickets answer '1,' is not recommended, all, none, retire or a list such as 1, 3 -"
+     " '' is no ticket item"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ anchor\nx\n@@ replace\ny\n@@ end\n",
+     "recommended", None, "tickets.md line 2: item 1 has no @@ summary"),
 ])
 def test_a_ticket_file_answer_or_reason_refused_before_any_write(
         root, seed, store, capsys, tickets, answer, reasons, message):

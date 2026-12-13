@@ -9,6 +9,7 @@ Every temporary file the verbs make goes under tmp_path/tmp, so a test can
 see none is left behind."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -786,8 +787,11 @@ def test_into_refuses_a_closed_member_never_closed_into_the_bundle(
       "orch: gh could not read issue #66's comments: HTTP 502: Bad Gateway - no member was"
       " touched\n"),
      (unparsed_comments,
+      "orch: could not read issue #66's comments: its comments did not parse\n"),
+     (lambda seed: seed.lag("adapter_issue_comments", 1, json.dumps({"comments": [
+         {"authorAssociation": "OWNER", "author": "x", "body": "b", "createdAt": "t"}]})),
       "orch: could not read issue #66's comments: its comments did not parse\n")],
-    ids=["failed", "unparsed"],
+    ids=["failed", "unparsed", "unrenderable"],
 )
 def test_into_dies_on_a_closed_members_comments_it_cannot_read(
     orch, seed, open_bundle, fail, message

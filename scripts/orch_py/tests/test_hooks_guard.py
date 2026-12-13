@@ -199,9 +199,13 @@ def judged_both_ways(monkeypatch, hook_env, payload):
     '{"tool_name":"Edit","tool_input":{"session_id":"never","file_path":PATH},'
     '"session_id":"s1","cwd":CWD}',
     '{"tool_name":"Edit","session_id":7,"cwd":CWD,"tool_input":{"file_path":PATH}}',
-], ids=["escaped-key", "escaped-value", "repeated-key", "nested-key-first", "number"])
+    '{"tool_name":"Edit","session_id" \n:\t "s1","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","session_id":"back\\\\slash","cwd":CWD,"tool_input":{"file_path":PATH}}',
+], ids=["escaped-key", "escaped-value", "repeated-key", "nested-key-first", "number",
+        "spaced-colon", "backslash-in-value"])
 def test_an_armed_session_is_guarded_however_its_payload_spells_the_session(
         repo, hook_env, monkeypatch, template):
+    arm(hook_env, "back\\slash")
     arm(hook_env, "7")
 
     assert_denied(judged_both_ways(monkeypatch, hook_env, spelt(template, repo)),
@@ -212,7 +216,9 @@ def test_an_armed_session_is_guarded_however_its_payload_spells_the_session(
     '{"tool_name":"Edit","session_id":"never","cwd":CWD,"tool_input":{"file_path":PATH}}',
     '{"tool_name":"Edit","session_id":null,"cwd":CWD,"tool_input":{"file_path":PATH}}',
     '{"tool_name":"Edit","cwd":CWD,"tool_input":{"session_id":"s1","file_path":PATH}}',
-], ids=["never-planned", "null", "armed-id-only-nested"])
+    '{"tool_name":"Edit","session_id":"","cwd":CWD,"tool_input":{"file_path":PATH}}',
+    '{"tool_name":"Edit","cwd":CWD,"tool_input":{"file_path":PATH,"old_string":"session_id"}}',
+], ids=["never-planned", "null", "armed-id-only-nested", "empty", "only-a-value"])
 def test_a_payload_naming_no_armed_session_at_its_top_level_is_allowed(
         repo, hook_env, monkeypatch, template):
     assert judged_both_ways(monkeypatch, hook_env, spelt(template, repo)) is None

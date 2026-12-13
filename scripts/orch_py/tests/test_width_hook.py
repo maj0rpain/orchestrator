@@ -210,7 +210,9 @@ def test_an_edit_of_a_file_outside_any_repo_is_silent(tmp_path, hook_env):
 
 @pytest.mark.parametrize("stdin_text", [
     edit("/no/such/docs/missing.md"), "not json",
-], ids=["a missing file", "malformed stdin"])
+    "[1]",
+    '{"tool_input":"docs/ok.md"}',
+], ids=["a missing file", "malformed stdin", "not an object", "tool_input not an object"])
 def test_an_edit_payload_naming_no_checkable_file_is_silent(tmp_path, hook_env, stdin_text):
     assert run(Checkouts(checkout(tmp_path)), stdin_text, hook_env) == (0, "")
 

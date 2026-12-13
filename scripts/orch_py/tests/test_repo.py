@@ -28,6 +28,7 @@ def identity(host):
     ("https://github.com/a/fork/widgets", None),
     ("-oProxyCommand=x:fork/widgets", None),
     ("git@:fork/widgets", None),
+    ("https://github.com", None),
 ])
 def test_an_origin_url_reads_as_its_repo_name(url, name):
     assert repo_from_url(url, identity) == name

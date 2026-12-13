@@ -80,13 +80,19 @@ def test_a_finish_removes_every_other_phase_label_whatever_its_case(seed, state,
     assert seed.labels_of(50) == ["bug", "orch:review"]
 
 
+@pytest.mark.parametrize("fail, reason, landed", [
+    (("adapter_issue_state_labels", 0, "HTTP 502"), "wrote the spec",
+     "could not read the labels on issue #50: HTTP 502 - writes that landed: wrote the spec"),
+    (("adapter_issue_relabel", 0, "HTTP 500"), "",
+     "could not move the phase label to orch:implement on issue #50: HTTP 500 - writes that"
+     " landed: none"),
+], ids=["label read", "label move"])
 def test_a_finish_failing_before_its_label_moves_records_no_phase(
-        seed, state, running, capsys):
-    seed.fail_after("adapter_issue_relabel", 0, "HTTP 500")
+        seed, state, running, capsys, fail, reason, landed):
+    seed.fail_after(*fail)
 
-    assert died_of(capsys, lambda: finish(seed, state, reason="wrote the spec")) == (
-        1, "", "orch: could not move the phase label to orch:implement on issue #50: HTTP 500"
-               " - writes that landed: wrote the spec; the claim stays held\n")
+    assert died_of(capsys, lambda: finish(seed, state, reason=reason)) == (
+        1, "", "orch: %s; the claim stays held\n" % landed)
     assert seed.labels_of(50) == ["orch:spec", "orch:running"]
     assert phase_of(state) == "spec"
     assert seed.claim_held(50) is True
@@ -311,13 +317,17 @@ def test_begin_adds_orch_running_removing_orch_limited_when_asked(seed, limited,
     assert seed.labels_of(60) == labels
 
 
-def test_a_failed_begin_hands_back_the_step_s_wording(seed, capsys):
+@pytest.mark.parametrize("after, reason, labels", [
+    (0, "step removing orch:limited failed: HTTP 500", ["orch:spec", "orch:limited"]),
+    (1, "step adding orch:running failed: HTTP 500", ["orch:spec"]),
+], ids=["the limited removal", "the running addition"])
+def test_a_failed_begin_hands_back_the_step_s_wording(seed, capsys, after, reason, labels):
     seed.issue(62, "open", "orch:spec", "orch:limited")
-    seed.fail_after("adapter_issue_relabel", 1, "HTTP 500")
+    seed.fail_after("adapter_issue_relabel", after, "HTTP 500")
 
-    assert standing_begin(fake(seed), "62", True) == "step adding orch:running failed: HTTP 500"
+    assert standing_begin(fake(seed), "62", True) == reason
     assert capsys.readouterr() == ("", "")
-    assert seed.labels_of(62) == ["orch:spec"]
+    assert seed.labels_of(62) == labels
 
 
 # --- the chain transitions ----------------------------------------------------------

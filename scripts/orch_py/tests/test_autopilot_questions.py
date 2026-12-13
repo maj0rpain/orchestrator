@@ -518,8 +518,9 @@ def refusal_seeds(seed):
     ("46", "blank", None, "orch: reply file is empty: {file}\n"),
     ("47", "r", lambda seed: seed.fail("adapter_issue_comments", "HTTP 500 comments"),
      "orch: gh could not read the comments of issue #47: HTTP 500 comments\n"),
+    ("x", "r", None, "orch: not an issue number: x\n"),
 ], ids=["no needs-human", "already replied", "no question", "a missing file",
-        "a whitespace-only file", "a failed comments read"])
+        "a whitespace-only file", "a failed comments read", "not a number"])
 def test_reply_refusals_post_nothing_and_keep_the_label(
         root, seed, capsys, tmp_path, issue, file, setup, message):
     refusal_seeds(seed)

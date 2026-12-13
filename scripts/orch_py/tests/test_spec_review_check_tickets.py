@@ -292,6 +292,7 @@ HINT = " - a body line starting with @@ is written \\@@"
     (lines_rewritten(TICKETS, {3: []}) + "@@ bogus\n",
      ["tickets.md line 2: item 1 has no @@ summary",
       "tickets.md line 19: unknown line '@@ bogus'"]),
+    (TICKETS + "@@ replace\n", ["tickets.md line 20: @@ replace with no @@ anchor open"]),
 ])
 def test_a_ticket_batch_violation_is_refused_naming_its_line(root, capsys, tickets, err):
     d = tickets_dir(root, tickets=tickets)
@@ -314,6 +315,33 @@ def test_a_ticket_batch_violation_is_refused_naming_its_line(root, capsys, ticke
      "line 3: an edge item carries no @@ summary"),
     ("@@ recommend apply\n@@ closed x gone\n",
      "line 2: @@ closed wants <t> <what changed>, t a plain issue number"),
+    ("@@ recommend apply\n@@ item 1 block 20 by 21 apply\n@@ item 1 block 21 by 22 apply\n",
+     "line 3: a second item 1"),
+    ("@@ recommend apply\n@@ item 1 unblock 20 by x apply\n",
+     "line 2: @@ item 1 unblock wants <t> by <b>, each a plain issue number"),
+    ("@@ recommend apply\n@@ item 1 block x by 20 apply\n",
+     "line 2: @@ item 1 block wants a plain issue number, got 'x'"),
+    ("@@ recommend apply\n@@ recommend apply\n", "line 2: @@ recommend comes first, and only once"),
+    ("@@ none-affected now\n", "line 1: @@ none-affected takes nothing after it"),
+    ("@@ none-affected\n\nstray\n", "line 3: text outside an @@ anchor or @@ replace block"),
+    ("@@ recommend apply\n@@ item 0 ticket 20 apply\n",
+     "line 2: item number must be a positive number, got '0'"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply now\n",
+     "line 2: @@ item 1 ... apply takes nothing after it"),
+    ("@@ recommend apply\n@@ item 1 section decline\n",
+     "line 2: @@ item 1 ... decline needs a reason"),
+    ("@@ recommend apply\n@@ item 1 block 20 by 21 maybe\n",
+     "line 2: item 1's recommendation must be apply or decline <reason>"),
+    ("@@ recommend apply\n@@ summary s\n", "line 2: @@ summary outside an item"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ summary\n",
+     "line 3: @@ summary needs its line"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ summary s\n@@ summary t\n",
+     "line 4: a second @@ summary for this item"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ anchor x\n",
+     "line 3: @@ anchor takes nothing after it; the anchor is the lines below it"),
+    ("@@ recommend apply\n@@ item 1 ticket 20 apply\n@@ summary s\n@@ anchor\nBuild alpha.\n"
+     "@@ replace\nx\n@@ end\n@@ anchor\n", "line 9: a second @@ anchor for this item"),
+    ("@@ recommend apply\n@@ closed 22\n", "line 2: @@ closed 22 needs what changed"),
 ])
 def test_ticket_grammar_refusals(root, capsys, tickets, err):
     d = tickets_dir(root, tickets=tickets)

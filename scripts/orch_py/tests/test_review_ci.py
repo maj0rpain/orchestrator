@@ -383,7 +383,8 @@ def test_required_checks_on_the_base_keep_the_grace(evidence_flow, seed, capsys,
     (lambda seed: seed.status(EARLIER), True),
     (lambda seed: seed.fail("adapter_pr_commits_checked", "gh: Server Error (HTTP 502)"), True),
     (lambda seed: None, False),
-], ids=["check-run", "status", "unreadable", "absent"])
+    (lambda seed: seed.evidence_raw(7, "no", EARLIER + "\tmaybe", HEAD + "\tno"), True),
+], ids=["check-run", "status", "unreadable", "absent", "not-yes-or-no"])
 def test_a_check_on_an_earlier_pr_commit_keeps_the_grace(evidence_flow, seed, capsys, signal,
                                                         kept):
     seed.pr_head(7, HEAD, EARLIER, "5" * 40, HEAD)
@@ -608,6 +609,11 @@ def test_a_knob_the_wait_cannot_read_is_refused_at_exit_2(flow, seed, capsys, kn
 
     assert answered(capsys, ci(flow, seed, env=knobs)) == (2, "", "orch: %s\n" % message)
     assert waits(flow) == []
+
+
+def test_a_grace_that_is_no_number_is_refused_under_no_wait(flow, seed, capsys):
+    assert answered(capsys, ci(flow, seed, "--no-wait", "7", env={"ORCH_CI_GRACE": "oops"})) == (
+        2, "", "orch: ORCH_CI_GRACE is not a number: oops\n")
 
 
 def test_knobs_only_the_wait_reads_do_not_refuse_a_no_wait_call(flow, seed, capsys):

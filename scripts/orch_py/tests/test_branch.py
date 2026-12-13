@@ -266,6 +266,18 @@ def test_a_failed_delete_origin_still_has_or_cannot_answer_for_dies_unrecorded(
     assert after(git) == (False, True, None)
 
 
+def test_a_retirement_record_git_refuses_dies_after_git_s_own_refusal_naming_key_and_rerun(
+        capsys):
+    # The fake's blocked write answers git's lock refusal, which bash's
+    # branch retire let through to stderr ahead of its own orch: line.
+    git = retiring(B, upstream=None, origin=False, config_write_fails=[("local", RETIRED_KEY)])
+
+    assert died_of(capsys, lambda: branch_retire(git, B, NEW)) == (1, "", (
+        "error: could not lock config file .git/config: File exists\n"
+        "orch: could not record %s - %s is retired; %s to record it\n" % (RETIRED_KEY, NEW, RERUN)))
+    assert after(git) == (False, True, None)
+
+
 def test_a_rename_git_refuses_ends_the_retire_with_git_s_status_and_stderr(capsys, tmp_path):
     # An empty origin answers that it lacks B, so the retire reaches its rename.
     git = origin_clone(tmp_path / "origin.git", tmp_path / "repo")

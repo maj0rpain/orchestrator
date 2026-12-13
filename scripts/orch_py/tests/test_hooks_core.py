@@ -69,7 +69,8 @@ def test_stop_active_is_set_only_by_a_json_true(value):
     (payload(cwd="/c"), "/c", "claude"),
     ('{"project_path":""}', None, "claude"),
     ("not json", None, "claude"),
-], ids=["project-path-over-cwd", "cwd-only", "empty-project-path", "non-json"])
+    ("", None, "claude"),
+], ids=["project-path-over-cwd", "cwd-only", "empty-project-path", "non-json", "empty"])
 def test_cwd_and_host_follow_project_path_then_cwd_then_working_directory(
         tmp_path, monkeypatch, text, expected_cwd, expected_host):
     monkeypatch.chdir(tmp_path)

@@ -9,7 +9,7 @@ import pytest
 from orch import filed_finding
 from orch.filed_finding import FindingBody, finding_body_parse
 from orch.triage_labels import TriageLabels
-from conftest import lines
+from conftest import fake, lines
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 URL = "https://github.com/acme/widgets/pull/42"
@@ -26,6 +26,11 @@ LEGACY = lines(
 
 def without(body, label):
     return "".join(line for line in body.splitlines(True) if not line.startswith(label))
+
+
+def test_an_unknown_category_creates_no_label(seed):
+    assert filed_finding.category_label_ensure(fake(seed), "question") is False
+    assert seed.repo_labels() == []
 
 
 # --- severities and categories --------------------------------------------

@@ -391,6 +391,12 @@ def test_an_unknown_long_option_is_refused_though_the_answer_may_begin_with_a_da
      "--unattended needs --issue: an unattended spec review is a standalone one"),
     (["apply", "{d}", "all", "--round", "1/2", "--issue", "14", "--unattended"],
      "--unattended takes only the answer recommended, got: all"),
+    (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "14", "--tickets", "1B"],
+     "--tickets wants recommended, all, none, retire or a list such as 1, 3, got: 1B"),
+    (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "1x"],
+     "--issue must be a plain issue number, got: 1x"),
+    (["apply", "{d}/nowhere", "recommended", "--round", "1/2", "--issue", "14"],
+     "no such directory: {d}/nowhere"),
 ])
 def test_the_arguments_refused_before_any_write(root, seed, store, capsys, argv, message):
     d = round_dir(root, seed)
@@ -599,6 +605,21 @@ def test_resume_reruns_with_the_saved_answer_skipping_what_landed(root, seed, ca
     assert on_disk(d / "round-complete") == "present"
     assert [on_disk(d / name) for name in ("apply-answer", "apply-reasons.copy")] == [
         "absent", "absent"]
+
+
+def test_a_resume_after_the_changelog_comment_landed_makes_only_the_local_append(
+        root, seed, store, capsys):
+    d = round_dir(root, seed)
+    (d / "settled.md").mkdir()
+    assert apply(root, seed, d, "recommended") == 1
+    (d / "settled.md").rmdir()
+    before = snapshot(store)
+
+    assert resume(root, seed, d) == 0
+    assert snapshot(store) == before
+    assert read_raw(str(d / "settled.md")) == LOG
+    assert [on_disk(d / name) for name in ("apply-answer", "round-complete")] == [
+        "absent", "present"]
 
 
 @pytest.mark.parametrize("argv, message", [

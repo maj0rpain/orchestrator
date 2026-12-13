@@ -533,6 +533,7 @@ PUBLISH_USAGE = "orch: usage: orch.sh breakdown publish <parent> <draft-file>\n"
     (("state", "abc"), 2, "orch: parent must be a plain issue number, got: abc\n"),
     (("publish", "50"), 1, PUBLISH_USAGE),
     (("open", "50"), 1, "orch: unknown breakdown op: open (want publish|state)\n"),
+    (("publish", "5a", "d.md"), 1, "orch: parent must be a plain issue number, got: 5a\n"),
 ])
 def test_misuse_is_refused_before_any_read(root, seed, capsys, argv, code, message):
     seed.offline()

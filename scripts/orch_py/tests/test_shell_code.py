@@ -29,10 +29,15 @@ def views(*lines):
     (("cat <<'EOF' | head", "a | head", "EOF"), ["cat q | head", "q", "q"]),
     (("cat <<EOF", "$(a | head) \"b\"", "EOF"), ["cat q", "$(a | head)", "q"]),
     (("cat <<EOF", "$(cat <<E2)", "EOF", "x | y"), ["cat q", "$(cat q)", "q", "x | y"]),
+    (("v=$( (a) | b)",), ["v=$( (a) | b)"]),
+    (('echo "${x}" x',), ["echo q x"]),
+    (("cat <<EOF", "`foo \\", "EOF", "y"), ["cat q", "`foo ", "q", "y"]),
 ], ids=[
     "single-quoted", "ansi-c-quoted", "parameter-expansion", "substitution-in-double-quotes",
     "arithmetic", "backticks", "escaped-and-comment", "continuation", "here-string",
     "quoted-heredoc", "unquoted-heredoc", "heredoc-in-substitution-on-body-line",
+    "subshell-in-substitution", "parameter-in-double-quotes",
+    "backslash-ending-backticks-on-a-body-line-continues-nothing",
 ])
 def test_words_views_collapse_strings_and_comments_and_keep_code(lines, expected):
     assert views(*lines) == expected
@@ -68,6 +73,11 @@ def flags(*lines):
     (('cat <<"a\\"b"', "body", 'a"b', "f() { :; }"), "1001"),
     (("cat <<<word", "f() { :; }"), "11"),
     (("cat <<''", "body", "", "f() { :; }"), "1001"),
+    (("cat <<\\EOF", "body", "EOF", "f() { :; }"), "1001"),
+    (("v=${x:-'}'", "}", "y"), "101"),
+    (("cat << EOF", "body", "EOF", "y"), "1001"),
+    (("v=\"${x:-'}\"", "y"), "11"),
+    (("v=$( (a) ", ")", "y"), "101"),
 ], ids=[
     "single-quote", "double-quote", "ansi-c-quote-escaped-quote", "braces-in-parameter",
     "arithmetic-in-substitution", "backticks", "arithmetic-command",
@@ -75,6 +85,9 @@ def flags(*lines):
     "quoted-heredoc", "strip-tabs-heredoc", "two-heredocs-on-one-line",
     "heredoc-in-substitution-on-body-line", "shift-in-arithmetic",
     "escaped-quote-in-delimiter", "here-string", "empty-single-quoted-delimiter",
+    "backslash-quoted-delimiter", "single-quote-in-unquoted-parameter",
+    "blank-before-delimiter", "single-quote-in-double-quoted-parameter",
+    "subshell-in-substitution",
 ])
 def test_top_level_flags_each_line_starting_outside_any_open_construct(lines, expected):
     assert flags(*lines) == expected

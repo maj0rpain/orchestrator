@@ -1332,7 +1332,8 @@ def test_a_base_tip_with_a_check_is_yes_and_a_pr_with_no_base_ref_answers_empty(
     (lambda gh: gh.branch_required_checks("main"), protection_argv("main"), "not json\n"),
     (lambda gh: gh.branch_required_checks("main"), protection_argv("main"),
      '{"contexts":[],"checks":["build"]}\n'),
-], ids=["not-json", "field-off-string"])
+    (lambda gh: gh.branch_rules("main"), rules_argv("main"), '"a string"\n'),
+], ids=["not-json", "field-off-string", "no-object-rules"])
 def test_a_ci_evidence_answer_that_does_not_parse_fails(fixture_gh, call, argv, answer):
     fixture_gh.reply(argv, answer)
 

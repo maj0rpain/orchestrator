@@ -257,6 +257,7 @@ def test_definition_refuses_a_stored_tier_that_is_not_allowed_as_agent_get_does(
      "orch: unknown agent ../agents/orch-fixer (no agents/../agents/orch-fixer.md in the plugin)\n"),
     (("orch-autopilot-planner",),
      "orch: agent orch-autopilot-planner has no role - it runs on Claude Code only\n"),
+    ((), "orch: agent definition needs an agent name\n"),
 ])
 def test_definition_refuses_no_name_an_unknown_agent_and_the_role_less_planner(
     root, tmp_path, capsys, argv, message
@@ -764,6 +765,7 @@ def test_sync_writes_exclude_to_common_git_dir_in_linked_worktree(tmp_path, caps
 @pytest.mark.parametrize("argv, message", [
     (("--host", "claude"), "orch: host claude syncs no agent copies (want junie|antigravity)\n"),
     (("--host", "bogus"), "orch: host bogus is not allowed (want junie|antigravity)\n"),
+    (("--host",), "orch: --host needs a value (want junie|antigravity)\n"),
 ])
 def test_sync_refuses_a_non_syncing_or_unknown_host_and_writes_nothing(
     root, tmp_path, capsys, argv, message
@@ -1977,6 +1979,12 @@ def test_settings_report_junie_session_reports_dated_matches_mismatches_and_cann
     write_junie_index(h_malformed, ["not json"])
     assert ("ok", "junie session: cannot tell (the session index does not parse)") in settings_records(
         capsys, clean_git, h_malformed, empty_plugin
+    )
+
+    h_nonobj = tmp_path / "h_nonobj"
+    write_junie_index(h_nonobj, ["123"])
+    assert ("ok", "junie session: cannot tell (the session index does not parse)") in settings_records(
+        capsys, clean_git, h_nonobj, empty_plugin
     )
 
     h_nolog = tmp_path / "h_nolog"

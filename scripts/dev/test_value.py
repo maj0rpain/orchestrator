@@ -41,6 +41,15 @@ flag tests that do not provide clear, useful behavioral signal:
     - no_assertion / weak_assertion: missing or trivial assertions
     - over_parametrized: >= 12 parametrized cases on one test function
 
+  Protection: a test function that is the only one to run some production
+  line or branch arc is never listed as a candidate, whatever its other
+  signals - deleting it leaves that code with no test. Several static
+  signals key on words in a test's name ("bash", "usage", "unreadable"), so
+  they say what a test is called, not what it is worth; the name alone must
+  not delete the one test of a rule. Protected functions are counted in the
+  report and marked "protected" in the JSON. Protection needs the dynamic
+  pass: a --no-dynamic report has none, so do not delete from it.
+
 Usage:
     scripts/dev/test_value.py [--no-dynamic] [--json PATH] [--top N]
                               [--min-score N] [--workers W] [--show-params]
@@ -1158,6 +1167,10 @@ def score_tests(static_records, dynamic_items):
             elif uniq_arcs > 0:
                 score -= min(25, 10 + uniq_arcs * 2)
 
+        # The only test to run some production line or arc is never a
+        # candidate: see the module docstring's Protection paragraph.
+        protected = has_dynamic and (uniq_lines > 0 or uniq_arcs > 0)
+
         scored.append({
             "file": f,
             "func": rec["func"],
@@ -1185,12 +1198,14 @@ def score_tests(static_records, dynamic_items):
             "cross_file_subsumed_by": sorted(cross_file_subsumed_by)[:5],
             "reasons": sorted(set(reasons)),
             "score": score,
+            "protected": protected,
         })
 
     scored.sort(key=lambda r: (-r["score"], -r["duration_ms"], r["file"], r["start_line"]))
     meta = {
         "total_prod_lines": len(global_line_freq),
         "total_prod_arcs": len(global_arc_freq),
+        "has_dynamic": has_dynamic,
         "greedy_cover_funcs": _greedy_cover_size(
             func_prod_lines, func_prod_arcs, func_py_subproc
         ) if has_dynamic else 0,
@@ -1202,7 +1217,8 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
     total_funcs = len(scored)
     total_cases = sum(r["param_count"] for r in scored)
     total_loc = sum(r["loc"] for r in scored)
-    flagged = [r for r in scored if r["score"] >= min_score]
+    flagged = [r for r in scored if r["score"] >= min_score and not r["protected"]]
+    spared = sum(1 for r in scored if r["score"] >= min_score and r["protected"])
     reason_counts = collections.Counter()
     for r in scored:
         for reason in r["reasons"]:
@@ -1212,6 +1228,16 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
         "Test Value Report: %d test functions (%d cases, %d LOC); %d scored >= %d"
         % (total_funcs, total_cases, total_loc, len(flagged), min_score)
     )
+    if meta.get("has_dynamic"):
+        print(
+            "Protected: %d more scored >= %d but are the only test of some production line or"
+            " arc, so they are not candidates" % (spared, min_score)
+        )
+    else:
+        print(
+            "No dynamic pass: nothing here is protected by unique coverage - do not delete"
+            " from this report"
+        )
     if meta.get("total_prod_lines"):
         print(
             "Dynamic coverage: %d prod lines, %d prod arcs; greedy cover = %d / %d functions"

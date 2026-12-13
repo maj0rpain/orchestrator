@@ -219,6 +219,7 @@ CASES = {
     "off-ref lines main deleted": ("mb_head", "src/mb.sh", 10, 10, fate("changed", "mb_del")),
     # Off-ref heads: their lines decide, never their file.
     "never-reached": ("unmerged", "src/other.sh", 2, 2, fate("never-reached")),
+    "never-reached, added": ("um2", "src/um2.sh", 6, 7, fate("never-reached")),
     "off-ref, held lines deleted": ("um4", "src/um4.sh", 8, 9, fate("changed", "um4_del")),
     "off-ref, inserts around unchanged lines": ("um5", "src/um5.sh", 9, 10, fate("unchanged")),
     "partly never-reached, the rest followed untouched": (
