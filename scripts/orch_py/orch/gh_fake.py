@@ -144,8 +144,8 @@ adapter's parser refuses PR #0 there:
                     PR #n's scripted checks answers for a scope, required
                     or all, one per line - green, failing, cancel,
                     external, tworuns, onerun, mixed, badrunid, comma,
-                    pending, none, empty or boom - consumed one per call,
-                    the last repeating; absent, no checks
+                    spaced, pending, none, empty or boom - consumed one
+                    per call, the last repeating; absent, no checks
   checks/<n>/<scope>.n
                     how many calls the script has answered
                     (this cursor, comment_reads, prs/<n>/evidence_reads and
@@ -255,6 +255,7 @@ CHECKS_ANSWERS = {
     "mixed": [Check("fail", "build", _RUNS + "/4242/job/77"), Check("fail", "ext-ci", _EXT_CI)],
     "badrunid": [Check("fail", "build", _RUNS + "/12abc")],
     "comma": [Check("fail", "build (linux, x64)", _RUNS + "/4242/job/77")],
+    "spaced": [Check("fail", " build", _RUNS + "/4242/job/77"), Check("fail", "   ", "")],
     "pending": [Check("pending", "build", "")],
     "none": [],
     "empty": [],

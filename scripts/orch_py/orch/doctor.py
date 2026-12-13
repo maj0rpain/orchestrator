@@ -45,7 +45,7 @@ from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import (Checkout, checkouts_of, checkouts_unreadable,
                            ticket_worktrees_among)
-from orch.ci import ci_probe
+from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
                          file_lines, int_as_test_reads, list_join, stderr_write, stdout_write,
                          trim, unfenced_lines)
@@ -1327,21 +1327,23 @@ def check_flow_review_budget(d: Doctor) -> None:
 def check_flow_review_ci(d: Doctor) -> None:
     """The loop requires CI green before it marks the PR ready, so the
     CI module's ci_probe over the required checks is the loop's read of
-    exactly this, asked once: a snapshot, never the live loop's grace."""
+    exactly this, asked once: a snapshot, never the live loop's grace. Its
+    Verdict's word picks the state, and its details, rendered indented by
+    the Verdict, follow it."""
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
         return
-    lines = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_number(pr), "required"))
-    if lines is None:
+    verdict = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_number(pr), "required"))
+    if verdict is None:
         return
-    verdict, detail = lines[0], "\n".join(lines[1:])
-    if verdict == "green":
+    detail = "\n".join(verdict.lines()[1:])
+    if verdict.word == VERDICT_GREEN:
         d.ok("CI: required checks green")
-    elif verdict == "none":
+    elif verdict.word == VERDICT_NONE:
         d.ok("CI: no required checks reported")
-    elif verdict == "pending":
+    elif verdict.word == VERDICT_PENDING:
         d.ok("CI: required checks still pending")
-    elif verdict == "failing":
+    elif verdict.word == VERDICT_FAILING:
         d.fail("CI: required check(s) failing on PR #%s." % pr)
         d.remedy("gh pr checks " + pr)
     else:
