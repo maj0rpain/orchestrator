@@ -244,6 +244,10 @@ def test_junie_points_every_entry_point_but_the_orch_interview_skill_at_the_clos
 
 @pytest.mark.parametrize("prompt", [
     "/grilling", "$grill-me x", "/orchestrator:interview", "a\n$grilling\tb",
+    "$grill-with-docs",
+    "$wayfinder",
+    "$improve-codebase-architecture",
+    "$orch-interview",
 ])
 def test_junie_fires_on_a_prompt_naming_a_planning_entry_point(hook_repo, hook_env, prompt):
     assert RULES in context(prompt_event(prompt, "jy", hook_repo), hook_env)
@@ -255,14 +259,6 @@ def test_junie_fires_on_a_prompt_naming_a_planning_entry_point(hook_repo, hook_e
 def test_junie_ignores_a_prompt_naming_no_planning_entry_point(hook_repo, hook_env, prompt):
     assert grilling.main(prompt_event(prompt, "jn", hook_repo), hook_env) == ("", "", 0)
     assert os.listdir(hook_env["TMPDIR"]) == []
-
-
-@pytest.mark.parametrize("prompt", [
-    "$grilling", "$grill-me", "$grill-with-docs", "$wayfinder", "$improve-codebase-architecture",
-    "$orch-interview", "/orchestrator:interview",
-])
-def test_junie_fires_on_every_planning_entry_point_s_name(hook_repo, hook_env, prompt):
-    assert RULES in context(prompt_event(prompt, "je", hook_repo), hook_env)
 
 
 def test_a_junie_prompt_naming_no_entry_point_builds_no_pattern(hook_repo, hook_env,

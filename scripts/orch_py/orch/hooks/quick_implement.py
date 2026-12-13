@@ -62,7 +62,5 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
         return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
-        # A prompt that never holds the name cannot name it as its own word,
-        # so most model calls build no pattern.
-        return SKILL in payload.prompt and bool(core.entry_pattern(SKILL).search(payload.prompt))
+        return core.names_entry_point(payload.prompt, (SKILL,))
     return False

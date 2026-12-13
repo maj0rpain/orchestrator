@@ -17,11 +17,12 @@ on Junie the closing question is asked again when that screen is confirmed.
 The payload's host tells the hosts apart; Claude Code's own UserPromptSubmit
 is ignored.
 
-An entry point is matched by core's entry-pattern grammar, but a pattern is
-built only once a plain substring test shows the prompt holds an entry
-point's name (ENTRY_NAMES, or orchestrator:interview), and the orch-interview
-pointer check only once it holds orch-interview. Off Antigravity, main first
-scans the raw stdin text: with no \\u escape, no entry point's name and no
+An entry point is matched through core.names_entry_point, which builds
+core's entry pattern only once a plain substring test shows the prompt holds
+an entry point's name (ENTRY_NAMES, or orchestrator:interview), and the
+orch-interview pointer check's only once it holds orch-interview. Off
+Antigravity, main first scans the raw stdin text with core.holds_entry_name,
+the same substring test: with no \\u escape, no entry point's name and no
 plan-confirmed prompt in it, nothing can be sent, so it returns before the
 payload is parsed and loads neither json nor re.
 
@@ -57,7 +58,7 @@ import os
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern
+    from typing import Mapping, Optional
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core
@@ -79,34 +80,6 @@ ENTRY_NAMES = (GRILLING_SKILL, "grill-me", "grill-with-docs", "wayfinder",
 ORCH_INTERVIEW_COMMAND = "orchestrator:interview"
 
 
-def _trigger() -> Pattern[str]:
-    """The pattern of a prompt naming any planning entry point."""
-    return core.entry_pattern("|".join(ENTRY_NAMES), ORCH_INTERVIEW_COMMAND)
-
-
-def _orch_interview() -> Pattern[str]:
-    """The pattern of a prompt naming the orch-interview skill."""
-    return core.entry_pattern(ORCH_INTERVIEW_SKILL)
-
-
-def _holds_entry_name(text: str) -> bool:
-    """Whether <text> holds an entry point's name as a plain substring: text
-    that does not can never match the trigger."""
-    return ORCH_INTERVIEW_COMMAND in text or any(name in text for name in ENTRY_NAMES)
-
-
-def _names_entry_point(prompt: str) -> bool:
-    """Whether <prompt> names a planning entry point, the trigger built only
-    once the prompt holds a name."""
-    return _holds_entry_name(prompt) and bool(_trigger().search(prompt))
-
-
-def _names_orch_interview(prompt: str) -> bool:
-    """Whether <prompt> names the orch-interview skill as an entry point,
-    its pattern built only once the prompt holds the name."""
-    return ORCH_INTERVIEW_SKILL in prompt and bool(_orch_interview().search(prompt))
-
-
 def _nothing_to_send(stdin_text: str, env: Mapping[str, str]) -> bool:
     """True when <stdin_text>, off Antigravity, can send nothing before it is
     parsed: it holds no entry point's name, no plan-confirmed prompt and no
@@ -114,7 +87,8 @@ def _nothing_to_send(stdin_text: str, env: Mapping[str, str]) -> bool:
     as a pending planning marker sends with no name in the payload."""
     if env.get(core.HOST_KEY, "") == ANTIGRAVITY or "\\u" in stdin_text:
         return False
-    return PLAN_CONFIRMED not in stdin_text and not _holds_entry_name(stdin_text)
+    return PLAN_CONFIRMED not in stdin_text and \
+        not core.holds_entry_name(stdin_text, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
 
 
 class Flow:
@@ -189,7 +163,8 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
         if not junie:
             return core.Result()
         plan_confirmed = payload.prompt == PLAN_CONFIRMED
-        if not plan_confirmed and not _names_entry_point(payload.prompt):
+        if not plan_confirmed and \
+                not core.names_entry_point(payload.prompt, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND):
             return core.Result()
     elif GRILLING_SKILL not in payload.skill and ORCH_INTERVIEW_SKILL not in payload.skill:
         # grill-me and grill-with-docs route through grilling rather than
@@ -224,7 +199,7 @@ def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
     if plan_confirmed:
         point_to_closing = True
     elif event == "UserPromptSubmit":
-        point_to_closing = not _names_orch_interview(payload.prompt)
+        point_to_closing = not core.names_entry_point(payload.prompt, (ORCH_INTERVIEW_SKILL,))
     else:
         point_to_closing = ORCH_INTERVIEW_SKILL not in payload.skill
     text = _message(payload.host, env, root, point_to_closing, plan_confirmed)
@@ -270,9 +245,10 @@ def _antigravity(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
             return _remove_pending(pending, core.Result())
         point_to_closing = _pending_points_to_closing(pending)
         consumed = pending
-    elif payload.invocation == 0 and not sent and _names_entry_point(payload.prompt):
+    elif payload.invocation == 0 and not sent and \
+            core.names_entry_point(payload.prompt, ENTRY_NAMES, ORCH_INTERVIEW_COMMAND):
         consumed = ""
-        point_to_closing = not _names_orch_interview(payload.prompt)
+        point_to_closing = not core.names_entry_point(payload.prompt, (ORCH_INTERVIEW_SKILL,))
     else:
         return core.Result()
 
