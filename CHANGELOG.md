@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.201
+
+Internal cleanup of the helpers that report failed reads, with no change to
+any output, message or exit code. lens-bench reads a transcript meta as bytes
+through one refusing read, `_read_or_refuse`, typed for text and bytes readers
+alike, and common's bytes reader is public as `read_bytes_opt`. The docs lint
+reports an unreadable lens agent file at its call site, the finding filers'
+input helper is named `finding_input_read` for the read it makes, and
+version-bump turns each failed read, list, write or delete into its stderr
+line through one `stopping` context manager.
+
 ## 7.3.200
 
 Seven verbs no longer carry on with empty text when a file they checked is
