@@ -37,7 +37,7 @@ from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, 
                   spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
-from orch.gh import Unparsed, parse_comments
+from orch.gh import parse_comments
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1393,13 +1393,6 @@ class CountingGh(FakeGh):
     def repo_default_branch(self, repo):
         self.default_asks.append(repo)
         return super().repo_default_branch(repo)
-
-
-class UnparsedPrComments(FakeGh):
-    """The gh fake, its PR comments an answer that is no comment list."""
-
-    def pr_comments(self, n):
-        raise Unparsed("no comment list")
 
 
 # A comment body left out of gh's answer, for comments_answer.

@@ -14,7 +14,7 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, PlantedPrComments,
-                      UnparsedPrComments, comments_answer, orch_pr, snapshot)
+                      comments_answer, orch_pr, snapshot)
 from orch.common import read_raw
 from orch.gh import parse_open_pr_bodies
 from orch.gh_fake import FakeGh
@@ -393,7 +393,8 @@ def test_comments_writes_the_trusted_comments_in_issue_comments_format(
      "gh could not list the open PRs from quick/12-foo: HTTP 502: Bad Gateway"),
     (("adapter_pr_comments", GH_502), FakeGh,
      "gh could not read the comments of PR #57: HTTP 502: Bad Gateway"),
-    (None, UnparsedPrComments, "could not read the comments of PR #57: its comments did not parse"),
+    (None, functools.partial(PlantedPrComments, answer='{"comments": 3}'),
+     "could not read the comments of PR #57: its comments did not parse"),
     (None, functools.partial(PlantedPrComments, answer=comments_answer("Fine.", 5)),
      "could not read the comments of PR #57: its comments did not parse"),
 ], ids=["listing failed", "comments failed", "comments unparsed", "a body no text"])

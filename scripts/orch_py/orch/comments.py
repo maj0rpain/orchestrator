@@ -73,9 +73,10 @@ def trusted_or_raise(gh, n: str, kind: str = "issue") -> List[dict]:
 
 
 def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:
-    """trusted_or_raise's comments and "", never dying: on an answer that is
-    no comment list None and ""; on a gh failure None and gh's reason. Its
-    ValueError on an unknown <kind> is raised as it is."""
+    """trusted_or_raise's comments and "", never dying: on an answer that
+    does not parse, a body that is no text included, None and ""; on a gh
+    failure None and gh's reason. Its ValueError on an unknown <kind> is
+    raised as it is."""
     return gh_or_reason(trusted_or_raise, gh, n, kind)
 
 
@@ -83,9 +84,9 @@ def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
             code: int = 1) -> List[dict]:
     """trusted_or_raise's comments, dying through gh_or_die where gh fails
     or its answer does not parse, exit <code>: a gh failure as "gh could not
-    <what>", then " - <hint>" when a hint is given; an answer that is no
-    comment list as "could not <what>: its comments did not parse", never
-    hinted. Its ValueError on an unknown <kind> is raised as it is."""
+    <what>", then " - <hint>" when a hint is given; an answer that does not
+    parse, a body that is no text included, as "could not <what>: its
+    comments did not parse", never hinted. Its ValueError on an unknown <kind> is raised as it is."""
     return gh_or_die(what, trusted_or_raise, gh, n, kind, hint=hint, code=code,
                      unparsed="could not %s: its comments did not parse" % what)
 
