@@ -181,24 +181,6 @@ def test_issue_state_labels_reads_the_state_then_the_labels(fixture_gh):
     assert gh.issue_state_labels(6) == ("CLOSED", [])
 
 
-# Each single-record read's refusals: an empty answer, two non-empty lines, and
-# a wrongly typed field, labels that are not a list.
-SINGLE_RECORD_UNPARSED = pytest.mark.parametrize("answer", [
-    "",
-    '["OPEN",[]]\n["OPEN",[]]\n',
-    '["OPEN","bug"]\n',
-], ids=["empty", "two lines", "labels not a list"])
-
-
-@SINGLE_RECORD_UNPARSED
-def test_an_issue_state_labels_read_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(state_labels_argv(5), answer)
-
-    with pytest.raises(Unparsed) as failed:
-        real_gh(fixture_gh).issue_state_labels(5)
-    assert failed.value.stderr == "gh answered a listing that does not parse"
-
-
 def state_labels_body_argv(number):
     return ["issue", "view", str(number), "--json", "state,labels,body",
             "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
@@ -241,12 +223,25 @@ def test_issue_title_labels_reads_the_title_then_the_labels(fixture_gh):
     assert real_gh(fixture_gh).issue_title_labels(5) == ("A title", ["ready-for-agent"])
 
 
+# Each two-field single-record read's refusals: an empty answer, two non-empty
+# lines, and a wrongly typed field, labels that are not a list.
+SINGLE_RECORD_UNPARSED = pytest.mark.parametrize("answer", [
+    "",
+    '["OPEN",[]]\n["OPEN",[]]\n',
+    '["OPEN","bug"]\n',
+], ids=["empty", "two lines", "labels not a list"])
+
+
 @SINGLE_RECORD_UNPARSED
-def test_an_issue_title_labels_read_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(TITLE_LABELS, answer)
+@pytest.mark.parametrize("argv, read", [
+    (state_labels_argv(5), lambda gh: gh.issue_state_labels(5)),
+    (TITLE_LABELS, lambda gh: gh.issue_title_labels(5)),
+], ids=["state labels", "title labels"])
+def test_a_single_record_read_that_does_not_parse_fails(fixture_gh, answer, argv, read):
+    fixture_gh.reply(argv, answer)
 
     with pytest.raises(Unparsed) as failed:
-        real_gh(fixture_gh).issue_title_labels(5)
+        read(real_gh(fixture_gh))
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
