@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.217
+
+A tick's stop that cannot finish - stale cleanup's failure stop or pickup's
+stop, its comment landed but its claim release failing - no longer posts one
+more identical failure comment on every tick. The stop now keeps its landed
+record in `run/<issue>.stop` across ticks, so the next tick resumes from the
+first write that did not land and the issue carries one stop comment. The
+record is removed when the stop lands and when a tick takes a fresh claim on
+the issue; a record that cannot be written leaves the stop running with none,
+as before, after a warning.
+
 ## 7.3.216
 
 The finished sweep (`side-checkout prune`, behind `/orchestrator:finish`, and
