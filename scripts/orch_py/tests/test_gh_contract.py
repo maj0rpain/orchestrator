@@ -1161,6 +1161,44 @@ def test_a_merged_closing_line_that_does_not_parse_is_unparsed(fixture_gh):
                        "9\torch/5-x\t2026-03-02T00:00:00Z\t5,x\tfalse\n")
 
 
+MERGED_ONE_ARGV = ["pr", "view", "9",
+                   "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
+                             "isCrossRepository",
+                   "--jq", '"\\(.number)\\t\\(.headRefName)\\t\\(.baseRefName)'
+                           '\\t\\(.mergedAt // "")\\t'
+                           '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))'
+                           '\\t\\(.isCrossRepository)"']
+
+
+def merged_one(fixture_gh, answer):
+    """pr_merged_closing of PR #9 into main, gh answering <answer>."""
+    fixture_gh.reply(MERGED_ONE_ARGV, answer)
+    return real_gh(fixture_gh).pr_merged_closing(9, "main")
+
+
+def test_pr_merged_closing_reads_one_pr_merged_into_the_base(fixture_gh):
+    assert merged_one(fixture_gh, "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5,7\ttrue\n") == [
+        MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True)]
+
+
+@pytest.mark.parametrize("answer", [
+    "9\torch/5-x\trelease\t2026-03-02T00:00:00Z\t5\tfalse\n",
+    "9\torch/5-x\tmain\t\t5\tfalse\n",
+    "9\torch/5-x\tmain\tnull\t5\tfalse\n",
+], ids=["another-base", "empty-merge-time", "null-merge-time"])
+def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
+    assert merged_one(fixture_gh, answer) == []
+
+
+@pytest.mark.parametrize("answer", [
+    "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5,x\tfalse\n",
+    "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5\tmaybe\n",
+], ids=["closing", "flag"])
+def test_a_merged_one_line_that_does_not_parse_is_unparsed(fixture_gh, answer):
+    with pytest.raises(Unparsed):
+        merged_one(fixture_gh, answer)
+
+
 def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fixture_gh):
     fixture_gh.reply(["pr", "list", "--base", "next", "--state", "merged", "--limit", "1000",
                       "--json", "body", "--jq", ".[].body"],

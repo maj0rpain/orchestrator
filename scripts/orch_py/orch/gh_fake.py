@@ -1490,6 +1490,17 @@ class FakeGh:
                                  _closing(self.store, n), _cross_repository_flag(self.store, n)))
         return rows
 
+    def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:
+        """The stored PR #n as prs_merged_closing reads each of its rows,
+        when it is merged into <base>; none otherwise. Fails as `gh pr
+        view` does where the store holds no PR #n."""
+        self._failing("adapter_pr_merged_closing")
+        self._pr_known(n)
+        if _pr_state(self.store, n) != "MERGED" or _pr_base(self.store, n) != base:
+            return []
+        return [MergedPr(n, _pr_head(self.store, n) or "", _merged_at(self.store, n),
+                         _closing(self.store, n), _cross_repository_flag(self.store, n))]
+
     def prs_merged_bodies(self, base: str) -> str:
         """The stored body of every merged PR into <base>, newest first,
         each followed by a newline."""
