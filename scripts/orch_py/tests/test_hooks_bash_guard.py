@@ -256,6 +256,9 @@ def test_a_pgrep_or_pkill_word_in_an_unquoted_heredoc_body_substitution_is_denie
     "cat <<EOF && pgrep x\n$(date)\nEOF", "cat <<EOF || pgrep x\n$(date)\nEOF",
     "{ cat <<EOF; pgrep x; }\n$(date)\nEOF", "cat <<EOF; pgrep x\n$(date)",
     "cat <<EOF\nEO\\\nF\npgrep x", "cat <<EOF \\\n$(pgrep x)\nEOF",
+    "cat <<EOF \\\n && pkill -f server\nhello\nEOF",
+    'cat <<EOF "a\nb" && pkill -f server\nhello\nEOF',
+    "cat <<EOF \\\n && echo x\nhello\nEOF\npgrep x",
 ], ids=shown)
 def test_a_pgrep_held_past_or_after_an_unquoted_heredoc_body_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -263,7 +266,7 @@ def test_a_pgrep_held_past_or_after_an_unquoted_heredoc_body_is_denied(command):
 
 @pytest.mark.parametrize("command", [
     "cat <<EOF; cat\n$(date)\nEOF", "cat <<EOF\n$(date)\nEOF\ncat",
-    "cat <<EOF\n$(date\nEOF\ncat",
+    "cat <<EOF\n$(date\nEOF\ncat", "cat <<EOF \\\n && cat\nhello\nEOF",
 ], ids=shown)
 def test_a_reader_held_past_or_after_an_unquoted_heredoc_body_is_denied(command):
     assert reason(guard(command)).startswith("This Bash call reads stdin")
@@ -279,7 +282,8 @@ def test_the_reader_deny_on_a_heredoc_part_quotes_the_part_with_none_of_its_body
     "cat <<\\EOF\n$(pgrep x)\nEOF", 'cat <<E"O"F\n$(pgrep x)\nEOF',
     "cat <<EOF\n\\$(pgrep x)\nEOF", "cat <<EOF\n\\`pgrep x\\`\nEOF",
     'cat <<EOF\na " pgrep x\nEOF', "cat <<EOF\n$(date)\ncat\nEOF",
-    "cat <<'A' <<B\n$(pgrep x)\nA\nb\nB",
+    "cat <<'A' <<B\n$(pgrep x)\nA\nb\nB", "cat <<EOF \\\n && echo x\npgrep x\nEOF",
+    'cat <<EOF "a\nb"\npgrep x\nEOF', "x=$(cat <<EOF\npgrep x\nEOF\n)",
 ], ids=shown)
 def test_a_quoted_escaped_or_plain_heredoc_body_passes(command):
     assert guard(command) == ("", "", 0)
