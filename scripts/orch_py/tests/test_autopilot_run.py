@@ -953,6 +953,17 @@ def test_a_usage_limit_outranks_the_hit_file(w):
         "limited", None, False)
 
 
+def test_an_unreadable_hit_file_dies_naming_it_touching_nothing(w, capsys, monkeypatch):
+    w.starter.effect = hit(w, iso(NOW + 1800) + "\n")
+    unreadable(monkeypatch, w.path("run", "7.hit"))
+
+    assert ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2)) == 1
+    assert capsys.readouterr().err == "orch: could not read %s\n" % w.path("run", "7.hit")
+    assert file_text(w.path("run", "7.hit")) == iso(NOW + 1800) + "\n"
+    assert (w.github_limit(), w.limit(), w.seed.comments_of(7)) == (None, None, [])
+    assert (w.seed.claim_held(7), os.path.exists(w.path("run", "7.pid"))) == (True, False)
+
+
 # --- the session end: stops that cannot land ------------------------------------------
 
 

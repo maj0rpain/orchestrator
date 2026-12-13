@@ -13,8 +13,8 @@ import re
 from typing import List
 
 from orch.common import unfenced_lines
-from orch.docs_lint.markdown import (file_text, files_present, flat_lines, flat_text, md_section,
-                                     readable_lines, step_section, unread_finding)
+from orch.docs_lint.markdown import (files_present, flat_lines, md_section, readable_lines,
+                                     step_section, step_section_of, unread_finding)
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
 
 AUDIT_SKILLS = (AUDIT_DOCS_SKILL, AUDIT_CODE_SKILL, AUDIT_TESTS_SKILL)
@@ -40,16 +40,21 @@ def scan_hand_off_batch(root: str, skill: str) -> List[str]:
 def scan_audit_hunt(root: str) -> List[str]:
     """One line per audit skill missing, one per skill whose Hunt step does
     not name agent get auditor, and one per skill that runs an agent sync
-    command - a sentence saying it runs none is allowed."""
+    command - a sentence saying it runs none is allowed. A skill that exists
+    but cannot be read gets its failed-read finding alone."""
     found: List[str] = []
     for skill in AUDIT_SKILLS:
         path = root + "/" + skill
         if not os.path.isfile(path):
             found.append(skill + ": missing")
             continue
-        if "agent get auditor" not in step_section(path, "Hunt"):
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(skill, "its Hunt step and agent sync runs"))
+            continue
+        if "agent get auditor" not in step_section_of(lines, "Hunt"):
             found.append(skill + ": the Hunt step does not name agent get auditor")
-        if '"$ORCH" agent sync' in flat_text(file_text(path)):
+        if '"$ORCH" agent sync' in flat_lines(lines):
             found.append(skill + ": runs an agent sync command")
     return found
 
@@ -57,10 +62,15 @@ def scan_audit_hunt(root: str) -> List[str]:
 def scan_audit_hunt_run(root: str) -> List[str]:
     """One line per audit skill missing, then, per present skill, one when
     its Hunt step does not name audit begin and one when it does not name the
-    area-<k>.md findings file (ADR-0064)."""
+    area-<k>.md findings file (ADR-0064). A skill that exists but cannot be
+    read gets its failed-read finding alone."""
     found, present = files_present(root, AUDIT_SKILLS)
     for skill in present:
-        section = step_section(root + "/" + skill, "Hunt")
+        lines = readable_lines(root + "/" + skill)
+        if lines is None:
+            found.append(unread_finding(skill, "its Hunt step"))
+            continue
+        section = step_section_of(lines, "Hunt")
         if "audit begin" not in section:
             found.append(skill + ": the Hunt step does not name audit begin")
         if "area-<k>.md" not in section:
@@ -75,13 +85,18 @@ def scan_audit_rank_report(root: str) -> List[str]:
     <c>. The Category: check is structural under ADR-0027: Category: is a
     field of the ranked-findings body format that orch.sh's audit filing
     parses (the audit noun, orch/audit.py, dies on a finding without it), the
-    same token reading the linter gives flag names and the closer's labels."""
+    same token reading the linter gives flag names and the closer's labels.
+    A skill that exists but cannot be read gets its failed-read finding
+    alone."""
     found, present = files_present(root, AUDIT_SKILLS)
     for skill in present:
-        path = root + "/" + skill
-        if "audit report" not in step_section(path, "Report"):
+        lines = readable_lines(root + "/" + skill)
+        if lines is None:
+            found.append(unread_finding(skill, "its Report and Rank steps"))
+            continue
+        if "audit report" not in step_section_of(lines, "Report"):
             found.append(skill + ": the Report step does not run audit report")
-        rank = step_section(path, "Rank")
+        rank = step_section_of(lines, "Rank")
         found += [skill + ": the Rank step does not state Category: " + category
                   for category in AUDIT_CATEGORIES[skill] if "Category: " + category not in rank]
     return found

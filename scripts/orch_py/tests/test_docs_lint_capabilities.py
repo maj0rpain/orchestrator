@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import docs_lint
 from orch.docs_lint import capabilities
 from orch.docs_lint.capabilities import (scan_agent_settings_section, scan_ask_tool_names,
@@ -341,6 +341,17 @@ def test_the_pool_check_flags_a_missing_pool_site_skill(tmp_path):
     (tmp_path / TESTS).unlink()
 
     assert scan_subagent_pool(str(tmp_path)) == ["skills/orch-audit-tests/SKILL.md: missing"]
+
+
+def test_the_pool_check_reports_a_pool_site_that_cannot_be_read_and_judges_none_of_its_step(
+        tmp_path, monkeypatch):
+    conforming_pool(tmp_path)
+    write(tmp_path, QUICK, "# A", "", "## 3. Run one agent per issue", "", "Start them.")
+    unreadable(monkeypatch, str(tmp_path / QUICK))
+
+    assert scan_subagent_pool(str(tmp_path)) == [
+        "skills/orch-quick-autopilot/SKILL.md: could not be read, so its Run one agent per issue"
+        " step is unchecked"]
 
 
 # --- defined agent (#4647) ----------------------------------------------------

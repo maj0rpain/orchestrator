@@ -9,7 +9,7 @@ import textwrap
 
 import pytest
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import docs_lint
 from orch.docs_lint.orch_sh import (scan_orch_bash, scan_orch_resolution,
                                     scan_plugin_root_placeholder, scan_stop_text, uses_orch)
@@ -217,6 +217,19 @@ def test_bash_runs_of_orch_other_names_and_unscanned_docs_are_spared(tmp_path):
     write(tmp_path, "docs/other.md", 'Run `"$ORCH" doctor`.')
 
     assert scan_orch_bash(str(tmp_path)) == []
+
+
+@pytest.mark.parametrize("name", ["skills/orch-x/SKILL.md", "skills/orch-x/ref.md",
+                                  "commands/x.md", "docs/how-it-works.md"])
+def test_an_unreadable_skill_command_or_bash_run_doc_gets_one_unread_finding(
+        tmp_path, monkeypatch, name):
+    for each in ("skills/orch-x/SKILL.md", "skills/orch-x/ref.md", "commands/x.md",
+                 "docs/how-it-works.md"):
+        write(tmp_path, each, 'Run `"$ORCH" doctor`.')
+    unreadable(monkeypatch, str(tmp_path / name))
+
+    assert [line for line in scan_orch_bash(str(tmp_path)) if line.startswith(name)] == [
+        name + ": could not be read, so its orch.sh runs is unchecked"]
 
 
 # --- <plugin root>/ placeholders (#155) ---------------------------------------

@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from orch import wait
-from conftest import NOW, WAIT_CODES, died_of, unmakeable_wait_folder
+from conftest import NOW, WAIT_CODES, died_of, gone_after_check, unmakeable_wait_folder
+from conftest import unreadable
 from conftest import FakeClock as Clock
 
 GOLDEN = Path(__file__).resolve().parent / "wait"
@@ -151,3 +152,27 @@ def test_a_fresh_total_that_cannot_be_stored_dies_with_its_code(tmp_path, capsys
         folder.chmod(0o755)
 
     assert died == (code, "", "orch: could not store the wait\n")
+
+
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_stored_total_that_cannot_be_read_dies_with_its_code_the_total_kept(
+        tmp_path, capsys, monkeypatch, given, code):
+    path = stored_at(tmp_path, "stored-total")
+    unreadable(monkeypatch, str(path))
+
+    died = died_of(capsys, lambda: opened(tmp_path, **given))
+
+    assert died == (code, "", "orch: could not read %s\n" % path)
+    assert path.read_bytes() == (GOLDEN / "stored-total").read_bytes()
+
+
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
+def test_a_stored_total_gone_after_its_check_dies_as_an_unreadable_one(
+        tmp_path, capsys, monkeypatch, given, code):
+    path = tmp_path / ".orchestrator" / "wait" / wait.blob_hash(KEY)
+    gone_after_check(monkeypatch, str(path))
+
+    died = died_of(capsys, lambda: opened(tmp_path, **given))
+
+    assert died == (code, "", "orch: could not read %s\n" % path)
+    assert not path.exists()

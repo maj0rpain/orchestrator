@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (GH_502, SideCheckouts, died_of, exclude_orchestrator, git_repo, hold_flow,
-                      labels_doc, linked_worktree, record, run_git, sha_of, write, write_files,
-                      write_labels_doc)
+                      labels_doc, linked_worktree, record, run_git, sha_of, unreadable, write,
+                      write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -2077,6 +2077,18 @@ def test_a_handoff_with_an_empty_section_fails_naming_it(capsys, seed, tmp_path)
     run = flow_doctor(capsys, seed, tmp_path)
 
     assert flow_lines(run)[-2:] == ["FAIL  handoff 02-spec.md: empty section: ## Spec issue",
+                                    INDENT + REDO]
+    assert run.code == 1
+
+
+def test_an_unreadable_handoff_fails_naming_the_failed_read(capsys, seed, tmp_path, monkeypatch):
+    flow(tmp_path, phase="implement")
+    spec = tmp_path / ".orchestrator" / "handoff" / "02-spec.md"
+    unreadable(monkeypatch, str(spec))
+
+    run = flow_doctor(capsys, seed, tmp_path)
+
+    assert flow_lines(run)[-2:] == ["FAIL  handoff 02-spec.md: could not read %s" % spec,
                                     INDENT + REDO]
     assert run.code == 1
 

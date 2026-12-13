@@ -12,7 +12,7 @@ from typing import List
 
 from orch import autopilot, autopilot_container
 from orch.common import file_lines, lines_of, trim
-from orch.docs_lint.markdown import files_present
+from orch.docs_lint.markdown import files_present, readable_lines, unread_finding
 
 COMPOSE = "docker/compose.yaml"
 ENV_EXAMPLE = "docker/.env.example"
@@ -111,16 +111,25 @@ def names_variable(lines: List[str], variable: str) -> bool:
 
 
 def scan_build_args(root: str) -> List[str]:
-    """One line per docker file missing, else one per variable compose
-    interpolates in a build.args block that docker/.env.example does not
-    name, each once in byte order: compose reads build.args from the project
-    env file (#1569)."""
+    """One line per docker file missing, else one unread finding per docker
+    file that cannot be read, else one per variable compose interpolates in a
+    build.args block that docker/.env.example does not name, each once in
+    byte order: compose reads build.args from the project env file
+    (#1569)."""
     missing, _ = files_present(root, (COMPOSE, ENV_EXAMPLE))
     if missing:
         return missing
-    block = compose_block(file_lines(root + "/" + COMPOSE), "args")
+    compose = readable_lines(root + "/" + COMPOSE)
+    example = readable_lines(root + "/" + ENV_EXAMPLE)
+    unread: List[str] = []
+    if compose is None:
+        unread.append(unread_finding(COMPOSE, "its build.args block"))
+    if example is None:
+        unread.append(unread_finding(ENV_EXAMPLE, "its build arg names"))
+    if compose is None or example is None:
+        return unread
+    block = compose_block(compose, "args")
     interpolated = sorted({name for line in block for name in _BUILD_ARG.findall(line)})
-    example = file_lines(root + "/" + ENV_EXAMPLE)
     return [ENV_EXAMPLE + ": does not name build arg " + name
             for name in interpolated if not names_variable(example, name)]
 

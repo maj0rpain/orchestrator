@@ -18,7 +18,8 @@ from typing import Iterator, List, Optional, Pattern, Tuple
 from orch.common import SPACE_CLASS, file_lines, unfenced_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, readable_lines, relative,
-                                     skill_and_agent_top_files, skill_entry_files, step_section)
+                                     skill_and_agent_top_files, skill_entry_files,
+                                     step_section_of, unread_finding)
 
 REFERENCE = "docs/host-capabilities.md"
 
@@ -214,15 +215,20 @@ def scan_subagent_pool(root: str) -> List[str]:
     """scan_capability_fallback for running a subagent pool, its fallback
     naming foreground batches, then one line per pool site (orch-quick-
     autopilot's step 3, the Hunt step of each audit skill) whose skill is
-    missing or whose step does not name the capability. Structure only,
-    never a site's wording (ADR-0027)."""
+    missing or whose step does not name the capability. A site's skill that
+    exists but cannot be read gets its failed-read finding alone. Structure
+    only, never a site's wording (ADR-0027)."""
     found = scan_capability_fallback(root, POOL, ("foreground batches",
                                                   "names no foreground batches"))
     for skill, step in POOL_SITES:
         path = "skills/orch-%s/SKILL.md" % skill
         if not os.path.isfile(os.path.join(root, path)):
             found.append(path + ": missing")
-        elif POOL not in step_section(os.path.join(root, path), step):
+            continue
+        lines = readable_lines(os.path.join(root, path))
+        if lines is None:
+            found.append(unread_finding(path, "its %s step" % step))
+        elif POOL not in step_section_of(lines, step):
             found.append("%s: the %s step does not name %s" % (path, step, POOL))
     return found
 

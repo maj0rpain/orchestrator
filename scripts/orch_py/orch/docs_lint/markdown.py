@@ -232,12 +232,18 @@ def md_section_first_block(lines: List[str], heading: str) -> List[str]:
 
 
 def step_section(path: str, step: str) -> str:
-    """The section of the first "## <n>. <step>" heading of the file at
-    <path> (trailing whitespace allowed), whatever number the step sits at,
-    on one line as flat_text flattens its lines; "" when the file has no such
-    heading or cannot be read. A line inside a fenced code block is no
-    heading (unfenced_lines)."""
-    lines = file_lines(path)
+    """step_section_of the lines of the file at <path>, read as orch.common's
+    file_lines reads them: "" when the file cannot be read, as for one with
+    no such heading. A rule that must tell the two apart reads the file
+    through readable_lines and calls step_section_of."""
+    return step_section_of(file_lines(path), step)
+
+
+def step_section_of(lines: List[str], step: str) -> str:
+    """The section of the first "## <n>. <step>" heading of <lines> (trailing
+    whitespace allowed), whatever number the step sits at, on one line as
+    flat_text flattens its lines; "" when they have no such heading. A line
+    inside a fenced code block is no heading (unfenced_lines)."""
     shape = re.compile("## [0-9]+\\. " + re.escape(step) + SPACE_CLASS + "*")
     for _, line in unfenced_lines(lines):
         if shape.fullmatch(line):
@@ -368,11 +374,18 @@ def walked_files(root: str, path: str) -> List[str]:
 
 
 def skill_description(path: str) -> str:
-    """The description: lines of the frontmatter of the file at <path> - the
-    lines between a `---` fence on line 1 and the next `---`, every line after
-    line 1 when that fence never closes - joined by newlines; "" when it has
-    no fence on line 1, no such line or cannot be read."""
-    lines = file_lines(path)
+    """skill_description_of the lines of the file at <path>, read as
+    orch.common's file_lines reads them: "" when the file cannot be read, as
+    for one with no description. A rule that must tell the two apart reads
+    the file through readable_lines and calls skill_description_of."""
+    return skill_description_of(file_lines(path))
+
+
+def skill_description_of(lines: List[str]) -> str:
+    """The description: lines of the frontmatter of <lines> - the lines
+    between a `---` fence on line 1 and the next `---`, every line after line
+    1 when that fence never closes - joined by newlines; "" when they have no
+    fence on line 1 or no such line."""
     frontmatter = lines[1:frontmatter_end(lines)]
     return "\n".join(line for line in frontmatter if line.startswith("description:"))
 

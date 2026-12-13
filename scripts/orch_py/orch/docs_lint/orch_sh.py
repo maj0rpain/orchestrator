@@ -15,8 +15,9 @@ import re
 from typing import List
 
 from orch.common import file_lines
-from orch.docs_lint.markdown import (command_files, file_text, flat_text, relative,
-                                     skill_description, skill_top_files, sorted_glob)
+from orch.docs_lint.markdown import (command_files, file_text, flat_text, readable_lines,
+                                     relative, skill_description, skill_top_files, sorted_glob,
+                                     unread_finding)
 
 
 def skill_and_command_files(root: str) -> List[str]:
@@ -177,13 +178,18 @@ BASH_DOCS = ("README.md", "CONTRIBUTING.md", "docs/how-it-works.md", "docs/junie
 def scan_orch_bash(root: str) -> List[str]:
     """Each line of a skill file, command or bash-run doc naming $ORCH or
     ${ORCH} other than as bash "$ORCH", with its file and line and the line
-    with its bash runs taken out."""
+    with its bash runs taken out; for a file that cannot be read, one unread
+    finding in place of its lines."""
     paths = skill_and_command_files(root) + [path for path in
                                              (root + "/" + doc for doc in BASH_DOCS)
                                              if os.path.isfile(path)]
     found: List[str] = []
     for path in paths:
-        for number, line in enumerate(file_lines(path), 1):
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(relative(root, path), "its orch.sh runs"))
+            continue
+        for number, line in enumerate(lines, 1):
             rest = line.replace(BASH_RUN, "")
             if ORCH_RUN.search(rest):
                 found.append("%s:%d: runs orch.sh without bash: %s"

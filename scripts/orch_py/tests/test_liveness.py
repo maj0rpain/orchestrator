@@ -19,7 +19,8 @@ import time
 
 import pytest
 
-from conftest import PACKAGE_ROOT, PINNED_CLOCK, kill_recorded, refuse
+from conftest import PACKAGE_ROOT, PINNED_CLOCK, died_of, gone_after_check, kill_recorded, refuse
+from conftest import unreadable
 from orch import liveness
 from orch.common import file_write
 
@@ -158,9 +159,31 @@ def test_hit_take_gives_the_hit_file_s_text_and_removes_it(main):
     file_write(liveness.hit_path(main, "30"), "2030-01-01T00:00:00Z\n")
 
     assert liveness.hit_path(main, "30") == run_file(main, "30.hit")
-    assert liveness.hit_take(main, "30") == "2030-01-01T00:00:00Z\n"
+    assert liveness.hit_take(main, "30") == "2030-01-01T00:00:00Z"
     assert not os.path.exists(run_file(main, "30.hit"))
     assert liveness.hit_take(main, "30") == ""
+
+
+def test_hit_take_of_an_unreadable_hit_file_dies_naming_it_and_keeps_it(
+        main, capsys, monkeypatch):
+    path = liveness.hit_path(main, "30")
+    file_write(path, "2030-01-01T00:00:00Z\n")
+    unreadable(monkeypatch, path)
+
+    died = died_of(capsys, lambda: liveness.hit_take(main, "30"))
+
+    assert died == (1, "", "orch: could not read %s\n" % path)
+    assert read(path) == "2030-01-01T00:00:00Z\n"
+
+
+def test_hit_take_of_a_hit_file_gone_after_its_check_is_no_hit_and_removes_nothing(
+        main, monkeypatch):
+    path = liveness.hit_path(main, "30")
+    gone_after_check(monkeypatch, path)
+    removed = []
+    monkeypatch.setattr(os, "remove", removed.append)
+
+    assert (liveness.hit_take(main, "30"), removed) == ("", [])
 
 
 # --- session logs -----------------------------------------------------------------
