@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.211
+
+`branch sync --finish` no longer records an old pull request's head as the base SHA when the branch holds no sync merge of its own, as after a human aborts a failed sync's merge. It now searches for the newest merge only among the branch's own commits, those not already on origin's base, so a merge commit in the base's history is never taken for a sync merge: such a branch is refused with "no merge commit ... nothing to finish; nothing was synced", nothing recorded or pushed. When origin's base does not resolve locally, --finish now refuses before the search with "origin/<base> does not resolve - nothing to finish; nothing was synced". A sync merge the branch did make, including an earlier one after an aborted later sync, is still found and recorded as before.
+
 ## 7.3.210
 
 autopilot-up no longer prints Docker's `No such image` error and an `orch: warning: could not remove image` line after every rebuild on Docker's containerd image store: an old image Docker already removed during the up is now skipped, while one that still exists is removed as before, never forced, and a refusal still warns.
