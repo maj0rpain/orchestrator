@@ -166,12 +166,13 @@ def test_a_stored_total_that_cannot_be_read_dies_with_its_code_the_total_kept(
     assert path.read_bytes() == (GOLDEN / "stored-total").read_bytes()
 
 
+@pytest.mark.parametrize("given, code", WAIT_CODES, ids=["default", "code-2"])
 def test_a_stored_total_gone_after_its_check_dies_as_an_unreadable_one(
-        tmp_path, capsys, monkeypatch):
+        tmp_path, capsys, monkeypatch, given, code):
     path = tmp_path / ".orchestrator" / "wait" / wait.blob_hash(KEY)
     gone_after_check(monkeypatch, str(path))
 
-    died = died_of(capsys, lambda: opened(tmp_path))
+    died = died_of(capsys, lambda: opened(tmp_path, **given))
 
-    assert died == (1, "", "orch: could not read %s\n" % path)
+    assert died == (code, "", "orch: could not read %s\n" % path)
     assert not path.exists()
