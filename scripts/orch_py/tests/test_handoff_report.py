@@ -85,6 +85,28 @@ def test_an_autopilot_plan_reports_its_autopilot_block(
         PLAN_OK + tail_lines, status)
 
 
+EMPTY_PLAN = PLAN_BASE.replace("Standard library only.", "  \t")
+
+
+@pytest.mark.parametrize("text, autopilot, expected, status", [
+    (PLAN_BASE, "", PLAN_OK, 0),
+    (PLAN_BASE + "\n## Autopilot\n\nRounds: 3\nBudget: 12\n", "autopilot",
+     PLAN_OK + ["ok ## Autopilot"], 0),
+    (EMPTY_PLAN, "", PLAN_OK[:2] + ["FAIL empty section: ## Constraints"] + PLAN_OK[3:], 1),
+], ids=["plain-plan", "autopilot-plan", "empty-section"])
+def test_a_crlf_plan_reports_the_lines_and_status_of_its_lf_twin(
+        tmp_path, text, autopilot, expected, status):
+    state = str(tmp_path / "state.json")
+    reports = []
+    for twin, ending in (("lf", "\n"), ("crlf", "\r\n")):
+        plan = tmp_path / twin / "01-plan.md"
+        plan.parent.mkdir()
+        plan.write_bytes(text.replace("\n", ending).encode())
+        reports.append(handoff_report(str(plan), state, {}, autopilot=autopilot))
+
+    assert reports == [(expected, status)] * 2
+
+
 def test_handoff_check_relays_an_invalid_report_as_its_fail_lines_aligned(tmp_path, capsys):
     spec = tmp_path / "02-spec.md"
     spec.write_text(FENCED_SPEC)

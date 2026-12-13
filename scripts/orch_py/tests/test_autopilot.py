@@ -258,6 +258,16 @@ def test_rounds_and_budget_print_the_newest_plan_comment_s_values(
     assert (orch_autopilot(seed, git, CLAUDE, "budget"), capsys.readouterr()) == (0, ("5\n", ""))
 
 
+def test_rounds_prints_the_value_of_a_plan_comment_edited_on_the_web(
+        root, seed, capsys, planned):
+    seed.comment(7, "alice", "2026-01-01T00:00:00Z",
+                 ("<!-- orch:handoff 01-plan -->\n" + plan_text("Rounds: 3\nBudget: 5"))
+                 .replace("\n", "\r\n"), "OWNER")
+
+    assert (orch_autopilot(seed, checkout(root), CLAUDE, "rounds"), capsys.readouterr()) == (
+        0, ("3\n", ""))
+
+
 def test_rounds_with_no_plan_comment_dies_naming_it(root, seed, capsys, planned):
     assert (orch_autopilot(seed, checkout(root), CLAUDE, "rounds"), capsys.readouterr()) == (
         1, ("", "orch: issue #7 has no 01-plan handoff comment\n"))

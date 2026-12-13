@@ -81,6 +81,14 @@ def test_a_filed_entry_with_no_issue_number_is_tagged_filed_alone(root, seed, kn
     assert "- nit: never filed by number - filed\n" in known.read_text()
 
 
+def test_a_crlf_filed_section_reads_as_its_lf_twin(root, seed, known):
+    record(root, 2, raw=lines("# Review iteration 2", "## Filed", "",
+                              "- #43 nit: c.sh:2 filed from the web").replace("\n", "\r\n"))
+
+    assert orch_review(seed, root, "known-items", str(known), "3") == 0
+    assert "- #43 nit: c.sh:2 filed from the web - filed #43\n" in known.read_text()
+
+
 def test_a_sites_bullet_waiting_to_be_filed_is_one_whole_known_item(root, seed, known):
     record(root, 4, raw=lines(
         "# Review iteration 4", "## Waiting to be filed", "",
