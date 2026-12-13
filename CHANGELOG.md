@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.196
+
+The version bump now stops with `version-bump: <file>: <reason>`, naming the
+file and the operating system's reason, when it cannot read a changelog
+fragment, a plugin manifest or `CHANGELOG.md` after that file passed its check
+(#5414). It used to read the file as empty and refuse it for a format problem
+it did not have. Every other refusal, message and exit status is unchanged.
+
 ## 7.3.195
 
 A claim identity file, a limit file or a lens benchmark input that exists but cannot be read is now named as a read failure, `could not read <path>`, instead of being read as empty. An unreadable limit file now fails the autopilot tick and keeps the file, so a Limit pause is no longer dropped silently. A limit file removed after its check still counts as no pause.
