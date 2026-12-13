@@ -1,5 +1,17 @@
 # Changelog
 
+## 7.3.200
+
+Seven verbs no longer carry on with empty text when a file they checked is
+removed or made unreadable before they read it again. `pr release` sends the
+body text its Summary check read, so a release PR is never opened without its
+Summary, and `review file` and `audit file` file the finding text their
+emptiness check read. `pr update`, `review-pass --deviations` and `glossary
+match` (exit 2) read their file once after their checks and die `could not read
+<path>` when that read fails, before any GitHub or file write. The autopilot
+host id read dies `host id: cannot read <path>` in place of `host id: <path> is
+empty` when the host-id file is gone or unreadable at its read.
+
 ## 7.3.199
 
 A file that passes its existence check and then cannot be read is now reported
