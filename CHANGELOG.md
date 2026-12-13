@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.210
+
+autopilot-up no longer prints Docker's `No such image` error and an `orch: warning: could not remove image` line after every rebuild on Docker's containerd image store: an old image Docker already removed during the up is now skipped, while one that still exists is removed as before, never forced, and a refusal still warns.
+
 ## 7.3.209
 
 The Standards resolver's never-read test now also checks that CLAUDE.md is among the paths its recorder saw, so a recorder that stops seeing the resolver's reads fails the test instead of letting the check that AGENTS.md is never read pass silently.
