@@ -471,9 +471,12 @@ rebuilding one that exists, so it is also how a new project starts. Name
 projects to limit it (`scripts/autopilot-up.py work`; `default` means
 `.env`). `--fresh` builds
 with `--pull --no-cache`, refreshing the base image and Claude Code too;
-without it the build cache is used and only the plugin changes. A project whose
-container is running a phase session, or a pickup in progress, is skipped and
-reported as busy;
+without it the build cache is used and only the plugin changes. It builds a
+project's image first, then checks whether the project is busy, then
+recreates its container with `up -d`, so a pickup the watcher starts while the
+image builds is seen by the check. A project whose container is running a
+phase session, or a pickup in progress, is skipped and reported as busy: its
+image is built, but its container is not recreated;
 `--force` recreates it anyway and says what it killed. A project whose busy
 state cannot be read - a failed `docker compose ps -q` or a failed probe - is
 skipped as `busy: unknown` unless `--force`; a failed `docker compose ps -a -q`
@@ -486,7 +489,7 @@ succeeds, the script removes the image the project used before (the one its tag
 named and the one its container ran), never forced: Docker's refusal, for an
 image another container still uses, is a `warning:` on stderr and changes
 neither the summary line nor the exit status. An old image Docker already
-removed itself, as the up does on Docker's containerd image store, is skipped
+removed itself, as the build does on Docker's containerd image store, is skipped
 without a removal or a warning. It never prunes the build cache or
 other images, which your own Docker builds share. To reclaim that space by hand,
 run `docker builder prune` (build cache) and `docker image prune` (dangling
