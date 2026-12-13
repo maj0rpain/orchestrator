@@ -207,9 +207,9 @@ class OpenPr(NamedTuple):
 
 class MergedPr(NamedTuple):
     """One PR of the merged PRs with their closing issues: its number, its
-    head branch, its merge time (a UTC timestamp), its closing issues - the
-    numbers of its closingIssuesReferences, empty for none - and whether it
-    comes from a fork (isCrossRepository)."""
+    head branch, its merge time (a UTC timestamp, "" where GitHub gave
+    none), its closing issues - the numbers of its closingIssuesReferences,
+    empty for none - and whether it comes from a fork (isCrossRepository)."""
 
     number: int
     head: str
@@ -502,6 +502,12 @@ def _json_numbers(value: object) -> bool:
     return isinstance(value, list) and all(_json_number(item) for item in value)
 
 
+def _json_number_or_null(value: object) -> bool:
+    """Whether a decoded JSON value is null or a number as a builder takes
+    one (_json_number)."""
+    return value is None or _json_number(value)
+
+
 def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
     """A decoded JSON-lines value as its fields: an array as wide as
     <checks>, each field passing the check at its place. Raises Unparsed "gh
@@ -579,23 +585,15 @@ CANDIDATE_ROWS_JQ = (
     ".data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name], "
     + AUTHORSHIP_JQ_FIELDS + ", .parent.number] | tojson"
 )
-# The width of one CANDIDATE_ROWS_JQ array: CandidateRow's fields but its
-# authorship, and Authorship's four in its place.
-CANDIDATE_ROW_WIDTH = len(CandidateRow._fields) - 1 + len(Authorship._fields)
 
 
-def candidate_row(fields: object) -> CandidateRow:
+def candidate_row(value: object) -> CandidateRow:
     """One decoded CANDIDATE_ROWS_JQ array as its CandidateRow, its parent
     None where the array holds null. Raises Unparsed "gh answered a listing
     that does not parse" on a value that is not one."""
-    if not (isinstance(fields, list) and len(fields) == CANDIDATE_ROW_WIDTH):
-        raise Unparsed(LISTING_UNPARSED)
-    number, state, labels, author, association, editor, renamer, parent = fields
-    if not (_json_number(number) and isinstance(state, str)
-            and _json_strings(labels)
-            and _json_strings([author, association, editor, renamer])
-            and (parent is None or _json_number(parent))):
-        raise Unparsed(LISTING_UNPARSED)
+    number, state, labels, author, association, editor, renamer, parent = _json_fields(
+        value, _json_number, _json_string, _json_strings, _json_string, _json_string,
+        _json_string, _json_string, _json_number_or_null)
     authorship = Authorship(author=author, association=association, editor=editor,
                             renamer=renamer)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
@@ -675,13 +673,15 @@ def merged_pr(value: object) -> MergedPr:
 def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
     """The decoded pr_merged_closing array, [number, headRefName,
     baseRefName, mergedAt, [closing issue numbers], isCrossRepository], as
-    its base branch and its MergedPr, the fields checked as merged_pr checks
-    them. Raises Unparsed "gh answered a listing that does not parse" on a
-    value that is not one."""
-    number, head, base, merged_at, closing, cross = _json_fields(
-        value, _json_number, _json_string, _json_string, _json_string, _json_numbers,
-        _json_flag)
-    return base, MergedPr(number, head, merged_at, tuple(closing), cross)
+    its base branch, a string, and the MergedPr merged_pr builds from the
+    other five fields. Raises Unparsed "gh answered a listing that does not
+    parse" on a value that is not one."""
+    if not (isinstance(value, list) and len(value) == len(MergedPr._fields) + 1):
+        raise Unparsed(LISTING_UNPARSED)
+    number, head, base, *rest = value
+    if not _json_string(base):
+        raise Unparsed(LISTING_UNPARSED)
+    return base, merged_pr([number, head, *rest])
 
 
 def parse_numbers(text: str) -> List[int]:
@@ -1440,8 +1440,8 @@ class Gh:
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
         <since>, newest created first and cut at the issue-list limit, as
-        MergedPr records (merged_pr, Unparsed on a line that does not parse)
-        - unfiltered: trust_filter_prs drops the fork PRs. The
+        MergedPr records, a merge time GitHub sends as null read as ""
+        (merged_pr, Unparsed on a line that does not parse) - unfiltered: trust_filter_prs drops the fork PRs. The
         merged-PR backstop's listing read (#2478), for a finished checkout
         with no recorded PR and for the tick, bounded by <since> (#3061)."""
         return json_rows(self._gh(
@@ -1449,8 +1449,8 @@ class Gh:
              "--search", "merged:>=%s sort:created-desc" % since,
              "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
-             "--jq", ".[] | [.number, .headRefName, .mergedAt,"
-                     " [.closingIssuesReferences[].number], .isCrossRepository] | tojson"]
+             "--jq", '.[] | [.number, .headRefName, (.mergedAt // ""),'
+                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
         ), merged_pr)
 
     def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:

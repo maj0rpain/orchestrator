@@ -1257,8 +1257,8 @@ def test_an_open_mergeability_line_that_does_not_parse_is_unparsed(fixture_gh, l
     assert failed.value.stderr == LISTING_UNPARSED
 
 
-MERGED_CLOSING_JQ = (".[] | [.number, .headRefName, .mergedAt,"
-                     " [.closingIssuesReferences[].number], .isCrossRepository] | tojson")
+MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
+                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson')
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
@@ -1283,6 +1283,11 @@ def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixt
         MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False),
         MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
     ]
+
+
+def test_prs_merged_closing_reads_a_merge_time_gh_sends_as_null_as_empty(fixture_gh):
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false]\n') == [
+        MergedPr(9, "orch/5-x", "", (5,), False)]
 
 
 @pytest.mark.parametrize("line", [
