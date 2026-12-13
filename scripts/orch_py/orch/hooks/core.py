@@ -22,7 +22,7 @@ from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern
+    from typing import Callable, Mapping, Optional, Pattern, Sequence
 
 from orch.common import SPACE_CLASS, jq_alternative, jq_tostring
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
@@ -270,7 +270,8 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     <exact>, when given, is one more alternative matched only as written,
     for a command such as orchestrator:interview, because a bare /interview
     is not ours. One grammar for the grilling trigger, the orch-interview
-    pointer check and the quick-implementation lift, so they cannot drift."""
+    pointer check and the quick-implementation lift, so they cannot drift;
+    each hook builds it in a getter that names_entry_point calls."""
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
     import re
@@ -279,6 +280,20 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     if exact:
         alt += "|" + exact
     return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (SPACE_CLASS, alt, SPACE_CLASS))
+
+
+def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = None) -> bool:
+    """Whether <text> holds one of <names>, or <exact>, as a plain substring:
+    text that holds none can never match their entry pattern."""
+    return any(name in text for name in names) or bool(exact and exact in text)
+
+
+def names_entry_point(prompt: str, pattern: Callable[[], Pattern[str]],
+                      names: Sequence[str], exact: Optional[str] = None) -> bool:
+    """Whether <prompt> names one of <names>, or <exact>, as an entry point:
+    <pattern>, the getter of their entry_pattern, is called and searched
+    only once the prompt holds a name, so most prompts build none."""
+    return holds_entry_name(prompt, names, exact) and bool(pattern().search(prompt))
 
 
 # The tool each host asks the human a question with, by read_payload's host

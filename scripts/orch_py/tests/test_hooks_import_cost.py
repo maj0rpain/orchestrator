@@ -6,7 +6,9 @@ leaves the planning message's whole stack unloaded (#5083). And what every
 hook call loads before its hook says anything: hook.py run as a hook line
 runs it leaves the standard library's slow starters unloaded (#5224), and each
 guard call that allows at once leaves json and its own later branches' modules
-unloaded too, as orch.sh help leaves typing and dataclasses (#5222)."""
+unloaded too, as orch.sh help leaves typing and dataclasses (#5222). A grilling
+call on Claude Code that names no entry point returns before it parses its
+payload, so it loads neither the slow starters nor json (#5498)."""
 from __future__ import annotations
 
 import json
@@ -15,7 +17,7 @@ import sys
 
 import pytest
 
-from conftest import (PACKAGE_ROOT, agy_prompt, bash_event,
+from conftest import (PACKAGE_ROOT, agy_prompt, bash_event, claude_prompt_event,
                       edit_event, fresh_loaded, hook_marker, prompt_event, skill_event)
 
 
@@ -117,6 +119,17 @@ def test_a_guard_call_that_allows_at_once_loads_only_what_it_needs(hook_env, hoo
     watched = SLOW_STARTERS + ("json",) + extras
 
     assert run_entry("hook.py", hook, payload, hook_env, watched) == (0, "", "")
+
+
+@pytest.mark.parametrize("payload", [
+    pytest.param(skill_event("mattpocock-skills:tdd", "s1", "/"), id="claude-other-skill"),
+    pytest.param(claude_prompt_event("hello", "s1", "/"), id="claude-prompt-naming-no-entry-point"),
+])
+def test_a_grilling_call_on_claude_code_naming_no_entry_point_loads_neither_json_nor_re(
+        hook_env, payload):
+    watched = SLOW_STARTERS + ("json",)
+
+    assert run_entry("hook.py", "grilling", payload, hook_env, watched) == (0, "", "")
 
 
 def test_orch_sh_help_loads_neither_typing_nor_dataclasses(hook_env, hook_repo):
