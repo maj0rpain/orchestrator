@@ -169,42 +169,88 @@ def test_issue_comments_that_are_no_comment_list_are_unparsed(fixture_gh, answer
 
 def state_labels_argv(number):
     return ["issue", "view", str(number), "--json", "state,labels",
-            "--jq", ".state, (.labels[].name)"]
+            "--jq", "[.state, [.labels[].name]] | tojson"]
 
 
 def test_issue_state_labels_reads_the_state_then_the_labels(fixture_gh):
-    fixture_gh.reply(state_labels_argv(5), "OPEN\nbug\nready-for-agent\n")
-    fixture_gh.reply(state_labels_argv(6), "CLOSED\n")
+    fixture_gh.reply(state_labels_argv(5), '["OPEN",["bug","ready-for-agent"]]\n')
+    fixture_gh.reply(state_labels_argv(6), '["CLOSED",[]]\n')
     gh = real_gh(fixture_gh)
 
     assert gh.issue_state_labels(5) == ("OPEN", ["bug", "ready-for-agent"])
     assert gh.issue_state_labels(6) == ("CLOSED", [])
 
 
+# Each single-record read's refusals: an empty answer, two non-empty lines, and
+# a wrongly typed field, labels that are not a list.
+SINGLE_RECORD_UNPARSED = pytest.mark.parametrize("answer", [
+    "",
+    '["OPEN",[]]\n["OPEN",[]]\n',
+    '["OPEN","bug"]\n',
+], ids=["empty", "two lines", "labels not a list"])
+
+
+@SINGLE_RECORD_UNPARSED
+def test_an_issue_state_labels_read_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(state_labels_argv(5), answer)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).issue_state_labels(5)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
 def state_labels_body_argv(number):
     return ["issue", "view", str(number), "--json", "state,labels,body",
-            "--jq", ".state, (.labels | length), (.labels[].name), .body"]
+            "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
 
 
-def test_issue_state_labels_body_splits_on_the_label_count(fixture_gh):
-    fixture_gh.reply(state_labels_body_argv(5), "OPEN\n2\nbug\nwip\nline one\nline two\n\n")
-    fixture_gh.reply(state_labels_body_argv(6), "OPEN\nmany\n")
-    gh = real_gh(fixture_gh)
+def test_issue_state_labels_body_reads_the_state_labels_and_body(fixture_gh):
+    fixture_gh.reply(state_labels_body_argv(5),
+                     '["OPEN",["bug","wip"],"line one\\r\\nline two"]\n')
 
-    assert gh.issue_state_labels_body(5) == ("OPEN", ["bug", "wip"], "line one\nline two")
+    assert real_gh(fixture_gh).issue_state_labels_body(5) == (
+        "OPEN", ["bug", "wip"], "line one\r\nline two")
+
+
+def test_issue_state_labels_body_drops_the_body_s_trailing_newlines(fixture_gh):
+    fixture_gh.reply(state_labels_body_argv(5), '["OPEN",[],"text\\n\\n"]\n')
+
+    assert real_gh(fixture_gh).issue_state_labels_body(5) == ("OPEN", [], "text")
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    '["OPEN",[],""]\n["OPEN",[],""]\n',
+    '["OPEN",[],7]\n',
+], ids=["empty", "two lines", "body not a string"])
+def test_an_issue_state_labels_body_read_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(state_labels_body_argv(5), answer)
+
     with pytest.raises(Unparsed) as failed:
-        gh.issue_state_labels_body(6)
-    assert failed.value.stderr == "gh answered no label count"
+        real_gh(fixture_gh).issue_state_labels_body(5)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+TITLE_LABELS = ["issue", "view", "5", "--json", "title,labels",
+                "--jq", "[.title, [.labels[].name]] | tojson"]
 
 
 def test_issue_title_labels_reads_the_title_then_the_labels(fixture_gh):
-    fixture_gh.reply(["issue", "view", "5", "--json", "title,labels",
-                      "--jq", ".title, (.labels[].name)"], "A title\nready-for-agent\n")
+    fixture_gh.reply(TITLE_LABELS, '["A title",["ready-for-agent"]]\n')
 
     assert real_gh(fixture_gh).issue_title_labels(5) == ("A title", ["ready-for-agent"])
 
 
-TITLED_JQ = '.[] | .number, (.state + "\\t" + .title), (.labels | length), (.labels[].name)'
+@SINGLE_RECORD_UNPARSED
+def test_an_issue_title_labels_read_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(TITLE_LABELS, answer)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).issue_title_labels(5)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+TITLED_JQ = ".[] | [.number, .state, .title, [.labels[].name]] | tojson"
 
 
 def titled_argv(label, limit="1000"):
@@ -213,9 +259,10 @@ def titled_argv(label, limit="1000"):
             "--jq", TITLED_JQ]
 
 
-def test_issues_titled_rows_reads_each_count_marked_record(fixture_gh, capsys):
+def test_issues_titled_rows_reads_each_json_line(fixture_gh, capsys):
     fixture_gh.reply(titled_argv("ready-for-agent"),
-                     "7\nOPEN\tFirst\t tab\n2\nready-for-agent\nbug\n012\nCLOSED\tSecond\n0\n")
+                     '[7,"OPEN","First\\t tab",["ready-for-agent","bug"]]\n'
+                     '\n[12,"CLOSED","Second",[]]\n')
 
     assert real_gh(fixture_gh).issues_titled_rows("ready-for-agent") == [
         IssueRow(7, "OPEN", "First\t tab", ["ready-for-agent", "bug"]),
@@ -224,7 +271,13 @@ def test_issues_titled_rows_reads_each_count_marked_record(fixture_gh, capsys):
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.parametrize("answer", ["x\nOPEN\tT\n0\n", "7\n"])
+@pytest.mark.parametrize("answer", [
+    "x\n",
+    '[7,"OPEN","T"]\n',
+    '[7,"OPEN","T","bug"]\n',
+    '[true,"OPEN","T",[]]\n',
+    '[-1,"OPEN","T",[]]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
 def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(titled_argv("ready-for-agent"), answer)
 
@@ -234,7 +287,7 @@ def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
 
 
 def test_a_titled_listing_at_the_issue_list_limit_warns(fixture_gh, capsys):
-    fixture_gh.reply(titled_argv("ready", "2"), "1\nOPEN\tA\n0\n2\nOPEN\tB\n0\n")
+    fixture_gh.reply(titled_argv("ready", "2"), '[1,"OPEN","A",[]]\n[2,"OPEN","B",[]]\n')
 
     rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_titled_rows("ready")
 
@@ -245,7 +298,7 @@ def test_a_titled_listing_at_the_issue_list_limit_warns(fixture_gh, capsys):
     )
 
 
-STATE_ROWS_JQ = ".[] | .number, .state, (.labels | length), (.labels[].name)"
+STATE_ROWS_JQ = ".[] | [.number, .state, [.labels[].name]] | tojson"
 
 CANDIDATE_ROWS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
@@ -359,7 +412,7 @@ def labelled_rows_argv(*labels, limit="1000"):
 
 def test_issues_labelled_rows_lists_the_issues_carrying_every_label_named(fixture_gh, capsys):
     fixture_gh.reply(labelled_rows_argv("needs-human", "orch:spec"),
-                     "7\nOPEN\n2\nneeds-human\norch:spec\n")
+                     '[7,"OPEN",["needs-human","orch:spec"]]\n')
 
     assert real_gh(fixture_gh).issues_labelled_rows("needs-human", "orch:spec") == [
         StateRow(7, "OPEN", ["needs-human", "orch:spec"])]
@@ -372,9 +425,28 @@ def any_labelled_rows_argv(*labels, limit="1000"):
             "--limit", limit, "--json", "number,state,labels", "--jq", STATE_ROWS_JQ]
 
 
+@pytest.mark.parametrize("answer", [
+    "x\n",
+    '[7,"OPEN"]\n',
+    '[7,"OPEN","orch:spec"]\n',
+    '[true,"OPEN",[]]\n',
+    '[-1,"OPEN",[]]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
+@pytest.mark.parametrize("argv, listing", [
+    (labelled_rows_argv("needs-human"), lambda gh: gh.issues_labelled_rows("needs-human")),
+    (any_labelled_rows_argv("orch:spec"), lambda gh: gh.issues_any_labelled_rows("orch:spec")),
+], ids=["every label", "any label"])
+def test_a_state_listing_that_does_not_parse_fails(fixture_gh, answer, argv, listing):
+    fixture_gh.reply(argv, answer)
+
+    with pytest.raises(Unparsed) as failed:
+        listing(real_gh(fixture_gh))
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
     fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync"),
-                     "7\nOPEN\n1\norch:spec\n9\nOPEN\n2\norch:done\norch:sync\n")
+                     '[7,"OPEN",["orch:spec"]]\n[9,"OPEN",["orch:done","orch:sync"]]\n')
 
     assert real_gh(fixture_gh).issues_any_labelled_rows("orch:spec", "orch:sync") == [
         StateRow(7, "OPEN", ["orch:spec"]), StateRow(9, "OPEN", ["orch:done", "orch:sync"])]
@@ -384,7 +456,7 @@ def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixt
 def test_an_any_labelled_listing_at_the_issue_list_limit_warns_naming_its_labels_by_or(
         fixture_gh, capsys):
     fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync", limit="2"),
-                     "1\nOPEN\n0\n2\nOPEN\n0\n")
+                     '[1,"OPEN",[]]\n[2,"OPEN",[]]\n')
 
     assert len(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_any_labelled_rows(
         "orch:spec", "orch:sync")) == 2
@@ -407,8 +479,7 @@ def test_issue_state_is_open_closed_or_pull_for_a_pull_request(fixture_gh):
     assert (gh.issue_state(5), gh.issue_state(62)) == ("OPEN", "PULL")
 
 
-BODIES_JQ = ('.[] | .number, (.labels | length), (.labels[].name),'
-             ' ((.body | indices("\\n") | length) + 1), .body')
+BODIES_JQ = '.[] | [.number, [.labels[].name], (.body // "")] | tojson'
 
 
 def bodies_argv(*labels, limit="1000"):
@@ -421,9 +492,9 @@ def bodies_argv(*labels, limit="1000"):
 
 def test_issues_labelled_bodies_reads_each_record_with_its_labels_and_body(fixture_gh, capsys):
     fixture_gh.reply(bodies_argv("review:nit", "triage me"),
-                     "3\n1\nreview:nit\n2\nline one\r\nline two\n"
-                     "012\n0\n1\n\n"
-                     "9\n2\nreview:nit\ntriage me\n4\nlast\n\n")
+                     '[3,["review:nit"],"line one\\r\\nline two"]\n'
+                     '[12,[],""]\n'
+                     '[9,["review:nit","triage me"],"last"]\n')
 
     assert real_gh(fixture_gh).issues_labelled_bodies("review:nit", "triage me") == [
         LabelledBody(3, ["review:nit"], "line one\r\nline two"),
@@ -433,9 +504,20 @@ def test_issues_labelled_bodies_reads_each_record_with_its_labels_and_body(fixtu
     assert capsys.readouterr().err == ""
 
 
+def test_a_listed_body_s_trailing_newlines_are_dropped(fixture_gh):
+    fixture_gh.reply(bodies_argv("review:nit"), '[3,[],"text\\n\\n"]\n')
+
+    assert real_gh(fixture_gh).issues_labelled_bodies("review:nit") == [
+        LabelledBody(3, [], "text")]
+
+
 @pytest.mark.parametrize("answer", [
-    "x\n0\n1\nbody\n", "3\n2\nreview:nit\n", "3\n0\nlines\nbody\n",
-], ids=["number", "labels-run-out", "line-count"])
+    "x\n",
+    '[3,[]]\n',
+    '[3,"review:nit",""]\n',
+    '[true,[],""]\n',
+    '[-1,[],""]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
 def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(bodies_argv("review:nit"), answer)
 
@@ -446,7 +528,7 @@ def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
 
 def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixture_gh, capsys):
     fixture_gh.reply(bodies_argv("review:major", "needs-triage", limit="2"),
-                     "1\n0\n1\nA\n2\n0\n1\nB\n")
+                     '[1,[],"A"]\n[2,[],"B"]\n')
 
     rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_labelled_bodies(
         "review:major", "needs-triage")

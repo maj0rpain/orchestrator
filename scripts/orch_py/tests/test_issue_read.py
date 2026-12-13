@@ -198,12 +198,21 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     titled(seed, 160, "Closed a moment ago", "closed", "ready-for-agent")
     titled(seed, 161, "Still open", "open", "ready-for-agent")
     seed.lag("adapter_issues_titled_rows", 1, (
-        "160\nCLOSED\tClosed a moment ago\n1\nready-for-agent\n"
-        "161\nOPEN\tStill open\n1\nready-for-agent"
+        '[160,"CLOSED","Closed a moment ago",["ready-for-agent"]]\n'
+        '[161,"OPEN","Still open",["ready-for-agent"]]'
     ))
 
     assert orch_issue(seed, "next") == 0
     assert capsys.readouterr().out == "161\tStill open\n"
+
+
+def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
+    seed.issue(162, "open", "ready-for-agent")
+    seed.lag("adapter_issue_title_labels", 1)
+
+    with pytest.raises(Unparsed) as failed:
+        FakeGh(seed.store, {}).issue_title_labels(162)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
 @pytest.mark.parametrize("operation, message", [

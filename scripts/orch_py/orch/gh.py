@@ -512,44 +512,43 @@ def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
     return value
 
 
-def _label_block(lines: List[str], i: int, count: str) -> Tuple[List[str], int]:
-    """The <count> labels of a record's label block starting at lines[i], and
-    the index past them. Raises Unparsed "gh answered a listing that does not
-    parse" when fewer are left."""
-    labels = lines[i:i + int(count)]
-    if len(labels) < int(count):
-        raise Unparsed(LISTING_UNPARSED)
-    return labels, i + int(count)
+def field_labels(value: object) -> Tuple[str, List[str]]:
+    """One decoded [field, [labels]] array - a state or a title, and the
+    labels - as that field and the labels. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    field, labels = _json_fields(value, _json_string, _json_strings)
+    return field, labels
 
 
-def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
-    """The count-marked records of a listing whose second line is one field:
-    number, that field, label count, then one label per line - each as its
-    number, field and labels. Raises Unparsed "gh answered a listing that
-    does not parse" on a record that is not, as the bash adapter did."""
-    lines = _captured_lines(text)
-    rows = []
-    i = 0
-    while i < len(lines):
-        number = lines[i]
-        field = lines[i + 1] if i + 1 < len(lines) else ""
-        count = lines[i + 2] if i + 2 < len(lines) else ""
-        if not (plain_number(number) and field and plain_number(count)):
-            raise Unparsed(LISTING_UNPARSED)
-        labels, i = _label_block(lines, i + 3, count)
-        rows.append((int(number), field, labels))
-    return rows
+def state_labels_body(value: object) -> Tuple[str, List[str], str]:
+    """One decoded [state, [labels], body] array as the state, the labels and
+    the body, its trailing newlines dropped. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    state, labels, body = _json_fields(value, _json_string, _json_strings, _json_string)
+    return state, labels, body.rstrip("\n")
 
 
-def parse_titled_rows(text: str) -> List[IssueRow]:
-    """The count-marked records of a titled listing: number, state and title
-    joined by a tab, label count, then one label per line. Raises Unparsed
-    "gh answered a listing that does not parse" on a record that is not."""
-    rows = []
-    for number, field, labels in _field_rows(text):
-        state, _, title = field.partition("\t")
-        rows.append(IssueRow(number, state, title, labels))
-    return rows
+def issue_row(value: object) -> IssueRow:
+    """One decoded [number, state, title, [labels]] array as its IssueRow.
+    Raises Unparsed "gh answered a listing that does not parse" on a value
+    that is not one."""
+    return IssueRow(*_json_fields(value, _json_number, _json_string, _json_string,
+                                  _json_strings))
+
+
+def state_row(value: object) -> StateRow:
+    """One decoded [number, state, [labels]] array as its StateRow. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
+    return StateRow(*_json_fields(value, _json_number, _json_string, _json_strings))
+
+
+def labelled_body(value: object) -> LabelledBody:
+    """One decoded [number, [labels], body] array as its LabelledBody, the
+    body's trailing newlines dropped. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
+    number, labels, body = _json_fields(value, _json_number, _json_strings, _json_string)
+    return LabelledBody(number, labels, body.rstrip("\n"))
 
 
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
@@ -562,13 +561,6 @@ def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
             name, colour, description = (line.split("\t") + ["", ""])[:3]
             rows.append((name, colour, description))
     return rows
-
-
-def parse_state_rows(text: str) -> List[StateRow]:
-    """The count-marked records of a state listing: number, state, label
-    count, then one label per line. Raises Unparsed "gh answered a listing
-    that does not parse" on a record that is not."""
-    return [StateRow(*row) for row in _field_rows(text)]
 
 
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
@@ -608,47 +600,6 @@ def candidate_row(fields: object) -> CandidateRow:
                             renamer=renamer)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
                         parent=parent)
-
-
-def parse_labelled_bodies(text: str) -> List[LabelledBody]:
-    """The count-marked records of a listing with bodies: number, label
-    count, one label per line, the body's line count, then the body's lines.
-    The answer's trailing newlines are dropped first, so the last record's
-    body lines missing at its end are empty lines. Raises Unparsed "gh
-    answered a listing that does not parse" on a record that is not."""
-    lines = _captured_lines(text)
-    rows = []
-    i = 0
-    while i < len(lines):
-        number = lines[i]
-        count = lines[i + 1] if i + 1 < len(lines) else ""
-        if not (plain_number(number) and plain_number(count)):
-            raise Unparsed(LISTING_UNPARSED)
-        labels, i = _label_block(lines, i + 2, count)
-        if i >= len(lines) or not plain_number(lines[i]):
-            raise Unparsed(LISTING_UNPARSED)
-        body_line_count = int(lines[i])
-        i += 1
-        body = lines[i:i + body_line_count]
-        body += [""] * (body_line_count - len(body))
-        i += body_line_count
-        rows.append(LabelledBody(int(number), labels, "\n".join(body).rstrip("\n")))
-    return rows
-
-
-def parse_state_labels_body(text: str) -> Tuple[str, List[str], str]:
-    """State, label count, the labels, then the body, its trailing newlines
-    dropped, as a `$(...)` capture drops them. Raises Unparsed "gh answered
-    no label count" when the count is not a number."""
-    state, _, rest = text.rstrip("\n").partition("\n")
-    count, _, rest = rest.partition("\n")
-    if not plain_number(count):
-        raise Unparsed("gh answered no label count")
-    labels = []
-    for _ in range(int(count)):
-        label, _, rest = rest.partition("\n")
-        labels.append(label)
-    return state, labels, rest
 
 
 def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
@@ -886,11 +837,6 @@ def _json(text: str):
         return json.loads(text)
     except ValueError:
         raise Unparsed("not JSON") from None
-
-
-def first_and_rest(text: str) -> Tuple[str, List[str]]:
-    lines = _captured_lines(text)
-    return (lines[0], lines[1:]) if lines else ("", [])
 
 
 # --- GitHub API rate limits (#2577) -------------------------------------------
@@ -1199,36 +1145,36 @@ class Gh:
 
     def issue_state_labels(self, n: int) -> Tuple[str, List[str]]:
         """OPEN or CLOSED, and the labels."""
-        return first_and_rest(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "state,labels",
-             "--jq", ".state, (.labels[].name)"]
-        ))
+             "--jq", "[.state, [.labels[].name]] | tojson"]
+        ), field_labels)
 
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         """OPEN or CLOSED, the labels, and the body less its trailing
         newlines."""
-        return parse_state_labels_body(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "state,labels,body",
-             "--jq", ".state, (.labels | length), (.labels[].name), .body"]
-        ))
+             "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
+        ), state_labels_body)
 
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         """The title, and the labels."""
-        return first_and_rest(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "title,labels",
-             "--jq", ".title, (.labels[].name)"]
-        ))
+             "--jq", "[.title, [.labels[].name]] | tojson"]
+        ), field_labels)
 
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         """The open issues carrying <label>, oldest first and cut at the
         issue-list limit (the newest dropped), warning when the cut is
         reached."""
-        rows = parse_titled_rows(self._gh(
+        rows = json_rows(self._gh(
             ["issue", "list", "--state", "open", "--label", label,
              "--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,state,title,labels",
-             "--jq", '.[] | .number, (.state + "\\t" + .title), (.labels | length), (.labels[].name)']
-        ))
+             "--jq", ".[] | [.number, .state, .title, [.labels[].name]] | tojson"]
+        ), issue_row)
         labelled_limit_warn(self.env, len(rows), label)
         return rows
 
@@ -1241,11 +1187,11 @@ class Gh:
         for label in labels:
             args += ["--label", label]
         query = (search + " " if search else "") + "sort:created-asc"
-        return parse_state_rows(self._gh(
+        return json_rows(self._gh(
             args + ["--search", query, "--limit", str(issue_list_limit(self.env)),
                     "--json", "number,state,labels",
-                    "--jq", ".[] | .number, .state, (.labels | length), (.labels[].name)"]
-        ))
+                    "--jq", ".[] | [.number, .state, [.labels[].name]] | tojson"]
+        ), state_row)
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """Every open issue, oldest first and cut at the issue-list limit -
@@ -1291,18 +1237,15 @@ class Gh:
     def issues_labelled_bodies(self, *labels: str) -> List[LabelledBody]:
         """The open issues carrying every label named, oldest first and cut
         at the issue-list limit (the newest dropped), each with its labels and
-        body, warning when the cut is reached. The body's line count is its
-        newlines plus one, counted with `indices`, never `split`, whose answer
-        on an empty string differs between jq implementations."""
+        body, warning when the cut is reached."""
         args = ["issue", "list", "--state", "open"]
         for label in labels:
             args += ["--label", label]
-        rows = parse_labelled_bodies(self._gh(
+        rows = json_rows(self._gh(
             args + ["--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
                     "--json", "number,labels,body",
-                    "--jq", '.[] | .number, (.labels | length), (.labels[].name),'
-                    ' ((.body | indices("\\n") | length) + 1), .body']
-        ))
+                    "--jq", '.[] | [.number, [.labels[].name], (.body // "")] | tojson']
+        ), labelled_body)
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 

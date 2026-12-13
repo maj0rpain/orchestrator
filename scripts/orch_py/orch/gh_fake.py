@@ -1060,7 +1060,7 @@ class FakeGh:
         self._failing("adapter_issue_state_labels")
         stale = self._lagging("adapter_issue_state_labels")
         if stale is not None:
-            return real.first_and_rest(stale)
+            return real.json_record(stale, real.field_labels)
         self._known(n)
         return _state(self.store, n), _labels(self.store, n)
 
@@ -1074,7 +1074,7 @@ class FakeGh:
         self._failing("adapter_issue_title_labels")
         stale = self._lagging("adapter_issue_title_labels")
         if stale is not None:
-            return real.first_and_rest(stale)
+            return real.json_record(stale, real.field_labels)
         self._known(n)
         return _title(self.store, n) or "", _labels(self.store, n)
 
@@ -1082,7 +1082,7 @@ class FakeGh:
         self._failing("adapter_issues_titled_rows")
         stale = self._lagging("adapter_issues_titled_rows")
         if stale is not None:
-            rows = real.parse_titled_rows(stale)
+            rows = real.json_rows(stale, real.issue_row)
         else:
             rows = [
                 IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
@@ -1100,7 +1100,7 @@ class FakeGh:
         self._failing(operation)
         stale = self._lagging(operation)
         if stale is not None:
-            return real.parse_state_rows(stale)
+            return real.json_rows(stale, real.state_row)
         return [StateRow(n, _state(self.store, n), _labels(self.store, n))
                 for n in self._labelled_open(*labels, match=match)]
 
