@@ -72,7 +72,7 @@ flag tests that do not provide clear, useful behavioral signal:
   whose every signal is one of them is counted in the report, marked
   "coverage_only" in the JSON, and not listed. Each JSON record's
   "candidate" is the verdict: at or over --min-score, not protected, not
-  coverage-only.
+  coverage-only, and measured.
 
   Parametrized rows: a row that runs no line or arc of its own within its
   function is recorded in "same_path_param_ids" and shown by --show-params.
@@ -1159,7 +1159,7 @@ def score_tests(static_records, dynamic_items, min_score=40):
             if func_redundant_sessions[key]:
                 reasons.append("redundant_sessions")
                 score += 40
-            if func_measured[key] and not pl and not py_subp and not rec["uses_mod_fixture"]:
+            if not unmeasured and not pl and not py_subp and not rec["uses_mod_fixture"]:
                 if fl:
                     reasons.append("fake_only_coverage")
                     score += 45

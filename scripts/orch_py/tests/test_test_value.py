@@ -185,6 +185,7 @@ def test_the_runner_records_only_the_tests_whose_call_ran(tmp_path,
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     sample = tmp_path / "test_sample.py"
     sample.write_text(SAMPLE_TESTS)
-    items = analyzer.run_dynamic_analysis([str(sample)], "0")[0]
+    items, _failed, _rc, _out, _err = analyzer.run_dynamic_analysis(
+        [str(sample)], "0")
     assert sorted(nodeid.rsplit("::", 1)[-1] for nodeid in items) == [
         "test_passes", "test_xfails"]
