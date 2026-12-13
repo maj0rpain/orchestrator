@@ -2085,8 +2085,7 @@ def test_settings_report_junie_unrecognized_model_fails_with_allowed_names_and_r
 
 def count_junie_log_reads(monkeypatch, unreadable=()):
     """Counts agent's Junie log reads by file name, through its one log
-    reader; reading a log named in <unreadable> gives None, as a log that
-    cannot be read does."""
+    reader; reading a log named in <unreadable> raises OSError."""
     reads = Counter()
     real_reader = agent._junie_read_log
 
@@ -2094,7 +2093,7 @@ def count_junie_log_reads(monkeypatch, unreadable=()):
         name = os.path.basename(path)
         reads[name] += 1
         if name in unreadable:
-            return None
+            raise OSError("unreadable " + name)
         return real_reader(path)
 
     monkeypatch.setattr(agent, "_junie_read_log", reader)
