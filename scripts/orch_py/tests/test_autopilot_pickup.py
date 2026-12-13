@@ -155,7 +155,7 @@ def test_a_stop_record_left_for_an_issue_is_removed_when_a_tick_claims_it(p):
 
     assert p.tick() == 0
     assert p.runs() == ["7"]
-    assert os.path.lexists(p.path("run/7.stop")) is False
+    assert not stop_record_kept(p, 7)
 
 
 # --- pickup rank and sync slots ---------------------------------------------------
