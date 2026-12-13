@@ -496,20 +496,23 @@ def test_retire_ignores_a_stranger_s_copy_of_the_retire_comment(root, seed, caps
 # --- ticket reset -----------------------------------------------------------------------
 
 
-def test_reset_through_the_noun_reopens_the_closed_and_drops_their_reports(root, seed, capsys):
+def test_reset_through_the_noun_reopens_the_completed_and_drops_their_reports(root, seed,
+                                                                              capsys):
     seed.issue(90, "open")
-    for n, state in ((600, "closed"), (601, "closed"), (602, "open")):
-        seed.issue(n, state)
+    for n, state, reason in ((600, "closed", "completed"), (601, "closed", "completed"),
+                             (602, "open", ""), (603, "closed", "not planned")):
+        seed.issue(n, state, reason=reason)
         seed.sub_issue(90, n)
     saved_report(root, 90).parent.mkdir(parents=True)
-    for n in (90, 600, 602):
+    for n in (90, 600, 602, 603):
         saved_report(root, n).write_text("R\n")
 
     assert orch_ticket(root, seed, "reset", "90") == 0
 
     assert capsys.readouterr() == ("", "")
-    assert [seed.state_of(n) for n in (600, 601, 602)] == ["OPEN"] * 3
-    assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == ["602.md"]
+    assert [seed.state_of(n) for n in (600, 601, 602, 603)] == ["OPEN"] * 3 + ["CLOSED"]
+    assert sorted(p.name for p in saved_report(root, 90).parent.iterdir()) == [
+        "602.md", "603.md"]
 
 
 # --- usage lines ------------------------------------------------------------------------
@@ -588,7 +591,7 @@ def test_reclaim_refuses_a_detached_checkout(root, seed, capsys):
 def test_next_never_reads_a_ticket_with_no_dependency_summary_as_unblocked(root, seed, capsys,
                                                                            published):
     # GitHub's answer for #90, #454 with its open-blocker count left empty.
-    seed.lag("adapter_sub_issues", 1, "452\tOPEN\t0\n454\tOPEN\t")
+    seed.lag("adapter_sub_issues", 1, "452\tOPEN\t0\t\n454\tOPEN\t\t")
 
     assert orch_ticket(root, seed, "next", "90") == 0
 

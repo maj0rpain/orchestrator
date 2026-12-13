@@ -151,9 +151,9 @@ def _refuse_unstopped(word: str, detail: str, i: str, budget: str, root: str,
 def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
            clock: Callable[[], float]) -> None:
     """`redo review`: the full review -> implement transition - retire the
-    old branch and PR, reopen the spec issue's closed tickets, move the old
-    loop's records aside, and reset the state a fresh implement attempt
-    needs - never mid-budget, and never over a loop nobody has confirmed
+    old branch and PR, reopen the spec issue's tickets closed as completed,
+    move the old loop's records aside, and reset the state a fresh implement
+    attempt needs - never mid-budget, and never over a loop nobody has confirmed
     actually ended. Refuses, in this order, extra arguments, no flow or an
     unreadable state (one read), a phase other than review, a terminal state
     other than stop, ticket worktrees left, then a missing issue, branch or

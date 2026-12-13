@@ -532,10 +532,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               refused (exit 1) and nothing is written
   ticket report show <n>     print ticket <n>'s saved report; exits 1 when
                               none is saved
-  ticket reset <parent>      reopen every sub-issue of <parent> that is
-                              currently closed, and only those; also drops the
-                              saved reports of the tickets it reopens and
-                              <parent>'s own saved report
+  ticket reset <parent>      reopen every sub-issue of <parent> closed as
+                              completed, and only those - one closed as not
+                              planned, as a duplicate or with no reason stays
+                              closed; also drops the saved reports of the
+                              tickets it reopens and <parent>'s own saved
+                              report
   ticket parent <n>          print <n>'s parent issue number, or nothing
                               when <n> is not a sub-issue
   ticket exists <parent>      whether <parent> already has a ticket
@@ -1077,11 +1079,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               comment) is skipped, the others are checked
                               as above (one is enough)
   redo review                 retire the branch and PR, reopen the spec
-                              issue's closed tickets, reset the loop, retire
-                              the implement handoff (orch.sh handoff path
-                              review) into handoff/pre-redo-<n>/, and step the
-                              flow back to implement - refuses unless the
-                              review loop has reached a terminal state
+                              issue's tickets closed as completed, reset the
+                              loop, retire the implement handoff (orch.sh
+                              handoff path review) into handoff/pre-redo-<n>/,
+                              and step the flow back to implement - refuses
+                              unless the review loop has reached a terminal
+                              state
   redo spec [--new-issue]     step the flow back to spec, keeping the existing
                               issue by default and retiring its ticket
                               breakdown (ticket retire) so the redone spec is
