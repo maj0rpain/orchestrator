@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.225
+
+The merged-PR backstop of `/orchestrator:finish` and the watcher's sweep now
+reads a finished flow's recorded PR alone - the default branch and that one
+PR - instead of the issue's creation time and a listing of every PR merged
+since, so it spends less of the rate limit and never misses the recorded PR
+on a busy repo. A failed or malformed read of that PR warns and closes
+nothing.
+
 ## 7.3.224
 
 With `auto-sync` on, a watcher tick no longer lists the open PRs when no open
