@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hold_flow, write
+from conftest import gone_after_check, hold_flow, iso, unreadable, write
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
 from test_autopilot_tick import API_LIMIT, NOW, ClaimListingCountingGh, Ticker
@@ -662,6 +662,27 @@ def test_under_the_usage_pause_no_limited_issue_is_picked_up(p):
 
     assert p.tick() == 0
     assert (p.runs(), p.labels(6)) == ([], ["orch:limited", "orch:spec", "ready-for-agent"])
+
+
+def test_an_unreadable_usage_limit_fails_the_tick_keeps_the_file_and_picks_up_nothing(
+        p, capsys, monkeypatch):
+    p.issue(6, "Lim 6")
+    p.pause("limit", NOW + 3600)
+    unreadable(monkeypatch, p.path("limit"))
+
+    assert p.tick() == 1
+    assert capsys.readouterr().err.endswith("orch: could not read %s\n" % p.path("limit"))
+    assert p.text("limit") == iso(NOW + 3600) + "\n"
+    assert (p.runs(), p.labels(6), p.seed.claim_held(6)) == ([], READY_SPEC, False)
+
+
+def test_a_usage_limit_gone_after_its_check_pauses_nothing(p, capsys, monkeypatch):
+    p.issue(6, "Lim 6")
+    gone_after_check(monkeypatch, p.path("limit"))
+
+    assert p.tick() == 0
+    assert "usage limit" not in capsys.readouterr().out
+    assert p.runs() == ["6"]
 
 
 def test_a_lost_claim_leaves_orch_limited_in_place(p):

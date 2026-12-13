@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (SideCheckouts, hold_flow, iso, main_checkout_lookups, marker_of,
-                      orch_autopilot)
+                      orch_autopilot, unreadable)
 from orch import autopilot
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -416,6 +416,19 @@ def test_a_start_up_read_that_fails_for_another_reason_dies_the_claim_held(w, ca
     assert capsys.readouterr().err == "orch: gh could not read issue #7: HTTP 500\n"
     assert w.seed.claim_held(7) is True
     assert not os.path.exists(w.path("run", "7.pid"))
+
+
+def test_a_start_up_read_that_fails_for_another_reason_under_an_unreadable_github_pause_dies(
+        w, capsys, monkeypatch):
+    os.makedirs(w.path())
+    with open(w.path("github-limit"), "w") as f:
+        f.write(iso(R1) + "\n")
+    unreadable(monkeypatch, w.path("github-limit"))
+    w.seed.fail_times("adapter_issue_state_labels", 1, "HTTP 500")
+
+    assert w.run() == 1
+    assert capsys.readouterr().err == "orch: could not read %s\n" % w.path("github-limit")
+    assert (w.seed.claim_held(7), w.github_limit()) == (True, iso(R1) + "\n")
 
 
 def test_a_start_up_release_that_fails_every_attempt_writes_a_backstop_in_the_claim_s_log(w):

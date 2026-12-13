@@ -25,9 +25,12 @@ A port of the deleted version-bump.sh, byte for byte: files are read and
 written as bytes, the lines split on newlines alone as awk and sed split them,
 and a blank line is one holding nothing outside awk's POSIX [[:space:]]. Its
 departures are a write or delete that fails after the checks, which stops the
-run at once with exit 1 where that script carried on and exited 0, and the
+run at once with exit 1 where that script carried on and exited 0; the
 refusal of a changelog.d/ that cannot be listed, where that script's glob
-matched nothing and it exited 0.
+matched nothing and it exited 0; and a fragment, plugin manifest or
+CHANGELOG.md that cannot be read after its check, which stops the run before
+any write naming the file and the operating system's reason, where that
+script read it as empty and refused it as malformed.
 """
 from __future__ import annotations
 
@@ -36,8 +39,7 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import (SPACE, byte_lines, join_lines, read_bytes, rm_f_or_raise, stderr_write,
-                         stdout_write)
+from orch.common import SPACE, byte_lines, join_lines, rm_f_or_raise, stderr_write, stdout_write
 
 PLUGIN_JSON = ".claude-plugin/plugin.json"
 ANTIGRAVITY_JSON = ".antigravity-plugin/plugin.json"
@@ -70,8 +72,8 @@ class Manifest(NamedTuple):
 
 
 class Stopped(Exception):
-    """A run stopped, by a refusal or a failed write: its stderr line naming
-    <file> and <problem>, bytes."""
+    """A run stopped, by a refusal or a failed read, write or delete: its
+    stderr line naming <file> and <problem>, bytes."""
 
     def __init__(self, file: str, problem: bytes) -> None:
         super().__init__(file, problem)
@@ -136,6 +138,16 @@ def issue_order(names: List[str]) -> List[str]:
     return sorted(names, key=lambda name: (int(name[:-len(".md")]), os.fsencode(name)))
 
 
+def read(root: str, file: str) -> bytes:
+    """The bytes of <root>'s <file>. Stops the run naming the file and the
+    error when it cannot be read."""
+    try:
+        with open(os.path.join(root, file), "rb") as f:
+            return f.read()
+    except OSError as error:
+        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
+
+
 def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[bytes]]]:
     """The highest level among the fragments <entries> name, and their prose
     in issue order. Refuses the first entry that is no fragment, then the
@@ -148,7 +160,7 @@ def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[byt
     proses = []
     for name in issue_order(entries):
         file = FRAGMENTS + "/" + name
-        data = read_bytes(os.path.join(root, file))
+        data = read(root, file)
         problem = fragment_problem(data)
         if problem is not None:
             raise Stopped(file, problem)
@@ -165,10 +177,9 @@ def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
     parts: List[bytes] = []
     manifests = []
     for pj in PLUGIN_JSONS:
-        path = os.path.join(root, pj)
-        if not os.path.isfile(path):
+        if not os.path.isfile(os.path.join(root, pj)):
             raise Stopped(pj, b"missing")
-        lines = read_bytes(path).split(b"\n")
+        lines = read(root, pj).split(b"\n")
         found = [i for i, line in enumerate(lines) if b'"version"' in line]
         if len(found) != 1:
             raise Stopped(pj, b'it has no single "version" line')
@@ -187,10 +198,9 @@ def checked_manifests(root: str) -> Tuple[List[bytes], List[Manifest]]:
 def checked_changelog(root: str) -> Tuple[List[bytes], int]:
     """CHANGELOG.md's lines and the index of its first ## heading. Refuses
     one missing or with no ## heading."""
-    path = os.path.join(root, CHANGELOG)
-    if not os.path.isfile(path):
+    if not os.path.isfile(os.path.join(root, CHANGELOG)):
         raise Stopped(CHANGELOG, b"missing")
-    log = byte_lines(read_bytes(path))
+    log = byte_lines(read(root, CHANGELOG))
     top = next((i for i, line in enumerate(log) if line.startswith(b"## ")), None)
     if top is None:
         raise Stopped(CHANGELOG, b"it has no ## heading to insert the entry above")
@@ -229,8 +239,9 @@ def removed(root: str, file: str) -> None:
 
 def bump(root: str, entries: List[str]) -> str:
     """Bumps the checkout at <root> from the fragments <entries> name: the new
-    version. Every check runs before the first write; a refusal, or a write or
-    delete that fails, stops the run at once, what it wrote left written."""
+    version. Every check, and every read, runs before the first write; a
+    refusal, or a read, write or delete that fails, stops the run at once, what
+    it wrote left written."""
     level, proses = checked_fragments(root, entries)
     parts, manifests = checked_manifests(root)
     log, top = checked_changelog(root)
