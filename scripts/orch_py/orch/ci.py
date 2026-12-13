@@ -434,8 +434,8 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
             # Still pending at the cap is an answer we do not have, not a
             # green one: the loop stops rather than marking a PR ready over
             # something nothing ever verified.
-            pending = ci_unreachable("checks were still pending after %ss" % call.timeout)
-            lines_print(pending.lines())
+            timed_out = ci_unreachable("checks were still pending after %ss" % call.timeout)
+            lines_print(timed_out.lines())
             status = 1
         break
     # Every terminal verdict leaves the loop with its status, so the stored
