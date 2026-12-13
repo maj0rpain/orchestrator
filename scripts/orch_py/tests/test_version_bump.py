@@ -7,9 +7,12 @@ version_bump_test.sh, carried over, with the quirks of the deleted
 version-bump.sh the port keeps. The suite also covers the departures
 orch.version_bump's docstring names, each asserting the opposite of what that
 script did: the refusal of a changelog.d/ that cannot be listed - missing, not
-a directory or unreadable - where that script exited 0, and a write or delete
-that fails after the checks, which stops the run at once with exit 1 where
-that script carried on and exited 0."""
+a directory or unreadable - where that script exited 0; a fragment, plugin
+manifest or CHANGELOG.md that cannot be read after its check, refused naming
+the file and the operating system's reason where that script read it as empty
+and refused it as malformed; and a write or delete that fails after the
+checks, which stops the run at once with exit 1 where that script carried on
+and exited 0."""
 from __future__ import annotations
 
 import builtins
@@ -233,6 +236,18 @@ def beside_a_good_one(tmp_path, version="4.5.6"):
     return root
 
 
+def failing_open(monkeypatch, path, failing_mode):
+    """Makes opening <path> in a mode holding <failing_mode>, "r" for a read or
+    "w" for a write, fail, every other open the real one."""
+    real_open = builtins.open
+
+    def opened(file, mode="r", *args, **kwargs):
+        if os.fspath(file) == str(path) and failing_mode in mode:
+            raise PermissionError(errno.EACCES, "Permission denied", file)
+        return real_open(file, mode, *args, **kwargs)
+    monkeypatch.setattr(builtins, "open", opened)
+
+
 @pytest.mark.parametrize("lines", [("A change with no bump line.",),
                                    ("bump: huge", "", "An unknown level.")],
                          ids=["no-bump-line", "unknown-level"])
@@ -290,6 +305,14 @@ def test_a_dotfile_beside_gitkeep_is_refused(tmp_path, capsysbinary):
     refused(root, capsysbinary, "changelog.d/.keep", NOT_A_FRAGMENT)
 
 
+def test_a_fragment_that_cannot_be_read_is_refused(tmp_path, capsysbinary, monkeypatch):
+    root = beside_a_good_one(tmp_path)
+    fragment(root, "12.md", "bump: patch", "", "Unreadable.")
+    failing_open(monkeypatch, root / "changelog.d" / "12.md", "r")
+
+    refused(root, capsysbinary, "changelog.d/12.md", "Permission denied")
+
+
 def test_a_malformed_fragment_beside_gitkeep_is_refused(tmp_path, capsysbinary):
     root = checkout(tmp_path)
     fragment(root, ".gitkeep")
@@ -326,6 +349,25 @@ def test_a_missing_manifest_is_refused(tmp_path, capsysbinary, name):
     (root / name).unlink()
 
     refused(root, capsysbinary, name, "missing")
+
+
+@pytest.mark.parametrize("name", MANIFESTS + ("CHANGELOG.md",))
+def test_a_directory_at_a_manifest_s_or_the_changelog_s_path_is_refused_as_missing(
+        tmp_path, capsysbinary, name):
+    root = beside_a_good_one(tmp_path)
+    (root / name).unlink()
+    (root / name).mkdir()
+
+    refused(root, capsysbinary, name, "missing")
+
+
+@pytest.mark.parametrize("name", MANIFESTS + ("CHANGELOG.md",))
+def test_a_manifest_or_the_changelog_that_cannot_be_read_is_refused(
+        tmp_path, capsysbinary, monkeypatch, name):
+    root = beside_a_good_one(tmp_path)
+    failing_open(monkeypatch, root / name, "r")
+
+    refused(root, capsysbinary, name, "Permission denied")
 
 
 @pytest.mark.parametrize("name", MANIFESTS)
@@ -469,22 +511,11 @@ def test_only_the_version_line_is_edited_other_lines_with_the_old_version_untouc
 
 # --- a write or delete that fails after the checks --------------------------------
 
-def failing_write(monkeypatch, path):
-    """Makes opening <path> for a write fail, every other open the real one."""
-    real_open = builtins.open
-
-    def opened(file, mode="r", *args, **kwargs):
-        if os.fspath(file) == str(path) and "w" in mode:
-            raise PermissionError(errno.EACCES, "Permission denied", file)
-        return real_open(file, mode, *args, **kwargs)
-    monkeypatch.setattr(builtins, "open", opened)
-
-
 def test_a_changelog_write_that_fails_stops_at_once_the_manifests_left_written(
         tmp_path, capsysbinary, monkeypatch):
     root = checkout(tmp_path)
     fragment(root, "12.md", "bump: patch", "", "Unwritten.")
-    failing_write(monkeypatch, root / "CHANGELOG.md")
+    failing_open(monkeypatch, root / "CHANGELOG.md", "w")
 
     assert bump(root, capsysbinary) == (
         1, b"", b"version-bump: CHANGELOG.md: Permission denied\n")
