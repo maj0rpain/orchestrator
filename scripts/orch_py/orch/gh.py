@@ -4,10 +4,13 @@ adapter or the store-backed fake.
 
 Every GitHub call goes through an operation named for what its callers need.
 Each owns gh's flags and --jq expressions and answers in Python values; a gh
-failure raises GhFailed carrying gh's stderr. Every answer the operation
-cannot parse - its JSON, a listing's record or line, a count, a URL - raises
-Unparsed, the one unparsed-answer path: a GhFailed whose stderr is its
-message, so it dies like any gh failure wherever no caller handles it apart.
+failure raises GhFailed carrying gh's stderr. A gh that cannot be started -
+missing from the PATH, or not executable - is a gh failure too: its GhFailed's
+stderr is the one-line reason, "gh could not be started (<strerror>); run
+orch.sh doctor". Every answer the operation cannot parse - its JSON, a
+listing's record or line, a count, a URL - raises Unparsed, the one
+unparsed-answer path: a GhFailed whose stderr is its message, so it dies like
+any gh failure wherever no caller handles it apart.
 A caller dies through gh_or_die - naming its own words for an unparsed
 answer, where it has them, in its `unparsed` message - or gh_die; it hands
 the failure back through gh_or_reason, the non-dying form, which answers
@@ -1040,6 +1043,17 @@ def _text(data: bytes) -> str:
     return data.decode("utf-8", "surrogateescape")
 
 
+def _start_gh(args: Sequence[str], **run_kwargs) -> subprocess.CompletedProcess:
+    """gh run once with <args>, <run_kwargs> going to subprocess.run: its
+    completed run. A gh that cannot be started - missing, not executable -
+    raises GhFailed whose stderr is the one-line reason it could not be."""
+    try:
+        return subprocess.run(["gh", *args], **run_kwargs)
+    except OSError as err:
+        raise GhFailed("gh could not be started (%s); run orch.sh doctor"
+                       % (err.strerror or err)) from err
+
+
 def _strip_one_newline(text: str) -> str:
     """<text> less the one newline gh's --jq ends a single value with."""
     return text[:-1] if text.endswith("\n") else text
@@ -1078,8 +1092,8 @@ class Gh:
         env = self.repo_pin.gh_env()
         if env is None:
             die(REPO_REMEDY)
-        run = subprocess.run(
-            ["gh", *args],
+        run = _start_gh(
+            args,
             env=env,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -1720,11 +1734,13 @@ class Gh:
         """gh run once with <args> and the adapter's env, unpinned: its
         stdout captured when <capture>, else passed through, and its stderr
         passed through either way. A failure raises GhFailed carrying no
-        stderr: gh's report has already gone through."""
+        stderr: gh's report has already gone through. The one exception is a
+        gh that could not be started, which ran no report: its GhFailed
+        carries the reason as its stderr."""
         sys.stdout.flush()
         sys.stderr.flush()
-        run = subprocess.run(
-            ["gh", *args],
+        run = _start_gh(
+            args,
             env=dict(self.env),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE if capture else None,
