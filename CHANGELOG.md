@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.221
+
+`ticket reset`, and so `redo review`, now reopens only the sub-issues closed as completed: a ticket a human closed as not planned or as a duplicate stays closed and keeps its saved report, so the redone implement phase never builds descoped or duplicate work. The sub-issue listing carries each sub-issue's close reason as GitHub records it, and `ticket close` and `ticket reclaim` close a ticket as completed explicitly.
+
 ## 7.3.220
 
 `scripts/autopilot-up.py` now builds each project's image before it checks
