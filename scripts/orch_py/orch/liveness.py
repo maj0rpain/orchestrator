@@ -3,8 +3,10 @@ behind a record - an autopilot flow's claim held by this clone, a watch - is
 still running.
 
 It owns the main checkout's autopilot run/ layout (run/<issue>.pid, the run
-record; run/<issue>.tick, the tick's record; and run/<issue>.hit, the hit
-file: the reset of a GitHub API rate limit a session hit), the record format,
+record; run/<issue>.tick, the tick's record; run/<issue>.hit, the hit
+file: the reset of a GitHub API rate limit a session hit; and
+run/<issue>.stop, the stop record: the landed record of a tick's stop, kept
+across ticks so a retried stop resumes), the record format,
 `<pid> <start-time>`, which the deleted bash liveness.sh wrote too, and the
 start-time reader: field 22 of /proc/<pid>/stat under ORCH_PROC_DIR (default
 /proc) on a host with /proc, else `ps -o lstart=`, its words joined by `_`. A
@@ -137,7 +139,7 @@ def file_alive(pid: int, path: str, env: Mapping[str, str]) -> bool:
 
 
 def _issue_file(main: str, issue: str, kind: str) -> str:
-    """Issue <issue>'s file of <kind> (pid, tick or hit) in the run
+    """Issue <issue>'s file of <kind> (pid, tick, hit or stop) in the run
     directory under <main>."""
     return "%s/%s.%s" % (run_dir(main), issue, kind)
 
@@ -146,7 +148,11 @@ def tick_begin(main: Optional[str], issue: str, pid: int, env: Mapping[str, str]
     """Right after a tick takes a claim, writes the process <pid>'s record
     as issue <issue>'s tick record under the main checkout <main> (None when
     it cannot be read), over an older one. A failed write warns and carries
-    on: with no record, the claim's process counts as gone."""
+    on: with no record, the claim's process counts as gone. Any stop record
+    the issue still has is removed first (stop_forget), so a record left by
+    an earlier claim never applies to this one."""
+    if main is not None:
+        stop_forget(main, issue)
     record = record_of(pid, env)
     if (main is not None and record is not None
             and file_write_atomic(_issue_file(main, issue, "tick"), record)):
@@ -185,6 +191,31 @@ def hit_path(main: str, issue: str) -> str:
     """Issue <issue>'s hit file, beside its run record: where a session
     writes the reset of a GitHub API rate limit it hit (#2577)."""
     return _issue_file(main, issue, "hit")
+
+
+def stop_path(main: str, issue: str) -> str:
+    """Issue <issue>'s stop record, beside its run record: the landed record
+    of a tick's stop of the issue, kept across ticks until that stop lands
+    or a tick takes a fresh claim on the issue."""
+    return _issue_file(main, issue, "stop")
+
+
+def stop_ready(main: str, issue: str) -> bool:
+    """Makes the run directory under <main> where it is missing and opens
+    issue <issue>'s stop record for appending, created empty where it is
+    missing. Whether both held."""
+    try:
+        os.makedirs(run_dir(main), exist_ok=True)
+        with open(stop_path(main, issue), "ab"):
+            pass
+    except OSError:
+        return False
+    return True
+
+
+def stop_forget(main: str, issue: str) -> None:
+    """Removes issue <issue>'s stop record; a failed removal is ignored."""
+    rm_f(stop_path(main, issue))
 
 
 def hit_take(main: str, issue: str) -> str:

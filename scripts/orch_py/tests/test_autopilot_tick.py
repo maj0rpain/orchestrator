@@ -32,6 +32,7 @@ from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
 from orch.standing import REDO_PAIRS, host_id, label_entries
 from test_side_checkout_add_prune import Clone
+from test_standing import LosingGh
 
 NOW = 1780315200
 API_LIMIT = "API rate limit exceeded for user ID 1."
@@ -500,6 +501,62 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
     assert t.seed.claim_held(10) is False
     assert "pid 999999) is gone" in t.seed.comments_of(10)[-1]
     assert "logs/10-spec-20250101-000000.log" in t.seed.comments_of(10)[-1]
+
+
+def assert_stopped_once(t, n, labels=("needs-human", "orch:spec")):
+    """Issue #n carries one comment, a failure stop's, and <labels>; its
+    claim is released."""
+    assert len(t.seed.comments_of(n)) == 1
+    assert "Autopilot failed in the spec phase" in t.seed.comments_of(n)[0]
+    assert (t.labels(n), t.seed.claim_held(n)) == (list(labels), False)
+
+
+def stop_record_kept(t, n):
+    """Whether issue #n's stop record is there."""
+    return os.path.isfile(t.path("run/%d.stop" % n))
+
+
+@pytest.mark.parametrize("fail", [
+    lambda seed: seed.fail_times_after("adapter_issue_relabel", 1, 1, "HTTP 500 relabel"),
+    lambda seed: seed.fail_times("adapter_claim_delete", 1, "HTTP 500 push"),
+], ids=["release-relabel", "claim-ref-delete"])
+def test_a_stale_stop_whose_release_fails_once_resumes_posting_one_comment(t, fail):
+    t.seed.issue(10, "open", "orch:spec", "orch:running")
+    t.claim(10)
+    fail(t.seed)
+
+    t.tick()
+    assert (t.seed.claim_held(10), len(t.seed.comments_of(10))) == (True, 1)
+    assert stop_record_kept(t, 10)
+
+    t.tick()
+    assert_stopped_once(t, 10)
+    assert not stop_record_kept(t, 10)
+
+
+def test_a_stale_stop_whose_comment_lands_but_errors_looks_it_up_and_posts_no_second(t):
+    LosingGh.lost = False
+    t.seed.issue(10, "open", "orch:spec", "orch:running")
+    t.claim(10)
+
+    t.tick(gh_class=LosingGh)
+    assert (t.seed.claim_held(10), len(t.seed.comments_of(10))) == (True, 1)
+    assert stop_record_kept(t, 10)
+
+    t.tick(gh_class=LosingGh)
+    assert_stopped_once(t, 10)
+    assert not stop_record_kept(t, 10)
+
+
+def test_a_stale_stop_whose_stop_record_cannot_be_written_warns_and_still_lands(t, capsys):
+    t.seed.issue(10, "open", "orch:spec", "orch:running")
+    t.claim(10)
+    os.makedirs(t.path("run/10.stop"))
+
+    assert t.tick() == 0
+    assert ("orch: could not write the stop record for issue #10 - the stop runs with no landed"
+            " record\n") in capsys.readouterr().err
+    assert_stopped_once(t, 10)
 
 
 def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, monkeypatch, capsys):

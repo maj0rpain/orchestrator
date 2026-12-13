@@ -26,7 +26,8 @@ import pytest
 from conftest import hold_flow
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import API_LIMIT, NOW, ClaimListingCountingGh, Ticker
+from test_autopilot_tick import (API_LIMIT, NOW, ClaimListingCountingGh, Ticker,
+                                 assert_stopped_once, stop_record_kept)
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
 HUMAN_SPEC = ["needs-human", "orch:spec", "ready-for-agent"]
@@ -146,6 +147,15 @@ def test_a_claimed_issue_gets_a_tick_record_of_the_tick_s_process(p):
 
     assert p.tick() == 0
     assert p.text("run/7.tick") == "%d %s\n" % (os.getpid(), "424242")
+
+
+def test_a_stop_record_left_for_an_issue_is_removed_when_a_tick_claims_it(p):
+    p.issue(7, "Issue 7")
+    p.put("run/7.stop", "landed\tposted the failure comment\n")
+
+    assert p.tick() == 0
+    assert p.runs() == ["7"]
+    assert os.path.lexists(p.path("run/7.stop")) is False
 
 
 # --- pickup rank and sync slots ---------------------------------------------------
@@ -689,6 +699,24 @@ def test_a_failed_step_whose_stop_cannot_land_is_contained_and_the_next_issue_pi
     p.put("run/7.tick", "999999 1\n")
     assert p.tick() == 0
     assert (p.labels(7), p.seed.claim_held(7)) == (["needs-human", "orch:spec"], False)
+
+
+def test_a_failed_step_whose_release_fails_is_resumed_by_stale_cleanup_posting_one_comment(p):
+    p.issue(7, "Resumed step 7", "orch:spec")
+    p.children.fails["init"] = "orch: not ready\n"
+    p.seed.fail_times_after("adapter_issue_relabel", 1, 1, "HTTP 500 relabel")
+
+    assert p.tick() == 0
+    assert (p.seed.claim_held(7), len(p.seed.comments_of(7))) == (True, 1)
+    assert stop_record_kept(p, 7)
+
+    # The first tick's process has exited: its tick record names a gone
+    # process.
+    p.put("run/7.tick", "999999 1\n")
+    assert p.tick() == 0
+    assert_stopped_once(p, 7)
+    assert "step init failed: orch: not ready" in p.seed.comments_of(7)[0]
+    assert not stop_record_kept(p, 7)
 
 
 def test_a_pickup_whose_stop_meets_a_github_limit_ends_the_tick(p, capsys):
