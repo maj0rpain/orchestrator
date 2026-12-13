@@ -1054,12 +1054,16 @@ class Git:
         progress."""
         return self._failure(["-C", path, "merge", "--quiet", "--no-edit", ref])
 
-    def newest_merge_commit(self, rev: str) -> Optional[str]:
+    def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         """The newest merge commit on <rev>'s first-parent chain, <rev>
-        itself included, as `rev-list --first-parent --min-parents=2 -1`
-        finds it: single-parent commits above it are passed over. None when
-        the chain holds no merge, or git cannot read it."""
-        return self._output(["rev-list", "--first-parent", "--min-parents=2", "-1", rev]) or None
+        itself included, that is not already on <exclude>, as `rev-list
+        --first-parent --min-parents=2 -1 <rev> ^<exclude>` finds it:
+        single-parent commits above it are passed over, and the search is
+        bounded to commits not on <exclude>, so <exclude>'s own merges are
+        never found. None when there is no such merge, or git cannot read
+        the chain."""
+        return self._output(["rev-list", "--first-parent", "--min-parents=2", "-1", rev,
+                             "^" + exclude]) or None
 
     def second_parent(self, commit: str) -> Optional[str]:
         """The full SHA of <commit>'s second parent; None when it has none,
@@ -1448,8 +1452,8 @@ class FakeGit:
     def merge_no_edit_at(self, path: str, ref: str) -> Optional[GitFailure]:
         return self._answer("merge_no_edit_at", path, ref)
 
-    def newest_merge_commit(self, rev: str) -> Optional[str]:
-        return self._answer("newest_merge_commit", rev)
+    def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
+        return self._answer("newest_merge_commit", rev, exclude)
 
     def second_parent(self, commit: str) -> Optional[str]:
         return self._answer("second_parent", commit)

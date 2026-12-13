@@ -1,7 +1,8 @@
 """Contract tests of the real gh adapter (ADR-0033): each gh operation run
 against a fixture gh on PATH that answers by exact argv, proving the argv it
 hands gh, how it reads the answer, the repo pin and its remedy, the rate-limit
-handling and the `gh could not <action>` death. The claim list, the claim
+handling, the `gh could not <action>` death and a gh that cannot be started,
+run on a PATH holding no gh or a non-executable one. The claim list, the claim
 create and the claim delete, the three git-backed operations, run instead
 against a real bare origin under tmp_path."""
 from __future__ import annotations
@@ -36,10 +37,12 @@ def identity_ssh(host):
     return host
 
 
-def real_gh(fixture_gh, origin=FORK, ssh_lookup=identity_ssh, sleeps=None, **env):
+def real_gh(fixture_gh, origin=FORK, ssh_lookup=identity_ssh, sleeps=None, path=None, **env):
     """The real adapter on the fixture gh, its repo resolved from a fake
-    origin (none when <origin> is None) and the environment named."""
-    env = dict(env, PATH=fixture_gh.path())
+    origin (none when <origin> is None) and the environment named. A <path>
+    given is the adapter's whole PATH in place of the fixture gh's, so no gh
+    but one in that directory can answer."""
+    env = dict(env, PATH=fixture_gh.path() if path is None else str(path))
     remotes = {} if origin is None else {"origin": origin}
     pin = RepoPin(env, FakeGit(remotes), ssh_lookup=ssh_lookup)
     slept = sleeps if sleeps is not None else []
@@ -1565,6 +1568,66 @@ def test_a_failure_with_an_empty_first_line_dies_saying_gh_gave_no_reason(capsys
     code, _, err = died_of(capsys, lambda: gh_die("read issue #5", "\nsecond line\n"))
 
     assert (code, err) == (1, "orch: gh could not read issue #5: gh gave no reason\n")
+
+
+# --- a gh that cannot be started ----------------------------------------------
+
+
+def no_gh(tmp_path):
+    """A PATH directory holding no gh."""
+    directory = tmp_path / "no-gh"
+    directory.mkdir()
+    return directory
+
+
+def non_executable_gh(tmp_path):
+    """A PATH directory whose one gh cannot be executed."""
+    directory = tmp_path / "plain-gh"
+    directory.mkdir()
+    (directory / "gh").write_text("#!/bin/sh\nexit 0\n")
+    (directory / "gh").chmod(0o644)
+    return directory
+
+
+NO_GH = "gh could not be started (No such file or directory); run orch.sh doctor"
+
+UNSTARTABLE = pytest.mark.parametrize("gh_dir, reason", [
+    (no_gh, NO_GH),
+    (non_executable_gh, "gh could not be started (Permission denied); run orch.sh doctor"),
+], ids=["missing", "not-executable"])
+
+
+@UNSTARTABLE
+def test_a_pinned_call_with_a_gh_that_cannot_be_started_raises_the_reason(
+        fixture_gh, tmp_path, gh_dir, reason):
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, path=gh_dir(tmp_path)).issue_body(5)
+    assert failed.value.stderr == reason
+
+
+@UNSTARTABLE
+def test_a_gh_that_cannot_be_started_dies_naming_the_action_the_reason_and_the_hint(
+        fixture_gh, tmp_path, capsys, gh_dir, reason):
+    gh = real_gh(fixture_gh, path=gh_dir(tmp_path))
+
+    code, out, err = died_of(capsys, lambda: gh_or_die(
+        "read issue #5", gh.issue_body, 5, hint="check the issue number"))
+
+    assert (code, out) == (1, "")
+    assert err == "orch: gh could not read issue #5: " + reason + " - check the issue number\n"
+
+
+def test_gh_or_reason_hands_back_a_gh_that_cannot_be_started_as_its_reason(
+        fixture_gh, tmp_path):
+    gh = real_gh(fixture_gh, path=no_gh(tmp_path))
+
+    assert gh_or_reason(gh.issue_body, 5) == (None, NO_GH)
+
+
+def test_the_unpinned_token_owner_read_with_no_gh_raises_the_reason(fixture_gh, tmp_path):
+    with pytest.raises(GhFailed) as failed:
+        real_gh(fixture_gh, origin=None, path=no_gh(tmp_path)).api_user()
+    assert failed.value.stderr == NO_GH
 
 
 # --- the one unparsed-answer path ---------------------------------------------
