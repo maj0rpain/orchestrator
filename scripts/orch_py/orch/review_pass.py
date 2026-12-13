@@ -38,7 +38,7 @@ from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
 from orch import comments
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, exclude_orch_dirs, mkdir_p_or_die,
-                         plain_number, read_raw)
+                         plain_number, read_existing_or_die)
 from orch.flow_state import (
     STATE_UNREADABLE_MSG,
     StateUnreadable,
@@ -142,7 +142,7 @@ def known_items(argv: List[str], gh, git) -> int:
     issue, path, rest = argv[0], argv[1], argv[2:]
     if not plain_number(issue):
         die("issue must be a plain issue number, got: %s" % issue)
-    devfile = ""
+    devfile = devtext = ""
     while rest:
         if rest[0] != "--deviations":
             die("unknown argument: %s - %s" % (rest[0], KNOWN_ITEMS_USAGE))
@@ -154,6 +154,7 @@ def known_items(argv: List[str], gh, git) -> int:
             die("deviations file not found: %s" % devfile)
         if not os.access(devfile, os.R_OK):
             die("deviations file not readable: %s" % devfile)
+        devtext = read_existing_or_die(devfile).replace("\r", "")
 
     deviations = declined = rulings = ""
     pr = current_open_pr(gh, git, code=1)
@@ -169,7 +170,7 @@ def known_items(argv: List[str], gh, git) -> int:
                 declined += section_entries_append(comment, "## Review", "declined")
             rulings += section_entries_append(comment, "## Spec rulings", "spec ruling")
     if devfile:
-        deviations += text_entries_append((read_raw(devfile) or "").replace("\r", ""))
+        deviations += text_entries_append(devtext)
     issue_comments = comments.trusted(gh, "read the comments of issue #" + issue, issue)
     try:
         texts = marked_comment_texts(issue_comments)

@@ -386,6 +386,15 @@ def test_a_match_file_that_cannot_be_read_after_its_check_is_an_error(root, caps
     assert capsys.readouterr() == ("", "orch: could not read '%s'\n" % path)
 
 
+def test_a_match_file_unreadable_after_its_checks_is_not_read_with_no_glossary(
+        root, capsys, tmp_path, monkeypatch):
+    path = text_file(tmp_path, "t.md", "A flow.\n")
+    unreadable(monkeypatch, path)
+
+    assert orch_glossary(root, "match", path) == 0
+    assert capsys.readouterr() == ("", "")
+
+
 def test_match_with_no_file_is_an_error(root, capsys):
     assert orch_glossary(root, "match") == 2
     assert capsys.readouterr() == ("", "orch: usage: orch.sh glossary match <file>...\n")

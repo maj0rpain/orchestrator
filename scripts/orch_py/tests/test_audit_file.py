@@ -16,7 +16,7 @@ from orch import audit
 from orch.git import FakeGit
 from conftest import (
     ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    snapshot, unreadable, write_files, write_labels_doc,
+    read_once, snapshot, unreadable, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -83,6 +83,16 @@ def test_the_body_holds_the_finding_each_location_in_order_and_head(seed, root, 
         "A doc says --force is required.\n\nThe code takes no such flag.\n\n"
         "**Location:** `docs/a.md:12`\n\n**Location:** `README.md:3-9`\n\n"
         "**Audited at:** %s\n\n" % SHA)
+
+
+def test_the_body_holds_the_text_the_emptiness_check_read(seed, root, finding, parts,
+                                                          monkeypatch):
+    read_once(monkeypatch, str(finding), "orch.common")
+
+    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
+
+    assert seed.body_of(1).startswith(
+        "A doc says --force is required.\n\nThe code takes no such flag.\n\n**Location:**")
 
 
 # --- labels ------------------------------------------------------------------
@@ -349,6 +359,16 @@ def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
 
     assert (code, err) == (1, "orch: %s line %d says '%s': %s\n"
                            % (finding, line, phrase, audit.ALONE))
+
+
+def test_the_reference_check_reads_the_text_the_emptiness_check_read(
+        seed, root, finding, parts, monkeypatch, capsys):
+    finding.write_text("Line one.\nSame as finding 4 here.\n")
+    read_once(monkeypatch, str(finding), "orch.common")
+
+    code, err = refused(seed, root, capsys, "T", *parts)
+
+    assert (code, err) == (1, "orch: %s line 2 says 'finding 4': %s\n" % (finding, audit.ALONE))
 
 
 @pytest.mark.parametrize("text", [
