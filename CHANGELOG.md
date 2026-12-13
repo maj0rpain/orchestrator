@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.207
+
+The `review standards` help, the repo-setup doc and the Standards module's docstrings now name exactly which unreadable files make the Standards resolution fail: the root files up to and including the first that declares `Standards:`, and, with no declaration, the root files and hop-1 documents the crawl reads. A root file after a declaring one, and a hop-2 document, are never read.
+
 ## 7.3.206
 
 The Standards module's helper `standards_unreadable` is renamed `standards_unreadable_rejection`, so its name says it builds a rejected resolution rather than asking a question about a path. Naming only: `review standards` and doctor's Standards declaration check behave as before.
