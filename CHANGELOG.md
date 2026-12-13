@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.195
+
+A claim identity file, a limit file or a lens benchmark input that exists but cannot be read is now named as a read failure, `could not read <path>`, instead of being read as empty. An unreadable limit file now fails the autopilot tick and keeps the file, so a Limit pause is no longer dropped silently. A limit file removed after its check still counts as no pause.
+
 ## 7.3.194
 
 `orch.common` gains `read_existing_or_die`, the read that dies `could not read
