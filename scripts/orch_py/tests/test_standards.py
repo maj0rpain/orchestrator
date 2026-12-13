@@ -19,6 +19,7 @@ import os
 import pytest
 
 from conftest import fresh_loaded, read_once, unreadable, write, write_files
+from orch import standards
 from orch.standards import Rejected, Resolution, standards_resolution
 
 
@@ -114,29 +115,40 @@ DECLARES_MORE = "Standards: `docs/more.md`\n"
 UNDECLARED = "# root\nNo declaration here.\n"
 
 
-@pytest.mark.parametrize("files, blocked, declared_in, paths, unread", [
-    ({"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE}, "CLAUDE.md", "CLAUDE.md", [],
-     "CLAUDE.md"),
-    ({"CLAUDE.md": UNDECLARED, "AGENTS.md": DECLARES_MORE}, "AGENTS.md", "AGENTS.md", [],
-     "AGENTS.md"),
-    ({"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE}, "AGENTS.md", "CLAUDE.md",
-     ["docs/rules.md"], None),
-    ({"CODING_STANDARDS.md": DECLARES, "CONTRIBUTING.md": DECLARES_MORE}, "CODING_STANDARDS.md",
-     "CODING_STANDARDS.md", [], "CODING_STANDARDS.md"),
-    ({"CODING_STANDARDS.md": UNDECLARED, "CONTRIBUTING.md": DECLARES_MORE}, "CONTRIBUTING.md",
-     "CONTRIBUTING.md", [], "CONTRIBUTING.md"),
-], ids=["claude-declaring", "agents-after-undeclared-claude", "agents-after-declaring-claude",
-        "coding-standards-declaring", "contributing-after-undeclared-coding-standards"])
+@pytest.mark.parametrize("files, blocked", [
+    ({"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE}, "CLAUDE.md"),
+    ({"CLAUDE.md": UNDECLARED, "AGENTS.md": DECLARES_MORE}, "AGENTS.md"),
+    ({"CODING_STANDARDS.md": DECLARES, "CONTRIBUTING.md": DECLARES_MORE}, "CODING_STANDARDS.md"),
+    ({"CODING_STANDARDS.md": UNDECLARED, "CONTRIBUTING.md": DECLARES_MORE}, "CONTRIBUTING.md"),
+], ids=["claude-declaring", "agents-after-undeclared-claude", "coding-standards-declaring",
+        "contributing-after-undeclared-coding-standards"])
 def test_an_unreadable_root_file_met_by_the_declaration_search_rejects_it_with_no_fallback(
-        tmp_path, monkeypatch, files, blocked, declared_in, paths, unread):
+        tmp_path, monkeypatch, files, blocked):
     write(tmp_path, "docs/rules.md", raw="rules\n")
     write(tmp_path, "docs/more.md", raw="more\n")
     write_files(tmp_path, files)
     unreadable(monkeypatch, "%s/%s" % (tmp_path, blocked))
 
-    rejected = None if unread is None else Rejected(
-        None, "could not read %s/%s" % (tmp_path, unread), unreadable=unread)
-    assert standards_resolution(str(tmp_path)) == Resolution(declared_in, paths, rejected)
+    assert standards_resolution(str(tmp_path)) == Resolution(
+        blocked, [],
+        Rejected(None, "could not read %s/%s" % (tmp_path, blocked), unreadable=blocked))
+
+
+def test_an_unreadable_root_file_after_the_declaring_one_is_never_read(tmp_path, monkeypatch):
+    write(tmp_path, "docs/rules.md", raw="rules\n")
+    write(tmp_path, "docs/more.md", raw="more\n")
+    write_files(tmp_path, {"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE})
+    unreadable(monkeypatch, "%s/AGENTS.md" % tmp_path)
+    blocked_read = standards.read_raw
+    asked = []
+
+    def recorded_read(path):
+        asked.append(path)
+        return blocked_read(path)
+    monkeypatch.setattr(standards, "read_raw", recorded_read)
+
+    assert standards_resolution(str(tmp_path)) == Resolution("CLAUDE.md", ["docs/rules.md"], None)
+    assert "%s/AGENTS.md" % tmp_path not in asked
 
 
 @pytest.mark.parametrize("blocked", [["docs/a.md"], ["docs/b.md", "docs/a.md"]],
