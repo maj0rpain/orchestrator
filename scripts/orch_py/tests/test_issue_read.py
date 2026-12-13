@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import CHECKOUT, GH_502, checkout, labels_doc, orch_issue
+from conftest import ABSENT, CHECKOUT, GH_502, checkout, comments_answer, labels_doc, orch_issue
 from orch import audit
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh
@@ -389,6 +389,31 @@ def test_a_comments_answer_that_does_not_parse_dies_naming_its_cause(seed, capsy
     assert content(out) == "known content\n"
 
 
+def test_comments_renders_a_comment_with_no_body_with_an_empty_body(seed, capsys, tmp_path):
+    seed.issue(24, "open")
+    seed.lag("adapter_issue_comments", 1, comments_answer(ABSENT, "Second."))
+    out = tmp_path / "comments.md"
+
+    assert orch_issue(seed, "comments", "24", str(out)) == 0
+    assert content(out) == (
+        "<!-- comment @ann 2026-02-01T00:00:00Z -->\n\n\n"
+        "<!-- comment @ann 2026-02-01T00:00:00Z -->\nSecond.\n"
+    )
+
+
+@pytest.mark.parametrize("flags", [(), ("--with-spec-review",)], ids=["default", "with-spec-review"])
+def test_comments_dies_on_a_body_that_is_no_text_writing_nothing(seed, capsys, tmp_path, flags):
+    seed.issue(24, "open")
+    seed.lag("adapter_issue_comments", 1, comments_answer("Fine.", 5))
+    out = tmp_path / "comments.md"
+
+    assert orch_issue(seed, "comments", "24", str(out), *flags) == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not read the comments of issue #24: its comments did not parse\n"
+    )
+    assert not out.exists()
+
+
 def test_comments_refuses_a_misplaced_flag_writing_nothing(seed, capsys, tmp_path):
     out = tmp_path / "comments.md"
 
@@ -518,6 +543,31 @@ def test_a_comments_answer_that_does_not_parse_fails_fetch_json(seed, capsys, tm
         "", "orch: could not read the comments of issue #27: its comments did not parse\n"
     )
     assert not out.exists()
+
+
+def test_fetch_json_publishes_a_comment_with_no_body_with_an_empty_body(seed, capsys, tmp_path):
+    seed.issue(28, "open", "bug")
+    seed.lag("adapter_issue_comments", 1, comments_answer(ABSENT))
+    out = tmp_path / "issue.json"
+
+    assert orch_issue(seed, "fetch", "28", str(out), "--json") == 0
+    assert content(out) == (
+        '{"number":28,"title":"","body":"","labels":["bug"],"comments":'
+        '[{"author":"ann","createdAt":"2026-02-01T00:00:00Z","body":""}]}\n'
+    )
+
+
+def test_a_comment_body_that_is_no_text_fails_fetch_json_leaving_the_file(seed, capsys, tmp_path):
+    json_issue(seed)
+    seed.lag("adapter_issue_comments", 1, comments_answer(5))
+    out = tmp_path / "issue.json"
+    out.write_text("old contents\n")
+
+    assert orch_issue(seed, "fetch", "27", str(out), "--json") == 1
+    assert capsys.readouterr() == (
+        "", "orch: could not read the comments of issue #27: its comments did not parse\n"
+    )
+    assert content(out) == "old contents\n"
 
 
 def test_fetch_refuses_an_unknown_flag_writing_nothing(seed, capsys, tmp_path):

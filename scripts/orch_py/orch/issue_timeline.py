@@ -17,8 +17,8 @@ from typing import List, NamedTuple, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.common import SPACE, die
-from orch.gh import Unparsed, gh_die, gh_or_die, gh_or_reason
-from orch.marked_comment import MarkedInfo, NotText, marked_comment_info
+from orch.gh import gh_die, gh_or_die, gh_or_reason
+from orch.marked_comment import MarkedInfo, marked_comment_info
 
 # The timeline read's two death wordings, each taking the issue number:
 # gh's <what> for a gh failure, and the death for an answer that does not
@@ -35,14 +35,12 @@ class Entry(NamedTuple):
 
 
 def timeline_read_or_raise(gh, issue: str) -> List[Entry]:
-    """Issue <issue>'s trusted comments, each with its info, in order:
-    Unparsed on an answer that is no comment list or holds a body that is
-    no text, GhFailed with gh's stderr on a gh failure."""
+    """Issue <issue>'s trusted comments, each with its info, in order: the
+    comments read's own failures alone - Unparsed on an answer that does not
+    parse, a body that is no text included, GhFailed with gh's stderr on a
+    gh failure."""
     kept = comments.trusted_or_raise(gh, issue)
-    try:
-        return [Entry(comment, marked_comment_info(comment)) for comment in kept]
-    except NotText as error:
-        raise Unparsed(str(error)) from error
+    return [Entry(comment, marked_comment_info(comment)) for comment in kept]
 
 
 def timeline_read(gh, issue: str) -> Tuple[Optional[List[Entry]], str]:
@@ -85,7 +83,7 @@ def timeline_handoff(entries: List[Entry], name: str) -> Optional[int]:
 def timeline_body(entries: List[Entry], index: int) -> str:
     """The body of comment <index> with its first line stripped, exactly;
     "" for a body of one line or none."""
-    body = entries[index].comment.get("body") or ""
+    body = entries[index].comment["body"]
     return body.split("\n", 1)[1] if "\n" in body else ""
 
 
@@ -140,7 +138,7 @@ def timeline_answers(entries: List[Entry], phase: str = "") -> Optional[str]:
     replies = timeline_reply_indexes(entries, phase)
     if replies is None:
         return None
-    return "".join("\n---\n" + (entries[index].comment.get("body") or "") for index in replies)
+    return "".join("\n---\n" + entries[index].comment["body"] for index in replies)
 
 
 def timeline_limit_count(entries: List[Entry], phase: str) -> int:
@@ -188,5 +186,5 @@ def timeline_has_body(entries: List[Entry], text: str) -> bool:
     # The ASCII whitespace set alone: not jq's \s, the wider Unicode set
     # (JQ_WHITESPACE) the gone bash's sub("\\s+$"; "") stripped.
     want = text.rstrip(SPACE)
-    return any((entry.comment.get("body") or "").rstrip(SPACE) == want
+    return any(entry.comment["body"].rstrip(SPACE) == want
                for entry in entries)
