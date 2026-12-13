@@ -352,10 +352,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               did not make, nothing moved.
                               --finish finishes a resolved conflict without
                               fetching: the newest merge on HEAD's
-                              first-parent chain, with only single-parent fix
-                              commits above it, must have its second parent on
-                              origin's base, no merge in
-                              progress, else exit 1; it records that parent
+                              first-parent chain, searched only among commits
+                              not on origin's base, with only single-parent
+                              fix commits above it, must have its second
+                              parent on origin's base, no merge in
+                              progress and origin's base resolving locally,
+                              else exit 1; it records that parent
                               as the base SHA and pushes. Exit
                               1 on a failed push, the merge recorded - rerun
                               to push

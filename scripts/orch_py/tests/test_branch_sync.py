@@ -437,6 +437,77 @@ def test_finish_on_an_unheld_branch_records_its_config_only_and_pushes_nothing(
     assert origin_tip(repo, QUICK) == ""
 
 
+def over_a_base_merge(repo):
+    """origin's main carrying a merge commit, as a merged pull request
+    leaves one - made in the pusher clone, pushed and fetched into the
+    checkout - and FLOW rebuilt on it: reset onto origin's main, pushed with
+    FLOW tracking origin's FLOW, then one commit of its own, its base SHA
+    re-recorded as that tip in git config and the flow state: the tip."""
+    run_git(repo.pusher, "fetch", "-q", "origin")
+    run_git(repo.pusher, "checkout", "-q", "-B", "pr", "refs/remotes/origin/main")
+    committed(repo.pusher, {"pr.txt": "pr\n"}, "a pull request")
+    run_git(repo.pusher, "checkout", "-q", "-B", "main", "refs/remotes/origin/main")
+    run_git(repo.pusher, "merge", "-q", "--no-ff", "--no-edit", "pr")
+    run_git(repo.pusher, "push", "-q", "origin", "HEAD:refs/heads/main")
+    run_git(repo.root, "fetch", "-q", "origin")
+    base_tip = commit_of(repo.root, "refs/remotes/origin/main")
+    run_git(repo.root, "reset", "-q", "--hard", base_tip)
+    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
+    committed(repo.root, {"work.txt": "work\n"}, "work on the branch")
+    record_base(repo.root, FLOW, sha=base_tip)
+    hold_flow(repo.root, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
+              base_sha=base_tip)
+    return base_tip
+
+
+def test_finish_never_takes_a_merge_in_the_base_s_history_for_the_branch_s_own(
+        repo, seed, capsys):
+    base_tip = over_a_base_merge(repo)
+    pushed = origin_tip(repo, FLOW)
+
+    assert sync(capsys, repo, seed, "--finish") == (1, "", (
+        "orch: no merge commit on the first-parent chain of %s - nothing to finish; nothing"
+        " was synced\n" % FLOW))
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (base_tip, base_tip)
+    assert origin_tip(repo, FLOW) == pushed
+
+
+def test_finish_over_a_merge_in_the_base_s_history_records_the_sync_merge_s_second_parent(
+        repo, seed, capsys):
+    over_a_base_merge(repo)
+    merge, theirs = resolved(capsys, repo, seed)
+
+    assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, theirs), "")
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
+    assert origin_tip(repo, FLOW) == merge
+
+
+def test_finish_after_an_aborted_later_sync_re_records_the_earlier_sync_merge(
+        repo, seed, capsys):
+    _, theirs = resolved(capsys, repo, seed)
+    assert sync(capsys, repo, seed, "--finish")[0] == 0
+    # A later sync conflicts, fetching origin's moved-on main, and a human
+    # aborts its merge.
+    committed(repo.root, {"clash.txt": "ours again\n"}, "clash: ours again")
+    advance(repo, "clash.txt", "theirs again\n")
+    assert sync(capsys, repo, seed)[0] == 3
+    run_git(repo.root, "merge", "--abort")
+
+    assert sync(capsys, repo, seed, "--finish") == (0, synced(FLOW, theirs), "")
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
+
+
+def test_finish_with_no_origin_base_ref_is_refused_before_the_search(repo, seed, capsys):
+    resolved(capsys, repo, seed)
+    run_git(repo.root, "update-ref", "-d", "refs/remotes/origin/main")
+    sha_before, pushed = base_sha_of(repo.root, FLOW), origin_tip(repo, FLOW)
+
+    assert sync(capsys, repo, seed, "--finish") == (1, "", (
+        "orch: origin/main does not resolve - nothing to finish; nothing was synced\n"))
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (sha_before, sha_before)
+    assert origin_tip(repo, FLOW) == pushed
+
+
 # --- refusals --------------------------------------------------------------------------
 
 
