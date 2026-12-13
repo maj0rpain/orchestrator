@@ -51,8 +51,8 @@ from enum import Enum
 from typing import Mapping, Sequence, Tuple
 
 from orch import cli
-from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file, read_text, rm_f,
-                         subshell, text_file_write, warn)
+from orch.common import (IFS, die, is_positive_int, mkdir_p_or_die, nonempty_file,
+                         read_existing_or_die, rm_f, subshell, text_file_write, warn)
 from orch.autopilot import SETTING_PREFIX
 from orch.gh import GhFailed, Unparsed, adapter
 from orch.git import Git, git_failed
@@ -285,14 +285,17 @@ def _settings(env: Mapping[str, str], clone_dir: str, clone: Git) -> None:
 def _host_id(clone_dir: str) -> str:
     """The claim identity: kept in the clone's volume, so a recreated
     container keeps it and another project or machine has its own; written
-    once, again where the file is missing or empty."""
+    once, again where the file is missing or empty. Dies `host id: <path>
+    is empty` when the file is still missing after the write or reads as
+    empty text, and `could not read <path>` when it exists but cannot be
+    read or is gone after its existence check, never read as empty."""
     path = os.path.join(clone_dir, ".orchestrator", "autopilot", "host-id")
     folder = os.path.dirname(path)
     if not nonempty_file(path):
         mkdir_p_or_die(folder, "host id: cannot create " + folder)
         text_file_write(path, "autopilot-%s\n" % os.urandom(6).hex(),
                         "host id: cannot write " + path)
-    host_id = (read_text(path) or "") if os.path.isfile(path) else ""
+    host_id = read_existing_or_die(path).rstrip("\n") if os.path.isfile(path) else ""
     if not host_id:
         die("host id: %s is empty" % path)
     return host_id

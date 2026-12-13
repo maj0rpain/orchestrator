@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso,
-                      main_checkout_lookups, orch_autopilot, proc_add)
+                      main_checkout_lookups, orch_autopilot, proc_add, unreadable)
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
@@ -286,6 +286,19 @@ def test_an_early_pool_file_over_an_hour_ahead_is_cut_the_same_way(t, capsys):
     assert t.text("github-early-core") == iso(NOW + 3600) + "\n"
 
 
+def test_an_unreadable_github_pause_fails_the_tick_keeps_the_file_and_makes_no_github_call(
+        t, capsys, monkeypatch):
+    t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
+    t.pause("github-limit", NOW + 7200)
+    unreadable(monkeypatch, t.path("github-limit"))
+
+    assert t.tick() == 1
+    assert capsys.readouterr() == ("", "orch: could not read %s\n" % t.path("github-limit"))
+    assert t.text("github-limit") == iso(NOW + 7200) + "\n"
+    assert (t.gh.claim_reads, t.labels(7), t.children.calls) == (
+        0, ["orch:spec", "ready-for-agent"], [])
+
+
 def test_github_paused_on_a_pause_over_an_hour_ahead_holds_and_says_only_the_cut_warning(
         t, capsys):
     t.pause("github-limit", NOW + 7200)
@@ -337,8 +350,8 @@ def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys
     assert t.text("limit") == iso(NOW + 172800) + "\n"
 
 
-@pytest.mark.parametrize("text", ["2020-01-01T00:00:00Z\n", "garbage\n"])
-def test_a_usage_limit_passed_or_unreadable_is_removed_and_pauses_nothing(t, capsys, text):
+@pytest.mark.parametrize("text", ["2020-01-01T00:00:00Z\n", "garbage\n", ""])
+def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t, capsys, text):
     t.put("limit", text)
 
     assert t.tick() == 0
@@ -689,6 +702,20 @@ def test_a_github_reserve_of_0_reads_no_pools_and_ignores_a_recorded_early_pause
     assert "below the github-reserve" not in capsys.readouterr().err
     assert t.text("github-early-graphql") is None
     assert t.text("housekeeping") == "%d\n" % NOW
+
+
+def test_an_unreadable_early_pause_of_an_earlier_tick_fails_the_tick_and_keeps_the_file(
+        t, capsys, monkeypatch):
+    t.seed.quota("core", 5000, 5000, NOW + 600)
+    t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
+    t.pause("github-early-core", NOW + 600)
+    unreadable(monkeypatch, t.path("github-early-core"))
+
+    assert t.tick() == 1
+    assert capsys.readouterr().err.endswith(
+        "orch: could not read %s\n" % t.path("github-early-core"))
+    assert t.text("github-early-core") == iso(NOW + 600) + "\n"
+    assert (t.labels(7), t.children.calls) == (["orch:spec", "ready-for-agent"], [])
 
 
 @pytest.mark.parametrize("quota", ["fail", "empty"])

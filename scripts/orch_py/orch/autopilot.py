@@ -769,14 +769,16 @@ def watch_verb(ap: Autopilot, every: int) -> int:
 def github_paused(tick_run: "TickRun") -> bool:
     """Whether a GitHub pause holds under the run's main checkout at the
     run's clock, saying nothing but the warning of a pause it cut, bash
-    autopilot_github_paused."""
+    autopilot_github_paused. A pause file that exists but cannot be read
+    dies `could not read <path>` (pause_held)."""
     return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True) is not None
 
 
 def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
     """Sleeps until a GitHub pause that holds under the run's main checkout
     has passed, else <wait> seconds; ORCH_GH_LIMIT_WAIT, the guard's test
-    knob, replaces the wait either way."""
+    knob, replaces the wait either way. A pause file that exists but cannot
+    be read dies `could not read <path>` (pause_held)."""
     ap = tick_run.ap
     shown = pause_held(github_pause_file(tick_run.main), ap.clock(), True)
     if shown is not None:
@@ -821,7 +823,8 @@ def pause_until(tick_run: TickRun, kind: str = "") -> bool:
     API rate limit, or with a pool (core or graphql) its early GitHub pause.
     While it holds, one line names its reset: the GitHub pauses on stderr,
     which the watcher keeps so its log says why it is idle, the usage limit
-    on stdout. A passed pause's file is removed (pause_held)."""
+    on stdout. A passed pause's file is removed; one that exists but cannot
+    be read dies `could not read <path>` (pause_held)."""
     if kind == "github":
         path = github_pause_file(tick_run.main)
         what = "GitHub API rate limit: the tick does nothing until"
@@ -913,7 +916,9 @@ def cleanup_stale(tick_run: TickRun, claims) -> int:
     is a failure stop, quoting its session log's backstop line when it has
     one, and both of the issue's records go with the claim. A stop that
     cannot land is contained: the claim and the records stay held for a
-    later tick, and a GitHub pause holding after it ends the cleanup early.
+    later tick, and a GitHub pause holding after it ends the cleanup early;
+    a GitHub pause file that exists but cannot be read dies `could not read
+    <path>` there (github_paused), ending the tick with the claim held.
     Other claim identities' claims - another clone's or another machine's -
     are never touched. The number of claims it released."""
     ap, main = tick_run.ap, tick_run.main
@@ -1284,8 +1289,10 @@ def pickup(tick_run: TickRun, issue: str, phase: str, limited: bool) -> None:
     the claim stays held for a later tick's stale cleanup. A step that
     failed on a GitHub API rate limit - a GitHub pause holds once it has
     failed - only deletes the claim ref (no stop, no label, nothing
-    counted); if that fails the claim stays held for stale cleanup. Past
-    every step, the run starts."""
+    counted); if that fails the claim stays held for stale cleanup. A GitHub
+    pause file that exists but cannot be read dies `could not read <path>`
+    at that check after a failed step (github_paused): no stop, the claim
+    held and the tick ended. Past every step, the run starts."""
     try:
         pickup_steps(tick_run, issue, phase, limited)
     except PickupStop as stop:
@@ -1468,7 +1475,10 @@ def stop_attempts(tick_run: TickRun, issue: str, log: str, closing: str,
     else 60, then 300 seconds (github_pause_wait). 0 when an attempt landed;
     when the last fails, 1, one backstop line written to <log> - the stop's
     kind, its first line and <closing>, the clause that ends it - for stale
-    cleanup to quote. Every Chain is built on the run's one gh adapter."""
+    cleanup to quote. Every Chain is built on the run's one gh adapter. That
+    wait runs outside the attempts, so a GitHub pause file that exists but
+    cannot be read dies `could not read <path>` there, ending the run with
+    the claim held and no backstop line written."""
     try:
         handle, record = tempfile.mkstemp()
         os.close(handle)
@@ -1494,7 +1504,9 @@ def claim_release_only(tick_run: TickRun, issue: str, fallback: str, closing: st
     having run. The log is named by the claim's own phase, else <fallback>.
     It waits out the GitHub pause, then releases the claim through
     stop_attempts with <closing> ending its backstop line; the chain's
-    failure is ignored."""
+    failure is ignored. A GitHub pause file that exists but cannot be read
+    dies `could not read <path>` in either wait (github_pause_wait), the
+    claim left held and no backstop line written."""
     ap = tick_run.ap
     claims, _ = claims_read(tick_run.gh)
     claim = claim_of(claims or [], issue)
@@ -1631,7 +1643,9 @@ def run_verb(ap: Autopilot, issue: str) -> int:
     exit while it still names this run; then stops the session's
     verification runs, writes the GitHub usage line and hands over to
     session_end. A start-up read, or a first-loop review's budget record,
-    that met a GitHub limit only releases the claim."""
+    that met a GitHub limit only releases the claim; a GitHub pause file
+    that exists but cannot be read dies `could not read <path>` at that
+    check (github_paused), the claim left held."""
     if not plain_number(issue):
         die("issue must be a plain issue number, got: " + issue)
     issue = canonical_number(issue)

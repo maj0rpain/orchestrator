@@ -1,5 +1,26 @@
 # Changelog
 
+## 7.3.197
+
+The wakeup module's `held_steps` docstring no longer says the undo has
+already run in the second Python 3.9-only window, before the unblock. The
+inner finally is also reached when a raise gets past the close retries, where
+the undo has not necessarily run, so the caveat now reads: the undo has run,
+or an earlier raise has already left it, by then, so such a raise skips only
+the unblock, never the undo. Behaviour is unchanged.
+
+## 7.3.196
+
+The version bump now stops with `version-bump: <file>: <reason>`, naming the
+file and the operating system's reason, when it cannot read a changelog
+fragment, a plugin manifest or `CHANGELOG.md` after that file passed its check
+(#5414). It used to read the file as empty and refuse it for a format problem
+it did not have. Every other refusal, message and exit status is unchanged.
+
+## 7.3.195
+
+A claim identity file, a limit file or a lens benchmark input that exists but cannot be read is now named as a read failure, `could not read <path>`, instead of being read as empty. An unreadable limit file now fails the autopilot tick and keeps the file, so a Limit pause is no longer dropped silently. A limit file removed after its check still counts as no pause.
+
 ## 7.3.194
 
 `orch.common` gains `read_existing_or_die`, the read that dies `could not read
