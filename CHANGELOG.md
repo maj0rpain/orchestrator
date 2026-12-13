@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.208
+
+The Standards module tests' docstring now says the never-read case is checked by the paths `standards_resolution` reads, rather than an ambiguous "it", and its list of cases ends with "and" before the last one.
+
 ## 7.3.207
 
 The `review standards` help, the repo-setup doc and the Standards module's docstrings now name exactly which unreadable files make the Standards resolution fail: the root files up to and including the first that declares `Standards:`, and, with no declaration, the root files and hop-1 documents the crawl reads. A root file after a declaring one, and a hop-2 document, are never read.
