@@ -760,8 +760,13 @@ orch.sh - deterministic operations for the orchestrator flow
                               printed as declared, path#Heading too; an
                               entry that does not resolve, a declaration
                               with no entries, or a root file or crawled
-                              document that cannot be read, fails with an
-                              orch: message
+                              document it reads that cannot be read, fails
+                              with an orch: message. Of the root files and
+                              crawled documents, it reads the root files up
+                              to the first that declares Standards:, never
+                              a later one, and with no declaration the root
+                              files and the hop-1 documents; a hop-2
+                              document is listed but never read
   review ci [--no-wait] [<pr>]
                               classify the PR's checks - the flow's PR, or <pr>
                               with no flow state: green, failing, none, or
