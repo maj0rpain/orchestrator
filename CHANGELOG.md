@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.198
+
+The wakeup tests' `stops_at` helper renames its local `exit_code`, which holds
+`Wakeup.__exit__`'s code object, to `exit_code_object`, so it no longer reads
+as a process's exit status. Behaviour is unchanged.
+
 ## 7.3.197
 
 The wakeup module's `held_steps` docstring no longer says the undo has
