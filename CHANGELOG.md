@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.227
+
+`orch.sh doctor`'s Junie checks now list the Junie logs once and read them
+newest first, stopping at the first log that names the checkout's session,
+so each log is read at most once per run instead of every log in full and
+the chosen log two or three times. The unrecognised-model check reuses the
+lines already read and finds each value's `Allowed LLM names` line in one
+scan. What the doctor reports is unchanged.
+
 ## 7.3.226
 
 Sweeping finished side checkouts - `side-checkout add`, `side-checkout prune`
