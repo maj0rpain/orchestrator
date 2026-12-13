@@ -120,9 +120,10 @@ def require_no_open_tickets(gh, spec: str, command: str) -> None:
 
 def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     """The state, OPEN or CLOSED, of the sub-issue in <listing> numbered
-    <n>, compared as text; "" when none is."""
+    <n>, a plain number compared as a number, so "0802" finds #802 for a
+    caller that keeps its argument as written; "" when none is."""
     for row in listing:
-        if str(row.number) == n:
+        if row.number == int(n):
             return row.state
     return ""
 

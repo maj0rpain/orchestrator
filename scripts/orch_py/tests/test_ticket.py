@@ -229,6 +229,14 @@ def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     assert seed.blockers_of(802) == [801]
 
 
+def test_block_takes_a_ticket_number_given_with_a_leading_zero(seed):
+    breakdown(seed, 801, 802)
+
+    ticket_block(fake(seed), "0802", "801")
+
+    assert seed.blockers_of(802) == [801]
+
+
 @pytest.mark.parametrize("command, n, by, message", [
     (ticket_block, "abc", "801", "not a plain issue number: abc"),
     (ticket_unblock, "802", "", "--by must be plain issue numbers, got nothing"),
