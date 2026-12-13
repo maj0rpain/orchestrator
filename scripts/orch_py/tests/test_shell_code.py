@@ -32,12 +32,24 @@ def views(*lines):
     (("v=$( (a) | b)",), ["v=$( (a) | b)"]),
     (('echo "${x}" x',), ["echo q x"]),
     (("cat <<EOF", "`foo \\", "EOF", "y"), ["cat q", "`foo ", "q", "y"]),
+    (("cat <<EOF | \\", "  head -1", "body", "EOF", "echo after"),
+     ["cat q | ", "q   head -1", "", "q", "echo after"]),
+    (('cat <<EOF "a', 'b" | head -1', "body", "EOF", "echo after"),
+     ["cat q ", "q | head -1", "", "q", "echo after"]),
+    (("cat <<EOF $(", "echo x) | head -1", "body", "EOF", "echo after"),
+     ["cat q $(", "echo x) | head -1", "", "q", "echo after"]),
+    (("x=$(cat <<EOF", "body", "EOF", ")", "echo after"),
+     ["x=$(cat q", "", "q", ")", "echo after"]),
+    (("cat <<EOF |", "  head -1", "EOF", "echo after"), ["cat q |", "", "q", "echo after"]),
 ], ids=[
     "single-quoted", "ansi-c-quoted", "parameter-expansion", "substitution-in-double-quotes",
     "arithmetic", "backticks", "escaped-and-comment", "continuation", "here-string",
     "quoted-heredoc", "unquoted-heredoc", "heredoc-in-substitution-on-body-line",
     "subshell-in-substitution", "parameter-in-double-quotes",
     "backslash-ending-backticks-on-a-body-line-continues-nothing",
+    "continuation-delays-the-heredoc-body", "open-double-quote-delays-the-heredoc-body",
+    "open-substitution-delays-the-heredoc-body", "heredoc-inside-a-substitution",
+    "trailing-pipe-starts-the-heredoc-body",
 ])
 def test_words_views_collapse_strings_and_comments_and_keep_code(lines, expected):
     assert views(*lines) == expected
@@ -78,6 +90,11 @@ def flags(*lines):
     (("cat << EOF", "body", "EOF", "y"), "1001"),
     (("v=\"${x:-'}\"", "y"), "11"),
     (("v=$( (a) ", ")", "y"), "101"),
+    (("cat <<EOF | \\", "  head -1", "body", "EOF", "echo after"), "11001"),
+    (('cat <<EOF "a', 'b" | head -1', "body", "EOF", "echo after"), "10001"),
+    (("cat <<EOF $(", "echo x) | head -1", "body", "EOF", "echo after"), "10001"),
+    (("x=$(cat <<EOF", "body", "EOF", ")", "echo after"), "10001"),
+    (("cat <<EOF |", "  head -1", "EOF", "echo after"), "1001"),
 ], ids=[
     "single-quote", "double-quote", "ansi-c-quote-escaped-quote", "braces-in-parameter",
     "arithmetic-in-substitution", "backticks", "arithmetic-command",
@@ -87,7 +104,9 @@ def flags(*lines):
     "escaped-quote-in-delimiter", "here-string", "empty-single-quoted-delimiter",
     "backslash-quoted-delimiter", "single-quote-in-unquoted-parameter",
     "blank-before-delimiter", "single-quote-in-double-quoted-parameter",
-    "subshell-in-substitution",
+    "subshell-in-substitution", "continuation-delays-the-heredoc-body",
+    "open-double-quote-delays-the-heredoc-body", "open-substitution-delays-the-heredoc-body",
+    "heredoc-inside-a-substitution", "trailing-pipe-starts-the-heredoc-body",
 ])
 def test_top_level_flags_each_line_starting_outside_any_open_construct(lines, expected):
     assert flags(*lines) == expected
