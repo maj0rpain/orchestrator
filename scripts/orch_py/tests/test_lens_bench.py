@@ -204,8 +204,19 @@ NAMED_RUN_2 = "| run-2 | 1 (50%) | 0 (0%) | 1 (50%) | 500 (45.5%) | 0 (0%) | 600
 @pytest.mark.parametrize("copy, text, row", [
     ("indented", "\n    `gamma` in an indented code block\n", UNNAMED_RUN_2),
     ("item", "\n- an item\n\n    naming `gamma`\n", NAMED_RUN_2),
+    ("span-line", "\n```gamma``` runs everything.\n", NAMED_RUN_2),
+    ("after-span-line", "\n```make test``` runs everything.\n\nsee `gamma` here\n",
+     NAMED_RUN_2),
+    ("item-span-line", "\n- ```gamma``` runs\n", NAMED_RUN_2),
+    ("after-item-span-line", "\n- ```make test``` runs\n\n  see `gamma` here\n", NAMED_RUN_2),
+    ("lazy-span-line", "\n- foo\n```make test``` runs\n\n    see `gamma` here\n", NAMED_RUN_2),
 ], ids=["an indented code block names nothing",
-        "a list item's indented paragraph names what it backticks"])
+        "a list item's indented paragraph names what it backticks",
+        "a line opening with a three-backtick span names what the span backticks",
+        "a line opening with a three-backtick span opens no fence over the next paragraph",
+        "an item opening with a three-backtick span names what the span backticks",
+        "an item opening with a three-backtick span opens no fence over its next paragraph",
+        "a lazy line opening with a three-backtick span keeps its list item open"])
 def test_code_spans_are_read_as_commonmark_reads_them(tmp_path, capsys, copy, text, row):
     lines = report(capsys, str(spec_plus(tmp_path, copy, text)))
 
