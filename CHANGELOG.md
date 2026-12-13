@@ -1,5 +1,25 @@
 # Changelog
 
+## 7.3.224
+
+With `auto-sync` on, a watcher tick no longer lists the open PRs when no open
+`orch:done` issue can take a sync request - every one carries `orch:running`,
+`orch:sync` or `needs-human` - saving one GitHub call per tick while a sync
+session runs or a done issue waits on its human. Such a tick also skips the
+fork-PR notice of the listing it no longer makes; a tick with an issue that
+can take a sync request lists the open PRs once, as before.
+
+## 7.3.223
+
+`orch.sh verification stop <checkout>` now stops the named checkout's live
+runs whatever way the path is written: `.` or another relative path, a path
+through a symlinked directory, a path with several trailing slashes, a folder
+inside the checkout, or the path of a checkout whose directory is gone. Before,
+any spelling other than the exact root the runs recorded stopped nothing and
+still exited 0. A relative path that cannot be made absolute, because the
+working directory cannot be read, now makes the call fail with an `orch:` line
+instead.
+
 ## 7.3.222
 
 A run whose start-up stalls past the watch interval keeps its claim: once a

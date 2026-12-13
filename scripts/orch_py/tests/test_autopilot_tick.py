@@ -45,13 +45,14 @@ CHILD_START = "515151"
 
 
 class ClaimListingCountingGh(FakeGh):
-    """The gh fake, counting its claim listings and its listings of the
-    orch:done issues."""
+    """The gh fake, counting its claim listings, its listings of the
+    orch:done issues and its open-PR mergeability listings."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.claim_reads = 0
         self.done_reads = 0
+        self.open_pr_reads = 0
 
     def claim_list(self):
         self.claim_reads += 1
@@ -61,6 +62,10 @@ class ClaimListingCountingGh(FakeGh):
         if labels == ("orch:done",):
             self.done_reads += 1
         return super().issues_labelled_rows(*labels)
+
+    def prs_open_mergeability(self):
+        self.open_pr_reads += 1
+        return super().prs_open_mergeability()
 
 
 class Child:
@@ -825,6 +830,27 @@ def test_a_conflicting_open_pr_of_a_done_issue_gets_a_sync_request_and_nothing_e
     err = capsys.readouterr().err
     assert "orch: ignored 1 PR(s) from forks for the open PRs\n" in err
     assert "issue #38" not in err
+
+
+def test_open_prs_are_listed_only_when_a_done_issue_can_take_a_sync_request(t, capsys):
+    for n, label in ((35, "orch:sync"), (36, "needs-human"), (37, "orch:running")):
+        done_pr(t, n, "open", "CONFLICTING")
+        t.seed.labels(n, "orch:done", label)
+    t.seed.pr(199, "open", "orch/99-widget", "main")
+    t.seed.pr_cross(199)
+
+    assert t.tick() == 0
+    assert t.gh.open_pr_reads == 0
+    assert "from forks for the open PRs" not in capsys.readouterr().err
+
+    done_pr(t, 30, "open", "CONFLICTING")
+    assert t.tick() == 0
+    assert t.gh.open_pr_reads == 1
+    # The sync request filed is picked up the same tick and refused, as no
+    # side checkout holds it.
+    assert t.labels(30) == ["needs-human", "orch:done", "orch:sync"]
+    assert capsys.readouterr().err.count(
+        "orch: ignored 1 PR(s) from forks for the open PRs\n") == 1
 
 
 def test_an_issue_with_two_open_prs_is_warned_about_and_skipped(t, capsys):
