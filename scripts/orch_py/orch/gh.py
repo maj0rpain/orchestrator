@@ -536,8 +536,6 @@ def state_labels_body(value: object) -> Tuple[str, List[str], str]:
     return state, labels, body.rstrip("\n")
 
 
-
-
 def state_row(value: object) -> StateRow:
     """One decoded [number, state, [labels]] array as its StateRow. Raises
     Unparsed "gh answered a listing that does not parse" on a value that is

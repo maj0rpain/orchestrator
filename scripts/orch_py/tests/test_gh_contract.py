@@ -396,7 +396,7 @@ def test_a_single_record_read_answers_its_one_line_s_record():
     '[7,"OPEN",[],"ann","OWNER","","",null]\n[9,"OPEN",[],"ann","OWNER","","",null]\n',
     "x\n",
 ], ids=["empty", "only an empty line", "two lines", "not json"])
-def test_a_single_record_read_that_does_not_parse_fails(answer):
+def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
     with pytest.raises(Unparsed) as failed:
         json_record(answer, candidate_row)
     assert failed.value.stderr == "gh answered a listing that does not parse"
