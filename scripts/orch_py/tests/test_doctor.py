@@ -5,12 +5,15 @@ its exit code. The tools it looks for are stubs on a PATH under tmp_path, the
 checkout a FakeGit, and GitHub the gh fake on its store."""
 from __future__ import annotations
 
+import builtins
+import io
 import os
 import platform
 import re
 import socket
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -2398,8 +2401,10 @@ def test_with_the_main_checkout_unreadable_only_other_claim_identities_claims_ar
     healthy(seed)
     seed.claim(9, host=ME)
     seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path)
+    git.seed("worktree_list", answer=[])
 
-    run = claims_doctor(capsys, seed, tmp_path, git=checkout_git(tmp_path))
+    run = claims_doctor(capsys, seed, tmp_path, git=git)
 
     assert [line for line in claim_lines(run) if not line.startswith(INDENT)] == [
         "warn  issue #7 has been claimed by otherhost (pid 5, phase spec) since"
@@ -2431,9 +2436,10 @@ def test_without_orch_host_id_or_a_main_checkout_no_claim_is_checked(capsys, see
     healthy(seed)
     seed.claim(9, started="2020-01-01T00:00:00Z")
     seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path)
+    git.seed("worktree_list", answer=[])
 
-    run = orch_doctor(capsys, seed, tmp_path, "--env", git=checkout_git(tmp_path),
-                      env=doctor_env(tmp_path))
+    run = orch_doctor(capsys, seed, tmp_path, "--env", git=git, env=doctor_env(tmp_path))
 
     assert claim_lines(run) == []
     assert run.code == 0
@@ -2548,11 +2554,13 @@ def test_offline_side_flows_are_one_more_skipped_github_check(capsys, seed, tmp_
 
 
 class CountingGit:
-    """<git>, a FakeGit, counting every method call made on it."""
+    """<git>, a FakeGit, counting every method call made on it: <calls> all
+    of them, <by_method> each adapter method's."""
 
     def __init__(self, git):
         self._git = git
         self.calls = 0
+        self.by_method = Counter()
 
     def __getattr__(self, name):
         attr = getattr(self._git, name)
@@ -2561,9 +2569,26 @@ class CountingGit:
 
         def counted(*args, **kwargs):
             self.calls += 1
+            self.by_method[name] += 1
             return attr(*args, **kwargs)
 
         return counted
+
+
+def opens_tally(monkeypatch):
+    """A Counter of the files opened from here on, by path, as open and
+    io.open are called."""
+    tally = Counter()
+    real_open = io.open
+
+    def counted(file, *args, **kwargs):
+        if isinstance(file, (str, os.PathLike)):
+            tally[os.fspath(file)] += 1
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counted)
+    monkeypatch.setattr(io, "open", counted)
+    return tally
 
 
 def plain_worktree_calls(capsys, seed, tmp_path, n):
@@ -2587,6 +2612,68 @@ def test_five_plain_worktrees_cost_doctor_as_many_git_calls_as_two(capsys, seed,
     five = plain_worktree_calls(capsys, seed, tmp_path, 5)
 
     assert five == two
+
+
+def every_kind_of_worktree(tmp_path):
+    """checkout_git's checkout beside a side checkout, ticket worktree 12
+    and two hand-made worktrees: its SideCheckouts, and each hand-made
+    worktree's git pointer."""
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
+    sides.add("dside", "quick/20-dside")
+    sides.worktrees.append(
+        Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"))
+    pointers = []
+    for name in ("w0", "w1"):
+        path = linked_worktree(tmp_path, tmp_path / "plain" / name)
+        sides.worktrees.append(Worktree(path, "pw-" + name))
+        pointers.append(os.path.join(path, ".git"))
+    return sides, pointers
+
+
+def test_a_bare_run_lists_the_worktrees_once_and_classifies_each_checkout_once(
+        capsys, seed, tmp_path, monkeypatch):
+    healthy(seed)
+    sides, pointers = every_kind_of_worktree(tmp_path)
+    counting = CountingGit(sides.git)
+    opened = opens_tally(monkeypatch)
+
+    orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
+
+    assert (counting.by_method["worktree_list"], counting.by_method["main_checkout"]) == (1, 0)
+    assert [opened[pointer] for pointer in pointers] == [1, 1]
+
+
+def test_a_flow_run_lists_the_worktrees_once_and_classifies_no_checkout(
+        capsys, seed, tmp_path, monkeypatch):
+    healthy(seed)
+    flow(tmp_path)
+    sides, pointers = every_kind_of_worktree(tmp_path)
+    counting = CountingGit(sides.git)
+    opened = opens_tally(monkeypatch)
+
+    flow_doctor(capsys, seed, tmp_path, git=counting)
+
+    assert counting.by_method["worktree_list"] == 1
+    assert [opened[pointer] for pointer in pointers] == [0, 0]
+
+
+def test_a_failed_worktree_list_is_asked_once_and_failed_by_two_checks_alone(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.claim(7, host="otherhost", pid=5, started="2020-01-01T00:00:00Z")
+    git = checkout_git(tmp_path)
+    git.seed("worktree_list", answer=None)
+    counting = CountingGit(git)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting)
+
+    assert counting.by_method["worktree_list"] == 1
+    assert [line for line in run.out.split("\n") if line.startswith("FAIL")] == [
+        "FAIL  could not read the checkouts - git worktree list failed, so no side checkout could"
+        " be checked.",
+        "FAIL  could not read the checkouts - git worktree list failed"]
+    assert (side_label_lines(run), claim_lines(run)) == ([], [])
+    assert "could not run" not in run.out
 
 
 # --- the whole report -------------------------------------------------------------
