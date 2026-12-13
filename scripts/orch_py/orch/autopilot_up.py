@@ -4,7 +4,11 @@ as the default project and each docker/.env.<name> as project <name> (never
 .env.example). A docker/.env.default is refused with a failed line of its
 own, because `default` means docker/.env. It creates a project not yet
 created and rebuilds one that exists, which is how a plugin update reaches
-autopilot: the plugin is baked into the image at build.
+autopilot: the plugin is baked into the image at build. It builds a
+project's image (`compose build`) before it checks whether the project is
+busy, then recreates its container with `compose up -d`, which never builds:
+a pickup started during the build is seen by the check. A project found busy
+has its image built but its container not recreated.
 
   name     only these projects; `default` means docker/.env
   --fresh  build with --pull --no-cache, refreshing the base image and
@@ -20,8 +24,8 @@ changes anything, and warns when the checkout has uncommitted changes.
 
 After a project's rebuild succeeds it removes the images the project used
 before (its tag's old image and its container's old image), never forced; a
-refusal is a warning. An old image Docker already removed itself (the up does
-on the containerd image store) is skipped without a warning. It never prunes the shared build cache or images:
+refusal is a warning. An old image Docker already removed itself (the build
+does on the containerd image store) is skipped without a warning. It never prunes the shared build cache or images:
 `docker builder prune` and `docker image prune` are the manual reclaims.
 
 A port of the deleted autopilot-up.sh, output for output. Every docker call goes through
@@ -216,7 +220,7 @@ class Up:
     def remove_replaced(self, compose: Compose, old_ids: Sequence[str]) -> None:
         """After a successful up, removes each of <old_ids> that is not one
         of the project's new IDs and still exists, never forced; a refusal
-        warns. One Docker already removed (the containerd image store's up
+        warns. One Docker already removed (the containerd image store's build
         deletes the image it replaced) is skipped with no warning."""
         new_ids = self.image_ids(compose)
         if not new_ids:
@@ -263,6 +267,13 @@ class Up:
             stdout_write("%-13s (%s)  %-8s %s\n" % (file, pname, outcome, detail))
 
         existing = self.docker.has_containers(compose)
+        # Read before the build, which retags the image.
+        old_ids = self.image_ids(compose)
+        if not self.docker.build(compose, self.fresh):
+            summary_line("failed", self.baked)
+            return False
+        # Read after the build, which can run for minutes while the old
+        # container's watcher picks up an issue: the up acts on this answer.
         killed = ""
         busy = self.busy(compose)
         if busy:
@@ -270,10 +281,6 @@ class Up:
                 summary_line("skipped", "busy: " + busy)
                 return True
             killed = "forced: killed " + busy
-        old_ids = self.image_ids(compose)
-        if self.fresh and not self.docker.build_fresh(compose):
-            summary_line("failed", self.baked)
-            return False
         if not self.docker.up(compose, recreate=bool(killed)):
             summary_line("failed", self.baked)
             return False

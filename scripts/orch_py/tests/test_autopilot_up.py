@@ -85,10 +85,21 @@ def logged(docker):
             for call in docker.calls()]
 
 
+def argvs(calls):
+    """Each call's argv, its cwd and env file left out."""
+    return [call.split(" | ")[0] for call in calls]
+
+
+def ups(calls):
+    """The argv of each `up` call, in order: compared whole, so an up that
+    also builds never passes for one that does not."""
+    return [argv for argv in argvs(calls) if "up" in argv.split(" ")]
+
+
 def has(calls, text):
     """Whether a call's argv holds <text>: its cwd and env file are left out,
     so a word in a directory's name never matches."""
-    return any(text in call.split(" | ")[0] for call in calls)
+    return any(text in argv for argv in argvs(calls))
 
 
 @pytest.fixture
@@ -129,10 +140,13 @@ def test_discovery_runs_the_default_and_each_named_project_never_example(tmp_pat
         "engine: test-engine\n"
         ".env          (default)  created  orchestrator %s @ %s\n"
         ".env.work     (work)  created  orchestrator %s @ %s\n" % (VERSION, commit, VERSION, commit),
-        "compose: up ok\ncompose: up ok\n", 0)
-    assert "compose --env-file .env up -d --build | %s | .env" % docker_dir in calls
-    assert "compose --env-file .env.work -p work up -d --build | %s | .env.work" % docker_dir \
-        in calls
+        "compose: build ok\ncompose: up ok\ncompose: build ok\ncompose: up ok\n", 0)
+    assert ups(calls) == ["compose --env-file .env up -d",
+                          "compose --env-file .env.work -p work up -d"]
+    assert "compose --env-file .env build | %s | .env" % docker_dir in calls
+    assert "compose --env-file .env up -d | %s | .env" % docker_dir in calls
+    assert "compose --env-file .env.work -p work build | %s | .env.work" % docker_dir in calls
+    assert "compose --env-file .env.work -p work up -d | %s | .env.work" % docker_dir in calls
     assert not has(calls, "example")
     assert not has(calls, "--pull")
 
@@ -154,7 +168,7 @@ def test_discovery_refuses_env_default_in_its_place_and_brings_the_default_up_on
         ".env.work     (work)  created  orchestrator %s @ %s\n"
         % (VERSION, commit, REFUSED_DEFAULT, VERSION, commit), 1)
     assert [call for call in calls if "--env-file .env up" in call] == [
-        "compose --env-file .env up -d --build | %s | .env" % (tmp_path / "plugin" / "docker")]
+        "compose --env-file .env up -d | %s | .env" % (tmp_path / "plugin" / "docker")]
 
 
 def test_default_named_with_no_env_file_fails_naming_docker_env(tmp_path, up):
@@ -176,10 +190,9 @@ def test_named_projects_run_alone_and_default_names_env(tmp_path, up):
     _, _, _, work = up("work")
     _, _, _, default = up("default")
 
-    assert has(work, "-p work up -d --build")
+    assert ups(work) == ["compose --env-file .env.work -p work up -d"]
     assert not has(work, "side")
-    assert not has(work, "--env-file .env up")
-    assert has(default, "--env-file .env up -d --build")
+    assert ups(default) == ["compose --env-file .env up -d"]
     assert not has(default, "-p work")
 
 
@@ -190,7 +203,7 @@ def test_a_named_project_with_no_env_file_fails_and_the_rest_still_run(tmp_path,
 
     assert status == 1
     assert "nope  failed  no env file docker/.env.nope\n" in out
-    assert has(calls, "-p work up -d --build")
+    assert ups(calls) == ["compose --env-file .env.work -p work up -d"]
 
 
 def test_an_existing_example_env_file_is_still_no_project(tmp_path, up, plugin):
@@ -204,15 +217,17 @@ def test_an_existing_example_env_file_is_still_no_project(tmp_path, up, plugin):
 # --- the build ------------------------------------------------------------------
 
 
-def test_fresh_builds_with_pull_and_no_cache_then_still_ups(tmp_path, up):
+@pytest.mark.parametrize("argv, build", [
+    ((), "compose --env-file .env build"),
+    (("--fresh",), "compose --env-file .env build --pull --no-cache"),
+], ids=["plain", "fresh"])
+def test_the_image_is_built_then_the_up_runs_without_building(tmp_path, up, argv, build):
     plugin_tree(tmp_path / "plugin", ".env")
 
-    _, _, _, calls = up("--fresh")
-    argvs = [call.split(" | ")[0] for call in calls]
+    _, _, _, calls = up(*argv)
 
-    assert [argv for argv in argvs if " build" in argv or " up " in argv] == [
-        "compose --env-file .env build --pull --no-cache",
-        "compose --env-file .env up -d --build"]
+    assert [call for call in argvs(calls) if " build" in call or " up " in call] == [
+        build, "compose --env-file .env up -d"]
 
 
 def test_a_project_with_a_container_is_rebuilt_and_one_without_created(tmp_path, up, docker):
@@ -234,7 +249,7 @@ def test_a_project_whose_container_list_cannot_be_read_is_still_brought_up_as_re
 
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  rebuilt  orchestrator %s @ %s" % (VERSION, commit), ""], 0)
-    assert has(calls, "up -d --build")
+    assert ups(calls) == ["compose --env-file .env up -d"]
 
 
 def test_the_project_name_comes_from_compose_config_s_name_line(tmp_path, up, docker):
@@ -349,12 +364,15 @@ def side(tmp_path, docker):
     return commit
 
 
-def test_a_busy_project_is_skipped_naming_the_session_and_not_recreated(up, side):
+def test_a_busy_project_is_built_then_skipped_naming_the_session_and_not_recreated(
+        up, side):
     out, _, status, calls = up()
 
     assert (out.split("\n")[1:], status) == (
         [".env.side     (side)  skipped  busy: #1590 implement", ""], 0)
-    assert not has(calls, "up -d")
+    assert "compose --env-file .env.side -p side build" in argvs(calls)
+    assert ups(calls) == []
+    assert removed(calls) == []
 
 
 def test_force_recreates_a_busy_project_reporting_what_it_killed(up, side):
@@ -362,11 +380,12 @@ def test_force_recreates_a_busy_project_reporting_what_it_killed(up, side):
 
     assert "(side)  rebuilt  orchestrator %s @ %s forced: killed #1590 implement\n" % (
         VERSION, side) in out
-    assert has(calls, "-p side up -d --build --force-recreate")
+    assert ups(calls) == ["compose --env-file .env.side -p side up -d --force-recreate"]
     assert status == 0
 
 
-@pytest.mark.parametrize("what, argv", [("up", ("--force",)), ("build", ("--fresh", "--force"))])
+@pytest.mark.parametrize("what, argv", [("up", ("--force",)), ("build", ("--force",)),
+                                        ("build", ("--fresh", "--force"))])
 def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docker, what, argv):
     docker.fail(what, "side")
 
@@ -395,8 +414,8 @@ def test_a_failed_probe_skips_the_project_unless_forced(tmp_path, up, docker):
     forced, _, _, forced_calls = up("--force")
 
     assert ("skipped  busy: unknown (probe failed)\n" in out, status) == (True, 0)
-    assert not has(calls, "up -d")
-    assert has(forced_calls, "up -d --build --force-recreate")
+    assert ups(calls) == []
+    assert ups(forced_calls) == ["compose --env-file .env up -d --force-recreate"]
     assert "rebuilt  orchestrator %s" % VERSION in forced
     assert forced.endswith(" forced: killed unknown (probe failed)\n")
 
@@ -413,11 +432,11 @@ def test_a_failed_ps_skips_the_project_unless_forced(tmp_path, up, docker):
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  skipped  busy: unknown (ps failed)", ""], 0)
     assert not has(calls, " exec ")
-    assert not has(calls, "up -d")
+    assert ups(calls) == []
     assert (forced.split("\n")[1:], forced_status) == (
         [".env          (default)  rebuilt  orchestrator %s @ %s forced: killed unknown "
          "(ps failed)" % (VERSION, commit), ""], 0)
-    assert has(forced_calls, "up -d --build --force-recreate")
+    assert ups(forced_calls) == ["compose --env-file .env up -d --force-recreate"]
     assert not has(forced_calls, " exec ")
 
 
@@ -443,8 +462,7 @@ def test_an_idle_container_is_probed_and_rebuilt_with_nothing_killed(tmp_path, u
 
     assert has(calls, " exec ")
     assert out.endswith("rebuilt  orchestrator %s @ %s\n" % (VERSION, commit))
-    assert has(forced_calls, "up -d --build")
-    assert not has(calls + forced_calls, "--force-recreate")
+    assert ups(calls + forced_calls) == ["compose --env-file .env up -d"] * 2
 
 
 # --- failures -------------------------------------------------------------------
@@ -460,6 +478,21 @@ def test_a_failed_up_reports_failed_and_the_later_project_still_runs(tmp_path, u
     assert "(default)  failed   orchestrator %s @ %s\n" % (VERSION, commit) in out
     assert "(work)  created" in out
     assert "compose: up failed\n" in err
+
+
+@pytest.mark.parametrize("argv", [(), ("--fresh",)], ids=["plain", "fresh"])
+def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up, docker, argv):
+    commit = plugin_tree(tmp_path / "plugin", ".env")
+    docker.containers("default", "cid")
+    docker.running("default", "cid")
+    docker.fail("build", "default")
+
+    out, _, status, calls = up(*argv)
+
+    assert (out.split("\n")[1:], status) == (
+        [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, commit), ""], 1)
+    assert not has(calls, " exec ")
+    assert ups(calls) == []
 
 
 # --- the checkout ---------------------------------------------------------------
@@ -481,7 +514,7 @@ def test_a_dirty_checkout_warns_still_builds_and_is_left_as_it_was(tmp_path, up)
 
     assert "orch: warning: the checkout has uncommitted changes; the build uses the working " \
         "tree\n" in err
-    assert has(calls, "up -d --build")
+    assert ups(calls) == ["compose --env-file .env up -d"]
     assert checkout_state(root) == before
     assert before[3] == "?? dirty.txt"
 
@@ -531,8 +564,8 @@ def rebuilt(tmp_path, docker):
 
 def removed(calls):
     """The image IDs the calls removed, in order."""
-    return [call.split(" | ")[0][len("image rm "):] for call in calls
-            if call.startswith("image rm ")]
+    return [argv[len("image rm "):] for argv in argvs(calls)
+            if argv.startswith("image rm ")]
 
 
 def test_a_rebuild_removes_the_image_it_replaced_never_forced_never_pruning(up, rebuilt):
@@ -585,26 +618,63 @@ def test_an_old_id_still_the_container_s_image_is_kept(up, rebuilt):
     assert removed(up()[3]) == []
 
 
-@pytest.mark.parametrize("what, argv", [("up", ()), ("build", ("--fresh",))])
-def test_a_failed_up_or_fresh_build_removes_nothing(up, rebuilt, what, argv):
+@pytest.mark.parametrize("what, argv", [("up", ()), ("build", ()), ("build", ("--fresh",))])
+def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what, argv):
     rebuilt.fail(what, "default")
 
     assert removed(up(*argv)[3]) == []
 
 
-def test_fresh_looks_the_images_up_before_the_build_and_removes_the_old_one(up, rebuilt):
-    _, _, _, calls = up("--fresh")
+def step(argv):
+    """The step a call's <argv> is in the order a project is brought up: the
+    first two words of an `image` call, else its compose verb among exec,
+    build and up; None for any other call."""
+    words = argv.split(" ")
+    if words[0] == "image":
+        return " ".join(words[:2])
+    return next((verb for verb in ("exec", "build", "up") if verb in words), None)
+
+
+@pytest.mark.parametrize("argv, probed, build, up_argv, killed", [
+    ((), (), "build", "up -d", ""),
+    (("--fresh",), (), "build --pull --no-cache", "up -d", ""),
+    (("--force",), ("1590 implement",), "build", "up -d --force-recreate",
+     " forced: killed #1590 implement"),
+], ids=["plain", "fresh", "force"])
+def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed(
+        up, rebuilt, argv, probed, build, up_argv, killed):
+    rebuilt.running("default", "abc123")
+    rebuilt.probe("default", *probed)
+
+    out, _, _, calls = up(*argv)
 
     order = []
-    for call in calls:
-        argv = call.split(" | ")[0]
-        step = next((word for word in ("image inspect", "build --pull --no-cache",
-                                       "up -d --build", "image rm") if word in argv), None)
-        if step and (not order or order[-1] != step):
-            order.append(step)
-    assert order == ["image inspect", "build --pull --no-cache", "up -d --build",
-                     "image inspect", "image rm"]
+    for name in filter(None, map(step, argvs(calls))):
+        if not order or order[-1] != name:
+            order.append(name)
+    assert order == ["image inspect", "build", "exec", "up", "image inspect", "image rm"]
+    assert "compose --env-file .env " + build in argvs(calls)
+    assert ups(calls) == ["compose --env-file .env " + up_argv]
+    assert out.split("\n")[1].endswith(killed)
     assert removed(calls) == ["old1"]
+
+
+def test_a_project_skipped_busy_has_its_container_s_image_removed_by_the_next_idle_run(
+        up, rebuilt):
+    rebuilt.running("default", "abc123")
+    rebuilt.container_images("default", "cold")
+    rebuilt.container_images_after("default", "cnew")
+    rebuilt.image("cold", "cold")
+    rebuilt.probe("default", "1590 implement")
+
+    skipped, _, _, skipped_calls = up()
+    rebuilt.probe("default")
+    _, _, _, calls = up()
+
+    assert "skipped  busy: #1590 implement\n" in skipped
+    assert (ups(skipped_calls), removed(skipped_calls)) == ([], [])
+    assert ups(calls) == ["compose --env-file .env up -d"]
+    assert removed(calls) == ["cold"]
 
 
 def test_no_id_after_the_up_removes_nothing(up, rebuilt):
@@ -695,7 +765,8 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
         "engine: e2e-engine\n"
         ".env          (docker)  created  orchestrator %s @ %s\n" % (VERSION, commit),
         "up output\n", 0)
-    assert "compose --env-file .env up -d --build|%s|.env" % (root / "docker") in \
-        (tmp_path / "docker.log").read_text().split("\n")
+    log = (tmp_path / "docker.log").read_text().split("\n")
+    assert "compose --env-file .env build|%s|.env" % (root / "docker") in log
+    assert "compose --env-file .env up -d|%s|.env" % (root / "docker") in log
 
 
