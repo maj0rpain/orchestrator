@@ -19,8 +19,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable, List, Mapping, Optional, Tuple
 
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, read_text,
-                         rm_f, warn)
+from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, file_write_atomic, read_text,
+                         read_text_or_die, rm_f, warn)
 
 # A GitHub pause is never recorded further ahead than this many seconds:
 # no GitHub limit names a later reset.
@@ -105,16 +105,15 @@ def pause_held(path: str, now: float, capped: bool) -> Optional[str]:
     A <capped> file - the GitHub one or an early pool's - more than an hour
     ahead is first rewritten to an hour on, the cut warned; a failed rewrite
     still holds until the cut time, and the next read cuts again. The file
-    is read once. A file gone after its existence check holds nothing and
-    nothing is removed; one that exists but cannot be read dies `could not
-    read <path>`, kept, never read as a passed reset - unlike one whose
-    text reads but does not parse, removed as passed."""
+    is read once, through common.read_text_or_die. A file gone after its
+    existence check holds nothing and nothing is removed; one that exists
+    but cannot be read dies `could not read <path>`, kept, never read as a
+    passed reset - unlike one whose text reads but does not parse, removed
+    as passed."""
     if not os.path.isfile(path):
         return None
-    shown = read_text(path)
+    shown = read_text_or_die(path)
     if shown is None:
-        if os.path.exists(path):
-            die("could not read " + path)
         return None
     epoch = iso_epoch(shown) or 0
     if epoch <= now:
