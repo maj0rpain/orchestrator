@@ -151,6 +151,7 @@ def test_an_unreadable_root_file_after_the_declaring_one_is_never_read(tmp_path,
     monkeypatch.setattr(standards, "read_raw", recorded_read)
 
     assert standards_resolution(str(tmp_path)) == Resolution("CLAUDE.md", ["docs/rules.md"], None)
+    assert "%s/CLAUDE.md" % tmp_path in asked
     assert "%s/AGENTS.md" % tmp_path not in asked
 
 
