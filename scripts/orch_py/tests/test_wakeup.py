@@ -140,8 +140,8 @@ def stops_at(signum, numbers, passed):
     handler_may_run says a pending signal's handler may run. At each such
     point whose number, from 0, is in <numbers>, they raise a real
     <signum>, which lands there unless a hold then in place holds it back."""
-    exit_code = Wakeup.__exit__.__code__
-    module_file = exit_code.co_filename
+    exit_code_object = Wakeup.__exit__.__code__
+    module_file = exit_code_object.co_filename
     # Each traced frame's last instruction's name, "exception" once one is
     # raised there; a frame not in it has just been entered or resumed.
     before = {}
@@ -152,7 +152,7 @@ def stops_at(signum, numbers, passed):
         # Wakeup.__exit__'s frame is left out: it is the residual window
         # before the leave reaches held_steps.
         return (frame.f_code.co_filename == module_file
-                and frame.f_code is not exit_code)
+                and frame.f_code is not exit_code_object)
 
     def instruction_at(frame):
         code = frame.f_code

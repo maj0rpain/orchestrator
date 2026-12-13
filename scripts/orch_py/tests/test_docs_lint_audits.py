@@ -8,7 +8,7 @@ only what a rule returns, or what a run of their registry checks prints and
 exits with."""
 from __future__ import annotations
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import docs_lint
 from orch.docs_lint import audits
 from orch.docs_lint.audits import (scan_audit_hunt, scan_audit_hunt_run, scan_audit_rank_report,
@@ -200,6 +200,27 @@ def test_a_brief_whose_brief_section_lacks_the_quality_rule_is_flagged(tmp_path)
           "## Reporting rules", "", "**The quality rule.**")
 
     assert scan_quality_rule_home(str(tmp_path)) == [NO_RULE]
+
+
+def test_an_audit_tests_skill_that_cannot_be_read_is_reported_and_its_opening_unjudged(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, TESTS, "# A", "", "Apply agents/orch-test-auditor.md.", "",
+                  "## 1. Scope")
+    write(tmp_path, AUDITOR, *BRIEF)
+    unreadable(monkeypatch, str(skill))
+
+    assert scan_quality_rule_home(str(tmp_path)) == [
+        TESTS + ": could not be read, so its opening is unchecked"]
+
+
+def test_a_test_auditor_brief_that_cannot_be_read_is_reported_and_its_brief_unjudged(
+        tmp_path, monkeypatch):
+    write(tmp_path, TESTS, "# A", "", "Apply agents/orch-test-auditor.md.", "", "## 1. Scope")
+    brief = write(tmp_path, AUDITOR, *BRIEF)
+    unreadable(monkeypatch, str(brief))
+
+    assert scan_quality_rule_home(str(tmp_path)) == [
+        AUDITOR + ": could not be read, so its ## Brief section is unchecked"]
 
 
 def test_an_absent_skill_and_brief_are_flagged_as_missing(tmp_path):

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import base, cli, docs_lint, redo, side_checkout, ticket_worktree
 from orch.docs_lint import commands
 from orch.docs_lint.commands import (scan_cli_nouns, scan_command_routes, scan_command_runs_orch,
@@ -104,6 +104,18 @@ def test_a_route_to_a_section_whose_heading_ends_in_trailing_whitespace_is_spare
           "Invoke `orchestrator:orch-y` and follow its **Padded run** section.")
 
     assert scan_command_routes(str(tmp_path)) == []
+
+
+def test_a_routed_skill_that_cannot_be_read_is_reported_and_its_section_unjudged(
+        tmp_path, monkeypatch):
+    skill = write(tmp_path, "skills/orch-y/SKILL.md", "## Solo run")
+    write(tmp_path, "commands/solo.md", "Invoke `orchestrator:orch-y` and follow its **Solo run**",
+          "section.")
+    unreadable(monkeypatch, str(skill))
+
+    assert scan_command_routes(str(tmp_path)) == [
+        "skills/orch-y/SKILL.md: could not be read, so commands/solo.md's routed section is"
+        " unchecked"]
 
 
 def test_only_a_commands_first_route_is_judged(tmp_path):

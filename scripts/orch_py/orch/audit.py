@@ -50,8 +50,8 @@ from orch.common import (
     exclude_orch_dirs,
     fence_info,
     fenced,
-    file_lines,
     file_write_atomic,
+    lines_of,
     mkdir_p_or_die,
     plain_number,
     read_existing_or_die,
@@ -150,11 +150,12 @@ def audit_file(args: List[str], gh, git) -> int:
     if category not in FILED_CATEGORY_NAMES:
         die(usage)
 
-    # Its trailing newlines dropped, as bash's $(<file) dropped them.
-    text = finding_input_check(title, finding_file).rstrip("\n")
+    finding_text = finding_input_check(title, finding_file)
     title_reference = ref_find(title)
     if title_reference:
         die("the title says '%s': %s" % (title_reference[0], ALONE))
+    # Trailing newlines dropped, as bash's $(<file) drops them.
+    text = finding_text.rstrip("\n")
     text_reference = ref_find(text)
     if text_reference:
         die("%s line %d says '%s': %s"
@@ -403,13 +404,15 @@ def area_load(directory: str, name: str) -> Optional[AreaBlocks]:
     """<directory>/<name>.md's `@@ finding <k>` blocks, each its text and its
     first line under the key <name>:<k>; None when there is no such file. Dies
     on a second block under a number already seen, compared as written, so
-    no block shadows another."""
+    no block shadows another. A file that exists but cannot be read, or is
+    gone after its existence check, dies `could not read <path>`, never
+    parsed as empty."""
     path = directory + "/" + name + ".md"
     if not os.path.isfile(path):
         return None
     blocks: Dict[str, List] = {}
     key = ""
-    for line_number, line in enumerate(file_lines(path), 1):
+    for line_number, line in enumerate(lines_of(read_existing_or_die(path)), 1):
         match = _AREA_BLOCK.fullmatch(line)
         if match:
             block = match.group(1)
@@ -507,12 +510,12 @@ def _record_read(audit_run: Run) -> None:
         die("%s/record names no kind or no commit" % audit_run.directory)
 
 
-def _ranked_sections(path: str) -> List[Tuple[str, str, str, int]]:
-    """The ranked file's `@@` lines, as (kind, argument, text, line)
-    tuples, the argument trimmed and the text every line after it to the
-    next, each newline-ended."""
+def _ranked_sections(lines: List[str]) -> List[Tuple[str, str, str, int]]:
+    """The `@@` lines of the ranked file's <lines>, already read, as (kind,
+    argument, text, line) tuples, the argument trimmed and the text every
+    line after it to the next, each newline-ended."""
     sections: List[List] = []
-    for number, line in enumerate(file_lines(path), 1):
+    for number, line in enumerate(lines, 1):
         if line.startswith("@@"):
             match = _SECTION.fullmatch(line)
             if not match:
@@ -669,16 +672,20 @@ def _finding_check(n: int, finding: Finding, line: int, count: int,
 def ranked_read(directory: str) -> Run:
     """Reads and checks the run directory <directory>: its record, its
     ranked file, and every area file a From: names. Dies on the first thing
-    that does not hold."""
+    that does not hold. A ranked file that exists but cannot be read, or is
+    gone after its existence check, dies `could not read <dir>/ranked.md`,
+    never parsed as empty."""
     audit_run = Run(directory)
     _record_read(audit_run)
-    if not os.path.isfile(directory + "/ranked.md"):
+    ranked = directory + "/ranked.md"
+    if not os.path.isfile(ranked):
         die("%s holds no ranked.md" % directory)
+    ranked_lines = lines_of(read_existing_or_die(ranked))
     counts = dict.fromkeys(("scope", "areas", "top", "none"), 0)
     blocks: List[Tuple[str, int]] = []
     top_line = 0
     top_written = ""
-    for kind, arg, text, line in _ranked_sections(directory + "/ranked.md"):
+    for kind, arg, text, line in _ranked_sections(ranked_lines):
         body = trim(text)
         if kind in counts:
             counts[kind] += 1

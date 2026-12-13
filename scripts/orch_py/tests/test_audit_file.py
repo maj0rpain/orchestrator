@@ -16,7 +16,7 @@ from orch import audit
 from orch.git import FakeGit
 from conftest import (
     ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    read_once, snapshot, write_files, write_labels_doc,
+    read_once, snapshot, unreadable, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -87,7 +87,7 @@ def test_the_body_holds_the_finding_each_location_in_order_and_head(seed, root, 
 
 def test_the_body_holds_the_text_the_emptiness_check_read(seed, root, finding, parts,
                                                           monkeypatch):
-    read_once(monkeypatch, str(finding), "orch.filed_finding", "orch.common")
+    read_once(monkeypatch, str(finding), "orch.common")
 
     orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
 
@@ -364,7 +364,7 @@ def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
 def test_the_reference_check_reads_the_text_the_emptiness_check_read(
         seed, root, finding, parts, monkeypatch, capsys):
     finding.write_text("Line one.\nSame as finding 4 here.\n")
-    read_once(monkeypatch, str(finding), "orch.filed_finding", "orch.common")
+    read_once(monkeypatch, str(finding), "orch.common")
 
     code, err = refused(seed, root, capsys, "T", *parts)
 
@@ -697,6 +697,15 @@ def test_a_run_with_no_ranked_file_is_refused_before_any_github_call(seed, root,
 
     assert refused(seed, root, capsys, "--run", str(batch), "1") == (
         1, "orch: %s holds no ranked.md\n" % batch)
+
+
+def test_an_unreadable_ranked_file_is_refused_as_unread_before_any_github_call(
+        seed, root, batch, capsys, monkeypatch):
+    ranked = "%s/ranked.md" % batch
+    unreadable(monkeypatch, ranked)
+
+    assert refused(seed, root, capsys, "--run", str(batch), "1") == (
+        1, "orch: could not read %s\n" % ranked)
 
 
 @pytest.mark.parametrize("operation, message", [

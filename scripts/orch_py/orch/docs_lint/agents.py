@@ -16,8 +16,9 @@ from typing import List, Optional, Pattern, Sequence, Tuple
 from orch import agent
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, files_present, flat_lines,
-                                     flat_text, md_section, name_line, relative,
-                                     skill_description, skill_top_files, sorted_glob, tree_files)
+                                     flat_text, md_section, name_line, readable_lines, relative,
+                                     skill_description, skill_top_files, sorted_glob, tree_files,
+                                     unread_finding)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -210,28 +211,41 @@ def first_line(lines: List[str], prefix: str) -> Optional[str]:
     return next((line for line in lines if line.startswith(prefix)), None)
 
 
+def _lens_brief_faults(path: str, lines: Optional[List[str]]) -> List[str]:
+    """Each fault of the lens agent file <path>, root-relative, of <lines>:
+    an empty or absent ## Brief, no Write in its tools: list, no ## The
+    findings file section. Its failed-read finding alone when <lines> is
+    None, the file unreadable."""
+    if lines is None:
+        return [unread_finding(path, "each of its ## Brief section, tools: list and "
+                                     "## The findings file section")]
+    found: List[str] = []
+    brief = md_section(lines, "## Brief")
+    if brief is None:
+        found.append(path + ": has no ## Brief section")
+    elif not any(char not in SPACE for line in brief for char in line):
+        found.append(path + ": has an empty ## Brief section")
+    listed = (first_line(lines, "tools:") or "").translate(UNLISTED).split(",")
+    if "Write" not in listed and "tools:Write" not in listed:
+        found.append(path + ": has no Write in its tools: list")
+    if md_section(lines, "## The findings file") is None:
+        found.append(path + ": has no ## The findings file section")
+    return found
+
+
 def scan_lens_briefs(root: str) -> List[str]:
     """Each lens brief out of place. The briefs' one copy is each lens
     agent's ## Brief section, so the check is on structure, never on the
     briefs' wording: every lens agent has a non-empty ## Brief, and no
     orch-spec-review .md file has a **<Lens> brief.** heading. A lens writes
     its findings to one file (#1115), so it also has Write in its tools: list
-    and a ## The findings file section saying which file."""
+    and a ## The findings file section saying which file. A lens agent file
+    that exists but cannot be read gets its failed-read finding alone."""
     found: List[str] = []
     for lens in LENSES:
         path = "agents/orch-lens-%s.md" % lens
         if os.path.isfile(root + "/" + path):
-            lines = file_lines(root + "/" + path)
-            brief = md_section(lines, "## Brief")
-            if brief is None:
-                found.append(path + ": has no ## Brief section")
-            elif not any(char not in SPACE for line in brief for char in line):
-                found.append(path + ": has an empty ## Brief section")
-            listed = (first_line(lines, "tools:") or "").translate(UNLISTED).split(",")
-            if "Write" not in listed and "tools:Write" not in listed:
-                found.append(path + ": has no Write in its tools: list")
-            if md_section(lines, "## The findings file") is None:
-                found.append(path + ": has no ## The findings file section")
+            found += _lens_brief_faults(path, readable_lines(root + "/" + path))
         heading = "**%s brief.**" % lens.capitalize()
         found += [relative(root, skill) + ": carries the %s heading" % heading
                   for skill in sorted_glob(root, "skills/orch-spec-review/*.md")

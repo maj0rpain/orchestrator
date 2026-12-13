@@ -1,5 +1,24 @@
 # Changelog
 
+## 7.3.199
+
+A file that passes its existence check and then cannot be read is now reported
+as unreadable, not as a file with something wrong in it. `audit report` and
+`audit file --run` die `could not read <path>` on an unreadable ranked file or
+cited area file, and the finding filer dies `could not read <file>`, not
+`finding file is empty`. The docs linter reports `<path>: could not be read, so
+<what> is unchecked` for a lens agent, the orch-audit-tests skill, the
+test-auditor agent, CHANGELOG.md, a skill a command routes to, or a command
+file it checks for a route, and skips that file's checks. `glossary match`
+dies `could not read '<path>'` with exit 2. A file that is really missing is
+reported as before.
+
+## 7.3.198
+
+The wakeup tests' `stops_at` helper renames its local `exit_code`, which holds
+`Wakeup.__exit__`'s code object, to `exit_code_object`, so it no longer reads
+as a process's exit status. Behaviour is unchanged.
+
 ## 7.3.197
 
 The wakeup module's `held_steps` docstring no longer says the undo has
