@@ -450,6 +450,46 @@ def _captured_lines(text: str) -> List[str]:
     return lines_of(text.rstrip("\n"))
 
 
+def _json_lines(text: str) -> List[object]:
+    """The non-empty lines of a JSON-lines answer, each decoded. Raises
+    Unparsed "gh answered a listing that does not parse" on a line that is
+    not JSON."""
+    try:
+        return [json.loads(line) for line in _captured_lines(text) if line]
+    except ValueError:
+        raise Unparsed(LISTING_UNPARSED) from None
+
+
+def json_rows(text: str, build: Callable[[object], T]) -> List[T]:
+    """A JSON-lines listing's records, in order: each non-empty line decoded
+    and handed to <build>, which raises Unparsed on a value that is not its
+    record. Raises Unparsed "gh answered a listing that does not parse" on a
+    line that is not JSON."""
+    return [build(value) for value in _json_lines(text)]
+
+
+def json_record(text: str, build: Callable[[object], T]) -> T:
+    """A single-record read's record: its one non-empty line decoded and
+    handed to <build>. Raises Unparsed "gh answered a listing that does not
+    parse" on an answer with no non-empty line or more than one, or whose
+    line is not JSON."""
+    values = _json_lines(text)
+    if len(values) != 1:
+        raise Unparsed(LISTING_UNPARSED)
+    return build(values[0])
+
+
+def _json_number(value: object) -> bool:
+    """Whether a decoded JSON value is a number as a builder takes one: an
+    integer, never a boolean, at least 0."""
+    return type(value) is int and value >= 0
+
+
+def _json_strings(value: object) -> bool:
+    """Whether a decoded JSON value is a list of strings."""
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
 def _label_block(lines: List[str], i: int, count: str) -> Tuple[List[str], int]:
     """The <count> labels of a record's label block starting at lines[i], and
     the index past them. Raises Unparsed "gh answered a listing that does not
@@ -530,34 +570,22 @@ CANDIDATE_ROWS_JQ = (
 CANDIDATE_ROW_WIDTH = len(CandidateRow._fields) - 1 + len(Authorship._fields)
 
 
-def _candidate_row(line: str) -> CandidateRow:
-    """One line of CANDIDATE_ROWS_JQ's answer as its CandidateRow. Raises
-    Unparsed "gh answered a listing that does not parse" on a line that is
-    not one."""
-    try:
-        fields = json.loads(line)
-    except ValueError:
-        raise Unparsed(LISTING_UNPARSED) from None
+def candidate_row(fields: object) -> CandidateRow:
+    """One decoded CANDIDATE_ROWS_JQ array as its CandidateRow, its parent
+    None where the array holds null. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
     if not (isinstance(fields, list) and len(fields) == CANDIDATE_ROW_WIDTH):
         raise Unparsed(LISTING_UNPARSED)
     number, state, labels, author, association, editor, renamer, parent = fields
-    if not (isinstance(number, int) and isinstance(state, str)
-            and isinstance(labels, list)
-            and all(isinstance(value, str)
-                    for value in labels + [author, association, editor, renamer])
-            and (parent is None or isinstance(parent, int))):
+    if not (_json_number(number) and isinstance(state, str)
+            and _json_strings(labels)
+            and _json_strings([author, association, editor, renamer])
+            and (parent is None or _json_number(parent))):
         raise Unparsed(LISTING_UNPARSED)
     authorship = Authorship(author=author, association=association, editor=editor,
                             renamer=renamer)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
                         parent=parent)
-
-
-def parse_candidate_rows(text: str) -> List[CandidateRow]:
-    """The lines of CANDIDATE_ROWS_JQ's answer, every page's in turn, as
-    CandidateRow records in order, an empty line skipped. Raises Unparsed
-    "gh answered a listing that does not parse" on a line that is not one."""
-    return [_candidate_row(line) for line in _captured_lines(text) if line]
 
 
 def parse_labelled_bodies(text: str) -> List[LabelledBody]:
@@ -1254,10 +1282,10 @@ class Gh:
         GraphQL read; warns when the cut is reached. A GraphQL listing has no
         search cap of its own: the cut keeps the listed issues the ones the
         old search listing gave."""
-        rows = parse_candidate_rows(self._gh(
+        rows = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              "-f", "query=" + CANDIDATE_ROWS_QUERY, "--jq", CANDIDATE_ROWS_JQ]
-        ))
+        ), candidate_row)
         rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
         issue_list_limit_warn(self.env, len(rows), "the open issues")
         return rows

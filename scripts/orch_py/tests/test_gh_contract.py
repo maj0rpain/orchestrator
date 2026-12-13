@@ -14,7 +14,8 @@ import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
                      LabelledBody, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool,
-                     StateRow, SubIssue, Unparsed, gh_die, gh_or_die, gh_or_reason, pools_parse)
+                     StateRow, SubIssue, Unparsed, candidate_row, gh_die, gh_or_die, gh_or_reason,
+                     json_record, pools_parse)
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -269,7 +270,7 @@ def candidate_lines(*numbers):
 def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
     page_one = '[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",12]\n'
     page_two = '[9,"OPEN",[],"","OWNER","","cid",null]\n'
-    fixture_gh.reply(CANDIDATE_ROWS, page_one + page_two)
+    fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
 
@@ -287,12 +288,36 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
     "x\n",
     '[7,"OPEN",[],"ann","OWNER","",""]\n',
     '[7,"OPEN","bug","ann","OWNER","","",null]\n',
-], ids=["not json", "short", "labels not a list"])
+    '[true,"OPEN",[],"ann","OWNER","","",null]\n',
+    '[-1,"OPEN",[],"ann","OWNER","","",null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","",false]\n',
+    '[7,"OPEN",[],"ann","OWNER","","",-1]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative",
+        "parent a boolean", "parent negative"])
 def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(CANDIDATE_ROWS, answer)
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_candidate_rows()
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+def test_a_single_record_read_answers_its_one_line_s_record():
+    record = json_record('\n[7,"OPEN",[],"ann","OWNER","","",null]\n', candidate_row)
+
+    assert record == CandidateRow(7, "OPEN", [], Authorship(
+        author="ann", association="OWNER", editor="", renamer=""), None)
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    "\n",
+    '[7,"OPEN",[],"ann","OWNER","","",null]\n[9,"OPEN",[],"ann","OWNER","","",null]\n',
+    "x\n",
+], ids=["empty", "only an empty line", "two lines", "not json"])
+def test_a_single_record_read_that_does_not_parse_fails(answer):
+    with pytest.raises(Unparsed) as failed:
+        json_record(answer, candidate_row)
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
