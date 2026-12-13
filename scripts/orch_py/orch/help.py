@@ -1079,11 +1079,12 @@ orch.sh - deterministic operations for the orchestrator flow
                               comment) is skipped, the others are checked
                               as above (one is enough)
   redo review                 retire the branch and PR, reopen the spec
-                              issue's closed tickets, reset the loop, retire
-                              the implement handoff (orch.sh handoff path
-                              review) into handoff/pre-redo-<n>/, and step the
-                              flow back to implement - refuses unless the
-                              review loop has reached a terminal state
+                              issue's tickets closed as completed, reset the
+                              loop, retire the implement handoff (orch.sh
+                              handoff path review) into handoff/pre-redo-<n>/,
+                              and step the flow back to implement - refuses
+                              unless the review loop has reached a terminal
+                              state
   redo spec [--new-issue]     step the flow back to spec, keeping the existing
                               issue by default and retiring its ticket
                               breakdown (ticket retire) so the redone spec is
