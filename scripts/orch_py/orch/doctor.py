@@ -683,14 +683,19 @@ def check_standards_declaration(d: Doctor) -> None:
     """The Standards resolution both reviewers' prompts are built from, read
     in-process from the Standards module as its Resolution record and
     reported - never parsed a second time: the declaring file or the crawl,
-    then the list. A declaration it rejects is a FAIL carrying the
-    rejection's own reason, its remedy naming the entry it stopped at, or
-    asking for entries when the paragraph has none."""
+    then the list. A declaration or crawl it rejects is a FAIL carrying the
+    rejection's own reason, its remedy asking for the file that could not be
+    read to be made readable, naming the entry it stopped at, or asking for
+    entries when the paragraph has none."""
     resolution = standards_resolution(d.root)
     rejected = resolution.rejected
     if rejected is not None:
         d.fail(rejected.reason)
-        if rejected.entry is not None:
+        if rejected.unreadable is not None:
+            tail = STANDARDS_CRAWL_TAIL if resolution.declared_in else ""
+            d.remedy("make %s readable by the user running orch.sh" % rejected.unreadable + tail,
+                     SETUP_REMEDY)
+        elif rejected.entry is not None:
             d.remedy("change the entry `%s` in the Standards: paragraph of %s to a repo-relative"
                      " path of a file in the repo, with at most one #Heading that matches once"
                      % (rejected.entry, resolution.declared_in) + STANDARDS_CRAWL_TAIL,

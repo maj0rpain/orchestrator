@@ -911,6 +911,27 @@ def test_a_rejected_standards_declaration_fails_with_the_resolution_s_own_messag
     assert run.code == 1
 
 
+@pytest.mark.parametrize("files, blocked, remedy", [
+    ({"CLAUDE.md": "Standards: `docs/rules.md`\n"}, "CLAUDE.md",
+     "make CLAUDE.md readable by the user running orch.sh - or delete the paragraph to have the"
+     " reviewers crawl the standards documents"),
+    ({"CLAUDE.md": "See `docs/rules.md`.\n"}, "docs/rules.md",
+     "make docs/rules.md readable by the user running orch.sh"),
+], ids=["root-file", "crawled-document"])
+def test_an_unreadable_standards_file_fails_naming_it_with_a_make_it_readable_remedy(
+        capsys, seed, tmp_path, monkeypatch, files, blocked, remedy):
+    healthy(seed)
+    write(tmp_path, "docs/rules.md", raw="rules\n")
+    write_files(tmp_path, files)
+    unreadable(monkeypatch, "%s/%s" % (tmp_path, blocked))
+
+    run = orch_doctor(capsys, seed, tmp_path, "--env")
+
+    assert line_of(run, "FAIL  could not read") == "\n".join([
+        "FAIL  could not read %s/%s" % (tmp_path, blocked), INDENT + remedy, SETUP_REMEDY]) + "\n"
+    assert run.code == 1
+
+
 GLOSSARY_REMEDY = (INDENT + 'write each entry as a **Term**: line, e.g. "**Doctor**: the'
                    ' diagnostic command." (optionally after a "- " bullet)')
 

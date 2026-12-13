@@ -4,7 +4,8 @@ record it returns - the declaration (replacing the crawl, in its order,
 wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
 a checkout with nothing to crawl, every declared-entry refusal and the
-no-entries rejection, a rejection coming back as a value rather than a death.
+no-entries rejection, a root file or hop-1 document that cannot be read
+rejected naming it, a rejection coming back as a value rather than a death.
 Last, the import graph, checked by what a fresh interpreter prints and the
 modules it leaves loaded: the Standards module and doctor's loading without
 the review noun, and doctor's Standards check running without it. The other
@@ -17,7 +18,7 @@ import os
 
 import pytest
 
-from conftest import fresh_loaded, unreadable, write
+from conftest import fresh_loaded, read_once, unreadable, write, write_files
 from orch.standards import Rejected, Resolution, standards_resolution
 
 
@@ -104,6 +105,62 @@ def test_an_entry_whose_heading_file_cannot_be_read_is_rejected_naming_the_faile
         "CONTRIBUTING.md", [], Rejected(
             "docs/h.md#Develop",
             "Standards entry `docs/h.md#Develop`: could not read %s/docs/h.md" % tmp_path))
+
+
+# The root files' declarations: CLAUDE.md's and CODING_STANDARDS.md's list
+# docs/rules.md, AGENTS.md's and CONTRIBUTING.md's docs/more.md.
+DECLARES = "Standards: `docs/rules.md`\n"
+DECLARES_MORE = "Standards: `docs/more.md`\n"
+UNDECLARED = "# root\nNo declaration here.\n"
+
+
+@pytest.mark.parametrize("files, blocked, declared_in, paths, unread", [
+    ({"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE}, "CLAUDE.md", "CLAUDE.md", [],
+     "CLAUDE.md"),
+    ({"CLAUDE.md": UNDECLARED, "AGENTS.md": DECLARES_MORE}, "AGENTS.md", "AGENTS.md", [],
+     "AGENTS.md"),
+    ({"CLAUDE.md": DECLARES, "AGENTS.md": DECLARES_MORE}, "AGENTS.md", "CLAUDE.md",
+     ["docs/rules.md"], None),
+    ({"CODING_STANDARDS.md": DECLARES, "CONTRIBUTING.md": DECLARES_MORE}, "CODING_STANDARDS.md",
+     "CODING_STANDARDS.md", [], "CODING_STANDARDS.md"),
+    ({"CODING_STANDARDS.md": UNDECLARED, "CONTRIBUTING.md": DECLARES_MORE}, "CONTRIBUTING.md",
+     "CONTRIBUTING.md", [], "CONTRIBUTING.md"),
+], ids=["claude-declaring", "agents-after-undeclared-claude", "agents-after-declaring-claude",
+        "coding-standards-declaring", "contributing-after-undeclared-coding-standards"])
+def test_an_unreadable_root_file_met_by_the_declaration_search_rejects_it_with_no_fallback(
+        tmp_path, monkeypatch, files, blocked, declared_in, paths, unread):
+    write(tmp_path, "docs/rules.md", raw="rules\n")
+    write(tmp_path, "docs/more.md", raw="more\n")
+    write_files(tmp_path, files)
+    unreadable(monkeypatch, "%s/%s" % (tmp_path, blocked))
+
+    rejected = None if unread is None else Rejected(
+        None, "could not read %s/%s" % (tmp_path, unread), unreadable=unread)
+    assert standards_resolution(str(tmp_path)) == Resolution(declared_in, paths, rejected)
+
+
+@pytest.mark.parametrize("blocked", [["docs/a.md"], ["docs/b.md", "docs/a.md"]],
+                         ids=["one", "two-naming-the-first-in-crawl-order"])
+def test_an_unreadable_hop_1_document_rejects_the_crawl_naming_the_first_met(
+        tmp_path, monkeypatch, blocked):
+    write(tmp_path, "CLAUDE.md", "See `docs/a.md` and `docs/b.md`.")
+    write(tmp_path, "docs/a.md", "Then `docs/c.md`.")
+    write(tmp_path, "docs/b.md", "Then `docs/c.md`.")
+    write(tmp_path, "docs/c.md", raw="")
+    unreadable(monkeypatch, *("%s/%s" % (tmp_path, path) for path in blocked))
+
+    assert standards_resolution(str(tmp_path)) == Resolution(
+        "", [], Rejected(None, "could not read %s/docs/a.md" % tmp_path, unreadable="docs/a.md"))
+
+
+def test_a_root_file_made_unreadable_after_the_declaration_search_rejects_the_crawl(
+        tmp_path, monkeypatch):
+    write(tmp_path, "docs/rules.md", raw="rules\n")
+    write(tmp_path, "CLAUDE.md", "See `docs/rules.md`.")
+    read_once(monkeypatch, "%s/CLAUDE.md" % tmp_path, "orch.standards")
+
+    assert standards_resolution(str(tmp_path)) == Resolution(
+        "", [], Rejected(None, "could not read %s/CLAUDE.md" % tmp_path, unreadable="CLAUDE.md"))
 
 
 def test_a_declaration_with_no_backticked_entries_is_rejected_at_no_entry(tmp_path):
