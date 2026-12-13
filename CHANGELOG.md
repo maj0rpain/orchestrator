@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.213
+
+The Bash guard now denies a `pkill`, `pgrep` or plain stdin read written on the backslash-continuation line of a `<<` line, or after a quote the `<<` line leaves open, such as `cat <<EOF \` followed by ` && pkill -f server`: its command walker, like the docs linter's shell-code scanner, starts a heredoc's body only after the `<<`'s command line ends, as bash does. The scanner reads that continuation line as code, so the early-exit-pipe rule sees a `head` there, and the code after the terminator gets no spurious continuation lead and is marked top-level.
+
 ## 7.3.212
 
 A `gh` missing from the PATH, or present but not executable, no longer ends an orch command in a Python traceback: it is a gh failure like any other, so a command that dies prints `orch: gh could not <what>: gh could not be started (<reason>); run orch.sh doctor`, and the commands documented as never failing, such as `orch.sh default-branch`, fall back as documented.
