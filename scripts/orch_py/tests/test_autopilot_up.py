@@ -226,7 +226,7 @@ def test_the_image_is_built_then_the_up_runs_without_building(tmp_path, up, argv
 
     _, _, _, calls = up(*argv)
 
-    assert [argv for argv in argvs(calls) if " build" in argv or " up " in argv] == [
+    assert [call for call in argvs(calls) if " build" in call or " up " in call] == [
         build, "compose --env-file .env up -d"]
 
 
