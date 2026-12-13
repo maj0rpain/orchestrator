@@ -26,7 +26,7 @@ import pytest
 
 from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
                       orch_autopilot, proc_add, unreadable)
-from orch import autopilot
+from orch import autopilot, liveness
 from orch.common import file_write
 from orch.gh_fake import FakeGh
 from orch.repo import RepoPin
@@ -38,6 +38,10 @@ NOW = 1780315200
 API_LIMIT = "API rate limit exceeded for user ID 1."
 # A live session's pid, its process started at START, as this process's is.
 LIVE_PID = 4242
+# The pid of the fake starter's first child, and the start time the fake
+# /proc gives each child.
+CHILD_PID = 60000
+CHILD_START = "515151"
 
 
 class ClaimListingCountingGh(FakeGh):
@@ -60,15 +64,22 @@ class ClaimListingCountingGh(FakeGh):
 
 
 class Child:
-    """A child the fake starter ran to its end: wait() gives its exit, and
-    whether it was waited for is kept."""
+    """A child the fake starter ran to its end, as process <pid>: wait()
+    gives its exit, and whether it was waited for is kept, with the text of
+    the file at <watched> as wait() found it (None when there was none)."""
 
-    def __init__(self, code):
+    def __init__(self, code, pid, watched=None):
         self.code = code
+        self.pid = pid
+        self.watched = watched
         self.waited = False
+        self.watched_at_wait = None
 
     def wait(self):
         self.waited = True
+        if self.watched is not None and os.path.isfile(self.watched):
+            with open(self.watched) as f:
+                self.watched_at_wait = f.read()
         return self.code
 
 
@@ -85,21 +96,33 @@ class Children:
     (REDO_TO), and `autopilot run <issue>` does nothing. A noun in <notes>
     writes that to its stderr and succeeds; one in <fails> writes its stderr
     there and exits 1 instead; one in <unstartable> cannot be started at
-    all."""
+    all. Each child started is a process of its own, CHILD_PID up, added to
+    the fake /proc <proc> as started at CHILD_START - but for a noun in
+    <timeless>, whose start time cannot be read. An `autopilot run
+    <issue>` child watches its issue's tick record, kept as wait() finds
+    it."""
 
-    def __init__(self):
+    def __init__(self, proc):
+        self.proc = proc
         self.calls = []
         self.started = []
         self.notes = {}
         self.fails = {}
         self.unstartable = set()
+        self.timeless = set()
 
     def __call__(self, argv, **how):
         self.calls.append((list(argv), how))
         noun = argv[1]
         if noun in self.unstartable:
             raise FileNotFoundError(2, "No such file or directory", argv[0])
-        child = Child(0)
+        pid = CHILD_PID + len(self.started)
+        if noun not in self.timeless:
+            proc_add(self.proc, pid, CHILD_START)
+        watched = None
+        if noun == "autopilot":
+            watched = os.path.join(liveness.run_dir(how["cwd"]), argv[3] + ".tick")
+        child = Child(0, pid, watched)
         self.started.append(child)
         if noun in self.fails:
             how["stderr"].write(self.fails[noun].encode())
@@ -143,7 +166,7 @@ class Ticker:
                     "ORCH_HOST_ID": "this-host"}
         self.clock = lambda: NOW
         self.gh = None
-        self.children = Children()
+        self.children = Children(proc)
         self.stamp(NOW)
 
     def set(self, name, value):

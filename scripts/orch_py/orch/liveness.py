@@ -3,9 +3,10 @@ behind a record - an autopilot flow's claim held by this clone, a watch - is
 still running.
 
 It owns the main checkout's autopilot run/ layout (run/<issue>.pid, the run
-record; run/<issue>.tick, the tick's record; run/<issue>.hit, the hit
-file: the reset of a GitHub API rate limit a session hit; and
-run/<issue>.stop, the stop record: the landed record of a tick's stop, kept
+record; run/<issue>.tick, the tick record: the tick's from the claim until
+the tick starts the run, then the run's until its run record replaces it;
+run/<issue>.hit, the hit file: the reset of a GitHub API rate limit a
+session hit; and run/<issue>.stop, the stop record: the landed record of a tick's stop, kept
 across ticks so a retried stop resumes), the record format,
 `<pid> <start-time>`, which the deleted bash liveness.sh wrote too, and the
 start-time reader: field 22 of /proc/<pid>/stat under ORCH_PROC_DIR (default
@@ -147,8 +148,13 @@ def _issue_file(main: str, issue: str, kind: str) -> str:
 def tick_begin(main: Optional[str], issue: str, pid: int, env: Mapping[str, str]) -> None:
     """Right after a tick takes a claim, writes the process <pid>'s record
     as issue <issue>'s tick record under the main checkout <main> (None when
-    it cannot be read), over an older one. A failed write warns and carries
-    on: with no record, the claim's process counts as gone. Any stop record
+    it cannot be read), over an older one; once the tick has started the
+    issue's run, it is called again with the run's pid (autopilot's
+    spawn_run), so the record names the run until run_begin replaces it. A
+    rewrite landing after run_begin leaves a tick record of the run's own
+    process, which the run record outranks. A failed write warns and carries
+    on, leaving any older record: with no record, the claim's process counts
+    as gone. Any stop record
     the issue still has is removed first (stop_forget), so a record left by
     an earlier claim never applies to this one."""
     if main is not None:
