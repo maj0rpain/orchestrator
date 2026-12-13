@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.3.219
+
+A handoff comment edited in the GitHub web UI, which GitHub stores with CRLF
+line ends, now reads exactly as its LF twin: `phase advance`, `handoff
+validate` and doctor no longer report every required section missing,
+`handoff section` prints the section with no CR on its lines, and `autopilot
+rounds` and `autopilot budget` read the plan comment's `## Autopilot` block
+instead of dying. A CRLF handoff file on disk, a review record's `## Terminal
+state` and the review noun's `## Filed` entries read the same way. One parser
+now splits, CR-strips and fence-scans the text once, so a handoff report is
+one pass over the handoff rather than several per heading. The fetched copy
+of a handoff comment stays the comment's body byte for byte.
+
 ## 7.3.218
 
 The Bash hook now reads bash's ANSI-C quoting, `$'...'`, as one quoted span in which a backslash escapes the next character, at top level and inside `$(...)` and backtick substitutions. A `pgrep` word in a message such as `git commit -m $'Don\'t poll with pgrep'` is no longer denied, and a real `pkill` after a `$'...'` span holding `\'` is no longer hidden from the poll deny or the stdin-reader deny.
