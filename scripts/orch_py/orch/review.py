@@ -39,7 +39,7 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
 
 from orch.common import (canonical_number, die, int_as_test_reads, lines_print, list_join,
-                         plain_number, read_raw, rm_f_or_die, stdout_write, warn)
+                         plain_number, read_existing_or_die, rm_f_or_die, stdout_write, warn)
 from orch.branch import discard_own_branch_work
 from orch.checkout import checkout_branch_or_rebasing, checkout_kind
 from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate, ci_wait
@@ -368,10 +368,13 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
     implement handoff's Deviations, then `## Known items`: Waiting to be
     filed from each record numbered above the boundary, Filed from each at or
     below it, tagged with its #<n> where it leads with one, and the plan's
-    Rejected alternatives. A heading with no entry reads None. Every refusal
-    comes before the write, and the file is built aside and moved into
-    place, so a refused run leaves <path> as it was. The handoffs are read
-    through this session's adapter: comments in an autopilot flow."""
+    Rejected alternatives. A heading with no entry reads None. A handoff or
+    a review record that cannot be read - unreadable, or gone after the
+    store fetched it or the directory listed it - dies `could not read
+    <path>`, never read as empty. Every refusal and every read comes before
+    the write, and the file is built aside and moved into place, so a
+    refused run leaves <path> as it was. The handoffs are read through this
+    session's adapter: comments in an autopilot flow."""
     require_state(flow_state_file(call.root), call.env)
     if len(args) != 2:
         die("usage: orch.sh review known-items <path> <loop boundary>")
@@ -382,8 +385,8 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
     store = handoff_store(call.env, call.root, call.gh_of)
     implement_path, plan_path = store.read_many(
         [handoff_file_for("review"), handoff_file_for("spec")], "")
-    implement = read_raw(implement_path) or ""
-    plan = read_raw(plan_path) or ""
+    implement = read_existing_or_die(implement_path)
+    plan = read_existing_or_die(plan_path)
 
     deviations = section_entries_append(implement, "## Deviations")
     waiting = filed = ""
@@ -394,7 +397,7 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
         if not match:
             continue
         n = match.group(1)
-        text = read_raw(os.path.join(directory, name)) or ""
+        text = read_existing_or_die(os.path.join(directory, name))
         if int(n, 10) > int(boundary, 10):
             waiting += section_entries_append(text, "## Waiting to be filed",
                                               "waiting to be filed, iteration " + n)

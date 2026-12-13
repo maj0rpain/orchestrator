@@ -93,7 +93,7 @@ def test_a_major_is_filed_under_its_labels_its_body_rendered_and_its_number_alon
 def test_the_finding_filed_is_the_text_its_emptiness_check_read(
         root, seed, filing, finding, parts, monkeypatch, capsys):
     seed.next_issue(19)
-    read_once(monkeypatch, finding, "orch.common", "orch.review")
+    read_once(monkeypatch, finding, "orch.common")
 
     assert orch_review(seed, root, "file", "major", "T", *parts) == 0
     assert capsys.readouterr() == ("19\n", "")
