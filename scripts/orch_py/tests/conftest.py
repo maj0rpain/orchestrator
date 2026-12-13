@@ -615,6 +615,13 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(target))
 
 
+
+def plant_raising_modules(directory):
+    """An orch.py and a json.py in <directory>, each raising on import: a run
+    from <directory> that imports either from there dies of it."""
+    for name in ("orch.py", "json.py"):
+        (Path(directory) / name).write_text('raise RuntimeError("shadowed by %s")\n' % name)
+
 @pytest.fixture
 def hook_env(tmp_path):
     """A hook's environment, as orch.hooks hands it to a hook's main: TMPDIR,

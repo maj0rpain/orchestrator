@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (agy_event, agy_read, agy_tool_call, ask_payload, bash_event, both_markers,
-                      edit_event, hook_marker, prompt_event, skill_event,
-                      start_event, stop_payload)
+                      edit_event, hook_marker, plant_raising_modules, prompt_event,
+                      skill_event, start_event, stop_payload)
 from hook import main as hook_main
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -77,6 +77,17 @@ def test_the_session_start_line_deletes_both_markers(tmp_path):
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
+
+
+def test_with_pythonsafepath_set_the_session_start_line_still_deletes_both_markers(tmp_path):
+    markers = both_markers(tmp_path, "e2")
+    plant_raising_modules(tmp_path)
+    payload = start_event("clear", "e2")
+
+    answer = run_line(command_of("session_start"), payload, tmp_path,
+                      env={"PYTHONSAFEPATH": "1"})
+
+    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_repo):
     hook_marker(tmp_path, "grilling", "e3").write_text("")

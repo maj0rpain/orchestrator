@@ -11,7 +11,7 @@ import pytest
 
 from conftest import (GENERIC_REMEDY, NOT_IN_A_REPOSITORY, PACKAGE_ROOT, died_of,
                       foreign_imports, fresh_loaded, git_repo, needs_stdlib_module_names,
-                      outcome)
+                      outcome, plant_raising_modules)
 from orch import cli, route, state
 from orch.git import FakeGit, Git
 from orch.help import HELP
@@ -248,6 +248,27 @@ def test_standalone_entry_scripts_import_only_the_standard_library_and_orch():
     ]
     assert foreign_imports(entries) == {}
 
+
+
+def entry_help(cwd, **env):
+    """The entry script run as orch.sh runs it, `python3 -S orch_entry.py
+    help`, in <cwd>, with <env> added to an environment holding no
+    PYTHONSAFEPATH: its stdout, stderr and exit status."""
+    base = {k: v for k, v in os.environ.items() if k != "PYTHONSAFEPATH"}
+    run = subprocess.run(
+        [sys.executable, "-S", str(ENTRY_SCRIPT), "help"],
+        cwd=str(cwd), env=dict(base, HOME=str(cwd), PYTHONDONTWRITEBYTECODE="1", **env),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        universal_newlines=True, timeout=30,
+    )
+    return run.stdout, run.stderr, run.returncode
+
+
+def test_with_pythonsafepath_set_help_runs_as_without_it_shadowed_by_nothing(tmp_path):
+    git_repo(tmp_path)
+    plant_raising_modules(tmp_path)
+
+    assert entry_help(tmp_path, PYTHONSAFEPATH="1") == entry_help(tmp_path) == (HELP, "", 0)
 
 def into_a_closed_pipe(cwd, *call):
     """The entry script run with <call> in <cwd>, as orch.sh runs it, its
