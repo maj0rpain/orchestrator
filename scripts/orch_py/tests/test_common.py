@@ -13,7 +13,7 @@ import pytest
 from conftest import died_of, files_under, unreadable
 from orch.common import (canonical_number, capture, file_write, int_as_test_reads,
                          move_files_aside, read_existing_or_die, read_or_die, read_raw,
-                         require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
+                         read_text_or_die, require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
 from orch.git import FakeGit, GitFailure
 
 
@@ -245,6 +245,27 @@ def test_read_existing_or_die_dies_with_the_exit_code_it_is_given(tmp_path, caps
 
     assert died_of(capsys, lambda: read_existing_or_die(str(path), code=2)) == (
         2, "", "orch: could not read %s\n" % path)
+
+
+def test_read_text_or_die_returns_a_file_s_text_its_trailing_newlines_dropped(tmp_path):
+    path = tmp_path / "file"
+    path.write_text("first\nsecond\n\n")
+
+    assert read_text_or_die(str(path)) == "first\nsecond"
+
+
+def test_read_text_or_die_answers_none_for_a_missing_file(tmp_path):
+    assert read_text_or_die(str(tmp_path / "nowhere")) is None
+
+
+def test_read_text_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path, capsys,
+                                                                           monkeypatch):
+    path = tmp_path / "file"
+    path.write_text("text\n")
+    unreadable(monkeypatch, str(path))
+
+    assert died_of(capsys, lambda: read_text_or_die(str(path))) == (
+        1, "", "orch: could not read %s\n" % path)
 
 
 # --- the raising removal --------------------------------------------------------
