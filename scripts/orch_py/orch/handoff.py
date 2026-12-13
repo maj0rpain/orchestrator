@@ -201,13 +201,17 @@ def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str
     is checked, and required, in an autopilot session or when <autopilot> is
     `autopilot`. A name no row consumes is no lines and status 1, after an
     `orch: unknown handoff file` line on stderr - never a death. The file is
-    read once; one that cannot be read reads as empty."""
+    read once: one that cannot be read is the one line `FAIL could not read
+    <path>` and status 2, no section or autopilot block checked, while an
+    empty one reports its sections as any other."""
     base = name or os.path.basename(path)
     required = _required_sections(base, state_file)
     if required is None:
         warn("unknown handoff file: " + base)
         return [], 1
-    text = read_raw(path) or ""
+    text = read_raw(path)
+    if text is None:
+        return ["FAIL could not read " + path], 2
     lines = []
     for heading in required:
         if section_count(text, heading) == 0:
@@ -229,8 +233,9 @@ def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: s
     """Checks the handoff at <path> and relays the verdict on stdout in the
     aligned `ok    ` / `FAIL  ` form, as bash's handoff_check did: every
     FAIL line, and the ok lines too when <show_ok> is `ok`. A missing file
-    is one FAIL line and status 2, an invalid one status 1, a valid one 0.
-    It never dies - the status is the verdict. <name> and <autopilot> are
+    is one FAIL line and status 2, as is one that cannot be read (`FAIL
+    could not read <path>`); an invalid one status 1, a valid one 0. It
+    never dies - the status is the verdict. <name> and <autopilot> are
     handoff_report's."""
     if not os.path.isfile(path):
         stdout_write("FAIL  handoff not found: %s\n" % path)
@@ -312,10 +317,11 @@ def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple
 def handoff_comment_body(name: str, path: str) -> Iterator[str]:
     """Yields the path of a temp file holding the body of a handoff comment,
     <name>'s marker then the file at <path>, already validated, and removes
-    it on exit, as bash's handoff_comment_body did. Dies when the temp file
-    cannot be made or written."""
+    it on exit, as bash's handoff_comment_body did. Dies `could not read
+    <path>` when that file cannot be read, before the temp file is written,
+    and dies when the temp file cannot be made or written."""
     unmade = "could not create a temp file for the handoff comment"
-    with temp_text_file(marked_comment_write("handoff", name) + (read_raw(path) or ""),
+    with temp_text_file(marked_comment_write("handoff", name) + read_existing_or_die(path),
                         unmade, unmade) as body:
         yield body
 
@@ -333,7 +339,8 @@ def handoff_comment_post(gh, issue: str, name: str, path: str) -> bool:
     handoff_comment_post did - the newest tagged comment is the handoff,
     so a post never edits an earlier one. False, after `orch: gh could not
     post the <name> handoff on issue #<issue>: <reason>` on stderr, when the
-    post fails. The temp body is removed on every path."""
+    post fails. Dies `could not read <path>`, posting nothing, when the file
+    cannot be read. The temp body is removed on every path."""
     with handoff_comment_body(name, path) as body:
         try:
             gh.issue_comment(recorded_number(issue), body)
@@ -349,7 +356,9 @@ def handoff_comment_post_url(gh, issue: str, name: str, path: str) -> Optional[s
     handoff_comment_post_url did, `autopilot start` its one caller: the
     posted comment's URL, "" where gh printed none. None, after `orch: gh
     could not post the <name> handoff on issue #<issue>: <reason>` on
-    stderr, when the post fails. The temp body is removed on every path."""
+    stderr, when the post fails. Dies `could not read <path>`, posting
+    nothing, when the file cannot be read. The temp body is removed on every
+    path."""
     with handoff_comment_body(name, path) as body:
         try:
             return gh.issue_comment_url(int(issue), body)

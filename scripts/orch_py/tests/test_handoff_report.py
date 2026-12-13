@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import died_of
+from conftest import died_of, unreadable
 from orch.handoff import handoff_check, handoff_report, handoff_required
 
 GOLDEN = Path(__file__).resolve().parent / "handoff_report"
@@ -71,6 +71,27 @@ def test_handoff_check_of_a_missing_file_is_one_fail_line_and_status_2(tmp_path,
 
     assert (capsys.readouterr(), status) == (
         ("FAIL  handoff not found: %s\n" % missing, ""), 2)
+
+
+def test_handoff_check_of_an_unreadable_handoff_is_one_fail_line_and_status_2(
+        tmp_path, monkeypatch, capsys):
+    plan = tmp_path / "01-plan.md"
+    plan.write_text(case_handoff("autopilot-good").read_text())
+    unreadable(monkeypatch, str(plan))
+
+    status = handoff_check(str(plan), str(tmp_path / "state.json"), {}, autopilot="autopilot")
+
+    assert (capsys.readouterr(), status) == (("FAIL  could not read %s\n" % plan, ""), 2)
+
+
+def test_handoff_check_of_an_empty_handoff_reports_its_missing_sections(tmp_path, capsys):
+    spec = tmp_path / "02-spec.md"
+    spec.write_text("")
+
+    status = handoff_check(str(spec), str(tmp_path / "state.json"), {})
+
+    assert (capsys.readouterr().out, status) == (
+        "FAIL  missing section: ## Spec issue\nFAIL  missing section: ## Host fallbacks\n", 1)
 
 
 def test_handoff_check_of_an_unknown_handoff_name_fails_without_dying(capsys):

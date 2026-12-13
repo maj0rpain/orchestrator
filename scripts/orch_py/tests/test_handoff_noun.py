@@ -15,7 +15,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, gone_after_check,
-                      hold_flow, lines, marker_of, snapshot, state_json, unreadable, write)
+                      hold_flow, lines, marker_of, read_once, snapshot, state_json, unreadable,
+                      write)
 from orch import handoff
 from orch.flow_state import STATE_UNREADABLE_MSG
 from orch.git import FakeGit
@@ -194,6 +195,16 @@ def test_validate_of_a_file_that_does_not_exist_is_one_fail_line_and_exit_1(root
 
     assert orch_handoff(root, seed, "validate", str(missing)) == 1
     assert capsys.readouterr() == ("FAIL  handoff not found: %s\n" % missing, "")
+
+
+def test_validate_of_an_unreadable_file_is_one_fail_line_and_exit_1(
+        root, seed, capsys, monkeypatch):
+    hold_flow(root, phase="implement", host_fallbacks=True)
+    path = handoff_file(root, "02-spec.md", SPEC)
+    unreadable(monkeypatch, str(path))
+
+    assert orch_handoff(root, seed, "validate", str(path)) == 1
+    assert capsys.readouterr() == ("FAIL  could not read %s\n" % path, "")
 
 
 def test_validate_with_no_state_file_passes_and_requires_host_fallbacks(root, seed, capsys):
@@ -380,6 +391,20 @@ def test_post_of_an_invalid_handoff_prints_its_fail_lines_and_posts_nothing(
         root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
         1, "FAIL  missing section: ## Autopilot\n",
         "orch: handoff %s is not valid - nothing posted\n" % path)
+    assert snapshot(seed.store) == before
+
+
+def test_post_of_a_handoff_unreadable_after_validation_dies_posting_nothing(
+        root, seed, capsys, tmp_path, monkeypatch):
+    flow_state(root, "spec", 7)
+    on_issue(seed)
+    before = snapshot(seed.store)
+    path = write(tmp_path, "draft.md", raw=PLAN)
+    read_once(monkeypatch, str(path), "orch.handoff", "orch.common")
+
+    assert died_of(capsys, lambda: orch_handoff(
+        root, seed, "post", "01-plan", str(path), env=AUTOPILOT)) == (
+        1, "", "orch: could not read %s\n" % path)
     assert snapshot(seed.store) == before
 
 
