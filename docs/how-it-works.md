@@ -485,7 +485,9 @@ changes, since the build context is the working tree. After a project's rebuild
 succeeds, the script removes the image the project used before (the one its tag
 named and the one its container ran), never forced: Docker's refusal, for an
 image another container still uses, is a `warning:` on stderr and changes
-neither the summary line nor the exit status. It never prunes the build cache or
+neither the summary line nor the exit status. An old image Docker already
+removed itself, as the up does on Docker's containerd image store, is skipped
+without a removal or a warning. It never prunes the build cache or
 other images, which your own Docker builds share. To reclaim that space by hand,
 run `docker builder prune` (build cache) and `docker image prune` (dangling
 images, including those left by rebuilds before this change). A recreated
