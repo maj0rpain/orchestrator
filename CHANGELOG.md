@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.204
+
+A root CLAUDE.md, AGENTS.md, CODING_STANDARDS.md or CONTRIBUTING.md, or a
+document the Standards crawl reads, that exists but cannot be read now stops
+the Standards resolution with `could not read <path>`, instead of being read
+as an empty file and silently falling back to the next root file or the crawl.
+`orch.sh review standards` dies with that message, and doctor's Standards
+declaration check FAILs with it and a remedy to make the file readable.
+
+The two tests of `review known-items` for an unreadable handoff and an unreadable review record are folded into one test, parametrized over the implement handoff, the plan handoff and the first review record.
+
 ## 7.3.203
 
 Internal cleanup, with no change to any output, message or exit code. The
