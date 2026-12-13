@@ -572,7 +572,7 @@ class Verification:
     def stop(self, args: List[str]) -> int:
         if len(args) != 1 or not args[0]:
             die(STOP_USAGE)
-        checkout = args[0][:-1] if args[0].endswith("/") else args[0]
+        checkout = checkout_named(self.git, args[0])
         self.begin()
         named: Dict[RunRecord, str] = {}
         names = sorted(os.listdir(self.store)) if os.path.isdir(self.store) else []
@@ -595,6 +595,21 @@ class Verification:
             else:
                 record.remove()
         return code
+
+
+def checkout_named(git, path: str) -> str:
+    """The checkout root the stop argument <path> names, in the form a run
+    records its root in: <path> made absolute against the call's own working
+    directory, never the git adapter <git>'s, then the top level git reads
+    for it when it is inside a checkout, else its physical path - a removed
+    checkout's included. Dies when <path> cannot be made absolute: a
+    relative one when the working directory cannot be read."""
+    try:
+        absolute = os.path.abspath(path)
+    except OSError as error:
+        die("cannot make %s an absolute path: the working directory cannot be read (%s) - %s"
+            % (path, error.strerror, STOP_USAGE))
+    return git.toplevel_at(absolute) or os.path.realpath(absolute)
 
 
 def run(argv: List[str], root: str, git=None,

@@ -331,6 +331,90 @@ def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
     assert records(repo) == sorted([other.name, finished.name])
 
 
+# A watch interval no test outlasts, so the orphan sweep or a stop, never the
+# runner's own checkout watch, is what stops a run in a removed checkout.
+UNWATCHED = {"ORCH_VERIFICATION_WATCH": "600"}
+
+
+def side_runs(capsys, repo, side, tmp_path, **knobs):
+    """Live runs, under <knobs>, in the side checkout, in its ticket worktree
+    and in the main checkout <repo>: their records, in that order."""
+    side_root, ticket = side
+    return [started(capsys, root, tmp_path, gated(tmp_path, "echo %s" % name), at=repo, **knobs)
+            for name, root in (("side", side_root), ("ticket", ticket), ("main", repo))]
+
+
+def stopped(repo, runs, checkout):
+    """`verification stop <checkout>` in <repo> with the records <runs>
+    live: its exit code, whether each run's group is gone, and the records
+    left."""
+    groups = [group_of(record) for record in runs]
+    code = verify(repo, "stop", checkout)
+    return code, [gone(group) for group in groups], records(repo)
+
+
+def side_stopped(runs):
+    """What stopped gives when the side checkout's run and its ticket
+    worktree's run of side_runs' <runs> are stopped and the main checkout's
+    is left."""
+    return 0, [True, True, False], [runs[2].name]
+
+
+def test_stop_of_a_relative_dot_stops_the_checkout_the_call_runs_in(
+        repo, side, tmp_path, capsys, monkeypatch):
+    runs = side_runs(capsys, repo, side, tmp_path)
+    monkeypatch.chdir(side[0])
+
+    assert stopped(repo, runs, ".") == side_stopped(runs)
+
+
+def test_stop_of_a_folder_inside_a_checkout_stops_that_checkout(repo, side, tmp_path, capsys):
+    runs = side_runs(capsys, repo, side, tmp_path)
+    folder = side[0] / "docs"
+    folder.mkdir()
+
+    assert stopped(repo, runs, str(folder)) == side_stopped(runs)
+
+
+def test_stop_through_a_symlinked_directory_stops_the_checkout_it_leads_to(
+        repo, side, tmp_path, capsys):
+    runs = side_runs(capsys, repo, side, tmp_path)
+    link = tmp_path / "link"
+    link.symlink_to(side[0])
+
+    assert stopped(repo, runs, str(link)) == side_stopped(runs)
+
+
+def test_stop_of_a_path_with_a_doubled_trailing_slash_stops_that_checkout(
+        repo, side, tmp_path, capsys):
+    runs = side_runs(capsys, repo, side, tmp_path)
+
+    assert stopped(repo, runs, str(side[0]) + "//") == side_stopped(runs)
+
+
+def test_stop_of_a_removed_checkout_stops_the_runs_recorded_for_it(repo, side, tmp_path, capsys):
+    runs = side_runs(capsys, repo, side, tmp_path, **UNWATCHED)
+    shutil.rmtree(str(side[0]))
+
+    assert stopped(repo, runs, str(side[0])) == side_stopped(runs)
+
+
+def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_nothing(
+        repo, side, tmp_path, capsys, monkeypatch):
+    runs = side_runs(capsys, repo, side, tmp_path)
+    removed = tmp_path / "removed"
+    removed.mkdir()
+    monkeypatch.chdir(removed)
+    removed.rmdir()
+
+    outcome = stopped(repo, runs, ".")
+
+    assert (outcome, capsys.readouterr().err) == (
+        (1, [False, False, False], sorted(record.name for record in runs)),
+        "orch: cannot make . an absolute path: the working directory cannot be read"
+        " (No such file or directory) - usage: orch.sh verification stop <checkout>\n")
+
+
 def test_stop_with_no_live_run_is_a_no_op(refusing_repo, capsys):
     assert (verify(refusing_repo, "stop", str(refusing_repo)), records(refusing_repo)) == (0, [])
 
@@ -379,14 +463,9 @@ def test_a_stale_live_run_whose_group_survives_the_kill_is_refused(
            " - stop it by hand\n" % group)
     assert (records(repo), starts(tmp_path)) == ([record.name], 1)
 
-# A watch interval no test outlasts, so the orphan sweep, never the runner's own
-# checkout watch, is what stops a run in a removed checkout.
-SWEPT_FIRST = {"ORCH_VERIFICATION_WATCH": "600"}
-
-
 def test_the_orphan_sweep_stops_a_live_run_in_a_removed_checkout_and_drops_its_record(
         repo, wt, tmp_path, capsys):
-    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **SWEPT_FIRST))
+    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **UNWATCHED))
     git(repo, "worktree", "remove", "--force", str(wt))
 
     code = verify(repo, "run", "true")
@@ -396,7 +475,7 @@ def test_the_orphan_sweep_stops_a_live_run_in_a_removed_checkout_and_drops_its_r
 
 def test_the_orphan_sweep_drops_a_record_whose_group_survives_the_kill_warning_of_it(
         repo, wt, tmp_path, capsys, monkeypatch):
-    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **SWEPT_FIRST))
+    group = group_of(started(capsys, wt, tmp_path, gated(tmp_path), at=repo, **UNWATCHED))
     git(repo, "worktree", "remove", "--force", str(wt))
     signalling_nothing_to(monkeypatch, group)
 
