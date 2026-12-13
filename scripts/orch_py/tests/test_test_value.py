@@ -23,9 +23,10 @@ def _load_analyzer():
 analyzer = _load_analyzer()
 
 
-def record(func, smells=(), file="tests/test_a.py"):
+def record(func, smells=(), file="tests/test_a.py", param_est=1):
     """A static record for the test function <func> of <file>, as
-    analyze_file_static gives one, with the static <smells>."""
+    analyze_file_static gives one, with the static <smells> and <param_est>
+    parametrize rows."""
     return {
         "file": file,
         "basename": file.rsplit("/", 1)[-1],
@@ -34,7 +35,7 @@ def record(func, smells=(), file="tests/test_a.py"):
         "start_line": 1,
         "end_line": 3,
         "loc": 3,
-        "param_est": 1,
+        "param_est": param_est,
         "has_py_subprocess": False,
         "has_subprocess": False,
         "has_sessions_dec": False,
@@ -94,7 +95,7 @@ def test_without_a_dynamic_pass_no_function_is_unmeasured_and_smells_list_it():
 
 def test_a_parametrized_function_is_scored_on_its_measured_rows_alone():
     by_func = scored_by_func(
-        [record("test_rows")],
+        [record("test_rows", param_est=2)],
         {"tests/test_a.py::test_rows[measured]": item(lines=(1, 2))})
     rows = by_func["test_rows"]
     assert (rows["not_measured"], rows["prod_lines"], rows["param_count"]) == (
