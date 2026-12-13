@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.230
+
+The planning-message hook no longer parses the payload of a Claude Code or
+Junie call that names no planning entry point: it scans the raw text first and
+returns before loading `json` and `re`, so most prompts and Skill calls start
+faster. Its entry-point patterns, and the quick-implementation hook's
+Antigravity one, are now built only once a prompt holds an entry point's name.
+Every hook result is unchanged.
+
 ## 7.3.229
 
 One `orch.sh doctor` run now asks each local answer once: it lists the
