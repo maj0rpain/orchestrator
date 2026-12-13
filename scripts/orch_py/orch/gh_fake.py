@@ -176,7 +176,7 @@ adapter's parser refuses PR #0 there:
                     none is set
   no_dependency_summary
                     issue numbers, one per line, whose dependency summary
-                    GitHub leaves off: adapter_issue_parent_open_blockers
+                    GitHub leaves off: adapter_issue_open_blockers
                     answers no blocker count for them
   user              the token owner read's answer (gh api user's JSON);
                     absent, {"login":"octo","id":4242}
@@ -1087,7 +1087,7 @@ class FakeGh:
         else:
             rows = [
                 IssueRow(n, _state(self.store, n), _title(self.store, n) or "",
-                         _labels(self.store, n))
+                         _labels(self.store, n), self._parent_of(n))
                 for n in self._labelled_open(label)
             ]
         real.labelled_limit_warn(self.env, len(rows), label)
@@ -1334,14 +1334,14 @@ class FakeGh:
         self._failing("adapter_issue_parent")
         return self._parent_of(n)
 
-    def issue_parent_open_blockers(self, n: int) -> Tuple[Optional[int], Optional[int]]:
-        """The stored parent, and the count of stored blockers still open -
-        None where no_dependency_summary lists n."""
-        self._failing("adapter_issue_parent_open_blockers")
-        parent = self._parent_of(n)
+    def issue_open_blockers(self, n: int) -> Optional[int]:
+        """The count of stored blockers still open - None where
+        no_dependency_summary lists n."""
+        self._failing("adapter_issue_open_blockers")
+        self._known(n)
         if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
-            return parent, None
-        return parent, self._open_count(n)
+            return None
+        return self._open_count(n)
 
     def _parent_of(self, n: int) -> Optional[int]:
         """The numerically first stored parent listing #n, or None."""
