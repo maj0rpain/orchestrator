@@ -1,5 +1,27 @@
 # Changelog
 
+## 7.3.228
+
+`orch.sh issue next` no longer makes one GitHub read of every open ticket only to skip it: its listing of the ready issues is now one paged GraphQL read carrying each issue's parent, so sub-issues are dropped before any per-issue read, and each issue left gets one read of its open-blocker count alone. The Next issue rule, the output and the exit codes are unchanged.
+
+## 7.3.227
+
+`orch.sh doctor`'s Junie checks now list the Junie logs once and read them
+newest first, stopping at the first log that names the checkout's session,
+so each log is read at most once per run instead of every log in full and
+the chosen log two or three times. The unrecognised-model check reuses the
+lines already read and finds each value's `Allowed LLM names` line in one
+scan. What the doctor reports is unchanged.
+
+## 7.3.226
+
+Sweeping finished side checkouts - `side-checkout add`, `side-checkout prune`
+and doctor's finished check - now reads the base setting and every branch's
+record once per sweep, not once per side checkout, and takes each checkout's
+branch from the worktree scan instead of running `git symbolic-ref` in it.
+`branch base-sha` reads its branch's record once, not twice. Verdicts, output
+and exit statuses are unchanged.
+
 ## 7.3.225
 
 The merged-PR backstop of `/orchestrator:finish` and the watcher's sweep now

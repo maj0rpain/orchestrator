@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
-from orch.branch_record import branch_record
+from orch.branch_record import BranchRecord, branch_record
 from orch.common import config_value_or_die, die, stdout_write
 from orch.gh import GhFailed, adapter_of
 from orch.git import Git, exit_on_failure
@@ -125,27 +125,24 @@ def base_branch_into(adapters: LookupAdapters) -> str:
     return base_in_effect(adapters.git, lambda: default_branch(adapters).name)
 
 
+def base_of_record(record: BranchRecord, in_effect: Callable[[], str]) -> str:
+    """The base branch the branch of <record>, a record already read,
+    belongs to: the base it records, else the base branch in effect now,
+    which the callable <in_effect> answers, asked only when no base is
+    recorded. The one home of that rule."""
+    return record.base if record.base is not None else in_effect()
+
+
 def recorded_base_into(adapters: LookupAdapters, branch: str) -> str:
-    """The base branch <branch> belongs to: recorded_base_of, the default
-    branch read by default_branch, through the lookup's adapters <adapters>
-    - the gh adapter made only when neither a recorded base nor the base
-    setting answers. Dies with `cannot read local git config` where git
-    cannot read the local config that records the base (branch_record),
-    and, when <branch> records no base, with `cannot read git config`
-    where git cannot read any scope of the config (base_setting)."""
-    return recorded_base_of(adapters.git, branch, lambda: default_branch(adapters).name)
-
-
-def recorded_base_of(git, branch: str, default: Callable[[], str]) -> str:
-    """The base branch <branch> belongs to: the one recorded for it, else
-    the base branch in effect now (base_in_effect), the default branch the
-    callable <default> answers - for a caller that already holds it, such
-    as a seeded default-branch memo, so the rule asks GitHub nothing of its
-    own."""
-    recorded = branch_record(git, branch).base
-    if recorded is not None:
-        return recorded
-    return base_in_effect(git, default)
+    """The base branch <branch> belongs to: base_of_record over its record,
+    else base_branch_into, through the lookup's adapters <adapters> - the
+    gh adapter made only when neither a recorded base nor the base setting
+    answers. Dies with `cannot read local git config` where git cannot read
+    the local config that records the base (branch_record), and, when
+    <branch> records no base, with `cannot read git config` where git
+    cannot read any scope of the config (base_setting)."""
+    return base_of_record(branch_record(adapters.git, branch),
+                          lambda: base_branch_into(adapters))
 
 
 def run_default_branch(argv: List[str], root: str, gh=None, git=None,

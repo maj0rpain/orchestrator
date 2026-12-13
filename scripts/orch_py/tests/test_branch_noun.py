@@ -14,9 +14,9 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, commit_of, committed, copied_origin,
-                      exclude_orchestrator, fake, git_of, hold_flow, origin_main_clone, outcome,
-                      record_base, run_git, state_json, tip)
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, VerdictReadCounting, commit_of, committed,
+                      copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
+                      origin_main_clone, outcome, record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
@@ -803,6 +803,18 @@ def test_with_neither_key_it_uses_the_base_setting_else_the_default_branch(
 
     assert (setting, base_sha(capsys, seed, sha_repo)) == (
         (0, commit_of(sha_repo, "refs/remotes/origin/uat") + "\n", ""), (0, branched + "\n", ""))
+
+
+def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys):
+    merge_base = "c" * 40
+    git = VerdictReadCounting(toplevel=ROOT,
+                              local_config=[("branch.%s.orchestrator-base" % QUICK, "main")])
+    git.seed("current_branch", answer=QUICK)
+    git.seed("ref_exists", "refs/remotes/origin/main", answer=True)
+    git.seed("merge_base", "HEAD", "refs/remotes/origin/main", answer=merge_base)
+
+    assert (orch(capsys, "base-sha", git=git), git.record_reads) == (
+        (0, merge_base + "\n", ""), 1)
 
 
 def test_a_detached_head_is_refused(sha_repo, seed, capsys):

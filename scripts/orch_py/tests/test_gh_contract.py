@@ -250,52 +250,84 @@ def test_an_issue_title_labels_read_that_does_not_parse_fails(fixture_gh, answer
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
-TITLED_JQ = ".[] | [.number, .state, .title, [.labels[].name]] | tojson"
+TITLED_ROWS_QUERY = (
+    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number state title"
+    " labels(first: 100) { nodes { name } } parent { number } } } } }"
+)
+TITLED_ROWS_JQ = ('.data.repository.issues.nodes[] | [.number, .state, .title,'
+                  ' [.labels.nodes[].name], .parent.number] | tojson')
 
 
-def titled_argv(label, limit="1000"):
-    return ["issue", "list", "--state", "open", "--label", label, "--search",
-            "sort:created-asc", "--limit", limit, "--json", "number,state,title,labels",
-            "--jq", TITLED_JQ]
+def titled_rows_argv(label="ready-for-agent"):
+    return ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+            "-f", "label=" + label, "-f", "query=" + TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
 
 
-def test_issues_titled_rows_reads_each_json_line(fixture_gh, capsys):
-    fixture_gh.reply(titled_argv("ready-for-agent"),
-                     '[7,"OPEN","First\\t tab",["ready-for-agent","bug"]]\n'
-                     '\n[12,"CLOSED","Second",[]]\n')
+def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_gh, capsys):
+    page_one = '[7,"OPEN","First\\t tab",["ready-for-agent","bug"],12]\n'
+    page_two = '[9,"CLOSED","Second",[],null]\n'
+    fixture_gh.reply(titled_rows_argv(), page_one + "\n" + page_two)
 
     assert real_gh(fixture_gh).issues_titled_rows("ready-for-agent") == [
-        IssueRow(7, "OPEN", "First\t tab", ["ready-for-agent", "bug"]),
-        IssueRow(12, "CLOSED", "Second", []),
+        IssueRow(7, "OPEN", "First\t tab", ["ready-for-agent", "bug"], 12),
+        IssueRow(9, "CLOSED", "Second", [], None),
     ]
     assert capsys.readouterr().err == ""
 
 
 @pytest.mark.parametrize("answer", [
     "x\n",
-    '[7,"OPEN","T"]\n',
-    '[7,"OPEN","T","bug"]\n',
-    '[true,"OPEN","T",[]]\n',
-    '[-1,"OPEN","T",[]]\n',
-], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
+    '[7,"OPEN","T",[]]\n',
+    '[7.5,"OPEN","T",[],null]\n',
+    '[true,"OPEN","T",[],null]\n',
+    '[-1,"OPEN","T",[],null]\n',
+    '[7,"OPEN",8,[],null]\n',
+    '[7,"OPEN","T","bug",null]\n',
+    '[7,"OPEN","T",[],"12"]\n',
+], ids=["not json", "short", "number not an integer", "number a boolean", "number negative",
+        "title not a string", "labels not a list", "parent neither integer nor null"])
 def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
-    fixture_gh.reply(titled_argv("ready-for-agent"), answer)
+    fixture_gh.reply(titled_rows_argv(), answer)
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_titled_rows("ready-for-agent")
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
-def test_a_titled_listing_at_the_issue_list_limit_warns(fixture_gh, capsys):
-    fixture_gh.reply(titled_argv("ready", "2"), '[1,"OPEN","A",[]]\n[2,"OPEN","B",[]]\n')
+def titled_lines(*numbers):
+    """The --jq answer for open issues <numbers>, each untitled, unlabelled
+    and parented by none."""
+    return "".join('[%d,"OPEN","",[],null]\n' % n for n in numbers)
 
-    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_titled_rows("ready")
 
-    assert [row.number for row in rows] == [1, 2]
-    assert capsys.readouterr().err == (
-        "orch: the open issues labelled ready reached the issue-list limit of 2"
-        " - the newest past it are missing from this list\n"
-    )
+TITLED_LIMIT_WARNING = ("orch: the open issues labelled ready reached the issue-list limit"
+                        " of %d - the newest past it are missing from this list\n")
+
+
+@pytest.mark.parametrize("limit, listed, kept, err", [
+    ("2", (1, 2, 3), [1, 2], TITLED_LIMIT_WARNING % 2),
+    ("2", (1, 2), [1, 2], TITLED_LIMIT_WARNING % 2),
+    ("2", (1,), [1], ""),
+], ids=["past it", "at it", "one under it"])
+def test_a_titled_listing_is_cut_at_the_issue_list_limit_the_newest_dropped(
+        fixture_gh, capsys, limit, listed, kept, err):
+    fixture_gh.reply(titled_rows_argv("ready"), titled_lines(*listed))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT=limit).issues_titled_rows("ready")
+
+    assert ([row.number for row in rows], capsys.readouterr().err) == (kept, err)
+
+
+def test_a_titled_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
+    fixture_gh.reply(titled_rows_argv("ready"), titled_lines(*range(1, 1002)))
+
+    rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="5000").issues_titled_rows("ready")
+
+    assert (len(rows), rows[-1].number, capsys.readouterr().err) == (
+        1000, 1000, TITLED_LIMIT_WARNING % 1000)
 
 
 STATE_ROWS_JQ = ".[] | [.number, .state, [.labels[].name]] | tojson"
@@ -553,34 +585,26 @@ def test_issue_parent_is_the_number_in_the_parent_url_or_none(fixture_gh):
     assert gh.issue_parent(6) is None
 
 
-def parent_open_blockers_argv(number):
+def open_blockers_argv(number):
     return ["api", "repos/{owner}/{repo}/issues/%d" % number,
-            "--jq", '(.parent_issue_url // ""), (.issue_dependencies_summary.blocked_by // "")']
+            "--jq", '.issue_dependencies_summary.blocked_by // ""']
 
 
-def test_one_issue_read_answers_its_parent_and_open_blocker_count(fixture_gh):
-    fixture_gh.reply(parent_open_blockers_argv(5), "https://api.github.com/repos/o/r/issues/12\n2\n")
-    fixture_gh.reply(parent_open_blockers_argv(6), "\n\n")
-    fixture_gh.reply(parent_open_blockers_argv(7), "\n0\n")
+def test_issue_open_blockers_answers_the_count_or_none_where_the_summary_is_off(fixture_gh):
+    fixture_gh.reply(open_blockers_argv(5), "2\n")
+    fixture_gh.reply(open_blockers_argv(6), "\n")
+    fixture_gh.reply(open_blockers_argv(7), "0\n")
     gh = real_gh(fixture_gh)
 
-    assert gh.issue_parent_open_blockers(5) == (12, 2)
-    assert gh.issue_parent_open_blockers(6) == (None, None)
-    assert gh.issue_parent_open_blockers(7) == (None, 0)
+    assert [gh.issue_open_blockers(n) for n in (5, 6, 7)] == [2, None, 0]
 
 
-@pytest.mark.parametrize("answer, message", [
-    ("https://api.github.com/repos/o/r/issues/\n1\n",
-     "gh api printed a parent URL with no issue number: https://api.github.com/repos/o/r/issues/"),
-    ("\nmany\n", "gh answered a blocker count that is not a number: many"),
-    ("12\n", "gh api printed an issue read that is not two lines: 12"),
-])
-def test_a_malformed_parent_and_blockers_read_fails_naming_the_answer(fixture_gh, answer, message):
-    fixture_gh.reply(parent_open_blockers_argv(5), answer)
+def test_an_open_blocker_count_that_is_not_a_number_fails_naming_it(fixture_gh):
+    fixture_gh.reply(open_blockers_argv(5), "many\n")
 
     with pytest.raises(Unparsed) as failed:
-        real_gh(fixture_gh).issue_parent_open_blockers(5)
-    assert failed.value.stderr == message
+        real_gh(fixture_gh).issue_open_blockers(5)
+    assert failed.value.stderr == "gh answered a blocker count that is not a number: many"
 
 
 BLOCKERS_STATES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/dependencies/blocked_by",

@@ -1,19 +1,20 @@
 """The Branch record module, a concept module with no noun: a plugin-made
 branch's whole record, its git config section branch.<b>.orchestrator-*,
-read in one local-scope git config run (branch_record) into a BranchRecord,
-which carries the branch kinds, the one spelling of its keys
+read in one local-scope git config run into a BranchRecord - every branch's
+records at once (branch_records), or one branch's (branch_record, built on
+it) - which carries the branch kinds, the one spelling of its keys
 (branch_record_key), and the issue a flow or quick branch name gives
 (branch_issue_of), which the kinds read. A leaf: it imports only the git
 adapter's module, the common module and the standard library."""
 from __future__ import annotations
 
-from typing import NamedTuple, Optional
+from typing import Mapping, NamedTuple, Optional
 
 from orch.common import config_scope_read_or_die, plain_number
 from orch.git import GitFailure
 
-# Every plugin-made branch's record keys, read in one run; branch_record picks
-# its branch's out in Python, so no branch name is escaped into git's regex.
+# Every plugin-made branch's record keys, read in one run; BranchRecords.of
+# picks a branch's out in Python, so no branch name is escaped into git's regex.
 _RECORD_KEYS = r"^branch\..*\.orchestrator-"
 
 
@@ -79,21 +80,36 @@ def branch_record_key(branch: str, field: str) -> str:
     return "branch.%s.orchestrator-%s" % (branch, field.replace("_", "-"))
 
 
+class BranchRecords(NamedTuple):
+    """Every plugin-made branch's record keys as one config read answered
+    them, <entries>; of() gives one branch's BranchRecord from them."""
+    entries: Mapping[str, str]
+
+    def of(self, branch: str) -> BranchRecord:
+        """<branch>'s record: each value stripped, a blank one read as none,
+        retired only for the value true."""
+        def recorded(field: str) -> Optional[str]:
+            value = self.entries.get(branch_record_key(branch, field), "").strip()
+            return value or None
+
+        return BranchRecord(branch, base=recorded("base"), base_sha=recorded("base_sha"),
+                            pr=recorded("pr"), ticket_parent=recorded("ticket_parent"),
+                            retired=recorded("retired") == "true")
+
+
+def branch_records(git) -> BranchRecords:
+    """Every plugin-made branch's record, read through the git adapter <git>
+    in one local-scope config read. Dies with `cannot read local git config`
+    where git cannot read the local config (config_scope_read_or_die), so
+    it never reads as no records."""
+    return BranchRecords(config_scope_read_or_die(git, "local", _RECORD_KEYS))
+
+
 def branch_record(git, branch: str) -> BranchRecord:
-    """<branch>'s record, read through the git adapter <git> in one
-    local-scope config read: each value stripped, a blank one read as none,
-    retired only for the value true. Dies with `cannot read local git
-    config` where git cannot read the local config
-    (config_scope_read_or_die), so it never reads as an empty record."""
-    entries = config_scope_read_or_die(git, "local", _RECORD_KEYS)
-
-    def recorded(field: str) -> Optional[str]:
-        value = entries.get(branch_record_key(branch, field), "").strip()
-        return value or None
-
-    return BranchRecord(branch, base=recorded("base"), base_sha=recorded("base_sha"),
-                        pr=recorded("pr"), ticket_parent=recorded("ticket_parent"),
-                        retired=recorded("retired") == "true")
+    """<branch>'s record, picked from branch_records' one read through the
+    git adapter <git>, dying as it does, so it never reads as an empty
+    record."""
+    return branch_records(git).of(branch)
 
 
 def branch_record_set(git, branch: str, **fields) -> Optional[GitFailure]:

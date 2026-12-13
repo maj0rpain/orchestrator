@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, fake, hold_flow, linked_worktree,
-                      outcome, sha_of)
+from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, fake, hold_flow,
+                      linked_worktree, outcome, sha_of)
 from orch import side_checkout
 from orch.branch_record import branch_record_key
 from orch.git import FakeGit, GitFailure, Worktree
@@ -265,7 +265,7 @@ def test_the_whole_sweep_asks_github_for_the_default_branch_once(capsys, clone):
 
 def test_a_side_checkout_on_no_branch_is_skipped_as_having_none(capsys, clone):
     nb = clone.add("nb", "quick/1-nb")
-    clone.git.seed("branch_at", nb, answer=None)
+    clone.worktrees[-1] = Worktree(nb, None)
 
     assert prune(capsys, clone) == (0, "skipped %s: no branch\nno finished side checkouts\n" % nb,
                                     "")
@@ -431,6 +431,78 @@ def test_add_asks_for_the_default_branch_at_most_once(capsys, tmp_path, seed, co
 
     assert add(capsys, configured, "d4", gh=gh)[:2] == (0, path + "\n")
     assert len(gh.default_asks) == asks
+
+
+# --- the finished sweep and add: each clone-wide fact read once ------------------
+
+
+def test_a_sweep_over_flow_less_side_checkouts_reads_records_and_base_setting_once(
+        capsys, tmp_path, seed):
+    counted = Clone(tmp_path, seed, cls=VerdictReadCounting)
+    for i in range(3):
+        counted.quick("f%d" % i, 30 + i, 70 + i)
+
+    code, out, _ = prune(capsys, counted)
+    assert (code, out.count("removed side checkout"), counted.git.reads()) == (0, 3, (1, 1, 0))
+
+
+def test_a_sweep_where_every_side_checkout_holds_a_flow_reads_no_record(
+        capsys, tmp_path, seed):
+    counted = Clone(tmp_path, seed, cls=VerdictReadCounting)
+    counted.flow("w1", 74)
+    counted.flow("w2", 75)
+
+    code, out, _ = prune(capsys, counted)
+    assert (code, out.count("removed side checkout"), counted.git.record_reads) == (0, 2, 0)
+
+
+def test_records_git_cannot_read_stop_the_sweep_with_nothing_removed(capsys, tmp_path, seed):
+    unreadable = Clone(tmp_path, seed, cls=VerdictReadCounting, records_unreadable=True)
+    ur = unreadable.quick("ur", 33, 76)
+
+    assert prune(capsys, unreadable) == (1, "", "orch: cannot read local git config\n")
+    assert (os.path.isdir(ur), "quick/33-ur" in unreadable.git.branches) == (True, True)
+
+
+def test_add_warns_of_a_sweep_its_records_stopped_and_goes_on(capsys, tmp_path, seed):
+    unreadable = Adding(tmp_path, seed, cls=VerdictReadCounting, records_unreadable=True)
+    unreadable.quick("ua", 34, 77)
+    path, _ = unreadable.addable("after-ua")
+
+    assert add(capsys, unreadable, "after-ua") == (
+        0, path + "\n", "orch: cannot read local git config\n"
+        "orch: the finished sweep failed - carrying on with add\n")
+    assert "quick/34-ua" in unreadable.git.branches
+
+
+def test_a_base_setting_git_cannot_read_stops_the_sweep_with_nothing_removed(
+        capsys, tmp_path, seed):
+    refused = Clone(tmp_path, seed, config_read_fails={"global"})
+    rf = refused.quick("rf", 35, 78)
+
+    assert prune(capsys, refused) == (1, "", "orch: cannot read git config\n")
+    assert (os.path.isdir(rf), "quick/35-rf" in refused.git.branches) == (True, True)
+
+
+def test_add_and_its_sweep_share_one_read_of_the_base_setting(capsys, tmp_path, seed):
+    counted = Adding(tmp_path, seed, cls=VerdictReadCounting)
+    counted.quick("s1", 36, 79)
+    counted.quick("s2", 37, 80)
+    path, _ = counted.addable("after-s")
+
+    code, out, err = add(capsys, counted, "after-s")
+    assert (code, out, err.count("removed side checkout")) == (0, path + "\n", 2)
+    assert counted.git.reads() == (1, 1, 0)
+
+
+def test_add_dies_on_a_base_setting_git_cannot_read_before_its_sweep_or_any_worktree(
+        capsys, tmp_path, seed):
+    refused = Adding(tmp_path, seed, config_read_fails={"global"})
+    rs = refused.quick("rs", 38, 81)
+    path, _ = refused.addable("after-rs")
+
+    assert add(capsys, refused, "after-rs") == (1, "", "orch: cannot read git config\n")
+    assert (os.path.isdir(rs), os.path.exists(path)) == (True, False)
 
 
 # --- the finished sweep: per-checkout failures -----------------------------------
