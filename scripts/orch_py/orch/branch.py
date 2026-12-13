@@ -372,9 +372,12 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     read through config_value_or_die before the merge). A failed push is the
     one exit 1 after something moved: the merge and base SHA stand, and a
     rerun retries the push.
-    --finish never fetches: the newest merge on HEAD's first-parent chain,
-    fix commits above it accepted, must have its second parent on the local
-    origin/<base>; that parent is recorded as the base SHA, then pushed."""
+    --finish never fetches, and refuses when the local origin/<base> does
+    not resolve: the newest merge on HEAD's first-parent chain, searched
+    only among the branch's own commits - those not on origin/<base>, so a
+    merge in the base's history is never taken for a sync merge - with fix
+    commits above it accepted, must have its second parent on origin/<base>;
+    that parent is recorded as the base SHA, then pushed."""
     # bash's case on "$*": the arguments joined by spaces.
     joined = " ".join(argv)
     if joined not in ("", "--finish"):
@@ -405,7 +408,10 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
         if merge_in_progress(git, root):
             die("a merge is in progress on %s - commit it (or git merge --abort), then rerun"
                 " orch.sh branch sync --finish; nothing was synced" % branch)
-        merge = git.newest_merge_commit("HEAD")
+        origin_base = "refs/remotes/origin/" + base
+        if git.resolve_commit(origin_base) is None:
+            die("origin/%s does not resolve - nothing to finish; nothing was synced" % base)
+        merge = git.newest_merge_commit("HEAD", origin_base)
         if merge is None:
             die("no merge commit on the first-parent chain of %s - nothing to finish; nothing"
                 " was synced" % branch)
