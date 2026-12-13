@@ -21,8 +21,11 @@ answer per run: the probe reads gh's auth status (which doubles as the
 reachability probe) and the repo's default branch, and every check takes
 those answers. Local answers are read once per run as well: the run object
 keeps each, filled on first use (the worktree list and the checkout scan of
-it), so every check that needs one takes the kept answer and a scope that
-needs none costs nothing.
+it, the expected triage labels, and whether the flow's branch exists), so
+every check that needs one takes the kept answer and a scope that needs none
+costs nothing; the host check reads both marks of the capabilities reference
+in one pass. A fill that raises keeps no answer, so each check reading it
+meets the failure and reports as it would alone.
 
 run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
 returns the exit code, and a usage error dies through orch.common.die, exit 1.
@@ -127,6 +130,11 @@ class Doctor:
         # The checkout memos; UNASKED until first used, as None is an answer.
         self._worktrees: object = UNASKED
         self._checkouts: object = UNASKED
+        # The flow branch memo: whether the flow's recorded branch exists
+        # locally, UNASKED until first used.
+        self._branch_exists: object = UNASKED
+        # The labels memo: the root's expected labels, UNASKED until first used.
+        self._labels: object = UNASKED
 
     # --- the reporter ---
 
@@ -263,7 +271,26 @@ class Doctor:
                 self._pr = PrRead("", False, failed.stderr)
         return self._pr
 
-    # --- the checkout memos ---
+    def flow_branch_exists(self) -> bool:
+        """Whether the flow's recorded branch exists locally, a branch alone
+        and never a tag, asked of git at most once per run: the flow-branch
+        and flow-upstream checks take that one answer. A read that raises
+        keeps nothing, so each reader meets the failure."""
+        if self._branch_exists is UNASKED:
+            self._branch_exists = self.git.branch_exists(self.flow["branch"])
+        return self._branch_exists
+
+    # --- the local memos ---
+
+    def labels(self) -> List[str]:
+        """The labels the root is expected to carry, as expected_labels
+        answers them, read and parsed at most once per run: the labels-doc
+        and labels-exist checks take that one answer. A read that raises
+        keeps nothing, so each reader meets the failure."""
+        if self._labels is UNASKED:
+            self._labels = expected_labels(self.root)
+        return self._labels
+
 
     def worktrees(self) -> Optional[List[Worktree]]:
         """The clone's worktree list as the git adapter's worktree_list
@@ -503,15 +530,17 @@ HOST_REMEDY = "export ORCHESTRATOR_HOST=%s    # or %s" % (_FIRST_HOST, ", ".join
 CAPABILITY_HEADER = re.compile(r"\| *Capability *\|")
 
 
-def host_marked(plugin: str, capabilities_column: str, mark: str) -> List[str]:
+def host_marked(plugin: str, capabilities_column: str) -> Tuple[List[str], List[str]]:
     """The capabilities whose cell in the column headed <capabilities_column>
-    of the plugin's capabilities reference carries **<mark>** (Fallback or
-    Unverified), read from the reference itself rather than restated here, so
-    doctor and the table can never disagree; none without the reference."""
+    of the plugin's capabilities reference carries **Fallback**, and those
+    whose cell carries **Unverified**, as a pair from one read of the
+    reference itself rather than restated here, so doctor and the table can
+    never disagree; none without the reference."""
+    fallback: List[str] = []
+    unverified: List[str] = []
     path = os.path.join(plugin, HOST_REF)
     if not os.path.isfile(path):
-        return []
-    marked = []
+        return fallback, unverified
     column = 0
     for line in file_lines(path):
         fields = line.split("|")
@@ -520,10 +549,14 @@ def host_marked(plugin: str, capabilities_column: str, mark: str) -> List[str]:
                 if fields[i].strip(" ") == capabilities_column:
                     column = i
             continue
-        if column and line.startswith("|") and column < len(fields) \
-                and "**%s**" % mark in fields[column]:
-            marked.append(fields[1].strip(" "))
-    return marked
+        if not column or not line.startswith("|") or column >= len(fields):
+            continue
+        cell = fields[column]
+        if "**Fallback**" in cell:
+            fallback.append(fields[1].strip(" "))
+        if "**Unverified**" in cell:
+            unverified.append(fields[1].strip(" "))
+    return fallback, unverified
 
 
 def check_host(d: Doctor) -> None:
@@ -544,8 +577,7 @@ def check_host(d: Doctor) -> None:
         return
     d.host = row
     capabilities_column = row.capabilities_column
-    lacks = host_marked(d.plugin, capabilities_column, "Fallback")
-    unverified = host_marked(d.plugin, capabilities_column, "Unverified")
+    lacks, unverified = host_marked(d.plugin, capabilities_column)
     if not lacks + unverified:
         d.ok("host: " + capabilities_column)
         return
@@ -659,7 +691,7 @@ def check_labels_doc(d: Doctor) -> None:
     if not os.path.isfile(os.path.join(d.root, LABELS_DOC)):
         d.ok("no %s - the canonical triage label names apply" % LABELS_DOC)
         return
-    n = len(expected_labels(d.root))
+    n = len(d.labels())
     if n:
         d.ok("%d triage labels documented in %s" % (n, LABELS_DOC))
         return
@@ -677,7 +709,7 @@ def check_labels_exist(d: Doctor) -> None:
     spent. A label is matched in any casing, as GitHub attaches one."""
     if not d.gh_gate():
         return
-    want = expected_labels(d.root)
+    want = d.labels()
     # Nothing to compare against, and check_labels_doc has said so: one
     # problem earns one FAIL, never a second derived from the first.
     if not want:
@@ -1168,7 +1200,7 @@ def check_flow_branch(d: Doctor) -> None:
     if not branch:
         d.ok("branch: not created yet")
         return
-    if d.git.branch_exists(branch):
+    if d.flow_branch_exists():
         d.ok("branch: " + branch)
         return
     # A done flow stays put until the next init archives it (ADR-0009), and
@@ -1201,7 +1233,7 @@ def check_flow_upstream(d: Doctor) -> None:
         return
     # branch_upstream's None also means no such branch: check_flow_branch has
     # already failed it, and a push of a missing ref would be a wrong remedy.
-    if not d.git.branch_exists(branch):
+    if not d.flow_branch_exists():
         return
     on_origin = d.git.origin_has_branch(branch)
     if on_origin is None:
