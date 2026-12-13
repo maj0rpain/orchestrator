@@ -518,11 +518,13 @@ def test_plugin_version_reads_the_manifest_s_version_line(tmp_path, manifest, ve
 @pytest.fixture
 def rebuilt(tmp_path, docker):
     """A plugin checkout holding .env, its project existing, its image name
-    repo/img:tag pointing at old1 before the build and new1 after."""
+    repo/img:tag pointing at old1 before the build and new1 after, old1
+    still existing after the up."""
     plugin_tree(tmp_path / "plugin", ".env")
     docker.containers("default", "abc123")
     docker.images("default", "repo/img:tag")
     docker.image("repo/img:tag", "old1")
+    docker.image("old1", "old1")
     docker.image_after("repo/img:tag", "new1")
     return docker
 
@@ -543,6 +545,18 @@ def test_a_rebuild_removes_the_image_it_replaced_never_forced_never_pruning(up, 
     assert not has(calls, "prune")
 
 
+def test_an_old_image_docker_already_removed_is_skipped_with_no_warning(up, rebuilt):
+    rebuilt.image("old1", None)
+
+    out, err, status, calls = up()
+
+    assert removed(calls) == []
+    assert "could not remove image" not in err
+    assert "No such image" not in err
+    assert "(default)  rebuilt" in out
+    assert status == 0
+
+
 def test_an_unchanged_image_removes_nothing(up, rebuilt):
     rebuilt.image_after("repo/img:tag", "old1")
 
@@ -552,6 +566,7 @@ def test_an_unchanged_image_removes_nothing(up, rebuilt):
 def test_the_container_s_old_image_is_removed_too(up, rebuilt):
     rebuilt.container_images("default", "cold")
     rebuilt.container_images_after("default", "cnew")
+    rebuilt.image("cold", "cold")
 
     assert removed(up()[3]) == ["old1", "cold"]
 
@@ -607,6 +622,7 @@ def test_a_refused_removal_warns_and_the_next_project_s_still_goes(tmp_path, up,
         docker.containers(key, "abc123")
         docker.images(key, "repo/%s:tag" % key)
         docker.image("repo/%s:tag" % key, "old-" + key)
+        docker.image("old-" + key, "old-" + key)
         docker.image_after("repo/%s:tag" % key, "new-" + key)
     docker.rm_refuses("old-default")
 
