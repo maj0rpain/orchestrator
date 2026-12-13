@@ -77,8 +77,9 @@ def held_steps(steps: Callable[[contextlib.ExitStack], T]) -> Iterator[T]:
     handler for another signal, or for a stop another thread takes, can
     fire after the inner finally's try begins and before the unblock,
     leaving INT and TERM held as its exception passes on; the undo has
-    already run there, so such a raise skips only the unblock, never the
-    undo. On 3.10+ the guarantee holds as stated."""
+    run, or an earlier raise has already left it, by then, so such a raise
+    skips only the unblock, never the undo. On 3.10+ the guarantee holds as
+    stated."""
     undo = contextlib.ExitStack()
     held = STOP_SIGNALS - signal.pthread_sigmask(signal.SIG_BLOCK, ())
     # Set before the try, so the finally starts with a try and each retry
