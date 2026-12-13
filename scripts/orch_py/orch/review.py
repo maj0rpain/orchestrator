@@ -416,8 +416,8 @@ def _known_items(args: List[str], call: ReviewCall) -> None:
 def _standards(args: List[str], call: ReviewCall) -> None:
     """`review standards`: the one Standards: line both reviewers' prompts
     end with, from the Standards module's resolution - `Standards: none`
-    when its list is empty. A rejected declaration dies with its reason and
-    prints nothing on stdout."""
+    when its list is empty. A rejected declaration or crawl dies with its
+    reason and prints nothing on stdout."""
     if args:
         die("usage: orch.sh review standards")
     resolution = standards_resolution(call.root)

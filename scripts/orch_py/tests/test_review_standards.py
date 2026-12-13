@@ -5,8 +5,9 @@ comma, links in angle brackets and against the file's directory, backticks
 pairing per paragraph, fences and headings, CRLF line ends, the first root
 file declaring winning, a `Standards:` line in a fence or under no heading,
 heading entries, symlinks in and out of the repo, this repo's own
-declaration, an autopilot session resolving as a plain one, and one rejected
-declaration dying with its `orch:` line and nothing on stdout - each checked
+declaration, an autopilot session resolving as a plain one, one rejected
+declaration dying with its `orch:` line and nothing on stdout, and an
+unreadable root file or hop-1 document dying the same way - each checked
 by what the noun prints. The declared-entry refusals, the no-entries
 rejection, the two-hop crawl and the declaration replacing the crawl are the
 Standards module's, checked by their Resolution records in
@@ -18,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import AUTOPILOT, CLAUDE, answered, orch_review, write, write_files
+from conftest import AUTOPILOT, CLAUDE, answered, orch_review, unreadable, write, write_files
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 
@@ -258,3 +259,14 @@ def test_a_rejected_declaration_dies_naming_the_entry_with_nothing_on_stdout(
 
     assert standards(seed, root, capsys) == (
         1, "", "orch: Standards entry `docs/agents/gone.md` names a missing file\n")
+
+
+@pytest.mark.parametrize("blocked", ["CONTRIBUTING.md", "docs/agents/q.md"],
+                         ids=["root-file", "hop-1-document"])
+def test_an_unreadable_standards_file_dies_naming_it_with_nothing_on_stdout(
+        root, standards_docs, capsys, seed, monkeypatch, blocked):
+    write(root, "CONTRIBUTING.md", "See `docs/agents/q.md`.")
+    unreadable(monkeypatch, "%s/%s" % (root, blocked))
+
+    assert standards(seed, root, capsys) == (
+        1, "", "orch: could not read %s/%s\n" % (root, blocked))

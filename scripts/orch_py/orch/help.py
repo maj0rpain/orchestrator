@@ -758,8 +758,10 @@ orch.sh - deterministic operations for the orchestrator flow
                               A Standards: paragraph in a root agent file
                               replaces the crawl: its backticked entries are
                               printed as declared, path#Heading too; an
-                              entry that does not resolve, or a declaration
-                              with no entries, fails with an orch: message
+                              entry that does not resolve, a declaration
+                              with no entries, or a root file or crawled
+                              document that cannot be read, fails with an
+                              orch: message
   review ci [--no-wait] [<pr>]
                               classify the PR's checks - the flow's PR, or <pr>
                               with no flow state: green, failing, none, or

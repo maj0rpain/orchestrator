@@ -9,9 +9,11 @@ the review noun's import graph.
 The resolution takes a `Standards:` declaration in the root files when one
 exists, each entry checked (standards_declared), else the two-hop crawl of
 the .md paths the root files mention (standards_mentions), over the one
-paragraph parse (standards_paragraphs). A declaration it rejects comes back
-as a Rejected record carrying the entry it stopped at and the reason; nothing
-here dies, so each caller chooses how to report it.
+paragraph parse (standards_paragraphs). A declaration it rejects, or a root
+file or crawled document that exists but cannot be read, comes back as a
+Rejected record carrying the entry it stopped at, the file it could not read
+and the reason - a file that cannot be read is never read as an empty one;
+nothing here dies, so each caller chooses how to report it.
 """
 from __future__ import annotations
 
@@ -52,14 +54,17 @@ def standards_heading_text(line: str) -> str:
     return trim(CLOSING_HASHES.sub("", h, count=1))
 
 
-def standards_paragraphs(root: str, relative: str) -> List[Tuple[bool, str]]:
+def standards_paragraphs(root: str, relative: str) -> Optional[List[Tuple[bool, str]]]:
     """The paragraphs of the repo file <relative>, each (fenced, its lines
-    joined by spaces), none when it cannot be read. A paragraph ends at a
+    joined by spaces); None when it cannot be read, never read as an empty
+    file. A paragraph ends at a
     blank line (inside a fence or out), an ATX heading outside a fence or a
     fence delimiter line; a heading is a paragraph of its own; lines inside
     a fence join into fenced paragraphs; delimiter lines are in no
     paragraph. Each line's one trailing CR is dropped."""
     text = read_raw(os.path.join(root, relative))
+    if text is None:
+        return None
     found: List[Tuple[bool, str]] = []
     joined: List[str] = []
     kind = False
@@ -69,7 +74,7 @@ def standards_paragraphs(root: str, relative: str) -> List[Tuple[bool, str]]:
             found.append((kind, " ".join(joined)))
         del joined[:]
 
-    rows = [line[:-1] if line.endswith("\r") else line for line in lines_of(text or "")]
+    rows = [line[:-1] if line.endswith("\r") else line for line in lines_of(text)]
     for line, fence in zip(rows, fenced(rows)):
         if fence == FENCE_DELIMITER or (fence == IN_FENCE and not trim(line)):
             flush()
@@ -123,15 +128,19 @@ def standards_resolve(base: str, target: str) -> Optional[str]:
     return "/".join(out) or None
 
 
-def standards_mentions(root: str, relative: str) -> List[str]:
+def standards_mentions(root: str, relative: str) -> Optional[List[str]]:
     """The repo-relative .md paths the repo file <relative> mentions, in
     backticks (against the repo root) or as Markdown links (against its
     directory), in the order they appear. Backticks pair per paragraph, so a
     span may wrap a line break and a stray backtick never pairs across a
-    blank line."""
+    blank line. None when the file cannot be read, never read as one
+    mentioning nothing."""
+    paragraphs = standards_paragraphs(root, relative)
+    if paragraphs is None:
+        return None
     directory = relative.rpartition("/")[0]
     found = []
-    for _, paragraph in standards_paragraphs(root, relative):
+    for _, paragraph in paragraphs:
         for mention in MENTION.findall(paragraph):
             if mention.startswith("`"):
                 path = standards_resolve("", mention[1:-1])
@@ -194,22 +203,36 @@ def standards_declared(root: str, entry: str) -> Optional[str]:
 
 
 class Rejected(NamedTuple):
-    """A declaration the resolution rejects: the declared entry it stopped
-    at, None when the Standards: paragraph has no backticked entries, and
-    the reason, the message without its `orch: ` prefix."""
+    """A declaration or crawl the resolution rejects: the declared entry it
+    stopped at, None when the Standards: paragraph has no backticked entries
+    or a file could not be read; the reason, the message without its
+    `orch: ` prefix; and the repo-relative path of the root file or crawled
+    document that exists but could not be read, None for every other
+    rejection."""
 
     entry: Optional[str]
     reason: str
+    unreadable: Optional[str] = None
 
 
 class Resolution(NamedTuple):
     """The Standards resolution of a checkout: the root file declaring
-    Standards:, "" when the list is crawled; the list, empty on a rejection;
-    and the rejection, None unless the declaration is rejected."""
+    Standards:, or the unreadable root file the declaration search stopped
+    at, whether or not it declares, as nothing in it can be seen - "" when
+    the list is crawled; the list, empty on a rejection; and the rejection,
+    None unless the declaration or the crawl is rejected."""
 
     declared_in: str
     paths: List[str]
     rejected: Optional[Rejected]
+
+
+def standards_unreadable(root: str, declared_in: str, relative: str) -> Resolution:
+    """The resolution rejected at the repo file <relative>, which exists but
+    cannot be read: declared_in <declared_in>, no list, and the reason
+    `could not read <path>`."""
+    reason = "could not read %s" % os.path.join(root, relative)
+    return Resolution(declared_in, [], Rejected(None, reason, relative))
 
 
 def standards_resolution(root: str) -> Resolution:
@@ -219,14 +242,19 @@ def standards_resolution(root: str) -> Resolution:
     the .md paths they mention, then the ones those mention: two hops, never
     a third, each path listed once at its first place and only when it lies
     inside the repo. A declaration's entries are listed as written, in
-    order, duplicates included; the first entry rejected ends it."""
+    order, duplicates included; the first entry rejected ends it. The first
+    root file or hop-1 document that exists but cannot be read ends it too,
+    rejected naming that file; a hop-2 document is listed but never read."""
     listed: List[str] = []
     for names in ROOT_FILES:
         listed = [name for name in names if standards_inside(root, name)]
         if listed:
             break
     for name in listed:
-        declaration = next((text for fence, text in standards_paragraphs(root, name)
+        paragraphs = standards_paragraphs(root, name)
+        if paragraphs is None:
+            return standards_unreadable(root, name, name)
+        declaration = next((text for fence, text in paragraphs
                             if not fence and text.startswith("Standards:")), None)
         if declaration is None:
             continue
@@ -243,7 +271,10 @@ def standards_resolution(root: str) -> Resolution:
     for _ in range(2):
         found: List[str] = []
         for name in hop:
-            for path in standards_mentions(root, name):
+            mentions = standards_mentions(root, name)
+            if mentions is None:
+                return standards_unreadable(root, "", name)
+            for path in mentions:
                 if path not in listed and standards_inside(root, path):
                     listed.append(path)
                     found.append(path)

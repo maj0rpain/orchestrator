@@ -24,8 +24,9 @@ it has none.
   code is written. When the crawl finds nothing, the reviewers apply the smell
   baseline and the Zen of Python.
 - **Unreadable**: a declaration with no entries, an entry naming a missing
-  file, a `#Heading` that matches no heading or several, or a path that leaves
-  the repo stops the review with a message naming the cause.
+  file, a `#Heading` that matches no heading or several, a path that leaves
+  the repo, or a root file or a document the crawl reads that exists but
+  cannot be read stops the review with a message naming the cause.
 - **Doctor line**: "Standards declared in ...", or "no Standards: declaration
   - the list is crawled ...", or "no Standards: declaration and nothing to
   crawl - the reviewers apply the smell baseline and the Zen of Python", or a
