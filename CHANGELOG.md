@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.228
+
+`orch.sh issue next` no longer makes one GitHub read of every open ticket only to skip it: its listing of the ready issues is now one paged GraphQL read carrying each issue's parent, so sub-issues are dropped before any per-issue read, and each issue left gets one read of its open-blocker count alone. The Next issue rule, the output and the exit codes are unchanged.
+
 ## 7.3.227
 
 `orch.sh doctor`'s Junie checks now list the Junie logs once and read them
