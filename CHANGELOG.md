@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.209
+
+The Standards resolver's never-read test now also checks that CLAUDE.md is among the paths its recorder saw, so a recorder that stops seeing the resolver's reads fails the test instead of letting the check that AGENTS.md is never read pass silently.
+
 ## 7.3.208
 
 The Standards module tests' docstring now says the never-read case is checked by the paths `standards_resolution` reads, rather than an ambiguous "it", and its list of cases ends with "and" before the last one.
