@@ -1007,15 +1007,18 @@ def close_missed(tick_run: TickRun,
 def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
     """The sync request auto-detection, bash autopilot_sync_detect, from the
     done <table>'s `(<issue>, <standing>)` pairs (it reads no issue
-    itself). When the table is not empty, reads the repo's open PRs once,
-    fork PRs dropped, as the adapter's OpenPr records, then files a sync
-    request on every issue in it whose Standing has running, sync and human
-    all false - it carries none of orch:running, orch:sync and needs-human -
-    and whose one open same-repository PR (head branch `orch/<issue>-`) is
-    CONFLICTING. An issue with no such PR is skipped
+    itself). Only the issues whose Standing has running, sync and human all
+    false - carrying none of orch:running, orch:sync and needs-human - can
+    take a sync request. When the table holds such an issue, reads the
+    repo's open PRs once, fork PRs dropped, as the adapter's OpenPr records,
+    then files a sync request on every such issue whose one open
+    same-repository PR (head branch `orch/<issue>-`) is CONFLICTING; when it
+    holds none, reads nothing. An issue with no such PR is skipped
     silently, one with several warned about; a failed read or write warns
     and skips that issue only."""
-    if not table:
+    eligible = [issue for issue, standing in table
+                if not (standing.running or standing.sync or standing.human)]
+    if not eligible:
         return
     prs: List[OpenPr] = []
     reason = ""
@@ -1025,9 +1028,7 @@ def sync_detect(gh, table: List[Tuple[str, Standing]]) -> None:
         reason = "the open PRs could not be read: a malformed line"
     except GhFailed as failed:
         reason = gh_reason(failed.stderr)
-    for issue, standing in table:
-        if standing.running or standing.sync or standing.human:
-            continue
+    for issue in eligible:
         if reason:
             warn("could not read the PR of issue #%s: %s - sync detection skips it"
                  % (issue, reason))
