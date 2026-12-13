@@ -93,8 +93,8 @@ import subprocess
 import sys
 import tempfile
 from decimal import Decimal
-from typing import (IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple,
-                    TypeVar)
+from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence,
+                    Tuple)
 
 from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_write,
                          jq_alternative, jq_field, lines_of, plain_positive_number,
@@ -834,10 +834,7 @@ def covered(baseline: List[Location], entries: List[Location]) -> int:
 # --- measure ---------------------------------------------------------------------------
 
 
-_Read = TypeVar("_Read", str, bytes)
-
-
-def _read_or_refuse(reader: Callable[[str], Optional[_Read]], path: str) -> _Read:
+def _read_or_refuse(reader: Callable[[str], Optional[AnyStr]], path: str) -> AnyStr:
     """<reader>'s text or bytes of the file at <path>, which an existence
     check found: refused `could not read <path>` when it yields none, as for
     a file gone or unreadable since the check."""
