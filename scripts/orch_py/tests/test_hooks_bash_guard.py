@@ -115,6 +115,10 @@ def test_a_pgrep_poll_is_denied_under_every_mode(mode):
     "while a; do\n  pgrep x\ndone < file", "{ echo a; pgrep x; } < file",
     "echo a\\\n# pgrep", "echo \\;#x; pgrep y",
     "gh pr create --body \"$(cat <<'EOF'\ncase in point\nEOF\n)\"\npgrep x",
+    "printf $'it\\'s\\n'; pkill -f x", "x=$(printf $'it\\'s'); pkill x",
+    "x=`printf $'it\\'s'`; pkill x", "echo $$'a'; pkill x",
+    "echo \\$'a\\'; pkill x; echo 'b'", "echo \\$$'it\\'s'; pkill x",
+    "echo \"$'a\\'\"; pkill x", "cat <<EOF\n$'a\\'\nEOF\npkill x",
 ], ids=shown)
 def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -155,6 +159,7 @@ def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
     "sleep 5 # pgrep",
     "ps aux |\n# pgrep\ngrep x", "ls|# pgrep", "true &# pgrep", "(# pgrep\ntrue)",
     "(true)# pgrep", 'echo "a \\$(pgrep x)"', "echo \"$(echo 'pgrep')\"", 'echo "$(echo "pgrep")"',
+    "git commit -m $'Don\\'t poll with pgrep'", "echo $'$(pgrep x)'", "echo $'`pgrep x`'",
 ], ids=shown)
 def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     assert guard(command) == ("", "", 0)
@@ -167,7 +172,7 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
     "node --test-only", "node -e1", "python3 -ic1", "python3 - -c1",
     'echo "$(date)" if; cat', "diff <(a) if; cat",
     "cat > f",
-    'echo "`date`" if; cat',
+    'echo "`date`" if; cat', "echo $'it\\'s'; cat",
 ], ids=shown)
 def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command):
     assert decision(guard(command, "default")) == "deny"
