@@ -8,8 +8,9 @@ worktree down. orch.sh hands the noun to the package, and the bash
 ticket-worktree module is gone: each helper keeps the name it had there, with
 its messages and its order of steps. ticket_worktrees_under and
 refuse_ticket_worktrees are orch.checkout's, their bash copies gone with the
-bash side-checkout noun. Doctor's leftover-ticket-worktree check (orch/doctor.py) reads
-orch.checkout's ticket_worktrees_under in process, as `list` does.
+bash side-checkout noun. Doctor's leftover-ticket-worktree check (orch/doctor.py)
+picks from its kept worktree list through orch.checkout's
+ticket_worktrees_among, the helper ticket_worktrees_under also calls.
 
 A ticket worktree is a ticket's own worktree on its own ticket branch, so the
 ticket subagents of one breakdown can build at once without sharing a
