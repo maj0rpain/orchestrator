@@ -25,7 +25,7 @@ LONG = 300
 # The most seconds a sleep a stop cut short may take.
 AT_ONCE = 5
 # A sleep's seconds when the test waits it out.
-SHORT = 0.15
+SHORT = 0.3
 
 
 def current_wakeup_fd():
@@ -265,7 +265,7 @@ def test_a_sleep_with_no_signal_returns_after_its_time_with_no_stop():
 
 def test_a_child_exiting_during_a_sleep_does_not_end_it_early():
     with Wakeup() as wakeup:
-        child = subprocess.Popen(["sleep", "0.03"])
+        child = subprocess.Popen(["sleep", "0.1"])
         stops, seconds = timed(lambda: wakeup.sleep(SHORT))
     child.wait()
 

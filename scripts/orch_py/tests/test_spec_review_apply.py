@@ -385,6 +385,7 @@ def test_an_unknown_long_option_is_refused_though_the_answer_may_begin_with_a_da
     (["apply", "{d}", "recommended", "--issue", "14"], "--round <k>/<n> is required"),
     (["apply", "{d}", "recommended", "--round", "3/2", "--issue", "14"],
      "round 3 is past the round count 2"),
+    (["apply", "{d}", "recommended", "--round"], "--round needs a value"),
     (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "14", "--ticket-reasons", "f"],
      "--ticket-reasons goes with --tickets: it holds the ticket answer's decline reasons"),
     (["apply", "{d}", "recommended", "--round", "1/1", "--unattended"],

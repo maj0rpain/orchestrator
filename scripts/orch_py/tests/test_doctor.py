@@ -1511,13 +1511,13 @@ def test_offline_the_flow_s_github_checks_are_skipped_never_failed(capsys, seed,
     seed.issue(11, "open")
     seed.pr(7, "open", "orch/9-x", "main")
     seed.offline()
-    flow(tmp_path, issue=11, pr=7)
+    flow(tmp_path, "review", issue=11, pr=7, iteration=0)
 
     run = flow_doctor(capsys, seed, tmp_path, gh_class=GhReads)
 
     assert flow_reads(run) == {"issue": 0, "pr": 0}
     assert run.group("skipped") == (
-        "skipped\nwarn  3 GitHub checks skipped: GitHub is not reachable\n")
+        "skipped\nwarn  5 GitHub checks skipped: GitHub is not reachable\n")
     assert run.code == 0
 
 

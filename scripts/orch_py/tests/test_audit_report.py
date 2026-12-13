@@ -31,6 +31,9 @@ def test_report_renders_a_full_run_with_escaped_prose_fences_and_overlap_links(t
         "</html>",
     ):
         assert snippet in html
+    top = html.split('<section id="top"', 1)[1].split("</section>", 1)[0]
+    assert ('href="#finding-1">Finding 1: Latent bug in <code>a.sh</code> &amp; &lt;b.sh&gt;</a>'
+            in top)
 
 
 def test_report_renders_a_nothing_found_run(tmp_path, capsys):

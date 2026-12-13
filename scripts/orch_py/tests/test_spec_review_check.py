@@ -305,7 +305,9 @@ W31 = W30 + "\tw31"
       " is accepted only in an autopilot flow"]),
     # @@ why (#1248).
     ({23: [""]}, ["batch.md line 15: item 2 has no @@ why"]),
+    ({23: ["@@ why"]}, ["batch.md line 23: @@ why needs its line"]),
     ({14: ["@@ why Alpha is stale"]}, ["batch.md line 14: a minor item carries no @@ why"]),
+    ({43: [..., "@@ why Gamma again"]}, ["batch.md line 44: a resolved item carries no @@ why"]),
     # The summary cap (#1352).
     ({17: ["@@ summary " + W31]},
      ["batch.md line 17: item 2's @@ summary has 31 words, more than 30"]),

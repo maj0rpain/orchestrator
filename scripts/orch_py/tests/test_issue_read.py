@@ -103,9 +103,13 @@ def test_a_failed_ready_read_exits_2_naming_the_issue(seed, capsys):
     )
 
 
-def test_a_ready_usage_error_exits_2(seed, capsys):
-    assert orch_issue(seed, "ready") == 2
-    assert capsys.readouterr() == ("", "orch: usage: orch.sh issue ready <n>\n")
+@pytest.mark.parametrize("args, message", [
+    ((), "usage: orch.sh issue ready <n>"),
+    (("abc",), "issue must be a plain issue number, got: abc (usage: orch.sh issue ready <n>)"),
+], ids=["no-issue", "not-a-number"])
+def test_a_ready_usage_error_exits_2(seed, capsys, args, message):
+    assert orch_issue(seed, "ready", *args) == 2
+    assert capsys.readouterr() == ("", "orch: %s\n" % message)
 
 
 def test_ready_with_no_repo_exits_2_with_the_remedy_alone(seed, capsys):

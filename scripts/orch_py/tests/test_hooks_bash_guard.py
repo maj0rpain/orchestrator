@@ -311,7 +311,7 @@ def test_a_reader_inside_an_open_compound_passes(command):
 @pytest.mark.parametrize("command", [
     "{ echo a; }; cat", "(cd a && ls); cat", "while read l; do :; done; cat",
     "if a; then b; elif c; then d; fi; cat", "case $x in a) echo 1 ;; esac; cat",
-    "echo ${x}; cat", "echo if; cat", "cat | { read a; }",
+    "echo ${x}; cat", "echo if; cat", "echo \\(; cat", "cat | { read a; }",
     "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):

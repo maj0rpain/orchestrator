@@ -79,10 +79,13 @@ HOLDS = {
                  " build from this spec, so it cannot change behind the flow; run"
                  " /orchestrator:redo (or orch-flow's Redo section) to step back to the spec"
                  " phase",
+    "review": "the active flow holds issue #14 at phase review - the ticket subagents build"
+              " from this spec, so it cannot change behind the flow; run /orchestrator:redo (or"
+              " orch-flow's Redo section) to step back to the spec phase",
 }
 
 
-@pytest.mark.parametrize("phase", ["spec", "implement"])
+@pytest.mark.parametrize("phase", ["spec", "implement", "review"])
 def test_an_active_flow_holding_the_issue_refuses_it_naming_the_next_step(root, capsys, phase):
     flow_state(root, phase, 14)
     seed_review(root)

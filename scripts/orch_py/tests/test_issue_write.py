@@ -196,9 +196,14 @@ def test_a_publish_readback_right_on_its_retry_verifies(orch, seed, body):
     assert orch("publish", TITLE, str(body)) == (0, "9\n", "")
 
 
-def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body):
+@pytest.mark.parametrize(
+    "stale",
+    [None, "Something else\nready-for-agent", "Widgets need a handle\nneeds-triage"],
+    ids=["nothing-read", "wrong-title", "no-ready-label"],
+)
+def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body, stale):
     seed.next_issue(9)
-    seed.lag("adapter_issue_title_labels", 2)
+    seed.lag("adapter_issue_title_labels", 2, stale)
 
     assert orch("publish", TITLE, str(body)) == (1, "", UNVERIFIED)
 
