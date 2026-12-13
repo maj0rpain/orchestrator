@@ -14,6 +14,8 @@ import pytest
 
 from conftest import AUTOPILOT_ONLY, edit, fake, snapshot
 from orch.common import read_raw
+from orch.spec_review_batch import Violations
+from orch.spec_review_tickets import tickets_answer, tickets_follow, tickets_parse
 from test_spec_review_apply import (BODY, CLEAN, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
 
@@ -529,15 +531,11 @@ def test_a_failed_ticket_step_write_stops_apply_naming_what_landed(
     assert on_disk(d / "changelog.md") == "present"
 
 
-@pytest.mark.parametrize("operation, after", [
-    ("adapter_issue_parent", 0), ("adapter_blockers", 0),
-])
-def test_a_failed_read_inside_a_ticket_write_stops_apply_too(root, seed, capsys, operation,
-                                                            after):
+def test_a_failed_read_inside_a_ticket_write_stops_apply_too(root, seed, capsys):
     d = tickets_dir(root, seed)
     fetch(d)
-    # The ticket text write reads nothing; the reads are the edges'.
-    seed.fail_after(operation, after)
+    # The ticket text write reads nothing; the blockers read is the edges'.
+    seed.fail("adapter_blockers")
 
     assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 1
     err = capsys.readouterr().err
@@ -556,3 +554,46 @@ def test_a_resume_after_a_failed_edge_skips_the_ticket_writes_that_landed(root, 
     assert resume(root, seed, d) == 0
     assert read_raw(str(d / "applied.log")) == WRITES
     assert seed.blockers_of(20) == [21]
+
+
+# --- one sub-issue listing per run ----------------------------------------------------------
+
+
+def test_an_edge_run_lists_the_sub_issues_once_and_reads_no_edge_precondition(root, seed):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    seed.fail_after("adapter_sub_issues", 1)
+    seed.fail("adapter_issue_state")
+    seed.fail("adapter_issue_parent")
+
+    assert apply(root, seed, d, "recommended", "--tickets", "recommended") == 0
+    assert (seed.blockers_of(20), seed.blockers_of(21)) == ([21], [])
+    assert read_raw(str(d / "applied.log")) == WRITES
+
+
+def test_a_resume_lists_the_sub_issues_once_for_the_edges_it_has_left(root, seed):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    seed.fail("adapter_blocker_add")
+    assert apply(root, seed, d, "recommended", "--unattended", "--tickets", "recommended") == 1
+    seed.unfail()
+    seed.fail("adapter_blocker_remove")
+    seed.fail_after("adapter_sub_issues", 1)
+
+    assert resume(root, seed, d) == 0
+    assert read_raw(str(d / "applied.log")) == WRITES
+    assert (seed.blockers_of(20), seed.blockers_of(21)) == ([21], [])
+
+
+def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no_sub_issue(
+        root, seed, capsys):
+    d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
+                                         "@@ item 2 block 99 by 20 apply\n")
+    seed.fail_after("adapter_sub_issues", 1)
+    items = tickets_parse(read_raw(str(d / "tickets.md")), Violations(collect=False))
+
+    with pytest.raises(SystemExit):
+        tickets_follow(fake(seed), items, tickets_answer(items, "recommended"), str(d), CLEAN,
+                       "sub-issues", "14")
+    assert capsys.readouterr().err == ("orch: tickets.md line 3: ticket item 2: #99 is not a"
+                                       " ticket of #14's breakdown - nothing written\n")

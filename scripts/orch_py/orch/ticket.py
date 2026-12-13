@@ -49,7 +49,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.branch import discard_own_branch_work
@@ -343,20 +343,28 @@ def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
     ticket_blocked_by_rewrite(gh, n, want)
 
 
-def ticket_exists(gh, parent: str) -> Optional[str]:
-    """`ticket exists <parent>`: "sub-issues" when <parent> has sub-issues,
-    open or closed, else "collapsed" when its body has the `## Ticket`
-    heading outside a code fence, else None - bash's exit 1. A GitHub it
-    cannot read, a repo it cannot pin, or a parent that is no plain number
-    dies with 2, never 1."""
+def ticket_breakdown(gh, parent: str) -> Tuple[Optional[str], List[SubIssue]]:
+    """<parent>'s ticket breakdown: (its kind, its sub-issue listing). The
+    kind is "sub-issues" when the listing holds any sub-issue, open or
+    closed, else "collapsed" when <parent>'s body has the `## Ticket`
+    heading outside a code fence, else None; the body is read only when the
+    listing is empty. A GitHub it cannot read, a repo it cannot pin, or a
+    parent that is no plain number dies with 2, never 1."""
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent, 2)
     if not gh.pin():
         die(REPO_REMEDY, 2)
-    if ticket_sub_issues(gh, parent, code=2):
-        return "sub-issues"
+    listing = ticket_sub_issues(gh, parent, code=2)
+    if listing:
+        return "sub-issues", listing
     body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent), code=2)
-    return "collapsed" if has_ticket_heading(body) else None
+    return ("collapsed" if has_ticket_heading(body) else None), listing
+
+
+def ticket_exists(gh, parent: str) -> Optional[str]:
+    """`ticket exists <parent>`: ticket_breakdown's kind alone - None is
+    bash's exit 1."""
+    return ticket_breakdown(gh, parent)[0]
 
 
 def ticket_edge_preconditions(gh, n: str, by: Sequence[int], parent: Optional[str] = None,
