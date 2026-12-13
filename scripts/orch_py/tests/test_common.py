@@ -240,6 +240,13 @@ def test_read_existing_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(
         1, "", "orch: could not read %s\n" % path)
 
 
+def test_read_existing_or_die_dies_with_the_exit_code_it_is_given(tmp_path, capsys):
+    path = tmp_path / "nowhere"
+
+    assert died_of(capsys, lambda: read_existing_or_die(str(path), code=2)) == (
+        2, "", "orch: could not read %s\n" % path)
+
+
 def test_read_text_or_die_returns_a_file_s_text_its_trailing_newlines_dropped(tmp_path):
     path = tmp_path / "file"
     path.write_text("first\nsecond\n\n")
@@ -259,13 +266,6 @@ def test_read_text_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_
 
     assert died_of(capsys, lambda: read_text_or_die(str(path))) == (
         1, "", "orch: could not read %s\n" % path)
-
-
-def test_read_existing_or_die_dies_with_the_exit_code_it_is_given(tmp_path, capsys):
-    path = tmp_path / "nowhere"
-
-    assert died_of(capsys, lambda: read_existing_or_die(str(path), code=2)) == (
-        2, "", "orch: could not read %s\n" % path)
 
 
 # --- the raising removal --------------------------------------------------------
