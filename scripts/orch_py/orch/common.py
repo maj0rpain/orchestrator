@@ -370,6 +370,21 @@ def read_existing_or_die(path: str, code: int = 1) -> str:
     return text
 
 
+def read_text_or_die(path: str) -> Optional[str]:
+    """The text of the file at <path> (read_text), its trailing newlines
+    dropped; None when it does not exist. Dies `could not read <path>` when
+    it exists but cannot be read, so a caller never takes an unreadable
+    record for none. Unlike read_or_die, the text is stripped and a missing
+    file answers None, not ""; unlike read_existing_or_die, the text is
+    stripped and a missing file answers None rather than dying."""
+    text = read_text(path)
+    if text is not None:
+        return text
+    if os.path.exists(path):
+        die("could not read " + path)
+    return None
+
+
 def lines_of(text: str) -> List[str]:
     """<text>'s lines, a final newline ending the last rather than starting
     an empty one; none for empty text. Splits on newlines alone."""

@@ -27,7 +27,8 @@ from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir
 from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write_atomic, mkdir_p_or_die,
-                         plain_number, read_raw, read_text, rm_f, rm_f_or_raise, warn)
+                         plain_number, read_raw, read_text, read_text_or_die, rm_f, rm_f_or_raise,
+                         warn)
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -189,17 +190,16 @@ def hit_path(main: str, issue: str) -> str:
 def hit_take(main: str, issue: str) -> str:
     """The text of issue <issue>'s hit file, its trailing newlines dropped,
     the file removed; "" when there is none. A failed removal is ignored.
-    The file is read once, as autopilot_session.pause_held reads the limit
-    file: one gone after its existence check is no hit and nothing is
-    removed; one that exists but cannot be read dies `could not read
-    <path>`, kept, so the GitHub reset it records is never lost."""
+    The file is read once, through common.read_text_or_die, as
+    autopilot_session.pause_held reads the limit file: one gone after its
+    existence check is no hit and nothing is removed; one that exists but
+    cannot be read dies `could not read <path>`, kept, so the GitHub reset
+    it records is never lost."""
     path = hit_path(main, issue)
     if not os.path.isfile(path):
         return ""
-    text = read_text(path)
+    text = read_text_or_die(path)
     if text is None:
-        if os.path.exists(path):
-            die("could not read " + path)
         return ""
     rm_f(path)
     return text
