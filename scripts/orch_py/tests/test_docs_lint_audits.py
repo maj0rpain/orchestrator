@@ -83,6 +83,17 @@ def test_an_audit_tests_hunt_at_step_4_running_agent_sync_is_flagged(tmp_path):
     assert TESTS + SYNCS in scan_audit_hunt(str(tmp_path))
 
 
+def test_a_hunt_skill_that_cannot_be_read_is_reported_and_its_hunt_and_syncs_unjudged(
+        tmp_path, monkeypatch):
+    for skill in (DOCS, CODE, TESTS):
+        write(tmp_path, skill, "# A", "", "## 3. Hunt", "", "Read `agent get auditor`.", "",
+              "## 4. Rank")
+    unreadable(monkeypatch, str(tmp_path / CODE))
+
+    assert scan_audit_hunt(str(tmp_path)) == [
+        CODE + ": could not be read, so its Hunt step and agent sync runs is unchecked"]
+
+
 # --- the Hunt step runs audit begin and names area-<k>.md (ADR-0064) -----------
 
 NO_BEGIN = ": the Hunt step does not name audit begin"
@@ -109,6 +120,17 @@ def test_absent_audit_skills_are_flagged_as_missing_before_the_present_ones(tmp_
     assert scan_audit_hunt_run(str(tmp_path)) == [DOCS + ": missing", TESTS + ": missing"]
 
 
+def test_a_hunt_run_skill_that_cannot_be_read_is_reported_and_its_hunt_unjudged(
+        tmp_path, monkeypatch):
+    for skill in (DOCS, CODE, TESTS):
+        write(tmp_path, skill, "# A", "", "## 3. Hunt", "",
+              "Run `audit begin`; each hunter writes `area-<k>.md`.", "", "## 4. Rank")
+    unreadable(monkeypatch, str(tmp_path / TESTS))
+
+    assert scan_audit_hunt_run(str(tmp_path)) == [
+        TESTS + ": could not be read, so its Hunt step is unchecked"]
+
+
 # --- the Report step runs audit report and the Rank step states its categories -
 
 NO_REPORT = ": the Report step does not run audit report"
@@ -125,6 +147,18 @@ def test_a_report_without_audit_report_and_a_rank_missing_a_category_are_flagged
     assert scan_audit_rank_report(str(tmp_path)) == [
         CODE + NO_REPORT, CODE + ": the Rank step does not state Category: enhancement",
         TESTS + NO_REPORT, TESTS + ": the Rank step does not state Category: enhancement"]
+
+
+def test_a_rank_and_report_skill_that_cannot_be_read_is_reported_and_its_steps_unjudged(
+        tmp_path, monkeypatch):
+    for skill in (DOCS, CODE, TESTS):
+        write(tmp_path, skill, "# A", "", "## 4. Rank", "",
+              "Write `Category: documentation`, `Category: bug`, `Category: enhancement`.", "",
+              "## 5. Report", "", "Run `audit report`.", "", "## 6. Hand off")
+    unreadable(monkeypatch, str(tmp_path / DOCS))
+
+    assert scan_audit_rank_report(str(tmp_path)) == [
+        DOCS + ": could not be read, so its Report and Rank steps is unchecked"]
 
 
 # --- the quality rule's home (#2528) -------------------------------------------

@@ -17,8 +17,8 @@ from orch import agent
 from orch.common import SPACE, file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, files_present, flat_lines,
                                      flat_text, md_section, name_line, readable_lines, relative,
-                                     skill_description, skill_top_files, sorted_glob, tree_files,
-                                     unread_finding)
+                                     skill_description_of, skill_top_files, sorted_glob,
+                                     tree_files, unread_finding)
 
 # The implementer's report lines. Its contract's one copy is
 # agents/orch-implementer.md, so a skill naming five or more of them is a
@@ -257,10 +257,16 @@ def scan_lens_description_starters(root: str) -> List[str]:
     """Each lens agent file missing, and each skill its frontmatter
     description does not name: orch-flow for every lens, orch-quick-implement
     for every lens but Fidelity. Junie's capability filter sees the
-    description, so it must name the skill that runs the spec review."""
+    description, so it must name the skill that runs the spec review. A lens
+    agent file that exists but cannot be read gets its failed-read finding
+    alone."""
     found, present = files_present(root, ["agents/orch-lens-%s.md" % lens for lens in LENSES])
     for path in present:
-        description = skill_description(root + "/" + path)
+        lines = readable_lines(root + "/" + path)
+        if lines is None:
+            found.append(unread_finding(path, "its description"))
+            continue
+        description = skill_description_of(lines)
         for skill in ("orch-flow", "orch-quick-implement"):
             if skill == "orch-quick-implement" and path == "agents/orch-lens-fidelity.md":
                 continue

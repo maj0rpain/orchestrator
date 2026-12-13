@@ -295,7 +295,17 @@ def test_the_description_scan_spares_descriptions_naming_the_skills_that_run_the
     assert scan_lens_description_starters(str(tmp_path)) == []
 
 
-# --- agent frontmatter (ADR-0026) --------------------------------------------
+def test_the_description_scan_reports_a_lens_file_that_cannot_be_read_and_judges_none_of_it(
+        tmp_path, monkeypatch):
+    for name in LENSES:
+        lens(tmp_path, name, "A lens. Run by orch-flow and orch-quick-implement.")
+    unreadable(monkeypatch, str(tmp_path / "agents/orch-lens-consistency.md"))
+
+    assert scan_lens_description_starters(str(tmp_path)) == [
+        "agents/orch-lens-consistency.md: could not be read, so its description is unchecked"]
+
+
+# --- agent frontmatter (ADR-0026)--------------------------------------------
 
 def test_the_frontmatter_scan_flags_each_agent_off_the_rule(tmp_path):
     agent_file(tmp_path, "orch-implementer", "name: orch-implementer", "tools: [Read, Bash]")
