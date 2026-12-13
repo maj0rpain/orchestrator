@@ -25,13 +25,18 @@ from __future__ import annotations
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping
+    from typing import Mapping, Pattern
 
 from orch.common import rm_f_or_raise
 from orch.hooks import core
 from orch.host import ANTIGRAVITY
 
 SKILL = "orch-quick-implement"
+
+
+def lift_trigger() -> Pattern[str]:
+    """The pattern of a prompt naming SKILL, built by core when called."""
+    return core.entry_pattern(SKILL)
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
@@ -62,5 +67,5 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
         return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
-        return core.names_entry_point(payload.prompt, (SKILL,))
+        return core.names_entry_point(payload.prompt, lift_trigger, (SKILL,))
     return False

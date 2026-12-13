@@ -22,7 +22,7 @@ from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping, Optional, Pattern, Sequence
+    from typing import Callable, Mapping, Optional, Pattern, Sequence
 
 from orch.common import SPACE_CLASS, jq_alternative, jq_tostring
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
@@ -271,7 +271,7 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     for a command such as orchestrator:interview, because a bare /interview
     is not ours. One grammar for the grilling trigger, the orch-interview
     pointer check and the quick-implementation lift, so they cannot drift;
-    each searches it through names_entry_point."""
+    each hook builds it in a getter that names_entry_point calls."""
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
     import re
@@ -288,12 +288,12 @@ def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = Non
     return any(name in text for name in names) or bool(exact and exact in text)
 
 
-def names_entry_point(prompt: str, names: Sequence[str], exact: Optional[str] = None) -> bool:
-    """Whether <prompt> names one of <names>, or <exact>, as an entry point,
-    by entry_pattern's grammar. The pattern is built only once the prompt
-    holds a name, so most prompts build none."""
-    return holds_entry_name(prompt, names, exact) and \
-        bool(entry_pattern("|".join(names), exact).search(prompt))
+def names_entry_point(prompt: str, pattern: Callable[[], Pattern[str]],
+                      names: Sequence[str], exact: Optional[str] = None) -> bool:
+    """Whether <prompt> names one of <names>, or <exact>, as an entry point:
+    <pattern>, the getter of their entry_pattern, is called and searched
+    only once the prompt holds a name, so most prompts build none."""
+    return holds_entry_name(prompt, names, exact) and bool(pattern().search(prompt))
 
 
 # The tool each host asks the human a question with, by read_payload's host
