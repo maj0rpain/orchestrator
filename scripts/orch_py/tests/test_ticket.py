@@ -426,7 +426,7 @@ def states(seed, *numbers):
     return [seed.state_of(n) for n in numbers]
 
 
-def test_reset_reopens_each_closed_ticket_and_drops_its_report_and_the_parent_s(
+def test_reset_reopens_each_completed_ticket_and_drops_its_report_and_the_parent_s(
         seed, resetting):
     ticket_reset(fake(seed), "14", str(resetting))
 
