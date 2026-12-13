@@ -16,7 +16,7 @@ from orch import audit
 from orch.git import FakeGit
 from conftest import (
     ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    snapshot, write_files, write_labels_doc,
+    snapshot, unreadable, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -677,6 +677,15 @@ def test_a_run_with_no_ranked_file_is_refused_before_any_github_call(seed, root,
 
     assert refused(seed, root, capsys, "--run", str(batch), "1") == (
         1, "orch: %s holds no ranked.md\n" % batch)
+
+
+def test_an_unreadable_ranked_file_is_refused_as_unread_before_any_github_call(
+        seed, root, batch, capsys, monkeypatch):
+    ranked = "%s/ranked.md" % batch
+    unreadable(monkeypatch, ranked)
+
+    assert refused(seed, root, capsys, "--run", str(batch), "1") == (
+        1, "orch: could not read %s\n" % ranked)
 
 
 @pytest.mark.parametrize("operation, message", [

@@ -13,12 +13,14 @@ aliases, split at commas outside parentheses, a trailing period dropped; an
 alias ends at its first (, and one with a parenthetical note is scoped.
 
 Every file is read as UTF-8 with surrogateescape, so bytes that are not UTF-8
-never raise, and one that cannot be opened reads as empty. Case-folding,
+never raise, and a glossary that cannot be opened reads as empty, while a
+match file that cannot be read is an error. Case-folding,
 whitespace and word characters are Python's Unicode defaults (str.lower, \\s,
 \\w), as gawk's are in a UTF-8 locale.
 
 Every verb keeps the bash noun's arguments, usage lines, stdout, exit codes and
-`orch:` messages. Every op reads GLOSSARY.md at the repo root only; one that
+`orch:` messages, but for one new death: match dies `could not read '<path>'`,
+exit 2, on a match file that passed its check yet cannot be read. Every op reads GLOSSARY.md at the repo root only; one that
 gives no entries is an error, never "no terms", so no caller mistakes an
 unreadable glossary for an empty one. Exit 2 is an error, so show keeps exit 1
 for "no entry for a term".
@@ -232,6 +234,15 @@ def _show(args: List[str], glossary: str, root: str) -> int:
     return 1 if missing else 0
 
 
+def _match_text(path: str) -> str:
+    """The text of the match file <path>, which passed its readability check;
+    dies `could not read '<path>'`, exit 2, when it cannot be read now."""
+    text = read_raw(path)
+    if text is None:
+        die("could not read '%s'" % path, 2)
+    return text
+
+
 def _match(args: List[str], glossary: str) -> int:
     if not args:
         die("usage: orch.sh glossary match <file>...", 2)
@@ -241,7 +252,7 @@ def _match(args: List[str], glossary: str) -> int:
     if not os.path.isfile(glossary):
         return 0
     entries = _entries_or_die(glossary)
-    found = matches(entries, [read_raw(path) or "" for path in args])
+    found = matches(entries, [_match_text(path) for path in args])
     stdout_write("\n".join(entry.text() for entry in found))
     return 0
 

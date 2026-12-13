@@ -16,8 +16,9 @@ from typing import List, Sequence, Tuple
 
 from orch import glossary
 from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes, unfenced_lines
-from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section, relative,
-                                     skill_description, skill_entry_files, skill_top_files)
+from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
+                                     readable_lines, relative, skill_description,
+                                     skill_entry_files, skill_top_files, unread_finding)
 from orch.docs_lint.phrases import Site, scan_names_phrase
 
 # Some headings are load-bearing: a step or section that a model is sent to by
@@ -130,16 +131,20 @@ AUDIT_STEPS = ("Scope", "Partition", "Hunt", "Rank", "Report", "Hand off")
 
 
 def scan_skill_steps(root: str, name: str, skill: str, steps: Sequence[str]) -> List[str]:
-    """One line when commands/<name>.md is missing or routes elsewhere than
-    orch-<name>, and one per step heading (## <n>. <step>, one per step of
+    """One line when commands/<name>.md is missing, cannot be read or routes
+    elsewhere than orch-<name>, and one per step heading (## <n>. <step>, one per step of
     <steps>) missing from <skill> or out of order."""
     found: List[str] = []
     command = "commands/%s.md" % name
     path = root + "/" + command
     if not os.path.isfile(path):
         found.append(command + ": missing")
-    elif "`orchestrator:orch-%s` and follow it" % name not in flat_text(file_text(path)):
-        found.append("%s: does not route to orch-%s" % (command, name))
+    else:
+        lines = readable_lines(path)
+        if lines is None:
+            found.append(unread_finding(command, "its route"))
+        elif "`orchestrator:orch-%s` and follow it" % name not in flat_lines(lines):
+            found.append("%s: does not route to orch-%s" % (command, name))
     pairs = [(skill, "## %d. %s" % (number, step)) for number, step in enumerate(steps, 1)]
     return found + scan_required_headings(root, pairs)
 

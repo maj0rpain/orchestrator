@@ -10,13 +10,14 @@ glossary (#874), and orch-interview's Closing holds four route options
 registry checks prints and exits with."""
 from __future__ import annotations
 
-from conftest import answered, lint_section, write
+from conftest import answered, lint_section, unreadable, write
 from orch import docs_lint, glossary
 from orch.docs_lint import skills
-from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, scan_interview_closing,
+from orch.docs_lint.skills import (AUDIT_TESTS_SKILL, AUDIT_TESTS_STEPS, scan_interview_closing,
                                    scan_required_headings, scan_side_checkout_issue,
                                    scan_skill_body_size, scan_skill_description_length,
-                                   scan_skill_refs, scan_spec_review_refs, scan_unattended_modes)
+                                   scan_skill_refs, scan_skill_steps, scan_spec_review_refs,
+                                   scan_unattended_modes)
 
 QUICK = "skills/orch-quick-implement/SKILL.md"
 
@@ -129,6 +130,18 @@ def test_the_audit_tests_check_passes_the_seven_step_headings_in_order_and_a_wra
 
     assert audit_tests_run(root, capsys) == (
         0, "\naudit tests (#1309, #2499)\n  ok   " + AUDIT_TESTS + "\n\n1 passed, 0 failed\n", "")
+
+
+def test_a_command_file_that_cannot_be_read_is_reported_and_its_route_unjudged(tmp_path,
+                                                                             monkeypatch):
+    command = write(tmp_path, "commands/audit-tests.md", "Call the Skill tool with",
+                    "`orchestrator:orch-audit-tests` and follow it.")
+    write(tmp_path, AUDIT_TESTS_SKILL, *SEVEN_STEPS)
+    unreadable(monkeypatch, str(command))
+
+    assert scan_skill_steps(str(tmp_path), "audit-tests", AUDIT_TESTS_SKILL,
+                            AUDIT_TESTS_STEPS) == [
+        "commands/audit-tests.md: could not be read, so its route is unchecked"]
 
 
 # --- skill reference files (#1147, #1145) -------------------------------------

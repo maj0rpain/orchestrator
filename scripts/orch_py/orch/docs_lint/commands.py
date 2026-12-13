@@ -17,8 +17,9 @@ from typing import List
 from orch import cli
 from orch.common import SPACE_CLASS, file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
-                                     md_section, relative, skill_and_agent_top_files,
-                                     skill_and_agent_tree_files, text_lines, walked_files)
+                                     md_section, readable_lines, relative,
+                                     skill_and_agent_top_files, skill_and_agent_tree_files,
+                                     text_lines, unread_finding, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
 
 # --- commands (#127) ----------------------------------------------------------
@@ -54,7 +55,8 @@ def scan_command_runs_orch(root: str) -> List[str]:
 def scan_command_routes(root: str) -> List[str]:
     """Each command whose first route goes to no orch- skill, to a missing
     skill, or to a missing section of its skill. The route may wrap across
-    lines, so the file is read as one line."""
+    lines, so the file is read as one line. A routed skill that exists but
+    cannot be read gets its failed-read line in place of the section check."""
     found: List[str] = []
     for path in command_files(root):
         name = relative(root, path)
@@ -68,7 +70,13 @@ def scan_command_routes(root: str) -> List[str]:
         skill_file = "%s/skills/%s/SKILL.md" % (root, skill)
         if not os.path.isfile(skill_file):
             found.append("%s: routes to a missing skill: %s" % (name, skill))
-        elif section and md_section(file_lines(skill_file), "## " + section.group(1)) is None:
+            continue
+        if not section:
+            continue
+        lines = readable_lines(skill_file)
+        if lines is None:
+            found.append(unread_finding(relative(root, skill_file), name + "'s routed section"))
+        elif md_section(lines, "## " + section.group(1)) is None:
             found.append("%s: routes to a missing %s section: %s"
                          % (name, skill, section.group(1)))
     return found

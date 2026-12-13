@@ -18,7 +18,8 @@ import re
 from contextlib import contextmanager
 from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import SPACE, SPACE_CLASS, die, read_raw, temp_text_file, text_file_write, trim
+from orch.common import (SPACE, SPACE_CLASS, die, read_existing_or_die, temp_text_file,
+                         text_file_write, trim)
 from orch.gh import GhFailed, gh_or_die, label_listed
 from orch.triage_labels import TriageLabels
 
@@ -201,19 +202,22 @@ def finding_flags_parse(usage: str, allowed: Sequence[str],
     return pairs
 
 
-def finding_input_check(title: str, finding_file: str) -> None:
-    """Dies unless the title is not empty and the finding file exists and
-    holds more than whitespace - the checks a finding's filer makes before it
-    renders anything. An unreadable file holds nothing, as bash's `tr` over a
-    failed redirect reads it, and a NUL is dropped, as bash's $(...) drops
-    one."""
+def finding_input_check(title: str, finding_file: str) -> str:
+    """The finding file's whole text (read_raw), which the filer renders from
+    rather than reading the file again. Dies unless the title is not empty
+    and the finding file exists and holds more than whitespace - the checks
+    a finding's filer makes before it renders anything. A finding file that
+    exists but cannot be read, or is gone after its existence check, dies
+    `could not read <file>`, never read as empty; a NUL is dropped from the
+    emptiness check, as bash's $(...) drops one."""
     if not title:
         die("the title is empty")
     if not os.path.isfile(finding_file):
         die("finding file not found: " + finding_file)
-    text = read_raw(finding_file) or ""
+    text = read_existing_or_die(finding_file)
     if not text.strip(SPACE + "\0"):
         die("finding file is empty: " + finding_file)
+    return text
 
 
 def finding_location_ok(location: str) -> bool:
