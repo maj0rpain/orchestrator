@@ -232,7 +232,7 @@ class Resolution(NamedTuple):
     rejected: Optional[Rejected]
 
 
-def standards_unreadable(root: str, declared_in: str, relative: str) -> Resolution:
+def standards_unreadable_rejection(root: str, declared_in: str, relative: str) -> Resolution:
     """The resolution rejected at the repo file <relative>, which exists but
     cannot be read: declared_in <declared_in>, no list, and the reason
     `could not read <path>`."""
@@ -261,7 +261,7 @@ def standards_resolution(root: str) -> Resolution:
     for name in listed:
         paragraphs = standards_paragraphs(root, name)
         if paragraphs is None:
-            return standards_unreadable(root, name, name)
+            return standards_unreadable_rejection(root, name, name)
         declaration = next((text for fence, text in paragraphs
                             if not fence and text.startswith("Standards:")), None)
         if declaration is None:
@@ -281,7 +281,7 @@ def standards_resolution(root: str) -> Resolution:
         for name in hop:
             mentions = standards_mentions(root, name)
             if mentions is None:
-                return standards_unreadable(root, "", name)
+                return standards_unreadable_rejection(root, "", name)
             for path in mentions:
                 if path not in listed and standards_inside(root, path):
                     listed.append(path)

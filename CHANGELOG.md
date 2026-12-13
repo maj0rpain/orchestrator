@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.206
+
+The Standards module's helper `standards_unreadable` is renamed `standards_unreadable_rejection`, so its name says it builds a rejected resolution rather than asking a question about a path. Naming only: `review standards` and doctor's Standards declaration check behave as before.
+
+## 7.3.205
+
+The Standards resolver test named for rejecting an unreadable root file no longer holds the one case that rejects nothing: the case where a declaring CLAUDE.md shields an unreadable AGENTS.md is its own test, which also checks AGENTS.md is never read.
+
 ## 7.3.204
 
 A root CLAUDE.md, AGENTS.md, CODING_STANDARDS.md or CONTRIBUTING.md, or a
