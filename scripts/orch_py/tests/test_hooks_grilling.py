@@ -17,7 +17,7 @@ import pytest
 from conftest import (LABELS_TABLE, agy_event, agy_prompt, agy_read, claude_prompt_event,
                       hold_flow, hook_marker, prompt_event, read_only, skill_event, state_json,
                       write, write_labels_doc)
-from orch.hooks import grilling
+from orch.hooks import core, grilling
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 CLOSING_SKILL = "%s/skills/orch-interview/SKILL.md" % PLUGIN_ROOT
@@ -257,6 +257,46 @@ def test_junie_ignores_a_prompt_naming_no_planning_entry_point(hook_repo, hook_e
     assert os.listdir(hook_env["TMPDIR"]) == []
 
 
+@pytest.mark.parametrize("prompt", [
+    "$grilling", "$grill-me", "$grill-with-docs", "$wayfinder", "$improve-codebase-architecture",
+    "$orch-interview", "/orchestrator:interview",
+])
+def test_junie_fires_on_every_planning_entry_point_s_name(hook_repo, hook_env, prompt):
+    assert RULES in context(prompt_event(prompt, "je", hook_repo), hook_env)
+
+
+def test_a_junie_prompt_naming_no_entry_point_builds_no_pattern(hook_repo, hook_env,
+                                                                no_entry_pattern):
+    # A non-ASCII prompt reaches the hook as a \u escape, so it is parsed.
+    payload = prompt_event("h\u00e9llo", "jp", hook_repo)
+
+    assert "h\\u00e9llo" in payload
+    assert grilling.main(payload, hook_env) == ("", "", 0)
+
+
+def test_a_junie_prompt_spelling_an_entry_point_through_an_escape_still_fires(hook_repo,
+                                                                              hook_env):
+    payload = prompt_event("$grill-me x", "jx", hook_repo).replace("grill-me", "grill\\u002dme")
+
+    assert RULES in context(payload, hook_env)
+
+
+def test_a_junie_prompt_not_holding_orch_interview_points_at_closing_unsearched(
+        hook_repo, hook_env, monkeypatch):
+    build = core.entry_pattern
+
+    def refuse_orch_interview(names, exact=None):
+        if (names, exact) == ("orch-interview", None):
+            raise AssertionError("orch-interview pattern built")
+        return build(names, exact)
+
+    monkeypatch.setattr(core, "entry_pattern", refuse_orch_interview)
+
+    text = context(prompt_event("$grill-me", "jq", hook_repo), hook_env)
+
+    assert (POINTER in text, CLOSING_SKILL in text) == (True, True)
+
+
 def test_junie_asks_again_on_every_plan_confirmation_of_a_session_that_planned(hook_repo, hook_env):
     context(prompt_event("$grill-with-docs x", "jc1", hook_repo), hook_env)
 
@@ -412,6 +452,11 @@ def test_on_antigravity_a_prompt_naming_no_entry_point_sends_nothing(hook_repo, 
     assert grilling.main(agy_prompt("let us talk about grilling", "a3", hook_repo), agy_env) == \
         ("", "", 0)
     assert os.listdir(agy_env["TMPDIR"]) == []
+
+
+def test_on_antigravity_a_prompt_naming_no_entry_point_builds_no_pattern(hook_repo, agy_env,
+                                                                         no_entry_pattern):
+    assert grilling.main(agy_prompt("hello", "a17", hook_repo), agy_env) == ("", "", 0)
 
 
 def test_on_antigravity_the_message_is_sent_once_per_session(hook_repo, agy_env):

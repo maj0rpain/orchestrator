@@ -637,6 +637,18 @@ def agy_env(hook_env):
     return dict(hook_env, ORCH_HOOK_HOST="antigravity")
 
 
+@pytest.fixture
+def no_entry_pattern(monkeypatch):
+    """core's entry-pattern builder made to raise whenever it is called, so
+    a hook call that builds a pattern fails the test."""
+    from orch.hooks import core
+
+    def refuse(names, exact=None):
+        raise AssertionError("entry pattern built for %s" % names)
+
+    monkeypatch.setattr(core, "entry_pattern", refuse)
+
+
 @contextlib.contextmanager
 def read_only(directory):
     """<directory>, a hook's TMPDIR, read-only (0o500) for the with block, so
