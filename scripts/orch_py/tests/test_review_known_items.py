@@ -155,20 +155,11 @@ def test_a_missing_handoff_is_refused_writing_no_file(root, seed, known, capsys,
     assert not fresh.exists()
 
 
-@pytest.mark.parametrize("handoff", ["03-implement", "01-plan"])
-def test_an_unreadable_handoff_dies_leaving_the_file_as_it_was(root, seed, known, capsys,
-                                                               monkeypatch, handoff):
-    path = "%s/.orchestrator/handoff/%s.md" % (root, handoff)
-    unreadable(monkeypatch, path)
-
-    assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
-        1, "", "orch: could not read %s\n" % path)
-    assert known.read_text() == "stale content\n"
-
-
-def test_an_unreadable_review_record_dies_leaving_the_file_as_it_was(root, seed, known, capsys,
-                                                                     monkeypatch):
-    path = "%s/.orchestrator/review/iteration-01.md" % root
+@pytest.mark.parametrize("source", ["handoff/03-implement.md", "handoff/01-plan.md",
+                                    "review/iteration-01.md"])
+def test_an_unreadable_handoff_or_review_record_dies_leaving_the_file_as_it_was(
+        root, seed, known, capsys, monkeypatch, source):
+    path = "%s/.orchestrator/%s" % (root, source)
     unreadable(monkeypatch, path)
 
     assert answered(capsys, orch_review(seed, root, "known-items", str(known), "2")) == (
