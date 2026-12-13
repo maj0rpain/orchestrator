@@ -28,8 +28,12 @@ MALFORMED = [
     ("2", "5", "## Terminal state\nstop\nthe base sync failed\n\n  twice\n\n## Notes\nafter\n",
      (["stop", "the base sync failed", "", "  twice"], 0)),
     ("2", "5", "## Terminal state\nstop CI failed\n", (MALFORMED, 1)),
+    ("2", "5", "## Terminal state\r\n\r\nready\r\n\r\n## Notes\r\nafter\r\n", (["ready"], 0)),
+    ("2", "5", "## Terminal state\r\nstop\r\nthe base sync failed\r\n\r\n  twice\r\n",
+     (["stop", "the base sync failed", "", "  twice"], 0)),
 ], ids=["iteration-0", "missing-before-budget", "missing-at-budget", "empty-section", "ready",
-        "stop-bare", "stop-hyphen", "stop-em-dash", "stop-reason-below", "malformed"])
+        "stop-bare", "stop-hyphen", "stop-em-dash", "stop-reason-below", "malformed",
+        "crlf-ready", "crlf-stop-reason-below"])
 def test_review_terminal_state_classifies_each_record_state(tmp_path, i, budget, text, expected):
     root = tmp_path / "repo"
     review = root / ".orchestrator" / "review"

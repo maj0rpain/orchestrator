@@ -119,6 +119,27 @@ def test_with_an_open_pr_it_reads_its_body_and_earlier_passes_overwriting_the_fi
     assert capsys.readouterr() == ("", "")
 
 
+@pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue, ending):
+    seed.pr(57, "open", BRANCH, "main")
+    seed.pr_body(57, lines(
+        "Closes #21", "", "## Deviations", "", "- Kept the old cache, since #9 needs it",
+        "", "## Host fallbacks", "", "None (claude).").replace("\n", ending))
+    seed.pr_comment(57, "pat", "2026-10-04T09:00:00Z", lines(
+        "## Review", "", "- `c.sh:7` - duplicated parser - needs a decision", "",
+        "## Spec rulings", "", "- Should it retry? - Yes, once.", "", "## Host fallbacks", "",
+        "None (claude).").replace("\n", ending))
+
+    assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
+    assert (files_dir / "known.md").read_text() == lines(
+        "## Deviations",
+        "- Kept the old cache, since #9 needs it",
+        "## Known items",
+        "- `c.sh:7` - duplicated parser - needs a decision - declined",
+        "- Should it retry? - Yes, once. - spec ruling",
+    )
+
+
 def test_the_deviations_file_takes_the_place_of_the_pr_body_s_deviations(seed, git, files_dir, pr):
     (files_dir / "dev.md").write_text(lines("- Built the key from the slug,",
                                             "  not from the member"))

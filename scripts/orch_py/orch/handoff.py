@@ -13,6 +13,17 @@ And the plan comment's post `autopilot start` makes
 phase makes stale, which the redo noun retires, are orch/phases.py's query,
 handoffs_written_from.
 
+One parser, sections_of, owns how a text becomes headed sections: it splits
+the text into lines once, drops one trailing CR from each - so a comment
+edited on the web, a CRLF file or PR comment reads as its LF twin - and
+fence-scans the lines once, collecting each `## ` heading's occurrence count
+and body lines. Every heading read here reads from one parse: the handoff
+report, which shares its parse with the `## Autopilot` block report, the
+block's value reader, `handoff section`, and section_body and section_count,
+thin readers over the parser that the review-pass, review-record and review
+nouns call. The comment copy (handoff_comment_write) stays the comment's
+body byte for byte, CRs included: the CR rule lives in the reader alone.
+
 A line inside a code fence (orch.common.fenced), its delimiters included, is
 never a heading: it neither opens nor closes a section, and inside an open
 one it is part of the body.
@@ -52,13 +63,13 @@ import functools
 import os
 import tempfile
 from contextlib import contextmanager
-from typing import (Callable, Iterator, List, Mapping, NoReturn, Optional, Sequence, Tuple,
-                    Union)
+from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, NoReturn, Optional,
+                    Sequence, Tuple, Union)
 
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, is_positive_int,
                          lines_of, lines_print, move_files_aside, read_existing_or_die, read_raw,
-                         rm_f, stdout_write, temp_text_file, trim, unfenced_lines, warn)
+                         rm_f, stdout_write, temp_text_file, trim, warn, without_cr)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
@@ -73,57 +84,91 @@ from orch.repo import RepoPin
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
 
 
-def section_body(text: str, heading: str) -> List[str]:
-    """The lines of <text> under the line exactly <heading>, up to the next
-    `## ` heading - every such section, in order, when the heading stands
-    more than once."""
-    lines = lines_of(text)
-    body = []
-    inside = False
+class Section(NamedTuple):
+    """One `## ` heading of a text, as sections_of reads it: how many times
+    it stands outside any code fence, and the body lines of every such
+    occurrence, in order."""
+    count: int
+    body: List[str]
+
+
+def sections_of(text: str) -> Dict[str, Section]:
+    """The one parser of a text into headed sections: <text> split into lines
+    once, one trailing CR dropped from each, fence-scanned once, and each
+    unfenced `## ` heading line mapped to its Section. A body runs up to the
+    next unfenced `## ` heading; a line in a code fence never opens or closes
+    one, and inside an open one it is body."""
+    lines = [without_cr(line) for line in lines_of(text)]
+    counts: Dict[str, int] = {}
+    bodies: Dict[str, List[str]] = {}
+    body: Optional[List[str]] = None
     for line, fence in zip(lines, fenced(lines)):
-        if not fence and line == heading:
-            inside = True
-            continue
         if not fence and line.startswith("## "):
-            inside = False
-        if inside:
+            counts[line] = counts.get(line, 0) + 1
+            body = bodies.setdefault(line, [])
+        elif body is not None:
             body.append(line)
-    return body
+    return {heading: Section(counts[heading], bodies[heading]) for heading in counts}
+
+
+def section_of(sections: Mapping[str, Section], heading: str) -> Section:
+    """The Section of <heading> in the parse <sections>: none, with no body,
+    when the heading does not stand in it."""
+    return sections.get(heading) or Section(0, [])
+
+
+def section_body(text: str, heading: str) -> List[str]:
+    """The lines of <text> under the `## ` line exactly <heading>, up to the
+    next `## ` heading - every such section, in order, when the heading
+    stands more than once. A thin reader over sections_of, so each line's
+    one trailing CR is dropped."""
+    return section_of(sections_of(text), heading).body
 
 
 def section_count(text: str, heading: str) -> int:
-    """The number of lines of <text> exactly equal to <heading> outside any
-    code fence."""
-    lines = lines_of(text)
-    return sum(1 for _, line in unfenced_lines(lines) if line == heading)
+    """The number of lines of <text> exactly equal to the `## ` <heading>
+    outside any code fence, each line's one trailing CR dropped. A thin
+    reader over sections_of."""
+    return section_of(sections_of(text), heading).count
 
 
-# The `## Autopilot` block's keys, in the order its report checks them.
+# The `## Autopilot` block's heading, and its keys in the order its report
+# checks them.
+AUTOPILOT_HEADING = "## Autopilot"
 AUTOPILOT_BLOCK_KEYS = ("Rounds", "Budget")
 
 
-def autopilot_block_values(text: str, key: str) -> List[str]:
-    """The value of each `<key>: <value>` line in <text>'s `## Autopilot`
-    section, trimmed, in order: a line whose value is blank holds none."""
+def _block_values(body: List[str], key: str) -> List[str]:
+    """The value of each `<key>: <value>` line of the `## Autopilot` <body>,
+    trimmed, in order: a line whose value is blank holds none."""
     prefix = key + ":"
     values = []
-    for line in section_body(text, "## Autopilot"):
+    for line in body:
         value = trim(line[len(prefix):]) if line.startswith(prefix) else ""
         if value:
             values.append(value)
     return values
 
 
-def autopilot_block_report(text: str) -> Tuple[List[str], int]:
-    """The plan <text>'s `## Autopilot` block in handoff_report's lines, as
-    bash's autopilot_block_report gave it: `ok ## Autopilot`, or one FAIL line
-    per problem with status 1. The block is `Rounds` and `Budget`, each one
-    line holding a whole number of 1 or more."""
-    if section_count(text, "## Autopilot") == 0:
-        return ["FAIL missing section: ## Autopilot"], 1
+def autopilot_block_values(text: str, key: str) -> List[str]:
+    """The value of each `<key>: <value>` line in <text>'s `## Autopilot`
+    section, trimmed, in order, from one parse of <text>: a line whose value
+    is blank holds none."""
+    return _block_values(section_of(sections_of(text), AUTOPILOT_HEADING).body, key)
+
+
+def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], int]:
+    """The `## Autopilot` block of the plan parsed as <sections>, in
+    handoff_report's lines, as bash's autopilot_block_report gave it:
+    `ok ## Autopilot`, or one FAIL line per problem with status 1. The block
+    is `Rounds` and `Budget`, each one line holding a whole number of 1 or
+    more."""
+    block = section_of(sections, AUTOPILOT_HEADING)
+    if block.count == 0:
+        return ["FAIL missing section: " + AUTOPILOT_HEADING], 1
     lines = []
     for key in AUTOPILOT_BLOCK_KEYS:
-        values = autopilot_block_values(text, key)
+        values = _block_values(block.body, key)
         if not values:
             lines.append('FAIL ## Autopilot has no %s line (want "%s: <n>")' % (key, key))
         elif len(values) > 1:
@@ -212,17 +257,19 @@ def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str
     text = read_raw(path)
     if text is None:
         return ["FAIL could not read " + path], 2
+    sections = sections_of(text)
     lines = []
     for heading in required:
-        if section_count(text, heading) == 0:
+        section = section_of(sections, heading)
+        if section.count == 0:
             lines.append("FAIL missing section: " + heading)
-        elif not trim("".join(section_body(text, heading))):
+        elif not trim("".join(section.body)):
             lines.append("FAIL empty section: " + heading)
         else:
             lines.append("ok " + heading)
     failed = any(line.startswith("FAIL ") for line in lines)
     if base == "01-plan.md" and (autopilot_active(env) or autopilot == "autopilot"):
-        block, block_failed = autopilot_block_report(text)
+        block, block_failed = autopilot_block_report(sections)
         lines += block
         failed = failed or block_failed == 1
     return lines, 1 if failed else 0
@@ -749,15 +796,14 @@ def section_verb(argv: List[str]) -> int:
     heading = "## " + title
     if not os.path.isfile(path):
         die("handoff not found: " + path)
-    text = read_existing_or_die(path)
-    count = section_count(text, heading)
-    if count == 0:
+    section = section_of(sections_of(read_existing_or_die(path)), heading)
+    if section.count == 0:
         die("section not found: %s in %s" % (heading, path))
-    # Two identical sections make a malformed handoff: section_body would
-    # give both bodies, joined as if they were one.
-    if count > 1:
+    # Two identical sections make a malformed handoff: the body would hold
+    # both, joined as if they were one.
+    if section.count > 1:
         die("repeated section: %s in %s" % (heading, path))
-    body = section_body(text, heading)
+    body = section.body
     filled = [i for i, line in enumerate(body) if trim(line)]
     if filled:
         # An inner blank line prints empty, whatever whitespace it held, as
