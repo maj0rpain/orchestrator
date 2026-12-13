@@ -1,8 +1,8 @@
 """The handoff noun - `orch.sh handoff <path|post|fetch|validate|section>`,
 its contract as the bash cmd_handoff had it, the bash module gone at the
-noun's cutover - and the handoff concept the other nouns read: what the
-review-pass noun reads a record's text with - the lines under a heading, and
-how many times a heading stands outside any code fence - and handoff
+noun's cutover - and the handoff concept the other nouns read: the section
+readers (section_body and section_count, below) - the lines under a heading,
+and how many times a heading stands outside any code fence - and handoff
 validation (handoff_required, host_fallbacks_required, handoff_report,
 handoff_check), pinned by tests/test_handoff_report.py's golden handoffs,
 with the plan's `## Autopilot` block report (autopilot_block_report) and its
