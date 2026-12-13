@@ -28,9 +28,9 @@ import subprocess
 from typing import BinaryIO, Callable, Mapping, Optional, Tuple
 
 from orch.autopilot_session import autopilot_dir
-from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write_atomic, mkdir_p_or_die,
-                         plain_number, read_raw, read_text, read_text_or_die, rm_f, rm_f_or_raise,
-                         warn)
+from orch.common import (DIR_STAMP_PATTERN, dir_stamp, die, file_write, file_write_atomic,
+                         mkdir_p_or_die, plain_number, read_raw, read_text, read_text_or_die, rm_f,
+                         rm_f_or_raise, warn)
 
 
 def proc_start(pid: int, env: Mapping[str, str]) -> Optional[str]:
@@ -205,9 +205,7 @@ def stop_ready(main: str, issue: str) -> bool:
     issue <issue>'s stop record for appending, created empty where it is
     missing. Whether both held."""
     try:
-        os.makedirs(run_dir(main), exist_ok=True)
-        with open(stop_path(main, issue), "ab"):
-            pass
+        file_write(stop_path(main, issue), "", append=True)
     except OSError:
         return False
     return True
