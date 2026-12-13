@@ -53,8 +53,8 @@ def timeline_read(gh, issue: str) -> Tuple[Optional[List[Entry]], str]:
 def timeline_die(issue: str, reason: str, code: int = 1) -> None:
     """Dies for the timeline read that just failed, with gh's <reason>, or
     with `could not read issue #<n>'s comments` when gh succeeded but its
-    answer was not a comment list; exit <code>, 2 where the bash verb died
-    through die2."""
+    answer did not parse; exit <code>, 2 where the bash verb died through
+    die2."""
     if not reason:
         die(_COMMENTS_UNPARSED % issue, code)
     gh_die(_COMMENTS_WHAT % issue, reason, code=code)
