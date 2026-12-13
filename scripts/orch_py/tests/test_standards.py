@@ -5,7 +5,9 @@ wrapped whole, first declaring paragraph only), an entry declared twice, the
 two-hop crawl (each document once, no third hop, refused mentions left off),
 a checkout with nothing to crawl, every declared-entry refusal and the
 no-entries rejection, a root file or hop-1 document that cannot be read
-rejected naming it, a rejection coming back as a value rather than a death.
+rejected naming it, and an unreadable root file after the declaring one never
+read, checked by the reads it asks for too, a rejection coming back as a value
+rather than a death.
 Last, the import graph, checked by what a fresh interpreter prints and the
 modules it leaves loaded: the Standards module and doctor's loading without
 the review noun, and doctor's Standards check running without it. The other
