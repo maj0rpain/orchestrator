@@ -358,13 +358,13 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                 [t, this_round.path("ticket-%s.md" % t)]))
     # An edge write trusts the checks tickets_follow made against the listing:
     # it checks them again against that listing, reading nothing.
-    checked = {} if listing is None else {"parent": issue, "listing": listing}
+    parent = None if listing is None else issue
     for item in applied:
         if item.kind in ("block", "unblock"):
             change = ticket.ticket_block if item.kind == "block" else ticket.ticket_unblock
             this_round.write("%s #%s by #%s" % (item.kind, item.t, item.b),
-                             lambda item=item, change=change: change(gh_of(), item.t, item.b,
-                                                                     **checked))
+                             lambda item=item, change=change: change(
+                                 gh_of(), item.t, item.b, parent=parent, listing=listing))
     if changed:
         this_round.write("the body of issue #" + issue,
                          lambda: issues.update([issue, spec_file]))

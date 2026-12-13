@@ -238,12 +238,15 @@ def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     (ticket_block, "96", "801", "#96 is not a sub-issue, so it is no ticket of a breakdown"),
     (ticket_block, "802", "801,900",
      "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
+    (ticket_block, "802", "801,900,901",
+     "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
 ])
 def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n, by, message):
     breakdown(seed, 801, 802, 803)
     seed.issue(803, "closed")
     seed.issue(97, "open")
     seed.issue(900, "open")
+    seed.issue(901, "open")
     seed.sub_issue(97, 900)
     before = snapshot(store)
 
@@ -327,16 +330,6 @@ def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, pr
     assert died_of(capsys, lambda: ticket_block(fake(seed), n, "801")) == (
         1, "", "orch: #%s is not a sub-issue, so it is no ticket of a breakdown\n" % n)
     assert seed.blockers_of(int(n)) == []
-
-
-def test_the_first_by_number_with_no_row_in_by_order_is_refused(seed, capsys):
-    breakdown(seed, 801, 802)
-    for n in (900, 901):
-        seed.issue(n, "open")
-
-    assert died_of(capsys, lambda: ticket_block(fake(seed), "802", "801,900,901")) == (
-        1, "", "orch: #900 is not a sub-issue of #96, ticket #802's parent - edges never"
-               " cross breakdowns\n")
 
 
 @pytest.mark.parametrize("operation, after, message", [
