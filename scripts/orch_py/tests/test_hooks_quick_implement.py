@@ -135,6 +135,11 @@ def test_on_antigravity_a_prompt_not_naming_it_as_its_own_word_lifts_nothing(agy
     assert grilling_marker.exists()
 
 
+def test_on_antigravity_a_prompt_naming_no_entry_point_builds_no_pattern(agy_env,
+                                                                         no_entry_pattern):
+    assert quick_implement.main(agy_prompt("hello", "a7"), agy_env) == ("", "", 0)
+
+
 def test_on_antigravity_a_lift_is_not_undone_by_a_later_call_of_the_same_turn(hook_repo,
                                                                             agy_env):
     turn = "/grill-me plan it"
