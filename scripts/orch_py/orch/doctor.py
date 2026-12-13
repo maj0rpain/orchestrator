@@ -1328,8 +1328,9 @@ def check_flow_review_ci(d: Doctor) -> None:
     """The loop requires CI green before it marks the PR ready, so the
     CI module's ci_probe over the required checks is the loop's read of
     exactly this, asked once: a snapshot, never the live loop's grace. Its
-    Verdict's word picks the state, and its details, rendered indented by
-    the Verdict, follow it."""
+    Verdict's word picks the state. A read state's details, rendered
+    indented by the Verdict, follow its line; an unreadable one's ride,
+    trimmed, inside its warn."""
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
         return
