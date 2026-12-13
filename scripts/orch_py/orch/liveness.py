@@ -187,12 +187,20 @@ def hit_path(main: str, issue: str) -> str:
 
 
 def hit_take(main: str, issue: str) -> str:
-    """The text of issue <issue>'s hit file, the file removed; "" when there
-    is none. A failed removal is ignored."""
+    """The text of issue <issue>'s hit file, its trailing newlines dropped,
+    the file removed; "" when there is none. A failed removal is ignored.
+    The file is read once, as autopilot_session.pause_held reads the limit
+    file: one gone after its existence check is no hit and nothing is
+    removed; one that exists but cannot be read dies `could not read
+    <path>`, kept, so the GitHub reset it records is never lost."""
     path = hit_path(main, issue)
     if not os.path.isfile(path):
         return ""
-    text = read_raw(path) or ""
+    text = read_text(path)
+    if text is None:
+        if os.path.exists(path):
+            die("could not read " + path)
+        return ""
     rm_f(path)
     return text
 

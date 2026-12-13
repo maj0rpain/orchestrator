@@ -1591,13 +1591,15 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     reset, with no usage limit, is a GitHub limit stop extending the GitHub
     pause. Every stop goes through stop_attempts: 1 when the chain gives up,
     the claim held. Dies, before any write, when the claims cannot be
-    read."""
+    read, or `could not read <path>` when a hit file that exists cannot be
+    read (liveness.hit_take), the hit file kept, no pause written and no
+    stop posted."""
     ap, main = tick_run.ap, tick_run.main
     claim = claim_of(claims_read_or_die(tick_run.gh), issue)
     held = claim is not None and (mine is None or claim == mine)
     now = ap.clock()
     said = session_log_read(log, now)
-    hit_epoch = iso_epoch(liveness.hit_take(main, issue).rstrip("\n")) or 0
+    hit_epoch = iso_epoch(liveness.hit_take(main, issue)) or 0
     # A hit file from before the write cap may name a reset past the hour.
     gh_reset = github_reset_cap(hit_epoch, now) if hit_epoch > 0 else 0
     outcome, limit = "failure", None
