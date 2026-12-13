@@ -74,19 +74,12 @@ def switched(repo, capsys, n):
 
 def test_close_of_a_ticket_with_no_worktree_closes_it(ticket_repo, seed, capsys):
     seed.issue(7, "open")
-
-    assert orch_ticket(seed, "close", "7") == 0
-
-    assert capsys.readouterr() == ("", "")
-    assert seed.state_of(7) == "CLOSED"
-
-
-def test_close_closes_the_ticket_as_completed(ticket_repo, seed):
-    seed.issue(7, "open")
     gh = CloseReasonsRecorded(seed)
 
     assert orch_ticket(seed, "close", "7", gh=gh) == 0
 
+    assert capsys.readouterr() == ("", "")
+    assert seed.state_of(7) == "CLOSED"
     assert gh.closes == [(7, "completed")]
 
 
@@ -463,25 +456,16 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
     reclaim_setup(ticket_repo, seed, capsys, 1)
     report(ticket_repo, 7)
     merged(seed, capsys, 7)
-
-    assert reclaim(seed) == 0
-
-    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
-    assert seed.state_of(7) == "CLOSED"
-    assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
-    assert reclaim(seed) == 0
-    assert capsys.readouterr() == ("", "")
-
-
-def test_reclaim_closes_a_landed_ticket_as_completed(ticket_repo, seed, capsys):
-    reclaim_setup(ticket_repo, seed, capsys, 1)
-    report(ticket_repo, 7)
-    merged(seed, capsys, 7)
     gh = CloseReasonsRecorded(seed)
 
     assert orch_ticket(seed, "reclaim", str(SPEC), gh=gh) == 0
 
+    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
+    assert seed.state_of(7) == "CLOSED"
     assert gh.closes == [(7, "completed")]
+    assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
+    assert reclaim(seed) == 0
+    assert capsys.readouterr() == ("", "")
 
 
 def test_a_reported_unmerged_dirty_ticket_is_reset_merged_closed_and_removed(ticket_repo, seed,
