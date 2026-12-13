@@ -305,7 +305,7 @@ def test_the_description_scan_reports_a_lens_file_that_cannot_be_read_and_judges
         "agents/orch-lens-consistency.md: could not be read, so its description is unchecked"]
 
 
-# --- agent frontmatter (ADR-0026)--------------------------------------------
+# --- agent frontmatter (ADR-0026) --------------------------------------------
 
 def test_the_frontmatter_scan_flags_each_agent_off_the_rule(tmp_path):
     agent_file(tmp_path, "orch-implementer", "name: orch-implementer", "tools: [Read, Bash]")

@@ -963,6 +963,7 @@ def test_an_unreadable_hit_file_dies_naming_it_touching_nothing(w, capsys, monke
     assert (w.github_limit(), w.limit(), w.seed.comments_of(7)) == (None, None, [])
     assert (w.seed.claim_held(7), os.path.exists(w.path("run", "7.pid"))) == (True, False)
 
+
 # --- the session end: stops that cannot land ------------------------------------------
 
 
