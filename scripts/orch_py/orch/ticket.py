@@ -443,8 +443,9 @@ def ticket_reset(gh, parent: str, root: str) -> None:
     saved report dropped - a collapsed breakdown's one ticket saves its report
     under the parent's number, and a left-over one would read as landed to
     `ticket reclaim`. A sub-issue closed as not planned, as a duplicate or
-    with no reason stays closed, silently, keeping its saved report. Any
-    GitHub failure, an unparsed listing included, dies before any change."""
+    with no reason stays closed, silently, keeping its saved report. A
+    failed or unparsed sub-issue listing dies before any change; any later
+    GitHub failure dies, leaving the tickets before it reopened."""
     subs = ticket_sub_issues(gh, parent)
     parent = canonical_number(parent)
     for row in subs:
