@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.215
+
+A line opening with a three-backtick inline code span, such as
+"```make test``` runs everything.", is now read as text, as GitHub renders
+it, rather than as a code-fence opener: the Doctor finds a `Full
+verification:` line below one, and the heading searches, the Standards reads,
+the docs lint, the width rule, the audit render and the lens benchmark's code
+spans read the lines after it. A tilde fence still opens whatever its info
+string holds.
+
 ## 7.3.214
 
 Every `orch.sh` command, plugin hook and the autopilot container's entrypoint
