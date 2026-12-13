@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.220
+
+`scripts/autopilot-up.py` now builds each project's image before it checks
+whether the project is busy, and its up no longer builds. A pickup the old
+container's watcher started during a long build (above all under `--fresh`)
+is now seen by the check and the project skipped as busy, instead of the
+recreate killing that session unreported. A project skipped as busy has its
+image built but its container not recreated; under `--force`, `forced:
+killed` names what the check saw just before the recreate.
+
 ## 7.3.219
 
 A handoff comment edited in the GitHub web UI, which GitHub stores with CRLF
