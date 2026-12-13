@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.229
+
+One `orch.sh doctor` run now asks each local answer once: it lists the
+worktrees with one `git worktree list` instead of four and classifies each
+checkout once, reads the triage labels doc and the capabilities reference once
+each, and asks whether the flow's branch exists once. The report - every line,
+its order, every verdict, the tally and the exit code - is unchanged, and a
+`--flow` or `--env` run reads only what its own checks need.
+
 ## 7.3.228
 
 `orch.sh issue next` no longer makes one GitHub read of every open ticket only to skip it: its listing of the ready issues is now one paged GraphQL read carrying each issue's parent, so sub-issues are dropped before any per-issue read, and each issue left gets one read of its open-blocker count alone. The Next issue rule, the output and the exit codes are unchanged.
