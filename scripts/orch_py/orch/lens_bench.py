@@ -653,6 +653,17 @@ def _indent(text: str) -> int:
     return columns
 
 
+def _opens_fence(text: str) -> bool:
+    """Whether <text>, a line from its first non-blank character, is shaped
+    as a fence opener: a run of three or more tildes, whatever follows it, or
+    of three or more backticks with no backtick after it on the line, as
+    CommonMark refuses a backtick in a backtick fence's info string."""
+    if not _FENCE.match(text):
+        return False
+    run = _FENCE_RUN.match(text).group()
+    return run[0] == "~" or "`" not in text[len(run):]
+
+
 def _run_end(text: str, at: int) -> int:
     """Where the backtick run at <at> ends."""
     while at < len(text) and text[at] == "`":
@@ -712,7 +723,9 @@ def code_spans(text: str) -> List[str]:
     space are dropped when both are there and the span is not all spaces. A
     span lies within one block - a paragraph, a list item or a heading (one
     to six #s, then a space, a tab or the line's end) - and a code block,
-    fenced or indented, holds none. Indentation is measured from the content
+    fenced or indented, holds none. A run of three or more backticks
+    followed later on its line by a backtick opens no fence: that line is
+    paragraph text, and its spans are read. Indentation is measured from the content
     column of the list item holding the line, if any: a fence opens or
     closes within three columns of it, and a line four or more columns past
     it is an indented code block's when no paragraph is open for it to
@@ -746,14 +759,14 @@ def code_spans(text: str) -> List[str]:
         if rest == "":
             flush()
             continue
-        opens = _FENCE.match(rest) or _HEADING.match(rest) or _ITEM.match(rest)
+        opens = _opens_fence(rest) or _HEADING.match(rest) or _ITEM.match(rest)
         if not block or opens:
             while cols and ind < cols[-1]:
                 cols.pop()
         base = cols[-1] if cols else 0
         if ind - base >= 4 and not block:
             continue
-        if ind - base <= 3 and _FENCE.match(rest):
+        if ind - base <= 3 and _opens_fence(rest):
             flush()
             open_fence(rest, base)
             continue
@@ -771,7 +784,7 @@ def code_spans(text: str) -> List[str]:
             gap = _indent(item_body)
             item_body = item_body.lstrip(" \t")
             cols.append(ind + marker + (1 if item_body == "" or gap > 4 else gap))
-            if _FENCE.match(item_body):
+            if _opens_fence(item_body):
                 open_fence(item_body, cols[-1])
                 continue
             block.append(rest)

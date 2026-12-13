@@ -5,7 +5,10 @@ It hands the process's argv and a copy of its environment to
 orch.autopilot_container's main, which ends by exec-ing the watcher.
 
 Python puts this script's own directory on sys.path, never the caller's
-working directory, so `orch` is the package beside it, with no bootstrap.
+working directory, so `orch` is the package beside it. Only when the
+interpreter's safe-path flag is set (PYTHONSAFEPATH or `-P`, Python 3.11+),
+which leaves that directory out, does this file put it first itself, before
+it imports `orch`; otherwise sys.path stays as Python built it.
 
 Below Python 3.9 it prints `orch: autopilot_container.py needs python3 3.9 or
 newer` and exits 1 before it imports `orch`. So this file is in syntax every
@@ -19,6 +22,9 @@ if tuple(sys.version_info[:2]) < (3, 9):
     sys.exit(1)
 
 import os  # noqa: E402 - after the version check, as every import here
+
+if getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from orch import autopilot_container  # noqa: E402
 
