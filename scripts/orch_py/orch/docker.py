@@ -151,17 +151,18 @@ class Docker:
                         capture=True, quiet=True)
         return [line for line in run.out.split("\n") if line]
 
-    def build_fresh(self, compose: Compose) -> bool:
-        """Builds the project with `--pull --no-cache`: whether it
+    def build(self, compose: Compose, fresh: bool) -> bool:
+        """`compose build`, with `--pull --no-cache` when <fresh>: whether it
         succeeded."""
-        return self._run(compose.argv("build", "--pull", "--no-cache"), compose.cwd,
+        flags = ["--pull", "--no-cache"] if fresh else []
+        return self._run(compose.argv("build", *flags), compose.cwd,
                          compose.env, capture=False).status == 0
 
     def up(self, compose: Compose, recreate: bool) -> bool:
-        """`compose up -d --build`, with --force-recreate when <recreate>:
-        whether it succeeded."""
+        """`compose up -d`, never building, with --force-recreate when
+        <recreate>: whether it succeeded."""
         flag = ["--force-recreate"] if recreate else []
-        return self._run(compose.argv("up", "-d", "--build", *flag), compose.cwd,
+        return self._run(compose.argv("up", "-d", *flag), compose.cwd,
                          compose.env, capture=False).status == 0
 
     def image_rm(self, image: str, env: Mapping[str, str]) -> bool:

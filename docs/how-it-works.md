@@ -471,9 +471,12 @@ rebuilding one that exists, so it is also how a new project starts. Name
 projects to limit it (`scripts/autopilot-up.py work`; `default` means
 `.env`). `--fresh` builds
 with `--pull --no-cache`, refreshing the base image and Claude Code too;
-without it the build cache is used and only the plugin changes. A project whose
-container is running a phase session, or a pickup in progress, is skipped and
-reported as busy;
+without it the build cache is used and only the plugin changes. It builds a
+project's image first, then checks whether the project is busy, then
+recreates its container with `up -d`, so a pickup the watcher starts while the
+image builds is seen by the check. A project whose container is running a
+phase session, or a pickup in progress, is skipped and reported as busy: its
+image is built, but its container is not recreated;
 `--force` recreates it anyway and says what it killed. A project whose busy
 state cannot be read - a failed `docker compose ps -q` or a failed probe - is
 skipped as `busy: unknown` unless `--force`; a failed `docker compose ps -a -q`
