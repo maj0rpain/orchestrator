@@ -233,10 +233,10 @@ def handoff_check(path: str, state_file: str, env: Mapping[str, str], show_ok: s
     """Checks the handoff at <path> and relays the verdict on stdout in the
     aligned `ok    ` / `FAIL  ` form, as bash's handoff_check did: every
     FAIL line, and the ok lines too when <show_ok> is `ok`. A missing file
-    is one FAIL line and status 2, as is one that cannot be read (`FAIL
-    could not read <path>`); an invalid one status 1, a valid one 0. It
-    never dies - the status is the verdict. <name> and <autopilot> are
-    handoff_report's."""
+    is one FAIL line and status 2, as is one that cannot be read
+    (`FAIL  could not read <path>`); an invalid one status 1, a valid one
+    0. It never dies - the status is the verdict. <name> and <autopilot>
+    are handoff_report's."""
     if not os.path.isfile(path):
         stdout_write("FAIL  handoff not found: %s\n" % path)
         return 2
