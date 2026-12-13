@@ -30,6 +30,7 @@ from orch.common import (
     lines_of,
     lines_print,
     mkdir_p_or_die,
+    read_bytes_opt,
     read_raw,
     rm_f_or_die,
     text_file_write,
@@ -1167,11 +1168,10 @@ def _junie_logs(home: str) -> List[str]:
     return [path for _, _, path in dated]
 
 
-def _junie_read_log(path: str) -> bytes:
-    """The bytes of the Junie log at <path>, raising OSError when it cannot
-    be read: every Junie log read goes through here."""
-    with open(path, "rb") as f:
-        return f.read()
+def _junie_read_log(path: str) -> Optional[bytes]:
+    """The bytes of the Junie log at <path>, None when it cannot be read:
+    every Junie log read goes through here."""
+    return read_bytes_opt(path)
 
 
 def _junie_log_lines(data: bytes) -> List[str]:
@@ -1180,15 +1180,6 @@ def _junie_log_lines(data: bytes) -> List[str]:
     them, so a logged value is compared as it prints."""
     text = data.decode("utf-8", "surrogateescape")
     return [line.replace("\0", "") for line in lines_of(text)]
-
-
-def _junie_read_log_lines(path: str) -> List[str]:
-    """The lines of the Junie log at <path>; none when it cannot be read,
-    as the doctor's checks stay best-effort."""
-    try:
-        return _junie_log_lines(_junie_read_log(path))
-    except OSError:
-        return []
 
 
 def _junie_session_log(
@@ -1201,9 +1192,8 @@ def _junie_session_log(
     needle = sid.encode("utf-8", "surrogateescape")
     newest_lines: List[str] = []
     for index, path in enumerate(logs):
-        try:
-            data = _junie_read_log(path)
-        except OSError:
+        data = _junie_read_log(path)
+        if data is None:
             continue
         holds_sid = needle in data
         if index == 0:
@@ -1349,7 +1339,10 @@ def _check_junie_unrecognized(
     is read here."""
     if not logs:
         return
-    log_lines = _junie_read_log_lines(logs[0]) if newest_lines is None else newest_lines
+    log_lines = newest_lines
+    if log_lines is None:
+        # Best-effort: a newest log that cannot be read has no lines to check.
+        log_lines = _junie_log_lines(_junie_read_log(logs[0]) or b"")
     values: List[str] = []
     seen = set()
     # A line reports the value of its last occurrence, but each value's last
