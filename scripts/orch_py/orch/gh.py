@@ -43,6 +43,7 @@ import subprocess
 import sys
 import time
 from typing import (
+    Any,
     Callable,
     Iterator,
     List,
@@ -102,12 +103,14 @@ ISSUE_AUTHORSHIP_JQ = ".data.repository.issue | " + AUTHORSHIP_JQ_FIELDS
 class IssueRow(NamedTuple):
     """One issue of a titled listing: its number, its state as GitHub
     answered it (never assumed from the listing's open-only filter), its
-    title and its labels."""
+    title, its labels and the number of the issue it is a sub-issue of, or
+    None."""
 
     number: int
     state: str
     title: str
     labels: List[str]
+    parent: Optional[int]
 
 
 class StateRow(NamedTuple):
@@ -402,8 +405,8 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
 # --- answers, split into lines and records ---------------------------------
 
 # GitHub's search returns at most this many rows, whatever --limit asks for.
-# The paged GraphQL open-issue listing, issues_open_candidate_rows, is no
-# search, but cuts at it too.
+# The paged GraphQL listings, issues_open_candidate_rows and
+# issues_titled_rows, are no search, but cut at it too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
 PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
@@ -411,7 +414,7 @@ PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
     """ORCH_ISSUE_LIST_LIMIT, a test's knob, else 1000: the --limit a listing
-    asks gh for. A search listing's, and the paged open-issue listing's,
+    asks gh for. A search listing's, and a paged GraphQL listing's,
     effective limit is the lesser of this value and GitHub's search cap,
     ISSUE_SEARCH_CAP."""
     return int(env.get("ORCH_ISSUE_LIST_LIMIT", "") or 1000)
@@ -479,17 +482,6 @@ def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
     return rows
 
 
-def parse_titled_rows(text: str) -> List[IssueRow]:
-    """The count-marked records of a titled listing: number, state and title
-    joined by a tab, label count, then one label per line. Raises Unparsed
-    "gh answered a listing that does not parse" on a record that is not."""
-    rows = []
-    for number, field, labels in _field_rows(text):
-        state, _, title = field.partition("\t")
-        rows.append(IssueRow(number, state, title, labels))
-    return rows
-
-
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
     """The label rows of a detailed label listing, one per non-empty line:
     name, colour and description, tab-separated as gh's @tsv prints them, a
@@ -530,16 +522,24 @@ CANDIDATE_ROWS_JQ = (
 CANDIDATE_ROW_WIDTH = len(CandidateRow._fields) - 1 + len(Authorship._fields)
 
 
-def _candidate_row(line: str) -> CandidateRow:
-    """One line of CANDIDATE_ROWS_JQ's answer as its CandidateRow. Raises
+def _listing_fields(line: str, width: int) -> List[Any]:
+    """One line of a JSON-line listing's answer as its <width> fields. Raises
     Unparsed "gh answered a listing that does not parse" on a line that is
-    not one."""
+    no JSON array of that width."""
     try:
         fields = json.loads(line)
     except ValueError:
         raise Unparsed(LISTING_UNPARSED) from None
-    if not (isinstance(fields, list) and len(fields) == CANDIDATE_ROW_WIDTH):
+    if not (isinstance(fields, list) and len(fields) == width):
         raise Unparsed(LISTING_UNPARSED)
+    return fields
+
+
+def _candidate_row(line: str) -> CandidateRow:
+    """One line of CANDIDATE_ROWS_JQ's answer as its CandidateRow. Raises
+    Unparsed "gh answered a listing that does not parse" on a line that is
+    not one."""
+    fields = _listing_fields(line, CANDIDATE_ROW_WIDTH)
     number, state, labels, author, association, editor, renamer, parent = fields
     if not (isinstance(number, int) and isinstance(state, str)
             and isinstance(labels, list)
@@ -558,6 +558,41 @@ def parse_candidate_rows(text: str) -> List[CandidateRow]:
     CandidateRow records in order, an empty line skipped. Raises Unparsed
     "gh answered a listing that does not parse" on a line that is not one."""
     return [_candidate_row(line) for line in _captured_lines(text) if line]
+
+
+# The GraphQL query and --jq behind issues_titled_rows: the open issues
+# carrying the label passed as $label, oldest first, 100 a page, on
+# CANDIDATE_ROWS_QUERY's pattern. The --jq writes each issue as one JSON
+# array on its own line, IssueRow's fields in order.
+TITLED_ROWS_QUERY = (
+    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
+    " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
+    " { pageInfo { hasNextPage endCursor } nodes { number state title"
+    " labels(first: 100) { nodes { name } } parent { number } } } } }"
+)
+TITLED_ROWS_JQ = (
+    ".data.repository.issues.nodes[] | [.number, .state, .title, [.labels.nodes[].name],"
+    " .parent.number] | tojson"
+)
+
+
+def _titled_row(line: str) -> IssueRow:
+    """One line of TITLED_ROWS_JQ's answer as its IssueRow. Raises Unparsed
+    "gh answered a listing that does not parse" on a line that is not one."""
+    number, state, title, labels, parent = _listing_fields(line, len(IssueRow._fields))
+    if not (isinstance(number, int) and isinstance(state, str) and isinstance(title, str)
+            and isinstance(labels, list) and all(isinstance(label, str) for label in labels)
+            and (parent is None or isinstance(parent, int))):
+        raise Unparsed(LISTING_UNPARSED)
+    return IssueRow(number=number, state=state, title=title, labels=labels, parent=parent)
+
+
+def parse_titled_rows(text: str) -> List[IssueRow]:
+    """The lines of TITLED_ROWS_JQ's answer, every page's in turn, as
+    IssueRow records in order, an empty line skipped. Raises Unparsed "gh
+    answered a listing that does not parse" on a line that is not one."""
+    return [_titled_row(line) for line in _captured_lines(text) if line]
 
 
 def parse_labelled_bodies(text: str) -> List[LabelledBody]:
@@ -1201,14 +1236,15 @@ class Gh:
 
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         """The open issues carrying <label>, oldest first and cut at the
-        issue-list limit (the newest dropped), warning when the cut is
-        reached."""
+        issue-list limit - the lesser of it and GitHub's search cap, the
+        newest dropped - each with its parent, in one paged GraphQL read;
+        warns, naming the label, when the cut is reached. The label goes in
+        raw (-f), so gh neither converts it nor reads an @-label as a file."""
         rows = parse_titled_rows(self._gh(
-            ["issue", "list", "--state", "open", "--label", label,
-             "--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
-             "--json", "number,state,title,labels",
-             "--jq", '.[] | .number, (.state + "\\t" + .title), (.labels | length), (.labels[].name)']
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             "-f", "label=" + label, "-f", "query=" + TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
         ))
+        rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
         labelled_limit_warn(self.env, len(rows), label)
         return rows
 
@@ -1798,25 +1834,19 @@ class Gh:
         ).rstrip("\n")
         return parent_number(url)
 
-    def issue_parent_open_blockers(self, n: int) -> Tuple[Optional[int], Optional[int]]:
-        """Issue #n's parent number, or None, and the count of its blockers
-        still open from its dependency summary - None where GitHub leaves
-        the summary off, never a stand-in zero - in one read of the issue."""
-        answer = self._gh(
+    def issue_open_blockers(self, n: int) -> Optional[int]:
+        """The count of issue #n's blockers still open, from its dependency
+        summary, in one read of the issue - None where GitHub leaves the
+        summary off, never a stand-in zero."""
+        count = _strip_one_newline(self._gh(
             ["api", "repos/{owner}/{repo}/issues/%d" % n,
-             "--jq", '(.parent_issue_url // ""), (.issue_dependencies_summary.blocked_by // "")']
-        )
-        printed = _strip_one_newline(answer)
-        lines = printed.split("\n")
-        if len(lines) != 2:
-            raise Unparsed("gh api printed an issue read that is not two lines: " + printed)
-        url, count = lines
-        parent = parent_number(url)
+             "--jq", '.issue_dependencies_summary.blocked_by // ""']
+        ))
         if not count:
-            return parent, None
+            return None
         if not plain_number(count):
             raise Unparsed("gh answered a blocker count that is not a number: " + count)
-        return parent, int(count)
+        return int(count)
 
     def sub_issues(self, parent: int) -> List[SubIssue]:
         """Every sub-issue of the parent, open or closed, in the order GitHub
