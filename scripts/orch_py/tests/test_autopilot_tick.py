@@ -503,12 +503,12 @@ def test_a_stale_claim_whose_stop_fails_once_keeps_its_records_for_the_next_tick
     assert "logs/10-spec-20250101-000000.log" in t.seed.comments_of(10)[-1]
 
 
-def assert_stopped_once(t, n, labels=("needs-human", "orch:spec")):
-    """Issue #n carries one comment, a failure stop's, and <labels>; its
-    claim is released."""
+def assert_stopped_once(t, n):
+    """Issue #n carries one comment, a spec-phase failure stop's, and the
+    labels needs-human and orch:spec; its claim is released."""
     assert len(t.seed.comments_of(n)) == 1
     assert "Autopilot failed in the spec phase" in t.seed.comments_of(n)[0]
-    assert (t.labels(n), t.seed.claim_held(n)) == (list(labels), False)
+    assert (t.labels(n), t.seed.claim_held(n)) == (["needs-human", "orch:spec"], False)
 
 
 def stop_record_kept(t, n):

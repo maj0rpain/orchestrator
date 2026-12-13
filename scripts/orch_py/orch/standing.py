@@ -26,17 +26,18 @@ Begin, sync request and resume are single writes; every other transition
 is a chain (Chain): its writes run in order, and one that fails dies naming
 the writes that landed before it, the claim held. A chain a session makes
 under its claim ends in the release - orch:running removed, then, last, the
-claim ref deleted. The resumable chain (#2695): a session wrapper hands a
-chain its landed record, a state file of one TSV line per event - `landed
-<write>` for a write whose call succeeded, `tried <write>` before a
+claim ref deleted. The resumable chain (#2695): a session wrapper or a
+tick's stop hands a chain its landed record (a tick's, the issue's stop
+record run/<issue>.stop), a state file of one TSV line per event -
+`landed <write>` for a write whose call succeeded, `tried <write>` before a
 comment's call (it may have landed though the call failed), `plan <value>`
 for what a limit stop's first successful comments read fixed, and `stop
 <kind> <first line>` for the wrapper's backstop line. A chain started on it
 skips the writes earlier attempts landed, and a comment tried before is
 looked for before it is posted again. A line that cannot be written ends
 the attempt, dying through the chain's death like a failed write, and the
-wrapper's next attempt resumes from the record as usual. A skill's orch.sh
-run hands none.
+next attempt (the wrapper's next attempt, or the next tick's stop) resumes
+from the record as usual. A skill's orch.sh run hands none.
 """
 from __future__ import annotations
 
