@@ -186,10 +186,12 @@ class Issue:
         the ready-for-agent role's label and no phase label, that is no
         sub-issue and has no open blocker. Prints nothing and exits 1 when
         none qualifies; a usage error, no repo or a failed read exits 2 with
-        nothing on stdout. Each of the label test's survivors, in listing
-        order, gets one read answering both its parent and its open-blocker
-        count, stopping at the first that qualifies; with no dependency
-        summary, the blocked-by listing is read."""
+        nothing on stdout. The listing carries each issue's parent, so the
+        sub-issues are dropped with the rows not listed open and those with a
+        phase label before any per-issue read. Each issue left, in listing
+        order, gets one read of its open-blocker count, stopping at the first
+        that qualifies; with no dependency summary, the blocked-by listing is
+        read."""
         if args:
             die("usage: orch.sh issue next", 2)
         if not self.gh.pin():
@@ -197,14 +199,13 @@ class Issue:
         ready = self.triage_labels.label("ready-for-agent")
         rows = gh_or_die("list the open issues labelled %s" % ready,
                          self.gh.issues_titled_rows, ready, code=2)
-        for row in rows:
-            if row.state != "OPEN" or standing.phase_labels_in(row.labels):
-                continue
+        survivors = [row for row in rows
+                     if row.state == "OPEN" and row.parent is None
+                     and not standing.phase_labels_in(row.labels)]
+        for row in survivors:
             n = row.number
-            parent, open_count = gh_or_die("read the parent and blockers of issue #%d" % n,
-                                           self.gh.issue_parent_open_blockers, n, code=2)
-            if parent is not None:
-                continue
+            open_count = gh_or_die("read the dependency summary of issue #%d" % n,
+                                   self.gh.issue_open_blockers, n, code=2)
             if open_count is None:
                 states = gh_or_die("read the blockers of issue #%d" % n,
                                    self.gh.blockers_states, n, code=2)

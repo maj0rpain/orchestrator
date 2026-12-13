@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -25,7 +26,6 @@ from orch.common import (
     config_scope_read_or_die,
     die,
     exclude_line,
-    file_lines,
     frontmatter_end,
     lines_of,
     lines_print,
@@ -1110,7 +1110,10 @@ _JUNIE_EXEC_RE = re.compile(
 _JUNIE_LAST_NAME_RE = re.compile(
     r".*custom_agent_(orch-[A-Za-z0-9-]*)_[0-9]* with parameters"
 )
-_JUNIE_UNRECOGNIZED_RE = re.compile(r".*Unrecognized 'model' value '([^']*)'")
+# Junie's unrecognised-model phrase at every start position, overlapping ones
+# included: a plain match would miss one starting inside an earlier one's
+# value.
+_JUNIE_UNRECOGNIZED_AT_RE = re.compile(r"(?=Unrecognized 'model' value '([^']*)')")
 _JUNIE_ALLOWED_NAMES_RE = re.compile(r".*(Allowed LLM names:.*)")
 
 
@@ -1138,45 +1141,78 @@ def _junie_path(home: str, *parts: str) -> str:
     return "/".join((home, ".junie") + parts)
 
 
-def _junie_newest_log(home: str, sid: Optional[str] = None) -> Optional[str]:
-    """Path of the newest <home>/.junie/logs/log-*.log by modification time,
-    restricted to files containing <sid> when one is given; None when none
-    qualifies."""
+def _junie_logs(home: str) -> List[str]:
+    """Paths of the regular files <home>/.junie/logs/log-*.log, each stat'ed
+    once, newest first by modification time and equal times by name - the
+    log a strict "newer than the best" pass over a name-sorted listing picks
+    comes first. A log whose stat fails is left out; none when the directory
+    cannot be listed."""
     logs_dir = _junie_path(home, "logs")
     try:
-        names = sorted(os.listdir(logs_dir))
+        names = os.listdir(logs_dir)
     except OSError:
-        return None
-    needle = sid.encode("utf-8", "surrogateescape") if sid else None
-    best_path: Optional[str] = None
-    best_mtime = -1
+        return []
+    dated: List[Tuple[int, str, str]] = []
     for name in names:
         if not (name.startswith("log-") and name.endswith(".log") and len(name) >= 8):
             continue
         path = os.path.join(logs_dir, name)
-        if not os.path.isfile(path):
-            continue
-        if needle is not None:
-            try:
-                with open(path, "rb") as f:
-                    if needle not in f.read():
-                        continue
-            except OSError:
-                continue
         try:
-            mtime = os.stat(path).st_mtime_ns
+            info = os.stat(path)
         except OSError:
             continue
-        if best_path is None or mtime > best_mtime:
-            best_path = path
-            best_mtime = mtime
-    return best_path
+        if stat.S_ISREG(info.st_mode):
+            dated.append((-info.st_mtime_ns, name, path))
+    dated.sort()
+    return [path for _, _, path in dated]
 
 
-def _junie_log_lines(log: str) -> List[str]:
-    """The lines of the Junie log at <log>, each with its NUL bytes dropped as
-    bash's read dropped them, so a logged value is compared as it prints."""
-    return [line.replace("\0", "") for line in file_lines(log)]
+def _junie_read_log(path: str) -> bytes:
+    """The bytes of the Junie log at <path>, raising OSError when it cannot
+    be read: every Junie log read goes through here."""
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _junie_log_lines(data: bytes) -> List[str]:
+    """The lines of a Junie log's bytes <data>, decoded as UTF-8 with
+    surrogateescape, each with its NUL bytes dropped as bash's read dropped
+    them, so a logged value is compared as it prints."""
+    text = data.decode("utf-8", "surrogateescape")
+    return [line.replace("\0", "") for line in lines_of(text)]
+
+
+def _junie_read_log_lines(path: str) -> List[str]:
+    """The lines of the Junie log at <path>; none when it cannot be read,
+    as the doctor's checks stay best-effort."""
+    try:
+        return _junie_log_lines(_junie_read_log(path))
+    except OSError:
+        return []
+
+
+def _junie_session_log(
+    logs: List[str], sid: str
+) -> Tuple[Optional[List[str]], List[str]]:
+    """Reads <logs> newest first, each once, up to the first that holds
+    <sid>: that log's lines (None when no log holds it) and the lines of the
+    newest log, the first read (none when it cannot be read). A log that
+    cannot be read is skipped."""
+    needle = sid.encode("utf-8", "surrogateescape")
+    newest_lines: List[str] = []
+    for index, path in enumerate(logs):
+        try:
+            data = _junie_read_log(path)
+        except OSError:
+            continue
+        holds_sid = needle in data
+        if index == 0:
+            newest_lines = _junie_log_lines(data)
+            if holds_sid:
+                return newest_lines, newest_lines
+        elif holds_sid:
+            return _junie_log_lines(data), newest_lines
+    return None, newest_lines
 
 
 def _junie_field(line: str, word: str) -> str:
@@ -1207,15 +1243,20 @@ def _check_junie_session(
     cache: ConfigCache,
     root: str,
     home: str,
+    logs: List[str],
     records: List[Tuple[str, str]],
-) -> None:
+) -> Optional[List[str]]:
     """Best-effort report of what each orch-* agent ran on in the newest Junie
     session for <root>, read from <home>/.junie/sessions/index.jsonl with
-    stdlib json (no jq dependency) and <home>/.junie/logs/log-*.log."""
+    stdlib json (no jq dependency) and the newest of <logs> naming it.
+    Returns the lines of the newest of <logs> when it searched them, so the
+    unrecognised-model check never reads that log again - none when that log
+    could not be read or there was none; None when it did not search the
+    logs."""
     index = _junie_path(home, "sessions", "index.jsonl")
     if not os.path.isfile(index):
         records.append(("ok", "junie session: cannot tell (no Junie session index)"))
-        return
+        return None
     # Decoded with surrogateescape, as jq skipped over bytes that are not
     # UTF-8: only malformed JSON makes the index not parse.
     text = read_raw(index)
@@ -1227,29 +1268,29 @@ def _check_junie_session(
             pass
     if values is None:
         records.append(("ok", "junie session: cannot tell (the session index does not parse)"))
-        return
+        return None
     matched: List[Dict[str, Any]] = []
     for item in values:
         if item is None:
             continue
         if not isinstance(item, dict):
             records.append(("ok", "junie session: cannot tell (the session index does not parse)"))
-            return
+            return None
         if item.get("projectDir") == root:
             matched.append(item)
     matched.sort(key=lambda entry: _json_sort_key(entry.get("updatedAt")))
     raw_sid = matched[-1].get("sessionId") if matched else None
     if raw_sid is None or raw_sid is False or raw_sid == "":
         records.append(("ok", "junie session: cannot tell (no session for this checkout)"))
-        return
+        return None
     sid = str(raw_sid)
-    log = _junie_newest_log(home, sid)
-    if log is None:
+    log_lines, newest_lines = _junie_session_log(logs, sid)
+    if log_lines is None:
         records.append(("ok", "junie session: cannot tell (no log names session %s)" % sid))
-        return
+        return newest_lines
     agents_ran: List[str] = []
     last_line: Dict[str, str] = {}
-    for line in _junie_log_lines(log):
+    for line in log_lines:
         if _JUNIE_EXEC_RE.search(line) is None:
             continue
         name_match = _JUNIE_LAST_NAME_RE.match(line)
@@ -1261,14 +1302,14 @@ def _check_junie_session(
         last_line[agent_name] = line
     if not agents_ran:
         records.append(("ok", "junie session: cannot tell (the log holds no agent runs)"))
-        return
+        return newest_lines
     pending: List[Tuple[str, str]] = []
     for agent_name in agents_ran:
         line = last_line[agent_name]
         model = _junie_field(line, "model")
         if not model:
             records.append(("ok", "junie session: cannot tell (the log does not parse)"))
-            return
+            return newest_lines
         effort = "inherited"
         for word in ("effort", "reasoningEffort"):
             val = _junie_field(line, word)
@@ -1293,37 +1334,39 @@ def _check_junie_session(
             % (agent_name, model, effort, set_model, set_effort),
         ))
     records.extend(pending)
+    return newest_lines
 
 
 def _check_junie_unrecognized(
     cache: ConfigCache,
-    home: str,
+    logs: List[str],
+    newest_lines: Optional[List[str]],
     records: List[Tuple[str, str]],
 ) -> None:
     """Best-effort FAIL on Junie's own Unrecognized 'model' value lines in the
-    most recent log-*.log when the value is a role's effective Junie model."""
-    log = _junie_newest_log(home)
-    if log is None:
+    newest of <logs> when the value is a role's effective Junie model. That
+    log's lines are <newest_lines> when the session check read them; else it
+    is read here."""
+    if not logs:
         return
-    log_lines = _junie_log_lines(log)
+    log_lines = _junie_read_log_lines(logs[0]) if newest_lines is None else newest_lines
     values: List[str] = []
     seen = set()
+    # A line reports the value of its last occurrence, but each value's last
+    # line is the last naming it anywhere: one line can name two values.
+    last_line: Dict[str, str] = {}
     for line in log_lines:
-        match = _JUNIE_UNRECOGNIZED_RE.match(line)
-        if match is None:
+        occurrences = [m.group(1) for m in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line)]
+        if not occurrences:
             continue
-        val = match.group(1)
+        for occurrence in occurrences:
+            last_line[occurrence] = line
+        val = occurrences[-1]
         if val and val not in seen:
             seen.add(val)
             values.append(val)
     for val in values:
-        needle = "Unrecognized 'model' value '%s'" % val
-        last = ""
-        for line in reversed(log_lines):
-            if needle in line:
-                last = line
-                break
-        names_match = _JUNIE_ALLOWED_NAMES_RE.match(last)
+        names_match = _JUNIE_ALLOWED_NAMES_RE.match(last_line[val])
         names = names_match.group(1) if names_match is not None else ""
         for role in AGENT_ROLES:
             effective, src = cache.lookup("model", role, JUNIE)
@@ -1346,9 +1389,11 @@ def _check_junie_doctor(
     records: List[Tuple[str, str]],
 ) -> None:
     """Junie's host-only doctor checks, run from its row: the newest Junie
-    session's agent runs, then the models Junie did not recognise."""
-    _check_junie_session(cache, root, home, records)
-    _check_junie_unrecognized(cache, home, records)
+    session's agent runs, then the models Junie did not recognise, both from
+    one listing of its logs and reading each log at most once."""
+    logs = _junie_logs(home)
+    newest_lines = _check_junie_session(cache, root, home, logs, records)
+    _check_junie_unrecognized(cache, logs, newest_lines, records)
 
 
 def _check_sync_drift(
