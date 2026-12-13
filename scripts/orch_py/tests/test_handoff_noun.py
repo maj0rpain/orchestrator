@@ -227,6 +227,14 @@ def test_section_reads_a_fenced_copy_of_its_heading_as_body(root, seed, capsys):
     assert capsys.readouterr() == ("```\n## X\nquoted\n```\nReal.\n", "")
 
 
+def test_section_of_a_crlf_handoff_prints_its_body_with_no_cr(root, seed, capsys):
+    path = write(root, "h.md", raw=lines("## Decisions", "", "Use X.", "", "And Y.", "",
+                                         "## Constraints", "None.").replace("\n", "\r\n"))
+
+    assert orch_handoff(root, seed, "section", str(path), "Decisions") == 0
+    assert capsys.readouterr() == ("Use X.\n\nAnd Y.\n", "")
+
+
 def test_section_of_a_file_that_does_not_exist_dies_naming_it(root, seed, capsys):
     missing = root / "h.md"
 
@@ -341,6 +349,15 @@ def test_fetch_writes_the_newest_tagged_comment_s_body_without_its_marker(
     assert orch_handoff(root, seed, "fetch", "01-plan", str(got), env=AUTOPILOT) == 0
     assert capsys.readouterr() == ("", "")
     assert got.read_text() == PLAN
+
+
+def test_fetch_copies_a_crlf_comment_s_body_byte_for_byte(root, seed, capsys, tmp_path):
+    flow_state(root, "spec", 7)
+    on_issue(seed, tagged("01-plan", PLAN).replace("\n", "\r\n"))
+    got = tmp_path / "got.md"
+
+    assert orch_handoff(root, seed, "fetch", "01-plan", str(got), env=AUTOPILOT) == 0
+    assert got.read_bytes() == PLAN.replace("\n", "\r\n").encode()
 
 
 def test_fetch_requires_the_recorded_issue(root, seed, capsys):
