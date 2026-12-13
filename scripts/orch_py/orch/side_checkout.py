@@ -278,7 +278,7 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
         return Verdict(UNREAD, why), ""
     if status:
         return Verdict(NOT_FINISHED, "uncommitted changes or untracked files"), ""
-    if checkout_has_flow(path):
+    if checkout.flow:
         verdict, branch, merged = finished_flow(gh, flow_state_file(path), reads.default)
         if verdict.code != FINISHED:
             return verdict, branch
