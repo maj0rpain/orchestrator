@@ -34,10 +34,11 @@ script read it as empty and refused it as malformed.
 """
 from __future__ import annotations
 
+import contextlib
 import locale
 import os
 import re
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Iterator, List, NamedTuple, Optional, Tuple
 
 from orch.common import SPACE, byte_lines, join_lines, rm_f_or_raise, stderr_write, stdout_write
 
@@ -78,6 +79,16 @@ class Stopped(Exception):
     def __init__(self, file: str, problem: bytes) -> None:
         super().__init__(file, problem)
         self.line = b"version-bump: %s: %s\n" % (os.fsencode(file), problem)
+
+
+@contextlib.contextmanager
+def stopping(file: str) -> Iterator[None]:
+    """Stops the run naming <file> and the error when its block raises an
+    OSError: the one reaction of every failed read, list, write or delete."""
+    try:
+        yield
+    except OSError as error:
+        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
 
 
 def prose_of(data: bytes) -> List[bytes]:
@@ -125,10 +136,8 @@ def fragment_entries(root: str) -> List[str]:
     LC_COLLATE, which the entry script takes from the environment. Stops the
     run naming changelog.d and the error when it cannot be listed - missing,
     not a directory or unreadable - since a checkout always holds it."""
-    try:
+    with stopping(FRAGMENTS):
         entries = os.listdir(os.path.join(root, FRAGMENTS))
-    except OSError as error:
-        raise Stopped(FRAGMENTS, os.fsencode(error.strerror or str(error))) from error
     return sorted((name for name in entries if name != KEEP), key=locale.strxfrm)
 
 
@@ -141,11 +150,8 @@ def issue_order(names: List[str]) -> List[str]:
 def read(root: str, file: str) -> bytes:
     """The bytes of <root>'s <file>. Stops the run naming the file and the
     error when it cannot be read."""
-    try:
-        with open(os.path.join(root, file), "rb") as f:
-            return f.read()
-    except OSError as error:
-        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
+    with stopping(file), open(os.path.join(root, file), "rb") as f:
+        return f.read()
 
 
 def checked_fragments(root: str, entries: List[str]) -> Tuple[int, List[List[bytes]]]:
@@ -221,20 +227,15 @@ def bumped(parts: List[bytes], level: int) -> str:
 def written(root: str, file: str, data: bytes) -> None:
     """Writes <data> over <root>'s <file> in place. Stops the run naming the
     file and the error when it cannot be written."""
-    try:
-        with open(os.path.join(root, file), "wb") as f:
-            f.write(data)
-    except OSError as error:
-        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
+    with stopping(file), open(os.path.join(root, file), "wb") as f:
+        f.write(data)
 
 
 def removed(root: str, file: str) -> None:
     """rm -f <root>'s <file>: nothing there is no failure. Stops the run
     naming the file and the error when it cannot be removed."""
-    try:
+    with stopping(file):
         rm_f_or_raise(os.path.join(root, file))
-    except OSError as error:
-        raise Stopped(file, os.fsencode(error.strerror or str(error))) from error
 
 
 def bump(root: str, entries: List[str]) -> str:

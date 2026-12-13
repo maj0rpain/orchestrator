@@ -243,7 +243,7 @@ def test_read_existing_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(
 def test_read_existing_or_die_dies_with_the_exit_code_it_is_given(tmp_path, capsys):
     path = tmp_path / "nowhere"
 
-    assert died_of(capsys, lambda: read_existing_or_die(str(path), 2)) == (
+    assert died_of(capsys, lambda: read_existing_or_die(str(path), code=2)) == (
         2, "", "orch: could not read %s\n" % path)
 
 

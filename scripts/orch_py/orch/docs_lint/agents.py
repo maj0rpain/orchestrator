@@ -211,14 +211,10 @@ def first_line(lines: List[str], prefix: str) -> Optional[str]:
     return next((line for line in lines if line.startswith(prefix)), None)
 
 
-def _lens_brief_faults(path: str, lines: Optional[List[str]]) -> List[str]:
+def _lens_brief_faults(path: str, lines: List[str]) -> List[str]:
     """Each fault of the lens agent file <path>, root-relative, of <lines>:
     an empty or absent ## Brief, no Write in its tools: list, no ## The
-    findings file section. Its failed-read finding alone when <lines> is
-    None, the file unreadable."""
-    if lines is None:
-        return [unread_finding(path, "each of its ## Brief section, tools: list and "
-                                     "## The findings file section")]
+    findings file section."""
     found: List[str] = []
     brief = md_section(lines, "## Brief")
     if brief is None:
@@ -245,7 +241,12 @@ def scan_lens_briefs(root: str) -> List[str]:
     for lens in LENSES:
         path = "agents/orch-lens-%s.md" % lens
         if os.path.isfile(root + "/" + path):
-            found += _lens_brief_faults(path, readable_lines(root + "/" + path))
+            lines = readable_lines(root + "/" + path)
+            if lines is None:
+                found.append(unread_finding(path, "each of its ## Brief section, tools: list and "
+                                                  "## The findings file section"))
+            else:
+                found += _lens_brief_faults(path, lines)
         heading = "**%s brief.**" % lens.capitalize()
         found += [relative(root, skill) + ": carries the %s heading" % heading
                   for skill in sorted_glob(root, "skills/orch-spec-review/*.md")

@@ -65,7 +65,7 @@ from orch.filed_finding import (
     finding_body_file_new,
     finding_body_file_rewrite,
     finding_flags_parse,
-    finding_input_check,
+    finding_input_read,
     finding_location_check,
     finding_location_ok,
     needs_triage_label_ready,
@@ -150,7 +150,7 @@ def audit_file(args: List[str], gh, git) -> int:
     if category not in FILED_CATEGORY_NAMES:
         die(usage)
 
-    finding_text = finding_input_check(title, finding_file)
+    finding_text = finding_input_read(title, finding_file)
     title_reference = ref_find(title)
     if title_reference:
         die("the title says '%s': %s" % (title_reference[0], ALONE))

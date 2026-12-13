@@ -46,7 +46,7 @@ from orch.ci import FAILING_BUCKETS, CiCall, ci_counted, ci_once, ci_ready_gate,
 from orch.filed_finding import (FILED_AXES, FILED_SEVERITIES, FindingBody, category_for_axis,
                                 category_label_ensure, finding_body_file_new,
                                 finding_body_parse, finding_body_render, finding_flags_parse,
-                                finding_input_check, finding_location_check,
+                                finding_input_read, finding_location_check,
                                 needs_triage_label_ready, severity_label_ensure)
 from orch.flow_state import (Pair, flow_state_file, recorded_number, require_state,
                              require_state_read, require_value, state_write_many)
@@ -318,7 +318,7 @@ def _file(args: List[str], call: ReviewCall) -> None:
     category = category_for_axis(axis)
     if category is None:
         die("not a review axis: %s (want %s)" % (axis, " or ".join(FILED_AXES)))
-    finding_text = finding_input_check(title, finding)
+    finding_text = finding_input_read(title, finding)
     finding_location_check(location)
     # Split at the last colon: the line is the part after it, N or N-M.
     file, _, line = location.rpartition(":")

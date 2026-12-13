@@ -305,7 +305,7 @@ def read_cache() -> _ReadCacheContext:
     return _ReadCacheContext()
 
 
-def _read_bytes_opt(path: Union[str, bytes]) -> Optional[bytes]:
+def read_bytes_opt(path: Union[str, bytes]) -> Optional[bytes]:
     """The file's raw bytes, or None on OSError; cached when read_cache() is
     active."""
     cache = _READ_CACHE
@@ -337,7 +337,7 @@ def read_raw(path: str) -> Optional[str]:
         raw_cache = cache[1]
         if key in raw_cache:
             return raw_cache[key]
-        data = _read_bytes_opt(path)
+        data = read_bytes_opt(path)
         text = None if data is None else data.decode("utf-8", "surrogateescape")
         raw_cache[key] = text
         return text
@@ -398,7 +398,7 @@ def join_lines(lines: List[bytes]) -> bytes:
 def read_bytes(path: Union[str, bytes]) -> bytes:
     """The bytes of the file at <path>; none when it cannot be read, as head,
     grep and awk read no line of it."""
-    data = _read_bytes_opt(path)
+    data = read_bytes_opt(path)
     return b"" if data is None else data
 
 

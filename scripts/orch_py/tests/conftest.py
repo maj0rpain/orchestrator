@@ -36,7 +36,7 @@ import pytest
 
 from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
                   spec_review, ticket_worktree, verification)
-from orch.common import read_raw
+from orch.common import read_bytes_opt, read_raw
 from orch.gh import Unparsed
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
@@ -1470,16 +1470,25 @@ def died_of(capsys, run):
 RAW_READERS = ("orch.common", "orch.docs_lint.markdown", "orch.glossary", "orch.handoff",
                "orch.lens_bench", "orch.pr", "orch.triage_labels")
 
+# The modules whose bytes read unreadable blocks: orch.common's, the one its
+# read_bytes and a cached read_raw look up, and each module that imports
+# read_bytes_opt by name for a read a test makes unreadable.
+BYTES_READERS = ("orch.common", "orch.lens_bench")
+
 
 def unreadable(monkeypatch, *paths):
-    """The raw read of each RAW_READERS module made to answer no text for
-    each of <paths>, as for a file that exists but cannot be read - a mode
-    change would not do, as root reads any file: the set of those paths,
-    which a test may add to mid-run."""
+    """The raw read of each RAW_READERS module made to answer no text, and
+    the bytes read of each BYTES_READERS module no bytes, for each of
+    <paths>, as for a file that exists but cannot be read - a mode change
+    would not do, as root reads any file: the set of those paths, which a
+    test may add to mid-run."""
     blocked = set(paths)
     for module in RAW_READERS:
         monkeypatch.setattr(module + ".read_raw",
                             lambda path: None if path in blocked else read_raw(path))
+    for module in BYTES_READERS:
+        monkeypatch.setattr(module + ".read_bytes_opt",
+                            lambda path: None if path in blocked else read_bytes_opt(path))
     return blocked
 
 
