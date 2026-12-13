@@ -93,11 +93,13 @@ import subprocess
 import sys
 import tempfile
 from decimal import Decimal
-from typing import IO, Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence,
+                    Tuple)
 
 from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_write,
                          jq_alternative, jq_field, lines_of, plain_positive_number,
-                         read_bytes, read_raw, read_text, rm_f, stderr_write, stdout_write, trim)
+                         read_bytes, read_bytes_opt, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
 from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps
 
@@ -832,14 +834,14 @@ def covered(baseline: List[Location], entries: List[Location]) -> int:
 # --- measure ---------------------------------------------------------------------------
 
 
-def _read(reader: Callable[[str], Optional[str]], path: str) -> str:
-    """<reader>'s text of the file at <path>, which an existence check
-    found: refused `could not read <path>` when it yields none, as for a
-    file gone or unreadable since the check."""
-    text = reader(path)
-    if text is None:
+def _read_or_refuse(reader: Callable[[str], Optional[AnyStr]], path: str) -> AnyStr:
+    """<reader>'s text or bytes of the file at <path>, which an existence
+    check found: refused `could not read <path>` when it yields none, as for
+    a file gone or unreadable since the check."""
+    content = reader(path)
+    if content is None:
         raise _Failed("could not read %s" % path)
-    return text
+    return content
 
 
 def _no_trailing_slashes(path: str) -> str:
@@ -892,20 +894,22 @@ def _report(directory: str, out: IO[str]) -> None:
     has_baseline = os.path.isfile(baseline)
     out.write("## %s\n\n" % directory)
     out.write("Lens %s, revision %s, model %s\n\n" % (
-        _read(read_text, directory + "/lens"), _read(read_text, directory + "/revision"),
-        _read(read_text, directory + "/model")))
+        _read_or_refuse(read_text, directory + "/lens"),
+        _read_or_refuse(read_text, directory + "/revision"),
+        _read_or_refuse(read_text, directory + "/model")))
     columns = "| Run | Turns | Input | Calls per turn | Ranged Read lines | Grep chars " \
               "| Map entry widths |"
     baseline_at: List[Location] = []
     if has_baseline:
-        baseline_at = locations(_read(read_raw, baseline))
+        baseline_at = locations(_read_or_refuse(read_raw, baseline))
         out.write("Baseline map: %d locations\n\n" % len(baseline_at))
         out.write(columns + " Coverage |\n|---|---|---|---|---|---|---|---|\n")
     else:
         out.write("Baseline map: none, so no coverage\n\n")
         out.write(columns + "\n|---|---|---|---|---|---|---|\n")
     total = str(len(baseline_at))
-    names = [name for name in code_spans(_read(read_raw, directory + "/spec.md")) if name != ""]
+    names = [name for name in code_spans(_read_or_refuse(read_raw, directory + "/spec.md"))
+             if name != ""]
     turns_all, input_all, cover_all, diagnoses = [], [], [], []
     for run_name in runs_of(directory):
         path = "%s/%s/transcript.jsonl" % (directory, run_name)
@@ -916,7 +920,7 @@ def _report(directory: str, out: IO[str]) -> None:
             raise _Failed("%s: not a transcript" % path) from None
         map_path = "%s/%s/map.md" % (directory, run_name)
         # A run with no map has no entries: widths -, covering none.
-        map_text = _read(read_raw, map_path) if os.path.isfile(map_path) else ""
+        map_text = _read_or_refuse(read_raw, map_path) if os.path.isfile(map_path) else ""
         row = "| %s | %s | %s | %s | %s | %s | %s |" % (
             run_name, jq_number(measures.turns), jq_number(measures.input), _listed(measures.calls),
             _listed(measures.reads), _listed(measures.greps),
@@ -1112,7 +1116,7 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
         raise _Failed("%s: not a commit" % rev)
     if not git.path_exists_at(sha, definition):
         raise _Failed("%s: no %s at that revision" % (rev, definition))
-    snapshot_ref = _read(read_text, fixture + "/snapshot")
+    snapshot_ref = _read_or_refuse(read_text, fixture + "/snapshot")
     snapshot = git.resolve_commit(snapshot_ref)
     if snapshot is None:
         raise _Failed("%s/snapshot: %s is not a commit" % (fixture, snapshot_ref))
@@ -1184,9 +1188,7 @@ def lens_transcript(session: str) -> Optional[str]:
         count += 1
         meta = path[:-len(".jsonl")] + ".meta.json"
         if os.path.isfile(meta):
-            # surrogateescape gives back the meta's bytes exactly.
-            meta_bytes = _read(read_raw, meta).encode("utf-8", "surrogateescape")
-            agent_type, _ = _raw_outputs(meta_bytes, "agentType")
+            agent_type, _ = _raw_outputs(_read_or_refuse(read_bytes_opt, meta), "agentType")
             if agent_type == AGENT:
                 return path
         found = path
