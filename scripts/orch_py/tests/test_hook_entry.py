@@ -78,7 +78,6 @@ def test_the_session_start_line_deletes_both_markers(tmp_path):
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
 
-
 def test_with_pythonsafepath_set_the_session_start_line_still_deletes_both_markers(tmp_path):
     markers = both_markers(tmp_path, "e2")
     plant_raising_modules(tmp_path)
@@ -88,6 +87,7 @@ def test_with_pythonsafepath_set_the_session_start_line_still_deletes_both_marke
                       env={"PYTHONSAFEPATH": "1"})
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
+
 
 def test_the_guard_line_denies_a_source_edit_in_an_armed_session(tmp_path, hook_repo):
     hook_marker(tmp_path, "grilling", "e3").write_text("")
