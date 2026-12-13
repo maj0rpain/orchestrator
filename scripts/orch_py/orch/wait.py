@@ -29,8 +29,8 @@ import os
 import time
 from typing import Callable, Mapping, Optional
 
-from orch.common import die, file_lines, file_write_atomic, is_number, plain_number
-from orch.common import mkdir_p_or_die, require_poll_knobs, rm_f, warn
+from orch.common import die, file_write_atomic, is_number, lines_of, plain_number
+from orch.common import mkdir_p_or_die, read_existing_or_die, require_poll_knobs, rm_f, warn
 
 # A call's block in seconds when ORCH_WAIT_BLOCK is unset or empty.
 WAIT_BLOCK_DEFAULT = "570"
@@ -170,7 +170,10 @@ class StoredTotal(OpenWait):
         started afresh - 0 slept from now - and stored at once. The call's
         block is measured from <call_start>, a guard's opened before it,
         else from now. Dies exit <code> when the key, the folder or the
-        total cannot be made, as every later store of the total does."""
+        total cannot be made, as every later store of the total does, and
+        `could not read <path>` with exit <code>, the total left as it was,
+        when a stored total that exists - or is gone after its check -
+        cannot be read, so the time it holds is never started afresh."""
         if call_start is None:
             call_start = int(clock())
         try:
@@ -180,7 +183,8 @@ class StoredTotal(OpenWait):
         folder = orch_dir + "/wait"
         mkdir_p_or_die(folder, "could not create " + folder, code)
         path = "%s/%s" % (folder, hashed)
-        lines = file_lines(path) if os.path.isfile(path) else []
+        text = read_existing_or_die(path, code) if os.path.isfile(path) else ""
+        lines = lines_of(text)
         start = lines[0] if lines else ""
         slept = lines[1] if len(lines) > 1 else ""
         fresh = not plain_number(start) or not is_number(slept)
