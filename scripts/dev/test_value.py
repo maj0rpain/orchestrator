@@ -14,11 +14,11 @@ flag tests that do not provide clear, useful behavioral signal:
       identical or subset production execution path
     - redundant_sessions: @SESSIONS test whose [autopilot] run executes the
       exact same production lines & arcs as [plain]
-    - redundant_parametrize_cases: parametrized cases adding 0 new lines/arcs
     - slow_without_unique_cov: >= 200ms with 0 unique lines/arcs
 
   Static signals (AST & source inspection):
-    - scaffolding_file: tests test-helpers/fakes rather than shipped code
+    - scaffolding_file: test_<name>.py beside a tests/<name>.py helper module,
+      so it tests a test helper rather than shipped code
     - constant_mirror: asserts literal fields of module constants/tables
     - immutability_check: tests MappingProxyType/frozen dataclass TypeError
     - static_file_mirror / golden_mirror: mirrors repo text or golden files
@@ -49,6 +49,24 @@ flag tests that do not provide clear, useful behavioral signal:
   not delete the one test of a rule. Protected functions are counted in the
   report and marked "protected" in the JSON. Protection needs the dynamic
   pass: a --no-dynamic report has none, so do not delete from it.
+
+  Coverage sameness: every dynamic signal but the three zero-coverage ones
+  says only that another test runs the same production lines and arcs. That
+  is not that the other test checks the same thing: two tests on one path
+  with different inputs or different assertions catch different faults, and
+  a mutation run on this suite found tests scored as exact coverage
+  duplicates that were the only ones to fail on a logic change. So these
+  signals raise a score but never make a candidate on their own: a function
+  whose every signal is one of them is counted in the report, marked
+  "coverage_only" in the JSON, and not listed. Each JSON record's
+  "candidate" is the verdict: at or over --min-score, not protected, not
+  coverage-only.
+
+  Parametrized rows: a row that runs no line or arc of its own within its
+  function is recorded in "same_path_param_ids" and shown by --show-params.
+  It is information, not a signal, and adds nothing to the score - a table
+  of inputs down one path is how a parser or a guard is tested, and such
+  rows were the ones a mutation run needed back.
 
 Usage:
     scripts/dev/test_value.py [--no-dynamic] [--json PATH] [--top N]
@@ -93,14 +111,17 @@ FAKE_PROD_FILES = {
     os.path.normpath(os.path.join(ORCH_DIR, "docker_fake.py")),
 }
 
-SCAFFOLDING_TEST_FILES = {
-    "test_gh_fake.py",
-    "test_docker_fake.py",
-    "test_conftest.py",
-    "test_protocol_bound.py",
-    "test_teardown_stop.py",
-    "test_literal_runs.py",
-}
+# The dynamic signals that say only "another test runs the same production
+# lines and arcs" - see the module docstring's Coverage sameness paragraph.
+COVERAGE_SAMENESS = frozenset({
+    "zero_unique_coverage",
+    "file_redundant_coverage",
+    "exact_cov_duplicate",
+    "subsumed_in_file",
+    "cross_file_subsumed",
+    "redundant_sessions",
+    "slow_without_unique_cov",
+})
 
 BASH_FOSSIL_RE = re.compile(
     r"\b("
@@ -334,8 +355,6 @@ def _leading_comment(lines, start_line):
 
 
 def _is_scaffolding_test_file(base):
-    if base in SCAFFOLDING_TEST_FILES:
-        return True
     if base.startswith("test_") and base.endswith(".py"):
         helper_name = base[len("test_"):]
         if os.path.isfile(os.path.join(TESTS_DIR, helper_name)):
@@ -943,7 +962,7 @@ def _greedy_cover_size(func_prod_lines, func_prod_arcs, func_py_subproc):
     return chosen
 
 
-def score_tests(static_records, dynamic_items):
+def score_tests(static_records, dynamic_items, min_score=40):
     by_func = collections.defaultdict(list)
     for nodeid, item in dynamic_items.items():
         by_func[_func_key_of(nodeid)].append((nodeid, item))
@@ -956,8 +975,7 @@ def score_tests(static_records, dynamic_items):
     func_subproc = {}
     func_py_subproc = {}
     func_param_count = {}
-    func_redundant_params = {}
-    func_redundant_param_ids = {}
+    func_same_path_param_ids = {}
     func_redundant_sessions = {}
 
     for rec in static_records:
@@ -981,7 +999,7 @@ def score_tests(static_records, dynamic_items):
             if it["used_py_subprocess"]:
                 py_subp = True
 
-        redundant_param_ids = []
+        same_path_param_ids = []
         if len(items) > 1 and not py_subp and pl:
             line_counts = collections.Counter()
             arc_counts = collections.Counter()
@@ -995,7 +1013,7 @@ def score_tests(static_records, dynamic_items):
                     all(line_counts[x] > 1 for x in it["prod_lines"])
                     and all(arc_counts[x] > 1 for x in it["prod_arcs"])
                 ):
-                    redundant_param_ids.append(_param_id_of(nid))
+                    same_path_param_ids.append(_param_id_of(nid))
 
         func_prod_lines[key] = pl
         func_prod_arcs[key] = pa
@@ -1005,8 +1023,7 @@ def score_tests(static_records, dynamic_items):
         func_subproc[key] = subp
         func_py_subproc[key] = py_subp
         func_param_count[key] = len(items) if items else rec["param_est"]
-        func_redundant_params[key] = len(redundant_param_ids)
-        func_redundant_param_ids[key] = redundant_param_ids
+        func_same_path_param_ids[key] = same_path_param_ids
         func_redundant_sessions[key] = bool(
             rec["has_sessions_dec"] and items and _sessions_redundant(items)
         )
@@ -1093,7 +1110,6 @@ def score_tests(static_records, dynamic_items):
         py_subp = func_py_subproc[key]
         dur = func_duration[key]
         pcount = func_param_count[key]
-        rparams = func_redundant_params[key]
 
         uniq_lines = sum(1 for x in pl if global_line_freq[x] == 1)
         uniq_arcs = sum(1 for x in pa if global_arc_freq[x] == 1)
@@ -1155,9 +1171,6 @@ def score_tests(static_records, dynamic_items):
                 elif cross_file_subsumed_by:
                     reasons.append("cross_file_subsumed")
                     score += 10
-            if pcount >= 4 and rparams > 0 and rparams >= pcount - 1:
-                reasons.append("redundant_parametrize_cases")
-                score += 15
             if dur >= 200.0 and uniq_lines == 0 and uniq_arcs == 0:
                 reasons.append("slow_without_unique_cov")
                 score += 20
@@ -1170,6 +1183,9 @@ def score_tests(static_records, dynamic_items):
         # The only test to run some production line or arc is never a
         # candidate: see the module docstring's Protection paragraph.
         protected = has_dynamic and (uniq_lines > 0 or uniq_arcs > 0)
+        # Nor is one whose every signal is coverage sameness: see the
+        # docstring's Coverage sameness paragraph.
+        coverage_only = bool(reasons) and COVERAGE_SAMENESS.issuperset(reasons)
 
         scored.append({
             "file": f,
@@ -1179,8 +1195,7 @@ def score_tests(static_records, dynamic_items):
             "end_line": rec["end_line"],
             "loc": rec["loc"],
             "param_count": pcount,
-            "redundant_params": rparams,
-            "redundant_param_ids": func_redundant_param_ids[key],
+            "same_path_param_ids": func_same_path_param_ids[key],
             "has_subprocess": subp,
             "has_py_subprocess": py_subp,
             "uses_mod_fixture": rec["uses_mod_fixture"],
@@ -1199,6 +1214,8 @@ def score_tests(static_records, dynamic_items):
             "reasons": sorted(set(reasons)),
             "score": score,
             "protected": protected,
+            "coverage_only": coverage_only,
+            "candidate": score >= min_score and not protected and not coverage_only,
         })
 
     scored.sort(key=lambda r: (-r["score"], -r["duration_ms"], r["file"], r["start_line"]))
@@ -1217,21 +1234,28 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
     total_funcs = len(scored)
     total_cases = sum(r["param_count"] for r in scored)
     total_loc = sum(r["loc"] for r in scored)
-    flagged = [r for r in scored if r["score"] >= min_score and not r["protected"]]
+    flagged = [r for r in scored if r["candidate"]]
     spared = sum(1 for r in scored if r["score"] >= min_score and r["protected"])
+    same_coverage = sum(1 for r in scored if r["score"] >= min_score and r["coverage_only"]
+                        and not r["protected"])
     reason_counts = collections.Counter()
     for r in scored:
         for reason in r["reasons"]:
             reason_counts[reason] += 1
 
     print(
-        "Test Value Report: %d test functions (%d cases, %d LOC); %d scored >= %d"
+        "Test Value Report: %d test functions (%d cases, %d LOC); %d candidates (score >= %d)"
         % (total_funcs, total_cases, total_loc, len(flagged), min_score)
     )
     if meta.get("has_dynamic"):
         print(
             "Protected: %d more scored >= %d but are the only test of some production line or"
             " arc, so they are not candidates" % (spared, min_score)
+        )
+        print(
+            "Same coverage only: %d more scored >= %d on nothing but another test running the"
+            " same lines, which does not show it checks the same thing, so they are not"
+            " candidates" % (same_coverage, min_score)
         )
     else:
         print(
@@ -1257,7 +1281,7 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
     for r in flagged:
         file_counts[r["file"]] += 1
         file_loc[r["file"]] += r["loc"]
-    print("\nTop 25 files by flagged test count (score >= %d):" % min_score)
+    print("\nTop 25 files by candidate count:")
     for f, cnt in file_counts.most_common(25):
         print("  %4d funcs | %5d LOC | %s" % (cnt, file_loc[f], f))
 
@@ -1280,13 +1304,13 @@ def print_report(scored, meta, top_n, min_score, show_params=False):
                 ",".join(r["reasons"]),
             )
         )
-        if show_params and r["redundant_param_ids"]:
-            preview = ", ".join(r["redundant_param_ids"][:10])
-            more = len(r["redundant_param_ids"]) - 10
+        if show_params and r["same_path_param_ids"]:
+            preview = ", ".join(r["same_path_param_ids"][:10])
+            more = len(r["same_path_param_ids"]) - 10
             suffix = " (+%d more)" % more if more > 0 else ""
-            print("        redundant params (%d/%d): %s%s" % (
-                len(r["redundant_param_ids"]), r["param_count"], preview, suffix
-            ))
+            print("        rows on a path another row runs too (%d/%d), not a reason to drop"
+                  " them: %s%s" % (len(r["same_path_param_ids"]), r["param_count"], preview,
+                                   suffix))
 
 
 def main(argv):
@@ -1296,7 +1320,7 @@ def main(argv):
     parser.add_argument("--top", type=int, default=60, help="Number of top candidates to print")
     parser.add_argument("--min-score", type=int, default=40, help="Minimum low-value score to list")
     parser.add_argument("--workers", default="auto", help="pytest-xdist -n value (default: auto; 0 for serial)")
-    parser.add_argument("--show-params", action="store_true", help="Show redundant parametrize case IDs")
+    parser.add_argument("--show-params", action="store_true", help="Show each candidate's parametrize rows that run no line or arc of their own")
     parser.add_argument("files", nargs="*", help="Specific test files to analyze (default: all)")
     args = parser.parse_args(argv)
 
@@ -1323,7 +1347,7 @@ def main(argv):
             for nid in failed_items[:10]:
                 sys.stderr.write("  FAILED %s\n" % nid)
 
-    scored, meta = score_tests(static_records, dynamic_items)
+    scored, meta = score_tests(static_records, dynamic_items, args.min_score)
     if args.json_out:
         with open(args.json_out, "w", encoding="utf-8") as fh:
             json.dump(scored, fh, indent=2)
