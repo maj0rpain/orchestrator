@@ -1280,10 +1280,20 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
     """Starts `orch.sh autopilot run <issue>` detached from the run's main
     checkout, bash autopilot_spawn_run: in a new session, so neither
     the terminal's hangup nor a Ctrl-C at the watch reaches it, stdin from
-    /dev/null, stdout and stderr dropped. ORCH_AUTOPILOT_FOREGROUND=1, set
-    by tests, starts it the same way and waits for it. A run the starter
-    cannot start is ignored in either mode: the claim is left for a later
-    tick's stale cleanup."""
+    /dev/null, stdout and stderr dropped. Once started, and before any
+    wait, the issue's tick record is rewritten for the run's process
+    (liveness.tick_begin): orch.sh execs python, so that is the pid the
+    run's run_begin records, and a run whose start-up stalls past the watch
+    interval reads as alive after the tick exits. A rewrite whose start time
+    or write fails warns and leaves the tick's own record. The run may reach
+    run_begin before the rewrite lands, leaving a tick record of the run's
+    own pid and start time beside its run record: harmless, as the run
+    record outranks it and, once the run is gone, both name the same dead
+    process; the next claim's tick_begin or a stale stop's issue_forget
+    replaces or removes it. ORCH_AUTOPILOT_FOREGROUND=1, set by tests,
+    starts it the same way and waits for it. A run the starter cannot start
+    is ignored in either mode, its tick record the tick's own: the claim is
+    left for a later tick's stale cleanup."""
     ap = tick_run.ap
     try:
         child = ap.starter([orch_sh(), "autopilot", "run", issue], cwd=tick_run.main, env=dict(ap.env),
@@ -1291,6 +1301,7 @@ def spawn_run(tick_run: TickRun, issue: str) -> None:
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:
         return
+    liveness.tick_begin(tick_run.main, issue, child.pid, ap.env)
     if ap.env.get("ORCH_AUTOPILOT_FOREGROUND", "") == "1":
         child.wait()
 
