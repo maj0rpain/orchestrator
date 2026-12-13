@@ -123,12 +123,14 @@ if TYPE_CHECKING:
 else:
     Test = object
 
-# The quote frames: a single- or double-quoted span, whose characters stay
-# out of the unquoted text, and their opening characters.
+# The single- and double-quote frame kinds, a single- or double-quoted span
+# whose characters stay out of the unquoted text; their characters open every
+# quote frame, `$'...'` included.
 _QUOTES = ("'", '"')
-# The ANSI-C quote frame: a `$'...'` span, opened by a `'` after an unescaped
-# `$`, in which a backslash escapes and only an unescaped `'` closes it. Its
-# characters stay out of the unquoted text too.
+# The ANSI-C quote frame: a `$'...'` span, opened by a `'` after a run of `$`
+# of odd length, counted from the end of the part's last backslash escape (see
+# the module docstring), in which a backslash escapes and only an unescaped
+# `'` closes it. Its characters stay out of the unquoted text too.
 _ANSI_C = "$'"
 # The substitution frames, opened inside double quotes: a `(` for a `$(` and
 # for each `(` inside it, a backtick for a backtick substitution. Their
