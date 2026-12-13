@@ -203,7 +203,7 @@ def test_issue_title_labels_reads_the_title_then_the_labels(fixture_gh):
 
 
 TITLED_ROWS_QUERY = (
-    "query=query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
+    "query($owner: String!, $name: String!, $label: String!, $endCursor: String)"
     " { repository(owner: $owner, name: $name) { issues(states: OPEN, labels: [$label],"
     " orderBy: {field: CREATED_AT, direction: ASC}, first: 100, after: $endCursor)"
     " { pageInfo { hasNextPage endCursor } nodes { number state title"
@@ -215,7 +215,7 @@ TITLED_ROWS_JQ = ('.data.repository.issues.nodes[] | [.number, .state, .title,'
 
 def titled_rows_argv(label="ready-for-agent"):
     return ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-            "-f", "label=" + label, "-f", TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
+            "-f", "label=" + label, "-f", "query=" + TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
 
 
 def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_gh, capsys):
