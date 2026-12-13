@@ -1508,7 +1508,8 @@ class Gh:
         issues the numbers of its closingIssuesReferences, comma-separated,
         empty for none (parse_merged_prs, Unparsed on a line that does not
         parse) - unfiltered: trust_filter_prs drops the fork PRs. The
-        merged-PR backstop's one read (#2478), bounded by <since> (#3061)."""
+        merged-PR backstop's listing read (#2478), for a finished checkout
+        with no recorded PR and for the tick, bounded by <since> (#3061)."""
         return parse_merged_prs(self._gh(
             ["pr", "list", "--base", base, "--state", "merged",
              "--search", "merged:>=%s sort:created-desc" % since,

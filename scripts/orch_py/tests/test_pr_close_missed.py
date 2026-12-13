@@ -294,22 +294,14 @@ def test_a_finished_flow_closes_its_issue_through_its_recorded_pr(github, capsys
     merged(github, 601, HOUR_AGO, n=701, head="orch/601-ff")
     # A newer merge from the flow's branch is not the recorded PR.
     merged(github, 601, MINUTE_AGO, n=801, head="orch/601-ff")
+    # Neither the creation time nor the merged-PR listing is read.
+    github.fail("adapter_issue_created_at", GH_502)
+    github.fail("adapter_prs_merged_closing", GH_502)
 
     assert finish(github, "601", "701", "orch/601-ff") == 0
 
     assert capsys.readouterr() == ("", "")
     assert github.comments_of(601) == [CLOSE_COMMENT % (701, 601)]
-
-
-def test_a_recorded_pr_closes_its_issue_without_the_creation_time_or_the_listing(github, capsys):
-    merged(github, 613, HOUR_AGO, n=713, head="orch/613-ff")
-    github.fail("adapter_issue_created_at", GH_502)
-    github.fail("adapter_prs_merged_closing", GH_502)
-
-    assert finish(github, "613", "713", "orch/613-ff") == 0
-
-    assert capsys.readouterr() == ("", "")
-    assert github.comments_of(613) == [CLOSE_COMMENT % (713, 613)]
 
 
 def recorded_pr_open(seed, issue):

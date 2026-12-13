@@ -20,10 +20,12 @@ canonical form, once each, so a merged PR body's `Closes #012` closes issue
 12, where bash kept the first spelling seen.
 
 The merged-PR backstop (#2477, #2478) lives here alone: PR_CLOSE_GRACE,
-pr_close_missed, the merged-closing read and the newest-merge pick, behind
-two entries: close_missed_issues, which autopilot's tick calls in process at
-most once a tick, never once per issue, with the issues it may close -
-answering the ones it closed - and close_missed_finish, which
+pr_close_missed, its two reads - the merged-PR listing
+(pr_merged_closing_read) and a recorded PR's read (pr_merged_recorded) - and
+the newest-merge pick, behind two entries: close_missed_issues, which
+autopilot's tick calls in process at most once a tick, never once per issue,
+with the issues it may close - answering the ones it closed - and
+close_missed_finish, which
 orch/side_checkout.py's sweep calls in process once per finished checkout,
 each call carrying that checkout's one issue. Each ends whatever its reads
 and closes did, after their warnings; only close_missed_finish's usage error
@@ -247,6 +249,21 @@ def pr_close_newest(gh, issue: str, default: str, prs: Sequence[MergedPr],
     return pr_close_missed(gh, issue, newest, default, now), newest.number
 
 
+def merged_prs_read(read: Callable[[], List[MergedPr]], subject: str,
+                    skip: str) -> Optional[List[MergedPr]]:
+    """The MergedPr records <read> - one gh read of the backstop - answers;
+    None after a warning naming <subject>, what it reads, and ending in
+    <skip>, the caller's words for what it gives up, when the read fails or
+    its answer does not parse."""
+    try:
+        return read()
+    except Unparsed:
+        warn("%s could not be read: a malformed line - %s" % (subject, skip))
+    except GhFailed as failed:
+        warn("could not read %s: %s - %s" % (subject, gh_reason(failed.stderr), skip))
+    return None
+
+
 def pr_merged_closing_read(cmd: _Run, skip: str,
                            issue: str) -> Optional[Tuple[str, List[MergedPr]]]:
     """The backstop's listing read, for a finished checkout with no
@@ -264,13 +281,9 @@ def pr_merged_closing_read(cmd: _Run, skip: str,
         warn("could not read the creation time of issue #%s: %s - %s"
              % (issue, gh_reason(failed.stderr), skip))
         return None
-    try:
-        prs = cmd.gh().prs_merged_closing(default, since)
-    except Unparsed:
-        warn("the merged PRs could not be read: a malformed line - %s" % skip)
-        return None
-    except GhFailed as failed:
-        warn("could not read the merged PRs: %s - %s" % (gh_reason(failed.stderr), skip))
+    prs = merged_prs_read(lambda: cmd.gh().prs_merged_closing(default, since),
+                          "the merged PRs", skip)
+    if prs is None:
         return None
     return default, trust_filter_prs("the merged PRs", prs)
 
@@ -283,13 +296,9 @@ def pr_merged_recorded(cmd: _Run, skip: str, issue: str,
     <issue>). None after a warning ending in <skip>, the caller's words for
     what it gives up, when the read fails or its answer does not parse."""
     default = cmd.default()
-    try:
-        prs = cmd.gh().pr_merged_closing(int(number), default)
-    except Unparsed:
-        warn("PR #%s could not be read: a malformed line - %s" % (number, skip))
-        return None
-    except GhFailed as failed:
-        warn("could not read PR #%s: %s - %s" % (number, gh_reason(failed.stderr), skip))
+    prs = merged_prs_read(lambda: cmd.gh().pr_merged_closing(int(number), default),
+                          "PR #" + number, skip)
+    if prs is None:
         return None
     return default, trust_filter_prs("#" + issue, prs)
 
