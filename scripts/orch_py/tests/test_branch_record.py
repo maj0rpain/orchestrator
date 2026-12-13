@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import pytest
 
-from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, branch_record_set)
+from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, branch_record_set,
+                                branch_records)
 from orch.git import FakeGit
 
 from conftest import died_of
@@ -59,6 +60,45 @@ def test_a_branch_name_with_regex_characters_reads_its_own_record_and_no_neighbo
     ])
 
     assert branch_record(git, name) == BranchRecord(name, base="main")
+
+
+class RecordReading(FakeGit):
+    """FakeGit counting its config_regexp reads: the one config run a read of
+    the records makes is the boundary."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.reads = 0
+
+    def config_regexp(self, scope, pattern):
+        self.reads += 1
+        return super().config_regexp(scope, pattern)
+
+
+def test_every_branch_s_record_comes_from_one_read_and_matches_its_own_read():
+    other = "quick/3-bar"
+    entries = [("branch.%s.orchestrator-base" % B, "main"),
+               ("branch.%s.orchestrator-pr" % B, "41"),
+               ("branch.%s.orchestrator-ticket-parent" % other, B),
+               ("branch.%s.orchestrator-retired" % other, "true")]
+    git = RecordReading(local_config=entries)
+
+    records = branch_records(git)
+    picked = [records.of(name) for name in (B, other, "unrecorded")]
+
+    assert (picked, git.reads) == ([BranchRecord(B, base="main", pr="41"),
+                                    BranchRecord(other, ticket_parent=B, retired=True),
+                                    BranchRecord("unrecorded")], 1)
+    assert picked == [branch_record(FakeGit(local_config=entries), name)
+                      for name in (B, other, "unrecorded")]
+
+
+def test_a_read_of_every_record_dies_where_the_config_cannot_be_read(capsys):
+    git = FakeGit(local_config=[("branch.%s.orchestrator-base" % B, "main")],
+                  config_read_fails=["local"])
+
+    assert died_of(capsys, lambda: branch_records(git)) == (
+        1, "", "orch: cannot read local git config\n")
 
 
 # --- the write -------------------------------------------------------------------------

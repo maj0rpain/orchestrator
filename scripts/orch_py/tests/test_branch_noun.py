@@ -805,6 +805,31 @@ def test_with_neither_key_it_uses_the_base_setting_else_the_default_branch(
         (0, commit_of(sha_repo, "refs/remotes/origin/uat") + "\n", ""), (0, branched + "\n", ""))
 
 
+class RecordReading(FakeGit):
+    """FakeGit counting its reads of the branch records, the config_regexp
+    over their keys: how often the fallback reads a record is the boundary."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.record_reads = 0
+
+    def config_regexp(self, scope, pattern):
+        self.record_reads += "orchestrator-" in pattern
+        return super().config_regexp(scope, pattern)
+
+
+def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys):
+    merge_base = "c" * 40
+    git = RecordReading(toplevel=ROOT,
+                        local_config=[("branch.%s.orchestrator-base" % QUICK, "main")])
+    git.seed("current_branch", answer=QUICK)
+    git.seed("ref_exists", "refs/remotes/origin/main", answer=True)
+    git.seed("merge_base", "HEAD", "refs/remotes/origin/main", answer=merge_base)
+
+    assert (orch(capsys, "base-sha", git=git), git.record_reads) == (
+        (0, merge_base + "\n", ""), 1)
+
+
 def test_a_detached_head_is_refused(sha_repo, seed, capsys):
     run_git(sha_repo, "checkout", "-q", "--detach")
 
