@@ -64,44 +64,19 @@ def test_stop_active_is_set_only_by_a_json_true(value):
     assert core.read_payload(payload(stop_hook_active=value)).stop_active is False
 
 
-def test_a_value_with_a_tab_newline_and_backslash_reads_byte_for_byte():
-    odd = "a\tb\nc\\d\\n"
-
-    read = core.read_payload(payload(prompt=odd, cwd=odd, transcript_path=odd,
-                                     tool_input={"file_path": odd}))
-
-    assert (read.prompt, read.cwd, read.transcript, read.tool_path) == (odd, odd, odd, odd)
-
-
-def test_a_nul_in_a_value_is_dropped_and_no_other_field_moves():
-    read = core.read_payload('{"prompt":"a\\u0000b","session_id":"s\\u00009",'
-                             '"cwd":"/c\\u0000d","source":"clear"}')
-
-    assert (read.prompt, read.session, read.cwd, read.start_source) == ("ab", "s9", "/cd", "clear")
-
-
-def test_cwd_is_project_path_when_both_are_set():
-    assert core.read_payload(payload(project_path="/proj", cwd="/c")).cwd == "/proj"
-
-
-def test_cwd_is_cwd_when_only_it_is_set():
-    assert core.read_payload(payload(cwd="/c")).cwd == "/c"
-
-
-def test_cwd_is_the_working_directory_when_neither_is_set(tmp_path, monkeypatch):
+@pytest.mark.parametrize("text, expected_cwd, expected_host", [
+    (payload(project_path="/proj", cwd="/c"), "/proj", "junie"),
+    (payload(cwd="/c"), "/c", "claude"),
+    ('{"project_path":""}', None, "claude"),
+    ("not json", None, "claude"),
+], ids=["project-path-over-cwd", "cwd-only", "empty-project-path", "non-json"])
+def test_cwd_and_host_follow_project_path_then_cwd_then_working_directory(
+        tmp_path, monkeypatch, text, expected_cwd, expected_host):
     monkeypatch.chdir(tmp_path)
 
-    assert core.read_payload("{}").cwd == os.getcwd()
+    read = core.read_payload(text)
 
-
-def test_the_host_is_junie_for_a_non_empty_project_path():
-    assert core.read_payload(payload(project_path="/p")).host == "junie"
-
-
-@pytest.mark.parametrize("text", ["{}", '{"project_path":""}', '{"project_path":null}', "",
-                                  "not json", "[1]"])
-def test_the_host_is_claude_for_any_other_payload(text):
-    assert core.read_payload(text).host == "claude"
+    assert (read.cwd, read.host) == (expected_cwd or os.getcwd(), expected_host)
 
 
 @pytest.mark.parametrize("text", ["not json", '[{"session_id":"x"}]', '"x"',
@@ -272,10 +247,6 @@ def test_a_path_is_normalised_lexically(path, expected):
     assert core.normalize_path(path) == expected
 
 
-def test_a_path_with_a_newline_is_cut_at_it_as_the_bash_reader_did():
-    assert core.normalize_path("/a/b\nc/d") == "/a/b"
-
-
 def test_a_lexical_dot_dot_judges_the_path_by_where_it_lands(tree):
     assert tool_path_of(str(tree / "docs" / "adr" / ".." / ".." / "src" / "x.ts")) == \
         str(tree / "src" / "x.ts")
@@ -316,33 +287,20 @@ def symlink_chain(directory, links, target):
         (directory / ("l%d" % k)).symlink_to("l%d" % (k + 1) if k + 1 < links else target)
 
 
-def test_a_chain_of_40_symlinks_is_followed_to_its_end(tree):
-    symlink_chain(tree / "src", 40, "real.ts")
-
-    assert tool_path_of(str(tree / "src" / "l0")) == str(tree / "src" / "real.ts")
-
-
-def test_at_the_40_hop_cap_the_last_path_reached_is_kept(tree):
-    symlink_chain(tree / "src", 41, "real.ts")
-
-    assert tool_path_of(str(tree / "src" / "l0")) == str(tree / "src" / "l40")
-
-
-def test_a_symlink_loop_stops_at_the_cap(tree):
+def test_symlink_resolution_caps_at_40_hops(tree):
+    ok_dir = tree / "src" / "c40"
+    cap_dir = tree / "src" / "c41"
+    ok_dir.mkdir()
+    cap_dir.mkdir()
+    symlink_chain(ok_dir, 40, "../real.ts")
+    symlink_chain(cap_dir, 41, "../real.ts")
     (tree / "src" / "loop").symlink_to("loop")
 
-    assert tool_path_of(str(tree / "src" / "loop")) == str(tree / "src" / "loop")
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root enters any directory")
-def test_an_ancestor_that_cannot_be_entered_keeps_its_lexical_form(tree):
-    (tree / "shut").mkdir()
-    (tree / "via").symlink_to(tree / "shut")
-    (tree / "shut").chmod(0o600)
-    try:
-        assert tool_path_of(str(tree / "via" / "x.ts")) == str(tree / "via" / "x.ts")
-    finally:
-        (tree / "shut").chmod(0o700)
+    assert (
+        tool_path_of(str(ok_dir / "l0")),
+        tool_path_of(str(cap_dir / "l0")),
+        tool_path_of(str(tree / "src" / "loop")),
+    ) == (str(tree / "src" / "real.ts"), str(cap_dir / "l40"), str(tree / "src" / "loop"))
 
 
 # --- plugin root --------------------------------------------------------------

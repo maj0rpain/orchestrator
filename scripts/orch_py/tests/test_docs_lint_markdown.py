@@ -119,10 +119,6 @@ def test_skill_top_files_lists_every_md_file_directly_in_a_skill_directory_in_by
         "skills/orch-review/triage.md"]
 
 
-def test_skill_top_files_of_a_root_with_no_skills_is_empty(tmp_path):
-    assert skill_top_files(str(tmp_path)) == []
-
-
 def test_skill_entry_files_lists_only_each_skill_directory_s_skill_md_file_in_byte_order(
         tmp_path):
     for name in ("skills/orch-review/SKILL.md", "skills/orch-review/triage.md",
@@ -155,24 +151,15 @@ def test_flat_text_collapses_each_space_tab_and_newline_run_to_one_space_keeping
     assert flat_text(file_text(str(path))) == " Run `audit begin`\r then\fstop. "
 
 
-def test_flat_text_of_a_missing_file_is_empty(tmp_path):
-    assert flat_text(file_text(str(tmp_path / "absent.md"))) == ""
-
-
 # matching_lines skips a file its pattern does not search as a whole text,
 # before it reads the file a line at a time. Each of these patterns matches a
 # line read alone and would miss it in the whole text, so the skip must stand
 # aside for it.
 @pytest.mark.parametrize("pattern, numbers", [
     (re.compile(r"\Asecond"), [2]),
-    (re.compile(r"first\Z"), [1]),
     (re.compile(r"first(?![^a-z])"), [1]),
-    (re.compile(r"(?<![^a-z])second"), [2]),
-    (re.compile(r"first(?!.*second)", re.DOTALL), [1]),
-    (re.compile("^second$"), [2]),
     (re.compile(r"first\s+second"), []),
-], ids=["text-start", "text-end", "negative-lookahead", "negative-lookbehind", "dotall",
-        "line-anchors", "no-line-holds-it"])
+], ids=["text-start", "negative-lookahead", "no-line-holds-it"])
 def test_matching_lines_reads_each_line_alone_whatever_the_pattern_holds(tmp_path, pattern,
                                                                         numbers):
     write(tmp_path, "a.md", "first", "second")

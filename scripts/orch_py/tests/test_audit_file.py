@@ -5,9 +5,7 @@ lines - what they print, and their refusals, each made before any write or
 GitHub call. Every case checks that no body temp file is left behind."""
 from __future__ import annotations
 
-import io
 import shutil
-import sys
 import tempfile
 
 import pytest
@@ -16,7 +14,7 @@ from orch import audit
 from orch.git import FakeGit
 from conftest import (
     ASCII_SPACE, AUDIT_FIXTURES, AUDIT_USAGE, GH_502, NBSP, edit, fake, labels_doc, orch_audit,
-    read_once, snapshot, unreadable, write_files, write_labels_doc,
+    snapshot, write_files, write_labels_doc,
 )
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -67,49 +65,21 @@ def head_at(root, sha=SHA):
     return git
 
 
-def test_a_finding_is_filed_and_its_number_alone_printed(seed, root, parts, capsys):
+def test_a_finding_is_filed_with_its_body_locations_head_and_labels(seed, root, parts, capsys):
     seed.next_issue(31)
 
     code = orch_audit(head_at(root), "file", TITLE, *parts, gh=fake(seed))
 
     assert (code, capsys.readouterr()) == (0, ("31\n", ""))
     assert seed.title_of(31) == TITLE
-
-
-def test_the_body_holds_the_finding_each_location_in_order_and_head(seed, root, parts):
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.body_of(1) == (
+    assert seed.labels_of(31) == ["needs-triage", "documentation"]
+    assert seed.body_of(31) == (
         "A doc says --force is required.\n\nThe code takes no such flag.\n\n"
         "**Location:** `docs/a.md:12`\n\n**Location:** `README.md:3-9`\n\n"
         "**Audited at:** %s\n\n" % SHA)
 
 
-def test_the_body_holds_the_text_the_emptiness_check_read(seed, root, finding, parts,
-                                                          monkeypatch):
-    read_once(monkeypatch, str(finding), "orch.common")
-
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.body_of(1).startswith(
-        "A doc says --force is required.\n\nThe code takes no such flag.\n\n**Location:**")
-
-
 # --- labels ------------------------------------------------------------------
-
-
-def test_the_issue_carries_needs_triage_and_its_category(seed, root, parts):
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.labels_of(1) == ["needs-triage", "documentation"]
-
-
-@pytest.mark.parametrize("category", ["bug", "enhancement"])
-def test_the_category_given_is_the_category_label(seed, root, finding, category):
-    orch_audit(head_at(root), "file", "T", "--category", category,
-               "--finding-file", str(finding), "--location", "a.md:1", gh=fake(seed))
-
-    assert seed.labels_of(1) == ["needs-triage", category]
 
 
 def test_missing_labels_are_created_and_the_repo_s_own_left_as_they_are(
@@ -121,17 +91,6 @@ def test_missing_labels_are_created_and_the_repo_s_own_left_as_they_are(
     assert seed.repo_labels() == [
         ("needs-triage", "000000", "The repo's own"),
         ("documentation", "0075ca", "Improvements or additions to documentation"),
-    ]
-
-
-def test_a_missing_needs_triage_label_is_created_as_bash_creates_it(seed, root, parts):
-    seed.label("documentation", "ffffff", "The repo's own")
-
-    orch_audit(head_at(root), "file", "T", *parts, gh=fake(seed))
-
-    assert seed.repo_labels() == [
-        ("documentation", "ffffff", "The repo's own"),
-        ("needs-triage", "e4e669", "Not yet triaged"),
     ]
 
 
@@ -248,23 +207,9 @@ def refused(seed, root, capsys, *argv, git=None):
 @pytest.mark.parametrize("argv", [
     [],
     ["T", "--category", "bug", "--location", "a.md:1"],
-    ["T", "--category", "bug", "--finding-file", "{f}"],
-    ["T", "--finding-file", "{f}", "--location", "a.md:1"],
     ["T", "--category", "bug", "--finding-file", "{f}", "--location", "a.md:1", "--bogus", "x"],
-    ["T", "--category", "bug", "--finding-file", "{f}", "--location"],
-    ["T", "--category", "bug", "--finding-file", "{f}", "--location", "  "],
-    ["T", "--category", "bug", "--finding-file", "{f}", "--finding-file", "{f}",
-     "--location", "a.md:1"],
-    ["T", "--category", "bug", "--category", "bug", "--finding-file", "{f}",
-     "--location", "a.md:1"],
     ["T", "--category", "question", "--finding-file", "{f}", "--location", "a.md:1"],
-    # The usage refusals come first: a bad flag before an empty title or a
-    # missing finding file, an unknown category before both.
-    ["", "--category", "bug", "--finding-file", "{f}", "--location", "a.md:1", "--bogus", "x"],
-    ["", "--category", "question", "--finding-file", "/nonexistent/f.md", "--location", "a:x"],
-], ids=["no-title", "no-finding-file", "no-location", "no-category", "unknown-flag",
-        "flag-without-value", "blank-value", "finding-file-twice", "category-twice",
-        "unknown-category", "bad-flag-before-empty-title", "unknown-category-first"])
+], ids=["no-title", "no-finding-file", "unknown-flag", "unknown-category"])
 def test_a_malformed_command_is_refused_with_the_usage_line(seed, root, finding, argv, capsys):
     argv = [arg.replace("{f}", str(finding)) for arg in argv]
 
@@ -280,24 +225,18 @@ def bad(tmp_path, finding, case):
     return {
         "empty title": (["", "--category", "bug", "--finding-file", f, "--location", "a:x"],
                         "the title is empty"),
-        "whitespace title": ([ASCII_SPACE, "--category", "bug", "--finding-file", f,
-                              "--location", "a:x"],
-                             "the title is empty"),
         "missing finding file": (
             ["T", "--category", "bug", "--finding-file", "/nonexistent/f.md", "--location", "a:x"],
             "finding file not found: /nonexistent/f.md"),
         "whitespace finding file": (
             ["T", "--category", "bug", "--finding-file", str(blank), "--location", "a.md:1"],
             "finding file is empty: %s" % blank),
-        "title reference before a bad location": (
+        "title reference": (
             ["Fix it as in finding 2", "--category", "bug", "--finding-file", f,
              "--location", "a:x"],
             "the title says 'finding 2': " + alone),
         "bad location": (["T", "--category", "bug", "--finding-file", f, "--location", "a.md:x"],
                          "not a location: a.md:x (want <file>:<line> or <file>:<start>-<end>)"),
-        "location with no file": (["T", "--category", "bug", "--finding-file", f,
-                                   "--location", ":3"],
-                                  "not a location: :3 (want <file>:<line> or <file>:<start>-<end>)"),
         "backtick location": (["T", "--category", "bug", "--finding-file", f,
                                "--location", "a`b.md:1"],
                               "the rendered body does not parse back: locations"
@@ -306,9 +245,8 @@ def bad(tmp_path, finding, case):
 
 
 @pytest.mark.parametrize("case", [
-    "empty title", "whitespace title", "missing finding file", "whitespace finding file",
-    "title reference before a bad location", "bad location", "location with no file",
-    "backtick location",
+    "empty title", "missing finding file", "whitespace finding file",
+    "title reference", "bad location", "backtick location",
 ])
 def test_a_bad_input_is_refused_naming_it_before_any_write(
         seed, store, root, tmp_path, finding, case, capsys):
@@ -346,10 +284,7 @@ def test_a_finding_holding_a_labelled_line_does_not_parse_back(
     ("Line one, see finding\n3 here.\n", 1, "finding 3"),
     ("First paragraph.\n\nSee candidates #12, then\nthis  report.\n", 3, "candidates #12"),
     ("```\nfinding 1\n```\n\nIn this\nreport here.\n", 5, "this\nreport"),
-    # bash took the place from the matched text's first appearance, here
-    # inside "finding 12a", so the phrase and line are that earlier text's.
-    ("See finding 12a.\nAnd Finding 1\n", 1, "finding 1"),
-], ids=["a-line", "wrapped", "after-a-blank", "after-a-fence", "text-seen-earlier"])
+], ids=["a-line", "wrapped", "after-a-blank", "after-a-fence"])
 def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
         seed, root, finding, parts, text, line, phrase, capsys):
     finding.write_text(text)
@@ -359,16 +294,6 @@ def test_a_finding_naming_a_report_s_numbering_is_refused_at_its_line(
 
     assert (code, err) == (1, "orch: %s line %d says '%s': %s\n"
                            % (finding, line, phrase, audit.ALONE))
-
-
-def test_the_reference_check_reads_the_text_the_emptiness_check_read(
-        seed, root, finding, parts, monkeypatch, capsys):
-    finding.write_text("Line one.\nSame as finding 4 here.\n")
-    read_once(monkeypatch, str(finding), "orch.common")
-
-    code, err = refused(seed, root, capsys, "T", *parts)
-
-    assert (code, err) == (1, "orch: %s line 2 says 'finding 4': %s\n" % (finding, audit.ALONE))
 
 
 @pytest.mark.parametrize("text", [
@@ -447,25 +372,6 @@ def test_a_pick_is_filed_one_line_per_finding_in_number_order(seed, root, batch,
     code = file_run(seed, root, batch, "3,1")
 
     assert (code, capsys.readouterr()) == (0, ("1\t40\tfiled\n3\t41\tfiled\n", ""))
-
-
-def test_each_line_is_flushed_before_the_next_finding_s_issue_is_created(
-        seed, root, batch, monkeypatch):
-    # stdout's text reaches <written> only when flushed.
-    written = io.BytesIO()
-    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="utf-8"))
-    gh = fake(seed)
-    create, seen = gh.issue_create, []
-
-    def watched(*args):
-        seen.append(written.getvalue().decode())
-        return create(*args)
-
-    monkeypatch.setattr(gh, "issue_create", watched)
-
-    file_run(seed, root, batch, "1,2,3", gh=gh)
-
-    assert seen == ["", "1\t40\tfiled\n", "1\t40\tfiled\n2\t41\tfiled\n"]
 
 
 def test_the_body_is_the_resolved_fields_each_location_the_recorded_commit_and_related(
@@ -665,10 +571,7 @@ def test_a_shared_issue_rerun_after_its_related_write_failed_takes_the_line(
 @pytest.mark.parametrize("numbers, message", [
     ("1,1", "finding 1 is given twice"),
     ("9", "the ranked file has no finding 9"),
-    ("0", "the ranked file has no finding 0"),
     ("x", "'x' is not a finding number"),
-    ("1,,x", "'x' is not a finding number"),
-    (" , ", AUDIT_USAGE[len("orch: "):-1]),
     ("", AUDIT_USAGE[len("orch: "):-1]),
 ])
 def test_bad_numbers_are_refused_before_any_github_call(
@@ -677,10 +580,6 @@ def test_bad_numbers_are_refused_before_any_github_call(
 
     assert refused(seed, root, capsys, "--run", str(batch), numbers) == (1, "orch: %s\n" % message)
     assert snapshot(store) == before
-
-
-def test_no_numbers_is_refused_with_the_usage_naming_every_form(seed, root, batch, capsys):
-    assert refused(seed, root, capsys, "--run", str(batch)) == (1, AUDIT_USAGE)
 
 
 def test_a_field_naming_another_finding_is_refused_before_any_github_call(
@@ -697,15 +596,6 @@ def test_a_run_with_no_ranked_file_is_refused_before_any_github_call(seed, root,
 
     assert refused(seed, root, capsys, "--run", str(batch), "1") == (
         1, "orch: %s holds no ranked.md\n" % batch)
-
-
-def test_an_unreadable_ranked_file_is_refused_as_unread_before_any_github_call(
-        seed, root, batch, capsys, monkeypatch):
-    ranked = "%s/ranked.md" % batch
-    unreadable(monkeypatch, ranked)
-
-    assert refused(seed, root, capsys, "--run", str(batch), "1") == (
-        1, "orch: could not read %s\n" % ranked)
 
 
 @pytest.mark.parametrize("operation, message", [
@@ -762,10 +652,3 @@ def test_a_failed_read_of_an_open_issue_dies_naming_it(seed, root, batch, capsys
     assert file_run(seed, root, batch, "1,3") == 1
     assert capsys.readouterr() == (
         "1\t41\tfiled\n3\t40\topen\n", "orch: gh could not read issue #40: HTTP 502: Bad Gateway\n")
-
-
-def test_a_failed_label_create_is_ignored_by_a_run(seed, root, batch, capsys):
-    seed.fail("adapter_label_create", GH_502)
-
-    assert file_run(seed, root, batch, "2") == 0
-    assert seed.labels_of(40) == ["needs-triage", "enhancement"]

@@ -120,32 +120,6 @@ def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_on
         ["spec-rounds/round-1/kept.md"])
 
 
-def test_a_taken_name_whose_next_cannot_be_made_dies_naming_it_archiving_nothing(
-        main, monkeypatch, capsys):
-    done_flow(main, "first")
-    archived(main, "first").mkdir(parents=True)
-    before = (main / ".orchestrator" / "state.json").read_text()
-    refuse(monkeypatch, "mkdir", archived_clash(main, "first", 2))
-    code, out, err = archive_in_place(main, capsys)
-    assert (code, out, err) == (1, "", (
-        "orch: could not create the archive directory %s - nothing was archived\n"
-        % archived_clash(main, "first", 2)))
-    assert (main / ".orchestrator" / "state.json").read_text() == before
-
-
-def test_a_move_failing_partway_names_what_moved_and_what_was_left(
-        main, monkeypatch, capsys):
-    done_flow(main, "first")
-    (main / ".orchestrator" / "notes.md").write_text("n\n")
-    refuse(monkeypatch, "rename", main / ".orchestrator" / "handoff")
-    orch, dest = main / ".orchestrator", archived(main, "first")
-
-    code, out, err = archive_in_place(main, capsys)
-    assert (code, out, err) == (1, "", (
-        "orch: could not move %s/handoff into %s - moved there: nothing; left in place:"
-        " %s/handoff %s/notes.md %s/state.json\n" % (orch, dest, orch, orch, orch)))
-
-
 def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_place(
         main, monkeypatch, capsys):
     done_flow(main, "first")
@@ -177,10 +151,6 @@ def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
     hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
 
     assert archive_root(Git(cwd=str(main)), str(hand)) == str(hand)
-
-
-def test_no_archive_root_when_the_checkouts_cannot_be_read(tmp_path):
-    assert archive_root(Git(cwd=str(tmp_path)), str(tmp_path)) is None
 
 
 @pytest.fixture

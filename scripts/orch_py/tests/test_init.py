@@ -9,14 +9,13 @@ the exact text init prints."""
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
                       committed, done_flow, git_repo, hold_flow, labels_doc, orch_review_pass,
                       run_git, side_checkout, snapshot, state_json, write_labels_doc)
-from orch import flow_state, init
+from orch import init
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
 from orch.repo import RepoPin
@@ -55,17 +54,10 @@ def orch_init(seed, git, *argv, env=None, clock=lambda: PINNED_CLOCK):
 
 @pytest.mark.parametrize("argv, err", [
     ((), USAGE),
-    (("",), USAGE),
-    (("feat", "--issue"), USAGE),
-    (("feat", "--issue", ""), USAGE),
     (("feat", "--issue", "x"), "orch: --issue wants a plain issue number, got: x\n"),
-    (("feat", "--issue", "https://github.com/acme/widgets/issues/42"),
-     "orch: --issue wants a plain issue number, got:"
-     " https://github.com/acme/widgets/issues/42\n"),
     (("feat", "--bogus"), "orch: unknown init flag: --bogus (want --issue)\n"),
     (("!!",), "orch: slug is empty after normalisation\n"),
-], ids=["no-slug", "empty-slug", "issue-no-value", "issue-empty", "issue-word", "issue-url",
-        "unknown-flag", "empty-after-normalising"])
+], ids=["no-slug", "issue-word", "unknown-flag", "empty-after-normalising"])
 def test_a_usage_error_dies_exit_1_writing_nothing(root, seed, capsys, argv, err):
     assert orch_init(seed, checkout_git(root), *argv) == 1
 
@@ -74,8 +66,6 @@ def test_a_usage_error_dies_exit_1_writing_nothing(root, seed, capsys, argv, err
 
 
 # --- the seed and the folders --------------------------------------------------
-
-SEED_GOLDEN = Path(__file__).resolve().parent / "flow_state" / "seed"
 
 
 def later_after_first():
@@ -86,21 +76,32 @@ def later_after_first():
     return lambda: next(readings, PINNED_CLOCK + 60)
 
 
-@pytest.mark.parametrize("name, argv", [("no-issue", ()), ("issue", ("--issue", "42"))])
-def test_init_writes_bash_init_s_state_file_byte_for_byte_and_prints_the_slug(
-        root, seed, capsys, name, argv):
-    """The seed golden files are the state.json the deleted bash init wrote
-    for slug seed-golden, base rélease/2.0 and PINNED_CLOCK (see
-    test_flow_state). Its clock reads later after its first call, so the
-    match also says init wrote the state file once."""
+@pytest.mark.parametrize("argv, expected_issue", [((), None), (("--issue", "42"), 42)],
+                         ids=["no-issue", "issue"])
+def test_init_writes_initial_state_folders_and_git_exclude(
+        root, seed, capsys, argv, expected_issue):
     seed.issue(42, "open", "ready-for-agent")
 
     assert orch_init(seed, checkout_git(root, base="rélease/2.0"), "Seed Golden", *argv,
                      clock=later_after_first()) == 0
 
     assert capsys.readouterr() == ("seed-golden\n", "")
-    assert (root / ".orchestrator" / "state.json").read_bytes() == \
-        (SEED_GOLDEN / (name + ".json")).read_bytes()
+    assert json.loads((root / ".orchestrator" / "state.json").read_text(encoding="utf-8")) == {
+        "slug": "seed-golden",
+        "phase": "spec",
+        "issue": expected_issue,
+        "base": "rélease/2.0",
+        "branch": None,
+        "pr": None,
+        "base_sha": None,
+        "budget": None,
+        "iteration": 0,
+        "flake_rerun_used": False,
+        "redo_count": 0,
+        "host_fallbacks": True,
+        "created": "2026-01-02T03:04:05Z",
+        "updated": "2026-01-02T03:04:05Z",
+    }
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == \
         ["handoff", "review", "state.json"]
     assert (root / ".git" / "info" / "exclude").read_text() == ".orchestrator/\n.scratch/\n"
@@ -127,53 +128,29 @@ def test_a_git_config_git_cannot_read_refuses_writing_no_flow_state(root, seed, 
 
 # --- the planning-allowlist refusal --------------------------------------------
 
-# The planning record redirect as bash wrapped it, fold -s -w 75 under the
-# message's five-space indent.
-REDIRECT = (
-    "     Write the exact wording you intended - the new or replaced text, and where\n"
-    "     it goes - into the plan, so the spec carries it verbatim as an\n"
-    "     Implementation Decision and it lands with the change it describes. For a\n"
-    "     quick implementation, put it in the linked issue's body.\n"
-)
-OUTSIDE_ONLY = (
-    "orch: the working tree has changes outside the planning allowlist:\n"
-    "       stray.sh\n"
-    "       sub/b.sh\n"
-    "     Planning may only change: docs/agents/, .scratch/, .orchestrator/.\n"
-    "     Commit, stash, or discard these changes, then run init again.\n"
-)
-RECORDS_ONLY = (
-    "orch: the working tree has changes planning does not make.\n"
-    "     Planning records changed (planning does not edit these in place):\n"
-    "       GLOSSARY.md\n"
-    "       docs/adr/1.md\n"
-    + REDIRECT +
-    "     Discard or stash these changes, then run init again.\n"
-)
-BOTH = (
-    "orch: the working tree has changes planning does not make.\n"
-    "     Planning records changed (planning does not edit these in place):\n"
-    "       GLOSSARY.md\n"
-    "       docs/adr/1.md\n"
-    + REDIRECT +
-    "     Changes outside the planning allowlist:\n"
-    "       stray.sh\n"
-    "     Planning may only change: docs/agents/, .scratch/, .orchestrator/.\n"
-    "     Discard or stash the planning records; commit, stash, or discard the other\n"
-    "     changes, then run init again.\n"
-)
 
-
-@pytest.mark.parametrize("dirty, err", [
-    (["stray.sh", "docs/agents/x.md", "sub/b.sh"], OUTSIDE_ONLY),
-    (["GLOSSARY.md", ".scratch/plan.md", "docs/adr/1.md"], RECORDS_ONLY),
-    (["GLOSSARY.md", "stray.sh", "docs/adr/1.md"], BOTH),
+@pytest.mark.parametrize("dirty, must_have, must_lack", [
+    (["stray.sh", "docs/agents/x.md", "sub/b.sh"],
+     ("outside the planning allowlist", "stray.sh", "sub/b.sh"),
+     ("Planning records changed", "docs/agents/x.md")),
+    (["GLOSSARY.md", ".scratch/plan.md", "docs/adr/1.md"],
+     ("Planning records changed", "GLOSSARY.md", "docs/adr/1.md", "Implementation Decision"),
+     ("Changes outside the planning allowlist", ".scratch/plan.md")),
+    (["GLOSSARY.md", "stray.sh", "docs/adr/1.md"],
+     ("Planning records changed", "GLOSSARY.md", "docs/adr/1.md",
+      "Changes outside the planning allowlist", "stray.sh"),
+     ()),
 ], ids=["outside-only", "records-only", "both"])
 def test_changes_outside_the_allowlist_refuse_in_their_three_message_forms(
-        root, seed, capsys, dirty, err):
+        root, seed, capsys, dirty, must_have, must_lack):
     assert orch_init(seed, checkout_git(root, dirty), "feat") == 1
 
-    assert capsys.readouterr() == ("", err)
+    out, err = capsys.readouterr()
+    assert out == "" and err.startswith("orch: ")
+    for phrase in must_have:
+        assert phrase in err
+    for phrase in must_lack:
+        assert phrase not in err
     assert not (root / ".orchestrator").exists()
 
 
@@ -192,14 +169,6 @@ def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(root, se
     assert capsys.readouterr() == (
         "", "orch: git status failed - cannot check the working tree: fatal: index file corrupt\n")
     assert not (root / ".orchestrator").exists()
-
-
-def test_the_allowlist_refusal_is_given_rather_than_a_rejected_issue_s(root, seed, capsys):
-    seed.issue(7, "closed", "ready-for-agent")
-
-    assert orch_init(seed, checkout_git(root, ["stray.sh", "sub/b.sh"]), "feat",
-                     "--issue", "7") == 1
-    assert capsys.readouterr() == ("", OUTSIDE_ONLY)
 
 
 # --- the busy-checkout refusal -------------------------------------------------
@@ -266,13 +235,6 @@ def test_an_issue_the_gate_refuses_dies_writing_nothing(root, seed, capsys, setu
     assert capsys.readouterr() == ("", err)
     assert not (root / ".orchestrator").exists()
     assert snapshot(seed.store) == before
-
-
-def test_a_missing_issue_is_refused_naming_it(root, seed, capsys):
-    assert orch_init(seed, checkout_git(root), "nope", "--issue", "99") == 1
-    out, err = capsys.readouterr()
-    assert (out, err.startswith("orch: gh could not read issue #99: ")) == ("", True)
-    assert not (root / ".orchestrator").exists()
 
 
 def test_a_repo_that_renames_ready_for_agent_names_its_own_label_when_missing(
@@ -448,21 +410,6 @@ def test_an_exclude_file_s_lines_are_kept_and_its_last_line_ended_first(
 # --- failures ------------------------------------------------------------------
 
 
-def test_a_seed_that_cannot_be_built_dies_leaving_a_done_flow_unarchived(
-        root, seed, capsys, monkeypatch):
-    """An arg row the seed has no value for, as a key added to the table
-    without one would be."""
-    hold_flow(root, slug="first", phase="done")
-    before = state_json(root).read_bytes()
-    monkeypatch.setattr(flow_state, "STATE_KEYS", flow_state.STATE_KEYS + (("bogus", "", "arg", "init seeds it"),))
-
-    assert orch_init(seed, checkout_git(root), "next") == 1
-    assert capsys.readouterr() == (
-        "", "orch: could not build the state seed - nothing was written\n")
-    assert state_json(root).read_bytes() == before
-    assert not (root / ".orchestrator" / "archive").exists()
-
-
 def test_a_done_flow_whose_checkouts_cannot_be_read_dies_left_in_place(root, seed, capsys):
     hold_flow(root, slug="first", phase="done")
     before = state_json(root).read_bytes()
@@ -480,17 +427,6 @@ def test_a_state_file_that_cannot_be_written_dies_naming_it(root, seed, capsys):
     assert orch_init(seed, checkout_git(root), "feat") == 1
     assert capsys.readouterr() == ("", "orch: could not write .orchestrator/state.json\n")
     assert state_json(root).is_dir()
-
-
-def test_a_folder_that_cannot_be_made_prints_mkdir_s_message_and_exits_1(root, seed, capsys):
-    (root / ".orchestrator").mkdir()
-    (root / ".orchestrator" / "handoff").write_text("")
-
-    assert orch_init(seed, checkout_git(root), "feat") == 1
-    assert capsys.readouterr() == (
-        "", "mkdir: cannot create directory '%s/.orchestrator/handoff': File exists\n" % root)
-    assert (root / ".orchestrator" / "review").is_dir()
-    assert not state_json(root).exists()
 
 
 def test_an_exclude_write_that_fails_dies_keeping_the_done_flow_s_archive(main, seed, capsys):

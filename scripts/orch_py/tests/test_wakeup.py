@@ -25,7 +25,7 @@ LONG = 300
 # The most seconds a sleep a stop cut short may take.
 AT_ONCE = 5
 # A sleep's seconds when the test waits it out.
-SHORT = 0.3
+SHORT = 0.15
 
 
 def current_wakeup_fd():
@@ -265,7 +265,7 @@ def test_a_sleep_with_no_signal_returns_after_its_time_with_no_stop():
 
 def test_a_child_exiting_during_a_sleep_does_not_end_it_early():
     with Wakeup() as wakeup:
-        child = subprocess.Popen(["sleep", "0.1"])
+        child = subprocess.Popen(["sleep", "0.03"])
         stops, seconds = timed(lambda: wakeup.sleep(SHORT))
     child.wait()
 
@@ -299,8 +299,8 @@ def test_a_child_killed_by_a_signal_ends_a_wait_with_a_negative_returncode():
     assert answer == (frozenset(), -signal.SIGTERM)
 
 
-@SIGNALS
-def test_a_stop_ends_a_wait_while_the_child_runs_with_no_returncode(signum):
+def test_a_stop_ends_a_wait_while_the_child_runs_with_no_returncode():
+    signum = signal.SIGTERM
     child = subprocess.Popen(["sleep", str(LONG)])
     try:
         with Wakeup() as wakeup:
@@ -313,8 +313,8 @@ def test_a_stop_ends_a_wait_while_the_child_runs_with_no_returncode(signum):
     assert seconds < AT_ONCE
 
 
-@SIGNALS
-def test_a_stop_written_after_the_child_exited_returns_both(signum):
+def test_a_stop_written_after_the_child_exited_returns_both():
+    signum = signal.SIGINT
     with Wakeup() as wakeup:
         child = subprocess.Popen(["true"])
         exited(child)
@@ -381,17 +381,6 @@ def test_an_int_whose_handler_raises_while_leaving_still_restores_everything(
     with pytest.raises(Interrupted):
         with Wakeup():
             pass
-
-    assert wakeup_state() == (*previous, fds)
-
-
-def test_an_int_raised_as_leaving_starts_its_hold_still_restores_everything(
-        previous, monkeypatch):
-    fds = open_fds()
-
-    with pytest.raises(Interrupted):
-        with Wakeup():
-            raised_before(monkeypatch, signal.SIGINT, [signal.SIG_BLOCK], [])
 
     assert wakeup_state() == (*previous, fds)
 

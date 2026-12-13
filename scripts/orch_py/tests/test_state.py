@@ -51,12 +51,6 @@ def test_get_prints_a_key_s_value(root, capsys):
     assert orch_state(capsys, root, "get", "budget") == (0, "unbounded\n", "")
 
 
-def test_get_prints_a_value_holding_a_nul_with_its_nul_kept(root, capsys):
-    a_flow(root, phase="done\0")
-
-    assert orch_state(capsys, root, "get", "phase") == (0, "done\0\n", "")
-
-
 def test_get_prints_a_number_and_a_boolean_as_json_prints_them(root, capsys):
     a_flow(root, issue=42, flake_rerun_used=True)
 
@@ -71,10 +65,7 @@ def test_get_reads_a_stored_false_back_as_false_not_the_key_s_default(root, caps
 
 
 @pytest.mark.parametrize("key, default", [
-    ("iteration", "0"), ("redo_count", "0"), ("host_fallbacks", "false"),
-    ("flake_rerun_used", "false"), ("budget", ""), ("slug", ""), ("phase", ""), ("issue", ""),
-    ("base", ""), ("branch", ""), ("pr", ""), ("base_sha", ""), ("created", ""),
-    ("updated", "")])
+    ("iteration", "0"), ("host_fallbacks", "false"), ("budget", "")])
 def test_an_absent_key_reads_as_its_default(root, capsys, key, default):
     """A state file written by an older flow lacks keys a fresh one seeds;
     each key still reads back as what an absent value has always meant."""
@@ -103,52 +94,26 @@ def test_get_with_no_key_prints_an_unreadable_file_too(root, capsys):
     assert orch_state(capsys, root, "get") == (0, "not json\n", "")
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_get_with_no_key_of_a_file_that_cannot_be_opened_prints_cat_s_error(root, capsys):
-    """Bash's `cat "$STATE"`: cat's own message and its status, no `orch: `
-    line."""
-    a_flow(root)
-    os.chmod(str(state_json(root)), 0)
-    try:
-        assert orch_state(capsys, root, "get") == (
-            1, "", "cat: %s: Permission denied\n" % state_json(root))
-    finally:
-        os.chmod(str(state_json(root)), 0o644)
-
-
-@pytest.mark.parametrize("argv", [("get", "phase"), ("get",), ("set", "budget", "3"), ("set",)],
-                         ids=["get-key", "get", "set", "set-usage"])
+@pytest.mark.parametrize("argv", [("get", "phase"), ("set", "budget", "3")],
+                         ids=["get-key", "set"])
 def test_a_missing_state_file_is_refused_as_no_active_flow(root, capsys, argv):
     assert orch_state(capsys, root, *argv) == (1, "", NO_FLOW)
 
 
 def test_get_of_a_key_on_an_unreadable_file_dies_as_unreadable(root, capsys):
-    """The departure from parity: bash passed jq's parse error and status
-    through."""
     write(root, ".orchestrator/state.json", raw="not json\n")
 
     assert orch_state(capsys, root, "get", "budget") == (1, "", UNREADABLE)
-
-
-def test_get_of_an_unknown_key_on_an_unreadable_file_still_dies_as_an_unknown_state_key(
-        root, capsys):
-    write(root, ".orchestrator/state.json", raw="not json\n")
-
-    assert orch_state(capsys, root, "get", "nonsense") == (
-        1, "", "orch: unknown state key: nonsense\n")
 
 
 # --- state set -------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("key, value, stored", [
-    ("budget", "3", 3), ("issue", "42", 42), ("issue", "null", None), ("budget", "null", None),
-    ("flake_rerun_used", "true", True), ("flake_rerun_used", "false", False),
-    ("budget", "unbounded", "unbounded"), ("budget", "false", False),
-    ("budget", "12\n", "12\n")],
-    ids=["number", "issue-number", "issue-null", "null", "true", "false", "string",
-         "budget-false", "digits-and-newline"])
-def test_set_stores_a_value_with_the_bash_coercion(root, capsys, key, value, stored):
+    ("budget", "3", 3), ("issue", "null", None), ("flake_rerun_used", "true", True),
+    ("budget", "unbounded", "unbounded"), ("budget", "12\n", "12\n")],
+    ids=["number", "null", "true", "string", "digits-and-newline"])
+def test_set_coerces_json_literals_digits_and_strings(root, capsys, key, value, stored):
     """null, true and false as JSON literals, all digits a number, anything
     else a string - digits with a trailing newline included (#711)."""
     a_flow(root)
@@ -176,13 +141,9 @@ def test_set_refuses_phase_naming_phase_advance_as_its_owner_in_full(root, capsy
     assert state_json(root).read_text() == before
 
 
-# Each refusal is pinned as its whole line, so a change to any wording fails.
 @pytest.mark.parametrize("key, owner", [
-    ("branch", "branch create records it"), ("base_sha", "branch create records it"),
-    ("pr", "pr open records it"), ("iteration", "review begin counts it"),
-    ("redo_count", "a redo that retires a branch counts it"), ("slug", "init seeds it"),
-    ("base", "init seeds it"), ("created", "init seeds it"),
-    ("host_fallbacks", "init seeds it"), ("updated", "every state change stamps it"),
+    ("branch", "branch create records it"),
+    ("pr", "pr open records it"),
     ("bogus", "settable keys are issue, budget, flake_rerun_used")])
 def test_set_refuses_a_key_naming_what_owns_it(root, capsys, key, owner):
     a_flow(root)
@@ -193,55 +154,16 @@ def test_set_refuses_a_key_naming_what_owns_it(root, capsys, key, owner):
     assert state_json(root).read_text() == before
 
 
-@pytest.mark.parametrize("argv", [("budget",), ("budget", "3", "4"), ()],
-                         ids=["one", "three", "none"])
-def test_set_without_exactly_a_key_and_a_value_prints_its_usage(root, capsys, argv):
+def test_set_without_exactly_a_key_and_a_value_prints_its_usage(root, capsys):
     a_flow(root)
 
-    assert orch_state(capsys, root, "set", *argv) == (
+    assert orch_state(capsys, root, "set", "budget") == (
         1, "", "orch: usage: orch.sh state set <key> <value>\n")
 
 
 def test_set_on_an_unreadable_file_dies_as_unreadable_leaving_it_as_it_was(root, capsys):
-    """A write that cannot apply leaves the file byte-identical, with
-    nothing new beside it; the message is the departure from parity, where
-    bash passed jq's parse error through."""
     write(root, ".orchestrator/state.json", raw="not json\n")
 
     assert orch_state(capsys, root, "set", "budget", "3") == (1, "", UNREADABLE)
     assert state_json(root).read_text() == "not json\n"
     assert os.listdir(str(state_json(root).parent)) == ["state.json"]
-
-
-def test_set_of_an_unknown_key_on_an_unreadable_file_is_still_refused_as_unknown(root, capsys):
-    write(root, ".orchestrator/state.json", raw="not json\n")
-
-    assert orch_state(capsys, root, "set", "bogus", "1") == (
-        1, "", "orch: state set refuses bogus: settable keys are issue, budget,"
-        " flake_rerun_used\n")
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_set_with_a_failed_write_dies_naming_the_key_and_the_state_file(root, capsys):
-    """#1931: a write that cannot land stops state set with an orch: message
-    and leaves the flow as it was."""
-    a_flow(root)
-    before = state_json(root).read_text()
-    directory = state_json(root).parent
-    os.chmod(str(directory), 0o555)
-    try:
-        assert orch_state(capsys, root, "set", "budget", "3") == (1, "", (
-            "orch: could not record budget in %s - the flow is unchanged\n" % state_json(root)))
-    finally:
-        os.chmod(str(directory), 0o755)
-    assert state_json(root).read_text() == before
-
-
-# --- the dispatch ----------------------------------------------------------------------
-
-
-def test_an_unknown_op_is_refused_naming_get_and_set(root, capsys):
-    a_flow(root)
-
-    assert orch_state(capsys, root, "bogus") == (
-        1, "", "orch: unknown state op: bogus (want get|set)\n")

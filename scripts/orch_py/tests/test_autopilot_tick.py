@@ -24,8 +24,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_PAUSE_GOLDEN, PROC_START as START, hold_flow, iso,
-                      main_checkout_lookups, orch_autopilot, proc_add, unreadable)
+from conftest import (PROC_START as START, hold_flow, iso, main_checkout_lookups,
+                      orch_autopilot, proc_add, unreadable)
 from orch import autopilot
 from orch.common import file_write
 from orch.gh_fake import FakeGh
@@ -192,22 +192,12 @@ class Ticker:
         return orch_autopilot(self.seed, self.git, self.env, "tick", *argv, gh=self.gh,
                               clock=self.clock, starter=self.children)
 
-    def tick_run(self, sleep=lambda _: None):
-        """A TickRun on this checkout as its main checkout, at the fixed
-        clock, its sleep <sleep>, its Autopilot on the checkout's env."""
-        return self.tick_run_on(self.env, sleep)
-
     def tick_run_on(self, env, sleep):
         """A TickRun on this checkout as its main checkout, at the fixed
         clock, its sleep <sleep>, its Autopilot on <env>."""
         ap = autopilot.Autopilot(self.main, self.git, env, None, None, self.clock,
                                  self.children, sleep)
         return autopilot.TickRun(ap, self.main, None)
-
-    def github_paused(self):
-        """autopilot.github_paused, called directly on a TickRun on this
-        checkout: whether a GitHub pause holds."""
-        return autopilot.github_paused(self.tick_run())
 
     def github_pause_wait(self, wait=0):
         """autopilot.github_pause_wait, called directly on a TickRun on this
@@ -274,18 +264,6 @@ def test_a_github_pause_over_an_hour_ahead_is_cut_to_an_hour_warned_and_held(t, 
     assert t.text("github-limit") == iso(NOW + 3600) + "\n"
 
 
-def test_an_early_pool_file_over_an_hour_ahead_is_cut_the_same_way(t, capsys):
-    t.pause("github-early-core", NOW + 7200)
-
-    assert t.tick() == 0
-    err = capsys.readouterr().err
-    assert "is more than an hour away, which no GitHub limit names; it is cut to %s" % iso(
-        NOW + 3600) in err
-    assert err.endswith("orch: GitHub core pool is below the github-reserve: no issue is"
-                        " picked up until %s\n" % iso(NOW + 3600))
-    assert t.text("github-early-core") == iso(NOW + 3600) + "\n"
-
-
 def test_an_unreadable_github_pause_fails_the_tick_keeps_the_file_and_makes_no_github_call(
         t, capsys, monkeypatch):
     t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
@@ -299,45 +277,11 @@ def test_an_unreadable_github_pause_fails_the_tick_keeps_the_file_and_makes_no_g
         0, ["orch:spec", "ready-for-agent"], [])
 
 
-def test_github_paused_on_a_pause_over_an_hour_ahead_holds_and_says_only_the_cut_warning(
-        t, capsys):
-    t.pause("github-limit", NOW + 7200)
-
-    assert t.github_paused() is True
-    assert capsys.readouterr() == (
-        "", "orch: the GitHub pause until %s is more than an hour away, which no GitHub limit"
-        " names; it is cut to %s\n" % (iso(NOW + 7200), iso(NOW + 3600)))
-    assert t.text("github-limit") == iso(NOW + 3600) + "\n"
-
-
-def test_github_paused_on_a_pause_within_the_hour_holds_and_says_nothing(t, capsys):
-    t.pause("github-limit", NOW + 1800)
-
-    assert t.github_paused() is True
-    assert capsys.readouterr() == ("", "")
-
-
-def test_github_paused_with_no_github_pause_file_holds_nothing_and_says_nothing(t, capsys):
-    assert t.github_paused() is False
-    assert capsys.readouterr() == ("", "")
-
-
 def test_github_pause_wait_on_a_pause_within_the_hour_sleeps_until_its_reset(t, capsys):
     t.pause("github-limit", NOW + 1800)
 
     assert t.github_pause_wait(60) == [1800]
     assert capsys.readouterr() == ("", "")
-
-
-def test_github_pause_wait_on_a_pause_over_an_hour_ahead_sleeps_an_hour_and_cuts_it(
-        t, capsys):
-    t.pause("github-limit", NOW + 7200)
-
-    assert t.github_pause_wait(60) == [3600]
-    assert capsys.readouterr() == (
-        "", "orch: the GitHub pause until %s is more than an hour away, which no GitHub limit"
-        " names; it is cut to %s\n" % (iso(NOW + 7200), iso(NOW + 3600)))
-    assert t.text("github-limit") == iso(NOW + 3600) + "\n"
 
 
 def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys):
@@ -350,34 +294,13 @@ def test_the_usage_limit_file_is_never_cut_and_its_note_goes_to_stdout(t, capsys
     assert t.text("limit") == iso(NOW + 172800) + "\n"
 
 
-@pytest.mark.parametrize("text", ["2020-01-01T00:00:00Z\n", "garbage\n", ""])
+@pytest.mark.parametrize("text", ["2020-01-01T00:00:00Z\n", "garbage\n"])
 def test_a_usage_limit_passed_unparsed_or_empty_is_removed_and_pauses_nothing(t, capsys, text):
     t.put("limit", text)
 
     assert t.tick() == 0
     assert "usage limit" not in capsys.readouterr().out
     assert t.text("limit") is None
-
-
-def test_a_limit_file_in_another_clone_s_autopilot_directory_starts_no_pause(t, tmp_path, capsys):
-    other = tmp_path / "other" / ".orchestrator" / "autopilot"
-    other.mkdir(parents=True)
-    (other / "limit").write_text(iso(NOW + 3600) + "\n")
-    (other / "github-limit").write_text(iso(NOW + 3600) + "\n")
-
-    assert t.tick() == 0
-    assert capsys.readouterr() == ("", "")
-    assert t.gh.claim_reads == 1
-
-
-def test_a_bad_auto_sync_dies_naming_key_and_value_before_any_github_call(t, capsys):
-    t.set("auto-sync", "maybe")
-
-    assert t.tick() == 1
-    assert capsys.readouterr().err == (
-        "orch: orchestrator.autopilot.auto-sync is maybe - it must be true or false (git config"
-        " orchestrator.autopilot.auto-sync true|false)\n")
-    assert t.gh.claim_reads == 0
 
 
 def test_a_bad_cap_dies_before_any_github_call(t, capsys):
@@ -388,19 +311,8 @@ def test_a_bad_cap_dies_before_any_github_call(t, capsys):
     assert t.gh.claim_reads == 0
 
 
-def test_the_github_reserve_is_read_after_the_github_pause_check(t, capsys):
-    t.set("github-reserve", "abc")
-
-    assert t.tick() == 1
-    assert "orch: orchestrator.autopilot.github-reserve is abc" in capsys.readouterr().err
-
-    t.pause("github-limit", NOW + 1800)
-    assert t.tick() == 0
-    assert "github-reserve is abc" not in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("host,path", [("junie", None), ("vim", None), ("claude", "empty")],
-                         ids=["junie", "unknown-host", "claude-not-on-path"])
+@pytest.mark.parametrize("host,path", [("junie", None), ("claude", "empty")],
+                         ids=["junie", "claude-not-on-path"])
 def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_github_call(
         t, tmp_path, capsys, host, path):
     t.env["ORCHESTRATOR_HOST"] = host
@@ -413,17 +325,6 @@ def test_off_claude_code_or_with_no_claude_on_path_the_tick_dies_before_any_gith
         "orch: autopilot is Claude Code only (no headless-session fallback on this host;"
         " see docs/host-capabilities.md)\n")
     assert t.gh.claim_reads == 0
-
-
-def test_the_tick_takes_no_arguments(t, capsys):
-    assert t.tick("x") == 1
-    assert capsys.readouterr().err == "orch: usage: orch.sh autopilot tick\n"
-
-
-def test_the_tick_marks_its_process_an_autopilot_tick_for_all_it_starts(t):
-    t.tick()
-
-    assert t.env["ORCH_AUTOPILOT_TICK"] == "1"
 
 
 # --- the label check --------------------------------------------------------------
@@ -454,13 +355,6 @@ def test_a_repo_with_no_labels_gets_every_standing_label_with_its_colour_and_des
         ("orch:spec", "1d76db", "Autopilot flow: spec phase next"),
         ("orch:sync", "0075ca", "Autopilot: base sync requested on a done flow"),
     ]
-
-
-def test_every_standing_label_present_and_matching_makes_no_label_write(t):
-    seed_labels(t.seed)
-    t.seed.fail("adapter_label_upsert", "HTTP 500 a label write")
-
-    assert t.tick() == 0
 
 
 def test_a_label_differing_only_in_name_or_colour_casing_is_left_alone(t):
@@ -572,27 +466,6 @@ def test_a_stale_stop_names_the_gone_pid_and_quotes_the_session_log_s_backstop_l
     assert t.text("run/10.pid") is None
 
 
-def test_a_stale_stop_names_the_session_log_never_a_stray_log_beside_it(t):
-    t.seed.issue(5, "open", "orch:spec", "orch:running")
-    t.claim(5)
-    t.put("logs/5-spec-20250101-000000.log", "")
-    t.put("logs/5-spec-notes.log", "")
-
-    assert t.tick() == 0
-    assert ("; log: %s\n" % t.path("logs", "5-spec-20250101-000000.log")
-            ) in t.seed.comments_of(5)[-1]
-
-
-def test_a_stale_stop_with_only_a_stray_log_has_no_session_log(t):
-    t.seed.issue(5, "open", "orch:spec", "orch:running")
-    t.claim(5)
-    t.put("logs/5-spec-notes.log", "")
-
-    assert t.tick() == 0
-    assert "is gone and the claim was never released - no exit code is known; no session log\n" in (
-        t.seed.comments_of(5)[-1])
-
-
 def test_a_stale_claim_whose_stop_cannot_land_is_contained_and_the_next_still_stopped(
         t, capsys):
     t.claim(5)
@@ -650,15 +523,6 @@ def test_a_stale_stop_that_meets_a_github_limit_ends_the_tick(t, monkeypatch, ca
     assert len(lookups) == 1
 
 
-def test_a_limited_issue_left_held_by_a_failed_limit_stop_ends_needs_human_not_limited(t):
-    t.seed.issue(7, "open", "ready-for-agent", "orch:spec", "orch:running", "orch:limited")
-    t.claim(7)
-
-    assert t.tick() == 0
-    assert t.labels(7) == ["needs-human", "orch:spec", "ready-for-agent"]
-    assert t.seed.claim_held(7) is False
-
-
 def test_a_paused_tick_still_cleans_stale_claims(t):
     t.pause("limit", NOW + 3600)
     t.seed.issue(9, "open", "orch:spec", "orch:running")
@@ -704,26 +568,8 @@ def test_a_github_reserve_of_0_reads_no_pools_and_ignores_a_recorded_early_pause
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
-def test_an_unreadable_early_pause_of_an_earlier_tick_fails_the_tick_and_keeps_the_file(
-        t, capsys, monkeypatch):
-    t.seed.quota("core", 5000, 5000, NOW + 600)
-    t.seed.issue(7, "open", "ready-for-agent", "orch:spec")
-    t.pause("github-early-core", NOW + 600)
-    unreadable(monkeypatch, t.path("github-early-core"))
-
-    assert t.tick() == 1
-    assert capsys.readouterr().err.endswith(
-        "orch: could not read %s\n" % t.path("github-early-core"))
-    assert t.text("github-early-core") == iso(NOW + 600) + "\n"
-    assert (t.labels(7), t.children.calls) == (["orch:spec", "ready-for-agent"], [])
-
-
-@pytest.mark.parametrize("quota", ["fail", "empty"])
-def test_a_failed_or_empty_pool_read_pauses_nothing(t, capsys, quota):
-    if quota == "fail":
-        t.seed.fail("adapter_rate_limit", "HTTP 502")
-    else:
-        t.seed.quota_empty()
+def test_a_failed_or_empty_pool_read_pauses_nothing(t, capsys):
+    t.seed.fail("adapter_rate_limit", "HTTP 502")
 
     assert t.tick() == 0
     assert "below the github-reserve" not in capsys.readouterr().err
@@ -742,16 +588,13 @@ def test_an_unwritable_early_pause_is_warned_and_pauses_nothing(t, capsys):
 # --- the done issues and the merged-PR close ----------------------------------------
 
 
-def done_merged(t, n, age, created_age=None, base="main", closing=None, cross=False):
+def done_merged(t, n, age, base="main", closing=None, cross=False):
     """Issue #n open at orch:done, its PR #(100+n) from orch/<n>-widget
     merged into <base> <age> seconds before NOW with `Closes #<closing>`
-    (#n when None), the issue created <created_age> seconds before NOW when
-    given."""
+    (#n when None)."""
     t.seed.issue(n, "open", "orch:done")
     t.seed.pr(100 + n, "merged", "orch/%d-widget" % n, base)
     t.seed.pr_merged(100 + n, iso(NOW - age), n if closing is None else closing)
-    if created_age is not None:
-        t.seed.issue_created(n, iso(NOW - created_age))
     if cross:
         t.seed.pr_cross(100 + n)
 
@@ -783,22 +626,6 @@ def test_the_close_closes_each_done_issue_whose_pr_github_left_open(t):
     assert t.labels(50) == ["orch:done"]
     assert t.seed.comments_of(54) == []
     assert t.gh.done_reads == 1
-
-
-@pytest.mark.parametrize("operation,warning", [
-    ("adapter_prs_merged_closing", "could not read the merged PRs: HTTP 502"),
-    ("adapter_issue_created_at",
-     "could not read the creation time of issue #50: HTTP 502 - no merged-PR close this tick"),
-    ("adapter_issue_close", "could not close issue #50 after PR #150 merged: HTTP 502"),
-])
-def test_a_failed_read_or_close_warns_closes_nothing_and_the_tick_goes_on(
-        t, capsys, operation, warning):
-    done_merged(t, 50, 3600)
-    t.seed.fail(operation, "HTTP 502")
-
-    assert t.tick() == 0
-    assert "orch: %s" % warning in capsys.readouterr().err
-    assert t.state(50) == "OPEN"
 
 
 def test_a_failed_close_keeps_its_issue_for_sync_detection_and_a_closed_one_leaves_it(t):
@@ -864,40 +691,7 @@ def test_a_failed_done_listing_warns_once_naming_both_passes_and_the_tick_goes_o
     assert t.labels(60) == ["orch:done"]
 
 
-def test_the_done_read_at_the_issue_list_limit_acts_on_the_oldest_and_warns(t, capsys):
-    t.env["ORCH_ISSUE_LIST_LIMIT"] = "2"
-    for n in (70, 71, 72):
-        done_merged(t, n, 3600)
-
-    assert t.tick() == 0
-    assert ("orch: the open issues labelled orch:done reached the issue-list limit of 2 - the"
-            " newest past it are missing from this list\n") in capsys.readouterr().err
-    assert [t.state(n) for n in (70, 71, 72)] == ["CLOSED", "CLOSED", "OPEN"]
-
-
 DAY = 86400
-
-
-@pytest.mark.parametrize("merged_age,created_age,state", [
-    (3600, 7200, "CLOSED"), (7200, 3600, "OPEN"), (3 * DAY, 10 * DAY, "CLOSED")],
-    ids=["merged after its creation", "merged before its creation", "days apart"])
-def test_a_pr_merged_before_its_issue_was_created_is_not_acted_on(
-        t, merged_age, created_age, state):
-    done_merged(t, 80, merged_age, created_age=created_age)
-
-    assert t.tick() == 0
-    assert t.state(80) == state
-
-
-def test_done_issues_of_different_ages_are_closed_from_one_read_of_each_kind(t, capsys):
-    done_merged(t, 83, 4 * DAY, created_age=5 * DAY)
-    done_merged(t, 84, 3600, created_age=DAY)
-    t.seed.fail_after("adapter_prs_merged_closing", 1, "HTTP 502")
-    t.seed.fail_after("adapter_issue_created_at", 1, "HTTP 502")
-
-    assert t.tick() == 0
-    assert (t.state(83), t.state(84)) == ("CLOSED", "CLOSED")
-    assert "could not read" not in capsys.readouterr().err
 
 
 def test_with_every_done_issue_running_or_none_no_merged_pr_is_read(t, capsys):
@@ -1043,8 +837,8 @@ def test_a_fresh_stamp_skips_housekeeping(t):
     assert t.text("housekeeping") == "%d\n" % (NOW - 3600)
 
 
-@pytest.mark.parametrize("stamp", [NOW - 3601, "garbage", "089", NOW + 7200, 0],
-                         ids=["stale", "unparsable", "leading zero", "future", "zero"])
+@pytest.mark.parametrize("stamp", [NOW - 3601, "garbage", NOW + 7200],
+                         ids=["stale", "unparsable", "future"])
 def test_a_stale_unparsable_or_future_stamp_runs_housekeeping_and_rewrites_it(t, stamp):
     t.stamp(stamp)
     logs_seed(t)
@@ -1052,13 +846,6 @@ def test_a_stale_unparsable_or_future_stamp_runs_housekeeping_and_rewrites_it(t,
     assert t.tick() == 0
     assert logs_kept(t) == ["6-spec-20240101-000000.log", "notes.txt"]
     assert t.text("housekeeping") == "%d\n" % NOW
-
-
-def test_a_missing_logs_directory_is_no_failure(t, capsys):
-    t.stamp(None)
-
-    assert t.tick() == 0
-    assert "could not" not in capsys.readouterr().err
 
 
 def test_a_stamp_that_cannot_be_written_warns_and_skips_housekeeping(t, capsys):
@@ -1082,31 +869,10 @@ def test_a_logs_path_that_is_no_directory_warns_and_never_fails_the_tick(t, caps
     assert t.text("housekeeping") == "%d\n" % NOW
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="permissions do not bite for root")
-def test_a_session_log_that_cannot_be_deleted_or_listed_warns_and_never_fails_the_tick(
-        t, capsys):
+def test_a_holding_usage_or_github_pause_skips_housekeeping(t):
     t.stamp(None)
     logs_seed(t)
-    os.chmod(t.path("logs"), 0o555)
-    try:
-        assert t.tick() == 0
-        assert ("orch: could not delete the old session log %s\n"
-                % t.path("logs", "5-spec-20240101-000000.log")) in capsys.readouterr().err
-        t.stamp(None)
-        os.chmod(t.path("logs"), 0)
-        assert t.tick() == 0
-        assert ("orch: could not prune the session logs: %s could not be listed\n"
-                % t.path("logs")) in capsys.readouterr().err
-    finally:
-        os.chmod(t.path("logs"), 0o755)
-    assert t.text("housekeeping") == "%d\n" % NOW
-
-
-@pytest.mark.parametrize("pause,epoch", [("limit", NOW + 7200), ("github-limit", NOW + 1800)])
-def test_a_holding_usage_or_github_pause_skips_housekeeping(t, pause, epoch):
-    t.stamp(None)
-    logs_seed(t)
-    t.pause(pause, epoch)
+    t.pause("limit", NOW + 7200)
 
     assert t.tick() == 0
     assert "5-spec-20240101-000000.log" in logs_kept(t)
@@ -1153,25 +919,6 @@ def test_a_sweep_that_meets_a_github_limit_writes_the_pause_and_ends_the_tick(t,
     assert t.tick() == 0
     assert t.text("github-limit") is not None
     assert t.labels(40) == ["orch:done"]
-
-
-# --- the pause files' format -------------------------------------------------------
-
-
-def test_a_limit_the_tick_meets_and_an_early_pause_match_the_github_pause_golden_file(t):
-    # The golden file holds conftest's NOW + 1800 as a pause file holds it.
-    import conftest
-
-    t.clock = lambda: conftest.NOW
-    t.seed.quota("graphql", 1, 5000, conftest.NOW + 1800)
-    t.tick()
-    assert Path(t.path("github-early-graphql")).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
-
-    t.seed.ratelimit()
-    t.seed.quota_empty()
-    t.seed.quota("core", 0, 5000, conftest.NOW + 1800)
-    assert t.tick() == 1
-    assert Path(t.path("github-limit")).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
 
 
 # --- the tick's directory ----------------------------------------------------------

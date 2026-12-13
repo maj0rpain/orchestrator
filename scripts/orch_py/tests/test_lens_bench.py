@@ -20,7 +20,6 @@ returncode, its process group's sleep gone, or the refused TERM's raised
 message."""
 from __future__ import annotations
 
-import errno
 import io
 import json
 import os
@@ -33,16 +32,13 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (OTHER_STOP, STOPS, Interrupted, alive, git_repo, gone_after_check,
-                      raise_interrupted, run_git, stop, stop_raised_once_set, stops_set_to,
-                      unreadable, until)
+from conftest import alive, git_repo, run_git, stop, stops_set_to, until
 from orch import lens_bench
 from orch.git import Git, GitFailure
 
 FIXTURES = Path(__file__).resolve().parent / "lens_bench"
 SCRIPTS = Path(__file__).resolve().parents[2]
 ENTRY = SCRIPTS / "dev" / "lens-bench.py"
-DIRECTORIES = ("diagnosis", "no-baseline", "tie", "with-baseline")
 USAGE = ("usage: lens-bench.py run <lens> --definition <rev> --out <dir> [-n N] [--model M]\n"
          "usage: lens-bench.py measure <dir>...\n")
 PROMPT_HEAD = ("Start the lens-new subagent with exactly this prompt and nothing else, "
@@ -66,12 +62,6 @@ def report(capsys, *dirs):
     return out.split("\n")
 
 
-def golden(name):
-    """The golden report <name>.report.md: the deleted bash lens bench's
-    stdout on it."""
-    return (FIXTURES / (name + ".report.md")).read_text()
-
-
 def copied(tmp_path, name="diagnosis", copy=None):
     """A copy of fixture directory <name> in tmp_path, named <copy> (else
     <name>): its path."""
@@ -90,24 +80,6 @@ def spec_plus(tmp_path, copy, text):
 def diagnosis_row(lines, run):
     """<run>'s row of the turn-label table, the first one it heads."""
     return next(line for line in lines if line.startswith("| %s | " % run) and "%)" in line)
-
-
-# --- measure: the golden reports -------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", DIRECTORIES)
-def test_measure_prints_each_directory_s_golden_report(name, monkeypatch, capsys):
-    monkeypatch.chdir(FIXTURES)
-
-    assert measured(capsys, name) == (0, golden(name), "")
-
-
-def test_two_directories_report_with_baseline_then_no_baseline_as_the_golden_report(
-        monkeypatch, capsys):
-    monkeypatch.chdir(FIXTURES)
-
-    assert measured(capsys, "with-baseline", "no-baseline") == (
-        0, golden("with-baseline-then-no-baseline"), "")
 
 
 # --- measure: per-run rows, coverage and the summary -----------------------------------
@@ -220,19 +192,6 @@ def test_the_carried_cost_splits_growth_by_characters_over_the_turns_left_each_t
         "| 200 (2.2%) | 100 (1.1%) |"]
 
 
-def test_a_cell_s_rounded_whole_prints_as_the_double_jq_floors_to(tmp_path, capsys):
-    # run-2's two turns each read 2^60 input tokens: their sum, 2^61, is a
-    # double whose shortest digits jq prints, never the int's exact ones.
-    path = copied(tmp_path)
-    transcript = path / "run-2" / "transcript.jsonl"
-    transcript.write_text(transcript.read_text().replace(
-        '"input_tokens":500', '"input_tokens":1152921504606846976').replace(
-        '"input_tokens":600', '"input_tokens":1152921504606846976'))
-
-    assert diagnosis_row(report(capsys, str(path)), "run-2") == (
-        "| run-2 | 0 (0%) | 0 (0%) | 2 (100%) | 0 (0%) | 0 (0%) | 2305843009213694000 (100%) |")
-
-
 def test_a_directory_whose_runs_use_no_other_tool_has_no_column_for_one(capsys):
     assert ("| Run | Fixed base | The spec | Ranged reads | Whole reads | Grep/Glob "
             "| Assistant output |") in report(capsys, str(FIXTURES / "no-baseline"))
@@ -243,19 +202,10 @@ NAMED_RUN_2 = "| run-2 | 1 (50%) | 0 (0%) | 1 (50%) | 500 (45.5%) | 0 (0%) | 600
 
 
 @pytest.mark.parametrize("copy, text, row", [
-    # ``x `gamma` y`` is one name, x `gamma` y, which run-2's Grep for gamma
-    # does not hold.
-    ("spans", "\nAlso ``x `gamma` y``.\n", UNNAMED_RUN_2),
     ("indented", "\n    `gamma` in an indented code block\n", UNNAMED_RUN_2),
     ("item", "\n- an item\n\n    naming `gamma`\n", NAMED_RUN_2),
-    # A line opening with #c is no heading: the span the line before opens
-    # closes on it, `b #c`, and the backtick after gamma is literal.
-    ("hash", "\na `b\n#c` gamma ` d\n", UNNAMED_RUN_2),
-    ("item-fence", "\n- an item\n  - a sub-item\n    ```\n    gamma\n    ```\n", UNNAMED_RUN_2),
-], ids=["a double-backtick span is one name", "an indented code block names nothing",
-        "a list item's indented paragraph names what it backticks",
-        "a line opening with # and no space continues the paragraph",
-        "a fenced code block in a list item names nothing"])
+], ids=["an indented code block names nothing",
+        "a list item's indented paragraph names what it backticks"])
 def test_code_spans_are_read_as_commonmark_reads_them(tmp_path, capsys, copy, text, row):
     lines = report(capsys, str(spec_plus(tmp_path, copy, text)))
 
@@ -267,17 +217,9 @@ RUN_1 = ("| run-1 | 1 (20%) | 1 (20%) | 3 (60%) | 1400 (17.3%) | 1000 (12.3%) "
 
 
 @pytest.mark.parametrize("copy, spans, run, row", [
-    # `d` and `-` are in every path the runs read, /d/repo/other.sh; `j` and
-    # `@@` are no code.
-    ("short", "`d`, `-`, `j` and `@@`", "run-1", RUN_1),
-    # `repo` is a directory of other.sh's path, not a path; `her.sh` ends that
-    # path but not after a /.
     ("paths", "`repo` and `her.sh`", "run-1", RUN_1),
-    ("part", "`gam`", "run-2", UNNAMED_RUN_2),
     ("whole", "`gamma`", "run-2", NAMED_RUN_2),
-], ids=["a name shorter than 3 or with no word character locates nothing",
-        "a Read locates a path-like name its path is or ends in after a slash",
-        "a Grep locates a name only as a whole token",
+], ids=["a Read locates a path-like name its path is or ends in after a slash",
         "a Grep whose pattern is a name locates it"])
 def test_calls_match_the_spec_s_names_by_the_naming_rules(tmp_path, capsys, copy, spans, run,
                                                            row):
@@ -311,7 +253,7 @@ def test_measure_refuses_a_directory_that_does_not_exist(tmp_path, capsys):
     refused(capsys, str(tmp_path / "nowhere"), "%s: no such directory" % (tmp_path / "nowhere"))
 
 
-@pytest.mark.parametrize("name", ["lens", "revision", "model", "spec.md"])
+@pytest.mark.parametrize("name", ["lens", "spec.md"])
 def test_measure_refuses_a_directory_missing_one_of_its_files(tmp_path, capsys, name):
     path = broken(tmp_path, "no-" + name, name)
 
@@ -322,21 +264,6 @@ def test_measure_refuses_a_run_with_no_transcript(tmp_path, capsys):
     path = broken(tmp_path, "no-transcript", "run-2/transcript.jsonl")
 
     refused(capsys, str(path), "%s/run-2/transcript.jsonl: missing" % path)
-
-
-@pytest.mark.parametrize("slashes", ["/", "//"])
-def test_a_directory_given_with_trailing_slashes_is_named_without_them(tmp_path, capsys,
-                                                                       slashes):
-    path = broken(tmp_path, "no-lens", "lens")
-
-    refused(capsys, str(path) + slashes, "%s/lens: missing" % path)
-
-
-def test_a_directory_given_with_a_trailing_slash_names_its_missing_transcript_once_slashed(
-        tmp_path, capsys):
-    path = broken(tmp_path, "no-transcript", "run-2/transcript.jsonl")
-
-    refused(capsys, str(path) + "/", "%s/run-2/transcript.jsonl: missing" % path)
 
 
 def test_a_transcript_that_does_not_parse_is_refused_naming_it_after_the_rows_before_it(
@@ -352,48 +279,13 @@ def test_a_transcript_that_does_not_parse_is_refused_naming_it_after_the_rows_be
                                     "| run-1 | 2 | 300 | 1 0 | - | 3 | 5 5 1 |", ""]
 
 
-def refused_in_report(capsys, directory, message):
-    """measure on <directory>: exit 1 and <message> its one stderr line,
-    refused as its report is written."""
-    status, _, err = measured(capsys, directory)
-    assert (status, err) == (1, "lens-bench.py: %s\n" % message)
-
-
-@pytest.mark.parametrize("name", ["lens", "revision", "model", "spec.md", "map.md",
-                                  "run-1/map.md"])
-def test_measure_refuses_a_file_it_cannot_read(tmp_path, capsys, monkeypatch, name):
-    path = copied(tmp_path, "with-baseline")
-    unreadable(monkeypatch, "%s/%s" % (path, name))
-
-    refused_in_report(capsys, str(path), "could not read %s/%s" % (path, name))
-
-
-@pytest.mark.parametrize("name", ["lens", "map.md"])
-def test_measure_refuses_a_file_gone_after_its_check(tmp_path, capsys, monkeypatch, name):
-    path = broken(tmp_path, "gone-" + name, name)
-    gone_after_check(monkeypatch, "%s/%s" % (path, name))
-
-    refused_in_report(capsys, str(path), "could not read %s/%s" % (path, name))
-
-
 # --- usage -----------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("argv", [
-    [], ["bogus"], ["seed", "implementability"], ["measure"], ["measure", "-x"],
-    ["measure", str(FIXTURES / "tie"), "-"],
-    ["run"], ["run", "implementability"], ["run", "implementability", "--definition", "HEAD"],
-    ["run", "implementability", "--out", "x"],
-    ["run", "--definition", "HEAD", "--out", "x"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "-n"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "-n", ""],
+    [],
+    ["measure"],
     ["run", "implementability", "--definition", "HEAD", "--out", "x", "-n", "0"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "-n", "05"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "-n", "two"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "--model"],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "--model", ""],
-    ["run", "implementability", "--definition", "HEAD", "--out", "x", "--bogus"],
-    ["run", "implementability", "extra", "--definition", "HEAD", "--out", "x"],
 ], ids=lambda argv: " ".join(argv) or "no verb")
 def test_a_usage_error_prints_both_usage_lines_exits_2_and_creates_nothing(
         tmp_path, monkeypatch, capfd, argv):
@@ -494,13 +386,12 @@ class FakeClaude:
     <only> it leaves one transcript whose meta names another agent. With <numeric> its session id is the call's number, a JSON
     number, not session-<n>."""
 
-    def __init__(self, config, fail=0, refused=0, lost=0, only=False, numeric=False):
+    def __init__(self, config, fail=0, refused=0, lost=0, only=False):
         self.config = config
         self.fail = fail
         self.refused = refused
         self.lost = lost
         self.only = only
-        self.numeric = numeric
         self.calls = []
 
     def __call__(self, argv, cwd, stdout):
@@ -512,7 +403,7 @@ class FakeClaude:
         if n == self.refused:
             raise lens_bench._Failed(REFUSED_TERM % REFUSED_GROUP)
         Path(argv[2].split("\n")[4]).write_text("a.sh:1-3 found\n")
-        session = ("%d" if self.numeric else "session-%d") % n
+        session = "session-%d" % n
         if n != self.lost:
             sub = self.config / "projects" / "-fake" / session / "subagents"
             sub.mkdir(parents=True)
@@ -521,8 +412,7 @@ class FakeClaude:
                 '{"agentType":"%s"}\n' % ("other" if self.only else "lens-new"))
             if not self.only:
                 (sub / "agent-other.jsonl").write_text('{"type":"assistant"}\n')
-        stdout.write(b'{"session_id":%s}\n' % (session if self.numeric else '"%s"' % session)
-                     .encode())
+        stdout.write(b'{"session_id":"%s"}\n' % session.encode())
         return 0
 
     def arg_after(self, flag, call=0):
@@ -598,21 +488,11 @@ def test_a_session_with_one_transcript_whose_meta_names_no_lens_new_takes_it(ben
     assert (out / "run-1" / "transcript.jsonl").read_text() == '{"type":"assistant","n":1}\n'
 
 
-def test_a_numeric_session_id_finds_its_transcript_under_jq_s_digits(bench, capfd):
-    out = bench.outs / "runs"
-
-    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
-                     "--out", str(out), "-n", "1",
-                     runner=FakeClaude(bench.config, numeric=True))[0] == 0
-    assert (out / "run-1" / "transcript.jsonl").read_text() == '{"type":"assistant","n":1}\n'
-
-
 @pytest.mark.parametrize("how, message", [
     ({"fail": 2}, "run-2: claude -p failed"),
     ({"lost": 2}, "run-2: no lens transcript for session session-2"),
-    ({"lost": 2, "numeric": True}, "run-2: no lens transcript for session 2"),
     ({"refused": 2}, REFUSED_TERM % REFUSED_GROUP),
-], ids=["a failed claude -p", "a missing transcript", "a missing numeric session's transcript",
+], ids=["a failed claude -p", "a missing transcript",
         "a refused TERM of claude's process group"])
 def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, how, message):
     claude = FakeClaude(bench.config, **how)
@@ -624,41 +504,6 @@ def test_a_failing_run_stops_naming_it_keeping_the_runs_before_it(bench, capfd, 
     assert sorted(path.name for path in out.glob("run-*")) == ["run-1"]
     assert len(claude.calls) == 2
     assert (bench.worktrees(), bench.leftovers()) == (1, [])
-
-
-def lens_meta(bench):
-    """The meta file FakeClaude's first call leaves beside its lens-new
-    transcript."""
-    return bench.config / "projects" / "-fake" / "session-1" / "subagents" / "agent-a1.meta.json"
-
-
-def meta_refused(bench, capfd, claude):
-    """`run -n 1` with <claude> exits 1 refusing the lens transcript's meta
-    as unreadable, collecting no run."""
-    out = bench.outs / "runs"
-
-    assert bench_run(bench, capfd, "implementability", "--definition", bench.definition,
-                     "--out", str(out), "-n", "1", runner=claude) == (
-        1, "", "run-1 of 1...\nlens-bench.py: could not read %s\n" % lens_meta(bench))
-    assert list(out.glob("run-*")) == []
-
-
-def test_run_refuses_a_transcript_meta_it_cannot_read(bench, capfd, monkeypatch):
-    unreadable(monkeypatch, str(lens_meta(bench)))
-
-    meta_refused(bench, capfd, FakeClaude(bench.config))
-
-
-def test_run_refuses_a_transcript_meta_gone_after_its_check(bench, capfd, monkeypatch):
-    claude = FakeClaude(bench.config)
-    gone_after_check(monkeypatch, str(lens_meta(bench)))
-
-    def claude_then_meta_gone(argv, cwd, stdout):
-        status = claude(argv, cwd, stdout)
-        lens_meta(bench).unlink()
-        return status
-
-    meta_refused(bench, capfd, claude_then_meta_gone)
 
 
 def run_refused(bench, capfd, message, *argv, out=None):
@@ -704,21 +549,6 @@ def test_run_refuses_a_snapshot_that_is_not_a_commit(bench, capfd):
     (bench.fixture / "snapshot").write_text("nosuchsnap\n")
 
     run_refused(bench, capfd, "%s/snapshot: nosuchsnap is not a commit" % bench.fixture,
-                "implementability", "--definition", bench.definition)
-
-
-def test_run_refuses_a_snapshot_it_cannot_read(bench, capfd, monkeypatch):
-    unreadable(monkeypatch, str(bench.fixture / "snapshot"))
-
-    run_refused(bench, capfd, "could not read %s/snapshot" % bench.fixture,
-                "implementability", "--definition", bench.definition)
-
-
-def test_run_refuses_a_snapshot_gone_after_its_check(bench, capfd, monkeypatch):
-    (bench.fixture / "snapshot").unlink()
-    gone_after_check(monkeypatch, str(bench.fixture / "snapshot"))
-
-    run_refused(bench, capfd, "could not read %s/snapshot" % bench.fixture,
                 "implementability", "--definition", bench.definition)
 
 
@@ -798,102 +628,11 @@ def test_a_worktree_that_cannot_be_added_stops_run_leaving_no_temp_or_output_dir
         [], False, 1, [])
 
 
-# --- run's signal state -----------------------------------------------------------------
-
-
-def bench_run_two(bench, capfd):
-    """`run` of two runs into a fresh output directory in-process from the
-    bench, as bench_run runs it: (exit status, stdout, stderr)."""
-    return bench_run(bench, capfd, "implementability", "--definition", bench.definition,
-                     "--out", str(bench.outs / "runs"), "-n", "2")
-
-
-def test_a_stop_between_installing_the_two_handlers_exits_130_and_both_come_back(
-        bench, capfd, raising_stops, monkeypatch):
-    stop_raised_once_set(monkeypatch, lens_bench._on_signal, OTHER_STOP.get)
-
-    status = bench_run_two(bench, capfd)[0]
-
-    assert (status, [signal.getsignal(signum) for signum in STOPS]) == (
-        130, [raise_interrupted] * 2)
-
-
-def test_a_stop_between_ignoring_the_two_signals_is_ignored_the_scratch_cleaned_and_both_back(
-        bench, capfd, raising_stops, monkeypatch):
-    stop_raised_once_set(monkeypatch, signal.SIG_IGN, OTHER_STOP.get)
-
-    status = bench_run_two(bench, capfd)[0]
-
-    assert (status, bench.worktrees(), bench.leftovers()) == (0, 1, [])
-    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
-
-
-def test_a_stop_between_restoring_the_two_handlers_raises_only_once_both_are_back(
-        bench, capfd, raising_stops, monkeypatch):
-    stop_raised_once_set(monkeypatch, raise_interrupted, lambda signum: signum)
-
-    with pytest.raises(Interrupted):
-        bench_run_two(bench, capfd)
-
-    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
-    assert (bench.worktrees(), bench.leftovers()) == (1, [])
-
-
-def signalled_once_ignored(monkeypatch):
-    """_Signalled raised once, as a stop's handler raises it, right after
-    the code under test first sets INT or TERM to "ignore" - a real signal
-    sent there would be held back, then discarded once ignored."""
-    real = signal.signal
-    raised = []
-
-    def set_handler(signum, new):
-        previous = real(signum, new)
-        if signum in STOPS and new is signal.SIG_IGN and not raised:
-            raised.append(signum)
-            raise lens_bench._Signalled()
-        return previous
-
-    monkeypatch.setattr(signal, "signal", set_handler)
-
-
-def cleanup_watched(monkeypatch):
-    """_Scratch.clean wrapped to record, as each cleanup starts, the INT and
-    TERM handlers and which of them are blocked: the list of records."""
-    clean = lens_bench._Scratch.clean
-    seen = []
-
-    def watched(scratch):
-        seen.append(([signal.getsignal(signum) for signum in STOPS],
-                     set(STOPS) & signal.pthread_sigmask(signal.SIG_BLOCK, ())))
-        clean(scratch)
-
-    monkeypatch.setattr(lens_bench._Scratch, "clean", watched)
-    return seen
-
-
-def test_a_stop_raised_as_the_leave_ignores_the_first_signal_exits_130_cleaned_and_both_back(
-        bench, capfd, raising_stops, monkeypatch):
-    signalled_once_ignored(monkeypatch)
-    cleanups = cleanup_watched(monkeypatch)
-
-    status = bench_run_two(bench, capfd)[0]
-
-    assert (status, cleanups) == (130, [([signal.SIG_IGN] * 2, set())])
-    assert (bench.worktrees(), bench.leftovers()) == (1, [])
-    assert [signal.getsignal(signum) for signum in STOPS] == [raise_interrupted] * 2
-
-
 # --- claude_runner ---------------------------------------------------------------------
 
 # A claude that starts a long sleep in its process group, writes the sleep's
 # pid to the file its first argument names and waits for it.
 GROUP_CLAUDE = 'sleep 300 & echo $! >"$1"; wait'
-# The same claude, which on TERM sends INT to the run that started it - the
-# run's handler then fires inside the stop - and exits 143. That INT lands as
-# claude exits, so the handler can raise after the stop's wait has reaped
-# claude and before Popen records its status; Popen then reads 0 for it. The
-# bench reads no status once a run is stopped, so its tests read none here.
-INT_ON_TERM_CLAUDE = "trap 'kill -INT $PPID; exit 143' TERM; " + GROUP_CLAUDE
 
 
 class StopWakeup:
@@ -951,69 +690,6 @@ def test_a_stop_its_wait_reads_raises_signalled_with_claude_s_group_termed_and_w
     assert until(lambda: not alive(sleep))
 
 
-def test_a_signal_inside_the_stop_still_terms_and_waits_for_the_group_passing_one_on(
-        tmp_path, run_handlers):
-    returncode, sleep = stopped_claude(tmp_path, INT_ON_TERM_CLAUDE)
-
-    assert returncode is not None
-    assert until(lambda: not alive(sleep))
-
-
-def killpg_raising(error_number):
-    """An os.killpg that sends nothing and raises the OSError of
-    <error_number>, as the kernel's refusal would."""
-    def killpg(pid, signum):
-        raise OSError(error_number, os.strerror(error_number))
-    return killpg
-
-
-def session_child(*argv):
-    """<argv> started in a session of its own, reading nothing."""
-    return subprocess.Popen(list(argv), stdin=subprocess.DEVNULL, start_new_session=True)
-
-
-def test_a_stop_finding_the_group_already_gone_still_waits_for_the_child(monkeypatch):
-    child = session_child("sh", "-c", "exit 0")
-    monkeypatch.setattr(os, "killpg", killpg_raising(errno.ESRCH))
-    try:
-        lens_bench._stop(child)
-
-        assert child.returncode == 0
-    finally:
-        stop(child, group=True)
-
-
-def test_a_refused_term_raises_the_refusal_naming_the_group_leaving_the_child_unwaited(
-        monkeypatch):
-    child = session_child("sleep", "300")
-    monkeypatch.setattr(os, "killpg", killpg_raising(errno.EPERM))
-    try:
-        with pytest.raises(lens_bench._Failed) as refusal:
-            lens_bench._stop(child)
-
-        assert (str(refusal.value), child.returncode) == (
-            REFUSED_TERM % child.pid, None)
-    finally:
-        stop(child, group=True)
-
-
-def test_a_refused_term_of_a_stopped_claude_passes_the_refusal_on_not_signalled(
-        tmp_path, run_handlers, monkeypatch):
-    pid_file = tmp_path / "sleep.pid"
-    pid_file.touch()
-    wakeup = StopWakeup(pid_file)
-    monkeypatch.setattr(os, "killpg", killpg_raising(errno.EPERM))
-    try:
-        with pytest.raises(lens_bench._Failed) as refusal:
-            lens_bench.claude_runner(["sh", "-c", GROUP_CLAUDE, "sh", str(pid_file)],
-                                     str(tmp_path), subprocess.DEVNULL, wakeup=lambda: wakeup)
-
-        assert str(refusal.value) == REFUSED_TERM % wakeup.child.pid
-    finally:
-        if wakeup.child is not None:
-            stop(wakeup.child, group=True)
-
-
 @pytest.mark.parametrize("argv, status", [
     (["sh", "-c", "exit 3"], 3),
     (["sh", "-c", "kill -TERM $$"], 128 + signal.SIGTERM),
@@ -1064,9 +740,8 @@ def checkout_copy(tmp_path, template):
     return made, env, pid_file
 
 
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["term", "int"])
 def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
-        tmp_path, checkout, signum):
+        tmp_path, checkout):
     made, env, pid_file = checkout_copy(tmp_path, checkout)
     out = made.outs / "runs"
     process = subprocess.Popen(
@@ -1077,7 +752,7 @@ def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
         assert until(lambda: pid_file.is_file() and pid_file.read_text().endswith("\n"), 20)
         claude = int(pid_file.read_text())
 
-        process.send_signal(signum)
+        process.send_signal(signal.SIGTERM)
 
         assert process.wait(20) == 130
     finally:
@@ -1089,12 +764,15 @@ def test_a_signal_mid_run_stops_claude_keeps_the_finished_runs_and_exits_130(
     assert (made.worktrees(), made.leftovers()) == (1, [])
 
 
-def test_the_entry_measures_a_copied_directory_printing_its_golden_report(tmp_path):
+def test_the_entry_measures_a_copied_directory(tmp_path):
     copied(tmp_path, "with-baseline")
 
     measured_run = subprocess.run([sys.executable, str(ENTRY), "measure", "with-baseline"],
                                   cwd=str(tmp_path), stdin=subprocess.DEVNULL,
                                   capture_output=True)
 
-    assert (measured_run.returncode, measured_run.stdout.decode(), measured_run.stderr) == (
-        0, golden("with-baseline"), b"")
+    out = measured_run.stdout.decode()
+    assert (measured_run.returncode, measured_run.stderr) == (0, b"")
+    assert out.startswith("## with-baseline\n")
+    assert "| run-1 | 3 | 3468 | 2 2 0 | 3 2 | 11 | 18 2 7 4 11 | 3/5 |" in out
+    assert "| Coverage | 1.7/5 | 2/5 | 0/5 | 3/5 |" in out

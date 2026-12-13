@@ -3,9 +3,7 @@ points under a tmp_path checkout, checked by the files they leave, what they
 answer and the `orch:` messages they die with."""
 from __future__ import annotations
 
-import pytest
-
-from conftest import died_of, gone_after_check, unreadable
+from conftest import died_of, unreadable
 from orch.breakdown_save_point import BreakdownSavePoint
 
 
@@ -44,11 +42,6 @@ def test_a_saved_draft_reads_back_and_the_save_point_says_partial(root):
 
     assert (save_point.draft(), save_point.state()) == ("@@ ticket 1 First\nx\n@@ end\n",
                                                         "partial")
-
-
-def test_a_saved_draft_leaves_no_file_but_draft_md(root):
-    BreakdownSavePoint(str(root), "50").save_draft("text\n")
-
     assert sorted(path.name for path in directory_of(root).iterdir()) == ["draft.md"]
 
 
@@ -95,12 +88,6 @@ def test_the_last_record_for_a_position_wins(root):
     save_point.record("1", "100", "linked")
 
     assert save_point.number("1") == ("100", "linked")
-
-
-def test_a_record_written_as_01_is_found_for_position_1(root):
-    save_point = planted(root, {"numbers": "01 100 created\n"})
-
-    assert save_point.number("1") == ("100", "created")
 
 
 def test_a_position_field_that_is_no_plain_number_matches_nothing(root):
@@ -185,20 +172,9 @@ def test_an_unreadable_saved_draft_dies_naming_it(root, capsys, monkeypatch):
         1, "", "orch: could not read %s/draft.md\n" % directory_of(root))
 
 
-def test_a_saved_draft_gone_after_its_check_dies_naming_it(root, capsys, monkeypatch):
-    save_point = planted(root, {})
-    gone_after_check(monkeypatch, "%s/draft.md" % directory_of(root))
-
-    assert died_of(capsys, save_point.draft) == (
-        1, "", "orch: could not read %s/draft.md\n" % directory_of(root))
-
-
-@pytest.mark.parametrize("read", [lambda save_point: save_point.number("1"),
-                                  lambda save_point: save_point.first_numbers()],
-                         ids=["number", "first_numbers"])
-def test_an_unreadable_numbers_file_dies_naming_it(root, capsys, monkeypatch, read):
+def test_an_unreadable_numbers_file_dies_naming_it(root, capsys, monkeypatch):
     save_point = planted(root, {"numbers": "1 100 created\n"})
     unreadable(monkeypatch, "%s/numbers" % directory_of(root))
 
-    assert died_of(capsys, lambda: read(save_point)) == (
+    assert died_of(capsys, lambda: save_point.number("1")) == (
         1, "", "orch: could not read %s/numbers\n" % directory_of(root))

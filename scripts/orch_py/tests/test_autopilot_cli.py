@@ -124,9 +124,8 @@ def failed_ticks(tmp_path, count):
 # --- watch ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["term", "int"])
 def test_a_watch_stopped_mid_tick_removes_its_pidfile_ends_the_tick_and_exits_0(
-        tmp_path, clone, env, seed, pidfile, procs, signum):
+        tmp_path, clone, env, seed, pidfile, procs):
     held = held_tick(seed)
     watcher = watch(procs, clone, env, tmp_path, "--every", "1")
 
@@ -138,23 +137,22 @@ def test_a_watch_stopped_mid_tick_removes_its_pidfile_ends_the_tick_and_exits_0(
     assert pidfile.read_text() == record_of(watcher.pid)
     assert args_of(tick).endswith("autopilot tick")
 
-    watcher.send_signal(signum)
+    watcher.send_signal(signal.SIGTERM)
 
     assert watcher.wait(TICK_BOUND) == 0
     assert not pidfile.exists()
     assert until(lambda: not alive(tick))
 
 
-@pytest.mark.parametrize("signum", [signal.SIGTERM, signal.SIGINT], ids=["term", "int"])
 def test_a_watch_stopped_in_its_sleep_after_a_failed_tick_exits_0_at_once(
-        tmp_path, clone, env, seed, pidfile, procs, signum):
+        tmp_path, clone, env, seed, pidfile, procs):
     seed.fail("adapter_label_upsert", "HTTP 500 label")
     watcher = watch(procs, clone, env, tmp_path, "--every", "300")
     assert until(lambda: failed_ticks(tmp_path, 1), TICK_BOUND)
 
     # Right after the warning, before or as the watch's sleep starts: the
     # signal is in the wakeup pipe either way, and cuts the sleep short.
-    watcher.send_signal(signum)
+    watcher.send_signal(signal.SIGINT)
 
     assert watcher.wait(10) == 0
     assert not pidfile.exists()

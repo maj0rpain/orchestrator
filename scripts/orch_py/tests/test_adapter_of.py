@@ -21,26 +21,16 @@ def counted_adapters(monkeypatch):
     return made
 
 
-def test_every_maker_call_answers_one_adapter_carrying_its_limit_settings(store):
+def test_a_maker_is_lazy_and_memoises_one_adapter_carrying_its_settings(store, monkeypatch):
+    made = counted_adapters(monkeypatch)
     gh_of = adapter_of(None, {"ORCH_GH_FAKE_STORE": str(store)})
+    assert made == []
 
     first = gh_of()
     first.limits.no_wait = True
     second = gh_of()
 
-    assert (second is first, second.limits.no_wait) == (True, True)
-
-
-def test_a_maker_makes_no_adapter_until_called_and_one_however_often_called(
-        store, monkeypatch):
-    made = counted_adapters(monkeypatch)
-    gh_of = adapter_of(None, {"ORCH_GH_FAKE_STORE": str(store)})
-    assert made == []
-
-    gh_of()
-    gh_of()
-
-    assert len(made) == 1
+    assert (len(made), second is first, second.limits.no_wait) == (1, True, True)
 
 
 def test_a_maker_answers_the_handed_in_adapter_and_makes_none(store, monkeypatch):

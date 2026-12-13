@@ -11,28 +11,15 @@ import sys
 import pytest
 
 from conftest import died_of, files_under, unreadable
-from orch.common import (canonical_number, capture, file_write, int_as_test_reads,
-                         move_files_aside, read_existing_or_die, read_or_die, read_raw,
-                         read_text_or_die, require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
+from orch.common import (capture, file_write, int_as_test_reads, move_files_aside,
+                         read_existing_or_die, read_or_die, read_raw, read_text_or_die,
+                         require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
 from orch.git import FakeGit, GitFailure
 
 
-# Each text and what `[ "$text" -eq ... ]` reads it as, None where test
-# refuses it with "integer expected" - each answer checked against bash.
-@pytest.mark.parametrize("text, value", [
-    ("3", 3), (" 3", 3), ("\n3", 3), ("3 ", 3), ("3\t", 3), ("3\n", 3), ("3 \n\n", 3),
-    ("3\v", 3), ("+3", 3), ("-0", 0), ("007", 7), ("", None), ("x", None), ("1_0", None),
-    ("3x", None), ("٣", None),
-])
-def test_an_integer_reads_as_bash_s_test_reads_it(text, value):
-    assert int_as_test_reads(text) == value
-
-
-@pytest.mark.parametrize("text, canonical", [
-    ("012", "12"), ("0", "0"), ("00", "0"), ("12", "12"),
-])
-def test_a_plain_number_s_canonical_form_drops_its_leading_zeros(text, canonical):
-    assert canonical_number(text) == canonical
+def test_int_as_test_reads_parses_ascii_integers_and_rejects_non_integers():
+    assert [int_as_test_reads(t) for t in (" 3\n", "-0", "007", "", "3x", "1_0", "٣")] == [
+        3, 0, 7, None, None, None, None]
 
 
 # Each input and the (line number, line) pairs read outside its fences.
@@ -202,68 +189,41 @@ def test_file_write_raises_os_error_where_the_parent_is_a_file(tmp_path):
 # --- the read that dies ---------------------------------------------------------
 
 
-def test_read_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path, capsys,
-                                                                     monkeypatch):
+def test_read_or_die_returns_empty_when_missing_and_dies_when_unreadable(
+        tmp_path, capsys, monkeypatch):
+    assert read_or_die(str(tmp_path / "nowhere")) == ""
+
     path = tmp_path / "file"
     path.write_text("text\n")
     unreadable(monkeypatch, str(path))
-
     assert died_of(capsys, lambda: read_or_die(str(path))) == (
         1, "", "orch: could not read %s\n" % path)
 
 
-def test_read_or_die_reads_a_missing_file_as_empty(tmp_path):
-    assert read_or_die(str(tmp_path / "nowhere")) == ""
-
-
-def test_read_existing_or_die_returns_an_existing_file_s_whole_text(tmp_path):
-    path = tmp_path / "file"
-    path.write_text("first\nsecond\n")
-
-    assert read_existing_or_die(str(path)) == "first\nsecond\n"
-
-
-def test_read_existing_or_die_dies_naming_a_missing_file(tmp_path, capsys):
-    path = tmp_path / "nowhere"
-
-    assert died_of(capsys, lambda: read_existing_or_die(str(path))) == (
-        1, "", "orch: could not read %s\n" % path)
-
-
-def test_read_existing_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(
+def test_read_existing_or_die_reads_text_and_dies_on_missing_or_unreadable(
         tmp_path, capsys, monkeypatch):
     path = tmp_path / "file"
-    path.write_text("text\n")
-    unreadable(monkeypatch, str(path))
+    path.write_text("first\nsecond\n")
+    assert read_existing_or_die(str(path)) == "first\nsecond\n"
 
+    missing = tmp_path / "nowhere"
+    assert died_of(capsys, lambda: read_existing_or_die(str(missing), code=2)) == (
+        2, "", "orch: could not read %s\n" % missing)
+
+    unreadable(monkeypatch, str(path))
     assert died_of(capsys, lambda: read_existing_or_die(str(path))) == (
         1, "", "orch: could not read %s\n" % path)
 
 
-def test_read_existing_or_die_dies_with_the_exit_code_it_is_given(tmp_path, capsys):
-    path = tmp_path / "nowhere"
-
-    assert died_of(capsys, lambda: read_existing_or_die(str(path), code=2)) == (
-        2, "", "orch: could not read %s\n" % path)
-
-
-def test_read_text_or_die_returns_a_file_s_text_its_trailing_newlines_dropped(tmp_path):
-    path = tmp_path / "file"
-    path.write_text("first\nsecond\n\n")
-
-    assert read_text_or_die(str(path)) == "first\nsecond"
-
-
-def test_read_text_or_die_answers_none_for_a_missing_file(tmp_path):
+def test_read_text_or_die_strips_trailing_newlines_returns_none_when_missing_and_dies_when_unreadable(
+        tmp_path, capsys, monkeypatch):
     assert read_text_or_die(str(tmp_path / "nowhere")) is None
 
-
-def test_read_text_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_path, capsys,
-                                                                           monkeypatch):
     path = tmp_path / "file"
-    path.write_text("text\n")
-    unreadable(monkeypatch, str(path))
+    path.write_text("first\nsecond\n\n")
+    assert read_text_or_die(str(path)) == "first\nsecond"
 
+    unreadable(monkeypatch, str(path))
     assert died_of(capsys, lambda: read_text_or_die(str(path))) == (
         1, "", "orch: could not read %s\n" % path)
 
@@ -271,61 +231,32 @@ def test_read_text_or_die_dies_naming_a_file_that_exists_but_cannot_be_read(tmp_
 # --- the raising removal --------------------------------------------------------
 
 
-def test_rm_rf_or_raise_takes_a_missing_path_as_no_failure(tmp_path):
+def test_rm_rf_or_raise_removes_file_dir_or_symlink_and_ignores_missing(tmp_path):
     rm_rf_or_raise(str(tmp_path / "missing"))
-
-    assert files_under(tmp_path) == []
-
-
-def test_rm_rf_or_raise_removes_a_file(tmp_path):
     (tmp_path / "file").write_text("text")
-
     rm_rf_or_raise(str(tmp_path / "file"))
-
-    assert not (tmp_path / "file").exists()
-
-
-def test_rm_rf_or_raise_removes_a_directory_with_all_it_holds(tmp_path):
     (tmp_path / "tree" / "deeper").mkdir(parents=True)
     (tmp_path / "tree" / "deeper" / "file").write_text("text")
-
     rm_rf_or_raise(str(tmp_path / "tree"))
-
-    assert not (tmp_path / "tree").exists()
-
-
-def test_rm_rf_or_raise_removes_a_link_to_a_directory_and_keeps_its_target(tmp_path):
     (tmp_path / "target").mkdir()
     (tmp_path / "target" / "file").write_text("text")
     (tmp_path / "link").symlink_to(tmp_path / "target")
-
     rm_rf_or_raise(str(tmp_path / "link"))
 
     assert files_under(tmp_path) == ["target/file"]
 
 
-@pytest.mark.parametrize("make, refusing", [
-    (lambda path: path.mkdir(), "shutil.rmtree"),
-    (lambda path: path.write_text("text"), "os.remove"),
-])
-def test_rm_rf_or_raise_raises_a_removal_that_fails(tmp_path, monkeypatch, make, refusing):
-    def refused(*_, **__):
-        raise PermissionError(13, "Permission denied")
+@pytest.mark.parametrize("make, refusing, exc", [
+    (lambda path: path.mkdir(), "shutil.rmtree", PermissionError(13, "Permission denied")),
+    (lambda path: path.write_text("text"), "os.remove", PermissionError(13, "Permission denied")),
+    (lambda path: path.mkdir(), "shutil.rmtree", FileNotFoundError(2, "No such file or directory")),
+], ids=["dir-eperm", "file-eperm", "dir-enoent-mid-walk"])
+def test_rm_rf_or_raise_propagates_removal_errors(tmp_path, monkeypatch, make, refusing, exc):
+    def failing(*_, **__):
+        raise exc
 
     make(tmp_path / "path")
-    monkeypatch.setattr(refusing, refused)
+    monkeypatch.setattr(refusing, failing)
 
-    with pytest.raises(PermissionError):
+    with pytest.raises(type(exc)):
         rm_rf_or_raise(str(tmp_path / "path"))
-
-
-def test_rm_rf_or_raise_raises_an_entry_vanishing_inside_a_directory_s_removal(tmp_path,
-                                                                               monkeypatch):
-    def vanished(*_, **__):
-        raise FileNotFoundError(2, "No such file or directory")
-
-    (tmp_path / "tree").mkdir()
-    monkeypatch.setattr("shutil.rmtree", vanished)
-
-    with pytest.raises(FileNotFoundError):
-        rm_rf_or_raise(str(tmp_path / "tree"))

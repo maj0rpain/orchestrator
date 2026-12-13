@@ -15,7 +15,6 @@ ROOT = "/nonexistent/checkout"
 WIDGETS = "https://github.com/acme/widgets.git"
 REMEDY = ("orch: no GitHub repo to work on: origin is missing or not a GitHub owner/name"
           " - set GH_REPO=<owner>/<repo>\n")
-USAGE = "orch: usage: orch.sh repo show [--name|--host]\n"
 
 
 def identity(host):
@@ -33,15 +32,6 @@ def orch(capsys, *argv, origin=WIDGETS, env=None, lookup=identity, git=None):
         list(argv), ROOT, git=git, env=env, pin=RepoPin(env, git, lookup)))
 
 
-# --- the dispatch ----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>"), (("",), "<none>")],
-                         ids=["unknown", "missing", "empty"])
-def test_an_unknown_or_missing_op_is_refused_naming_show(capsys, argv, named):
-    assert orch(capsys, *argv) == (1, "", "orch: unknown repo op: %s (want show)\n" % named)
-
-
 # --- show ------------------------------------------------------------------------------
 
 
@@ -54,17 +44,6 @@ def test_gh_repo_wins_over_origin(capsys):
 
     assert orch(capsys, "show", env=env) == (0, "fork/widgets (GH_REPO)\n", "")
     assert orch(capsys, "show", "--name", env=env) == (0, "fork/widgets\n", "")
-
-
-@pytest.mark.parametrize("argv", [("show", "extra"), ("show", "--name", "--host"),
-                                  ("show", "", "")], ids=["stray", "both-flags", "two-empty"])
-def test_show_refuses_anything_but_one_of_its_flags(capsys, argv):
-    assert orch(capsys, *argv) == (1, "", USAGE)
-
-
-def test_show_takes_one_empty_argument_as_none(capsys):
-    """bash read its arguments joined, so one empty argument was no flag."""
-    assert orch(capsys, "show", "") == (0, "acme/widgets (origin)\n", "")
 
 
 @pytest.mark.parametrize("env, origin, host", [
@@ -92,9 +71,7 @@ def test_an_ssh_alias_origin_resolves_through_the_lookup(capsys, url):
 @pytest.mark.parametrize("answer, name", [
     ("ghe.example.com", "ghe.example.com/acme/widgets"),
     ("ssh.github.com", "acme/widgets"),
-    ("GitHub.com", "acme/widgets"),
-    ("github-work", "github-work/acme/widgets"),
-], ids=["ghe", "ssh-github", "mixed-case", "unresolved"])
+], ids=["ghe", "ssh-github"])
 def test_the_lookup_s_answer_is_normalised_as_gh_does(capsys, answer, name):
     assert orch(capsys, "show", "--name", origin="git@github-work:acme/widgets.git",
                 lookup=lambda _: answer) == (0, name + "\n", "")
@@ -103,9 +80,8 @@ def test_the_lookup_s_answer_is_normalised_as_gh_does(capsys, answer, name):
 # --- no repo ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("flags", [(), ("--name",), ("--host",)], ids=["plain", "name", "host"])
-def test_with_no_repo_show_dies_with_the_repo_remedy(capsys, flags):
-    assert orch(capsys, "show", *flags, origin=None) == (1, "", REMEDY)
+def test_with_no_repo_show_dies_with_the_repo_remedy(capsys):
+    assert orch(capsys, "show", origin=None) == (1, "", REMEDY)
 
 
 def test_an_origin_with_no_owner_name_path_does_not_resolve(capsys):

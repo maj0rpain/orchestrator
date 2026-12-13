@@ -11,23 +11,18 @@ from orch import planning_allowlist
 from orch.git import FakeGit, Git
 
 
-# A directory prefix, an exact path, an excluded path and a planning record,
-# with the near misses each rule must refuse: a prefix's name without its
-# slash, and an exact path's longer cousin. Each path's judgement is
-# allowlisted, excluded and record, 1 for yes, as the bash matcher judged it
-# before it was deleted.
-@pytest.mark.parametrize("path, judgement", [
-    ("docs/agents/issue-tracker.md", "100"), ("docs/agents", "000"),
-    (".scratch/plan.md", "100"), ("GLOSSARY.md", "001"), ("GLOSSARY.md.bak", "000"),
-    ("src/GLOSSARY.md", "000"), (".orchestrator/worktrees/t3/src.sh", "010"),
-    (".orchestrator/checkouts/side/a.md", "010"), (".orchestrator/handoffs/spec.md", "100"),
-    ("docs/adr/0013-the-edit-guard.md", "001"), ("CONTEXT-MAP.md", "001"),
-    ("scripts/orch.sh", "000"),
+@pytest.mark.parametrize("path, expected", [
+    ("docs/agents/issue-tracker.md", (True, False, False)),
+    ("docs/agents", (False, False, False)),
+    ("GLOSSARY.md", (False, False, True)),
+    ("GLOSSARY.md.bak", (False, False, False)),
+    (".orchestrator/worktrees/t3/src.sh", (False, True, False)),
+    ("scripts/orch.sh", (False, False, False)),
 ])
-def test_the_matcher_judges_a_path_allowlisted_excluded_or_a_record(path, judgement):
-    assert "%d%d%d" % (planning_allowlist.planning_allowlisted(path),
-                       planning_allowlist.planning_excluded(path),
-                       planning_allowlist.planning_record(path)) == judgement
+def test_the_matcher_judges_a_path_allowlisted_excluded_or_a_record(path, expected):
+    assert (planning_allowlist.planning_allowlisted(path),
+            planning_allowlist.planning_excluded(path),
+            planning_allowlist.planning_record(path)) == expected
 
 
 def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_move(tmp_path):

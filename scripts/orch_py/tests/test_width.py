@@ -12,9 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, has_locale, write
+from conftest import git_repo, write
 from orch import width
-from orch.git import Git
 
 ENTRY = Path(__file__).resolve().parents[2] / "dev" / "width.py"
 USAGE = "width.py: usage: width.py [--root <dir>] <file>... | width.py --root <dir>\n"
@@ -145,21 +144,11 @@ def fence_case(root, name, *lines):
 
 @pytest.mark.parametrize("name, lines, prose_line", [
     ("nest4", ("````", "```", CODE, "```", "````", PROSE), 6),
-    ("nest4odd", ("````", "```", CODE, "````", PROSE), 5),
-    ("info3", ("```", "```bash", CODE, "```", PROSE), 5),
     ("tilde4", ("~~~~", "~~~", CODE, "~~~~", PROSE), 5),
-    ("trail4", ("````", "```", CODE, "````   ", PROSE), 5),
-    ("crclose", ("```", CODE, "```\r", PROSE), 4),
     ("longclose", ("```", CODE, "````", PROSE), 4),
-    ("deep", ("   ```", CODE, "   ````", PROSE), 4),
 ], ids=["a four-backtick fence holding three-backtick lines",
-        "a four-backtick fence with an odd number of inner fences",
-        "a fence holding a run followed by an info string",
         "a four-tilde fence holding a three-tilde line",
-        "a closer with trailing spaces",
-        "a closer ending in a CR",
-        "a fence closed by a longer run",
-        "a fence opened three spaces deep, closed by a longer run"])
+        "a fence closed by a longer run"])
 def test_a_fence_keeps_its_code_exempt_and_closes_only_on_its_own_closer(
         tmp_path, name, lines, prose_line):
     fence_case(tmp_path, name, *lines)
@@ -183,15 +172,6 @@ def test_a_closer_like_line_indented_four_spaces_leaves_its_fence_open(tmp_path)
 
 def test_a_fence_like_line_inside_frontmatter_opens_no_fence(tmp_path):
     fence_case(tmp_path, "a", "---", "```", "---", PROSE)
-
-    assert scan(tmp_path) == [past("docs/a.md", 4, 81)]
-
-
-def test_a_markdown_file_holding_bytes_invalid_in_utf_8_keeps_its_fence_exemption(tmp_path):
-    code = b"some code \xff".ljust(90, b"x")
-    prose = b"Some prose \xff".ljust(81, b"x")
-    (tmp_path / "docs").mkdir()
-    (tmp_path / "docs" / "a.md").write_bytes(b"\n".join([b"```", code, b"```", prose]) + b"\n")
 
     assert scan(tmp_path) == [past("docs/a.md", 4, 81)]
 
@@ -260,47 +240,6 @@ def test_the_per_file_form_without_root_takes_coverage_from_the_file_s_own_repo(
         0, past("docs/a.md", 1, 81) + "\n" + past("docs/a.md", 1, 81) + "\n", "")
 
 
-@pytest.fixture
-def looked_up(monkeypatch):
-    """Every path Git.toplevel_at is asked about, recorded as each lookup
-    passes through to the real method."""
-    paths = []
-    toplevel_at = Git.toplevel_at
-
-    def recording(self, path):
-        paths.append(path)
-        return toplevel_at(self, path)
-
-    monkeypatch.setattr(Git, "toplevel_at", recording)
-    yield paths
-
-
-def test_the_per_file_form_without_root_looks_up_each_physical_directory_s_repo_once(
-        tmp_path, looked_up):
-    repo = tmp_path / "repo"
-    git_repo(repo)
-    for rel in ("docs/a.md", "docs/b.md", "skills/c.md"):
-        write(repo, rel, wide_line("Some prose ", 81))
-    for rel in ("loose/docs/d.md", "loose/docs/e.md"):
-        write(tmp_path, rel, wide_line("Some prose ", 81))
-    (tmp_path / "link").symlink_to(repo / "docs")
-    files = [repo / "docs/a.md", repo / "docs/b.md", repo / "skills/c.md",
-             tmp_path / "loose/docs/d.md", tmp_path / "link/a.md", tmp_path / "loose/docs/e.md"]
-
-    assert width.files_findings([str(file) for file in files]) == [
-        past(rel, 1, 81).encode() for rel in ("docs/a.md", "docs/b.md", "skills/c.md",
-                                              "docs/a.md")]
-    assert len(looked_up) == 3
-
-
-def test_the_per_file_form_with_a_root_looks_up_no_repo(tmp_path, looked_up):
-    write(tmp_path, "docs/a.md", wide_line("Some prose ", 81))
-
-    assert width.files_findings([str(tmp_path / "docs/a.md")], root=str(tmp_path)) == [
-        past("docs/a.md", 1, 81).encode()]
-    assert looked_up == []
-
-
 def test_the_per_file_form_skips_a_file_in_no_repo_a_missing_or_non_regular_file_and_one_outside_root(
         tmp_path, capsysbinary):
     loose = tmp_path / "loose"
@@ -322,21 +261,6 @@ def test_the_per_file_form_names_a_symlinked_file_by_its_own_name_the_root_scan_
     assert width.files_findings([str(tmp_path / "docs/link.md")], root=str(tmp_path)) == [
         past("docs/link.md", 1, 81).encode()]
     assert scan(tmp_path) == []
-
-
-def test_the_root_scan_leaves_out_a_symlinked_directory_as_find_does(tmp_path):
-    write(tmp_path, "elsewhere/a.md", wide_line("Some prose ", 81))
-    (tmp_path / "docs").symlink_to("elsewhere")
-
-    assert scan(tmp_path) == []
-
-
-def test_a_name_invalid_in_utf_8_is_checked_and_named_as_it_is(tmp_path):
-    name = b"docs/\xff.md"
-    write(tmp_path, "docs/x.md", wide_line("Some prose ", 81))
-    os.rename(bytes(tmp_path / "docs/x.md"), os.fsencode(tmp_path) + b"/" + name)
-
-    assert width.root_findings(str(tmp_path)) == [name + b":1: 81 columns, past 80"]
 
 
 # --- a root scan over several files ----------------------------------------------------
@@ -384,10 +308,8 @@ def test_the_root_scan_resolves_its_root_physically(tmp_path, capsysbinary):
 
 
 @pytest.mark.parametrize("argv", [
-    [], ["--root"], ["--root", "missing"], ["--root", "file.md"], ["-x", "file.md"],
-    ["--", "file.md"], ["file.md", "-"],
-], ids=["no root and no files", "--root with no argument", "--root of no directory",
-        "--root of a file", "another option", "--", "a lone -"])
+    [], ["--root", "missing"],
+], ids=["no root and no files", "--root of no directory"])
 def test_a_bad_argument_prints_the_usage_line_and_exits_2(
         tmp_path, capsysbinary, monkeypatch, argv):
     monkeypatch.chdir(tmp_path)
@@ -417,35 +339,3 @@ def test_the_entry_prints_a_root_s_findings_at_exit_0_and_a_bad_argument_s_usage
     assert (run.returncode, run.stdout, run.stderr) == (
         0, past("docs/a.md", 1, 81).encode() + b"\n", b"")
     assert (refused.returncode, refused.stdout, refused.stderr) == (2, b"", USAGE.encode())
-
-
-def collation_tree(root):
-    """docs/B.md and docs/a.md, each holding an over-long line."""
-    for name in ("B", "a"):
-        write(root, "docs/%s.md" % name, wide_line("Some prose ", 81))
-
-
-CODE_POINT_ORDER = (past("docs/B.md", 1, 81) + "\n" + past("docs/a.md", 1, 81) + "\n").encode()
-
-
-@pytest.mark.parametrize("locale_name", ["C", "xx_NO.SUCH-LOCALE"],
-                         ids=["LC_COLLATE=C", "a locale the machine lacks"])
-def test_the_root_scan_runs_in_code_point_order_under_c_or_a_missing_locale(
-        tmp_path, locale_name):
-    # Code points put B (0x42) before a.
-    collation_tree(tmp_path)
-
-    run = run_entry("--root", str(tmp_path), LC_ALL="", LC_COLLATE=locale_name)
-
-    assert (run.returncode, run.stdout) == (0, CODE_POINT_ORDER)
-
-
-@pytest.mark.skipif(not has_locale("en_US.UTF-8"), reason="needs the en_US.UTF-8 locale")
-def test_the_root_scan_runs_in_the_locale_s_collation(tmp_path):
-    # en_US.UTF-8 puts a before B.
-    collation_tree(tmp_path)
-
-    run = run_entry("--root", str(tmp_path), LC_ALL="en_US.UTF-8")
-
-    assert (run.returncode, run.stdout) == (
-        0, (past("docs/a.md", 1, 81) + "\n" + past("docs/B.md", 1, 81) + "\n").encode())

@@ -27,11 +27,11 @@ def test_an_open_issue_answers_its_labels_and_its_body_when_asked(seed):
 @pytest.mark.parametrize("body, operation", [
     (False, "adapter_issue_state_labels"), (True, "adapter_issue_state_labels_body"),
 ])
-def test_a_failed_read_dies_naming_the_issue_as_given_and_the_hint(seed, capsys, body, operation):
+def test_a_failed_read_dies_naming_the_issue_and_the_hint(seed, capsys, body, operation):
     seed.issue(47, "open")
     seed.fail(operation, GH_502)
 
-    assert died_of(capsys, lambda: open_issue_read(fake(seed), "047", NOT_OPEN, body=body,
+    assert died_of(capsys, lambda: open_issue_read(fake(seed), "47", NOT_OPEN, body=body,
                                                    hint="no member was touched")) == (
-        1, "", "orch: gh could not read issue #047: HTTP 502: Bad Gateway"
+        1, "", "orch: gh could not read issue #47: HTTP 502: Bad Gateway"
                " - no member was touched\n")

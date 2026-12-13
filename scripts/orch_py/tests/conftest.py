@@ -18,9 +18,7 @@ import calendar
 import contextlib
 import errno
 import hashlib
-import io
 import json
-import locale
 import os
 import shlex
 import shutil
@@ -266,31 +264,6 @@ def standards_docs(root):
     return root
 
 
-@pytest.fixture
-def odd_root(tmp_path):
-    """A checkout's root as root has it, but named tmp_path/re<0xff>po - a
-    byte that is not UTF-8, decoded with surrogateescape as a path from the
-    file system is."""
-    path = tmp_path.resolve() / os.fsdecode(b"re\xffpo")
-    path.mkdir()
-    return path
-
-
-def byte_stdout(monkeypatch):
-    """sys.stdout made what a real one is, a strict UTF-8 text layer over a
-    byte buffer: a callable answering the bytes written to it so far. Called
-    in the test's body, after pytest's capture has set sys.stdout for the
-    call."""
-    out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
-    monkeypatch.setattr(sys, "stdout", out)
-
-    def written() -> bytes:
-        out.flush()
-        return out.buffer.getvalue()
-
-    return written
-
-
 def snapshot(store):
     """Every file the store holds, with its contents - but the comment-read
     counter, which a read bumps."""
@@ -529,17 +502,6 @@ def fresh_loaded(code, *argv, watched):
     report = run.stderr.rpartition("\n")[2]
     assert report.startswith(FRESH_MARKER), run.stderr
     return run.stdout, report[len(FRESH_MARKER):].split()
-
-
-def has_locale(name):
-    """Whether this host can collate by locale <name>."""
-    saved = locale.setlocale(locale.LC_COLLATE)
-    try:
-        locale.setlocale(locale.LC_COLLATE, name)
-    except locale.Error:
-        return False
-    locale.setlocale(locale.LC_COLLATE, saved)
-    return True
 
 
 # Process-local templates for fresh git init repositories (keyed by
@@ -883,13 +845,6 @@ def copied_origin(template, tmp_path, *clones):
     return origin
 
 
-def writable_after(request, path):
-    """<path>, a directory a test leaves read-only, made writable again at
-    the test's teardown, so the run's temp directory can be removed."""
-    request.addfinalizer(lambda: path.chmod(0o755) if path.is_dir() else None)
-    return path
-
-
 def git_argv(root, *args):
     """The argv of git <args> in the repository at <root>, as a test author
     t with signing off."""
@@ -974,8 +929,6 @@ CLAUDE_DETECTED = {"CLAUDECODE": "1"}
 AUTOPILOT = {"ORCHESTRATOR_HOST": "claude", "ORCH_AUTOPILOT": "1"}
 # Autopilot alone, with no host named.
 AUTOPILOT_ONLY = {"ORCH_AUTOPILOT": "1"}
-# A case run in each session, plain and autopilot, its env the parameter.
-SESSIONS = pytest.mark.parametrize("env", [CLAUDE, AUTOPILOT], ids=["plain", "autopilot"])
 # The branch ticket_repo checks out, every ticket branch's forked-from branch.
 TICKET_PARENT = "orch/5-feature"
 # Ticket #7's branch, forked from TICKET_PARENT.
@@ -1401,24 +1354,6 @@ def answered(capsys, code):
     return code, out, err
 
 
-def lint_section(*headers, of=None):
-    """The docs linter registry's sections under <headers>, in their order:
-    each header and the checks up to the next one - with <of>, a rule
-    module, only the checks of its rules, so a section other modules' rules
-    share runs one module's checks alone."""
-    from orch.docs_lint.checks import Check, Header
-    from orch.docs_lint.registry import CHECKS
-
-    picked = []
-    for header in headers:
-        start = CHECKS.index(Header(header))
-        rest = [i for i, item in enumerate(CHECKS) if i > start and isinstance(item, Header)]
-        picked += [item for item in CHECKS[start:rest[0] if rest else len(CHECKS)]
-                   if of is None or not isinstance(item, Check)
-                   or item.rule.__module__ == of.__name__]
-    return picked
-
-
 @pytest.fixture
 def lint_env(tmp_path, monkeypatch):
     """The environment of a docs linter run: quiet off and neither fragment
@@ -1431,10 +1366,6 @@ def lint_env(tmp_path, monkeypatch):
     for name in ("ORCH_TEST_QUIET", "CHANGELOG_BASE", "NO_VERSION_BUMP"):
         monkeypatch.delenv(name, raising=False)
     return path
-
-
-# An open wait's code given at open, and the exit its wait-store deaths use.
-WAIT_CODES = [({}, 1), ({"code": 2}, 2)]
 
 
 def unmakeable_wait_folder(root):
@@ -1490,29 +1421,6 @@ def unreadable(monkeypatch, *paths):
         monkeypatch.setattr(module + ".read_bytes_opt",
                             lambda path: None if path in blocked else read_bytes_opt(path))
     return blocked
-
-
-def read_once(monkeypatch, path, *modules):
-    """The raw read of each of <modules> made to answer <path>'s text on its
-    first read, through any of them, and no text on every later read - as
-    for a file made unreadable right after a check read it. Every other
-    path reads as it is."""
-    reads = []
-
-    def read(given):
-        if given != path:
-            return read_raw(given)
-        reads.append(given)
-        return read_raw(given) if len(reads) == 1 else None
-    for module in modules:
-        monkeypatch.setattr(module + ".read_raw", read)
-
-
-def gone_after_check(monkeypatch, path):
-    """os.path.isfile made to answer yes for <path>, which does not exist, as
-    for a file removed between a caller's existence check and its read."""
-    isfile = os.path.isfile
-    monkeypatch.setattr(os.path, "isfile", lambda p: p == path or isfile(p))
 
 
 def outcome(capsys, call):
@@ -1684,9 +1592,6 @@ def orch_review(seed, root, *argv, env=None, git=None, clock=None, gh=None):
         return died.code
 
 
-# The GitHub limit pause file the deleted bash gh adapter's pause put wrote
-# (ADR-0067): the reset NOW + 1800 as the pause file holds it.
-GITHUB_PAUSE_GOLDEN = Path(__file__).resolve().parent / "github_pause" / "github-limit"
 # The one limit line, `orch: `-prefixed, %s for the reset it names.
 GITHUB_LIMIT_LINE = (
     "orch: GitHub API rate limit reached - it resets at %s. An autopilot session ends its"

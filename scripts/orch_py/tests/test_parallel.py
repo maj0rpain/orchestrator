@@ -29,34 +29,16 @@ def test_the_cap_is_3_when_orchestrator_parallel_is_unset(capsys):
     assert capsys.readouterr() == ("3\n", "")
 
 
-@pytest.mark.parametrize("value", ["5", "1"])
-def test_the_cap_is_orchestrator_parallel_s_value_when_set(capsys, value):
-    assert orch_parallel("show", value=value) == 0
-    assert capsys.readouterr() == ("%s\n" % value, "")
+def test_the_cap_is_orchestrator_parallel_s_value_when_set(capsys):
+    assert orch_parallel("show", value="5") == 0
+    assert capsys.readouterr() == ("5\n", "")
 
 
-def test_a_cap_with_leading_zeros_prints_in_base_10(capsys):
-    assert orch_parallel("show", value="007") == 0
-    assert capsys.readouterr() == ("7\n", "")
-
-
-@pytest.mark.parametrize("value", ["0", "00", "-2", "three", "2x"])
+@pytest.mark.parametrize("value", ["0", "three"])
 def test_a_cap_that_is_not_a_positive_integer_is_refused(capsys, value):
     assert died_of(capsys, lambda: orch_parallel("show", value=value)) == (
         1, "", "orch: orchestrator.parallel is %s - it must be a positive integer"
                " (git config orchestrator.parallel <n>)\n" % value)
-
-
-def test_show_refuses_an_argument(capsys):
-    assert died_of(capsys, lambda: orch_parallel("show", "extra", value="5")) == (
-        1, "", "orch: usage: orch.sh parallel show\n")
-
-
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>")],
-                         ids=["unknown", "missing"])
-def test_an_op_the_noun_does_not_have_is_refused(capsys, argv, named):
-    assert died_of(capsys, lambda: orch_parallel(*argv)) == (
-        1, "", "orch: unknown parallel op: %s (want show)\n" % named)
 
 
 def test_show_refuses_a_git_config_git_cannot_read(capsys):

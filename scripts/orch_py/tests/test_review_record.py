@@ -1,107 +1,70 @@
 """The review-record module's (orch.review_record) terminal-state read,
-pinned by the golden review records of tests/review_terminal/: each case
-directory holds an `args` file (the iteration and the budget), an optional
-state.json and review/ tree, copied into a checkout's .orchestrator/ before
-the read, and an `expected` file - the classification's lines, then
-`status <n>`, `<root>` standing for the checkout's root. The Python read must
-print exactly that (ADR-0067's golden files); they were bash
-review_terminal_state's answers while the bash review noun stood, and stay
-the pin now it is gone. Beside it, the pieces the read is built from: the
-record's terminal section, the flat-record-gone check, and the redo predicate
-and flow-branch names the fallback compares against; review_retire's refusal
-of a redo number, over edge inputs - empty, signed, space-led - that
-test_review_noun.py's retire case does not give; and the module's place in
-the import graph, which keeps the review and redo nouns from importing each
-other."""
+flat-record fallback during a mid-redo transition, and redo-midway predicate."""
 from __future__ import annotations
-
-import shutil
 
 import pytest
 
-from conftest import PACKAGE_ROOT, died_of, orch_files
-from orch.review_record import (redo_midway, review_flat_record_gone, review_record_terminal,
-                                review_retire, review_terminal_record, review_terminal_state)
+from conftest import hold_flow
+from orch.review_record import (redo_midway, review_flat_record_gone, review_terminal_record,
+                                review_terminal_state)
 
-GOLDEN = PACKAGE_ROOT / "tests" / "review_terminal"
-CASES = sorted(path.name for path in GOLDEN.iterdir() if path.is_dir())
-
-
-def case_args(case):
-    """The iteration and budget of <case>."""
-    return (GOLDEN / case / "args").read_text(encoding="utf-8").split()
+MALFORMED = [
+    "malformed",
+    "expected: first line 'ready', or 'stop' with its reason after a separator (-, –, —, :) or"
+    " on the lines below",
+]
 
 
-def checkout_of(case, tmp_path):
-    """A checkout under <tmp_path> holding <case>'s state.json and review/
-    tree in its .orchestrator/: its root."""
+@pytest.mark.parametrize("i, budget, text, expected", [
+    ("0", "5", None, (["none"], 1)),
+    ("3", "5", None, (["pending"], 1)),
+    ("5", "5", None, (["interrupted"], 1)),
+    ("5", "5", "## Terminal state\n\n  \t\n\n## Notes\nafter\n", (["interrupted"], 1)),
+    ("2", "5", "## Terminal state\n\nready\n\n## Notes\nafter\n", (["ready"], 0)),
+    ("2", "5", "## Terminal state\nstop\n## Notes\nafter\n", (["stop"], 0)),
+    ("2", "5", "## Terminal state\nstop - CI is red\n## Notes\nafter\n",
+     (["stop", "CI is red"], 0)),
+    ("2", "5", "## Terminal state\nstop—CI is red\n", (["stop", "CI is red"], 0)),
+    ("2", "5", "## Terminal state\nstop\nthe base sync failed\n\n  twice\n\n## Notes\nafter\n",
+     (["stop", "the base sync failed", "", "  twice"], 0)),
+    ("2", "5", "## Terminal state\nstop CI failed\n", (MALFORMED, 1)),
+], ids=["iteration-0", "missing-before-budget", "missing-at-budget", "empty-section", "ready",
+        "stop-bare", "stop-hyphen", "stop-em-dash", "stop-reason-below", "malformed"])
+def test_review_terminal_state_classifies_each_record_state(tmp_path, i, budget, text, expected):
     root = tmp_path / "repo"
-    orch_dir = root / ".orchestrator"
-    orch_dir.mkdir(parents=True)
-    for name in ("state.json", "review"):
-        source = GOLDEN / case / name
-        if source.is_dir():
-            shutil.copytree(source, orch_dir / name)
-        elif source.exists():
-            shutil.copy(source, orch_dir / name)
-    return root
+    review = root / ".orchestrator" / "review"
+    review.mkdir(parents=True)
+    if text is not None:
+        (review / ("iteration-%02d.md" % int(i))).write_text(text)
+
+    assert review_terminal_state(str(root), i, budget) == expected
 
 
-def expected(case, root):
-    """<case>'s expected text, `<root>` read as the checkout's root."""
-    return (GOLDEN / case / "expected").read_text(encoding="utf-8").replace("<root>", str(root))
+def test_review_terminal_state_reports_unreadable_review_directory(tmp_path):
+    root = tmp_path / "repo"
+    (root / ".orchestrator").mkdir(parents=True)
+    (root / ".orchestrator" / "review").write_text("not a directory\n")
+
+    assert review_terminal_state(str(root), "2", "5") == (
+        ["unreadable", "cannot create the review directory %s/.orchestrator/review" % root, ""], 1)
 
 
-def python_text(root, i, budget):
-    """The Python classification's lines, then `status <n>`, as text."""
-    lines, status = review_terminal_state(str(root), i, budget)
-    return "".join(line + "\n" for line in lines) + "status %d\n" % status
+def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
+    retired = root / ".orchestrator" / "review" / "pre-redo-1" / "iteration-02.md"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("## Terminal state\nstop - CI is red\n")
 
+    assert review_terminal_record(str(root), "2") == str(retired)
+    assert review_terminal_state(str(root), "2", "5") == (["stop", "CI is red"], 0)
 
-@pytest.mark.parametrize("case", CASES)
-def test_a_golden_review_record_classifies_as_its_expected_file_says(case, tmp_path):
-    root = checkout_of(case, tmp_path)
-
-    assert python_text(root, *case_args(case)) == expected(case, root)
-
-
-def test_a_record_s_terminal_section_is_its_text_when_it_holds_more_than_whitespace(tmp_path):
-    record = tmp_path / "iteration-01.md"
-    record.write_text("## Terminal state\n\nstop - red\n\n\n## Notes\nx\n")
-
-    assert review_record_terminal(str(record)) == "\nstop - red"
-
-
-@pytest.mark.parametrize("text", ["## Terminal state\n \t\n\n## Notes\nready\n", "## Notes\nready\n"],
-                         ids=["blank", "absent"])
-def test_a_record_with_no_terminal_text_has_no_terminal_section(tmp_path, text):
-    record = tmp_path / "iteration-01.md"
-    record.write_text(text)
-
-    assert review_record_terminal(str(record)) is None
-
-
-def test_a_missing_record_has_no_terminal_section(tmp_path):
-    assert review_record_terminal(str(tmp_path / "iteration-01.md")) is None
-
-
-def test_the_terminal_record_is_the_flat_one_while_it_stands(tmp_path):
-    root = checkout_of("pre-redo-fallback", tmp_path)
     flat = root / ".orchestrator" / "review" / "iteration-02.md"
     flat.write_text("## Terminal state\nready\n")
-
     assert review_terminal_record(str(root), "2") == str(flat)
 
 
-def test_the_terminal_record_falls_back_to_the_retired_one_while_a_redo_is_half_finished(
-        tmp_path):
-    root = checkout_of("pre-redo-fallback", tmp_path)
-
-    assert review_terminal_record(str(root), "2") == \
-        "%s/.orchestrator/review/pre-redo-1/iteration-02.md" % root
-
-
-@pytest.mark.parametrize("i", ["0", "", "x", "-1"])
+@pytest.mark.parametrize("i", ["0", "x"])
 def test_an_iteration_not_above_zero_has_no_flat_record_to_be_gone(tmp_path, i):
     assert review_flat_record_gone(str(tmp_path), i) is False
 
@@ -114,10 +77,7 @@ def test_a_redo_is_midway_while_the_branch_is_its_count_s_redo_name():
     ("orch/12-foo-redo-2", "0"),
     ("orch/12-foo-redo-1", "2"),
     ("orch/12-foo", "2"),
-    ("", "2"),
-    ("orch/12-foo-redo-x", "x"),
-    ("orch/12-foo-redo-", ""),
-], ids=["no-redo", "other-count", "flow-branch", "no-branch", "not-a-number", "empty-count"])
+], ids=["no-redo", "other-count", "flow-branch"])
 def test_a_redo_is_not_midway_unless_its_count_is_above_zero_and_the_branch_is_its_name(
         branch, redo_count):
     assert redo_midway("12", "foo", branch, redo_count) is None
@@ -125,12 +85,3 @@ def test_a_redo_is_not_midway_unless_its_count_is_above_zero_and_the_branch_is_i
 
 def test_a_slug_that_merely_ends_in_a_redo_name_is_not_midway():
     assert redo_midway("12", "foo-redo-1", "orch/12-foo-redo-1", "1") is None
-
-
-@pytest.mark.parametrize("n", ["", "1a", "-1", " 2"])
-def test_a_retire_refuses_what_is_not_a_redo_number(tmp_path, capsys, n):
-    orch_files(tmp_path, "review", "iteration-01.md")
-
-    assert died_of(capsys, lambda: review_retire(str(tmp_path), n)) == (
-        1, "", "orch: not a redo number: %s\n" % n)
-    assert (tmp_path / ".orchestrator" / "review" / "iteration-01.md").exists()

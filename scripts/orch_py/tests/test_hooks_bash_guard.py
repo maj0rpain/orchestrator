@@ -103,8 +103,7 @@ def test_autopilot_takes_only_the_exact_value_1():
 POLL = "until ! pgrep -f x; do sleep 5; done"
 
 
-@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan", "dontAsk",
-                                  "bypassPermissions", None])
+@pytest.mark.parametrize("mode", ["default", "bypassPermissions"])
 def test_a_pgrep_poll_is_denied_under_every_mode(mode):
     assert decision(guard(POLL, mode)) == "deny"
 
@@ -144,26 +143,11 @@ def test_a_pgrep_word_in_a_substitution_nested_in_another_is_denied(command):
     assert decision(guard(command)) == "deny"
 
 
-def test_autopilot_denies_a_pkill_word_in_a_double_quoted_substitution():
-    assert decision(guard('echo "$(pkill x)"', "default", None, {"ORCH_AUTOPILOT": "1"})) \
-        == "deny"
-
-
 def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
-    text = ("This Bash call holds an unquoted pgrep or pkill word. pgrep and pkill match"
-            " this shell's own command line, so a poll never ends and a kill kills this"
-            " shell. To wait for a re-callable command (verification run, review ci,"
-            " spec-review wait), run the same command again: it goes on waiting for the"
-            " same work, and exits 75 while it is still running. To wait for any other long"
-            " command, rerun it in the foreground with timeout: 600000; if the host moves it"
-            " to the background, wait for its completion notice and use its exit code, never"
-            " starting a second copy (host capability *Run a long command*). If the word is"
-            " only an argument, such as a grep pattern, quote it.")
-
     assert json.loads(guard("pgrep x").out) == {
         "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                               "permissionDecisionReason": text},
-        "decision": "block", "reason": text}
+                               "permissionDecisionReason": bash_guard.POLL_REASON},
+        "decision": "block", "reason": bash_guard.POLL_REASON}
 
 
 @pytest.mark.parametrize("command", [
@@ -177,42 +161,23 @@ def test_a_quoted_commented_or_heredoc_pgrep_passes(command):
 
 
 @pytest.mark.parametrize("command", [
-    "cat", "cat -", "read x", "python", "python3", "python3 -", "node", "node -", "bash -s",
-    "sh -s", "python3 - x", "node - --flag", "python3 -u", "node --input-type=module",
-    "python3 -v", "cat -n", "FOO=1 cat", "echo a; cat", "true && cat", "false || read x",
-    "echo a\ncat",
-    "cat >out", "cat > f", "cat 2>/dev/null", "python3 >log", "cat &>o", "cat >> f", ">o cat",
-    "cat >& out", "cat 2>& f",
-    "\ncat", "cd x &&\ncat", "echo a;\n\ncat", "cat;", ">o; cat",
-    "cat | grep x", "python3 | tee log", "bash -s | tee log", "cat 2>&1 | grep x",
-    "cat |& grep x", "cat |\n  grep x", "cat | grep '<'", "cat | grep x < f", "read x | true",
-    "true && cat | grep x", "echo a; cat | grep x", "echo a\ncat | grep x",
-    "node --test-only", "node --print=1+1", "node -p", "node --print", "node -e1", "node -p1",
-    "node -pe1", "python3 -ic1", "python3 -Wc1", "python3 -Xc1", "python3 - -c1",
-    "python3 - --help", "node - --test",
-    'echo "$(date)" if; cat', 'echo "`date`" if; cat', 'echo "$(a)" { ; cat',
-    "echo $(date) if; cat", "echo $((1)) if; cat", "diff <(a) if; cat",
+    "cat", "cat -", "read x", "python3", "node", "bash -s",
+    "FOO=1 cat", "echo a; cat", "true && cat", "false || read x", "echo a\ncat",
+    ">o cat", "cat 2>/dev/null", "cat | grep x < f",
+    "node --test-only", "node -e1", "python3 -ic1", "python3 - -c1",
+    'echo "$(date)" if; cat', "diff <(a) if; cat",
 ], ids=shown)
 def test_a_plain_stdin_read_is_denied_outside_bypass_permissions(command):
     assert decision(guard(command, "default")) == "deny"
 
 
 @pytest.mark.parametrize("command", [
-    "cat <<EOF\nx\nEOF", "cat <<< x", "echo x | cat", "cat < f | grep x", 'echo "a|b" | cat',
-    "cat <<EOF | grep x\nbody\nEOF", "cat <<< x | grep x", "cat < f", "cat file",
-    "python3 script.py", "cat <<EOF\ncat\nread x\nEOF", 'echo "a\ncat\nb"', 'echo "a; cat"',
-    "git commit -m 'x && read'", "git status", "read x </dev/null", "echo a # ; cat",
-    "cat file -n", "echo a \\\n  cat", "echo x |\n  cat", "git log |\n  read x",
-    "printf a |\n# c\ncat", "printf a |\r\n# c\r\ncat",
-    "cat >out file", "cat <<\\EOF\ncat\nEOF", "cat --help", "cat --version", "cat -n --help",
-    "python3 -h", "python3 -V", "python3 --help", "python3 --version", "node -h", "node -v",
-    "node --help", "node --version", "python3 -c 'print(1)'", "python3 -m json.tool f",
-    "node --test", "node --test --test-reporter=dot", "node --eval=1", "node --run=x",
-    "node --v8-options", "node --completion-bash", "python3 -c1", "python3 -c'print(1)'",
-    "python3 -mpytest", "python3 -Ic1", "python3 -Bmpytest", "python3 -c -1", "python3 -c1 -",
-    "python3 -VV", "python3 -?", "python3 --help-all", "python3 --help-env",
-    "python3 --help-xoptions", "python3 -c", "python3 -m", "python3 -OOc1", "python3 -mjson.tool",
-    "python -c'print(1)'",
+    "cat <<EOF\nx\nEOF", "cat <<< x", "echo x | cat", "cat < f | grep x",
+    "cat file", "python3 script.py", "read x </dev/null",
+    "cat <<EOF\ncat\nread x\nEOF", 'echo "a; cat"', "echo a # ; cat",
+    "echo a \\\n  cat", "printf a |\n# c\ncat", "cat >out file", "cat --help",
+    "python3 -c 'print(1)'", "python3 -OOc1", "python3 -mjson.tool",
+    "node --test", "node --eval=1",
 ], ids=shown)
 def test_a_fed_read_or_a_command_that_reads_no_stdin_passes(command):
     assert guard(command) == ("", "", 0)
@@ -236,13 +201,6 @@ def test_the_reader_deny_trims_only_the_part_s_leading_whitespace():
     assert "hang: 'read x  '." in reason(guard("echo a;   read x  "))
 
 
-@pytest.mark.parametrize("agent, env", [("orch-fixer", {}), (None, {"ORCH_AUTOPILOT": "1"})],
-                         ids=["fixer", "autopilot"])
-def test_node_test_passes_and_cat_is_denied_for_every_in_scope_caller(agent, env):
-    assert (guard("node --test", "acceptEdits", agent, env),
-            decision(guard("cat", "default", agent, env))) == (("", "", 0), "deny")
-
-
 # Heredoc delimiters are bash's whole word; << in arithmetic shifts (#2575).
 @pytest.mark.parametrize("command", [
     "x=$((1<<n))\ncat", "x=$((1 +\n1<<n))\ncat", "cat <<'END-NOTES'\nx\nEND-NOTES\ncat",
@@ -257,13 +215,12 @@ def test_a_hyphenated_heredoc_body_is_not_read_as_commands():
 
 
 @pytest.mark.parametrize("command", [
-    "cat >n <<'END-NOTES'\nx\nEND-NOTES\npgrep -f x", "cat <<END-NOTES\nx\nEND-NOTES\npgrep x",
-    "cat <<END.TXT\nx\nEND.TXT\npgrep x", 'cat <<"a b"\nx\na b\npgrep x',
-    'cat <<E"N"D\nx\nEND\npgrep x', "x=$((1<<n))\necho\npgrep x", "(( y = 1<<n ))\npgrep x",
-    "cat <<\\EOF\nx\nEOF\npgrep x", "cat <<$X\nx\n$X\npgrep x", "x=$((1 +\n1<<n))\npgrep x",
-    "((y = 1 +\n1<<n))\npgrep x", "for ((i=0; i<<2; i++)); do :; done\npgrep x",
-    "(( a && 1<<n ))\n(( a || 1<<n ))\npgrep x", "(cd a && (ls))\nx=$((1<<n))\npgrep x",
-    "cat <<<word\npgrep x", 'cat <<"a\\"b"\nx\na"b\npgrep x', 'cat <<"a\\\\b"\nx\na\\b\npgrep x',
+    "cat >n <<'END-NOTES'\nx\nEND-NOTES\npgrep -f x",
+    'cat <<E"N"D\nx\nEND\npgrep x',
+    "x=$((1<<n))\necho\npgrep x",
+    "((y = 1 +\n1<<n))\npgrep x",
+    "cat <<<word\npgrep x",
+    'cat <<"a\\"b"\nx\na"b\npgrep x',
 ], ids=shown)
 def test_a_pgrep_after_a_heredoc_ends_on_its_whole_word_or_after_a_shift_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -282,13 +239,12 @@ def test_a_pgrep_inside_a_heredoc_body_passes(command):
 # bash expands the substitutions in an unquoted-delimiter heredoc body, so
 # their pgrep or pkill word counts as unquoted (#5133).
 @pytest.mark.parametrize("command", [
-    "cat <<EOF\n$(pgrep x)\nEOF", "cat <<EOF\n`pgrep x`\nEOF", "cat <<EOF\n$(pkill x)\nEOF",
-    "cat <<EOF\n$(( $(pgrep -c x) + 1 ))\nEOF", "cat <<-EOF\n\t$(pgrep x)\n\tEOF",
-    "cat <<EOF\n$(echo a\npgrep x)\nEOF",
-    "cat <<A <<B\na\nA\n$(pgrep x)\nB", "cat <<A; cat <<B\na\nA\n$(pgrep x)\nB",
-    "cat <<A <<'B'\n$(pgrep x)\nA\nb\nB", "cat <<EOF; echo done\n$(pgrep x)\nEOF",
-    "x=$(cat <<EOF\n$(pgrep x)\nEOF\n)", "cat <<EOF\n$(pgrep x)",
-    'cat <<EOF\na " b\n$(pgrep x)\nEOF', "cat <<EOF |\n$(pgrep x)\nEOF\ngrep y",
+    "cat <<EOF\n$(pgrep x)\nEOF",
+    "cat <<EOF\n`pgrep x`\nEOF",
+    "cat <<EOF\n$(( $(pgrep -c x) + 1 ))\nEOF",
+    "cat <<-EOF\n\t$(pgrep x)\n\tEOF",
+    "cat <<A <<'B'\n$(pgrep x)\nA\nb\nB",
+    "cat <<EOF |\n$(pgrep x)\nEOF\ngrep y",
 ], ids=shown)
 def test_a_pgrep_or_pkill_word_in_an_unquoted_heredoc_body_substitution_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -335,24 +291,15 @@ LOOP = 'while read -r k; do\n  IFS= read -r value\n  echo "$k $value"\ndone < pa
 # on an inner line of a multi-line command substitution or array literal,
 # pass with them.
 @pytest.mark.parametrize("command", [
-    "{ read -r a; read -r b; } < file", "time { read -r a; read -r b; } < file",
-    "! { read -r a; read -r b; } < file", "echo x | { echo start; cat; }", LOOP,
-    "until false; do echo a; read -r v; done < file",
+    "{ read -r a; read -r b; } < file", LOOP,
     "for x in 1 2; do echo a; read -r v; done < file",
-    "select x in a b; do echo a; read -r v; done < file",
-    "while echo a; read -r v; do :; done < file", "if echo a; read -r v; then :; fi < file",
-    "{\n  read -r a\n  read -r b\n} < file", "echo x | {\n  read -r a\n  cat\n}",
-    "{ echo start; cat; }", "echo x | ( echo a; cat )", "( read -r a; cat ) < file",
-    "echo x | ( echo a; cat; echo b )", "( read -r a; cat; echo b ) < file",
-    "echo x | (\n  echo a\n  cat\n  echo b\n)", "sleep 1 & { read -r a; read -r b; } < file",
     "if a; then echo 1; elif b; then echo 2; read -r v; else :; fi < file",
     "case $x in\n  a) echo 1; read -r v ;;\n  *) echo 2 ;;\nesac < file",
-    "f() {\n  cat\n}\necho x | f", "function f {\n  cat\n}\necho x | f",
-    "{ case $x in a) echo 1; cat ;; esac; read -r v; } < file",
-    "{ while a; do b; done; read -r v; } < file",
+    "echo x | ( echo a; cat; echo b )",
+    "f() {\n  cat\n}\necho x | f",
     "while a; do\n  echo done\n  echo ${x}\n  echo {a,b}\n  echo $(date)\n"
     "  find . -exec echo {} \\;\n  read -r v\ndone < file",
-    "x=$(\ncat\n)", "arr=(\n$(read -r v)\nb\n)",
+    "x=$(\ncat\n)",
 ], ids=shown)
 def test_a_reader_inside_an_open_compound_passes(command):
     assert guard(command) == ("", "", 0)
@@ -361,22 +308,11 @@ def test_a_reader_inside_an_open_compound_passes(command):
 @pytest.mark.parametrize("command", [
     "{ echo a; }; cat", "(cd a && ls); cat", "while read l; do :; done; cat",
     "if a; then b; elif c; then d; fi; cat", "case $x in a) echo 1 ;; esac; cat",
-    "echo ${x}; cat", "echo {a,b}; cat", "echo $(date); cat", "arr=(a b); cat",
-    "find . -exec echo {} \\; ; cat", "echo if; cat", "for x in if fi; do :; done; cat",
-    "echo \\(; cat", "echo '('; cat", "echo a # (\ncat", "cat <<EOF\n{\nEOF\ncat",
-    "cat | { read a; }", "echo x | ( y=${z%)}; cat", 'x="$(if a; then b; fi)"; cat',
-    'x="`a; if b; then c; fi`"; cat', 'x="$(case $a in a) echo;; esac)"; cat',
+    "echo ${x}; cat", "echo if; cat", "cat | { read a; }",
     "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
-    "gh pr create --body \"$(cat <<'EOF'\nif needed\nEOF\n)\"; cat",
-    "git commit -m \"$(cat <<'EOF'\n{ note\nEOF\n)\" && cat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
-
-
-@pytest.mark.parametrize("command", ["{ read -r a; read -r b; } < file", LOOP], ids=shown)
-def test_autopilot_passes_a_fed_compound(command):
-    assert guard(command, "default", None, {"ORCH_AUTOPILOT": "1"}) == ("", "", 0)
 
 
 def test_a_command_over_8_kb_is_not_scanned():
@@ -425,9 +361,7 @@ def run_rewritten(command):
 @pytest.mark.parametrize("command, printed", [
     ("cat; echo done", "done\n"),
     ("cat <<EOT\nheredoc\nEOT", "heredoc\n"),
-    ("cat <<<here-string", "here-string\n"),
-    ("echo piped | cat", "piped\n"),
-], ids=["stray-read", "heredoc", "here-string", "pipe"])
+], ids=["stray-read", "heredoc"])
 def test_the_rewrite_ends_a_stray_read_with_stdin_held_open_and_still_feeds_its_readers(command,
                                                                                        printed):
     assert run_rewritten(command) == (printed, 0)

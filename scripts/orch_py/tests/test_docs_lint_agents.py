@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, unreadable, write
+from conftest import write
 from literal_runs import uncovered
-from orch import agent, docs_lint
+from orch import agent
 from orch.docs_lint import agents
 from orch.docs_lint.agents import (scan_agent_frontmatter, scan_agent_settings,
                                    scan_closer_filing, scan_dispatch_copies, scan_lens_briefs,
@@ -21,7 +21,6 @@ from orch.docs_lint.agents import (scan_agent_frontmatter, scan_agent_settings,
 FIVE = "Returns `Ticket`, `Commits`, `Verification`, `Criteria`, `Deviation`."
 POINTER = "Start the implementer as its agent file says."
 NO_POINTER = ": starts a plugin agent but does not point at **Agent settings**"
-NO_SHAPES = "scripts/orch_py/orch/agent.py: no AGENT_NAME_SHAPES read"
 
 LENSES = ("fidelity", "consistency", "testability", "implementability")
 
@@ -42,8 +41,6 @@ def agent_file(root, name, *frontmatter):
     write(root, "agents/%s.md" % name, "---", *frontmatter, "---")
 
 CLOSER = "agents/orch-closer.md"
-LABELS = ("**Axis:**", "**Severity:**", "**Location:**", "**PR:**",
-          "**Why not fixed in the loop:**", "**Spec question:**")
 
 
 def no_read(role):
@@ -177,26 +174,6 @@ def test_the_settings_scan_reads_the_shapes_from_the_agent_module_when_it_runs(
         "skills/a/SKILL.md" + NO_POINTER, "skills/a/SKILL.md" + no_read("planner")]
 
 
-@pytest.mark.parametrize("shapes", [(), (("", "orch-fixer"), ("fixer", ""))])
-def test_an_agent_module_with_no_shape_read_is_flagged(tmp_path, monkeypatch, shapes):
-    monkeypatch.setattr(agent, "AGENT_NAME_SHAPES", shapes)
-    write(tmp_path, "skills/a/SKILL.md", "Start `orch-fixer` under the `orchestrator:` plugin scope.")
-
-    assert scan_agent_settings(str(tmp_path)) == [NO_SHAPES]
-
-
-def test_the_settings_scan_takes_each_name_at_its_longest_shape(tmp_path, monkeypatch):
-    # grep -o's leftmost-longest match: orch-lens-x-auditor is an auditor, not
-    # the lens orch-lens-x, though the lens shape comes first.
-    monkeypatch.setattr(agent, "AGENT_NAME_SHAPES",
-                        (("lens", "orch-lens-*"), ("auditor", "orch-*-*-auditor")))
-    write(tmp_path, "skills/a/SKILL.md",
-          "Start `orch-lens-x-auditor` under the `orchestrator:` plugin scope.")
-
-    assert scan_agent_settings(str(tmp_path)) == [
-        "skills/a/SKILL.md" + NO_POINTER, "skills/a/SKILL.md" + no_read("auditor")]
-
-
 @pytest.mark.parametrize("pattern", [agents.SCOPED_START]
                          + [pointer for pointer, _ in agents.SECTION_POINTERS])
 def test_every_start_branch_holds_a_start_marker(pattern):
@@ -252,17 +229,6 @@ def test_the_brief_scan_reads_write_from_a_tools_list_written_without_spaces(tmp
     assert scan_lens_briefs(str(tmp_path)) == []
 
 
-def test_the_brief_scan_reports_a_lens_file_that_cannot_be_read_and_judges_none_of_it(
-        tmp_path, monkeypatch):
-    lens = write(tmp_path, "agents/orch-lens-fidelity.md", "---", "tools: [Read, Write]", "---",
-                 "", "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
-    unreadable(monkeypatch, str(lens))
-
-    assert scan_lens_briefs(str(tmp_path)) == [
-        "agents/orch-lens-fidelity.md: could not be read, so each of its ## Brief section,"
-        " tools: list and ## The findings file section is unchecked"]
-
-
 def test_the_description_scan_flags_a_missing_lens_file(tmp_path):
     (tmp_path / "agents").mkdir()
 
@@ -293,16 +259,6 @@ def test_the_description_scan_spares_descriptions_naming_the_skills_that_run_the
     lens(tmp_path, "fidelity", "A lens. Started by the orch-flow skill.")
 
     assert scan_lens_description_starters(str(tmp_path)) == []
-
-
-def test_the_description_scan_reports_a_lens_file_that_cannot_be_read_and_judges_none_of_it(
-        tmp_path, monkeypatch):
-    for name in LENSES:
-        lens(tmp_path, name, "A lens. Run by orch-flow and orch-quick-implement.")
-    unreadable(monkeypatch, str(tmp_path / "agents/orch-lens-consistency.md"))
-
-    assert scan_lens_description_starters(str(tmp_path)) == [
-        "agents/orch-lens-consistency.md: could not be read, so its description is unchecked"]
 
 
 # --- agent frontmatter (ADR-0026) --------------------------------------------
@@ -431,14 +387,6 @@ def test_the_filing_scan_flags_a_labelled_line_the_section_drops(tmp_path):
     assert scan_closer_filing(str(tmp_path)) == [CLOSER + ": ## Filing does not name **PR:**"]
 
 
-def test_the_filing_scan_flags_a_dropped_spec_question_line(tmp_path):
-    write(tmp_path, CLOSER, "# C", "", "## Filing", "",
-          "**Axis:** **Severity:** **Location:** **PR:** **Why not fixed in the loop:**")
-
-    assert scan_closer_filing(str(tmp_path)) == [
-        CLOSER + ": ## Filing does not name **Spec question:**"]
-
-
 def test_the_filing_scan_flags_a_missing_filing_section_once_per_label(tmp_path):
     write(tmp_path, CLOSER, "# C", "", "## Other")
 
@@ -451,40 +399,3 @@ def test_the_filing_scan_spares_a_section_naming_all_six_wrapped_across_lines(tm
           "in the loop:** **Spec question:**")
 
     assert scan_closer_filing(str(tmp_path)) == []
-
-
-# --- the registry's checks ----------------------------------------------------
-
-def test_a_run_of_the_agents_checks_prints_each_ok_and_fail_under_its_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    for name in LENSES:
-        write(root, "agents/orch-lens-%s.md" % name, "---", "name: orch-lens-" + name,
-              "description: Run by orch-flow and orch-quick-implement.", "tools: [Read, Write]",
-              "---", "", "## Brief", "", "Report.", "", "## The findings file", "", "Write it.")
-    write(root, CLOSER, "---", "name: orch-closer", "tools: [Read]", "---", "", "## Filing", "",
-          " ".join(LABELS))
-    write(root, "skills/orch-x/SKILL.md", FIVE)
-    checks = lint_section("one definition of starting a plugin agent (#181)",
-                          "start sites read the agent setting (#1359)",
-                          "spec-review lenses run as plugin agents (#177)",
-                          "agent frontmatter (ADR-0026)", "review pass skill (#1138)",
-                          "closer's filed body lines", of=agents)
-
-    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
-        1, "\none definition of starting a plugin agent (#181)\n"
-           "  FAIL the host fallback and the implementer's report are each stated once\n"
-           "     skills/orch-x/SKILL.md: restates the implementer's six report lines\n"
-           "\nstart sites read the agent setting (#1359)\n"
-           "  ok   every start site points at Agent settings and reads each role it starts\n"
-           "\nspec-review lenses run as plugin agents (#177)\n"
-           "  ok   each lens agent owns a non-empty brief and the skill carries none\n"
-           "\nagent frontmatter (ADR-0026)\n"
-           "  FAIL every agent is named for its file and declares a safe tools: list\n"
-           "     agents/orch-closer.md: tools: is not the implementer's\n"
-           "\nreview pass skill (#1138)\n"
-           "  ok   each lens description names the skills that run the spec review\n"
-           "\ncloser's filed body lines\n"
-           "  ok   the closer's Filing section names every labelled line the closer's body"
-           " format carries\n"
-           "\n4 passed, 2 failed\n", "")

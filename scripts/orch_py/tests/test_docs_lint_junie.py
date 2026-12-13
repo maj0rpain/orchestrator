@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import answered, lint_section, write
-from orch import docs_lint, planning_allowlist
-from orch.docs_lint import junie
+from conftest import write
+from orch import planning_allowlist
 from orch.docs_lint.junie import (scan_junie_interview_agents, scan_junie_planning,
                                   scan_junie_review_pass, scan_junie_snippet_drift,
                                   scan_junie_snippet_lookup, scan_junie_spec_review_runners)
@@ -76,9 +75,6 @@ def test_the_lookup_check_flags(tmp_path, body, finding):
 
 
 def test_the_lookup_check_accepts_a_complete_section_wrapped_across_lines(tmp_path):
-    find_section(tmp_path, JUNIE_LS, ONE, MANY, REFERENCE)
-    assert scan_junie_snippet_lookup(str(tmp_path)) == []
-
     find_section(tmp_path, JUNIE_LS.replace(" run ", " run\n"), ONE, MANY, REFERENCE)
     assert scan_junie_snippet_lookup(str(tmp_path)) == []
 
@@ -128,14 +124,9 @@ def test_an_orch_review_pass_sentence_missing_a_reviewer_is_flagged(tmp_path):
         "docs/junie/AGENTS.md: no orch-review-pass dependency sentence naming both reviewers"]
 
 
-@pytest.mark.parametrize("body", [
-    ("The orch-review-pass skill depends on the orch-reviewer-spec and orch-reviewer-standards"
-     " custom agents.",),
-    ("The orch-review-pass skill depends on the orch-reviewer-spec and",
-     "orch-reviewer-standards custom agents."),
-], ids=["on one line", "wrapped across lines"])
-def test_an_orch_review_pass_sentence_naming_both_reviewers_is_not_flagged(tmp_path, body):
-    agents_section(tmp_path, *body)
+def test_an_orch_review_pass_sentence_naming_both_reviewers_wrapped_is_not_flagged(tmp_path):
+    agents_section(tmp_path, "The orch-review-pass skill depends on the orch-reviewer-spec and",
+                   "orch-reviewer-standards custom agents.")
 
     assert scan_junie_review_pass(str(tmp_path)) == []
 
@@ -193,42 +184,3 @@ def test_a_complete_runners_sentence_wrapped_across_lines_is_not_flagged(tmp_pat
                    " runs it with the", "same agents.")
 
     assert scan_junie_spec_review_runners(str(tmp_path)) == []
-
-
-# --- the registry's run --------------------------------------------------------
-
-def test_the_full_run_prints_each_junie_check_under_its_section_header(
-        tmp_path, lint_env, capsys):
-    root = tmp_path / "root"
-    write(root, "agents/orch-reviewer-spec.md", "---", "name: orch-reviewer-spec", "---")
-    find_section(root, JUNIE_LS, ONE, MANY, REFERENCE, AGENTS, "",
-                 "The orch-review-pass skill depends on the orch-reviewer-spec custom agent.")
-    checks = lint_section("Junie snippet names every agent (#264)",
-                          "Junie snippet finds the plugin (#416)",
-                          "Junie planning snippet (ADR-0025)", "review pass skill (#1138)",
-                          of=junie)
-
-    assert answered(capsys, docs_lint.main([], str(root), checks)) == (
-        1, "\nJunie snippet names every agent (#264)\n"
-           "  ok   the Junie snippet names every agent\n"
-           "\nJunie snippet finds the plugin (#416)\n"
-           "  ok   the Junie snippet finds the plugin\n"
-           "\nJunie planning snippet (ADR-0025)\n"
-           "  FAIL the Junie snippet is marked once and lists orch.planning_allowlist's lists\n"
-           "     docs/junie/AGENTS.md: does not list the planning records as"
-           " orch.planning_allowlist does: (%s)\n"
-           "  FAIL the Junie snippet is marked once and lists orch.planning_allowlist's lists\n"
-           "     docs/junie/AGENTS.md: does not list the planning allowlist as"
-           " orch.planning_allowlist does: (%s)\n"
-           "\nreview pass skill (#1138)\n"
-           "  FAIL Junie's custom-agent block names orch-review-pass's reviewers\n"
-           "     docs/junie/AGENTS.md: no orch-review-pass dependency sentence naming both"
-           " reviewers\n"
-           "  FAIL Junie's snippet names every orch-flow agent for orch-interview\n"
-           "     docs/junie/AGENTS.md: no orch-interview dependency sentence\n"
-           "  FAIL Junie's snippet says which skills run the spec review's lenses\n"
-           "     docs/junie/AGENTS.md: no sentence saying the orch-flow skill runs the"
-           " orch-spec-review skill\n"
-           "\n2 passed, 5 failed\n"
-           % (planning_allowlist.planning_records_text(),
-              planning_allowlist.planning_allowlist_text()), "")

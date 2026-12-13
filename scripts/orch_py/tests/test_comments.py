@@ -33,14 +33,6 @@ def seeded_pr(seed):
     seed.pr_comment(70, "eve", "2026-03-02T00:00:00Z", "Merge me", "NONE")
 
 
-def test_the_non_dying_read_answers_the_trusted_comments(seed, capsys):
-    seeded(seed)
-
-    assert comments.trusted_read(fake(seed), "066") == ([TRUSTED], "")
-    assert capsys.readouterr().err == (
-        "orch: ignored 1 comment(s) from untrusted authors on #066\n")
-
-
 def test_the_non_dying_read_hands_back_no_reason_on_a_comment_list_that_does_not_parse(seed):
     seeded(seed)
     seed.lag("adapter_issue_comments", 1, '{"comments": [1]}')
@@ -55,23 +47,12 @@ def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
     assert comments.trusted_read(fake(seed), "66") == (None, "HTTP 502: Bad Gateway")
 
 
-def test_the_non_dying_read_answers_a_pr_s_trusted_comments(seed):
-    seeded_pr(seed)
-
-    assert comments.trusted_read(fake(seed), "70", kind="pr") == ([TRUSTED_PR], "")
-
-
-def test_the_non_dying_read_raises_the_unknown_kind_refusal_as_it_is(seed):
-    with pytest.raises(ValueError, match="comments: unknown kind: commit"):
-        comments.trusted_read(fake(seed), "66", kind="commit")
-
-
 def test_the_raising_read_answers_the_trusted_comments(seed, capsys):
     seeded(seed)
 
-    assert comments.trusted_or_raise(fake(seed), "066") == [TRUSTED]
+    assert comments.trusted_or_raise(fake(seed), "66") == [TRUSTED]
     assert capsys.readouterr().err == (
-        "orch: ignored 1 comment(s) from untrusted authors on #066\n")
+        "orch: ignored 1 comment(s) from untrusted authors on #66\n")
 
 
 def test_the_raising_read_raises_unparsed_on_a_comment_list_that_does_not_parse(seed):

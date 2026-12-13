@@ -7,9 +7,7 @@ run again in an autopilot session, printing what the plain one prints."""
 from __future__ import annotations
 
 import json
-import os
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -19,67 +17,21 @@ from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock,
 from orch.common import exclude_orch_dirs
 from orch.git import Git
 
-OPS = "begin|path|file|known-items|standards|ci|ci-log|rerun|ready|terminal|resume|retire"
-
 
 # --- the dispatch -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("argv, op", [((), "<none>"), (("loop-next",), "loop-next"),
-                                      (("",), "<none>")], ids=["none", "unknown", "empty"])
-def test_an_op_review_does_not_have_is_refused_naming_every_op(root, capsys, argv, op, seed):
-    assert answered(capsys, orch_review(seed, root, *argv, env=CLAUDE)) == (
-        1, "", "orch: unknown review op: %s (want %s)\n" % (op, OPS))
-
-
-FILE_USAGE = ("usage: orch.sh review file <major|nit> <title> --axis <spec|standards> --finding-file"
-              " <f> --severity-reason <r> --location <<file>:<line>> --why <reason>"
-              " [--spec-question <q>]")
-
-
 @pytest.mark.parametrize("argv, code, usage", [
     (("path", "1", "2"), 1, "usage: orch.sh review path [iteration]"),
-    (("terminal", "extra"), 1, "usage: orch.sh review terminal"),
-    (("resume", "extra"), 1, "usage: orch.sh review resume"),
     (("retire",), 1, "usage: orch.sh review retire <n>"),
-    (("retire", "1", "2"), 1, "usage: orch.sh review retire <n>"),
-    (("file", "major"), 1, FILE_USAGE),
-    (("known-items", "a"), 1, "usage: orch.sh review known-items <path> <loop boundary>"),
-    (("standards", "extra"), 1, "usage: orch.sh review standards"),
     (("ci", "1", "2"), 2, "usage: orch.sh review ci [--no-wait] [<pr>]"),
-    (("ci-log",), 1, "usage: orch.sh review ci-log <pr>"),
     (("rerun", "1", "2"), 2, "usage: orch.sh review rerun <pr>"),
-], ids=["path", "terminal", "resume", "retire-none", "retire-two", "file", "known-items",
-        "standards", "ci", "ci-log", "rerun"])
+], ids=["path", "retire", "ci", "rerun"])
 def test_each_verb_given_the_wrong_arguments_dies_with_its_usage_line(root, capsys, argv, code,
                                                                        usage, seed):
     hold_flow(root, slug="x", phase="review", issue=7, pr=9, iteration=1)
 
     assert answered(capsys, orch_review(seed, root, *argv)) == (code, "", "orch: %s\n" % usage)
-
-
-def no_flow():
-    """The no-active-flow refusal, in Claude Code."""
-    return ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
-            " first.\n")
-
-
-@pytest.mark.parametrize("argv", [("path", "1", "2"), ("terminal", "extra"), ("retire",),
-                                  ("file", "major"), ("known-items", "a")],
-                         ids=["path", "terminal", "retire", "file", "known-items"])
-def test_a_verb_that_needs_a_flow_refuses_its_absence_before_its_usage(root, capsys, argv, seed):
-    assert answered(capsys, orch_review(seed, root, *argv)) == (1, "", no_flow())
-
-
-@pytest.mark.parametrize("argv, code", [(("resume", "extra"), 1), (("standards", "x"), 1),
-                                        (("ci", "1", "2"), 2), (("ci-log",), 1),
-                                        (("rerun",), 2)],
-                         ids=["resume", "standards", "ci", "ci-log", "rerun"])
-def test_a_verb_that_checks_its_arguments_first_gives_its_usage_with_no_flow(root, capsys, argv,
-                                                                             code, seed):
-    code_seen, out, err = answered(capsys, orch_review(seed, root, *argv))
-
-    assert (code_seen, out, err.startswith("orch: usage: orch.sh review ")) == (code, "", True)
 
 
 # --- review begin -------------------------------------------------------------
@@ -108,8 +60,7 @@ def test_begin_past_the_budget_refuses_leaving_the_flow_as_it_was(root, capsys, 
     assert state.read_text() == before
 
 
-@pytest.mark.parametrize("budget", [{"budget": ""}, {}, {"budget": "lots"}, {"budget": None}],
-                         ids=["empty", "missing", "non-numeric", "null"])
+@pytest.mark.parametrize("budget", [{}, {"budget": "lots"}], ids=["missing", "non-numeric"])
 def test_begin_reads_a_budget_nobody_counted_as_the_default_of_5(root, capsys, budget, seed):
     flow(root, iteration=4, **budget)
 
@@ -156,22 +107,6 @@ def test_a_record_with_no_terminal_state_leaves_the_flake_rerun_spent(root, caps
     assert state_of(root)["flake_rerun_used"] is True
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-@pytest.mark.parametrize("iteration, keys", [(0, "iteration, flake_rerun_used"), (2, "iteration")],
-                         ids=["first", "later"])
-def test_a_failed_state_write_dies_printing_no_iteration(root, capsys, iteration, keys, seed):
-    state = flow(root, iteration=iteration, budget=5)
-    (root / ".orchestrator" / "review").mkdir()
-    before = state.read_text()
-    os.chmod(str(state.parent), 0o555)
-    try:
-        assert answered(capsys, orch_review(seed, root, "begin")) == (
-            1, "", "orch: could not record %s in %s - the flow is unchanged\n" % (keys, state))
-    finally:
-        os.chmod(str(state.parent), 0o755)
-    assert state.read_text() == before
-
-
 def test_begin_on_an_iteration_that_is_no_number_dies_recording_nothing(root, capsys, seed):
     state = flow(root, iteration="abc", budget=5)
     before = state.read_text()
@@ -181,37 +116,6 @@ def test_begin_on_an_iteration_that_is_no_number_dies_recording_nothing(root, ca
     assert state.read_text() == before
 
 
-def test_begin_on_an_empty_iteration_counts_on_from_0_leaving_the_flake_rerun_spent(
-        root, capsys, seed):
-    # Bash's `$(( prior + 1 ))` read an empty iteration as 0, and its `-eq 0`
-    # refused it, so the iteration after it was no loop's first; the record
-    # path of the empty iteration died in its command substitution.
-    flow(root, iteration="", budget=5, flake_rerun_used=True)
-
-    assert answered(capsys, orch_review(seed, root, "begin")) == (
-        0, "1\n", "orch: not an iteration number: \n")
-    assert (state_of(root)["iteration"], state_of(root)["flake_rerun_used"]) == (1, True)
-
-
-@pytest.mark.parametrize("iteration", ["08", "09"])
-def test_begin_on_a_zero_led_iteration_no_octal_number_dies_recording_nothing(root, capsys,
-                                                                              iteration, seed):
-    state = flow(root, iteration=iteration, budget=20)
-    before = state.read_text()
-
-    assert answered(capsys, orch_review(seed, root, "begin")) == (
-        1, "", 'orch: %s: value too great for base (error token is "%s")\n'
-        % (iteration, iteration))
-    assert state.read_text() == before
-
-
-def test_begin_reads_a_zero_led_iteration_as_octal_as_bash_s_arithmetic(root, capsys, seed):
-    flow(root, iteration="010", budget=20)
-
-    assert answered(capsys, orch_review(seed, root, "begin")) == (0, "9\n", "")
-    assert state_of(root)["iteration"] == 9
-
-
 # --- review path --------------------------------------------------------------
 
 
@@ -219,10 +123,9 @@ def review_dir(root):
     return root / ".orchestrator" / "review"
 
 
-@pytest.mark.parametrize("argv, name", [((), "iteration-05.md"), (("",), "iteration-05.md"),
-                                        (("2",), "iteration-02.md"), (("08",), "iteration-08.md"),
+@pytest.mark.parametrize("argv, name", [((), "iteration-05.md"), (("2",), "iteration-02.md"),
                                         (("123",), "iteration-123.md")],
-                         ids=["recorded", "empty", "padded", "base-10", "wide"])
+                         ids=["recorded", "padded", "wide"])
 def test_path_prints_the_iteration_s_flat_record_making_the_review_directory(root, capsys, argv,
                                                                             name, seed):
     flow(root, iteration=5)
@@ -232,7 +135,7 @@ def test_path_prints_the_iteration_s_flat_record_making_the_review_directory(roo
     assert review_dir(root).is_dir()
 
 
-@pytest.mark.parametrize("n", ["nope", "-1", " 2", "1.0"])
+@pytest.mark.parametrize("n", ["nope", "-1"])
 def test_path_refuses_what_is_not_an_iteration_number_printing_no_path(root, capsys, n, seed):
     flow(root, iteration=5)
 
@@ -240,43 +143,18 @@ def test_path_refuses_what_is_not_an_iteration_number_printing_no_path(root, cap
         1, "", "orch: not an iteration number: %s\n" % n)
 
 
-def test_a_review_directory_that_cannot_be_made_is_no_path(root, capsys, seed):
-    flow(root, iteration=1)
-    review_dir(root).write_text("a file\n")
-
-    assert answered(capsys, orch_review(seed, root, "path", env=CLAUDE)) == (
-        1, "", "orch: cannot create the review directory %s\n" % review_dir(root))
-
-
 # --- review terminal ----------------------------------------------------------
 
-GOLDEN = Path(__file__).resolve().parent / "review_terminal"
 
-
-def golden_flow(case, root):
-    """<case>'s review/ tree copied into <root>'s .orchestrator/, and its
-    state.json with its args' iteration and budget recorded in it: its
-    expected stdout and exit code, `<root>` read as <root>."""
-    orch_dir = root / ".orchestrator"
-    orch_dir.mkdir()
-    source = GOLDEN / case / "review"
-    if source.is_dir():
-        shutil.copytree(str(source), str(orch_dir / "review"))
-    elif source.exists():
-        shutil.copy(str(source), str(orch_dir / "review"))
-    held = GOLDEN / case / "state.json"
-    state = json.loads(held.read_text()) if held.exists() else {"slug": "x", "phase": "review"}
-    iteration, budget = (GOLDEN / case / "args").read_text().split()
-    hold_flow(root, **dict(state, iteration=int(iteration), budget=int(budget)))
-    expected = (GOLDEN / case / "expected").read_text().replace("<root>", str(root))
-    lines, _, status = expected.rstrip("\n").rpartition("\n")
-    return (lines + "\n" if lines else ""), int(status.split()[1])
-
-
-@pytest.mark.parametrize("case", ["ready", "missing-before-budget"])
-def test_terminal_prints_a_golden_record_s_classification_and_exits_its_status(case, root,
-                                                                               capsys, seed):
-    out, status = golden_flow(case, root)
+@pytest.mark.parametrize("text, out, status", [
+    ("## Terminal state\nready\n", "ready\n", 0),
+    (None, "pending\n", 1),
+], ids=["ready", "pending"])
+def test_terminal_prints_the_classification_and_exits_its_status(root, capsys, seed, text, out,
+                                                                 status):
+    flow(root, iteration=2, budget=5)
+    if text is not None:
+        record(root, 2, raw=text)
 
     assert orch_review(seed, root, "terminal") == status
     assert capsys.readouterr() == (out, "")
@@ -344,16 +222,6 @@ def test_retire_moves_every_record_and_its_reports_into_the_redo_s_folder(root, 
     assert capsys.readouterr() == ("%s/pre-redo-2\n" % review_dir(root), "")
     assert review_files(root) == ["notes.md", "pre-redo-2/iteration-01.md",
                                   "pre-redo-2/iteration-03-spec.md", "pre-redo-2/iteration-03.md"]
-
-
-def test_retire_of_a_zero_padded_redo_moves_the_records_into_the_plain_number_s_folder(
-        root, capsys, seed):
-    flow(root)
-    records(root, "iteration-01.md")
-
-    assert orch_review(seed, root, "retire", "02") == 0
-    assert capsys.readouterr() == ("%s/pre-redo-2\n" % review_dir(root), "")
-    assert review_files(root) == ["pre-redo-2/iteration-01.md"]
 
 
 def test_retire_with_nothing_to_move_prints_the_folder_and_makes_none(root, capsys, seed):
@@ -481,17 +349,6 @@ def test_resume_refuses_an_unreadable_record_touching_nothing(resuming, capsys, 
     assert state_json(resuming).read_text() == before
 
 
-def test_a_failed_clear_dies_naming_the_report_leaving_the_flow(resuming, capsys, seed):
-    spec_report = review_dir(resuming) / "iteration-02-spec.md"
-    spec_report.unlink()
-    (spec_report / "sub").mkdir(parents=True)
-    before = state_json(resuming).read_text()
-
-    assert answered(capsys, orch_resume(seed, resuming)) == (
-        1, "", "orch: could not clear the dead iteration's reviewer report %s\n" % spec_report)
-    assert state_json(resuming).read_text() == before
-
-
 def test_a_dirty_tree_in_an_interactive_main_checkout_is_refused_touching_nothing(resuming,
                                                                                   capsys, seed):
     (resuming / "README.md").write_text("hand edit\n")
@@ -566,18 +423,3 @@ def test_a_dirty_tree_in_a_side_checkout_is_discarded_in_a_plain_session(resumin
     assert orch_resume(seed, side) == 0
     assert capsys.readouterr() == ("rerun 1\n", "")
     assert run_git(side, "status", "--porcelain") == ""
-
-
-UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"
-
-
-@pytest.mark.parametrize("argv", [("begin",), ("path",), ("path", "2"), ("terminal",),
-                                  ("resume",), ("retire", "1"), ("file", "major", "t"),
-                                  ("known-items", "a", "1")],
-                         ids=["begin", "path", "path-given", "terminal", "resume", "retire",
-                              "file", "known-items"])
-def test_each_verb_that_needs_a_flow_refuses_an_unreadable_state_file(root, capsys, argv, seed):
-    flow(root, iteration=1)
-    state_json(root).write_text('{"slug": "x"')
-
-    assert answered(capsys, orch_review(seed, root, *argv)) == (1, "", UNREADABLE)

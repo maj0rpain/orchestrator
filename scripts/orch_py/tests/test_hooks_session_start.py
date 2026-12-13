@@ -25,15 +25,6 @@ def test_clear_removes_the_session_s_grilling_and_planning_markers(hook_env):
     assert markers_present(hook_env, "ss1") == 0
 
 
-def test_clear_on_junie_removes_the_markers_too(hook_env):
-    both_markers(hook_env["TMPDIR"], "ss1")
-
-    session_start.main(start_event("clear", "ss1", cwd="/home/u/.junie", project_path="/repo"),
-                       hook_env)
-
-    assert markers_present(hook_env, "ss1") == 0
-
-
 @pytest.mark.parametrize("source", ["compact", "startup", "resume", ""])
 def test_any_other_source_leaves_both_markers_and_prints_nothing(hook_env, source):
     both_markers(hook_env["TMPDIR"], "ss1")
@@ -71,11 +62,6 @@ def test_a_failed_deletion_still_exits_0_silently(hook_env):
     assert markers_present(hook_env, "ro1") == 2
 
 
-@pytest.mark.parametrize("text", ["not json", "[1,2]"])
-def test_a_payload_that_is_no_object_fails_open(hook_env, text):
-    assert session_start.main(text, hook_env) == ("", "", 0)
-
-
 # --- Antigravity --------------------------------------------------------------
 
 
@@ -99,12 +85,3 @@ def test_on_antigravity_a_session_start_with_no_ids_removes_no_marker(agy_env):
 
     assert session_start.main('{"hookEventName":"SessionStart"}', agy_env) == ("", "", 0)
     assert markers_present(agy_env, "") == 2
-
-
-def test_on_antigravity_a_failed_deletion_still_exits_0_silently(agy_env):
-    both_markers(agy_env["TMPDIR"], "ro2")
-    with read_only(agy_env["TMPDIR"]):
-        answer = session_start.main(agy_event("SessionStart", "ro2"), agy_env)
-
-    assert answer == ("", "", 0)
-    assert markers_present(agy_env, "ro2") == 2

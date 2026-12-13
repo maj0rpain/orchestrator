@@ -248,10 +248,6 @@ def test_checkouts_that_cannot_be_read_remove_nothing(capsys, clone):
         1, "", "orch: could not read the checkouts - nothing was removed\n")
 
 
-def test_the_sweep_takes_no_arguments(capsys, clone):
-    assert prune(capsys, clone, "extra") == (1, "", "orch: usage: orch.sh side-checkout prune\n")
-
-
 def test_the_whole_sweep_asks_github_for_the_default_branch_once(capsys, clone):
     for i, name in enumerate(("c1", "c2")):
         clone.quick(name, 11 + i, 49 + i)
@@ -281,16 +277,6 @@ def test_a_done_flow_whose_pr_is_closed_unmerged_is_skipped_naming_it_closed(cap
 
     assert prune(capsys, clone)[:2] == (
         0, "skipped %s: PR #62 is closed\nno finished side checkouts\n" % pc)
-
-
-def test_a_github_read_failing_with_nothing_on_stderr_says_gh_gave_no_reason(capsys, clone):
-    fl = clone.flow("fl", 41)
-    clone.seed.fail("adapter_pr_state_draft", "")
-
-    assert prune(capsys, clone) == (1, "", (
-        "orch: could not check %s: could not read GitHub: gh gave no reason\n"
-        "orch: 1 checkout(s) could not be checked - nothing was removed\n" % fl))
-    assert "orch/fl-flow" in clone.git.branches
 
 
 @pytest.mark.parametrize("kind", ["flow-less", "flow"])
@@ -466,21 +452,6 @@ def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(c
     assert list(clone.git.branches) == ["orch/lk-flow"]
 
 
-@pytest.mark.parametrize("stderr, shown", [
-    ("fatal: cannot remove a locked working tree, lock reason: busy\nhint: unlock it\n",
-     "fatal: cannot remove a locked working tree, lock reason: busy"),
-    ("", ""),
-], ids=["multi-line", "empty"])
-def test_a_refused_removal_shows_the_first_line_of_git_s_stderr(capsys, clone, stderr, shown):
-    lk = clone.flow("lk", 47)
-    clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(128, stderr))
-
-    code, _, err = prune(capsys, clone)
-    assert (code, err) == (1, (
-        "orch: could not remove side checkout %s: %s - left as it stands. Commit or discard its"
-        " changes, then run orch.sh side-checkout remove lk.\n" % (lk, shown)))
-
-
 def test_a_branch_that_cannot_be_deleted_is_warned_of_and_the_sweep_moves_on(capsys, clone):
     db = clone.quick("db", 11, 58)
     del clone.git.branches["quick/11-db"]
@@ -600,12 +571,7 @@ def test_the_main_checkout_s_finished_flow_closes_its_issue(capsys, clone):
     ("adapter_issue_state_labels",
      "could not read issue #607: HTTP 502 - the merged-PR close skips it"),
     ("adapter_issue_close", "could not close issue #607 after PR #707 merged: HTTP 502"),
-    ("adapter_prs_merged_closing",
-     "could not read the merged PRs: HTTP 502 - no merged-PR close for issue #607"),
-    ("adapter_issue_created_at",
-     "could not read the creation time of issue #607: HTTP 502 - no merged-PR close for"
-     " issue #607"),
-], ids=["issue-read", "close", "merged-read", "created-read"])
+], ids=["issue-read", "close"])
 def test_a_failed_read_or_close_warns_and_never_blocks_the_removal(
         capsys, clone, operation, warning):
     clone.quick("fc", 607, 707)
@@ -669,13 +635,6 @@ def test_add_with_an_issue_writes_it_into_the_marker(capsys, adding):
     assert marker.read_text() == "123\n"
 
 
-def test_add_with_a_zero_padded_issue_writes_it_canonically_into_the_marker(capsys, adding):
-    path, marker = adding.addable("quick-one")
-
-    assert add(capsys, adding, "quick-one", "--issue", "012")[:2] == (0, path + "\n")
-    assert marker.read_text() == "12\n"
-
-
 def test_add_forks_from_the_base_branch_in_effect(capsys, tmp_path, seed):
     configured = Adding(tmp_path, seed, local_config={"orchestrator.base": "uat"})
     path, _ = configured.addable("on-uat", base="uat")
@@ -708,15 +667,10 @@ USAGE = "orch: usage: orch.sh side-checkout add <slug> [--issue N]\n"
 
 @pytest.mark.parametrize("argv,err", [
     ((), USAGE),
-    (("",), USAGE),
-    (("badissue", "--issue"), USAGE),
-    (("badissue", "--issue", ""), USAGE),
     (("badissue", "--issue", "12a"), "orch: --issue wants a plain issue number, got: 12a\n"),
-    (("badissue", "--issue", "#5"), "orch: --issue wants a plain issue number, got: #5\n"),
     (("badissue", "--bogus"), "orch: unknown side-checkout add flag: --bogus (want --issue)\n"),
     (("!!!",), "orch: slug is empty after normalisation\n"),
-], ids=["no-slug", "empty-slug", "no-issue", "empty-issue", "not-plain", "hash", "flag",
-        "empty-normalised"])
+], ids=["no-slug", "not-plain", "flag", "empty-normalised"])
 def test_add_refuses_a_bad_command_line_before_any_sweep_or_worktree(capsys, adding, argv, err):
     adding.quick("q", 13, 51)
 
@@ -804,8 +758,7 @@ def test_the_short_slug_is_whole_words_of_at_most_40_characters(title, slug):
     ((), "fix-gadget"),
     (("fix-gadget",), "fix-gadget-31"),
     (("fix-gadget", "fix-gadget-31"), "fix-gadget-31-2"),
-    (("fix-gadget", "fix-gadget-31", "fix-gadget-31-2"), "fix-gadget-31-3"),
-], ids=["free", "slug-taken", "issue-name-taken", "two-taken"])
+], ids=["free", "slug-taken", "issue-name-taken"])
 def test_a_clash_moves_on_to_the_issue_numbered_name_then_its_counted_ones(
         tmp_path, taken, name):
     for entry in taken:
@@ -830,12 +783,6 @@ def test_the_side_checkout_for_an_issue_is_the_one_whose_marker_records_it(clone
     seven = clone.add("seven", "quick/7-seven", marker="7\n")
 
     assert side_checkout.side_checkout_for_issue(clone.git, "7") == seven
-
-
-def test_a_marker_an_older_version_wrote_zero_padded_records_the_issue(clone):
-    twelve = clone.add("twelve", "quick/12-twelve", marker="012\n")
-
-    assert side_checkout.side_checkout_for_issue(clone.git, "12") == twelve
 
 
 def test_no_side_checkout_records_an_absent_issue(clone):

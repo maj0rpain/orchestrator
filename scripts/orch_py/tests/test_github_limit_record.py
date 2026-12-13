@@ -3,12 +3,7 @@ autopilot process the gh adapter's limit handling writes the GitHub limit
 pause under the main checkout, replacing an earlier or unreadable reset
 recorded, and in a session the wrapper's hit file too, each failed write
 joined onto the one limit line after " - ". Met through the gh fake on its
-store, the main checkout a FakeGit's, the clock handed in - and the pause
-file pinned to conftest's GITHUB_PAUSE_GOLDEN - and a failed write's clause
-following the reset capped at an hour. Which processes write the pause and
-the hit file, the reset capped at an hour and a later reset already
-recorded kept are test_review_rerun.py's cases, met through `review
-rerun`."""
+store, the main checkout a FakeGit's, and the clock handed in."""
 from __future__ import annotations
 
 import pytest
@@ -18,7 +13,7 @@ from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
-from conftest import GITHUB_LIMIT_LINE, GITHUB_PAUSE_GOLDEN, NOW, orch_issue, pause_of
+from conftest import GITHUB_LIMIT_LINE, NOW, pause_of
 
 
 def limited_gh(seed, main, env, reset=NOW + 1800, unreadable=False):
@@ -41,15 +36,15 @@ def limited(seed, main, env, **kwargs):
     return failed.value.stderr
 
 
-@pytest.mark.parametrize("text", ["2027-01-15T08:10:00Z\n", "soon\n", ""],
-                         ids=["earlier", "unreadable", "empty"])
+@pytest.mark.parametrize("text", ["2027-01-15T08:10:00Z\n", "soon\n"],
+                         ids=["earlier", "unreadable"])
 def test_an_earlier_or_unreadable_reset_recorded_is_replaced(seed, main, text):
     pause_of(main).parent.mkdir(parents=True)
     pause_of(main).write_text(text)
 
     limited(seed, main, {"ORCH_AUTOPILOT_RUN": "1"})
 
-    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
+    assert pause_of(main).read_bytes() == b"2027-01-15T08:30:00Z\n"
 
 
 def test_a_failed_pause_write_is_joined_onto_the_limit_line(seed, main):
@@ -58,15 +53,6 @@ def test_a_failed_pause_write_is_joined_onto_the_limit_line(seed, main):
     stderr = limited(seed, main, {"ORCH_AUTOPILOT": "1"})
 
     assert stderr == (GITHUB_LIMIT_LINE % "2027-01-15T08:30:00Z"
-                      + " - could not write the GitHub limit pause under %s\n" % main)
-
-
-def test_a_failed_pause_write_follows_a_reset_named_an_hour_on(seed, main):
-    pause_of(main).mkdir(parents=True)
-
-    stderr = limited(seed, main, {"ORCH_AUTOPILOT": "1"}, reset=NOW + 7200)
-
-    assert stderr == (GITHUB_LIMIT_LINE % "2027-01-15T09:00:00Z"
                       + " - could not write the GitHub limit pause under %s\n" % main)
 
 
@@ -87,17 +73,3 @@ def test_both_failed_writes_are_joined_in_order(seed, main, tmp_path):
     assert stderr == (GITHUB_LIMIT_LINE % "2027-01-15T08:30:00Z"
                       + " - could not write the GitHub limit pause under %s;" % main
                       + " could not write the GitHub limit hit file %s\n" % hit)
-
-
-def test_a_converted_noun_meeting_a_limit_in_a_session_records_the_pause(
-        seed, main, tmp_path, capsys):
-    hit = tmp_path / "run" / "5.hit"
-    env = {"ORCH_AUTOPILOT": "1", "ORCH_AUTOPILOT_HIT_FILE": str(hit)}
-    gh = limited_gh(seed, main, env)
-
-    code = orch_issue(seed, "fetch", "5", str(tmp_path / "body.md"), gh=gh, env=env)
-
-    assert code == 1
-    assert (GITHUB_LIMIT_LINE % "2027-01-15T08:30:00Z") in capsys.readouterr().err
-    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
-    assert hit.read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()

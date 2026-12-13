@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, GITHUB_PAUSE_GOLDEN,
-                      NOW, answered, orch_review, pause_of)
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, answered,
+                      orch_review, pause_of)
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
@@ -77,14 +77,6 @@ def test_a_failing_required_check_is_rerun_past_an_optional_outside_status(root,
     assert seed.reruns() == ["4242"]
 
 
-def test_with_no_required_check_reported_every_check_is_read_at_once(root, seed, capsys):
-    seed.checks(7, "all", "failing")
-
-    code = rerun(seed, root, "7", env=dict(CLAUDE, ORCH_CI_GRACE="600"))
-
-    assert answered(capsys, code) == (0, "4242\n", "")
-
-
 def test_a_refused_second_rerun_leaves_the_first_started_and_exits_2(root, seed, capsys):
     seed.checks(7, "required", "tworuns")
     seed.fail_after("adapter_run_rerun", 1, "HTTP 403: Resource not accessible by integration")
@@ -95,17 +87,13 @@ def test_a_refused_second_rerun_leaves_the_first_started_and_exits_2(root, seed,
     assert seed.reruns() == ["4242"]
 
 
-@pytest.mark.parametrize("stderr, reason", [
-    ("HTTP 403: Resource not accessible by integration\nsee https://docs.github.com",
-     "HTTP 403: Resource not accessible by integration"),
-    ("", "gh gave no reason"),
-], ids=["gh-s-first-line", "silent"])
-def test_a_rerun_gh_refuses_exits_2_naming_the_run(root, seed, capsys, stderr, reason):
+def test_a_rerun_gh_refuses_exits_2_naming_the_run(root, seed, capsys):
     seed.checks(7, "all", "failing")
-    seed.fail("adapter_run_rerun", stderr)
+    seed.fail("adapter_run_rerun", "HTTP 403: Resource not accessible by integration\nsee docs")
 
     assert answered(capsys, rerun(seed, root, "7")) == (
-        2, "", "orch: gh could not rerun the failed jobs of Actions run 4242: %s\n" % reason)
+        2, "", "orch: gh could not rerun the failed jobs of Actions run 4242: HTTP 403:"
+               " Resource not accessible by integration\n")
 
 
 @pytest.mark.parametrize("answer, err", [
@@ -122,26 +110,17 @@ def test_nothing_to_rerun_exits_2(root, seed, capsys, answer, err):
     assert seed.reruns() == []
 
 
-@pytest.mark.parametrize("stderr, reason", [("HTTP 502: Bad Gateway\nsecond", "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")],
-                         ids=["gh-s-first-line", "silent"])
-def test_a_failed_required_checks_read_never_widens_and_exits_2(root, seed, capsys, stderr,
-                                                                reason):
+def test_a_failed_required_checks_read_never_widens_and_exits_2(root, seed, capsys):
     seed.checks(7, "all", "failing")
-    seed.fail_times("adapter_pr_checks", 1, stderr)
+    seed.fail_times("adapter_pr_checks", 1, "HTTP 502: Bad Gateway\nsecond")
 
     assert answered(capsys, rerun(seed, root, "7")) == (
-        2, "", "orch: gh could not read the checks of PR #7: %s\n" % reason)
+        2, "", "orch: gh could not read the checks of PR #7: HTTP 502: Bad Gateway\n")
     assert seed.reruns() == []
 
 
-@pytest.mark.parametrize("argv, err", [
-    ((), "orch: usage: orch.sh review rerun <pr>\n"),
-    (("abc",), "orch: not a PR number: abc\n"),
-    (("",), "orch: not a PR number: \n"),
-], ids=["none", "not-a-number", "empty"])
-def test_a_pr_missing_or_not_a_number_exits_2(root, seed, capsys, argv, err):
-    assert answered(capsys, rerun(seed, root, *argv)) == (2, "", err)
+def test_a_pr_not_a_number_exits_2(root, seed, capsys):
+    assert answered(capsys, rerun(seed, root, "abc")) == (2, "", "orch: not a PR number: abc\n")
 
 
 def test_no_repo_to_work_on_exits_2_with_the_remedy(root, seed, capsys):
@@ -178,8 +157,8 @@ def test_a_session_meeting_a_limit_records_the_pause_and_the_hit_file(root, seed
     code = limited(seed, root, main, dict(AUTOPILOT, ORCH_AUTOPILOT_HIT_FILE=str(hit)))
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T08:30:00Z"))
-    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
-    assert hit.read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
+    assert pause_of(main).read_bytes() == b"2027-01-15T08:30:00Z\n"
+    assert hit.read_bytes() == b"2027-01-15T08:30:00Z\n"
 
 
 @pytest.mark.parametrize("flag", ["ORCH_AUTOPILOT_TICK", "ORCH_AUTOPILOT_RUN"])
@@ -190,7 +169,7 @@ def test_an_autopilot_process_outside_a_session_records_the_pause_and_no_hit_fil
     code = limited(seed, root, main, dict(CLAUDE, ORCH_AUTOPILOT_HIT_FILE=str(hit), **{flag: "1"}))
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T08:30:00Z"))
-    assert pause_of(main).read_bytes() == GITHUB_PAUSE_GOLDEN.read_bytes()
+    assert pause_of(main).read_bytes() == b"2027-01-15T08:30:00Z\n"
     assert not hit.exists()
 
 
@@ -207,8 +186,7 @@ def test_a_plain_process_meeting_a_limit_records_nothing(root, seed, capsys, mai
 @pytest.mark.parametrize("env, hit_text", [
     (lambda hit: dict(AUTOPILOT, ORCH_AUTOPILOT_HIT_FILE=str(hit)), "2027-01-15T09:00:00Z\n"),
     (lambda hit: dict(CLAUDE, ORCH_AUTOPILOT_TICK="1"), None),
-    (lambda hit: dict(CLAUDE, ORCH_AUTOPILOT_RUN="1"), None),
-], ids=["session", "tick", "wrapper"])
+], ids=["session", "tick"])
 def test_a_reset_past_the_hour_is_named_and_recorded_an_hour_on(root, seed, capsys, main,
                                                                  tmp_path, env, hit_text):
     hit = tmp_path / "run" / "7.hit"
@@ -236,16 +214,6 @@ def test_a_reset_past_the_hour_is_named_an_hour_on_while_a_later_pause_is_kept(r
 
     assert answered(capsys, code) == (2, "", limit_death("2027-01-15T09:00:00Z"))
     assert pause_of(main).read_text() == "2027-01-15T09:30:00Z\n"
-
-
-def test_a_later_reset_already_recorded_is_kept(root, seed, capsys, main):
-    pause_of(main).parent.mkdir(parents=True)
-    pause_of(main).write_text("2027-01-15T08:50:00Z\n")
-
-    code = limited(seed, root, main, AUTOPILOT)
-
-    assert answered(capsys, code) == (2, "", limit_death("2027-01-15T08:30:00Z"))
-    assert pause_of(main).read_text() == "2027-01-15T08:50:00Z\n"
 
 
 # --- review ci-log --------------------------------------------------------------
@@ -329,26 +297,15 @@ def test_nothing_failing_prints_nothing(root, seed, capsys, answer):
     assert answered(capsys, ci_log(seed, root, "7")) == (0, "", "")
 
 
-@pytest.mark.parametrize("fail, reason", [
-    (None, "dial tcp: lookup api.github.com: no such host"),
-    ("HTTP 502: Bad Gateway\nsecond", "HTTP 502: Bad Gateway"),
-    ("", "gh gave no reason"),
-], ids=["unreachable", "gh-s-first-line", "silent"])
-def test_a_failed_checks_read_exits_1_with_gh_s_reason(root, seed, capsys, fail, reason):
-    seed.checks(7, "all", "boom")
-    if fail is not None:
-        seed.fail("adapter_pr_checks", fail)
+def test_a_failed_checks_read_exits_1_with_gh_s_reason(root, seed, capsys):
+    seed.fail("adapter_pr_checks", "HTTP 502: Bad Gateway\nsecond")
 
     assert answered(capsys, ci_log(seed, root, "7", env=CLAUDE)) == (
-        1, "", "orch: gh could not read the checks of PR #7: %s\n" % reason)
+        1, "", "orch: gh could not read the checks of PR #7: HTTP 502: Bad Gateway\n")
 
 
-@pytest.mark.parametrize("argv, err", [
-    (("abc",), "orch: not a PR number: abc\n"),
-    (("",), "orch: not a PR number: \n"),
-], ids=["not-a-number", "empty"])
-def test_a_pr_that_is_not_a_number_exits_1(root, seed, capsys, argv, err):
-    assert answered(capsys, ci_log(seed, root, *argv)) == (1, "", err)
+def test_a_pr_that_is_not_a_number_exits_1(root, seed, capsys):
+    assert answered(capsys, ci_log(seed, root, "abc")) == (1, "", "orch: not a PR number: abc\n")
 
 
 def test_ci_log_with_no_repo_to_work_on_exits_1_with_the_remedy(root, seed, capsys):

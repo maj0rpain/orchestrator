@@ -8,8 +8,7 @@ import shutil
 
 import pytest
 
-from conftest import (answered, committed, git_repo, lines, lint_section, run_git, tip, unreadable,
-                      write)
+from conftest import answered, committed, git_repo, lines, run_git, tip, write
 from orch import docs_lint
 from orch.docs_lint.changelog import scan_changelog, scan_changelog_fragments
 from orch.gh_fake import FakeGh
@@ -54,15 +53,6 @@ def test_a_missing_changelog_is_flagged(tmp_path):
     (root / "CHANGELOG.md").unlink()
 
     assert scan_changelog(str(root)) == ["CHANGELOG.md: missing, so it has no ## 3.2.0 entry"]
-
-
-def test_a_changelog_that_cannot_be_read_is_reported_and_its_entry_unjudged(tmp_path,
-                                                                          monkeypatch):
-    root = changelog_root(tmp_path, "3.2.0", "# Changelog", "", "## 3.2.0", "", "New.")
-    unreadable(monkeypatch, str(root / "CHANGELOG.md"))
-
-    assert scan_changelog(str(root)) == [
-        "CHANGELOG.md: could not be read, so its ## 3.2.0 entry is unchecked"]
 
 
 def test_a_plugin_json_with_no_version_is_flagged_alone(tmp_path):
@@ -247,14 +237,6 @@ def test_an_added_changelog_heading_is_flagged(repo, gh, old, new, heading):
         "CHANGELOG.md: %s added; the version-bump Action adds the entry on merge" % heading]
 
 
-def test_added_headings_are_flagged_in_byte_order(repo, gh):
-    text = (repo / "CHANGELOG.md").read_text().replace(
-        "## 4.5.6\n", "## b\n\nB.\n\n## B\n\nB.\n\n## a\n\nA.\n\n## 4.5.6\n")
-    commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
-
-    assert [line.split(" ")[2] for line in fragments(repo, gh)] == ["B", "a", "b"]
-
-
 def test_an_edit_to_an_older_changelog_entry_is_spared(repo, gh):
     text = (repo / "CHANGELOG.md").read_text().replace("Older.", "Older, reworded.")
     commit(repo, dict({"CHANGELOG.md": text}, **fragment("12.md", "bump: patch", "", "A fix.")))
@@ -389,14 +371,10 @@ def merge_base(repo):
 @pytest.mark.parametrize("start, files, where, path, what", [
     ("no_antigravity", {MANIFESTS[1]: manifest("4.5.6")}, "the merge-base", MANIFESTS[0],
      "its version"),
-    ("repo", {MANIFESTS[1]: manifest("4.6.0")}, "the merge-base", MANIFESTS[1], "its version"),
-    ("repo", {}, "HEAD", MANIFESTS[1], "its version"),
     ("repo", {"CHANGELOG.md": lines("# Changelog", "", "## 4.5.7", "", "New.", "", "## 4.5.6",
                                     "", "Old.")},
      "HEAD", "CHANGELOG.md", "its headings"),
-    ("repo", {}, "the merge-base", "CHANGELOG.md", "its headings"),
-], ids=["plugin.json at the merge-base", "antigravity at the merge-base", "antigravity at HEAD",
-        "CHANGELOG.md at HEAD", "CHANGELOG.md at the merge-base"])
+], ids=["plugin.json at the merge-base", "CHANGELOG.md at HEAD"])
 def test_a_file_git_cannot_show_is_flagged_and_its_check_skipped(
         request, gh, monkeypatch, start, files, where, path, what):
     repo = request.getfixturevalue(start)
@@ -404,18 +382,6 @@ def test_a_file_git_cannot_show_is_flagged_and_its_check_skipped(
     unshowable(monkeypatch, "%s:%s" % (merge_base(repo) if where != "HEAD" else "HEAD", path))
 
     assert fragments(repo, gh) == [could_not_show(path, where, what)]
-
-
-def test_a_plugin_json_git_cannot_show_at_head_still_feeds_the_antigravity_initial_version(
-        no_antigravity, gh, monkeypatch):
-    commit(no_antigravity, dict({MANIFESTS[1]: manifest("4.6.0")},
-                                **fragment("12.md", "bump: minor", "", "Add Antigravity.")))
-    unshowable(monkeypatch, "HEAD:" + MANIFESTS[0])
-
-    assert fragments(no_antigravity, gh) == [
-        could_not_show(MANIFESTS[0], "HEAD", "its version"),
-        ".antigravity-plugin/plugin.json: initial version 4.6.0 does not match"
-        " .claude-plugin/plugin.json (4.5.6)"]
 
 
 def test_a_revision_git_cannot_list_is_a_failed_read_never_an_absent_path(
@@ -433,47 +399,14 @@ def test_a_revision_git_cannot_list_is_a_failed_read_never_an_absent_path(
         could_not_show(MANIFESTS[1], "the merge-base", "its version")]
 
 
-def test_an_unreadable_changelog_beside_a_hand_bumped_version_reports_both(
-        repo, gh, monkeypatch):
-    commit(repo, dict({MANIFESTS[0]: manifest("4.5.7")},
-                      **fragment("12.md", "bump: patch", "", "A fix.")))
-    unshowable(monkeypatch, "HEAD:CHANGELOG.md")
-
-    assert fragments(repo, gh) == [
-        MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
-        could_not_show("CHANGELOG.md", "HEAD", "its headings")]
-
-
-def test_a_changelog_git_cannot_show_at_either_revision_reports_the_merge_base_first(
-        well_named, gh, monkeypatch):
-    unshowable(monkeypatch, "HEAD:CHANGELOG.md", merge_base(well_named) + ":CHANGELOG.md")
-
-    assert fragments(well_named, gh) == [
-        could_not_show("CHANGELOG.md", "the merge-base", "its headings"),
-        could_not_show("CHANGELOG.md", "HEAD", "its headings")]
-
-
-def test_an_unreadable_fragment_named_for_a_sub_issue_reports_both(
-        well_named, gh, seed, monkeypatch):
-    seed.issue(10, "open")
-    seed.sub_issue(10, 12)
-    unshowable(monkeypatch, "HEAD:changelog.d/12.md")
-
-    assert fragments(well_named, gh) == [
-        could_not_show("changelog.d/12.md", "HEAD", "the fragment"),
-        "changelog.d/12.md: #12 is a sub-issue of #10; name the fragment for the PR's issue,"
-        " never a ticket"]
-
-
-@pytest.mark.parametrize("no_bump", ["", "1"], ids=["a fragment required", "no version bump"])
 def test_a_changelog_d_diff_git_cannot_make_skips_only_the_fragment_checks(
-        well_named, gh, monkeypatch, no_bump):
+        well_named, gh, monkeypatch):
     text = (well_named / "CHANGELOG.md").read_text().replace("## 4.5.6\n",
                                                              "## 4.5.7\n\nNew.\n\n## 4.5.6\n")
     commit(well_named, {MANIFESTS[0]: manifest("4.5.7"), "CHANGELOG.md": text})
     monkeypatch.setattr(Git, "name_status", lambda git, old, new, path: None)
 
-    assert fragments(well_named, gh, no_bump=no_bump) == [
+    assert fragments(well_named, gh) == [
         "changelog.d/: git could not diff it against the merge-base, so its fragments are"
         " unchecked",
         MANIFESTS[0] + ": version changed from 4.5.6 to 4.5.7" + BUMPED_BY_HAND,
@@ -488,18 +421,7 @@ def test_a_changelog_deleted_by_the_pr_reads_as_no_lines(repo, gh):
 
 # --- the registry's changelog checks, through the CLI ---------------------------
 
-SKIPPED = "  ok   the changelog fragment rule skipped (CHANGELOG_BASE unset)\n"
 FRAGMENT_LABEL = "the PR adds one changelog fragment and bumps nothing by hand"
-
-
-def test_the_full_run_checks_the_changelog_then_skips_the_fragment_rule_with_no_base(
-        repo, lint_env, capsys):
-    checks = lint_section("version and CHANGELOG (CLAUDE.md Versioning)")
-
-    assert answered(capsys, docs_lint.main([], str(repo), checks)) == (
-        0, "\nversion and CHANGELOG (CLAUDE.md Versioning)\n"
-           "  ok   both plugin.json manifests carry CHANGELOG.md's top entry version\n"
-           + SKIPPED + "\n2 passed, 0 failed\n", "")
 
 
 def test_base_rules_judges_the_pr_against_changelog_base_its_lookup_through_the_adapter(

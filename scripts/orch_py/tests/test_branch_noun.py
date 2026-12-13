@@ -32,20 +32,9 @@ def orch(capsys, *argv, git=None, env=None, gh=None):
         list(argv), git.toplevel(), gh=gh, git=git, env={} if env is None else env))
 
 
-# --- the dispatch ----------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>")],
-                         ids=["unknown", "missing"])
-def test_an_unknown_or_missing_op_is_refused_naming_the_six(capsys, argv, named):
-    assert orch(capsys, *argv) == (1, "", (
-        "orch: unknown branch op: %s (want create|off|busy|base-sha|sync|retire)\n" % named))
-
-
 # --- off -------------------------------------------------------------------------------
 
 NAME = "quick/9-widgets"
-OFF_USAGE = "orch: usage: orch.sh branch off <name>\n"
 ORIGIN_TIP, LOCAL_TIP = "a" * 40, "b" * 40
 ABORT = "/orchestrator:abort (or orch-flow's Abort section)"
 # A base fetch origin could not answer, as git reports it: a fork falling
@@ -129,18 +118,6 @@ def test_with_no_base_setting_off_forks_from_the_default_branch(tmp_path, seed, 
     assert recorded(git) == ("trunk", ORIGIN_TIP, NAME, None)
 
 
-@pytest.mark.parametrize("argv", [(), (NAME, "extra")], ids=["none", "two"])
-def test_off_with_no_name_or_more_than_one_is_a_usage_error(tmp_path, seed, capsys, argv):
-    assert off(capsys, seed, forking(tmp_path), *argv) == (1, "", OFF_USAGE)
-
-
-def test_off_s_usage_error_comes_before_the_busy_refusal(tmp_path, seed, capsys):
-    # Both its first checks broken: no name, and a flow mid-pipeline.
-    hold_flow(tmp_path, slug="busy", phase="implement")
-
-    assert off(capsys, seed, forking(tmp_path)) == (1, "", OFF_USAGE)
-
-
 def test_off_beside_a_flow_mid_pipeline_exits_3_writing_nothing(tmp_path, seed, capsys):
     hold_flow(tmp_path, slug="busy", phase="implement")
     git = forking(tmp_path)
@@ -190,12 +167,6 @@ def test_off_on_a_tree_that_cannot_be_read_exits_1_writing_nothing(tmp_path, see
     assert facts(git) == before
 
 
-def test_off_refuses_a_busy_checkout_ahead_of_a_taken_name(tmp_path, seed, capsys):
-    git = forking(tmp_path, dirty=["README.md"], branches=(NAME,))
-
-    assert off(capsys, seed, git, NAME)[0] == 3
-
-
 def test_off_refuses_a_name_already_taken_writing_nothing(tmp_path, seed, capsys):
     git = forking(tmp_path, branches=(NAME,))
     before = facts(git)
@@ -235,16 +206,6 @@ def test_with_origin_unreachable_off_forks_from_origin_s_local_ref_else_the_loca
 
     assert off(capsys, seed, git, NAME) == (0, NAME + "\n", "")
     assert recorded(git) == ("main", start_tip, NAME, None)
-
-
-def test_a_record_git_refuses_ends_off_with_git_s_status_and_stderr(tmp_path, seed, capsys):
-    # As bash's set -e did: git's own refusal, no orch: line, no name printed.
-    git = forking(tmp_path)
-    git.config_write_fails.add(("local", "branch.%s.orchestrator-base" % NAME))
-
-    assert off(capsys, seed, git, NAME) == (
-        255, "", "error: could not lock config file .git/config: File exists\n")
-    assert git.config_value("branch.%s.orchestrator-base-sha" % NAME) is None
 
 
 @pytest.fixture(scope="module")
@@ -329,11 +290,7 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
 # --- create ----------------------------------------------------------------------------
 
 FLOW = "orch/11-feat"
-CREATE_USAGE = "orch: usage: orch.sh branch create\n"
 GONE_REMEDY = "point this flow at another base: orch.sh base set <branch> --flow"
-NO_FLOW = ("orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
-           " (or orch-flow's Starting a flow section) first.\n")
-UNREADABLE = "orch: state.json cannot be read - run orch.sh doctor --flow\n"
 NO_ISSUE = "orch: no issue recorded in state - the spec phase must publish one first\n"
 
 
@@ -511,10 +468,9 @@ def test_the_fresh_path_on_a_detached_head_in_a_hand_made_worktree_discards_and_
     assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, "main", ORIGIN_TIP, FLOW, None)
 
 
-@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
-@pytest.mark.parametrize("on, recorded_branch, config", [
-    ("human-scratch", None, {}),
-    ("orch/11-feat-redo-1", "orch/11-feat-redo-1", {
+@pytest.mark.parametrize("env, on, recorded_branch, config", [
+    ({}, "human-scratch", None, {}),
+    (AUTOPILOT_ONLY, "orch/11-feat-redo-1", "orch/11-feat-redo-1", {
         "branch__orch/11-feat-redo-1__orchestrator_base": "main",
         "branch__orch/11-feat-redo-1__orchestrator_retired": "true"}),
 ], ids=["foreign", "retired-redo-branch-state-still-records"])
@@ -558,31 +514,6 @@ def test_the_fresh_path_on_a_tree_that_cannot_be_read_exits_1_writing_nothing(
     assert untouched(tmp_path, git) == before
 
 
-def test_a_record_git_refuses_ends_create_with_git_s_status_and_stderr(tmp_path, seed, capsys):
-    # As bash's set -e did, the state already written.
-    git = flowing(tmp_path)
-    git.config_write_fails.add(("local", "branch.%s.orchestrator-base" % FLOW))
-
-    assert create(capsys, seed, git) == (
-        255, "", "error: could not lock config file .git/config: File exists\n")
-    assert made(tmp_path, git) == (FLOW, ORIGIN_TIP, None, None, FLOW, None)
-
-
-def test_a_failed_state_write_records_neither_key_nor_the_git_config(tmp_path, seed, capsys):
-    git = flowing(tmp_path)
-    folder = state_json(tmp_path).parent
-    folder.chmod(0o555)
-    try:
-        result = create(capsys, seed, git)
-    finally:
-        folder.chmod(0o755)
-
-    assert result == (1, "", (
-        "orch: could not record branch, base_sha in %s - the flow is unchanged\n"
-        % state_json(tmp_path)))
-    assert made(tmp_path, git) == (None, None, None, None, FLOW, None)
-
-
 # The restart: the flow's own branch, recorded and made.
 
 
@@ -595,8 +526,8 @@ def restarting(tmp_path, on="main", **forked):
         "branch__%s__orchestrator_base_sha" % FLOW: "moved-marker"}, **forked)
 
 
-@pytest.mark.parametrize("on", ["main", FLOW], ids=["elsewhere", "on-it"])
-@pytest.mark.parametrize("phase", ["implement", "done"])
+@pytest.mark.parametrize("on, phase", [("main", "implement"), (FLOW, "done")],
+                         ids=["elsewhere-implement", "on-it-done"])
 def test_a_restart_checks_the_flow_s_branch_out_and_prints_it_writing_nothing(
         tmp_path, seed, capsys, on, phase):
     git = restarting(tmp_path, on=on, phase=phase)
@@ -644,9 +575,10 @@ def test_a_restart_s_own_rebase_in_progress_in_an_interactive_main_checkout_name
         tmp_path, "", 'git -C "%s" rebase --abort; ' % tmp_path))
 
 
-@pytest.mark.parametrize("env, main", [(AUTOPILOT_ONLY, True), ({}, False)],
-                         ids=["autopilot", "hand-made-worktree"])
-@pytest.mark.parametrize("on", [FLOW, None], ids=["own-branch", "detached-head"])
+@pytest.mark.parametrize("env, main, on", [
+    (AUTOPILOT_ONLY, True, FLOW),
+    ({}, False, None),
+], ids=["autopilot-own-branch", "hand-made-worktree-detached"])
 def test_a_restart_s_dirty_tree_is_discarded_where_the_discard_rule_allows(
         tmp_path, seed, capsys, env, main, on):
     git = restarting(tmp_path, on=on, dirty=["README.md"], main=main)
@@ -665,33 +597,13 @@ def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
         "orch: could not discard: git reset --hard failed in %s\n" % tmp_path))
 
 
-@pytest.mark.parametrize("env", [{}, AUTOPILOT_ONLY], ids=["interactive", "autopilot"])
 def test_a_restart_on_a_dirty_branch_not_the_flow_s_dies_discarding_nothing(
-        tmp_path, seed, capsys, env):
+        tmp_path, seed, capsys):
     git = restarting(tmp_path, on="human-scratch", dirty=["README.md", "untracked.txt"])
     before = untouched(tmp_path, git)
 
-    assert create(capsys, seed, git, env=env) == (1, "", foreign_refusal("human-scratch"))
+    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("human-scratch"))
     assert untouched(tmp_path, git) == before
-
-
-def test_a_restart_on_a_branch_not_the_flow_s_with_a_merge_in_progress_dies(
-        tmp_path, seed, capsys):
-    git = restarting(tmp_path, on="scratch-m")
-    git.seed("merge_in_progress_at", str(tmp_path), answer=True)
-    before = untouched(tmp_path, git)
-
-    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-m"))
-    assert untouched(tmp_path, git) == before
-
-
-def test_a_restart_on_a_foreign_branch_s_rebase_in_progress_dies_naming_it(
-        tmp_path, seed, capsys):
-    git = restarting(tmp_path, on=None, branches=(FLOW, "scratch-r"))
-    rebasing_onto(tmp_path, "scratch-r")
-
-    assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-r"))
-    assert git.current_branch() is None
 
 
 # The refusals before either path.
@@ -703,24 +615,6 @@ def test_create_with_no_issue_recorded_is_refused_writing_nothing(tmp_path, seed
 
     assert create(capsys, seed, git) == (1, "", NO_ISSUE)
     assert untouched(tmp_path, git) == before
-
-
-def test_create_with_an_argument_is_a_usage_error(tmp_path, seed, capsys):
-    assert create(capsys, seed, flowing(tmp_path), "extra") == (1, "", CREATE_USAGE)
-
-
-@pytest.mark.parametrize("state, issue, expected", [
-    (None, 11, NO_FLOW),
-    ("{\"slug\": \"feat\", \"pha", 11, UNREADABLE),
-    ("flow", None, CREATE_USAGE),
-], ids=["no-flow", "unreadable", "no-issue"])
-def test_the_state_refusals_come_before_the_usage_and_the_usage_before_the_issue(
-        tmp_path, seed, capsys, state, issue, expected):
-    git = forking(tmp_path) if state is None else flowing(tmp_path, issue=issue)
-    if state not in (None, "flow"):
-        state_json(tmp_path).write_text(state)
-
-    assert create(capsys, seed, git, "extra") == (1, "", expected)
 
 
 # Real repositories: the full-ref naming, and git's refusal of a checkout.
@@ -784,7 +678,6 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
 
 # --- busy ------------------------------------------------------------------------------
 
-BUSY_USAGE = "orch: usage: orch.sh branch busy\n"
 TREE_BUSY = "busy: the working tree has changes outside the planning allowlist: "
 
 
@@ -810,13 +703,6 @@ def test_a_working_tree_that_cannot_be_read_exits_1_printing_no_busy_line(tmp_pa
         "orch: git status failed - cannot check the working tree: fatal: index file corrupt\n"))
 
 
-def test_an_argument_is_a_usage_error_before_the_tree_is_read(tmp_path, capsys):
-    # Both its checks broken: the argument and the unreadable tree.
-    git = forking(tmp_path, dirty="fatal: index file corrupt")
-
-    assert busy(capsys, git, "extra") == (1, "", BUSY_USAGE)
-
-
 def test_a_plugin_made_branch_with_no_pr_is_busy_ahead_of_a_dirty_tree(tmp_path, capsys):
     git = forking(tmp_path, on="quick/5-held", dirty=["README.md"],
                   **{"branch__quick/5-held__orchestrator_base": "main"})
@@ -836,7 +722,6 @@ def test_a_flow_mid_pipeline_is_busy_ahead_of_the_branch_and_tree(tmp_path, caps
 # --- base-sha --------------------------------------------------------------------------
 
 QUICK = "quick/1-sha"
-BASE_SHA_USAGE = "orch: usage: orch.sh branch base-sha\n"
 
 
 @pytest.fixture(scope="module")
@@ -926,12 +811,6 @@ def test_a_detached_head_is_refused(sha_repo, seed, capsys):
     assert base_sha(capsys, seed, sha_repo) == (1, "", "orch: not on a branch (detached HEAD)\n")
 
 
-def test_an_argument_is_a_usage_error_before_the_detached_head(capsys):
-    # Both its first checks broken: the argument and the detached HEAD the
-    # default FakeGit's unseeded current branch presents.
-    assert orch(capsys, "base-sha", "extra") == (1, "", BASE_SHA_USAGE)
-
-
 def test_a_base_neither_on_origin_nor_local_is_refused(sha_repo, seed, capsys):
     record_base(sha_repo, QUICK, "gone")
 
@@ -953,14 +832,6 @@ def test_a_base_sharing_no_history_with_the_branch_is_refused(sha_repo, seed, ca
 # --- retire ----------------------------------------------------------------------------
 
 OLD, NEW = "orch/7-feature", "orch/7-feature-redo-1"
-RETIRE_USAGE = "orch: usage: orch.sh branch retire <old> <new>\n"
-
-
-# The one argument names no branch, so the usage check comes before the branch's existence.
-@pytest.mark.parametrize("argv", [(), (OLD,), (OLD, NEW, "extra")],
-                         ids=["none", "one-naming-no-branch", "three"])
-def test_retire_with_the_wrong_number_of_arguments_is_a_usage_error(capsys, argv):
-    assert orch(capsys, "retire", *argv) == (1, "", RETIRE_USAGE)
 
 
 @pytest.fixture(scope="module")

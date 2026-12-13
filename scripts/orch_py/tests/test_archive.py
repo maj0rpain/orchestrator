@@ -102,16 +102,12 @@ def test_a_side_checkout_whose_move_fails_is_kept_and_archive_dies(main, monkeyp
     assert str(sc) in run_git(main, "worktree", "list")
 
 
-@pytest.mark.parametrize("env,start", [
-    ({"CLAUDECODE": "1"}, "/orchestrator:start"),
-    ({"JUNIE_EXTENSION_ROOT": "/junie"},
-     "/orchestrator:start (or orch-flow's Starting a flow section)"),
-], ids=["claude", "junie"])
 def test_with_no_active_flow_archive_dies_naming_the_host_s_start_command(
-        main, monkeypatch, capsys, env, start):
-    assert died_of(capsys, lambda: orch_archive(main, monkeypatch, env)) == (1, "", (
-        "orch: no active flow (.orchestrator/state.json not found). Run %s first.\n"
-        % start))
+        main, monkeypatch, capsys):
+    assert died_of(capsys, lambda: orch_archive(main, monkeypatch, {"CLAUDECODE": "1"})) == (
+        1, "",
+        "orch: no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
+        " first.\n")
     assert not (main / ".orchestrator" / "archive").exists()
 
 

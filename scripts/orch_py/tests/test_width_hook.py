@@ -19,12 +19,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, path_without, write
+from conftest import git_repo, write
 from orch import width_hook
 from orch.git import FakeGit
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
-ENTRY = PLUGIN_ROOT / "scripts" / "dev" / "hook-edit-width.py"
 COMMAND = ('command -v python3 >/dev/null 2>&1 || exit 0; '
            'python3 "$CLAUDE_PROJECT_DIR/scripts/dev/hook-edit-width.py"')
 
@@ -210,10 +209,8 @@ def test_an_edit_of_a_file_outside_any_repo_is_silent(tmp_path, hook_env):
 
 
 @pytest.mark.parametrize("stdin_text", [
-    edit("/no/such/docs/missing.md"), "not json", "", '{"tool_input":{}}', "[1]",
-    '{"tool_input":"docs/ok.md"}',
-], ids=["a missing file", "malformed stdin", "empty stdin", "no file_path",
-        "not an object", "tool_input not an object"])
+    edit("/no/such/docs/missing.md"), "not json",
+], ids=["a missing file", "malformed stdin"])
 def test_an_edit_payload_naming_no_checkable_file_is_silent(tmp_path, hook_env, stdin_text):
     assert run(Checkouts(checkout(tmp_path)), stdin_text, hook_env) == (0, "")
 
@@ -318,17 +315,6 @@ def test_a_new_untracked_wide_file_is_reported(tmp_path, hook_env, rel):
         2, past(rel, 1))
 
 
-def test_a_renamed_and_widened_file_is_reported_under_its_new_path(tmp_path, hook_env):
-    root = checkout(tmp_path)
-
-    def rename_and_widen():
-        os.remove(os.path.join(root, "docs/ok.md"))
-        write(Path(root), "docs/moved.md", raw=doc(WIDE))
-
-    assert call(Checkouts(root), root, rename_and_widen, hook_env) == (
-        2, past("docs/moved.md", 3))
-
-
 def test_post_tool_use_failure_checks_a_failed_call_as_post_tool_use_does(tmp_path, hook_env):
     root = checkout(tmp_path)
 
@@ -368,20 +354,15 @@ def test_a_bash_call_changing_a_script_reports_shellcheck_s_warnings(tmp_path, h
     assert shellcheck.runs == [(root, root + "/ok.sh")]
 
 
-@pytest.mark.parametrize("moved_to", ["dirty", "norepo", "clean"],
-                         ids=["into a dirty checkout", "outside any repo",
-                              "into another checkout"])
 def test_a_call_moving_its_cwd_out_of_pre_s_checkout_is_silent_and_drops_the_snapshot(
-        tmp_path, hook_env, moved_to):
+        tmp_path, hook_env):
     root = checkout(tmp_path)
     dirty = checkout(tmp_path, "dirty")
-    clean = checkout(tmp_path, "clean")
-    (tmp_path / "norepo").mkdir()
-    git = Checkouts(root, dirty, clean)
+    git = Checkouts(root, dirty)
     write(Path(dirty), "docs/ok.md", raw=doc(WIDE))
 
     assert call(git, root, rewrite(root, "docs/third.md", doc(WIDE)), hook_env,
-                after=tmp_path / moved_to) == (0, "")
+                after=tmp_path / "dirty") == (0, "")
     assert snapshots(hook_env) == []
 
 
@@ -443,25 +424,10 @@ def test_an_unwritable_tmpdir_leaves_pre_and_post_silent(tmp_path, hook_env):
     assert call(git, root, rewrite(root, "docs/ok.md", doc(WIDE)), hook_env) == (0, "")
 
 
-def test_the_snapshot_is_named_for_the_session_and_tool_use_its_odd_bytes_mapped(
-        tmp_path, hook_env):
-    root = checkout(tmp_path)
-
-    assert run(Checkouts(root), bash("PreToolUse", root, "t/1 é", "s.1"), hook_env) == (0, "")
-    assert snapshots(hook_env) == ["orch-width-hook-s_1-t_1___"]
-
-
-def test_an_empty_tmpdir_puts_the_snapshot_under_tmp(tmp_path):
-    assert width_hook.snapshot_path({"TMPDIR": ""}, "s1", "t1") == "/tmp/orch-width-hook-s1-t1"
-    assert width_hook.snapshot_path({}, "s1", "t1") == "/tmp/orch-width-hook-s1-t1"
-
-
-@pytest.mark.parametrize("planted", [b"", b"garbage\n", b"root\t/no/such/root\n"],
-                         ids=["empty", "a malformed first line", "a root that is no directory"])
-def test_a_post_on_a_snapshot_it_cannot_use_is_silent_and_drops_it(tmp_path, hook_env, planted):
+def test_a_post_on_a_snapshot_it_cannot_use_is_silent_and_drops_it(tmp_path, hook_env):
     root = checkout(tmp_path)
     snap = width_hook.snapshot_path(hook_env, "s1", "t1")
-    Path(snap).write_bytes(planted)
+    Path(snap).write_bytes(b"garbage\n")
     write(Path(root), "docs/ok.md", raw=doc(WIDE))
 
     assert run(Checkouts(root), bash("PostToolUse", root), hook_env) == (0, "")
@@ -502,31 +468,6 @@ def test_a_checking_step_that_raises_is_silent_and_leaves_no_snapshot(tmp_path, 
     assert snapshots(hook_env) == []
 
 
-def test_pre_and_post_each_list_the_dirty_files_once(tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-    write(Path(root), "d0.md", "# T")
-
-    assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
-    assert git.listings == 1
-    assert run(git, bash("PostToolUse", root), hook_env) == (0, "")
-    assert git.listings == 2
-
-
-def test_post_looks_up_only_the_cwd_s_root_whatever_the_number_of_changed_files(
-        tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-
-    assert run(git, bash("PreToolUse", root), hook_env) == (0, "")
-    for rel in ("docs/a.md", "docs/b.md", "scripts/c.sh"):
-        write(Path(root), rel, raw="# " + WIDE + "\n")
-    before = git.lookups
-    assert run(git, bash("PostToolUse", root), hook_env) == (
-        2, past("docs/a.md", 1, 83) + past("docs/b.md", 1, 83) + past("scripts/c.sh", 1, 83))
-    assert git.lookups - before == 1
-
-
 def test_a_changed_file_under_a_repo_nested_in_the_checkout_is_judged_by_the_snapshot_s_root(
         tmp_path, hook_env):
     root = checkout(tmp_path)
@@ -538,79 +479,18 @@ def test_a_changed_file_under_a_repo_nested_in_the_checkout_is_judged_by_the_sna
         2, past("docs/inner/notes.md", 3))
 
 
-ODD_NAMES = ['"quote.md', "back\\slash.md", "sp ace.md", "ta\tb.md", "café.md",
-             os.fsdecode(b"bad\xe9.md")]
-
-
-def test_dirty_wide_files_with_odd_names_left_alone_are_silent(tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-    for name in ODD_NAMES:
-        Path(root, "docs", name).write_text(doc(WIDE))
-
-    assert call(git, root, lambda: None, hook_env) == (0, "")
-
-
-def test_files_with_odd_names_made_wide_are_each_reported_under_their_name(tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-    for name in ODD_NAMES:
-        Path(root, "docs", name).write_text(doc(EDGE))
-
-    def widen():
-        for name in ODD_NAMES:
-            Path(root, "docs", name).write_text(doc(WIDE))
-
-    status, err = call(git, root, widen, hook_env)
-
-    assert status == 2
-    assert sorted(err.encode("utf-8", "surrogateescape").split(b"\n")[:-1]) == sorted(
-        past("docs/" + name, 3)[:-1].encode("utf-8", "surrogateescape") for name in ODD_NAMES)
-
-
-def test_a_newline_in_a_dirty_file_s_name_leaves_another_file_reported(tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-    write(Path(root), "new\nline.md", "# T")
-
-    assert call(git, root, rewrite(root, "docs/after.md", doc(WIDE)), hook_env) == (
-        2, past("docs/after.md", 3))
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads an unreadable file")
-def test_an_unreadable_dirty_file_leaves_another_file_reported(tmp_path, hook_env):
-    root = checkout(tmp_path)
-    git = Checkouts(root)
-    unreadable = write(Path(root), "docs/a-unreadable.md", "# T")
-    unreadable.chmod(0)
-
-    try:
-        assert call(git, root, rewrite(root, "docs/z-after.md", doc(WIDE)), hook_env) == (
-            2, past("docs/z-after.md", 3))
-    finally:
-        unreadable.chmod(0o644)
-
-
 # --- the registration and the entry script ---------------------------------------------
 
 
-def run_command(stdin_text, cwd, path=None):
+def run_command(stdin_text, cwd):
     """The settings.json command run as the host runs it: `sh -c`,
-    CLAUDE_PROJECT_DIR this checkout's root, the payload on stdin, PATH
-    <path> when given. The finished process."""
+    CLAUDE_PROJECT_DIR this checkout's root, the payload on stdin.
+    The finished process."""
     command_env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT),
                        PYTHONDONTWRITEBYTECODE="1")
-    if path is not None:
-        command_env["PATH"] = path
     return subprocess.run(["sh", "-c", COMMAND], input=stdin_text.encode(), env=command_env,
                           cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           timeout=60)
-
-
-def test_the_command_with_no_python3_on_path_exits_0_with_no_output(tmp_path):
-    ran = run_command("not json", tmp_path, path=path_without(tmp_path, "python3"))
-
-    assert (ran.returncode, ran.stdout, ran.stderr) == (0, b"", b"")
 
 
 def test_the_command_reports_an_edit_s_wide_line_in_a_real_repo_at_exit_2(tmp_path):

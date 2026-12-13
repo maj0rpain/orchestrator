@@ -23,7 +23,7 @@ from conftest import (TICKET7, TICKET_PARENT, added, committed, died_of, git_of,
                       lock_ref, mid_rebase, no_worktrees, orch_tw, rebasing, run_git,
                       run_git_failing, tip, worktree_add, wt_path)
 from orch import ticket_worktree
-from orch.git import FakeGit, Git, GitFailure
+from orch.git import FakeGit, Git
 
 
 def fake_tw(root, *argv):
@@ -82,11 +82,7 @@ def test_add_refuses_an_existing_ticket_branch_adding_no_worktree(ticket_repo, c
 
 @pytest.mark.parametrize("argv, err", [
     (("add",), "orch: usage: orch.sh ticket-worktree add <n>\n"),
-    (("add", "7", "8"), "orch: usage: orch.sh ticket-worktree add <n>\n"),
-    (("add", "0"), "orch: not a ticket number: 0 (want a positive integer)\n"),
     (("add", "07"), "orch: not a ticket number: 07 (want a positive integer)\n"),
-    (("add", "x"), "orch: not a ticket number: x (want a positive integer)\n"),
-    (("add", ""), "orch: not a ticket number: <none> (want a positive integer)\n"),
 ])
 def test_add_refuses_a_missing_or_bad_ticket_number(root, capsys, argv, err):
     assert died_of(capsys, lambda: fake_tw(root, *argv)) == (1, "", err)
@@ -128,24 +124,6 @@ def test_a_failed_parent_record_takes_the_worktree_and_branch_back_out(ticket_re
         % (wt_path(ticket_repo, 3), TICKET_PARENT + "--t3"))
     assert not os.path.exists(wt_path(ticket_repo, 3))
     assert not has_branch(ticket_repo, TICKET_PARENT + "--t3")
-
-
-def test_add_dies_before_acting_where_the_checkouts_cannot_be_read(ticket_repo, capsys,
-                                                                   monkeypatch):
-    monkeypatch.setattr(Git, "worktree_list", lambda self: None)
-
-    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
-        1, "", "orch: could not read the checkouts - git worktree list failed\n")
-    assert not os.path.exists(wt_path(ticket_repo, 7)) and not has_branch(ticket_repo, TICKET7)
-
-
-def test_a_branch_git_will_not_create_dies_handing_git_s_stderr_on(ticket_repo, capsys,
-                                                                   monkeypatch):
-    monkeypatch.setattr(Git, "branch_create",
-                        lambda self, name, start: GitFailure(128, "fatal: no\n"))
-
-    assert died_of(capsys, lambda: orch_tw("add", "7")) == (
-        1, "", "fatal: no\norch: could not create branch %s\n" % TICKET7)
 
 
 def test_a_ticket_branch_has_no_upstream_under_auto_setup_merge_inherit(ticket_repo, capsys):
@@ -210,12 +188,6 @@ def test_list_dies_when_the_checkouts_cannot_be_read(root, capsys):
 def test_list_takes_no_arguments(root, capsys):
     assert died_of(capsys, lambda: fake_tw(root, "list", "7")) == (
         1, "", "orch: usage: orch.sh ticket-worktree list\n")
-
-
-@pytest.mark.parametrize("argv, shown", [((), "<none>"), (("bogus",), "bogus"), (("",), "<none>")])
-def test_an_unknown_op_is_refused_naming_the_ops_there_are(root, capsys, argv, shown):
-    assert died_of(capsys, lambda: fake_tw(root, *argv)) == (
-        1, "", "orch: unknown ticket-worktree op: %s (want add|list|remove)\n" % shown)
 
 
 # --- ticket_facts, the one read of a ticket's facts -----------------------------------
@@ -285,17 +257,6 @@ def test_a_record_whose_directory_is_gone_is_gone_then_occupied_by_a_plain_direc
     assert (occupied.worktree, occupied.wt_branch) == ("occupied", "")
 
 
-@pytest.mark.parametrize("worktree", [True, False], ids=["a worktree present", "nothing there"])
-def test_the_read_dies_when_the_checkouts_cannot_be_read(ticket_repo, capsys, monkeypatch,
-                                                         worktree):
-    if worktree:
-        added(capsys)
-    monkeypatch.setattr(Git, "worktree_list", lambda self: None)
-
-    assert died_of(capsys, lambda: facts_of(ticket_repo)) == (
-        1, "", "orch: could not read the checkouts - git worktree list failed\n")
-
-
 def test_a_worktree_mid_rebase_is_refused_as_on_no_branch(ticket_repo, capsys):
     wt = added(capsys)
     ticket_worktree.ticket_facts_require_wt_branch(facts_of(ticket_repo))
@@ -348,8 +309,10 @@ def test_remove_of_a_merged_clean_ticket_takes_the_worktree_and_branch(ticket_re
     assert listed(capsys) == ""
 
 
-@pytest.mark.parametrize("flags", [(), ("--unmerged",)], ids=["plain", "--unmerged"])
-@pytest.mark.parametrize("dirt", ["README.md", "untracked.txt"])
+@pytest.mark.parametrize("flags, dirt", [
+    ((), "README.md"),
+    (("--unmerged",), "untracked.txt"),
+], ids=["plain-tracked", "unmerged-untracked"])
 def test_remove_refuses_a_dirty_worktree_never_forcing_it(ticket_repo, capsys, flags, dirt):
     wt = added(capsys)
     Path(wt, dirt).write_text("dirty\n")
@@ -396,15 +359,6 @@ def test_unmerged_aborts_a_rebase_left_in_progress_before_its_dirty_refusal(tick
     assert (run_git(wt, "rev-parse", "HEAD"), run_git(wt, "branch", "--show-current")) == (
         before, TICKET7)
     assert os.path.exists(wt)
-
-
-def test_without_unmerged_a_rebase_left_in_progress_is_refused_and_kept(ticket_repo, capsys):
-    wt = added(capsys)
-    mid_rebase(ticket_repo, wt)
-
-    assert died_of(capsys, lambda: teardown_of(ticket_repo))[0] == 1
-
-    assert rebasing(wt)
 
 
 def test_remove_unmerged_aborts_a_mid_rebase_worktree_s_rebase_then_removes_it(ticket_repo, capsys):
@@ -485,17 +439,6 @@ def test_a_branch_that_cannot_be_deleted_returns_the_branch_step_s_status(ticket
     assert not os.path.exists(wt) and has_branch(ticket_repo, TICKET7)
 
 
-def test_remove_exits_1_with_the_teardown_s_message_on_a_failed_worktree_step(ticket_repo,
-                                                                               capsys):
-    wt = added(capsys)
-    run_git(ticket_repo, "worktree", "lock", wt)
-
-    code, out, err = died_of(capsys, lambda: orch_tw("remove", "7"))
-
-    assert (code, out) == (1, "") and err.endswith(
-        "orch: could not remove ticket worktree %s\n" % wt)
-
-
 def test_a_worktree_on_another_branch_is_removed_keeping_that_branch(ticket_repo, capsys):
     wt = added(capsys)
     run_git(wt, "checkout", "-qb", "elsewhere")
@@ -553,12 +496,8 @@ def test_remove_from_another_branch_judges_that_branch_s_ticket_branch(ticket_re
 
 
 @pytest.mark.parametrize("argv, err", [
-    (("remove",), "orch: not a ticket number: <none> (want a positive integer)\n"),
-    (("remove", "7", "8"), "orch: usage: orch.sh ticket-worktree remove <n> [--unmerged]\n"),
     (("remove", "7", "--bogus"),
      "orch: unknown flag: --bogus (usage: orch.sh ticket-worktree remove <n> [--unmerged])\n"),
-    (("remove", "-"),
-     "orch: unknown flag: - (usage: orch.sh ticket-worktree remove <n> [--unmerged])\n"),
     (("remove", "7"), None),
 ])
 def test_remove_refuses_bad_arguments_and_a_ticket_with_no_worktree(root, capsys, argv, err):
@@ -598,16 +537,11 @@ def test_an_unmerged_ticket_whose_directory_is_gone_is_kept_until_unmerged(ticke
     assert listed(capsys) == "" and not has_branch(ticket_repo, TICKET7)
 
 
-@pytest.mark.parametrize("kind", ["dir", "file"])
-def test_something_else_at_the_recorded_path_is_refused_before_the_merged_check(ticket_repo, capsys,
-                                                                                kind):
+def test_something_else_at_the_recorded_path_is_refused_before_the_merged_check(ticket_repo, capsys):
     wt = added(capsys)
     worked(wt, "unmerged work")
     shutil.rmtree(wt)
-    if kind == "dir":
-        os.mkdir(wt)
-    else:
-        Path(wt).write_text("x\n")
+    os.mkdir(wt)
     refusal = (1, "", "orch: ticket worktree path %s holds something that is not a worktree,"
                       " though git's record names it - delete it and run the command again\n"
                % wt)

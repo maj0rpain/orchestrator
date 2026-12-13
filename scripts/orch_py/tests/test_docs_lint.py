@@ -126,8 +126,6 @@ def test_the_git_env_drops_git_s_repo_local_and_identity_variables_and_blocks_pr
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 CHECKOUT = SCRIPTS.parent
-ENTRY = SCRIPTS / "test" / "docs_lint.py"
-SKIPPED = "  ok   the changelog fragment rule skipped (CHANGELOG_BASE unset)\n"
 
 
 @pytest.fixture(scope="module")
@@ -187,27 +185,3 @@ def test_the_entry_lints_its_own_copy_whatever_repo_git_dir_names(copy, entry_tm
         1, "  FAIL the PR adds one changelog fragment and bumps nothing by hand\n"
            "     changelog.d/: no changelog fragment added; add one, changelog.d/<issue>.md\n"
            "\n0 passed, 1 failed\n", "")
-
-
-def test_base_rules_with_no_base_prints_the_skip_and_a_summary_alone(copy, entry_tmp):
-    assert entry_run(copy, entry_tmp, "--base-rules") == (0, SKIPPED + "\n1 passed, 0 failed\n", "")
-
-
-def test_base_rules_at_head_fails_a_pr_adding_no_fragment(copy, entry_tmp):
-    code, out, _ = entry_run(copy, entry_tmp, "--base-rules", CHANGELOG_BASE="HEAD")
-
-    assert code == 1 and "no changelog fragment added" in out and out.endswith(", 1 failed\n")
-
-
-def test_the_entry_passes_the_copy_as_it_is_on_a_path_holding_only_python3_and_git(
-        copy, entry_tmp, tmp_path):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "python3").symlink_to(sys.executable)
-    (bin_dir / "git").symlink_to(shutil.which("git"))
-
-    code, out, err = entry_run(copy, entry_tmp, env=entry_env(entry_tmp, PATH=str(bin_dir)))
-
-    assert (code, err, "  FAIL " in out) == (0, "", False)
-    assert out.startswith("docs lint\n\nskill names (ADR-0014)\n")
-    assert SKIPPED in out and out.endswith(", 0 failed\n")

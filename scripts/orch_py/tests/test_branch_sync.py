@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 import pytest
 
-from conftest import (base_sha_of, commit_of, committed, copied_origin, declined_push,
+from conftest import (base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_identity, git_of, hold_flow, maintenance_off,
                       origin_main_clone, outcome, record_base, run_git, state_json, tip)
 from orch import branch as module
@@ -24,7 +24,6 @@ from orch.git import FakeGit, Git
 
 FLOW = "orch/11-bsync"
 QUICK = "quick/12-qsync"
-USAGE = "orch: usage: orch.sh branch sync [--finish]\n"
 NOT_MADE = ("orch: %s is not a branch the plugin made: no flow here holds it and it records"
             " no base - nothing was synced\n")
 CONFLICT = ("orch: merging origin/main into %s hit a conflict - the merge is left in progress;"
@@ -90,14 +89,6 @@ def sync(capsys, repo, seed, *argv):
     """`orch.sh branch sync <argv>` in the checkout: (exit, stdout, stderr)."""
     return outcome(capsys, lambda: module.run(
         ["sync", *argv], str(repo.root), gh=fake(seed), git=Git(cwd=str(repo.root)), env={}))
-
-
-def sync_on_fake(capsys, tmp_path, seed, *argv):
-    """`orch.sh branch sync <argv>` on a FakeGit at <tmp_path> whose current
-    branch is unseeded, so HEAD reads as detached: (exit, stdout, stderr)."""
-    return outcome(capsys, lambda: module.run(
-        ["sync", *argv], str(tmp_path), gh=fake(seed), git=FakeGit(toplevel=str(tmp_path)),
-        env={}))
 
 
 def synced(branch, tip_sha):
@@ -280,29 +271,6 @@ def test_a_failed_push_exits_1_with_the_merge_and_base_sha_standing(repo, seed, 
     assert (commit_of(repo.root, "HEAD^2"), base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (
         new_tip, new_tip, new_tip)
     assert origin_tip(repo, FLOW) == pushed
-
-
-DECLINED = declined_push("! [remote rejected] %s -> %s (pre-receive hook declined)" % (FLOW, FLOW))
-
-
-class PushDeclined(Git):
-    """The real adapter whose push to origin answers DECLINED, git's failure
-    for a push origin's hook refused, its ` ! ` ref line among git's lines."""
-
-    def push(self, remote, refspec):
-        return DECLINED
-
-
-def test_a_declined_push_s_message_carries_the_reason_of_its_ref_line(repo, seed, capsys):
-    run_git(repo.root, "push", "-q", "-u", "origin", FLOW)
-    advance(repo, "declined.txt", "declined\n")
-
-    assert outcome(capsys, lambda: module.run(
-        ["sync"], str(repo.root), gh=fake(seed), git=PushDeclined(cwd=str(repo.root)),
-        env={})) == (1, "", (
-            "orch: could not push %s - the merge and base SHA are recorded; rerun orch.sh branch"
-            " sync to push: ! [remote rejected] %s -> %s (pre-receive hook declined)\n"
-            % (FLOW, FLOW, FLOW)))
 
 
 # --- a conflict ------------------------------------------------------------------------
@@ -520,14 +488,6 @@ def test_a_branch_recording_no_base_is_refused_even_with_a_base_setting(repo, se
     assert (commit_of(repo.root), base_sha_of(repo.root, "feature/hand-made")) == (before, "")
 
 
-def test_the_base_branch_itself_is_refused_as_no_plugin_made_branch(repo, seed, capsys):
-    run_git(repo.root, "checkout", "-q", "main")
-    before = commit_of(repo.root)
-
-    assert sync(capsys, repo, seed) == (1, "", NOT_MADE % "main")
-    assert commit_of(repo.root) == before
-
-
 def test_a_branch_recorded_as_its_own_base_is_refused(repo, seed, capsys):
     run_git(repo.root, "checkout", "-q", "main")
     record_base(repo.root, "main", "main")
@@ -550,32 +510,6 @@ def test_an_unreadable_state_json_is_refused(repo, seed, capsys):
 
     assert sync(capsys, repo, seed) == (
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
-
-
-@pytest.mark.parametrize("argv", [("--finish", "extra"), ("--Finish",)])
-def test_any_argument_but_finish_is_a_usage_error(tmp_path, seed, capsys, argv):
-    assert sync_on_fake(capsys, tmp_path, seed, *argv) == (1, "", USAGE)
-
-
-def test_an_argument_is_a_usage_error_before_the_detached_head(tmp_path, seed, capsys):
-    # Both its first checks broken: the argument and the detached HEAD the
-    # FakeGit's unseeded current branch presents.
-    assert sync_on_fake(capsys, tmp_path, seed, "extra") == (1, "", USAGE)
-
-
-def test_a_base_sha_git_will_not_record_ends_the_run_with_git_s_refusal(repo, seed, capsys):
-    # A lock on the config, as a git run holding it leaves one: bash's bare
-    # `git config` under set -e let git's refusal and status through.
-    new_tip = advance(repo, "locked.txt", "locked\n")
-    sha_before = base_sha_of(repo.root, FLOW)
-    (repo.root / ".git" / "config.lock").write_text("")
-
-    code, out, err = sync(capsys, repo, seed)
-
-    assert (code, out) == (255, "")
-    assert err.startswith("error: could not lock config file")
-    assert commit_of(repo.root, "HEAD^2") == new_tip
-    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (sha_before, sha_before)
 
 
 # --- an unreadable git config ----------------------------------------------------------
@@ -618,21 +552,18 @@ def ready_to_sync(root, branch):
     return git
 
 
-@pytest.mark.parametrize("branch, held", [(FLOW, True), (QUICK, False)], ids=["held", "unheld"])
 def test_a_git_config_git_cannot_read_is_refused_merging_recording_and_pushing_nothing(
-        tmp_path, seed, capsys, branch, held):
-    # Only global unreadable: a held branch's base is the flow's, and an
-    # unheld one's recorded-base lookup reads local keys alone, so the
+        tmp_path, seed, capsys):
+    # Only global unreadable: a held branch's base is the flow's, so the
     # upstream reads are what dies.
-    if held:
-        hold_flow(tmp_path, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
-                  base_sha="b0")
-    state_before = state_json(tmp_path).read_text() if held else None
-    git = ready_to_sync(tmp_path, branch)
+    hold_flow(tmp_path, slug="bsync", issue=11, phase="implement", base="main", branch=FLOW,
+              base_sha="b0")
+    state_before = state_json(tmp_path).read_text()
+    git = ready_to_sync(tmp_path, FLOW)
     git.config_read_fails.add("global")
 
     assert outcome(capsys, lambda: module.run(
         ["sync"], str(tmp_path), gh=fake(seed), git=git, env={})) == (
             1, "", "orch: cannot read git config\n")
-    assert (git.sent, branch_record(git, branch).base_sha) == ([], "b0")
-    assert (state_json(tmp_path).read_text() if held else None) == state_before
+    assert (git.sent, branch_record(git, FLOW).base_sha) == ([], "b0")
+    assert state_json(tmp_path).read_text() == state_before

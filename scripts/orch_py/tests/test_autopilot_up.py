@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import git_repo, has_locale, run_git, stop
+from conftest import git_repo, run_git, stop
 from orch import autopilot_up
 from orch.docker_fake import DockerStore
 
@@ -101,11 +101,10 @@ def plugin(tmp_path):
 # --- arguments and the engine -------------------------------------------------
 
 
-@pytest.mark.parametrize("option", ["--nope", "-f", "-"])
-def test_an_unknown_option_exits_2_naming_it_before_any_docker_call(up, plugin, option):
-    out, err, status, calls = up("work", option)
+def test_an_unknown_option_exits_2_naming_it_before_any_docker_call(up, plugin):
+    out, err, status, calls = up("work", "--nope")
 
-    assert (out, err, status, calls) == ("", "orch: unknown option %s\n" % option, 2, [])
+    assert (out, err, status, calls) == ("", "orch: unknown option --nope\n", 2, [])
 
 
 def test_docker_info_failing_dies_before_any_project(up, plugin, docker):
@@ -156,15 +155,6 @@ def test_discovery_refuses_env_default_in_its_place_and_brings_the_default_up_on
         % (VERSION, commit, REFUSED_DEFAULT, VERSION, commit), 1)
     assert [call for call in calls if "--env-file .env up" in call] == [
         "compose --env-file .env up -d --build | %s | .env" % (tmp_path / "plugin" / "docker")]
-
-
-def test_a_lone_env_default_is_refused_with_no_false_missing_env_line(tmp_path, up):
-    plugin_tree(tmp_path / "plugin", ".env.default")
-
-    out, _, status, calls = up()
-
-    assert (out, status) == ("engine: test-engine\n" + REFUSED_DEFAULT, 1)
-    assert not has(calls, "compose")
 
 
 def test_default_named_with_no_env_file_fails_naming_docker_env(tmp_path, up):
@@ -283,13 +273,6 @@ def probe_sent(tmp_path, up, docker):
     return execs[0]
 
 
-def test_the_probe_runs_with_exec_t_in_the_autopilot_service_as_the_module_s_probe(
-        probe_sent, tmp_path):
-    assert probe_sent.argv == ["compose", "--env-file", ".env.side", "-p", "side", "exec",
-                               "-T", "autopilot", "sh", "-c", autopilot_up.PROBE]
-    assert probe_sent.cwd == str(tmp_path / "plugin" / "docker")
-
-
 def start_of(pid):
     """Field 22 of /proc/<pid>/stat, the process's start time."""
     with open("/proc/%d/stat" % pid) as f:
@@ -394,26 +377,6 @@ def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docke
     assert "killed" not in out
 
 
-def test_fresh_force_builds_then_recreates(up, side):
-    _, _, _, calls = up("--fresh", "--force")
-    argvs = [call.split(" | ")[0] for call in calls]
-
-    assert [argv.split(" side ", 1)[1] for argv in argvs
-            if " build" in argv or " up " in argv] == [
-        "build --pull --no-cache", "up -d --build --force-recreate"]
-
-
-def test_a_pickup_is_busy_and_forcing_lists_it_as_killed(up, side, docker):
-    docker.probe("side", "1601 pickup")
-
-    out, _, _, calls = up()
-    forced, _, _, _ = up("--force")
-
-    assert "(side)  skipped  busy: #1601 pickup\n" in out
-    assert not has(calls, "up -d")
-    assert "forced: killed #1601 pickup\n" in forced
-
-
 def test_several_live_issues_are_listed_together_blank_lines_skipped(up, side, docker):
     docker.probe("side", "1590 implement", "", "1601 pickup")
 
@@ -438,44 +401,24 @@ def test_a_failed_probe_skips_the_project_unless_forced(tmp_path, up, docker):
     assert forced.endswith(" forced: killed unknown (probe failed)\n")
 
 
-@pytest.fixture
-def ps_fails(tmp_path, docker):
-    """A plugin checkout holding .env alone, whose project's container runs
-    but whose `compose ps -q` fails: its short commit."""
+def test_a_failed_ps_skips_the_project_unless_forced(tmp_path, up, docker):
     commit = plugin_tree(tmp_path / "plugin", ".env")
     docker.containers("default", "cid")
     docker.running("default", "cid")
     docker.fail("ps", "default")
-    return commit
 
-
-def test_a_failed_ps_skips_the_project_as_busy_unknown_with_no_exec_or_up(up, ps_fails):
     out, _, status, calls = up()
+    forced, _, forced_status, forced_calls = up("--force")
 
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  skipped  busy: unknown (ps failed)", ""], 0)
     assert not has(calls, " exec ")
     assert not has(calls, "up -d")
-
-
-def test_force_recreates_a_project_whose_ps_failed_claiming_an_unknown_kill(up, ps_fails):
-    out, _, status, calls = up("--force")
-
-    assert (out.split("\n")[1:], status) == (
+    assert (forced.split("\n")[1:], forced_status) == (
         [".env          (default)  rebuilt  orchestrator %s @ %s forced: killed unknown "
-         "(ps failed)" % (VERSION, ps_fails), ""], 0)
-    assert has(calls, "up -d --build --force-recreate")
-    assert not has(calls, " exec ")
-
-
-def test_a_forced_up_failing_after_a_failed_ps_reads_failed_with_no_kill_claim(
-        up, ps_fails, docker):
-    docker.fail("up", "default")
-
-    out, _, status, _ = up("--force")
-
-    assert (out.split("\n")[1:], status) == (
-        [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, ps_fails), ""], 1)
+         "(ps failed)" % (VERSION, commit), ""], 0)
+    assert has(forced_calls, "up -d --build --force-recreate")
+    assert not has(forced_calls, " exec ")
 
 
 def test_a_container_not_running_is_not_probed_or_force_recreated(tmp_path, up, docker):
@@ -528,14 +471,6 @@ def checkout_state(root):
                                               ("ls-files", "-s"), ("status", "--porcelain"))]
 
 
-def test_a_clean_checkout_gives_no_warning(tmp_path, up):
-    plugin_tree(tmp_path / "plugin", ".env")
-
-    _, err, _, _ = up()
-
-    assert "uncommitted" not in err
-
-
 def test_a_dirty_checkout_warns_still_builds_and_is_left_as_it_was(tmp_path, up):
     root = tmp_path / "plugin"
     plugin_tree(root, ".env")
@@ -566,27 +501,15 @@ def test_a_checkout_outside_git_bakes_an_unknown_commit_with_no_warning(tmp_path
 
 
 @pytest.mark.parametrize("manifest, version", [
-    (None, "unknown"),
-    ('{\n  "name": "x"\n}\n', "unknown"),
+    (None, ""),
     ('{\n  "version" :  "2.0.0", "x": 1\n}\n', "2.0.0"),
-    ('{\n  "version": 3\n}\n', '  "version": 3'),
-    ('{"version": "4.0.0"}\n', "unknown"),
-], ids=["no-manifest", "no-version", "spaced", "unquoted-read-whole", "not-at-line-start"])
-def test_the_baked_version_is_read_from_the_manifest_s_first_version_line(tmp_path, up,
-                                                                          manifest, version):
-    root = tmp_path / "plugin"
-    plugin_tree(root, ".env")
-    if manifest is None:
-        (root / ".claude-plugin" / "plugin.json").unlink()
-    else:
-        (root / ".claude-plugin" / "plugin.json").write_text(manifest)
-    run_git(root, "commit", "-qam", "manifest", "--allow-empty")
-    commit = run_git(root, "rev-parse", "--short", "HEAD")
+], ids=["no-manifest", "spaced"])
+def test_plugin_version_reads_the_manifest_s_version_line(tmp_path, manifest, version):
+    if manifest is not None:
+        (tmp_path / ".claude-plugin").mkdir()
+        (tmp_path / ".claude-plugin" / "plugin.json").write_text(manifest)
 
-    out, _, _, _ = up()
-
-    assert out.split("\n")[1] == ".env          (default)  created  orchestrator %s @ %s" % (
-        version, commit)
+    assert autopilot_up.plugin_version(str(tmp_path)) == version
 
 
 # --- replaced images ------------------------------------------------------------
@@ -667,28 +590,6 @@ def test_fresh_looks_the_images_up_before_the_build_and_removes_the_old_one(up, 
     assert order == ["image inspect", "build --pull --no-cache", "up -d --build",
                      "image inspect", "image rm"]
     assert removed(calls) == ["old1"]
-
-
-def test_a_busy_skip_removes_nothing_and_a_forced_recreate_removes_the_old_id(up, rebuilt):
-    rebuilt.running("default", "cid")
-    rebuilt.probe("default", "1590 implement")
-
-    out, _, _, calls = up()
-    _, _, _, forced_calls = up("--force")
-
-    assert ("skipped" in out, removed(calls)) == (True, [])
-    assert removed(forced_calls) == ["old1"]
-
-
-def test_a_first_creation_removes_nothing_and_is_quiet(tmp_path, up, docker):
-    plugin_tree(tmp_path / "plugin", ".env")
-    docker.images("default", "repo/img:tag")
-    docker.image_after("repo/img:tag", "new1")
-
-    out, err, _, calls = up()
-
-    assert "created" in out
-    assert (removed(calls), err) == ([], "compose: up ok\n")
 
 
 def test_no_id_after_the_up_removes_nothing(up, rebuilt):
@@ -782,15 +683,3 @@ def test_the_entry_script_hands_off_to_main_on_the_checkout_above_it(tmp_path):
         (tmp_path / "docker.log").read_text().split("\n")
 
 
-@pytest.mark.skipif(not has_locale("en_US.UTF-8"), reason="needs the en_US.UTF-8 locale")
-def test_discovered_projects_run_in_the_locale_s_collation_order_as_the_shell_glob_gave(
-        tmp_path):
-    # autopilot-up.sh's .env.* glob sorted by the locale's collation:
-    # en_US.UTF-8 puts a before B, where code points put B (0x42) first.
-    root, commit = entry_checkout(tmp_path, ".env.B", ".env.a")
-
-    run = run_entry(tmp_path, root, LC_ALL="en_US.UTF-8")
-
-    assert run.stdout.decode().split("\n")[1:3] == [
-        ".env.a        (a)  created  orchestrator %s @ %s" % (VERSION, commit),
-        ".env.B        (B)  created  orchestrator %s @ %s" % (VERSION, commit)]

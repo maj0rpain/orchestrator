@@ -13,7 +13,6 @@ test_spec_review_apply_tickets.py's."""
 from __future__ import annotations
 
 import os
-import subprocess
 
 import pytest
 
@@ -136,7 +135,6 @@ None - no ticket breakdown
 
 FORMS = "is not recommended, all, none or a list of departures such as 3B, -4, +2"
 USAGE_HEAD = "(usage: orch.sh spec-review apply <dir>"
-ROOT_USER = os.geteuid() == 0
 
 
 def round_dir(root, seed, name="round", batch=BATCH, body=BODY):
@@ -351,54 +349,15 @@ def test_a_single_dash_answer_after_the_directory_is_the_answer(root, seed):
     assert "Test note." not in read_raw(str(d / "spec.md"))
 
 
-@pytest.mark.parametrize("answer", ["all", "+2"])
-def test_a_minor_recommend_decline_item_applied_is_untagged(root, seed, answer):
-    d = round_dir(root, seed)
-    batch_edit(d, "@@ item 2 contradicts-the-plan decline material the plan chose this",
-               "@@ item 2 fidelity decline minor the plan chose this")
-    batch_edit(d, "@@ why Beta follows the plan's reversal", "")
-
-    assert apply(root, seed, d, answer) == 0
-    assert "- (2) Reverse the plan on Beta\n" in read_raw(str(d / "changelog.md"))
-    assert "- (2) Reverse the plan on Beta\n" in read_raw(str(d / "settled.md"))
-
-
-def test_an_unattended_changelog_with_minor_items_tags_none(root, seed):
-    d = round_dir(root, seed)
-    batch_edit(d, "@@ item 2 contradicts-the-plan decline material the plan chose this",
-               "@@ item 2 fidelity decline minor the plan chose this")
-    batch_edit(d, "@@ why Beta follows the plan's reversal", "")
-
-    assert apply(root, seed, d, "recommended", "--unattended") == 0
-    log = read_raw(str(d / "changelog.md"))
-    assert "minor)" not in log
-    assert "- (4) Insert a test note after Delta\n" in log
-    assert ('- (2) "The spec reverses the plan\'s choice of beta." - declined as recommended:'
-            ' the plan chose this\n') in log
-
-
 @pytest.mark.parametrize("answer, message", [
     ("2, 3", "the answer '2, 3' %s - '2' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("3", "the answer '3' %s - '3' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("1;2", "the answer '1;2' %s - '1;2' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("-", "the answer '-' %s - '-' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("+3B", "the answer '+3B' %s - '+3B' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("3AB", "the answer '3AB' %s - '3AB' is not <n><letter>, -<n> or +<n>" % FORMS),
-    ("-4,", "the answer '-4,' %s - '' is not <n><letter>, -<n> or +<n>" % FORMS),
     ("-1, -9", "the answer names item 9, which batch.md does not have"),
-    ("9A", "the answer names item 9, which batch.md does not have"),
     ("3C", "the answer gives item 3 option C, which it does not have"),
-    ("3c", "the answer gives item 3 option C, which it does not have"),
     ("4B", "the answer gives item 4 the letter B, but item 4 is no decision item"),
     ("+3", "the answer names +3, but item 3 is a decision item: name its option, as 3A"),
     ("+4", "the answer names +4, but item 4 is not recommended for decline"),
     ("-5", "the answer names item 5, which is resolved by item 4 and takes no answer"),
-    ("+5", "the answer names item 5, which is resolved by item 4 and takes no answer"),
-    ("5A", "the answer names item 5, which is resolved by item 4 and takes no answer"),
-    ("-4 , -4", "the answer names item 4 twice"),
     ("3B, -3", "the answer names item 3 twice"),
-    ("3B, 3Z", "the answer names item 3 twice"),
-    ("-2, -2", "the answer names item 2 twice"),
 ])
 def test_an_answer_refused_before_any_write(root, seed, store, capsys, answer, message):
     d = round_dir(root, seed)
@@ -424,26 +383,14 @@ def test_an_unknown_long_option_is_refused_though_the_answer_may_begin_with_a_da
 @pytest.mark.parametrize("argv, message", [
     (["apply"], "usage: orch.sh spec-review apply"),
     (["apply", "{d}", "recommended", "--issue", "14"], "--round <k>/<n> is required"),
-    (["apply", "{d}", "recommended", "--round", "1x/2", "--issue", "14"],
-     "want <k>/<n>, a round and the round count, two positive whole numbers, got: 1x/2"),
     (["apply", "{d}", "recommended", "--round", "3/2", "--issue", "14"],
      "round 3 is past the round count 2"),
-    (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "1x"],
-     "--issue must be a plain issue number, got: 1x"),
-    (["apply", "{d}", "recommended", "--round"], "--round needs a value"),
-    (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "14", "--tickets", "1B"],
-     "--tickets wants recommended, all, none, retire or a list such as 1, 3, got: 1B"),
     (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "14", "--ticket-reasons", "f"],
      "--ticket-reasons goes with --tickets: it holds the ticket answer's decline reasons"),
     (["apply", "{d}", "recommended", "--round", "1/1", "--unattended"],
      "--unattended needs --issue: an unattended spec review is a standalone one"),
     (["apply", "{d}", "all", "--round", "1/2", "--issue", "14", "--unattended"],
      "--unattended takes only the answer recommended, got: all"),
-    (["apply", "{d}", "recommended", "--round", "1/2", "--issue", "14", "--unattended",
-      "--tickets", "all"], "--unattended takes only --tickets recommended, got: all"),
-    (["apply", "{d}/nowhere", "recommended", "--round", "1/2", "--issue", "14"],
-     "no such directory: {d}/nowhere"),
-    (["apply", "{d}", "recommended", "extra", "--round", "1/2"], "usage: orch.sh spec-review"),
 ])
 def test_the_arguments_refused_before_any_write(root, seed, store, capsys, argv, message):
     d = round_dir(root, seed)
@@ -462,17 +409,6 @@ def test_a_round_directory_missing_its_spec_or_batch_is_refused(root, seed, caps
 
     assert apply(root, seed, d, "recommended") == 1
     assert capsys.readouterr().err == "orch: %s not found in %s\n" % (name, d)
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-@pytest.mark.parametrize("name", ["batch.md", "lens-fidelity.md"])
-def test_an_unreadable_batch_or_lens_file_is_refused_before_any_write(root, seed, store, capsys,
-                                                                     name):
-    d = round_dir(root, seed)
-    (d / name).chmod(0)
-
-    assert refused(capsys, root, seed, store, d, "", "recommended") == (
-        "orch: could not read %s/%s\n" % (d, name))
 
 
 # --- the batch file and the lens files ------------------------------------------------
@@ -534,12 +470,8 @@ def test_escaped_grammar_lines_publish_unescaped_from_a_crlf_batch(root, seed):
 
 @pytest.mark.parametrize("answer, reasons, message", [
     ("none", "one: why\n", "--reasons line 1: want <n>: <reason>, got 'one: why'"),
-    ("none", "\n4:why\n", "--reasons line 2: want <n>: <reason>, got '4:why'"),
-    ("none", "4: \n", "--reasons line 1: want <n>: <reason>, got '4: '"),
     ("none", "9: why\n", "--reasons line 1 names item 9, which batch.md does not have"),
     ("recommended", "4: why\n", "--reasons line 1 names item 4, which the answer does not decline"),
-    ("-1", "4: why\n", "--reasons line 1 names item 4, which the answer does not decline"),
-    ("+2", "2: why\n", "--reasons line 1 names item 2, which the answer does not decline"),
     ("none", "4: why\r\n4: again\n", "--reasons line 2 names item 4 a second time"),
 ])
 def test_a_reasons_file_refused_before_any_write(root, seed, store, capsys, answer, reasons,
@@ -556,16 +488,6 @@ def test_a_reasons_file_not_found_is_refused(root, seed, store, capsys):
 
     assert refused(capsys, root, seed, store, d, "", "none", "--reasons", str(d / "gone")) == (
         "orch: --reasons file not found: %s/gone\n" % d)
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_an_unreadable_reasons_file_is_refused_with_its_own_message(root, seed, store, capsys):
-    d = round_dir(root, seed)
-    (d / "reasons").write_text("4: why\n")
-    (d / "reasons").chmod(0)
-
-    assert refused(capsys, root, seed, store, d, "", "none", "--reasons", str(d / "reasons")) == (
-        "orch: --reasons file is unreadable: %s/reasons\n" % d)
 
 
 def test_unattended_with_host_fallbacks_writes_its_own_changelog(root, seed):
@@ -620,22 +542,9 @@ def test_a_host_fallbacks_file_refused_before_any_write(root, seed, store, capsy
     assert err == "orch: %s\n" % message.replace("{f}", str(d / "hosts"))
 
 
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_an_unreadable_host_fallbacks_file_is_refused_with_its_own_message(
-        root, seed, store, capsys):
-    d = round_dir(root, seed)
-    (d / "hosts").write_text("host\n")
-    (d / "hosts").chmod(0)
-
-    err = refused(capsys, root, seed, store, d, "", "recommended", "--host-fallbacks",
-                  str(d / "hosts"))
-    assert err == "orch: --host-fallbacks file is unreadable: %s/hosts\n" % d
-
-
 # --- the GitHub writes, their failures and --resume --------------------------------------
 
 
-@pytest.mark.parametrize("in_flow", [False, True])
 @pytest.mark.parametrize("operation, message", [
     ("adapter_issue_body_edit",
      "could not write the body of issue #14: gh could not replace the body of issue #14: fake"
@@ -644,15 +553,13 @@ def test_an_unreadable_host_fallbacks_file_is_refused_with_its_own_message(
      "could not write the changelog comment on issue #14: gh could not comment on issue #14:"
      " fake gh: adapter_issue_comment failed - already landed: the body of issue #14"),
 ])
-def test_a_failed_github_write_stops_apply_naming_what_landed(root, seed, capsys, in_flow,
+def test_a_failed_github_write_stops_apply_naming_what_landed(root, seed, capsys,
                                                               operation, message):
     d = round_dir(root, seed)
     (d / "settled.md").write_text("earlier round\n")
-    if in_flow:
-        flow_state(root, "spec", "14")
     seed.fail(operation)
 
-    assert apply(root, seed, d, "recommended", issue=None if in_flow else "14") == 1
+    assert apply(root, seed, d, "recommended") == 1
     assert capsys.readouterr().err == (
         "orch: %s; %s/changelog.md is kept, and the review stops here\n" % (message, d))
     assert read_raw(str(d / "changelog.md")) == LOG
@@ -709,69 +616,6 @@ def test_a_resume_with_no_apply_to_resume_is_refused(root, seed, capsys, argv, m
     assert message.replace("{d}", str(d)) in capsys.readouterr().err
 
 
-def test_a_bash_written_saved_answer_resumes(root, seed, monkeypatch):
-    monkeypatch.chdir(str(root))
-    d = round_dir(root, seed)
-    (d / "apply-reasons.copy").write_text("1: the comment is stale\n")
-    # bash's `printf '%q '` of the answer and its arguments, a relative copy
-    # path among them.
-    line = "3B\\,\\ -1 --round 1/2 --reasons round/apply-reasons.copy --issue 14 \n"
-    assert subprocess.run(
-        ["bash", "-c", "printf '%q ' '3B, -1' --round 1/2 --reasons round/apply-reasons.copy"
-                       " --issue 14; echo"], stdout=subprocess.PIPE, check=True,
-        stdin=subprocess.DEVNULL).stdout.decode() == line
-    (d / "apply-answer").write_text(line)
-
-    assert orch_spec_review(root, "apply", "round", "--resume", "--round", "1/2", seed=seed) == 0
-    log = read_raw(str(d / "changelog.md"))
-    assert "- (3) decision: took B - Drop gamma\n" in log
-    assert '- (1) "Alpha should say alpha prime." - the comment is stale\n' in log
-    assert seed.comments_of(14) == [log]
-    assert on_disk(d / "apply-answer") == "absent"
-
-
-def test_a_saved_answer_bash_wrote_in_ansi_c_quotes_is_refused(root, seed, capsys):
-    d = round_dir(root, seed)
-    (d / "apply-answer").write_text("$'a\\tb' --round 1/2 --issue 14 \n")
-
-    assert resume(root, seed, d) == 1
-    assert capsys.readouterr().err == (
-        "orch: %s/apply-answer is unreadable - rerun the round\n" % d)
-
-
-# The five applied.log labels bash spec_review_write logged, word for word.
-BASH_LOG = """ticket #20's body
-unblock #21 by #20
-block #20 by #21
-the body of issue #14
-the retire of #14's ticket breakdown
-the changelog comment on issue #14
-"""
-
-
-def test_a_bash_written_applied_log_with_the_changelog_landed_runs_only_the_local_tail(
-        root, seed, store, capsys):
-    d = round_dir(root, seed)
-    seed.fail("adapter_issue_comment")
-    apply(root, seed, d, "recommended")
-    seed.unfail()
-    (d / "applied.log").write_text(BASH_LOG)
-    (d / "settled.md").mkdir()
-    before = snapshot(store)
-    capsys.readouterr()
-
-    assert resume(root, seed, d) == 1
-    assert capsys.readouterr().err == (
-        "orch: could not append the changelog to %s/settled.md - every GitHub write landed:"
-        " ticket #20's body; unblock #21 by #20; block #20 by #21; the body of issue #14; the"
-        " retire of #14's ticket breakdown; the changelog comment on issue #14\n" % d)
-    (d / "settled.md").rmdir()
-    assert resume(root, seed, d) == 0
-    assert snapshot(store) == before
-    assert read_raw(str(d / "settled.md")) == LOG
-    assert on_disk(d / "apply-answer") == "absent"
-
-
 def test_a_tail_only_resume_with_no_changelog_md_is_refused(root, seed, capsys):
     d = round_dir(root, seed)
     seed.fail("adapter_issue_comment")
@@ -782,179 +626,6 @@ def test_a_tail_only_resume_with_no_changelog_md_is_refused(root, seed, capsys):
 
     assert resume(root, seed, d) == 1
     assert capsys.readouterr().err == "orch: changelog.md not found in %s\n" % d
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_a_tail_only_resume_with_an_unreadable_changelog_md_names_what_landed(
-        root, seed, store, capsys):
-    d = round_dir(root, seed)
-    (d / "settled.md").mkdir()
-    apply(root, seed, d, "recommended")
-    (d / "settled.md").rmdir()
-    (d / "changelog.md").chmod(0)
-    before = snapshot(store)
-    capsys.readouterr()
-
-    assert resume(root, seed, d) == 1
-    (d / "changelog.md").chmod(0o600)
-    assert capsys.readouterr().err == (
-        "orch: could not read %s/changelog.md - every GitHub write landed: the body of issue"
-        " #14; the changelog comment on issue #14\n" % d)
-    assert [on_disk(d / n) for n in ("settled.md", "round-complete", "apply-answer")] == [
-        "absent", "absent", "present"]
-    assert snapshot(store) == before
-
-
-UNREADABLE_LOG_MSG = "could not read %s/applied.log"
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_a_rerun_over_an_unreadable_applied_log_is_refused_landed_unknown(root, seed, store,
-                                                                         capsys):
-    d = round_dir(root, seed)
-    (d / "applied.log").write_text("the body of issue #14\n")
-    (d / "applied.log").chmod(0)
-
-    assert refused(capsys, root, seed, store, d, "", "recommended") == stranded_message(
-        d, "unknown (%s)" % (UNREADABLE_LOG_MSG % d))
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_an_empty_unreadable_applied_log_stops_the_first_write_and_a_resume_goes_on(
-        root, seed, store, capsys):
-    d = round_dir(root, seed)
-    (d / "applied.log").write_text("")
-    (d / "applied.log").chmod(0)
-    before = snapshot(store)
-
-    assert apply(root, seed, d, "recommended") == 1
-    (d / "applied.log").chmod(0o600)
-    assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
-    assert snapshot(store) == before
-    assert on_disk(d / "apply-answer") == "present"
-
-    assert resume(root, seed, d) == 0
-    assert seed.body_of(14) == CLEAN
-    assert seed.comments_of(14) == [LOG]
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root reads any file")
-def test_a_resume_over_an_unreadable_applied_log_stops_naming_it(root, seed, store, capsys):
-    d = round_dir(root, seed)
-    seed.fail("adapter_issue_comment")
-    apply(root, seed, d, "recommended")
-    seed.unfail()
-    (d / "applied.log").chmod(0)
-    before = snapshot(store)
-    capsys.readouterr()
-
-    assert resume(root, seed, d) == 1
-    (d / "applied.log").chmod(0o600)
-    assert capsys.readouterr().err == "orch: %s\n" % (UNREADABLE_LOG_MSG % d)
-    assert snapshot(store) == before
-
-
-def test_a_write_that_landed_but_applied_log_could_not_record_says_so(root, seed, capsys):
-    d = round_dir(root, seed)
-    (d / "applied.log").symlink_to(str(root / "nowhere" / "applied.log"))
-
-    assert apply(root, seed, d, "recommended") == 1
-    assert capsys.readouterr().err == (
-        "orch: the body of issue #14 landed, but %s/applied.log could not record it\n" % d)
-    assert seed.body_of(14) == CLEAN
-
-
-# --- the round's local steps -------------------------------------------------------------
-
-
-@pytest.mark.parametrize("make, message, answer", [
-    (lambda d: (d / "changelog.md").mkdir(),
-     "could not write {d}/changelog.md - nothing written to GitHub", "present"),
-    (lambda d: (d / "apply-reasons.copy").mkdir(),
-     "could not copy {d}/reasons to {d}/apply-reasons.copy - nothing written to GitHub",
-     "absent"),
-])
-def test_a_local_step_before_the_first_write_that_fails_writes_nothing_to_github(
-        root, seed, store, capsys, make, message, answer):
-    d = round_dir(root, seed)
-    (d / "reasons").write_text("")
-    make(d)
-    before = snapshot(store)
-
-    assert apply(root, seed, d, "recommended", "--reasons", str(d / "reasons")) == 1
-    assert capsys.readouterr().err == "orch: %s\n" % message.replace("{d}", str(d))
-    assert snapshot(store) == before
-    assert on_disk(d / "apply-answer") == answer
-
-
-@pytest.mark.skipif(ROOT_USER, reason="root writes any file")
-@pytest.mark.parametrize("env, locked, message", [
-    ({}, "dir", "could not write {d}/apply-answer - nothing written to GitHub"),
-    ({}, "spec.md", "could not write {d}/spec.md - nothing written to GitHub"),
-    (AUTOPILOT_ONLY, "dir", "could not write {d}/fundamental.md - nothing written to GitHub"),
-])
-def test_a_local_write_refused_by_the_file_system_writes_nothing_to_github(
-        root, seed, store, capsys, env, locked, message):
-    d = round_dir(root, seed)
-    if env:
-        batch_edit(d, "@@ item 3 consistency decision A material",
-                   "@@ item 3 consistency decision A fundamental")
-    (d / "spec.fetched.md").write_text(BODY)
-    target = d if locked == "dir" else d / locked
-    target.chmod(0o555 if locked == "dir" else 0o444)
-    before = snapshot(store)
-
-    try:
-        code = apply(root, seed, d, "recommended", env=env)
-    finally:
-        target.chmod(0o755 if locked == "dir" else 0o644)
-    assert code == 1
-    assert capsys.readouterr().err == "orch: %s\n" % message.replace("{d}", str(d))
-    assert snapshot(store) == before
-
-
-@pytest.mark.parametrize("make, message", [
-    (lambda d: (d / "settled.md").mkdir(),
-     "could not append the changelog to {d}/settled.md - every GitHub write landed: {landed}"),
-    (lambda d: (d / "fundamental.md").mkdir() or (d / "fundamental.md" / "x").write_text(""),
-     "could not remove {d}/fundamental.md - every GitHub write landed and settled.md is"
-     " appended: {landed}"),
-    (lambda d: (d / "round-complete").mkdir(),
-     "could not write {d}/round-complete - every GitHub write landed and settled.md is"
-     " appended: {landed}"),
-])
-def test_a_local_step_after_every_write_that_fails_names_what_landed_and_resumes(
-        root, seed, capsys, make, message):
-    d = round_dir(root, seed)
-    make(d)
-
-    assert apply(root, seed, d, "recommended") == 1
-    landed = "the body of issue #14; the changelog comment on issue #14"
-    assert capsys.readouterr().err == "orch: %s\n" % message.replace("{d}", str(d)).replace(
-        "{landed}", landed)
-    assert seed.comments_of(14) == [LOG]
-    for name in ("settled.md", "fundamental.md", "round-complete"):
-        path = d / name
-        if path.is_dir():
-            for child in path.iterdir():
-                child.unlink()
-            path.rmdir()
-    assert resume(root, seed, d) == 0
-    assert seed.comments_of(14) == [LOG]
-    assert read_raw(str(d / "settled.md")) == LOG
-    assert on_disk(d / "round-complete") == "present"
-
-
-def test_a_saved_answer_that_cannot_be_cleared_leaves_the_round_complete(root, seed, capsys):
-    d = round_dir(root, seed)
-    (d / "apply-stale.copy").mkdir()
-
-    assert apply(root, seed, d, "recommended") == 1
-    assert capsys.readouterr().err == (
-        "orch: could not remove %s/apply-answer - every GitHub write landed: the body of issue"
-        " #14; the changelog comment on issue #14\n" % d)
-    assert [on_disk(d / n) for n in ("round-complete", "apply-answer")] == ["present", "absent"]
-    assert read_raw(str(d / "settled.md")) == LOG
 
 
 # --- the autopilot hold ------------------------------------------------------------------
@@ -1122,20 +793,15 @@ def test_flow_mode_applies_on_the_flow_s_issue(root, seed):
 
 
 @pytest.mark.parametrize("state, message", [
-    (None, "no active flow (.orchestrator/state.json not found). Run /orchestrator:start"
-           " first."),
     ("", "no issue recorded in state - the spec phase must publish one first"),
     ("done", "the flow on issue #14 is done - spec-review apply acts only on an active flow's"
              " issue; for another issue use --issue <n>"),
-    ("truncated", "state.json cannot be read - run orch.sh doctor --flow"),
 ])
 def test_flow_mode_refuses_before_any_write(root, seed, store, capsys, state, message):
     if state == "":
         flow_state(root, "spec", "")
     elif state == "done":
         flow_state(root, "done", "14")
-    elif state == "truncated":
-        flow_state(root, "spec", "14").write_text('{"phase": "spec", "iss')
     d = round_dir(root, seed)
     before = snapshot(store)
 

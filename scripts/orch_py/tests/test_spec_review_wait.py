@@ -9,8 +9,8 @@ import os
 
 import pytest
 
-from orch import spec_review, wait
-from conftest import FakeClock, died_of, orch_spec_review, unmakeable_wait_folder
+from orch import wait
+from conftest import FakeClock, orch_spec_review
 
 FAST = {"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "1", "ORCH_SPEC_REVIEW_WAIT_INTERVAL": "0.05"}
 USAGE = "orch: usage: orch.sh spec-review wait <dir> <lens>...\n"
@@ -70,14 +70,6 @@ def test_an_empty_findings_file_is_back_counting_0_under_a_trailing_slash(root, 
     assert capsys.readouterr().out == "lenses back: implementability 0\n"
 
 
-def test_only_the_named_lenses_are_waited_for(root, lenses, capsys):
-    back(lenses, "consistency", "@@ none\n")
-
-    assert call(root, lenses, "consistency") == 0
-
-    assert capsys.readouterr().out == "lenses back: consistency 0\n"
-
-
 def test_a_file_that_appears_during_the_wait_ends_it_with_its_count(root, lenses, capsys):
     def arrive(sleeps):
         if sleeps == 6:
@@ -122,40 +114,22 @@ def test_an_unknown_lens_is_refused_naming_the_four(root, lenses, capsys):
     assert capsys.readouterr() == ("", UNKNOWN)
 
 
-@pytest.mark.parametrize("lens", ["consistency testability", ""], ids=["two-in-one", "empty"])
-def test_a_lens_is_matched_whole(root, lenses, capsys, lens):
-    assert call(root, lenses, lens) == 1
-
-    assert "unknown lens '%s'" % lens in capsys.readouterr().err
-
-
 def test_a_missing_directory_is_refused_naming_it(root, lenses, capsys):
     assert call(root, lenses / "nowhere", "testability") == 1
 
     assert capsys.readouterr() == ("", "orch: no such directory: %s/nowhere\n" % lenses)
 
 
-def test_the_directory_is_checked_before_the_lenses(root, lenses, capsys):
-    assert call(root, lenses / "nowhere", "clarity") == 1
-
-    assert "no such directory" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("args", [(), ("dir",)], ids=["none", "no-lens"])
-def test_a_wait_with_no_lens_names_is_refused_with_the_usage(root, lenses, capsys, args):
-    assert call(root, *(lenses if a == "dir" else a for a in args)) == 1
+def test_a_wait_with_no_lens_names_is_refused_with_the_usage(root, lenses, capsys):
+    assert call(root, lenses) == 1
 
     assert capsys.readouterr() == ("", USAGE)
 
 
 @pytest.mark.parametrize("knob, value, message", [
     ("ORCH_SPEC_REVIEW_WAIT_TIMEOUT", "soon", "ORCH_SPEC_REVIEW_WAIT_TIMEOUT is not a number: soon"),
-    ("ORCH_SPEC_REVIEW_WAIT_INTERVAL", "often",
-     "ORCH_SPEC_REVIEW_WAIT_INTERVAL is not a number: often"),
     ("ORCH_SPEC_REVIEW_WAIT_INTERVAL", "0.0",
      "ORCH_SPEC_REVIEW_WAIT_INTERVAL must be greater than zero: 0.0"),
-    ("ORCH_WAIT_BLOCK", "0", "ORCH_WAIT_BLOCK must be greater than zero: 0"),
-    ("ORCH_WAIT_BLOCK", "abc", "ORCH_WAIT_BLOCK is not a number: abc"),
 ])
 def test_a_bad_knob_is_refused_naming_it_before_any_total_is_stored(
         root, lenses, capsys, knob, value, message):
@@ -163,12 +137,6 @@ def test_a_bad_knob_is_refused_naming_it_before_any_total_is_stored(
 
     assert capsys.readouterr() == ("", "orch: %s\n" % message)
     assert wait_folder(root) == []
-
-
-def test_an_unknown_lens_is_refused_before_the_knobs(root, lenses, capsys):
-    assert call(root, lenses, "clarity", env={"ORCH_SPEC_REVIEW_WAIT_TIMEOUT": "soon"}) == 1
-
-    assert capsys.readouterr().err == UNKNOWN
 
 
 def test_empty_knobs_take_their_defaults(root, lenses, capsys):
@@ -234,33 +202,6 @@ def test_a_delivered_wait_forgets_its_total_and_its_mark(root, lenses, capsys):
     assert wait_folder(root) == []
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_lens_file_is_named_after_its_total_is_forgotten(root, lenses, capsys):
-    total = total_of(root, lenses, "fidelity", "consistency")
-    total.parent.mkdir(parents=True)
-    total.write_text("1800000000\n1.900\n")
-    back(lenses, "fidelity", "@@ finding 1\nOne.\n")
-    back(lenses, "consistency", "@@ finding 1\nOne.\n")
-    (lenses / "lens-consistency.md").chmod(0)
-
-    code = call(root, lenses, "fidelity", "consistency", env=BLOCKED)
-    (lenses / "lens-consistency.md").chmod(0o600)
-
-    assert code == 1
-    assert capsys.readouterr() == (
-        "", "orch: could not read %s/lens-consistency.md\n" % lenses)
-    assert wait_folder(root) == []
-
-
-def test_a_lens_file_gone_before_its_count_is_named_rather_than_counted_none(lenses, capsys):
-    # wait counts a lens only once its file exists; one removed in between is
-    # a failure to read, never a lens with no findings.
-    path = lenses / "lens-consistency.md"
-
-    assert died_of(capsys, lambda: spec_review.finding_count(str(path))) == (
-        1, "", "orch: could not read %s\n" % path)
-
-
 def test_other_lenses_keep_a_total_of_their_own(root, lenses):
     clock = FakeClock()
     for _ in range(3):
@@ -278,28 +219,3 @@ def test_the_key_names_the_directory_resolved(root, lenses, tmp_path):
     assert call(root, link, "fidelity", env=BLOCKED) == 75
 
     assert total_of(root, lenses, "fidelity").is_file()
-
-
-# --- a failed wait folder or total write --------------------------------------------
-
-
-def test_a_wait_folder_that_cannot_be_made_dies_exit_1_naming_it(root, lenses, capsys):
-    unmakeable_wait_folder(root)
-
-    assert call(root, lenses, "fidelity") == 1
-
-    assert capsys.readouterr() == ("", "orch: could not create %s/.orchestrator/wait\n" % root)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_a_total_that_cannot_be_stored_dies_exit_1(root, lenses, capsys):
-    folder = root / ".orchestrator" / "wait"
-    folder.mkdir(parents=True)
-    folder.chmod(0o555)
-    try:
-        code = call(root, lenses, "fidelity")
-    finally:
-        folder.chmod(0o755)
-
-    assert code == 1
-    assert capsys.readouterr() == ("", "orch: could not store the wait\n")

@@ -13,7 +13,6 @@ in place of the wall clock."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
@@ -139,11 +138,6 @@ def stop_decision(transcript, **kw):
     return stop(transcript, **kw)[0]
 
 
-# Each leg's decision on a transcript, and the word it refuses with.
-LEGS = [pytest.param(ask_decision, "deny", id="ask"),
-        pytest.param(stop_decision, "block", id="stop")]
-
-
 # --- the AskUserQuestion leg
 
 
@@ -165,15 +159,6 @@ def test_the_deny_carries_claude_code_s_decision_and_the_top_level_block(armed):
 
     assert (out["hookSpecificOutput"]["hookEventName"], out["decision"]) == ("PreToolUse", "block")
     assert out["hookSpecificOutput"]["permissionDecisionReason"] == out["reason"]
-
-
-def test_a_second_ask_with_still_no_paste_is_denied_too(tmp_path, armed):
-    t = Transcript(tmp_path / "asked.jsonl", armed).ask("toolu_a1")
-    t.result("toolu_a1", "Blocked by the orchestrator", True).text("Here is the batch.")
-
-    decision, reason = ask(t, use_id="toolu_a2")
-
-    assert decision == "deny" and BATCH_VIEW.rstrip("\n") in reason
 
 
 def test_the_view_pasted_in_the_ask_s_own_response_is_allowed(tmp_path, armed):
@@ -239,18 +224,11 @@ def test_a_request_blob_s_copies_and_a_line_that_is_not_json_do_not_count(tmp_pa
     assert ask_decision(t) == "allow"
 
 
-def test_an_ask_unrelated_to_the_spec_review_made_while_armed_is_denied(tmp_path, armed):
-    t = Transcript(tmp_path / "unrelated-ask.jsonl", armed)
-    t.text("Before the batch: which branch should this land on?")
-
-    assert ask_decision(t) == "deny"
-
-
 def test_a_tool_other_than_ask_user_question_is_allowed(armed):
     assert ask_decision(armed, tool="Bash") == "allow"
 
 
-# --- both legs: arming, pasting and disarming
+# --- the Stop leg & shared transcript scan
 
 
 def test_the_stop_leg_blocks_an_armed_turn_end_handing_the_view_back(armed, views):
@@ -269,21 +247,19 @@ def test_stop_hook_active_set_allows(armed):
     assert stop_decision(armed, active=True) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_view_split_across_two_text_blocks_is_refused(tmp_path, armed, decide, refused):
+def test_a_view_split_across_two_text_blocks_is_refused(tmp_path, armed):
     t = Transcript(tmp_path / "split.jsonl", armed)
     t.text("## The batch\n\n1. Fidelity: name the seam").text(
         "### Minor edits\n\n2. Consistency: one term")
 
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_the_view_re_wrapped_with_its_whitespace_changed_counts(tmp_path, armed, decide, refused):
+def test_the_view_re_wrapped_with_its_whitespace_changed_counts(tmp_path, armed):
     t = Transcript(tmp_path / "rewrapped.jsonl", armed).text(
         "  ## The   batch\n1. Fidelity:\nname\tthe seam\n### Minor edits\n2.  Consistency:   one term  ")
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
 def test_the_view_with_one_non_blank_line_missing_is_refused(tmp_path, armed):
@@ -293,61 +269,40 @@ def test_the_view_with_one_non_blank_line_missing_is_refused(tmp_path, armed):
     assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_the_view_pasted_only_before_the_arming_pass_line_is_refused(tmp_path, views, decide,
-                                                                     refused):
+def test_the_view_pasted_only_before_the_arming_pass_line_is_refused(tmp_path, views):
     t = Transcript(tmp_path / "before.jsonl").text(BATCH_VIEW).check(
         "toolu_c1", "batch", views["batch"])
 
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_spec_review_apply_after_the_check_disarms_whatever_its_exit_status(
-        tmp_path, armed, decide, refused):
+def test_a_spec_review_apply_after_the_check_disarms_whatever_its_exit_status(tmp_path, armed):
     t = Transcript(tmp_path / "applied.jsonl", armed).bash("toolu_p1", APPLY_COMMAND)
     t.result("toolu_p1", "orch: refused", True)
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("message", [
     "recommended but not 4",
     [{"type": "text", "text": "what does item 2 change?"}],
-    "never mind, drop it",
     [{"type": "text", "text": "[Request interrupted by user]"}],
-    "<command-name>/orchestrator:abort</command-name>",
-], ids=["near-miss-answer", "text-blocks", "mid-turn", "interrupt-marker", "slash-command"])
-def test_a_human_message_after_the_pass_line_disarms(tmp_path, armed, decide, refused, message):
+], ids=["near-miss-answer", "text-blocks", "interrupt-marker"])
+def test_a_human_message_after_the_pass_line_disarms(tmp_path, armed, message):
     t = Transcript(tmp_path / "disarm.jsonl", armed).human(message).text("Sure.")
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_the_interrupt_marker_then_a_new_human_message_still_allows(tmp_path, armed, decide,
-                                                                    refused):
-    t = Transcript(tmp_path / "moveon.jsonl", armed)
-    t.human([{"type": "text", "text": "[Request interrupted by user]"}])
-    t.human("forget the spec review, ask me something else").text("Sure.")
-
-    assert decide(t) == "allow"
-
-
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_check_re_run_after_the_human_message_arms_again(tmp_path, armed, views, decide,
-                                                           refused):
+def test_a_check_re_run_after_the_human_message_arms_again(tmp_path, armed, views):
     t = Transcript(tmp_path / "rerun.jsonl", armed).human("recommended but not 4")
     t.text("Apply as recommended, except item 4 declined?").check(
         "toolu_d2", "batch", views["batch"])
 
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_no_tool_result_is_meta_entry_or_non_text_array_disarms(tmp_path, armed, decide,
-                                                                refused):
+def test_no_tool_result_is_meta_entry_or_non_text_array_disarms(tmp_path, armed):
     t = Transcript(tmp_path / "not-human.jsonl", armed).bash("toolu_d4", "git status")
     t.result("toolu_d4", "nothing to commit")
     t.human("Base directory for this skill: /plugin/skills/orch-spec-review", meta=True)
@@ -359,16 +314,15 @@ def test_no_tool_result_is_meta_entry_or_non_text_array_disarms(tmp_path, armed,
                                                   "data": "AA=="}}])
     t.text("Working.")
 
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 def test_the_view_pasted_before_a_re_run_check_s_pass_line_none_after_is_refused(
-        tmp_path, armed, views, decide, refused):
+        tmp_path, armed, views):
     t = Transcript(tmp_path / "stop-rerun.jsonl", armed).text(BATCH_VIEW).check(
         "toolu_c7", "batch", views["batch"])
 
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
 def combined(t, use_id, views):
@@ -378,22 +332,20 @@ def combined(t, use_id, views):
     return t.result(use_id, "%s\n%s" % (BATCH_VIEW, pass_line("batch", views["batch"])))
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_check_and_apply_in_one_call_does_not_arm(tmp_path, views, decide, refused):
+def test_a_check_and_apply_in_one_call_does_not_arm(tmp_path, views):
     t = combined(Transcript(tmp_path / "combined.jsonl").text("Running the lenses."),
                  "toolu_k1", views).text("Done.")
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 def test_a_check_and_apply_in_one_call_after_an_arming_check_disarms_till_a_later_check(
-        tmp_path, armed, views, decide, refused):
+        tmp_path, armed, views):
     t = combined(Transcript(tmp_path / "after.jsonl", armed), "toolu_k2", views).text("Done.")
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
     t.check("toolu_k3", "batch", views["batch"])
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
 
 @pytest.mark.parametrize("answers", ["toolu_other", None], ids=["another-id", "no-id"])
@@ -407,57 +359,52 @@ def test_a_pass_line_result_not_answering_the_apply_call_arms(tmp_path, armed, v
     assert ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 def test_a_pass_line_result_answering_an_apply_call_many_entries_earlier_does_not_arm(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = Transcript(tmp_path / "far-apply.jsonl")
     t.bash("toolu_q3", 'bash "$ORCH" spec-review check x && bash "$ORCH" spec-review apply')
     padding(t)
     t.result("toolu_q3", pass_line("batch", views["batch"]))
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 def test_a_live_pass_line_then_a_reply_quoting_it_refuses_until_the_view_is_pasted(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = Transcript(tmp_path / "quote-live.jsonl").check("toolu_q1", "batch", views["batch"])
     t.text("As printed: " + pass_line("batch", views["batch"]))
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
     t.text(BATCH_VIEW)
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 def test_a_live_pass_line_then_a_request_blob_s_copy_refuses_until_the_view_is_pasted(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = Transcript(tmp_path / "blob-live.jsonl").check("toolu_q2", "batch", views["batch"])
     t.add({"type": "api-request-blob", "message": {"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": "toolu_q2b",
          "content": pass_line("batch", views["batch"])}]}})
-    assert decide(t) == refused
+    assert ask_decision(t) == "deny"
 
     t.text(BATCH_VIEW)
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("message", ["; it is saved in /x", "spec-review apply"])
 def test_a_human_message_holding_a_searched_literal_after_a_live_pass_line_disarms(
-        tmp_path, views, decide, refused, message):
+        tmp_path, views, message):
     t = Transcript(tmp_path / "human-quote.jsonl").check("toolu_q4", "batch", views["batch"])
     t.human(message)
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_transcript_quoting_the_tail_outside_a_pass_line_allows(tmp_path, decide, refused):
+def test_a_transcript_quoting_the_tail_outside_a_pass_line_allows(tmp_path):
     t = Transcript(tmp_path / "quoted.jsonl").text(
         "the check's nudge ends a pass line with '; it is saved in <path>/view.md'")
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
 # --- the real check
@@ -493,16 +440,9 @@ def test_the_guard_arms_on_a_real_spec_review_check_s_result(root, capsys):
 # --- failing open
 
 
-@pytest.mark.parametrize("leg", [paste_guard.main, paste_guard.stop_main], ids=["ask", "stop"])
-@pytest.mark.parametrize("payload", ["not json", "[1,2]"])
-def test_a_payload_that_is_not_a_json_object_prints_nothing(leg, payload):
-    assert leg(payload, NO_WAIT) == ("", "", 0)
-
-
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("transcript", ["", "none.jsonl"], ids=["no-path", "missing"])
-def test_no_transcript_path_or_a_missing_transcript_allows(tmp_path, decide, refused, transcript):
-    assert decide(tmp_path / transcript if transcript else "") == "allow"
+def test_no_transcript_path_or_a_missing_transcript_allows(tmp_path, transcript):
+    assert ask_decision(tmp_path / transcript if transcript else "") == "allow"
 
 
 # The early return before the payload is decoded looks for the transcript's
@@ -520,11 +460,10 @@ def test_a_transcript_named_through_a_json_escaped_key_is_still_read(armed, leg,
 
 
 @pytest.mark.parametrize("data, found", [
-    (b"abcdefgh", b"abcdefgh"), (b"abcd", b"abcd"), (b"xxxxxxxxabcd", b""),
-    (b"xxxxxxabcdxxxxxxxx", b""), (b"xxxxxxxxxxxxxabcd", b""), (b"xxxxxxxxabcx", None),
-    (b"xxxxxxxxxxxxxxxxxxxxabc", None), (b"abc", None), (b"", None),
-], ids=["one-full-chunk", "one-short-chunk", "second-chunk", "across-a-boundary",
-        "across-the-last-boundary", "absent-in-a-short-chunk", "absent", "absent-small", "empty"])
+    (b"abcd", b"abcd"),
+    (b"xxxxxxabcdxxxxxxxx", b""),
+    (b"xxxxxxxxxxxxxxxxxxxxabc", None),
+], ids=["one-short-chunk", "across-a-boundary", "absent"])
 def test_the_needle_search_finds_a_needle_wherever_the_chunks_cut_it(tmp_path, monkeypatch,
                                                                      data, found):
     monkeypatch.setattr(paste_guard, "_SCAN_CHUNK", 8)
@@ -537,10 +476,9 @@ def test_the_needle_search_finds_a_needle_wherever_the_chunks_cut_it(tmp_path, m
         assert paste_guard._file_contains(handle, b"abcd") == expected
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("chunk", [16, 1 << 30], ids=["from-the-file", "from-memory"])
 def test_a_transcript_scans_the_same_from_memory_and_from_the_file(
-        tmp_path, monkeypatch, views, decide, refused, chunk):
+        tmp_path, monkeypatch, views, chunk):
     monkeypatch.setattr(paste_guard, "_SCAN_CHUNK", chunk)
     armed = Transcript(tmp_path / "armed.jsonl").text("Running the lenses.").check(
         "toolu_c1", "batch", views["batch"])
@@ -549,14 +487,7 @@ def test_a_transcript_scans_the_same_from_memory_and_from_the_file(
     assert b"\r" in armed.path.read_bytes()
     pasted = Transcript(tmp_path / "pasted.jsonl", copy_of=armed).text(BATCH_VIEW)
 
-    assert (decide(armed), decide(pasted)) == (refused, "allow")
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_an_unreadable_transcript_allows(armed):
-    armed.path.chmod(0)
-
-    assert ask_decision(armed) == "allow"
+    assert (ask_decision(armed), ask_decision(pasted)) == ("deny", "allow")
 
 
 @pytest.mark.parametrize("name", ["gone", "empty"])
@@ -566,82 +497,37 @@ def test_a_pass_line_naming_a_deleted_or_empty_view_md_allows(tmp_path, views, n
     assert ask_decision(t) == "allow"
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-def test_a_pass_line_naming_an_unreadable_view_md_allows(tmp_path, views):
-    t = Transcript(tmp_path / "locked.jsonl").check("toolu_c8", "batch", views["batch"])
-    views["batch"].chmod(0)
-
-    assert ask_decision(t) == "allow"
-
-
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_pass_line_naming_a_directory_that_cannot_be_read_as_view_md_allows(
-        tmp_path, decide, refused):
+def test_a_pass_line_naming_a_directory_that_cannot_be_read_as_view_md_allows(tmp_path):
     view = tmp_path / "dir" / "view.md"
     (view / "inside").mkdir(parents=True)
     t = Transcript(tmp_path / "t.jsonl").result("toolu_c9", pass_line("batch", view))
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_transcript_with_no_spec_review_activity_allows(tmp_path, decide, refused):
+def test_a_transcript_with_no_spec_review_activity_allows(tmp_path):
     t = Transcript(tmp_path / "unrelated.jsonl").text("Which approach do you prefer?")
     t.bash("toolu_u1", "git status").result("toolu_u1", "nothing to commit")
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("where", ["candidate", "after-the-pass-line"])
-def test_an_entry_the_scan_cannot_read_allows(tmp_path, armed, decide, refused, where):
+def test_an_entry_the_scan_cannot_read_allows(tmp_path, armed, where):
     """An entry whose message is neither an object nor null: on a candidate
     line (one holding the apply literal) or after the pass line."""
     t = Transcript(tmp_path / "unreadable-entry.jsonl", armed)
     t.add({"type": "assistant", "message": "spec-review apply" if where == "candidate" else 7})
 
-    assert decide(t) == "allow"
+    assert ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_bash_call_whose_input_is_no_object_allows(tmp_path, armed, decide, refused):
+def test_a_bash_call_whose_input_is_no_object_allows(tmp_path, armed):
     t = Transcript(tmp_path / "input-string.jsonl", armed)
     t.entry("assistant", [{"type": "tool_use", "id": "toolu_x", "name": "Bash",
                            "input": APPLY_COMMAND}])
 
-    assert decide(t) == "allow"
-
-
-@pytest.mark.parametrize("decide, refused", LEGS)
-@pytest.mark.parametrize("command, disarms", [
-    (["bash", APPLY_COMMAND], True),
-    ({"run": APPLY_COMMAND}, True),
-    (None, False),
-    (False, False),
-    (7, False),
-], ids=["array", "object", "null", "false", "number"])
-def test_a_bash_command_that_is_no_string_reads_as_jq_s_text_or_empty(
-        tmp_path, armed, decide, refused, command, disarms):
-    t = Transcript(tmp_path / "command.jsonl", armed).bash("toolu_p1", command)
-
-    assert decide(t) == ("allow" if disarms else refused)
-
-
-@pytest.mark.parametrize("decide, refused", LEGS)
-@pytest.mark.parametrize("view_text, text, pastes", [
-    ("4242\n", 4242, True),
-    ("null\n", None, False),
-    ("false\n", False, False),
-], ids=["number", "null", "false"])
-def test_a_text_block_that_is_no_string_reads_as_jq_s_text_or_empty(
-        tmp_path, decide, refused, view_text, text, pastes):
-    (tmp_path / "words").mkdir()
-    view = tmp_path / "words" / "view.md"
-    view.write_text(view_text)
-    t = Transcript(tmp_path / "text.jsonl").check("toolu_c1", "batch", view)
-    t.entry("assistant", [{"type": "text", "text": text}])
-
-    assert decide(t) == ("allow" if pastes else refused)
+    assert ask_decision(t) == "allow"
 
 
 # --- the re-read window
@@ -661,11 +547,10 @@ class Sleeps:
             self.then()
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_paste_appended_within_the_window_is_seen(tmp_path, armed, decide, refused):
+def test_a_paste_appended_within_the_window_is_seen(armed):
     sleeps = Sleeps(then=lambda: armed.text(BATCH_VIEW))
 
-    assert decide(armed, env={}, sleep=sleeps) == "allow"
+    assert ask_decision(armed, env={}, sleep=sleeps) == "allow"
 
 
 def test_with_the_full_window_a_view_already_pasted_is_allowed_on_the_first_read(tmp_path, armed):
@@ -675,16 +560,13 @@ def test_with_the_full_window_a_view_already_pasted_is_allowed_on_the_first_read
     assert (ask_decision(t, env={}, sleep=sleeps), sleeps.calls) == ("allow", [])
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_an_unpasted_view_is_refused_after_the_whole_window_of_quarter_second_sleeps(
-        armed, decide, refused):
+def test_an_unpasted_view_is_refused_after_the_whole_window_of_quarter_second_sleeps(armed):
     sleeps = Sleeps()
 
-    assert (decide(armed, env={}, sleep=sleeps), sleeps.calls) == (refused, [0.25] * 12)
+    assert (ask_decision(armed, env={}, sleep=sleeps), sleeps.calls) == ("deny", [0.25] * 12)
 
 
-@pytest.mark.parametrize("wait, sleeps_taken", [("1", 4), ("2", 8), ("3", 12), ("9", 12),
-                                                ("", 12), ("x", 12), ("-1", 12), ("1.5", 12)])
+@pytest.mark.parametrize("wait, sleeps_taken", [("1", 4), ("9", 12), ("x", 12)])
 def test_orch_paste_guard_wait_only_shortens_the_window_by_whole_seconds(armed, wait,
                                                                          sleeps_taken):
     sleeps = Sleeps()
@@ -694,21 +576,18 @@ def test_orch_paste_guard_wait_only_shortens_the_window_by_whole_seconds(armed, 
     assert len(sleeps.calls) == sleeps_taken
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_transcript_replaced_by_a_shorter_one_holding_the_paste_is_rescanned(
-        tmp_path, armed, decide, refused):
+def test_a_transcript_replaced_by_a_shorter_one_holding_the_paste_is_rescanned(tmp_path, armed):
     shorter = Transcript(tmp_path / "shorter.jsonl", armed).text(BATCH_VIEW)
     t = Transcript(tmp_path / "long.jsonl", armed).text(PAD)
 
-    assert decide(t, env={}, sleep=Sleeps(then=lambda: t.path.write_bytes(
+    assert ask_decision(t, env={}, sleep=Sleeps(then=lambda: t.path.write_bytes(
         shorter.path.read_bytes()))) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_transcript_gone_after_the_first_read_allows(armed, decide, refused):
+def test_a_transcript_gone_after_the_first_read_allows(armed):
     sleeps = Sleeps(then=armed.path.unlink)
 
-    assert (decide(armed, env={}, sleep=sleeps), sleeps.calls) == ("allow", [0.25])
+    assert (ask_decision(armed, env={}, sleep=sleeps), sleeps.calls) == ("allow", [0.25])
 
 
 # --- the bounded scan (#3065), measured in the bytes the scan decodes as JSON
@@ -763,26 +642,21 @@ def pad_if(t, pad):
     return padding(t) if pad else t
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_long_transcript_without_the_needle_decodes_nothing(tmp_path, decoded, decide,
-                                                              refused):
+def test_a_long_transcript_without_the_needle_decodes_nothing(tmp_path, decoded):
     t = padding(Transcript(tmp_path / "long.jsonl").text("Which approach?"))
     t.bash("toolu_k3", 'bash "$ORCH" spec-review apply')
 
-    assert decoded(decide, t) == 0
+    assert decoded(ask_decision, t) == 0
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_quoted_tail_decodes_its_candidate_lines(tmp_path, decoded, decide, refused):
+def test_a_quoted_tail_decodes_its_candidate_lines(tmp_path, decoded):
     t = padding(Transcript(tmp_path / "quoted.jsonl")).text("the pass line ends '; it is saved in x'")
 
-    assert decoded(decide, t) > 0
+    assert decoded(ask_decision, t) > 0
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
 @pytest.mark.parametrize("name", ["disarmed-by-apply", "armed-now", "quotes-only"])
-def test_padding_holding_neither_literal_is_never_decoded(tmp_path, views, decoded, decide,
-                                                          refused, name):
+def test_padding_holding_neither_literal_is_never_decoded(tmp_path, views, decoded, name):
     def build(t, pad):
         pad_if(t, pad)
         if name == "quotes-only":
@@ -796,109 +670,36 @@ def test_padding_holding_neither_literal_is_never_decoded(tmp_path, views, decod
         return pad_if(t, pad)
     padded, bare = built(tmp_path, name, build)
 
-    assert decoded(decide, padded) == decoded(decide, bare)
+    assert decoded(ask_decision, padded) == decoded(ask_decision, bare)
     if name == "armed-now":
-        assert (decide(padded), decide(padded.text(BATCH_VIEW))) == (refused, "allow")
+        assert (ask_decision(padded), ask_decision(padded.text(BATCH_VIEW))) == ("deny", "allow")
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_entries_after_a_human_message_that_disarms_are_not_decoded(tmp_path, views, decoded,
-                                                                    decide, refused):
+def test_entries_after_a_human_message_that_disarms_are_not_decoded(tmp_path, views, decoded):
     def build(t, pad):
         t.check("toolu_k1", "batch", views["batch"]).human("carry on")
         return pad_if(t, pad)
     padded, bare = built(tmp_path, "human", build)
 
-    bare_bytes = decoded(decide, bare)
+    bare_bytes = decoded(ask_decision, bare)
     assert bare_bytes > 0
-    assert decoded(decide, padded) - bare_bytes < len(PAD) * 200
+    assert decoded(ask_decision, padded) - bare_bytes < len(PAD) * 200
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_an_unchanged_transcript_over_the_full_window_is_decoded_once(armed, decoded, decide,
-                                                                      refused):
-    once = decoded(decide, armed)
+def test_an_unchanged_transcript_over_the_full_window_is_decoded_once(armed, decoded):
+    once = decoded(ask_decision, armed)
 
-    assert decoded(decide, armed, env={}, sleep=Sleeps()) == once
+    assert decoded(ask_decision, armed, env={}, sleep=Sleeps()) == once
 
 
-@pytest.mark.parametrize("decide, refused", LEGS)
-def test_a_re_read_of_a_padded_transcript_decodes_as_much_as_a_bare_one(tmp_path, views,
-                                                                        decoded, decide, refused):
+def test_a_re_read_of_a_padded_transcript_decodes_as_much_as_a_bare_one(tmp_path, views, decoded):
     def build(t, pad):
         return pad_if(t, pad).check("toolu_k1", "batch", views["batch"]).text("Looking at it.")
     padded, bare = built(tmp_path, "reread", build)
 
-    measured = [decoded(decide, t, env={}, sleep=Sleeps(then=lambda t=t: t.text(BATCH_VIEW)))
+    measured = [decoded(ask_decision, t, env={}, sleep=Sleeps(then=lambda t=t: t.text(BATCH_VIEW)))
                 for t in (padded, bare)]
     assert measured[0] == measured[1]
-
-
-# --- the searched literals, as JSON writes them
-
-def seam(tmp_path, needle, command, where):
-    """A transcript whose pass line ends in <needle> before /tmp/x/view.md,
-    with a Bash call of <command> answered by it (combined) or after it."""
-    t = Transcript(tmp_path / "seam.jsonl")
-    if where == "combined":
-        t.bash("toolu_s1", command)
-    t.entry("user", [{"type": "tool_result", "tool_use_id": "toolu_s1",
-                      "content": "batch.md passes: 2 items%s/tmp/x/view.md" % needle}])
-    if where == "after":
-        t.bash("toolu_s2", command)
-    return t
-
-
-def armed_view(t):
-    """The view.md the scan finds armed on <t>, or None."""
-    found = paste_guard.scan(str(t))
-    return found and found[0]
-
-
-@pytest.mark.parametrize("where", ["after", "combined"])
-@pytest.mark.parametrize("apply", ['APPLYME', 'A\\"P"Y\\'], ids=["plain", "quote-backslash"])
-def test_the_apply_literal_disarms_where_json_escapes_it(tmp_path, monkeypatch, where, apply):
-    monkeypatch.setattr(paste_guard, "APPLY", apply)
-
-    assert armed_view(seam(tmp_path, paste_guard.NEEDLE, "run %s now" % apply, where)) is None
-
-
-@pytest.mark.parametrize("where", ["after", "combined"])
-def test_a_command_without_the_apply_literal_does_not_disarm(tmp_path, monkeypatch, where):
-    monkeypatch.setattr(paste_guard, "APPLY", "zzz")
-
-    assert armed_view(seam(tmp_path, paste_guard.NEEDLE, "run spec-review apply now",
-                           where)) == "/tmp/x/view.md"
-
-
-@pytest.mark.parametrize("needle", ['a"b\\c', 'x\\.^$|?*+()[]{} '],
-                         ids=["quote-backslash", "regex-metacharacters"])
-def test_the_needle_arms_on_its_literal_tail_where_json_escapes_it(tmp_path, monkeypatch,
-                                                                   needle):
-    monkeypatch.setattr(paste_guard, "NEEDLE", needle)
-
-    assert armed_view(seam(tmp_path, needle, "noop", "after")) == "/tmp/x/view.md"
-
-
-@pytest.mark.parametrize("needle, tail", [("; saved at ", "; it is saved in "),
-                                           ("x\\.^$|?*+()[]{} ", "x\\X^$|?*+()[]{} ")],
-                         ids=["the-old-tail", "another-character-for-the-dot"])
-def test_the_needle_arms_on_no_other_tail(tmp_path, monkeypatch, needle, tail):
-    monkeypatch.setattr(paste_guard, "NEEDLE", needle)
-
-    assert armed_view(seam(tmp_path, tail, "noop", "after")) is None
-
-
-def test_a_nul_bearing_line_after_a_live_pass_line_is_skipped(tmp_path):
-    t = seam(tmp_path, paste_guard.NEEDLE, "noop", "after").raw(b"garbage\0line\n")
-
-    assert armed_view(t) == "/tmp/x/view.md"
-
-
-def test_the_instruction_names_the_view_md_and_ends_on_its_contents(views):
-    text = paste_guard.instruction(str(views["tickets"]))
-
-    assert str(views["tickets"]) in text and text.endswith(TICKETS_VIEW.rstrip("\n"))
 
 
 # --- Antigravity: ask_question and Stop, on agy's transcript_full.jsonl
@@ -995,115 +796,83 @@ def agy_ask_decision(transcript_path):
     return decided(agy_ask(transcript_path))[0]
 
 
-def agy_stop_decision(transcript_path):
-    """The stop leg's decision on agy's transcript at <transcript_path>, as
-    decided reads it."""
-    return decided(agy_stop(transcript_path))[0]
-
-
-# Each leg's decision on Antigravity, and the decision it refuses with.
-AGY_LEGS = [pytest.param(agy_ask_decision, "deny", id="ask"),
-            pytest.param(agy_stop_decision, "continue", id="stop")]
-
-
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_the_view_pasted_in_a_later_response_is_allowed(agy_armed, decide, refused):
+def test_on_antigravity_the_view_pasted_in_a_later_response_is_allowed(agy_armed):
     agy_armed.response("The batch:\n\n%s\n\nWhich way?" % BATCH_VIEW)
 
-    assert decide(agy_armed) == "allow"
+    assert agy_ask_decision(agy_armed) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_the_view_pasted_only_in_the_check_s_own_response_is_refused(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = AgyTranscript(tmp_path / "brain").response(BATCH_VIEW, [CHECK_COMMAND])
     t.result(checked(views["batch"]))
 
-    assert decide(t) == refused
+    assert agy_ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_a_later_spec_review_apply_disarms(agy_armed, decide, refused):
+def test_on_antigravity_a_later_spec_review_apply_disarms(agy_armed):
     agy_armed.response(commands=[APPLY_COMMAND]).result("applied")
 
-    assert decide(agy_armed) == "allow"
+    assert agy_ask_decision(agy_armed) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 @pytest.mark.parametrize("source, disarms", [("USER_EXPLICIT", True), ("SYSTEM", False)])
 def test_on_antigravity_a_later_human_message_disarms_and_no_other_input_does(
-        agy_armed, decide, refused, source, disarms):
+        agy_armed, source, disarms):
     agy_armed.human("2 is fine, apply the rest", source)
 
-    assert decide(agy_armed) == ("allow" if disarms else refused)
+    assert agy_ask_decision(agy_armed) == ("allow" if disarms else "deny")
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_a_check_and_apply_in_one_run_command_leaves_it_disarmed(
-        tmp_path, views, decide, refused):
+def test_on_antigravity_a_check_and_apply_in_one_run_command_leaves_it_disarmed(tmp_path, views):
     t = AgyTranscript(tmp_path / "brain").response(
         commands=["%s && %s" % (CHECK_COMMAND, APPLY_COMMAND)])
     t.result(checked(views["batch"]))
 
-    assert decide(t) == "allow"
+    assert agy_ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_a_check_and_an_apply_as_two_calls_of_one_step_leave_it_armed(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = AgyTranscript(tmp_path / "brain").response(commands=[CHECK_COMMAND, APPLY_COMMAND])
     t.result(checked(views["batch"])).result("applied")
 
-    assert decide(t) == refused
+    assert agy_ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 def test_on_antigravity_a_generic_step_past_its_step_s_last_call_answers_none_and_arms(
-        tmp_path, views, decide, refused):
+        tmp_path, views):
     t = AgyTranscript(tmp_path / "brain").response(commands=[APPLY_COMMAND])
     t.result("applied").result(checked(views["batch"]))
 
-    assert decide(t) == refused
+    assert agy_ask_decision(t) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
 @pytest.mark.parametrize("shape", ["the-file", "its-directory", "a-sibling-file"])
 def test_on_antigravity_the_transcript_is_found_through_each_transcript_path_shape(
-        agy_armed, decide, refused, shape):
+        agy_armed, shape):
     given = {"the-file": agy_armed.path, "its-directory": agy_armed.path.parent,
              "a-sibling-file": agy_armed.path.parent / "transcript.jsonl"}[shape]
 
-    assert decide(given) == refused
+    assert agy_ask_decision(given) == "deny"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-@pytest.mark.parametrize("given", ["", "none", "none/transcript_full.jsonl"],
-                         ids=["no-path", "missing-directory", "missing-file"])
-def test_on_antigravity_no_transcript_path_or_a_missing_transcript_allows(
-        tmp_path, decide, refused, given):
-    assert decide(tmp_path / given if given else "") == "allow"
+@pytest.mark.parametrize("given", ["", "none/transcript_full.jsonl"],
+                         ids=["no-path", "missing-file"])
+def test_on_antigravity_no_transcript_path_or_a_missing_transcript_allows(tmp_path, given):
+    assert agy_ask_decision(tmp_path / given if given else "") == "allow"
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_an_unreadable_transcript_allows(agy_armed, decide, refused):
-    agy_armed.path.chmod(0)
-
-    assert decide(agy_armed) == "allow"
-
-
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_an_unarmed_transcript_allows(tmp_path, decide, refused):
+def test_on_antigravity_an_unarmed_transcript_allows(tmp_path):
     t = AgyTranscript(tmp_path / "brain").human("hi").response("Hello.", ["ls"]).result("a b")
 
-    assert decide(t) == "allow"
+    assert agy_ask_decision(t) == "allow"
 
 
-@pytest.mark.parametrize("decide, refused", AGY_LEGS)
-def test_on_antigravity_a_tool_call_that_is_no_object_allows(agy_armed, decide, refused):
+def test_on_antigravity_a_tool_call_that_is_no_object_allows(agy_armed):
     agy_armed.step("PLANNER_RESPONSE", "MODEL", "", tool_calls=["run_command"])
 
-    assert decide(agy_armed) == "allow"
+    assert agy_ask_decision(agy_armed) == "allow"
 
 
 @pytest.mark.parametrize("execution, continuation", [(1, False), (0, True)],

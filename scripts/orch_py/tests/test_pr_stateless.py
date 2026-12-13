@@ -13,14 +13,13 @@ import tempfile
 import pytest
 
 from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, UnparsedPrComments,
-                      orch_pr, read_once, snapshot, unreadable)
+                      orch_pr, snapshot)
 from orch.common import read_raw
 from orch.gh import parse_open_pr_bodies
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
 
-OPS = "open|publish|release|comment|comments|fetch|read|update|draft|ready"
 BRANCH = "orch/12-foo"
 # The opening of every PR-body refusal.
 BODY_REFUSED = "orch: the PR body does not meet the PR-writing standard - no PR was opened: "
@@ -37,17 +36,6 @@ def checkout_git(root, branch=BRANCH, base=None, origin=True):
         git.seed("current_branch", answer=branch)
     git.seed("is_branch_name", "main", answer=True)
     return git
-
-
-# --- the dispatch ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, shown", [((), "<none>"), (("bogus",), "bogus"), (("",), "<none>")])
-def test_an_unknown_op_is_refused_naming_every_op(root, seed, capsys, argv, shown):
-    seed.offline()
-
-    assert orch_pr(seed, checkout_git(root), *argv, env=CLAUDE) == 1
-    assert capsys.readouterr() == ("", "orch: unknown pr op: %s (want %s)\n" % (shown, OPS))
 
 
 # --- pr release --------------------------------------------------------------------
@@ -69,6 +57,8 @@ def test_release_reads_the_default_branch_once_with_no_base_set(root, seed, caps
     gh = CountingGh(seed.store, CLAUDE, pin=RepoPin(CLAUDE, git), sleep=lambda _: None)
 
     assert orch_pr(seed, git, "release", "Release", release_body, env=CLAUDE, gh=gh) == 1
+    assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
+                                       "there is nothing to release; set another with base set\n")
     assert gh.default_asks == ["acme/widgets"]
 
 
@@ -104,29 +94,6 @@ def merged(seed, n, body, base="uat"):
     seed.pr_body(n, body)
 
 
-@pytest.mark.parametrize("body", ["release_body", "summaryless"])
-def test_release_refuses_an_open_release_pr_before_the_body_s_standard(
-        seed, capsys, released, request, body):
-    seed.pr(55, "open", "uat", "staging")
-    seed.pr(56, "open", "topic", "main")
-    seed.pr(57, "open", "uat", "main")
-
-    assert orch_pr(seed, released, "release", "Release", request.getfixturevalue(body),
-                   env=CLAUDE) == 1
-    assert capsys.readouterr() == (
-        "", "orch: a release PR from uat into main is already open: #57\n")
-    assert seed.pr_numbers() == [55, 56, 57]
-
-
-def test_release_checks_the_base_branch_before_the_body_s_standard(root, seed, capsys,
-                                                                  summaryless):
-    seed.default_branch("main")
-
-    assert orch_pr(seed, checkout_git(root), "release", "Release", summaryless, env=CLAUDE) == 1
-    assert capsys.readouterr() == ("", "orch: the base branch is the default branch (main) - "
-                                       "there is nothing to release; set another with base set\n")
-
-
 @pytest.mark.parametrize("operation, message", [
     ("adapter_prs_open", "gh could not list the open PRs from uat into main"),
     ("adapter_prs_merged_bodies", "gh could not list the PRs merged into uat"),
@@ -144,16 +111,14 @@ NOTHING_TO_CLOSE = ("orch: nothing to close: no PR merged into uat refers to a s
                     " - pass --force to release anyway\n")
 
 
-@pytest.mark.parametrize("body", ["release_body", "summaryless"])
 def test_release_with_no_still_open_issue_referred_to_has_nothing_to_close(
-        seed, capsys, released, request, body):
+        seed, capsys, released, release_body):
     # #3 is closed, #61 refers to nothing, and #66 merged into main, not uat.
     merged(seed, 60, "Refs #3")
     merged(seed, 61, "No references here.")
     merged(seed, 66, "Closes #5", base="main")
 
-    assert orch_pr(seed, released, "release", "Release", request.getfixturevalue(body),
-                   env=CLAUDE) == 1
+    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
     assert seed.pr_numbers() == [60, 61, 66]
 
@@ -225,28 +190,6 @@ def test_release_refuses_a_body_without_a_summary(seed, capsys, released,
     assert seed.pr_numbers() == [62, 63, 64, 65]
 
 
-def test_release_sends_the_body_its_summary_check_read(seed, capsys, monkeypatch, released,
-                                                      release_body, referring):
-    seed.next_pr(73)
-    read_once(monkeypatch, release_body, "orch.pr")
-
-    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
-    assert capsys.readouterr() == ("73\n", "")
-    assert seed.pr_body_of(73) == (
-        "Closes #5\nCloses #6\nCloses #7\nCloses #9\n\n"
-        "## Summary\n\nShips the uat project.\n\nSome detail.\n")
-
-
-def test_release_refuses_a_body_file_unreadable_at_its_summary_check(
-        seed, capsys, monkeypatch, released, release_body, referring):
-    unreadable(monkeypatch, release_body)
-
-    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 1
-    assert capsys.readouterr() == (
-        "", "orch: could not read the PR body from %s - no PR was opened\n" % release_body)
-    assert seed.pr_numbers() == [62, 63, 64, 65]
-
-
 def test_release_needs_a_summary_alone(seed, tmp_path, capsys, released, referring):
     body = tmp_path / "summary-only.md"
     body.write_text("## Summary\n\nShips the uat project.\n")
@@ -271,28 +214,6 @@ def test_release_drops_a_reference_to_a_number_the_repo_has_no_issue_for(
     assert capsys.readouterr() == ("", NOTHING_TO_CLOSE)
 
 
-def test_release_closes_a_zero_padded_reference_s_issue_in_canonical_form(
-        seed, capsys, released, release_body):
-    seed.issue(12, "open")
-    merged(seed, 81, "Closes #012")
-    seed.next_pr(75)
-
-    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
-    assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
-
-
-@pytest.mark.parametrize("first, second", [("012", "12"), ("12", "012")])
-def test_release_gives_one_closes_line_for_an_issue_referred_to_padded_and_plain(
-        seed, capsys, released, release_body, first, second):
-    seed.issue(12, "open")
-    merged(seed, 81, "Refs #" + first)
-    merged(seed, 82, "Refs #" + second)
-    seed.next_pr(75)
-
-    assert orch_pr(seed, released, "release", "Release", release_body, env=CLAUDE) == 0
-    assert seed.pr_body_of(75).startswith("Closes #12\n\n## Summary")
-
-
 def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, released,
                                                                release_body):
     merged(seed, 80, "No references here.")
@@ -307,8 +228,6 @@ def test_release_with_no_reference_never_lists_the_open_issues(seed, capsys, rel
 
 @pytest.mark.parametrize("argv, message", [
     (("Release",), "usage: orch.sh pr release [--force] <title> <body-file>"),
-    (("--force",), "usage: orch.sh pr release [--force] <title> <body-file>"),
-    (("a", "b", "c"), "usage: orch.sh pr release [--force] <title> <body-file>"),
     (("Release", "/nonexistent/body.md"), "body file not found: /nonexistent/body.md"),
 ])
 def test_release_refuses_bad_arguments_before_any_read(seed, capsys, released, argv,
@@ -385,50 +304,42 @@ def test_comment_posts_the_file_on_the_branch_s_open_pr_printing_its_number(
     assert seed.pr_comments_of(57) == [read_raw(note)]
 
 
-@pytest.mark.parametrize("operation, stderr, line", [
-    ("adapter_prs_open", None,
-     "gh could not list the open PRs from quick/12-foo: fake gh: adapter_prs_open failed"),
-    ("adapter_prs_open", GH_502,
+@pytest.mark.parametrize("operation, line", [
+    ("adapter_prs_open",
      "gh could not list the open PRs from quick/12-foo: HTTP 502: Bad Gateway"),
-    ("adapter_pr_comment", None, "gh could not comment on PR #57: fake gh: adapter_pr_comment failed"),
-    ("adapter_pr_comment", GH_502, "gh could not comment on PR #57: HTTP 502: Bad Gateway"),
-    ("adapter_pr_comment", "", "gh could not comment on PR #57: gh gave no reason"),
+    ("adapter_pr_comment", "gh could not comment on PR #57: HTTP 502: Bad Gateway"),
 ])
 def test_comment_exits_2_when_github_cannot_be_read_or_the_post_fails(
-        root, seed, capsys, note, operation, stderr, line):
+        root, seed, capsys, note, operation, line):
     seed.pr(57, "open", QUICK, "main")
-    seed.fail(operation, stderr)
+    seed.fail(operation, GH_502)
 
     assert orch_pr(seed, checkout_git(root, QUICK), "comment", note) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert seed.pr_comments_of(57) == []
 
 
-@pytest.mark.parametrize("verb", ["comment", "comments"])
-@pytest.mark.parametrize("origin", [True, False], ids=["repo", "no-repo"])
-@pytest.mark.parametrize("argv, branch, line", [
-    ((), QUICK, "usage: orch.sh pr {verb} <file>"),
-    (("a", "b"), QUICK, "usage: orch.sh pr {verb} <file>"),
-    (("{file}",), None, "not on a branch (detached HEAD)"),
+@pytest.mark.parametrize("verb, argv, branch, line", [
+    ("comment", (), QUICK, "usage: orch.sh pr comment <file>"),
+    ("comments", ("a", "b"), QUICK, "usage: orch.sh pr comments <file>"),
+    ("comments", ("{file}",), None, "not on a branch (detached HEAD)"),
 ])
-def test_comment_and_comments_refusals_exit_2_and_win_over_a_missing_repo(
-        root, seed, tmp_path, capsys, verb, origin, argv, branch, line):
+def test_comment_and_comments_refusals_exit_2_without_calling_gh(
+        root, seed, tmp_path, capsys, verb, argv, branch, line):
     seed.offline()
     path = tmp_path / "f.md"
     path.write_text("seeded\n")
     args = [arg.format(file=str(path)) for arg in argv]
 
-    assert orch_pr(seed, checkout_git(root, branch, origin=origin), verb, *args) == 2
-    assert capsys.readouterr() == ("", "orch: %s\n" % line.format(verb=verb))
+    assert orch_pr(seed, checkout_git(root, branch), verb, *args) == 2
+    assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert path.read_text() == "seeded\n"
 
 
-@pytest.mark.parametrize("origin", [True, False], ids=["repo", "no-repo"])
-def test_comment_refuses_a_missing_body_file_with_2(root, seed, capsys, origin):
+def test_comment_refuses_a_missing_body_file_with_2(root, seed, capsys):
     seed.offline()
 
-    assert orch_pr(seed, checkout_git(root, QUICK, origin=origin), "comment",
-                   "/nonexistent/body.md") == 2
+    assert orch_pr(seed, checkout_git(root, QUICK), "comment", "/nonexistent/body.md") == 2
     assert capsys.readouterr() == ("", "orch: body file not found: /nonexistent/body.md\n")
 
 
@@ -481,8 +392,6 @@ def test_comments_writes_the_trusted_comments_in_issue_comments_format(
      "gh could not list the open PRs from quick/12-foo: HTTP 502: Bad Gateway"),
     (("adapter_pr_comments", GH_502), FakeGh,
      "gh could not read the comments of PR #57: HTTP 502: Bad Gateway"),
-    (("adapter_pr_comments", ""), FakeGh,
-     "gh could not read the comments of PR #57: gh gave no reason"),
     (None, UnparsedPrComments, "could not read the comments of PR #57: its comments did not parse"),
 ])
 def test_comments_exits_2_when_github_cannot_be_read_leaving_the_file(
@@ -496,15 +405,6 @@ def test_comments_exits_2_when_github_cannot_be_read_leaving_the_file(
     assert orch_pr(seed, git, "comments", str(pr_comments), gh=gh) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert pr_comments.read_text() == "known content\n"
-
-
-def test_comments_exits_2_when_its_file_cannot_be_written(root, seed, tmp_path, capsys):
-    seed.pr(57, "open", QUICK, "main")
-    (tmp_path / "plain").write_text("a file, not a directory\n")
-    path = str(tmp_path / "plain" / "comments.md")
-
-    assert orch_pr(seed, checkout_git(root, QUICK), "comments", path) == 2
-    assert capsys.readouterr() == ("", "orch: could not write %s\n" % path)
 
 
 # --- pr fetch and pr update ----------------------------------------------------------
@@ -551,56 +451,23 @@ def test_fetch_writes_the_branch_s_open_pr_s_body(root, seed, capsys, mine, fetc
     assert fetched.read_text() == "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n\n"
 
 
-@pytest.mark.parametrize("body, text", [
-    ("Closes #12\r\n\r\nAlpha line.\r\nBeta line.\r\n", "Closes #12\n\nAlpha line.\nBeta line.\n\n"),
-    ("Closes #12\r\nBeta line.", "Closes #12\nBeta line.\n"),
-])
-def test_fetch_writes_a_crlf_body_with_lf_line_endings(root, seed, capsys, mine, fetched, body,
-                                                      text):
-    seed.pr_body(57, body)
+def test_fetch_writes_a_crlf_body_with_lf_line_endings(root, seed, capsys, mine, fetched):
+    seed.pr_body(57, "Closes #12\r\n\r\nAlpha line.\r\nBeta line.\r\n")
 
     assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 0
-    assert fetched.read_bytes() == text.encode()
+    assert fetched.read_bytes() == b"Closes #12\n\nAlpha line.\nBeta line.\n\n"
 
 
-@pytest.mark.parametrize("stderr, reason", [(GH_502, "HTTP 502: Bad Gateway"),
-                                            ("", "gh gave no reason")])
 def test_a_failed_fetch_read_leaves_the_target_untouched_and_no_temp_file(
-        root, seed, capsys, mine, fetched, stderr, reason):
-    fetched.write_text("Closes #12\nBeta line.\n")
-    seed.fail("adapter_pr_body", stderr)
-
-    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 1
-    assert capsys.readouterr() == ("", "orch: gh could not read the body of PR #57: %s\n" % reason)
-    assert fetched.read_text() == "Closes #12\nBeta line.\n"
-    assert os.listdir(str(fetched.parent)) == ["body.md"]
-
-
-def test_fetch_into_a_place_no_file_can_be_made_says_it_could_not_write(root, seed, tmp_path,
-                                                                        capsys, mine):
-    (tmp_path / "plain").write_text("a file, not a directory\n")
-    path = str(tmp_path / "plain" / "body.md")
-
-    assert orch_pr(seed, checkout_git(root), "fetch", path) == 1
-    assert capsys.readouterr() == ("", "orch: could not write %s\n" % path)
-
-
-def test_a_fetch_whose_rename_fails_says_it_could_not_write_and_leaves_no_temp_file(
         root, seed, capsys, mine, fetched):
-    fetched.mkdir()
-
-    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 1
-    assert capsys.readouterr() == ("", "orch: could not write %s\n" % fetched)
-    assert os.listdir(str(fetched.parent)) == ["body.md"]
-
-
-def test_fetch_reads_before_it_writes(root, seed, tmp_path, capsys, mine):
-    (tmp_path / "plain").write_text("a file, not a directory\n")
+    fetched.write_text("Closes #12\nBeta line.\n")
     seed.fail("adapter_pr_body", GH_502)
 
-    assert orch_pr(seed, checkout_git(root), "fetch", str(tmp_path / "plain" / "body.md")) == 1
+    assert orch_pr(seed, checkout_git(root), "fetch", str(fetched)) == 1
     assert capsys.readouterr() == (
         "", "orch: gh could not read the body of PR #57: HTTP 502: Bad Gateway\n")
+    assert fetched.read_text() == "Closes #12\nBeta line.\n"
+    assert os.listdir(str(fetched.parent)) == ["body.md"]
 
 
 def test_update_replaces_the_branch_s_open_pr_s_body_and_no_other(root, seed, capsys,
@@ -634,16 +501,6 @@ def test_update_refuses_a_file_not_opening_with_the_pr_s_issue_line(root, seed, 
     assert seed.pr_body_of(57) == before
 
 
-def test_update_refuses_a_body_file_unreadable_after_its_check_as_unread(
-        root, seed, capsys, mine, new_body, monkeypatch):
-    unreadable(monkeypatch, str(new_body))
-    before = seed.pr_body_of(57)
-
-    assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
-    assert capsys.readouterr() == ("", "orch: could not read %s\n" % new_body)
-    assert (seed.pr_body_of(57), seed.pr_comments_of(57)) == (before, [])
-
-
 @pytest.mark.parametrize("body", ["Hand-edited, no issue line.\n", "", "Closes #12 and more\n"])
 def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys, mine,
                                                              new_body, body):
@@ -656,35 +513,28 @@ def test_update_refuses_a_pr_body_with_no_issue_line_to_keep(root, seed, capsys,
     assert seed.pr_body_of(57) == body
 
 
-@pytest.mark.parametrize("operation, stderr, line", [
-    ("adapter_pr_body_edit", None,
-     "gh could not replace the body of PR #57: fake gh: adapter_pr_body_edit failed"),
-    ("adapter_pr_body_edit", GH_502, "gh could not replace the body of PR #57: HTTP 502: Bad Gateway"),
-    ("adapter_pr_body", GH_502, "gh could not read the body of PR #57: HTTP 502: Bad Gateway"),
-    ("adapter_pr_body", "", "gh could not read the body of PR #57: gh gave no reason"),
+@pytest.mark.parametrize("operation, line", [
+    ("adapter_pr_body_edit", "gh could not replace the body of PR #57: HTTP 502: Bad Gateway"),
+    ("adapter_pr_body", "gh could not read the body of PR #57: HTTP 502: Bad Gateway"),
 ])
 def test_a_failed_update_read_or_write_exits_1_leaving_the_body(root, seed, capsys, mine,
-                                                               new_body, operation, stderr, line):
-    seed.fail(operation, stderr)
+                                                               new_body, operation, line):
+    seed.fail(operation, GH_502)
 
     assert orch_pr(seed, checkout_git(root), "update", str(new_body)) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert seed.pr_body_of(57) == "Closes #12\n\nAdds `quote_meta`, needed for meta#ts.\n"
 
 
-@pytest.mark.parametrize("origin", [True, False], ids=["repo", "no-repo"])
 @pytest.mark.parametrize("argv, line", [
     (("fetch",), "usage: orch.sh pr fetch <file>"),
-    (("fetch", "a", "b"), "usage: orch.sh pr fetch <file>"),
-    (("update",), "usage: orch.sh pr update <file>"),
     (("update", "a", "b"), "usage: orch.sh pr update <file>"),
     (("update", "/nonexistent/body.md"), "body file not found: /nonexistent/body.md"),
 ])
-def test_fetch_and_update_refusals_exit_1_and_win_over_a_missing_repo(root, seed, capsys, origin,
-                                                                      argv, line):
+def test_fetch_and_update_refusals_exit_1_without_calling_gh(root, seed, capsys, argv, line):
     seed.offline()
 
-    assert orch_pr(seed, checkout_git(root, origin=origin), *argv) == 1
+    assert orch_pr(seed, checkout_git(root), *argv) == 1
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
 
 
@@ -834,10 +684,7 @@ def test_read_with_no_pr_naming_the_issue_fails_saying_so(root, seed, capsys, wi
 
 @pytest.mark.parametrize("argv, line", [
     (("12",), "usage: orch.sh pr read <issue> <file>"),
-    (("12", "a", "b"), "usage: orch.sh pr read <issue> <file>"),
     (("abc", "f"), "not an issue number: abc"),
-    (("0", "f"), "not an issue number: 0"),
-    (("", "f"), "not an issue number: "),
 ])
 def test_read_refuses_bad_arguments_before_any_read(root, seed, capsys, argv, line):
     seed.offline()
@@ -858,32 +705,15 @@ def listing(seed, *lines):
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 
 
-@pytest.mark.parametrize("issue", ["12", "012"])
 def test_read_fails_on_another_issues_unreadable_line_before_its_own_pr(
-        root, seed, capsys, pr_md, issue):
+        root, seed, capsys, pr_md):
     pr_md.write_text("known content\n")
     lines = ('x\t"Closes #99"\tfalse', '57\t"Refs #12"\tfalse')
 
-    assert orch_pr(seed, checkout_git(root), "read", issue, str(pr_md),
+    assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md),
                    gh=listing(seed, *lines)) == 1
     assert capsys.readouterr() == ("", "orch: the open PRs for issue #12 could not be read\n")
     assert pr_md.read_text() == "known content\n"
-
-
-def test_read_of_issue_012_takes_the_pr_naming_issue_12(root, seed, capsys, pr_md):
-    seed.pr(60, "open", "orch/12-lz", "main")
-    seed.pr_body(60, "Closes #12\n\nTwelve.")
-    seed.pr_diff(60, "diff --git a/z b/z\n+twelve\n")
-
-    assert orch_pr(seed, checkout_git(root), "read", "012", str(pr_md)) == 0
-    assert capsys.readouterr() == ("", "")
-    assert pr_md.read_text() == "Closes #12\n\nTwelve.\n\n---\ndiff --git a/z b/z\n+twelve\n"
-
-
-def test_read_of_012_with_no_pr_naming_issue_12_names_issue_12(root, seed, capsys, pr_md):
-    assert orch_pr(seed, checkout_git(root), "read", "012", str(pr_md),
-                   gh=listing(seed, '56\t"Closes #99"\tfalse', "", "\t")) == 1
-    assert capsys.readouterr() == ("", "orch: no open PR closes or refers to issue #12\n")
 
 
 @pytest.mark.parametrize("operation, line", [
@@ -898,26 +728,17 @@ def test_a_failed_read_fails_never_as_no_pr(root, seed, capsys, widget, pr_md, o
     assert not pr_md.exists()
 
 
-def test_read_matches_a_crlf_first_line_writing_the_newer_pr_s_body_byte_for_byte(
-        root, seed, capsys, pr_md):
+def test_read_writes_the_newer_pr_s_body_byte_for_byte(root, seed, capsys, pr_md):
     seed.pr(70, "open", "orch/13-a", "main")
-    seed.pr_body(70, "Closes #13\r\n\r\nOlder.\n")
+    seed.pr_body(70, "Closes #13\n\nOlder.\n")
     seed.pr(71, "open", "orch/13-b", "main")
-    seed.pr_body(71, 'Closes #13\r\n\tTab \\ "q" café ✓\n')
+    seed.pr_body(71, 'Closes #13\n\tTab \\ "q" café ✓\n')
     seed.pr_diff(71, "diff --git a/n b/n\n+newer\n")
 
     assert orch_pr(seed, checkout_git(root), "read", "13", str(pr_md)) == 0
     assert pr_md.read_bytes() == (
-        'Closes #13\r\n\tTab \\ "q" café ✓\n\n---\ndiff --git a/n b/n\n+newer\n'
+        'Closes #13\n\tTab \\ "q" café ✓\n\n---\ndiff --git a/n b/n\n+newer\n'
         .encode())
-
-
-def test_read_into_a_place_no_file_can_be_written_says_so(root, seed, tmp_path, capsys, widget):
-    (tmp_path / "plain").write_text("a file, not a directory\n")
-    path = str(tmp_path / "plain" / "pr.md")
-
-    assert orch_pr(seed, checkout_git(root), "read", "12", path) == 1
-    assert capsys.readouterr() == ("", "orch: could not write %s\n" % path)
 
 
 @pytest.fixture

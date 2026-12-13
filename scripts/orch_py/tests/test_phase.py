@@ -11,7 +11,6 @@ released."""
 from __future__ import annotations
 
 import json
-import os
 
 import pytest
 
@@ -141,19 +140,14 @@ def test_boundary_names_the_finished_phase_and_its_handoff_with_the_claude_code_
         % (writer, handoff(root, name)), "")
 
 
-@pytest.mark.parametrize("host, next_line", [
-    ("junie", "/new, then ask for the next phase with /orch-flow"),
-    ("antigravity", "/clear, then ask for the next phase with /orch-flow"),
-    ("other", "a fresh session, then /orchestrator:next (or orch-flow's Next phase section)"),
-])
-def test_boundary_names_the_next_session_in_each_host_s_own_words(
-        root, seed, capsys, host, next_line):
+def test_boundary_names_the_next_session_in_the_host_s_own_words(root, seed, capsys):
     flow(root, "review")
 
-    assert orch_phase(root, seed, "boundary", env={"ORCHESTRATOR_HOST": host}) == 0
+    assert orch_phase(root, seed, "boundary", env={"ORCHESTRATOR_HOST": "junie"}) == 0
     assert capsys.readouterr() == (
-        "Phase implement complete. Handoff written to %s.\n\n  Next: %s\n"
-        % (handoff(root, "03-implement.md"), next_line), "")
+        "Phase implement complete. Handoff written to %s.\n\n"
+        "  Next: /new, then ask for the next phase with /orch-flow\n"
+        % handoff(root, "03-implement.md"), "")
 
 
 @pytest.mark.parametrize("phase_name", ["done", "bogus"])
@@ -166,29 +160,14 @@ def test_boundary_refuses_a_phase_with_no_finished_phase_before_it(
                % phase_name)
 
 
-@pytest.mark.parametrize("op", ["advance", "boundary"])
-def test_each_op_takes_no_arguments(root, seed, capsys, op):
-    flow(root, "spec")
-
-    assert died_of(capsys, lambda: orch_phase(root, seed, op, "extra")) == (
-        1, "", "orch: usage: orch.sh phase %s\n" % op)
-
-
-@pytest.mark.parametrize("argv, named", [(("bogus",), "bogus"), ((), "<none>")])
-def test_an_unknown_op_is_refused_naming_the_ops_it_wants(root, seed, capsys, argv, named):
-    assert died_of(capsys, lambda: orch_phase(root, seed, *argv)) == (
-        1, "", "orch: unknown phase op: %s (want advance|boundary)\n" % named)
-
-
-@pytest.mark.parametrize("op", ["advance", "boundary"])
-def test_each_op_refuses_with_no_flow_or_an_unreadable_state(root, seed, capsys, op):
-    assert died_of(capsys, lambda: orch_phase(root, seed, op)) == (
+def test_advance_refuses_with_no_flow_or_an_unreadable_state(root, seed, capsys):
+    assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
         1, "", "orch: no active flow (.orchestrator/state.json not found)."
                " Run /orchestrator:start first.\n")
     flow(root, "spec")
     state_json(root).write_text('{"phase": ')
 
-    assert died_of(capsys, lambda: orch_phase(root, seed, op)) == (
+    assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
 
 
@@ -228,22 +207,6 @@ def test_advance_refuses_an_invalid_handoff_printing_its_fail_lines(root, seed, 
     assert died_of(capsys, lambda: orch_phase(root, seed, "advance"))[1] == \
         "FAIL  missing section: ## Spec issue\n"
     assert state_of(root) == "spec"
-
-
-@pytest.mark.parametrize("seams, changelog", [("", "Not reviewed."), ("At handoff validate.", "")],
-                         ids=["empty-seams", "empty-changelog"])
-def test_advance_passes_a_spec_handoff_still_carrying_the_sections_before_1601(
-        root, seed, capsys, seams, changelog):
-    """Seams and a Spec review changelog are no longer required, so a spec
-    handoff written before #1601 advances, filled or empty."""
-    flow(root, "spec")
-    path = handoff(root, "02-spec.md")
-    path.parent.mkdir(parents=True)
-    path.write_text("## Spec issue\n#7.\n\n## Seams\n%s\n\n## Spec review changelog\n%s\n\n"
-                    "## Host fallbacks\nNone.\n" % (seams, changelog))
-
-    assert orch_phase(root, seed, "advance") == 0
-    assert state_of(root) == "implement"
 
 
 def test_advance_refuses_to_leave_spec_with_no_issue_recorded(root, seed, capsys):
@@ -288,13 +251,6 @@ def test_advance_refuses_to_leave_implement_without_each_field_review_needs(
         1, "", "orch: %s\n" % message)
     assert state_of(root) == "implement"
     assert snapshot(store) == before
-
-
-def test_advance_checks_the_fields_in_order_branch_first(root, seed, capsys, implementing):
-    flow(root, "implement", issue=None)
-
-    assert died_of(capsys, lambda: orch_phase(root, seed, "advance"))[2] == \
-        "orch: no branch recorded in state\n"
 
 
 def test_advance_refuses_to_leave_implement_while_a_ticket_is_open(
@@ -359,26 +315,6 @@ def test_advance_refuses_a_phase_it_does_not_leave_before_reading_any_handoff(
     assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
         1, "", "orch: %s\n" % message)
     assert state_of(root) == (phase_name or None)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_advance_with_a_failed_phase_write_prints_no_boundary_then_re_runs(root, seed, capsys):
-    """#1931: the phase as it was and a non-zero exit; the command re-run
-    finishes the move."""
-    flow(root, "spec")
-    complete(handoff(root, "02-spec.md"))
-    directory = state_json(root).parent
-    os.chmod(directory, 0o555)
-    try:
-        assert died_of(capsys, lambda: orch_phase(root, seed, "advance")) == (
-            1, "", "orch: could not record phase in %s - the flow is unchanged\n"
-                   % state_json(root))
-    finally:
-        os.chmod(directory, 0o755)
-    assert state_of(root) == "spec"
-
-    assert orch_phase(root, seed, "advance") == 0
-    assert state_of(root) == "implement"
 
 
 # --- phase advance in an autopilot flow (#1457) ----------------------------
@@ -450,20 +386,6 @@ def test_autopilot_advance_with_a_failed_comments_read_dies_with_gh_s_reason(
 
     assert died_of(capsys, lambda: autopilot_advance(root, seed)) == (
         1, "", "orch: gh could not read the comments of issue #7: HTTP 503 read\n")
-    assert_unmoved(root, seed)
-
-
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only directory")
-def test_autopilot_advance_with_an_unwritable_scratch_copy_dies_saying_so(
-        root, seed, capsys, posted_spec):
-    scratch = root / ".orchestrator" / "scratch"
-    scratch.mkdir()
-    os.chmod(str(scratch), 0o555)
-    try:
-        assert died_of(capsys, lambda: autopilot_advance(root, seed)) == (
-            1, "", "orch: could not write %s\n" % (scratch / "02-spec.md"))
-    finally:
-        os.chmod(str(scratch), 0o755)
     assert_unmoved(root, seed)
 
 

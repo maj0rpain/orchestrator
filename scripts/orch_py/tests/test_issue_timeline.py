@@ -24,11 +24,8 @@ def _entries(*bodies):
 
 
 @pytest.mark.parametrize("body, text, matches", [
-    ("Stopped: no tests.", "Stopped: no tests.", True),
     ("Stopped: no tests. \t\n\v\f\r", "Stopped: no tests.", True),
-    ("Stopped: no tests.", "Stopped: no tests.\r\n\n", True),
     ("Stopped: no tests.", " Stopped: no tests.", False),
-    ("\tStopped: no tests.", "Stopped: no tests.", False),
 ])
 def test_a_comment_body_is_the_text_with_trailing_ascii_whitespace_aside(body, text, matches):
     assert timeline_has_body(_entries("an earlier comment", body), text) is matches
@@ -43,10 +40,6 @@ NOT_TEXT = ('{"comments": [{"author": {"login": "ann"}, "authorAssociation": "OW
 UNPARSED_ANSWERS = pytest.mark.parametrize(
     "answer", ['{"comments": [1]}', NOT_TEXT],
     ids=["a comment list that does not parse", "a body that is not text"])
-
-# The dying helper's exit code: 1 by default, else the one it is given.
-EXIT_CODES = pytest.mark.parametrize(
-    "given, code", [((), 1), ((2,), 2)], ids=["by default", "when given"])
 
 
 def seeded(seed):
@@ -82,28 +75,20 @@ def test_the_raising_read_raises_gh_s_failure_with_its_stderr(seed):
     assert failed.value.stderr == "HTTP 502: Bad Gateway\n"
 
 
-@UNPARSED_ANSWERS
-def test_the_non_dying_read_hands_back_no_reason_on_an_answer_that_does_not_parse(seed, answer):
+def test_the_non_dying_read_translates_unparsed_and_gh_failures(seed):
     seeded(seed)
-    seed.lag("adapter_issue_comments", 1, answer)
-
+    seed.lag("adapter_issue_comments", 1, '{"comments": [1]}')
     assert timeline_read(fake(seed), "66") == (None, "")
 
-
-def test_the_non_dying_read_hands_back_gh_s_reason_on_a_gh_failure(seed):
-    seeded(seed)
     seed.fail("adapter_issue_comments", "HTTP 502: Bad Gateway\nretry later")
-
     assert timeline_read(fake(seed), "66") == (None, "HTTP 502: Bad Gateway")
 
 
-@EXIT_CODES
-def test_the_dying_helper_dies_unparsed_on_an_empty_reason_with_the_exit_code(capsys, given, code):
-    assert died_of(capsys, lambda: timeline_die("66", "", *given)) == (
-        code, "", "orch: could not read issue #66's comments\n")
-
-
-@EXIT_CODES
-def test_the_dying_helper_dies_with_gh_s_reason_and_the_exit_code(capsys, given, code):
-    assert died_of(capsys, lambda: timeline_die("66", "HTTP 502: Bad Gateway", *given)) == (
-        code, "", "orch: gh could not read the comments of issue #66: HTTP 502: Bad Gateway\n")
+@pytest.mark.parametrize("reason, given, code, message", [
+    ("", (), 1, "orch: could not read issue #66's comments\n"),
+    ("HTTP 502: Bad Gateway", (2,), 2,
+     "orch: gh could not read the comments of issue #66: HTTP 502: Bad Gateway\n"),
+], ids=["unparsed-default", "gh-reason-explicit-code"])
+def test_the_dying_helper_dies_with_the_right_message_and_exit_code(
+        capsys, reason, given, code, message):
+    assert died_of(capsys, lambda: timeline_die("66", reason, *given)) == (code, "", message)

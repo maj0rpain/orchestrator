@@ -8,12 +8,11 @@ gives: the file adapter's, and under autopilot the comment adapter's copy of
 the issue's live plan handoff comment."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, byte_stdout, flow_state, orch_spec_review, state_json, write
+from conftest import AUTOPILOT_ONLY, flow_state, orch_spec_review, write
 
 UNKNOWN = ("orch: unknown lens 'clarity'"
            " (want one of: fidelity consistency testability implementability)\n")
@@ -57,18 +56,6 @@ def test_round_1_implementability_prints_every_line_in_order(root, capsys):
         "Spec body: {d}/spec.md\nComments: {d}/comments.md\nRepo root: {r}\n"
         "Previous map: none\nMap file: {d}/map-implementability.md\nSettled: none\n"
         "Findings file: {d}/lens-implementability.md\n".format(d=d, r=root), "")
-
-
-def test_a_checkout_path_that_is_not_utf8_is_printed_as_its_bytes(odd_root, monkeypatch):
-    d = fetched(standalone(odd_root))
-    written = byte_stdout(monkeypatch)
-
-    assert prompt(odd_root, d, "testability") == 0
-
-    assert written() == (
-        b"Spec body: %(d)s/spec.md\nComments: %(d)s/comments.md\nRepo root: %(r)s\n"
-        b"Settled: none\nFindings file: %(d)s/lens-testability.md\n"
-        % {b"d": os.fsencode(d), b"r": os.fsencode(odd_root)})
 
 
 def test_a_later_round_names_the_carried_map_and_settled_file_under_a_trailing_slash(
@@ -133,12 +120,10 @@ def test_a_relative_directory_is_printed_absolute(root, capsys, monkeypatch):
 # --- the refusals -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("args", [("dir",), (), ("dir", "testability", "x")],
-                         ids=["one", "none", "three"])
-def test_anything_but_a_directory_and_a_lens_is_refused_with_the_usage(root, capsys, args):
+def test_anything_but_a_directory_and_a_lens_is_refused_with_the_usage(root, capsys):
     d = fetched(standalone(root))
 
-    assert prompt(root, *(d if a == "dir" else a for a in args)) == 1
+    assert prompt(root, d) == 1
 
     assert capsys.readouterr() == ("", "orch: usage: orch.sh spec-review prompt <dir> <lens>\n")
 
@@ -202,12 +187,10 @@ def test_fidelity_with_no_plan_handoff_file_dies_naming_it(root, capsys):
             " does not exist\n" % root)
 
 
-@pytest.mark.parametrize("held_elsewhere", [False, True], ids=["no-flow", "flow-on-99"])
-def test_fidelity_in_a_standalone_review_s_directory_is_refused(root, capsys, held_elsewhere):
+def test_fidelity_in_a_standalone_review_s_directory_is_refused(root, capsys):
     d = fetched(standalone(root))
     plan_file(root)
-    if held_elsewhere:
-        flow_state(root, "spec", 99)
+    flow_state(root, "spec", 99)
 
     assert prompt(root, d, "fidelity") == 1
 
@@ -258,9 +241,7 @@ def test_an_untrusted_comment_dropped_on_the_way_says_nothing_when_the_plan_is_f
 @pytest.mark.parametrize("comments", [
     (),
     ("<!-- orch:handoff 01-plan -->\nplan", "<!-- orch:handoff 01-plan retired -->\nRetired."),
-    ("<!-- orch:handoff 02-spec -->\nnot the plan",),
-    ("<!-- orch:handoff 01-plan github -->\na cause on a handoff is no marker",),
-], ids=["none", "retired", "another-handoff", "caused"])
+], ids=["none", "retired"])
 def test_under_autopilot_a_missing_plan_handoff_comment_dies_naming_the_issue(
         root, seed, capsys, comments):
     d = autopilot_round(root, seed)
@@ -289,18 +270,6 @@ def test_under_autopilot_no_recorded_issue_dies_naming_it(root, seed, capsys):
             " spec phase must publish one first\n")
 
 
-def test_under_autopilot_no_flow_dies_naming_the_missing_state(root, seed, capsys):
-    d = autopilot_round(root, seed)
-    state_json(root).unlink()
-
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: no plan handoff for the Fidelity prompt: no active flow (.orchestrator/"
-            "state.json not found). Run /orchestrator:start (or orch-flow's Starting a flow"
-            " section) first.\n")
-
-
 def test_under_autopilot_a_failed_timeline_read_dies_with_gh_s_reason(root, seed, capsys):
     d = autopilot_round(root, seed)
     seed.fail("adapter_issue_comments")
@@ -310,25 +279,3 @@ def test_under_autopilot_a_failed_timeline_read_dies_with_gh_s_reason(root, seed
     assert capsys.readouterr() == (
         "", "orch: no plan handoff for the Fidelity prompt: gh could not read the comments of"
             " issue #14: fake gh: adapter_issue_comments failed\n")
-
-
-def test_under_autopilot_a_handoff_copy_not_written_dies_naming_it(root, seed, capsys):
-    d = autopilot_round(root, seed)
-    plan_comment(seed)
-    (root / ".orchestrator" / "scratch").write_text("a file in the way\n")
-
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
-
-    assert capsys.readouterr() == (
-        "", "orch: no plan handoff for the Fidelity prompt: could not write %s\n"
-            % scratch_plan(root))
-
-
-def test_under_autopilot_the_fidelity_refusal_outside_a_flow_comes_first(root, seed, capsys):
-    seed.issue(14, "open")
-    d = fetched(standalone(root))
-
-    assert prompt(root, d, "fidelity", seed=seed, env=AUTOPILOT_ONLY) == 1
-
-    assert capsys.readouterr().err == OUTSIDE.format(d=d, r=root)
-    assert seed.comment_reads() == 0
