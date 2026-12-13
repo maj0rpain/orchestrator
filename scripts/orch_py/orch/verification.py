@@ -85,11 +85,16 @@ setsid binary is needed. A runner stays its starter's child until reaped, so
 every runner this process starts is kept in RUNNERS and polled before any
 liveness or group check: one that ended is never counted alive as a zombie.
 
-`verification stop <checkout>` stops every live run whose checkout root is
-<checkout> or one of its ticket worktrees and removes its record, waiting
-first, within the block, for the pid of each run still starting; a finished
-run's record and another checkout's runs are left, and a group surviving the
-KILL keeps its record and makes the call exit 1 after the other runs.
+`verification stop <checkout>` stops every live run of the checkout <checkout>
+names, or of one of its ticket worktrees, and removes its record, waiting
+first, within the block, for the pid of each run still starting. The checkout
+named is <checkout> made absolute against the call's own working directory,
+then the enclosing checkout's top level when that is inside one, else its
+physical path - a removed checkout's included; a <checkout> that cannot be
+made absolute, a relative one under an unreadable working directory, dies
+stopping nothing. A finished run's record and another checkout's runs are
+left, and a group surviving the KILL keeps its record and makes the call exit
+1 after the other runs.
 """
 from __future__ import annotations
 
@@ -572,7 +577,7 @@ class Verification:
     def stop(self, args: List[str]) -> int:
         if len(args) != 1 or not args[0]:
             die(STOP_USAGE)
-        checkout = args[0][:-1] if args[0].endswith("/") else args[0]
+        checkout = checkout_named(self.git, args[0])
         self.begin()
         named: Dict[RunRecord, str] = {}
         names = sorted(os.listdir(self.store)) if os.path.isdir(self.store) else []
@@ -595,6 +600,21 @@ class Verification:
             else:
                 record.remove()
         return code
+
+
+def checkout_named(git, path: str) -> str:
+    """The checkout root the stop argument <path> names, in the form a run
+    records its root in: <path> made absolute against the call's own working
+    directory, never the git adapter <git>'s, then the top level git reads
+    for it when it is inside a checkout, else its physical path - a removed
+    checkout's included. Dies when <path> cannot be made absolute: a
+    relative one when the working directory cannot be read."""
+    try:
+        absolute = os.path.abspath(path)
+    except OSError as error:
+        die("cannot make %s an absolute path: the working directory cannot be read (%s) - %s"
+            % (path, error.strerror, STOP_USAGE))
+    return git.toplevel_at(absolute) or os.path.realpath(absolute)
 
 
 def run(argv: List[str], root: str, git=None,
