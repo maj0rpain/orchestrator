@@ -421,17 +421,24 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     <path>, if any, is archived into the main checkout at <main_root> first
     (archive_flow, its directory shown from <here_root>), and only then is
     the worktree removed (see side_checkout_remove_worktree for <here> and
-    <policy>). Gives (status, archive output): 0 removed, 1 removal refused
-    under `warn`, 2 the archive failed - nothing removed, whatever the
-    policy, the output then the archive's error as printed. A made archive
-    is noted."""
-    archive_out = ""
+    <policy>). A side checkout with ticket worktrees left under it is never
+    torn down: archive_flow refuses them when it holds a flow, and this site
+    refuses them, before anything moves, when it holds none. Gives (status,
+    archive output): 0 removed, 1 removal refused under `warn`, 2 refused
+    with nothing removed, the worktree standing whatever the policy - the
+    archive failed (partway, the entries it moved stay archived; see
+    archive_flow), or ticket worktrees are left under a checkout holding no
+    flow, or the worktree list could not be read - the output then the
+    refusal's error as printed. A made archive is noted."""
     if checkout_has_flow(path):
-        shown, err, code = capture(
+        archive_out, err, code = capture(
             lambda: archive_flow(git, path, main_root, here_root, clock))
-        if code != 0:
-            return 2, err.rstrip("\n")
-        archive_out = shown
+    else:
+        _, err, code = capture(lambda: side_checkout_refuse_ticket_worktrees(git, path))
+        archive_out = ""
+    if code != 0:
+        return 2, err.rstrip("\n")
+    if archive_out:
         stdout_write(archive_out + "\n")
     removed = side_checkout_remove_worktree(git, path, main_root, here, policy)
     return (0 if removed else 1), archive_out
@@ -440,10 +447,10 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
 def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, here: str,
                                              policy: str, here_root: str,
                                              clock: Callable[[], float] = time.time) -> int:
-    """The CLI callers' shape of side_checkout_archive_and_remove - a failed
-    archive relays its error through die, everything through its first
-    `orch: ` dropped so it carries one prefix; otherwise its status (0
-    removed, 1 removal refused under `warn`)."""
+    """The CLI callers' shape of side_checkout_archive_and_remove - a
+    teardown refused with nothing removed relays its error through die,
+    everything through its first `orch: ` dropped so it carries one prefix;
+    otherwise its status (0 removed, 1 removal refused under `warn`)."""
     status, archive_out = side_checkout_archive_and_remove(
         git, path, main_root, here, policy, here_root, clock)
     if status == 2:
@@ -569,7 +576,9 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
     main checkout, its worktree removed - never with force - and its local
     branch deleted with -D, which -d would refuse for a squash merge; a
     failure is reported, that checkout left as it stands, and the sweep
-    moves on. The main checkout's finished flow is archived in place, its
+    moves on - a side checkout with ticket worktrees left under it among
+    them, refused at teardown whether or not it holds a flow, its ticket
+    worktrees and branch kept. The main checkout's finished flow is archived in place, its
     branch left checked out. A hand-made worktree holding a flow is reported
     and left alone. Its status: 0, or 1 when any finished checkout failed;
     it dies when a verdict could not be read."""
@@ -617,8 +626,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun) -> int:
             status, archive_out = side_checkout_archive_and_remove(
                 git, path, main_root, here, "warn", root, clock)
             if status == 2:
-                warn("could not archive the flow in side checkout %s: %s - left as it stands"
-                     % (path, err_line(archive_out)))
+                failure = ("could not archive the flow in" if checkout_has_flow(path)
+                           else "could not remove")
+                warn("%s side checkout %s: %s - left as it stands"
+                     % (failure, path, err_line(archive_out)))
             if status != 0:
                 failed = True
                 continue
@@ -769,12 +780,12 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
     usage, an unknown slug (no worktree has <main-root>/.orchestrator/
     checkouts/<slug>, the slug normalised as add normalises it, as its top
     level), a worktree without the marker, uncommitted changes or untracked
-    files, and ticket worktrees left inside it when there is no flow to
-    archive - archive_flow refuses them itself when there is one. Then any
-    flow is archived into the main checkout, its directory shown from
-    <root>, and the worktree is removed, the branch left in place; a failed
-    archive dies with its error, removing nothing, and a failed removal dies
-    with the archive standing."""
+    files, and ticket worktrees left inside it - that last refused by the
+    teardown site, side_checkout_archive_and_remove, which guards every
+    caller. Then any flow is archived into the main checkout, its directory
+    shown from <root>, and the worktree is removed, the branch left in
+    place; a refused teardown dies with its error, removing nothing, and a
+    failed removal dies with the archive standing."""
     if len(argv) != 1:
         die(REMOVE_USAGE)
     here = _here()
@@ -788,8 +799,6 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
             " alone" % path)
     require_clean_tree(git, path, "side checkout %s has uncommitted changes or untracked files -"
                        " commit or discard them first; it is never removed with force" % path)
-    if not checkout_has_flow(path):
-        side_checkout_refuse_ticket_worktrees(git, path)
     return side_checkout_archive_and_remove_or_exit(git, path, main_root, here, "die", root,
                                                     clock)
 

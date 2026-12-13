@@ -479,6 +479,23 @@ def test_a_side_checkout_whose_flow_cannot_be_archived_stays_whole(capsys, clone
     assert "orch/tw-flow" in clone.git.branches
 
 
+def test_a_flow_less_side_checkout_with_a_ticket_worktree_under_it_stays_whole(capsys, clone):
+    qt = clone.quick("qt", 13, 65)
+    ticket = linked_worktree(clone.tmp_path, Path(qt) / ".orchestrator" / "worktrees" / "t9")
+    (Path(ticket) / "work.txt").write_text("uncommitted\n")
+    clone.worktrees.append(Worktree(ticket, "quick/13-qt--t9"))
+    ad = clone.quick("ad", 15, 66)
+
+    code, out, err = prune(capsys, clone)
+    assert (code, err) == (1, (
+        "orch: could not remove side checkout %s: ticket worktrees are left under %s - moving"
+        " them would break git's record of them: - left as it stands\n" % (qt, qt)))
+    assert out == "removed side checkout %s\ndeleted branch quick/15-ad\n" % ad
+    assert (Path(ticket) / "work.txt").read_text() == "uncommitted\n"
+    assert Path(qt, ".git").is_file()
+    assert list(clone.git.branches) == ["quick/13-qt"]
+
+
 def test_a_main_checkout_flow_that_cannot_be_archived_is_warned_of_with_one_prefix(
         capsys, clone):
     hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="64")
