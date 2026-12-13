@@ -23,7 +23,7 @@ from typing import Callable, List, NamedTuple, Optional
 
 import pytest
 
-from conftest import git_repo, run_git, unreadable
+from conftest import git_repo, plant_raising_modules, run_git, unreadable
 from orch import autopilot_container, cli, parallel
 from orch.agent import AGENT_ROLES
 from orch.autopilot import AUTOPILOT_SETTING_NAMES
@@ -741,3 +741,13 @@ def test_the_entry_script_execs_the_watcher_as_its_own_process_in_the_clone(tmp_
     host_id = (box.clone / ".orchestrator" / "autopilot" / "host-id").read_text().rstrip("\n")
     assert (code, box.stub_log.read_text()) == (0, "pid=%d pwd=%s host=%s args=autopilot watch\n"
                                                 % (pid, box.clone, host_id)), err
+
+
+def test_with_pythonsafepath_set_the_entry_script_reaches_its_own_refusal(tmp_path):
+    plant_raising_modules(tmp_path)
+    env = {"PATH": os.environ["PATH"], "PYTHONSAFEPATH": "1", "GH_TOKEN": "token",
+           "CLAUDE_CODE_OAUTH_TOKEN": "token"}
+
+    out, err, code, _ = run_entry(env, tmp_path)
+
+    assert (out, err, code) == ("", "orch: environment: REPO is not set\n", 1)

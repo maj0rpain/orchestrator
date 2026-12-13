@@ -615,6 +615,13 @@ def git_repo(path, origin=None, object_format=None):
     return Git(cwd=str(target))
 
 
+def plant_raising_modules(directory):
+    """An orch.py and a json.py in <directory>, each raising on import: a run
+    from <directory> that imports either from there dies of it."""
+    for name in ("orch.py", "json.py"):
+        (Path(directory) / name).write_text('raise RuntimeError("shadowed by %s")\n' % name)
+
+
 @pytest.fixture
 def hook_env(tmp_path):
     """A hook's environment, as orch.hooks hands it to a hook's main: TMPDIR,
@@ -1854,7 +1861,8 @@ REPOSITORY_OVERRIDES = (
 )
 
 # The variables that would change what a test resolves or runs against: the
-# caller's repo and host, the gh fake's knobs, its limit wait.
+# caller's repo and host, the gh fake's knobs, its limit wait, and
+# PYTHONSAFEPATH, which changes where a child python finds its modules.
 CLEARED = (
     "GH_REPO",
     "GH_HOST",
@@ -1869,6 +1877,7 @@ CLEARED = (
     "JUNIE_SHIM_PATH",
     "ANTIGRAVITY_AGENT",
     "ANTIGRAVITY_CONVERSATION_ID",
+    "PYTHONSAFEPATH",
 )
 
 
