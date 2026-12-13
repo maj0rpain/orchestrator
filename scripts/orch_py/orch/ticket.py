@@ -86,6 +86,10 @@ BLOCKED_BY_HEADING = "## Blocked by"
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
 
+# The close reason `ticket close` and `ticket reclaim` name, spelt alike in
+# gh's --reason and GitHub's state_reason: the one close `ticket reset` undoes.
+COMPLETED = "completed"
+
 # A line that is a `#` or `##` heading: what ends a section.
 _SECTION_END = re.compile(r"##?([ \t]|$)")
 
@@ -433,15 +437,19 @@ def ticket_report_remove(root: str, n: str) -> None:
 
 
 def ticket_reset(gh, parent: str, root: str) -> None:
-    """`ticket reset <parent>`: every sub-issue of <parent> that is closed,
-    and only those, reopened after its saved report is dropped, then the
-    parent's own saved report dropped - a collapsed breakdown's one ticket
-    saves its report under the parent's number, and a left-over one would read
-    as landed to `ticket reclaim`. Any GitHub failure dies."""
+    """`ticket reset <parent>`: every sub-issue of <parent> closed as
+    completed - the close `ticket close` and `ticket reclaim` make - and only
+    those, reopened after its saved report is dropped, then the parent's own
+    saved report dropped - a collapsed breakdown's one ticket saves its report
+    under the parent's number, and a left-over one would read as landed to
+    `ticket reclaim`. A sub-issue closed as not planned, as a duplicate or
+    with no reason stays closed, silently, keeping its saved report. A
+    failed or unparsed sub-issue listing dies before any change; any later
+    GitHub failure dies, leaving the tickets before it reopened."""
     subs = ticket_sub_issues(gh, parent)
     parent = canonical_number(parent)
     for row in subs:
-        if row.state != "CLOSED":
+        if row.state != "CLOSED" or row.close_reason != COMPLETED:
             continue
         n = str(row.number)
         # The report goes first: once the ticket is open again no rerun
@@ -676,7 +684,8 @@ CLOSE_USAGE = "usage: orch.sh ticket close <n> [--unmerged]"
 
 
 def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]) -> None:
-    """`ticket close <n> [--unmerged]`: closes ticket <n>. Without
+    """`ticket close <n> [--unmerged]`: closes ticket <n> as completed,
+    the close `ticket reset` undoes. Without
     --unmerged, a ticket worktree for <n> under the checkout at <root> - a
     worktree at that path itself, never a leftover t<n> directory - must be
     on a ticket branch merged into its forked-from branch, so work that has
@@ -693,7 +702,7 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
         if facts.worktree == WORKTREE:
             ticket_facts_require_wt_branch(facts)
             ticket_branch_merged_or_die(git, facts.wt_branch, "close it anyway")
-    gh_or_die("close ticket #" + n, gh_of().issue_close, int(n))
+    gh_or_die("close ticket #" + n, gh_of().issue_close, int(n), reason=COMPLETED)
 
 
 def ticket_merge(git, root: str, text: str) -> None:
@@ -746,13 +755,14 @@ def _merge(args: List[str], _gh_of, git, root: str, _env: Mapping[str, str]) -> 
 
 
 def ticket_reclaim_close(gh, n: str, parent: str) -> None:
-    """Closes ticket <n> if it is still open and is not <parent> itself - a
-    collapsed breakdown's spec issue is never closed - and says so."""
+    """Closes ticket <n> as completed if it is still open and is not
+    <parent> itself - a collapsed breakdown's spec issue is never closed -
+    and says so."""
     if n == parent:
         return
     if gh_or_die("read ticket #" + n, gh.issue_state, int(n)) != "OPEN":
         return
-    gh_or_die("close ticket #" + n, gh.issue_close, int(n))
+    gh_or_die("close ticket #" + n, gh.issue_close, int(n), reason=COMPLETED)
     stdout_write("closed ticket #%s\n" % n)
 
 

@@ -27,15 +27,30 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, T
                       hold_flow, mid_rebase, orch_tw, rebasing, run_git, tip, write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
+from orch.gh_fake import FakeGh
 from orch.git import Git, GitFailure
 
 
-def orch_ticket(seed, *argv, env=None):
+def orch_ticket(seed, *argv, env=None, gh=None):
     """`orch.sh ticket <argv>` in-process in the working directory's
-    checkout, on <seed>'s store, under <env> (Claude Code's plain session
-    when None): its exit code."""
-    return ticket.run(list(argv), Git().toplevel(), gh=fake(seed),
+    checkout, on <seed>'s store unless <gh> is given, under <env> (Claude
+    Code's plain session when None): its exit code."""
+    return ticket.run(list(argv), Git().toplevel(), gh=fake(seed) if gh is None else gh,
                       env=CLAUDE if env is None else env)
+
+
+class CloseReasonsRecorded(FakeGh):
+    """The gh fake on <seed>'s store, keeping each close it is asked for as
+    (issue, reason) in closes - the store alone records completed for a
+    close naming no reason too."""
+
+    def __init__(self, seed):
+        super().__init__(seed.store, {}, sleep=lambda _: None)
+        self.closes = []
+
+    def issue_close(self, n, reason="", comment="", duplicate_of=None):
+        self.closes.append((n, reason))
+        super().issue_close(n, reason=reason, comment=comment, duplicate_of=duplicate_of)
 
 
 def work(path, name, text):
@@ -59,11 +74,13 @@ def switched(repo, capsys, n):
 
 def test_close_of_a_ticket_with_no_worktree_closes_it(ticket_repo, seed, capsys):
     seed.issue(7, "open")
+    gh = CloseReasonsRecorded(seed)
 
-    assert orch_ticket(seed, "close", "7") == 0
+    assert orch_ticket(seed, "close", "7", gh=gh) == 0
 
     assert capsys.readouterr() == ("", "")
     assert seed.state_of(7) == "CLOSED"
+    assert gh.closes == [(7, "completed")]
 
 
 def test_close_refuses_a_ticket_whose_ticket_branch_is_unmerged(ticket_repo, seed, capsys):
@@ -439,11 +456,13 @@ def test_a_reported_merged_ticket_is_closed_and_removed_and_a_rerun_does_nothing
     reclaim_setup(ticket_repo, seed, capsys, 1)
     report(ticket_repo, 7)
     merged(seed, capsys, 7)
+    gh = CloseReasonsRecorded(seed)
 
-    assert reclaim(seed) == 0
+    assert orch_ticket(seed, "reclaim", str(SPEC), gh=gh) == 0
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
     assert seed.state_of(7) == "CLOSED"
+    assert gh.closes == [(7, "completed")]
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
     assert reclaim(seed) == 0
     assert capsys.readouterr() == ("", "")

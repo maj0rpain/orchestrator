@@ -487,17 +487,21 @@ def test_blockers_states_lists_each_blocker_and_its_state(fixture_gh):
 
 SUB_ISSUES = ["api", "--paginate", "repos/{owner}/{repo}/issues/5/sub_issues", "--jq",
               '.[] | "\\(.number)\\t\\(.state | ascii_upcase)\\t'
-              '\\(.issue_dependencies_summary.blocked_by // "")"']
+              '\\(.issue_dependencies_summary.blocked_by // "")\\t\\(.state_reason // "")"']
 
 
-def test_sub_issues_lists_each_with_its_state_and_open_blocker_count_or_none(fixture_gh):
-    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t2\n12\tCLOSED\t\n")
+def test_sub_issues_lists_each_with_its_state_open_blocker_count_or_none_and_close_reason(
+        fixture_gh):
+    fixture_gh.reply(SUB_ISSUES, "11\tOPEN\t2\t\n12\tCLOSED\t\tnot_planned\n"
+                                 "13\tCLOSED\t0\tcompleted\n14\tOPEN\t0\treopened\n")
 
     assert real_gh(fixture_gh).sub_issues(5) == [
-        SubIssue(11, "OPEN", 2), SubIssue(12, "CLOSED", None)]
+        SubIssue(11, "OPEN", 2, ""), SubIssue(12, "CLOSED", None, "not_planned"),
+        SubIssue(13, "CLOSED", 0, "completed"), SubIssue(14, "OPEN", 0, "reopened")]
 
 
-@pytest.mark.parametrize("answer", ["x\tOPEN\t0\n", "11\n"])
+@pytest.mark.parametrize("answer", ["x\tOPEN\t0\t\n", "11\n", "11\tCLOSED\t0\n",
+                                    "11\tCLOSED\t0\tcompleted\tx\n", "11\tOPEN\tx\t\n"])
 def test_a_sub_issue_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(SUB_ISSUES, answer)
 

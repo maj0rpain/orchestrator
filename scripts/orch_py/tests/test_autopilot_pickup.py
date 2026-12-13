@@ -23,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import hold_flow
+from conftest import PROC_START, hold_flow, stat_of
 from orch.git import GitFailure
 from orch.side_checkout import short_slug
-from test_autopilot_tick import (API_LIMIT, NOW, ClaimListingCountingGh, Ticker,
+from test_autopilot_tick import (API_LIMIT, CHILD_START, NOW, ClaimListingCountingGh, Ticker,
                                  assert_stopped_once, stop_record_kept)
 
 READY_SPEC = ["orch:spec", "ready-for-agent"]
@@ -142,11 +142,42 @@ def test_a_claim_create_failing_for_another_reason_stops_the_tick_naming_it(p, c
     assert p.children.calls == []
 
 
-def test_a_claimed_issue_gets_a_tick_record_of_the_tick_s_process(p):
+def test_a_started_run_leaves_a_tick_record_of_the_run_s_process(p):
     p.issue(7, "Issue 7")
 
     assert p.tick() == 0
-    assert p.text("run/7.tick") == "%d %s\n" % (os.getpid(), "424242")
+    run = p.children.started[-1]
+    assert p.text("run/7.tick") == "%d %s\n" % (run.pid, CHILD_START)
+
+
+def test_a_run_the_starter_cannot_start_leaves_the_tick_record_of_the_tick_s_process(p):
+    p.issue(7, "Issue 7")
+    p.children.unstartable.add("autopilot")
+
+    assert p.tick() == 0
+    assert p.text("run/7.tick") == "%d %s\n" % (os.getpid(), PROC_START)
+
+
+def test_a_run_with_no_readable_start_time_warns_and_leaves_the_tick_s_own_record(p, capsys):
+    p.issue(7, "Issue 7")
+    p.children.timeless.add("autopilot")
+
+    assert p.tick() == 0
+    assert "orch: could not write the tick record for issue #7\n" in capsys.readouterr().err
+    assert p.text("run/7.tick") == "%d %s\n" % (os.getpid(), PROC_START)
+
+
+def test_a_claim_whose_run_is_still_starting_is_left_alone_by_the_next_tick(p, proc):
+    p.issue(7, "Issue 7")
+    assert p.tick() == 0
+    before = (p.labels(7), p.seed.comments_of(7))
+
+    # The first tick's process has exited and its pid runs another process;
+    # the run it started has not written its run record yet.
+    (proc / str(os.getpid()) / "stat").write_text(stat_of(os.getpid(), "1"))
+    assert p.tick() == 0
+    assert p.seed.claim_held(7) is True
+    assert (p.labels(7), p.seed.comments_of(7)) == before
 
 
 def test_a_stop_record_left_for_an_issue_is_removed_when_a_tick_claims_it(p):
@@ -780,6 +811,16 @@ def test_under_orch_autopilot_foreground_the_run_starts_the_same_way_and_is_wait
     [(_, how)] = p.children.of("autopilot")
     assert how["start_new_session"] is True
     assert p.children.started[-1].waited is True
+
+
+def test_under_orch_autopilot_foreground_the_tick_record_names_the_run_while_it_is_waited_for(
+        p):
+    p.issue(7, "Issue 7")
+    p.env["ORCH_AUTOPILOT_FOREGROUND"] = "1"
+
+    assert p.tick() == 0
+    run = p.children.started[-1]
+    assert run.watched_at_wait == "%d %s\n" % (run.pid, CHILD_START)
 
 
 def test_a_run_the_starter_cannot_start_is_ignored_its_claim_left_for_stale_cleanup(p, capsys):

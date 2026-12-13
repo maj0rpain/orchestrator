@@ -1,5 +1,18 @@
 # Changelog
 
+## 7.3.222
+
+A run whose start-up stalls past the watch interval keeps its claim: once a
+tick starts an issue's run, the issue's tick record names the run's process
+rather than the tick's, so the next tick's stale cleanup, `orch.sh doctor`'s
+claim check and `autopilot-up`'s busy listing read the starting run as alive
+instead of failing it as gone. A run that dies before its run record still
+reads as gone and is stopped as before.
+
+## 7.3.221
+
+`ticket reset`, and so `redo review`, now reopens only the sub-issues closed as completed: a ticket a human closed as not planned or as a duplicate stays closed and keeps its saved report, so the redone implement phase never builds descoped or duplicate work. The sub-issue listing carries each sub-issue's close reason as GitHub records it, and `ticket close` and `ticket reclaim` close a ticket as completed explicitly.
+
 ## 7.3.220
 
 `scripts/autopilot-up.py` now builds each project's image before it checks

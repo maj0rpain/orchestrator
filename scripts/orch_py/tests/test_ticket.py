@@ -30,8 +30,18 @@ def test_a_breakdown_s_sub_issues_are_listed_in_link_order(seed):
     seed.sub_issue(10, 11)
     seed.blocked_by(11, 12, 13)
 
-    assert ticket_sub_issues(fake(seed), "10") == [SubIssue(12, "CLOSED", 0),
-                                                   SubIssue(11, "OPEN", 1)]
+    assert ticket_sub_issues(fake(seed), "10") == [SubIssue(12, "CLOSED", 0, ""),
+                                                   SubIssue(11, "OPEN", 1, "")]
+
+
+def test_the_fake_s_listing_answers_each_close_reason_in_github_s_spelling(seed):
+    seed.issue(10, "open")
+    for n, reason in ((11, "completed"), (12, "not planned"), (13, "duplicate"), (14, "")):
+        seed.issue(n, "closed", reason=reason)
+        seed.sub_issue(10, n)
+
+    assert [row.close_reason for row in ticket_sub_issues(fake(seed), "10")] == [
+        "completed", "not_planned", "duplicate", ""]
 
 
 @pytest.mark.parametrize("code", [1, 2])
@@ -392,13 +402,13 @@ def test_a_retire_github_fails_dies_naming_the_step(seed, capsys, retiring, oper
 
 @pytest.fixture
 def resetting(seed, tmp_path):
-    """#14's breakdown after a review: open #20, closed #21 and #22, each
-    with a saved report, as #14 and #99 have, under the checkout at
-    tmp_path/repo."""
+    """#14's breakdown after a review: open #20, #21 and #22 closed as
+    completed, each with a saved report, as #14 and #99 have, under the
+    checkout at tmp_path/repo."""
     seed.issue(14, "open")
     seed.issue(20, "open")
-    seed.issue(21, "closed")
-    seed.issue(22, "closed")
+    seed.issue(21, "closed", reason="completed")
+    seed.issue(22, "closed", reason="completed")
     for n in (20, 21, 22):
         seed.sub_issue(14, n)
     root = tmp_path / "repo"
@@ -416,7 +426,7 @@ def states(seed, *numbers):
     return [seed.state_of(n) for n in numbers]
 
 
-def test_reset_reopens_each_closed_ticket_and_drops_its_report_and_the_parent_s(
+def test_reset_reopens_each_completed_ticket_and_drops_its_report_and_the_parent_s(
         seed, resetting):
     ticket_reset(fake(seed), "14", str(resetting))
 
@@ -424,12 +434,33 @@ def test_reset_reopens_each_closed_ticket_and_drops_its_report_and_the_parent_s(
     assert reports(resetting) == ["20.md", "99.md"]
 
 
-def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, capsys,
-                                                                    resetting):
-    seed.fail("adapter_sub_issues", GH_502)
+def test_reset_leaves_a_ticket_closed_any_way_but_completed_closed_with_its_report(
+        seed, resetting):
+    for n, reason in ((23, "not planned"), (24, "duplicate"), (25, "")):
+        seed.issue(n, "closed", reason=reason)
+        seed.sub_issue(14, n)
+        (resetting / ".orchestrator" / "reports" / ("%d.md" % n)).write_text("report\n")
+
+    ticket_reset(fake(seed), "14", str(resetting))
+
+    assert states(seed, 21, 22, 23, 24, 25) == ["OPEN", "OPEN", "CLOSED", "CLOSED", "CLOSED"]
+    assert reports(resetting) == ["20.md", "23.md", "24.md", "25.md", "99.md"]
+
+
+@pytest.mark.parametrize("unreadable, message", [
+    (lambda seed: seed.fail("adapter_sub_issues", GH_502),
+     "gh could not list sub-issues of #14: HTTP 502: Bad Gateway"),
+    (lambda seed: seed.lag("adapter_sub_issues", 1, "21\tCLOSED\t0"),
+     "gh could not list sub-issues of #14: gh answered a sub-issue that does not parse:"
+     " 21\tCLOSED\t0"),
+], ids=["failed", "refused"])
+def test_a_reset_whose_sub_issue_read_fails_dies_before_any_change(seed, capsys, resetting,
+                                                                    unreadable, message):
+    unreadable(seed)
 
     assert died_of(capsys, lambda: ticket_reset(fake(seed), "14", str(resetting))) == (
-        1, "", "orch: gh could not list sub-issues of #14: HTTP 502: Bad Gateway\n")
+        1, "", "orch: %s\n" % message)
+    assert states(seed, 21, 22) == ["CLOSED", "CLOSED"]
     assert reports(resetting) == ["14.md", "20.md", "21.md", "22.md", "99.md"]
 
 

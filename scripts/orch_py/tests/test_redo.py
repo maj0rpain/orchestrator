@@ -325,15 +325,17 @@ def test_redo_review_reopens_exactly_the_tickets_the_implement_phase_closed(
     """#88: else the redone implement phase's frontier finds nothing."""
     reviewing(root, seed, iteration=1, budget=1)
     record(root, 1, *STOPPED)
-    for n, state in ((40, "closed"), (41, "closed"), (42, "open")):
-        seed.issue(n, state)
+    for n, state, reason in ((40, "closed", "completed"), (41, "closed", "completed"),
+                             (42, "open", ""), (43, "closed", "not planned")):
+        seed.issue(n, state, reason=reason)
         seed.sub_issue(ISSUE, n)
     write(root, dot("reports", "40.md"), "landed")
     write(root, dot("reports", "21.md"), "landed")
 
     assert orch_redo(root, seed, checkout(root, BRANCH), "review") == 0
 
-    assert [seed.state_of(n) for n in (40, 41, 42)] == ["OPEN"] * 3
+    assert capsys.readouterr() == ("1\n", "")
+    assert [seed.state_of(n) for n in (40, 41, 42, 43)] == ["OPEN"] * 3 + ["CLOSED"]
     assert not orch(root, "reports", "40.md").exists()
     assert not orch(root, "reports", "21.md").exists()
 
@@ -801,7 +803,7 @@ def test_redo_review_resumed_after_a_death_at_any_step_finishes_once(
     reviewing(root, seed)
     record(root, 5, *STOPPED)
     handoffs(root, **{"03_implement__md": "# implement\n"})
-    seed.issue(40, "closed")
+    seed.issue(40, "closed", reason="completed")
     seed.sub_issue(ISSUE, 40)
     git = checkout(root, BRANCH)
     revive = death(root, seed, git)
