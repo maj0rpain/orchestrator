@@ -197,8 +197,7 @@ def _ends_with(path: str, log: str) -> bool:
 
 class Round:
     """The round its <directory> holds: where it stands, and every write to
-    its round files and applied.log. Messages name a file as
-    `<directory>/<name>`."""
+    its round files and applied.log."""
 
     def __init__(self, directory: str) -> None:
         self.directory = directory

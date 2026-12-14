@@ -626,11 +626,10 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     --resume --round <k>/<n>`: its exit code, 3 for the ticket pause. <gh_of>
     answers the run's one gh adapter, made at its first call. The arguments
     are checked here; the run is orch/spec_review_apply.py's apply_answer."""
-    resume = "--resume" in argv
     given = [arg for arg in argv if arg != "--resume"]
     resumed: Optional[Round] = None
     resumed_count = ""
-    if resume:
+    if "--resume" in argv:
         resumed, resumed_count, saved = _apply_resume_args(given)
         given = [resumed.directory] + saved
     options = _apply_parse(given)
@@ -662,7 +661,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
             die("--unattended takes only the answer recommended, got: " + options.answer)
         if ticket_answer not in ("", "recommended"):
             die("--unattended takes only --tickets recommended, got: " + ticket_answer)
-    return spec_review_apply.apply_answer(options, resume, resumed, gh_of, git, env, root)
+    return spec_review_apply.apply_answer(options, resumed, gh_of, git, env, root)
 
 
 def run(

@@ -207,17 +207,18 @@ def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
             % (this_round.path(ROUND_APPLIED_LOG), this_round.landed(), ROUND_COMPLETE))
 
 
-def apply_answer(options, resume: bool, resumed: Optional[Round], gh_of: Callable[[], object],
+def apply_answer(options, resumed: Optional[Round], gh_of: Callable[[], object],
                  git, env: Mapping[str, str], root: str) -> int:
     """apply's run once orch/spec_review.py's apply has parsed and checked
     its arguments, <options>: the round directory's checks, the answer
     validated and applied, the ticket step and the GitHub writes - its exit
-    code, 3 for the ticket pause. <resume> is a --resume run's, <resumed>
-    the round its saved-answer read made, None on a fresh run, whose round
+    code, 3 for the ticket pause. <resumed> is a --resume run's round, made
+    by its saved-answer read, and None on a fresh run, whose round
     Round.given makes here; <gh_of> answers the run's one gh adapter, made
     at its first call."""
     issue, ticket_answer = options.issue, options.ticket_answer
-    this_round = resumed if resumed is not None else Round.given(options.directory)
+    resume = resumed is not None
+    this_round = resumed if resume else Round.given(options.directory)
     if not resume:
         _refuse_unrunnable(this_round, options.round)
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
