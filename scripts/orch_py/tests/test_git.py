@@ -1773,3 +1773,212 @@ def test_a_commit_s_second_parent_reads_the_same_from_both(landing):
 
 def test_there_is_no_newest_merge_where_git_cannot_read_the_chain(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "newest_merge_commit", "HEAD", "HEAD~1") is None
+
+
+# --- where an operation runs: at(path) binds the adapter ----------------------
+
+
+@pytest.fixture
+def bound(tmp_path, monkeypatch):
+    """Two repositories, each with one commit: <tmp_path>/checkout on branch
+    bound, with a sub directory, and <tmp_path>/other on branch elsewhere, the
+    process's directory: checkout's root and other's."""
+    checkout, other = tmp_path / "checkout", tmp_path / "other"
+    for root, branch in ((checkout, "bound"), (other, "elsewhere")):
+        git_repo(root)
+        run_git(root, "symbolic-ref", "HEAD", "refs/heads/" + branch)
+        committed(root, {"sub/a.txt": branch + "\n"}, branch)
+    monkeypatch.chdir(other)
+    return checkout, other
+
+
+def test_a_bound_adapter_reads_its_checkout_from_a_process_in_another(bound):
+    checkout, _ = bound
+    git = Git().at(str(checkout))
+
+    assert (git.current_branch(), git.toplevel()) == ("bound", str(checkout.resolve()))
+
+
+def git_c_refusal(path):
+    """What `git -C <path>` answers for a directory it cannot change to: its
+    status and stderr."""
+    run = subprocess.run(["git", "-C", str(path), "status"], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return GitFailure(run.returncode, run.stderr.decode())
+
+
+@pytest.fixture(params=["missing", "file", "unenterable"])
+def unenterable(request, tmp_path):
+    """A directory git -C cannot change to: one that does not exist, a
+    regular file, or a directory the process may not enter (skipped as root,
+    which enters any directory)."""
+    path = tmp_path / request.param
+    if request.param == "file":
+        path.write_text("not a directory\n")
+    elif request.param == "unenterable":
+        if os.geteuid() == 0:
+            pytest.skip("root enters any directory")
+        path.mkdir(mode=0)
+        request.addfinalizer(lambda: path.chmod(0o755))
+    return path
+
+
+def test_a_bound_directory_git_cannot_change_to_answers_as_git_c_does(unenterable):
+    git = Git().at(str(unenterable))
+    refusal = git_c_refusal(unenterable)
+
+    assert refusal.code == 128 and "cannot change to" in refusal.stderr
+    assert (git.branch_create("b", "HEAD"), git.fetch_branch("main")) == (refusal, refusal)
+    assert (git.current_branch(), git.toplevel(), git.resolve_commit("HEAD")) == (None,) * 3
+
+
+def test_a_relative_bind_resolves_against_the_adapter_s_own_directory(bound):
+    checkout, _ = bound
+
+    assert Git(cwd=str(checkout.parent)).at("checkout").current_branch() == "bound"
+
+
+def test_binding_twice_composes_like_nested_git_c(bound):
+    checkout, _ = bound
+
+    assert Git(cwd=str(checkout.parent)).at("checkout").at("sub").toplevel() == \
+        str(checkout.resolve())
+
+
+def test_an_empty_bind_reads_the_adapter_s_own_directory(bound):
+    checkout, _ = bound
+
+    assert Git(cwd=str(checkout)).at("").current_branch() == "bound"
+
+
+def test_a_bound_adapter_keeps_its_environment(worked, tmp_path):
+    # GIT_DIR in the given environment names worked's repository for a
+    # directory in none; the process's own environment has no GIT_DIR.
+    run_git(worked, "checkout", "-qb", "kept")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    env = dict(os.environ, GIT_DIR=str(worked / ".git"))
+
+    assert Git(env=env).at(str(elsewhere)).current_branch() == "kept"
+
+
+def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_top(bound):
+    checkout, _ = bound
+    want = committed(checkout, {"sub/a.txt": "changed\n"}, "change")
+    git = Git().at(str(checkout / "sub"))
+
+    assert git.resolve_commit("HEAD") == want
+    # Its path read from the top, as it would never be from sub.
+    assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
+
+
+def test_a_bound_adapter_whose_git_cannot_start_still_raises(bound, tmp_path):
+    checkout, _ = bound
+    nowhere = tmp_path / "no-git"
+    nowhere.mkdir()
+    git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(checkout))
+
+    with pytest.raises(OSError):
+        git.current_branch()
+
+
+def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_directory(
+        edited, tmp_path, monkeypatch):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    want = [
+        (blob(edited, "kept.md"), "kept.md"),
+        (blob(edited, "moved.md"), "moved.md"),
+        (blob(edited, "new/deep/n.md"), "new/deep/n.md"),
+    ]
+    fake = FakeGit(toplevel=str(tmp_path))
+    fake.at(str(edited)).seed("dirty_file_hashes", answer=want)
+
+    assert Git().at(str(edited)).dirty_file_hashes() == want
+    assert fake.at(str(edited)).dirty_file_hashes() == want
+
+
+# --- FakeGit.at: one seeded answer per checkout -------------------------------
+# The fake's toplevel is /top, with /top/sub in it; /other is another checkout,
+# with /other/sub in it; /nowhere is in no checkout.
+
+
+def bound_fake(**state):
+    """A FakeGit at /top, whose checkouts map /top/sub to it and /other/sub to
+    /other, with <state> besides."""
+    return FakeGit(toplevel="/top", checkouts={"/top/sub": "/top", "/other/sub": "/other"},
+                   **state)
+
+
+def test_the_fake_s_own_toplevel_and_a_directory_in_it_bind_the_fake_itself():
+    fake = bound_fake()
+    fake.at("/top/sub").seed("current_branch", answer="main")
+
+    assert (fake.at("/top"), fake.at("/top/sub")) == (fake, fake)
+    assert fake.current_branch() == "main"
+
+
+def test_another_checkout_s_view_keys_its_seeds_by_its_root():
+    fake = bound_fake()
+    fake.at("/other").seed("current_branch", answer="side")
+    fake.at("/other").seed("resolve_commit", "HEAD", answer="abc")
+
+    assert (fake.at("/other/sub").current_branch(),
+            fake.at("/other/sub").resolve_commit("HEAD")) == ("side", "abc")
+    assert (fake.current_branch(), fake.resolve_commit("HEAD")) == (None, None)
+    assert fake.at("/nowhere").current_branch() is None
+
+
+def test_a_view_shares_the_fake_s_repository_state():
+    fake = bound_fake(remotes={"origin": ORIGIN}, commits={"c1": {}}, head="c1",
+                      branches={"main": None}, config_read_fails={"global"})
+    view = fake.at("/other")
+    view.branch_create("made", "HEAD")
+    view.config_set("local", "orchestrator.made", "yes")
+    fake.config_write_fails.add("local")
+
+    assert (fake.branch_exists("made"), fake.config_regexp("local", "made")) == (
+        True, {"orchestrator.made": "yes"})
+    assert (view.origin_url(), view.has_commit("c1"), view.has_head_commit(),
+            view.branch_exists("main")) == (ORIGIN, True, True, True)
+    assert (view.config_regexp("global", "."),
+            view.config_set("local", "orchestrator.x", "y").code) == (None, 255)
+
+
+def test_a_view_s_checkouts_seed_its_current_branch_at_its_root_alone():
+    fake = bound_fake(branches={"main": None})
+    view = fake.at("/other")
+    view.seed("resolve_commit", "main", answer="abc")
+    view.checkout_new_branch("made", "main")
+
+    assert (fake.at("/other/sub").current_branch(),
+            fake.at("/other/sub").resolve_commit("HEAD")) == ("made", "abc")
+    assert view.checkout_existing_branch("main") is None
+    assert (fake.at("/other").current_branch(), fake.current_branch()) == ("main", None)
+
+
+def test_a_view_s_toplevel_is_its_root_or_none_in_no_checkout():
+    fake = bound_fake()
+
+    assert (fake.at("/other/sub").toplevel(), fake.at("/nowhere").toplevel(),
+            fake.at("/top/sub").toplevel()) == ("/other", None, "/top")
+
+
+def test_a_view_binds_through_the_fake():
+    fake = bound_fake()
+    view = fake.at("/other")
+    view.seed("current_branch", answer="side")
+
+    assert view.at("/top") is fake
+    assert (view.at("/other/sub").current_branch(), view.at("").current_branch()) == (
+        "side", "side")
+
+
+def test_a_relative_bind_joins_onto_the_view_s_root_or_the_fake_s_toplevel():
+    fake = bound_fake()
+    fake.at("/other").seed("current_branch", answer="side")
+    fake.at("/top/elsewhere").seed("current_branch", answer="away")
+
+    assert fake.at("/other").at("sub").current_branch() == "side"
+    assert (fake.at("sub"), fake.at("elsewhere").current_branch()) == (fake, "away")

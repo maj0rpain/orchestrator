@@ -57,6 +57,13 @@ name statuses of a diff under a path (name_status), files at a revision
 an absent path from a failed read.
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
+An operation runs where its adapter is bound, and `at(path)` binds it: the
+adapter in the same environment at <path>, as `git -C <path>` run from its
+own directory, a top-level operation at the bound checkout's top level. A
+bound directory git cannot change to answers as `git -C` does, status 128
+and git's `cannot change to` line, never an exception. The operations above
+that name a location (`*_at`, worktree_remove) keep it until their callers
+bind.
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
@@ -240,6 +247,8 @@ _CONFIG_KEY_NOT_SET = 5
 # `git config --get`'s exit status when the key is not set, and
 # `--get-regexp`'s when no key matches.
 _CONFIG_GET_UNSET = 1
+# `git -C <path>`'s exit status when it cannot change to <path>.
+_CANNOT_CHANGE_DIRECTORY = 128
 
 
 def _check_config_scope(scope: str) -> None:
@@ -260,6 +269,15 @@ def _branch_refspec(branch: str) -> str:
     `+refs/heads/<branch>:refs/remotes/origin/<branch>`: the one copy
     fetch_branch and fetch_branch_at share."""
     return "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
+
+
+def _bound_path(base: Optional[str], path: str) -> Optional[str]:
+    """The directory `git -C <path>` run from <base> changes to: <base> for
+    an empty <path>, <path> joined onto <base> otherwise, <path> itself when
+    <base> is None (the process's directory, where git resolves it)."""
+    if not path:
+        return base
+    return path if base is None else os.path.join(base, path)
 
 
 def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
@@ -312,21 +330,43 @@ class Git:
         self._top_level: Optional[str] = None
         self._top_dir: Optional[str] = None
 
+    def at(self, path: str) -> Git:
+        """This adapter bound to <path>: a new one in the same environment,
+        running every operation there, as `git -C <path>` run from this
+        adapter's directory does - a relative <path> joined onto it, an
+        empty one binding nothing."""
+        return Git(cwd=_bound_path(self.cwd, path), env=self.env)
+
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
     ) -> "subprocess.CompletedProcess[bytes]":
-        """A `git` run, reading <data> on stdin, or nothing when None."""
+        """A `git` run, reading <data> on stdin, or nothing when None. In a
+        directory it cannot change to - missing, not a directory, or not
+        enterable - the failed run `git -C` answers there: status 128 and
+        git's `cannot change to` line. A `git` that cannot start raises
+        OSError."""
         import subprocess
 
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
-        return subprocess.run(
-            ["git", *args],
-            cwd=self.cwd if cwd is None else cwd,
-            env=self.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **source,
-        )
+        where = self.cwd if cwd is None else cwd
+        try:
+            return subprocess.run(
+                ["git", *args],
+                cwd=where,
+                env=self.env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **source,
+            )
+        except OSError as error:
+            # Only the directory's refusal is git's answer; any other error
+            # names the git that could not start, and is raised.
+            if where is None or error.filename != where:
+                raise
+            refusal = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            return subprocess.CompletedProcess(
+                ["git", *args], _CANNOT_CHANGE_DIRECTORY, b"",
+                refusal.encode("utf-8", "surrogateescape"))
 
     def _output(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its newline stripped; None when
@@ -1073,9 +1113,11 @@ class Git:
     # The dev width hook's operation (orch.width_hook), run in the checkout it
     # names.
 
-    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
-        """Each dirty or untracked file of the checkout at <root> as a (hash,
-        path) pair, the path relative to <root>, in `git -C <root> status
+    def dirty_file_hashes(self, root: Optional[str] = None
+                          ) -> Optional[List[Tuple[str, str]]]:
+        """Each dirty or untracked file of the checkout at <root> - where the
+        adapter runs when None - as a (hash, path) pair, the path relative to
+        <root>, in `git -C <root> status
         --porcelain -uall -z`'s order, a rename or copy under its new path,
         each hash from one `git hash-object --stdin-paths` run, started only
         when a file is listed: one status and at most one hash run, however
@@ -1084,18 +1126,20 @@ class Git:
         path is C-quoted for the hash run, which reads an unquoted line's
         trailing CR as its line ending. None when the status or the hash run
         fails, or the hash run prints another number of hashes than paths."""
-        status = self._run(["-C", root, "status", "--porcelain", "-uall", "-z"])
+        lead = [] if root is None else ["-C", root]
+        here = (self.cwd or os.curdir) if root is None else root
+        status = self._run([*lead, "status", "--porcelain", "-uall", "-z"])
         if status.returncode != 0:
             return None
         paths: List[str] = []
         for path, _ in _status_records(status.stdout):
-            full = os.path.join(root, path)
+            full = os.path.join(here, path)
             if "\n" in path or not os.path.isfile(full) or not os.access(full, os.R_OK):
                 continue
             paths.append(path)
         if not paths:
             return []
-        hashed = self._run(["-C", root, "hash-object", "--stdin-paths"],
+        hashed = self._run([*lead, "hash-object", "--stdin-paths"],
                            data=_stdin_paths(paths))
         if hashed.returncode != 0:
             return None
@@ -1224,7 +1268,12 @@ class FakeGit:
     The operations COULD_NOT names answer what seed() set for their
     arguments, and their "could not" value for a call nothing was seeded
     for - a GitFailure with no stderr for those answering one. config_value
-    alone reads the config entries for a key nothing was seeded for."""
+    alone reads the config entries for a key nothing was seeded for.
+
+    at(path) answers the fake itself where <path> resolves to its toplevel,
+    else a view of the fake bound to the checkout root <path> resolves to:
+    one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
+    reads the same through any directory of it."""
 
     def __init__(
         self,
@@ -1256,16 +1305,29 @@ class FakeGit:
         self.config_read_fails: Set[str] = set(config_read_fails or ())
         self.branches: Dict[str, Optional[str]] = dict(branches or {})
         self._answers: Dict[Tuple[Any, ...], Any] = {}
+        # The checkout root this fake's seeded answers are keyed by: None for
+        # the fake itself, a view's root for a view.
+        self._key_root: Optional[str] = None
+
+    def at(self, path: str) -> FakeGit:
+        """This fake bound to <path>, joined onto its toplevel when relative,
+        as Git.at joins it: the fake itself where <path> resolves, through
+        <checkouts>, to its own toplevel."""
+        bound = _bound_path(self.root, path)
+        root = self.checkouts.get(bound, bound)
+        if root == self.root:
+            return self
+        return _FakeGitView(self, root, self.checkouts.get(bound))
 
     def seed(self, name: str, *args: Any, answer: Any) -> None:
         """Seeds operation <name>'s answer to <args>: <answer>, replacing any
         seeded before."""
         if name not in COULD_NOT:
             raise ValueError("FakeGit has no seeded operation %r" % name)
-        self._answers[_call_key(name, args)] = answer
+        self._answers[_call_key(self._key_root, name, args)] = answer
 
     def _answer(self, name: str, *args: Any) -> Any:
-        answer = self._answers.get(_call_key(name, args), COULD_NOT[name])
+        answer = self._answers.get(_call_key(self._key_root, name, args), COULD_NOT[name])
         return list(answer) if isinstance(answer, list) else answer
 
     def origin_url(self) -> Optional[str]:
@@ -1379,7 +1441,8 @@ class FakeGit:
         for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
-        seeded = self._answers.get(_call_key("config_value", (key,)), _UNSEEDED)
+        seeded = self._answers.get(_call_key(self._key_root, "config_value", (key,)),
+                                   _UNSEEDED)
         if seeded is not _UNSEEDED:
             return seeded
         for scope in ("local", "global"):
@@ -1461,8 +1524,10 @@ class FakeGit:
     def status_at(self, path: str) -> Union[str, GitFailure]:
         return self._answer("status_at", path)
 
-    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
-        return self._answer("dirty_file_hashes", root)
+    def dirty_file_hashes(self, root: Optional[str] = None
+                          ) -> Optional[List[Tuple[str, str]]]:
+        # Keyed as called: by <root> when given, else by the view's root alone.
+        return self._answer("dirty_file_hashes", *(() if root is None else (root,)))
 
     def short_head_at(self, path: str) -> Optional[str]:
         return self._answer("short_head_at", path)
@@ -1598,6 +1663,38 @@ class FakeGit:
         return None
 
 
+class _FakeGitView(FakeGit):
+    """What FakeGit.at answers for a checkout other than the fake's own: the
+    fake, its every piece of state shared - read and written through to it -
+    but its seeded answers, read and written, keyed by the view's <root>, and
+    its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
+    path it does not map, as toplevel_at answered it."""
+
+    def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
+        # Its own attributes, set past __setattr__, which hands every other
+        # write to the fake.
+        object.__setattr__(self, "_fake", fake)
+        object.__setattr__(self, "_key_root", root)
+        object.__setattr__(self, "_toplevel", toplevel)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fake, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._fake, name, value)
+
+    def at(self, path: str) -> FakeGit:
+        """The fake bound to <path>, joined onto this view's root when
+        relative: this view itself for an empty <path>, which binds
+        nothing."""
+        if not path:
+            return self
+        return self._fake.at(_bound_path(self._key_root, path))
+
+    def toplevel(self) -> Optional[str]:
+        return self._toplevel
+
+
 # The config file FakeGit's blocked write names in git's lock refusal, and its
 # unreadable config in git's read refusal, per scope.
 _FAKE_CONFIG_FILES = {"local": ".git/config", "global": "~/.gitconfig"}
@@ -1620,10 +1717,11 @@ def _fake_lock_refusal(scope: str) -> GitFailure:
 _UNSEEDED = object()
 
 
-def _call_key(name: str, args: Sequence[Any]) -> Tuple[Any, ...]:
-    """A call's key among the seeded answers: a list argument, such as a
-    sequence of line ranges, keyed as the tuple of its items."""
-    return (name,) + tuple(_frozen(arg) for arg in args)
+def _call_key(root: Optional[str], name: str, args: Sequence[Any]) -> Tuple[Any, ...]:
+    """A call's key among the seeded answers: the checkout <root> it is made
+    at (None at the fake's own toplevel), then the call, a list argument,
+    such as a sequence of line ranges, keyed as the tuple of its items."""
+    return (root, name) + tuple(_frozen(arg) for arg in args)
 
 
 def _frozen(value: Any) -> Any:

@@ -328,7 +328,12 @@ so the global config it writes is the test's own.
   `config_value`, which falls back to the fake's stored local, then global,
   config before giving None, so what `config_set` writes reads back. While
   the fake's `config_read_fails` names any scope, `config_value` answers
-  git's read refusal, a `GitFailure`, over any seeded answer.
+  git's read refusal, a `GitFailure`, over any seeded answer. A bound
+  operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,
+  <args>..., answer=...)`, keyed by the checkout root `path` resolves to
+  through the fake's `checkouts`, so any directory of that checkout reads it;
+  `at` of the fake's own toplevel, or a directory it maps there, answers the
+  fake itself. A view shares the fake's every other piece of state.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter
   with its one process boundary, the `docker` run, answered from the on-disk
   store `ORCH_DOCKER_FAKE_STORE` names, each run recorded in the store's
