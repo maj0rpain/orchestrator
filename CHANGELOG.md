@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.235
+
+The Bash hook now reads every host's payload through the hooks' one payload
+reader and decides in one path: one scope test yields the command, and one
+decision follows - a deny on any host, and the `exec </dev/null` rewrite only
+under bypassPermissions off Antigravity. The payload reader gains the
+`agent_type` and `permission_mode` fields, so no hook parses its payload
+itself. Every hook decision is unchanged for any payload a host sends, and a
+root-session Bash call still skips the JSON parse.
+
 ## 7.3.234
 
 `ticket block` and `ticket unblock` now check their preconditions in two
