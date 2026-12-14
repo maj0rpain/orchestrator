@@ -104,13 +104,13 @@ class _Options(NamedTuple):
     ticket_reasons: str
 
 
-def local_write(path: str, text: str) -> None:
+def _local_write(path: str, text: str) -> None:
     """<text> written to <path>, exactly, before any GitHub write - so a
     failure dies saying none was made."""
     text_file_write(path, text, "could not write %s - nothing written to GitHub" % path)
 
 
-def ticket_numbers(directory: str) -> List[str]:
+def _ticket_numbers(directory: str) -> List[str]:
     """The numbers of <directory>'s ticket-<n>.md files; the .fetched.md
     copies are not among them."""
     numbers = []
@@ -121,7 +121,7 @@ def ticket_numbers(directory: str) -> List[str]:
     return numbers
 
 
-def item_sections(item) -> List[str]:
+def _item_sections(item) -> List[str]:
     """The changelog sections an item is recorded under - its group's
     (Fidelity for contradicts-the-plan), every lens its findings cite, and
     Consolidation when it cites a comment."""
@@ -130,7 +130,7 @@ def item_sections(item) -> List[str]:
     return sections + ["consolidation" for _ in item.comments]
 
 
-def quotes(batch, item) -> str:
+def _quotes(batch, item) -> str:
     """An item's findings, then its comments' quotes, each word for word on
     one line, in double quotes, joined by " / "."""
     texts = [batch.finding_text(f.lens, f.k) for f in item.findings]
@@ -138,7 +138,7 @@ def quotes(batch, item) -> str:
     return " / ".join('"%s"' % one_line(text) for text in texts)
 
 
-def item_line(batch, index: int, item, disposition, reasons: Dict[int, str],
+def _item_line(batch, index: int, item, disposition, reasons: Dict[int, str],
               unattended: bool) -> str:
     """An item's changelog line. An applied item reads `- (<n>) <summary>`,
     minor or material alike (#1352)."""
@@ -154,13 +154,13 @@ def item_line(batch, index: int, item, disposition, reasons: Dict[int, str],
         reason = decline_reason(reasons, index, disposition.as_recommended, item.arg)
         if item.group == "contradicts-the-plan":
             reason = "spec departs from the plan: " + reason
-        return "- (%s) %s - %s" % (n, quotes(batch, item), reason)
+        return "- (%s) %s - %s" % (n, _quotes(batch, item), reason)
     if disposition.disposition == "undecided":
-        return "- (%s) %s - left undecided" % (n, quotes(batch, item))
+        return "- (%s) %s - left undecided" % (n, _quotes(batch, item))
     return "- (%s) resolved by (%s)" % (n, item.resolved)
 
 
-def changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool,
+def _changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool,
               tickets_section: str, hosts: str) -> str:
     """The round's changelog, from the validated batch, its dispositions and
     the reasons: the spec-review marked comment's line, `Round <k> of <n>`,
@@ -176,8 +176,8 @@ def changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool,
         if section != "consolidation" and batch.lens(section).state != "ran":
             out += lens_state_line(batch.lens(section)) + "\n"
             continue
-        lines = [item_line(batch, i, item, result.dispositions[i], reasons, unattended) + "\n"
-                 for i, item in enumerate(batch.items) if section in item_sections(item)]
+        lines = [_item_line(batch, i, item, result.dispositions[i], reasons, unattended) + "\n"
+                 for i, item in enumerate(batch.items) if section in _item_sections(item)]
         out += "".join(lines) or "None\n"
     out += "\n### Tickets\n%s\n" % tickets_section
     if hosts:
@@ -403,7 +403,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     # Each ticket file's fetched copy, taken by the first run that finds the
     # file - the --tickets rerun, as the session fetches tickets after the
     # pause.
-    for t in ticket_numbers(directory):
+    for t in _ticket_numbers(directory):
         fetched_ticket_file = this_round.path("ticket-%s.fetched.md" % t)
         if not os.path.exists(fetched_ticket_file):
             copy_or_die(this_round.path("ticket-%s.md" % t), fetched_ticket_file,
@@ -447,7 +447,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
         if not ticket_answer:
             # The pause: the session drafts the ticket items and runs apply
             # again.
-            local_write(spec_file, text)
+            _local_write(spec_file, text)
             this_round.clear_answer()
             stdout_write(kind + "\n")
             return 3
@@ -465,16 +465,16 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
         followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue)
         text, copies = followed.body.text, followed.copies
         tickets_section = tickets_lines(ticket_items, taken, ticket_reasons)
-    local_write(spec_file, text)
+    _local_write(spec_file, text)
     for t, copy in copies.items():
-        local_write(this_round.path("ticket-%s.md" % t), copy.text)
+        _local_write(this_round.path("ticket-%s.md" % t), copy.text)
 
     # The answer saved before the first GitHub write, for --resume to rerun; a
     # resumed run keeps the file it was resumed from.
     if not resume:
         this_round.save_answer(_FILE_OPTIONS, options.saved)
-    log = changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
-    local_write(changelog_file, log + "\n")
+    log = _changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
+    _local_write(changelog_file, log + "\n")
 
     issues = Issue(gh_of(), git, env)
     # Ticket text edits, then edges, then the body, then the retire: a ticket's
