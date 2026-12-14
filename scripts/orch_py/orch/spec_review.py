@@ -139,10 +139,8 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
     stdout and exit 1 naming the lenses still missing."""
     if len(argv) < 2:
         die("usage: orch.sh spec-review wait <dir> <lens>...")
-    directory = argv[0][:-1] if argv[0].endswith("/") else argv[0]
+    directory = spec_round.Round.given(argv[0]).directory
     lenses = argv[1:]
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
     for lens in lenses:
         require_lens(lens)
     timeout, interval = _knob(env, WAIT_TIMEOUT), _knob(env, WAIT_INTERVAL)
@@ -201,10 +199,8 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
     if len(argv) != 2:
         die("usage: orch.sh spec-review prompt <dir> <lens>")
     given, lens = argv
-    directory = given[:-1] if given.endswith("/") else given
     require_lens(lens)
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
+    directory = spec_round.Round.given(given).directory
     if not os.access(directory, os.X_OK):
         die("cannot resolve the directory: " + given)
     directory = os.path.realpath(directory)
@@ -507,10 +503,7 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
         die("--full needs at least one item number (%s)" % CHECK_USAGE)
     if full and unattended:
         die("--full and --unattended do not combine (%s)" % CHECK_USAGE)
-    if directory.endswith("/"):
-        directory = directory[:-1]
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
+    directory = spec_round.Round.given(directory).directory
     if tickets:
         return tickets_check(directory, unattended, env)
     round_file_required(directory, "batch.md")
@@ -594,10 +587,10 @@ def _apply_parse(args: List[str]) -> ApplyOptions:
     return options
 
 
-def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
+def _apply_resume_args(given: List[str]) -> Tuple[spec_round.Round, str, List[str]]:
     """`apply <dir> --resume --round <k>/<n>`'s arguments, after their own
-    checks: the round directory the saved answer resolves, the --round value
-    given, and the arguments the dead apply saved."""
+    checks: the round the saved-answer read made, the --round value given,
+    and the arguments the dead apply saved."""
     directory = round_arg = ""
     i = 0
     while i < len(given):
@@ -617,8 +610,8 @@ def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
             i += 1
     if not directory or not round_arg:
         die(APPLY_USAGE)
-    directory, saved = spec_review_apply.saved_answer(directory)
-    return directory, round_arg, saved
+    resumed, saved = spec_review_apply.saved_answer(directory)
+    return resumed, round_arg, saved
 
 
 def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, str],
@@ -631,14 +624,15 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     are checked here; the run is orch/spec_review_apply.py's apply_answer."""
     resume = "--resume" in argv
     given = [arg for arg in argv if arg != "--resume"]
-    resumed_round = ""
+    resumed: Optional[spec_round.Round] = None
+    resumed_count = ""
     if resume:
-        resumed_dir, resumed_round, saved = _apply_resume_args(given)
-        given = [resumed_dir] + saved
+        resumed, resumed_count, saved = _apply_resume_args(given)
+        given = [resumed.directory] + saved
     options = _apply_parse(given)
-    if resume and resumed_round != options.round:
+    if resumed is not None and resumed_count != options.round:
         die("--resume --round %s: the saved answer in %s is for round %s"
-            % (resumed_round, resumed_dir, options.round))
+            % (resumed_count, resumed.directory, options.round))
     if not options.directory or not options.have_answer:
         die(APPLY_USAGE)
     if not options.round:
@@ -664,7 +658,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
             die("--unattended takes only the answer recommended, got: " + options.answer)
         if ticket_answer not in ("", "recommended"):
             die("--unattended takes only --tickets recommended, got: " + ticket_answer)
-    return spec_review_apply.apply_answer(options, resume, gh_of, git, env, root)
+    return spec_review_apply.apply_answer(options, resume, resumed, gh_of, git, env, root)
 
 
 def run(

@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, List, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from orch import ticket
 from orch.autopilot_session import autopilot_active
@@ -143,18 +143,15 @@ def changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool,
     return out.rstrip("\n")
 
 
-def saved_answer(directory: str) -> Tuple[str, List[str]]:
-    """`apply <dir> --resume`'s round directory, its trailing slash dropped,
+def saved_answer(directory: str) -> Tuple[Round, List[str]]:
+    """`apply <dir> --resume`'s round, made by Round.given from <directory>,
     and the answer the dead apply saved in it; dies when it holds no apply
     to resume."""
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
-    directory = directory[:-1] if directory.endswith("/") else directory
-    this_round = Round(directory)
+    this_round = Round.given(directory)
     if this_round.state() is not RoundState.APPLYING:
         die("--resume: %s holds no %s - there is no apply to resume; run apply with its answer"
-            % (directory, ROUND_APPLY_ANSWER))
-    return directory, this_round.load_answer()
+            % (this_round.directory, ROUND_APPLY_ANSWER))
+    return this_round, this_round.load_answer()
 
 
 def _hosts(path: str) -> str:
@@ -218,19 +215,18 @@ def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
             % (this_round.path(ROUND_APPLIED_LOG), this_round.landed(), ROUND_COMPLETE))
 
 
-def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
-                 env: Mapping[str, str], root: str) -> int:
+def apply_answer(options, resume: bool, resumed: Optional[Round], gh_of: Callable[[], object],
+                 git, env: Mapping[str, str], root: str) -> int:
     """apply's run once orch/spec_review.py's apply has parsed and checked
     its arguments, <options>: the round directory's checks, the answer
     validated and applied, the ticket step and the GitHub writes - its exit
-    code, 3 for the ticket pause. <resume> is a --resume run's; <gh_of>
-    answers the run's one gh adapter, made at its first call."""
+    code, 3 for the ticket pause. <resume> is a --resume run's, <resumed>
+    the round its saved-answer read made, None on a fresh run, whose round
+    Round.given makes here; <gh_of> answers the run's one gh adapter, made
+    at its first call."""
     issue, ticket_answer = options.issue, options.ticket_answer
-    directory = options.directory
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
-    directory = directory[:-1] if directory.endswith("/") else directory
-    this_round = Round(directory)
+    this_round = resumed if resumed is not None else Round.given(options.directory)
+    directory = this_round.directory
     if not resume:
         _refuse_unrunnable(this_round, options.round)
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
