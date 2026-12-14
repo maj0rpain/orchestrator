@@ -13,7 +13,7 @@ import pytest
 from conftest import (GLOBAL_CONFIG, committed, conflict_edits, copied_origin, git_identity,
                       git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
                       worktree_add, write_staged)
-from orch.git import FakeGit, Git, GitFailure, Worktree, git_push_reason
+from orch.git import COULD_NOT, FakeGit, Git, GitFailure, Worktree, git_push_reason
 
 ORIGIN = "https://github.com/fork/widgets.git"
 
@@ -2012,3 +2012,11 @@ def test_a_relative_bind_joins_onto_the_view_s_root_or_the_fake_s_toplevel():
 
     assert fake.at("/other").at("sub").current_branch() == "side"
     assert (fake.at("sub"), fake.at("elsewhere").current_branch()) == (fake, "away")
+
+
+def test_no_operation_names_a_location_but_path_exists_at_s_revision():
+    def located(names):
+        return {name for name in names if name.endswith("_at")}
+
+    assert (located(dir(Git)), located(dir(FakeGit)), located(COULD_NOT)) == (
+        {"path_exists_at"},) * 3

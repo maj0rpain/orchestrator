@@ -1,65 +1,59 @@
 """The git adapter: the one place the orch package runs `git`, and its fake.
 
 Each operation is named for what its callers need, as the gh adapter's are
-(ADR-0033): the origin URL the repo pin reads, the checkout's toplevel
-the issue noun finds the triage-labels doc under, the toplevel of another
-directory's checkout the outside-a-checkout remedy names, the comparisons
-an audit body's drift line reads, the commit resolution, fetches, file and
-line histories finding triage's scan, Lines fate and the default-branch
-lookup read, the working-tree state, object names, config value and main
-checkout the verification noun reads, the absolute common directory the
-git exclude writer (orch.common) appends under and the clone's orchestrator
-directory (orch.liveness) sits in, the current branch a review pass
-starts on, the worktree list, and a bound checkout's branch and git folder
-the checkout scan (orch.checkout) reads, the worktree removal a side
-checkout's teardown (orch.side_checkout) makes, and the base fetch,
-detached worktree add and git folder read that side-checkout add makes, each
-through the adapter bound at the checkout it acts on, the git-dir probes
-the edit guard (orch.hooks.guard) makes, bound at a file's directory -
-whether it is inside a git dir, whether the repo is bare, its common
-directory - the push the gh adapter's claim delete makes, the empty commit
-and its lease push the claim create makes, branch retire's local branch check
-and rename, origin probe, tracking push and remote delete (orch.branch),
-doctor's flow-upstream read (branch_upstream, orch.doctor), the dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
-(`config_regexp`, `config_set`, `config_unset`) the agent noun uses -
-the autopilot noun reads its settings through `config_regexp` too, and
-both take its None for a config git cannot read - branch
-off's and branch create's fork (a new branch checked out with no tracking)
-and branch create's restart (an existing branch checked out), branch sync's
-merge, its newest first-parent merge commit and that merge's second parent, and what the ticket nouns need: a ticket branch's
-create with no tracking and its delete (-D), the worktree add that checks it
-out and the removal that takes it back out, the rebase, rebase abort,
-unmerged-path listing and fast-forward-only merge `ticket merge` runs
-through an adapter bound at the checkout each acts on, the status the
-clean-tree check (orch.common) reads where it binds, and the
-merge-in-progress probe, merge abort, rebase abort, hard reset and clean of
-the discard sequence (orch.checkout), bound to the checkout it discards. A
-ticket branch's ref verify is branch_exists, and the toplevel read at its
-worktree's path the toplevel of an adapter bound there.
-`review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
-remote-tracking reflog with its unix dates, a commit's existence
-(has_commit) and a full-tree name listing under a path. The autopilot
-container's entrypoint reads the clone's shadowing local keys through
-config_regexp_entries, every match in order and None for an unreadable
-config, and the gh fake's clone leaves its repository through
-init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
-checkout's short commit (short_head) and status (status), bound there. The dev
-width hook (orch.width_hook) and the width reader (orch.width) read the
-toplevel a directory is in, and the hook a checkout's dirty files with their
-content hashes (dirty_file_hashes), bound at its root. The lens bench
-(orch.lens_bench) reads, bound at its bench directory, the checkout that
-directory is in with git's refusal kept (toplevel_read); bound at that
-checkout, it
-resolves the revision and snapshot (resolve_commit), checks and shows the
-lens definition at the revision (path_exists_at, show), adds the snapshot's
-detached worktree (worktree_add_detached), and takes it back out with a
-forced removal and a prune (worktree_force_remove, worktree_prune).
-The docs linter (orch.docs_lint) reads git's list of its repo-local
-variables (local_env_vars), its names rules a root's tracked files
-(tracked_paths), and its changelog fragment rule a merge-base, the
-name statuses of a diff under a path (name_status), files at a revision
-(show, bound at the root) and a full-tree name listing under a path
-(tree_names), to tell an absent path from a failed read.
+(ADR-0033), and each is named once here, beside the callers it serves:
+
+- the repo pin and doctor: origin_url;
+- the issue noun, root resolution, the hooks, the width reader and the
+  outside-a-checkout remedy: toplevel, the checkout a directory is in;
+- an audit body's drift line: changed_paths and has_head_commit;
+- finding triage's scan, Lines fate and the default-branch lookup:
+  resolve_commit, fetch_pr_head, fetch_branch, file_diff, merge_base,
+  is_ancestor, ancestry, file_commits, first_parent_file_commits,
+  file_commits_oldest_first, newest_file_commit, newest_lines_commit,
+  blame_last_seen, origin_head_branch and is_branch_name;
+- the verification noun: tree_state, text_hash, config_value and
+  main_checkout;
+- the git exclude writer (orch.common), the clone's orchestrator directory
+  (orch.liveness) and the edit guard: git_common_dir, the absolute common
+  directory;
+- the checkout scan (orch.checkout), side-checkout add and teardown
+  (orch.side_checkout) and a review pass: worktree_list, current_branch,
+  absolute_git_dir, worktree_add_detached and worktree_remove;
+- the edit guard (orch.hooks.guard): guard_probe and bare - whether a path
+  is inside a git dir, whether the repo is bare;
+- the gh adapter's claims: push, empty_commit, push_new_ref, fetch_prune and
+  refs_contents;
+- branch retire (orch.branch): branch_exists, branch_rename,
+  origin_has_branch, push_set_upstream and remote_delete; doctor's
+  flow-upstream read: branch_upstream;
+- the planning allowlist's flow-start scan: dirty_paths;
+- the agent and autopilot nouns' scoped config: config_regexp, config_set and
+  config_unset, both nouns taking its None for a config git cannot read; the
+  autopilot container's entrypoint: config_regexp_entries, every match in
+  order and None for an unreadable config;
+- branch off's and branch create's fork, a new branch checked out with no
+  tracking: checkout_new_branch; create's restart: checkout_existing_branch;
+- branch sync: merge_no_edit, newest_merge_commit, its newest first-parent
+  merge, and second_parent;
+- the ticket nouns: branch_create, branch_delete (-D), worktree_add, rebase,
+  rebase_abort, unmerged_paths and merge_ff_only;
+- the clean-tree check (orch.common) and autopilot-up (orch.autopilot_up):
+  status and short_head;
+- the discard sequence (orch.checkout): merge_in_progress, merge_abort,
+  reset_hard and clean;
+- `review ci`'s push-time and no-CI-evidence checks: ref_exists,
+  reflog_dates, a remote-tracking reflog with its unix dates, has_commit and
+  tree_names, a full-tree name listing under a path;
+- the gh fake's clone: init_with_origin;
+- the dev width hook (orch.width_hook): dirty_file_hashes, a checkout's dirty
+  files with their content hashes;
+- the lens bench (orch.lens_bench): toplevel_read, the checkout a directory
+  is in with git's refusal kept, path_exists_at, show, worktree_force_remove
+  and worktree_prune;
+- the docs linter (orch.docs_lint): local_env_vars, tracked_paths and
+  name_status.
+
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 An operation runs where its adapter is bound, and `at(path)` binds it: the
@@ -79,10 +73,10 @@ value, or git's own failure where the read hands it on: toplevel_read,
 show and status answer a GitFailure with git's status and stderr, and
 dirty_paths git's first stderr line. config_value tells a config git
 cannot read, a GitFailure, from an unset key, None, so no caller takes one
-for the other; orch.common's config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
-its "could not" value, what FakeGit answers for a call nothing was seeded for:
-a command's "could not" value is GitFailure(1, ""), a read's is the value its
-entry holds.
+for the other; orch.common's config_value_or_die dies on the failure. Each
+operation's COULD_NOT entry holds its "could not" value, what FakeGit answers
+for a call nothing was seeded for: a command's "could not" value is
+GitFailure(1, ""), a read's is the value its entry holds.
 """
 from __future__ import annotations
 
@@ -477,9 +471,8 @@ class Git:
         """Whether the clone holds commit <sha>."""
         return self._run(["cat-file", "-e", sha + "^{commit}"]).returncode == 0
 
-    # review ci's push-time and no-CI-evidence reads, run where the adapter
-    # runs, as the bash review ci ran its git; each a "could not" value on a
-    # git failure.
+    # review ci's push-time and no-CI-evidence reads, each a "could not" value
+    # on a git failure.
 
     def ref_exists(self, ref: str) -> bool:
         """Whether the full ref <ref> names an object: `rev-parse -q
@@ -649,8 +642,7 @@ class Git:
         --branch` takes it: False for an empty one."""
         return self._run_at_top(["check-ref-format", "--branch", name]).returncode == 0
 
-    # The planning allowlist's dirty-path scan's operation, run where the
-    # adapter is bound.
+    # The planning allowlist's dirty-path scan's operation.
 
     def dirty_paths(self) -> Union[List[str], str]:
         """Every path with tracked changes, staged or not, or an untracked
@@ -742,9 +734,8 @@ class Git:
             return failure
         return run.stdout.decode("utf-8", "surrogateescape").strip() or None
 
-    # The checkout scan's operations (orch.checkout), the list, and the main
-    # checkout read from it, run where the adapter runs, the others in the
-    # checkout they name, as bash's `git -C <path>`.
+    # The checkout scan's operations (orch.checkout): the list, the main
+    # checkout read from it, and a checkout's branch and git folder.
 
     def worktree_list(self) -> Optional[List[Worktree]]:
         """Every checkout of the clone, the main checkout first, read from
@@ -774,8 +765,7 @@ class Git:
         prints it; None outside a checkout."""
         return self._output(["rev-parse", "--absolute-git-dir"])
 
-    # The edit guard's probes (orch.hooks.guard), run where the adapter is
-    # bound: at the directory the guard probes.
+    # The edit guard's probes (orch.hooks.guard).
 
     def guard_probe(self) -> Tuple[bool, Optional[str]]:
         """Whether the adapter's directory is inside a git dir, and the root
@@ -799,9 +789,7 @@ class Git:
         return {"true": True, "false": False}.get(answer or "")
 
     # A worktree's removal - the side checkout's teardown and the ticket
-    # worktree's - and side-checkout add's detached worktree, each run in the
-    # checkout the adapter is bound to: the sweep before an add may have
-    # removed the checkout the command ran in.
+    # worktree's - and side-checkout add's detached worktree.
 
     def worktree_remove(self, path: str) -> Optional[GitFailure]:
         """`worktree remove <path>`, never with force: None when the worktree
@@ -816,7 +804,7 @@ class Git:
         return self._failure(["worktree", "add", "-q", "--detach", path, ref])
 
     # The lens bench's operations (orch.lens_bench), and the changelog
-    # fragment rule's show (orch.docs_lint), run where the adapter is bound.
+    # fragment rule's show (orch.docs_lint).
 
     def toplevel_read(self) -> Union[str, GitFailure]:
         """The checkout's root, as `git rev-parse --show-toplevel` reads it;
@@ -844,7 +832,7 @@ class Git:
 
 
     # The common directory the git exclude writer, the clone's orchestrator
-    # directory and the edit guard read, run where the adapter is bound.
+    # directory and the edit guard read.
 
     def git_common_dir(self) -> Optional[str]:
         """The clone's common directory, whose info/exclude is the one git
@@ -853,7 +841,7 @@ class Git:
         directory. None outside a repository."""
         return self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
 
-    # The review pass's operation, run where the adapter runs.
+    # The review pass's and the checkout scan's operation.
 
     def current_branch(self) -> Optional[str]:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
@@ -861,8 +849,7 @@ class Git:
         HEAD, or outside a repository."""
         return self._head_branch([])
 
-    # The claim delete's operation, run where the adapter runs, as bash's
-    # git_push ran in orch.sh's directory.
+    # The claim delete's operation.
 
     def push(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push <remote> <refspec>` - bash git_push: None when it
@@ -870,8 +857,7 @@ class Git:
         derives (git_push_reason)."""
         return self._failure(["push", remote, refspec])
 
-    # The claim create's operations, run where the adapter runs, as bash's
-    # adapter_claim_create ran its git.
+    # The claim create's operations.
 
     def empty_commit(self, subject: str, body: str) -> Optional[str]:
         """A commit of the empty tree with no parent, its message <subject>
@@ -890,8 +876,7 @@ class Git:
         return self._failure(["push", "--force-with-lease=%s:" % ref, remote,
                               "%s:%s" % (commit, ref)])
 
-    # The claim list's operations, run where the adapter runs, as bash's
-    # adapter_claim_list ran its git.
+    # The claim list's operations.
 
     def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git fetch --quiet --prune <remote> <refspec>`: None when it
@@ -911,8 +896,7 @@ class Git:
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
 
-    # Doctor's flow-upstream check's operation (orch.doctor), run where the
-    # adapter runs.
+    # Doctor's flow-upstream check's operation (orch.doctor).
 
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
@@ -921,7 +905,7 @@ class Git:
             ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
         ) or None
 
-    # Branch retire's operations (orch.branch), run where the adapter runs.
+    # Branch retire's operations (orch.branch).
 
     def branch_exists(self, name: str) -> bool:
         """Whether local branch <name> exists: `rev-parse --verify --quiet
@@ -972,8 +956,7 @@ class Git:
         return self._failure(["push", "-q", remote, "--delete", ref])
 
     # Branch off's and branch create's operations (orch.branch): a branch
-    # checked out where the adapter runs, new for the fork, existing for
-    # create's restart.
+    # checked out, new for the fork, existing for create's restart.
 
     def checkout_new_branch(self, name: str, start: str) -> Optional[GitFailure]:
         """`git checkout -q --no-track -b <name> <start>`: a new local branch
@@ -989,8 +972,7 @@ class Git:
         moved."""
         return self._failure(["checkout", "-q", name])
 
-    # The ticket nouns' operations: a ticket branch made and deleted where the
-    # adapter runs.
+    # The ticket nouns' operations: a ticket branch made and deleted.
 
     def branch_create(self, name: str, start: str) -> Optional[GitFailure]:
         """`git branch -q --no-track <name> <start>`: a new local branch at
@@ -1017,9 +999,9 @@ class Git:
         return (self._failure(["init", "-q", path])
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
 
-    # The ticket merge's operations, each run in the checkout the adapter is
-    # bound to, a branch named in full (refs/heads/<b>) so a tag of its name
-    # is never taken for it (#2337); the discard sequence's rebase abort too.
+    # The ticket merge's operations, a branch named in full (refs/heads/<b>)
+    # so a tag of its name is never taken for it (#2337); the discard
+    # sequence's rebase abort too.
 
     def rebase(self, onto: str) -> Optional[GitFailure]:
         """`rebase -q <onto>`: rebases the branch checked out where the
@@ -1050,8 +1032,7 @@ class Git:
         status and stderr, the branch left at its tip."""
         return self._failure(["merge", "-q", "--ff-only", ref])
 
-    # Branch sync's operations (orch.branch), each run where the adapter is
-    # bound: sync binds it at the checkout root it is handed.
+    # Branch sync's operations (orch.branch).
 
     def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
         """`merge --quiet --no-edit <ref>`: merges <ref> into the branch
@@ -1076,8 +1057,7 @@ class Git:
         or names no commit."""
         return self._output(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"]) or None
 
-    # The dev width hook's operation (orch.width_hook), run where the adapter
-    # is bound.
+    # The dev width hook's operation (orch.width_hook).
 
     def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
         """Each dirty or untracked file of the checkout the adapter is bound
@@ -1113,7 +1093,7 @@ class Git:
 
     # The clean-tree check's operation (orch.common), autopilot-up's short
     # commit read (short_head, orch.autopilot_up) and the discard sequence's
-    # (orch.checkout), each run where the adapter is bound. The sequence's
+    # (orch.checkout). The sequence's
     # steps answer None when done, else git's status and stderr; what they
     # print on stdout is dropped.
 
@@ -1151,8 +1131,7 @@ class Git:
         does not ignore are gone, else git's status and stderr."""
         return self._failure(["clean", "-fdq"])
 
-    # Scoped git config operations for the agent and autopilot nouns, run
-    # where the adapter runs, as bash's git_config_unset ran.
+    # Scoped git config operations for the agent and autopilot nouns.
 
     def config_regexp(self, scope: str, pattern: str) -> Optional[Dict[str, str]]:
         """The keys at <scope> ('local' or 'global') matching <pattern>, read
