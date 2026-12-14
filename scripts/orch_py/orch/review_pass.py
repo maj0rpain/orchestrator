@@ -50,7 +50,7 @@ from orch.git import Git
 from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
-from orch.marked_comment import NotText, marked_comment_texts
+from orch.marked_comment import marked_comment_texts
 from orch.pr import current_open_pr
 
 # The verbs.
@@ -172,10 +172,7 @@ def known_items(argv: List[str], gh, git) -> int:
     if devfile:
         deviations += text_entries_append(devtext)
     issue_comments = comments.trusted(gh, "read the comments of issue #" + issue, issue)
-    try:
-        texts = marked_comment_texts(issue_comments)
-    except NotText:
-        die("could not read the comments of issue #%s" % issue)
+    texts = marked_comment_texts(issue_comments)
     rulings += text_entries_append("".join(
         entry + "\n" for entry in spec_ruling_entries(texts)), "spec ruling")
     known_items_write(path, deviations, declined + rulings)

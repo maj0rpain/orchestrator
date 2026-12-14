@@ -2,8 +2,10 @@
 over it, as their callers read them: each one's answer for an issue and its
 untrusted-comment count, and what each makes of an answer that does not parse
 and of a gh failure; each one's answer for a PR too, and its refusal of an
-unknown kind. The dying reader's deaths are checked through the nouns
-whose messages carry them."""
+unknown kind. Then the body rule, for an issue and a PR: an absent or null
+body reads back as "", and a body that is no text - trusted or not - fails
+the read, the dying reader's death on it checked here. The dying reader's
+other deaths are checked through the nouns whose messages carry them."""
 from __future__ import annotations
 
 import pytest
@@ -11,7 +13,7 @@ import pytest
 from orch import comments
 from orch.gh import GhFailed, Unparsed
 
-from conftest import fake
+from conftest import ABSENT, PlantedPrComments, comments_answer, died_of, fake
 
 TRUSTED = {"author": "ann", "createdAt": "2026-02-01T00:00:00Z", "body": "Bundled into #63",
            "url": "https://github.com/o/r/issues/66#issuecomment-1"}
@@ -84,3 +86,50 @@ def test_the_raising_read_answers_a_pr_s_trusted_comments(seed, capsys):
     assert capsys.readouterr().err == (
         "orch: ignored 1 comment(s) from untrusted authors on #70\n")
 
+
+# The bodies that are no text: a number and false.
+NOT_TEXT_BODIES = pytest.mark.parametrize("body", [5, False], ids=["a number", "false"])
+
+
+def test_an_absent_or_null_body_reads_back_as_empty_text(seed):
+    seeded(seed)
+    seed.lag("adapter_issue_comments", 1, comments_answer(ABSENT, None))
+
+    assert [c["body"] for c in comments.trusted_or_raise(fake(seed), "66")] == ["", ""]
+
+
+def test_an_absent_or_null_body_of_a_pr_comment_reads_back_as_empty_text(seed):
+    gh = PlantedPrComments(seed.store, {}, answer=comments_answer(ABSENT, None))
+
+    assert [c["body"] for c in comments.trusted_or_raise(gh, "70", kind="pr")] == ["", ""]
+
+
+@NOT_TEXT_BODIES
+def test_the_non_dying_read_hands_back_no_reason_on_a_body_that_is_no_text(seed, body):
+    seeded(seed)
+    seed.lag("adapter_issue_comments", 1, comments_answer("Fine.", body))
+
+    assert comments.trusted_read(fake(seed), "66") == (None, "")
+
+
+@NOT_TEXT_BODIES
+def test_the_dying_read_dies_unparsed_on_a_body_that_is_no_text(seed, capsys, body):
+    seeded(seed)
+    seed.lag("adapter_issue_comments", 1, comments_answer("Fine.", body))
+
+    assert died_of(capsys, lambda: comments.trusted(
+        fake(seed), "read the comments of issue #66", "66")) == (
+        1, "", "orch: could not read the comments of issue #66: its comments did not parse\n")
+
+
+def test_an_untrusted_comment_s_body_that_is_no_text_fails_the_read(seed):
+    seeded(seed)
+    seed.lag("adapter_issue_comments", 1, comments_answer(5, association="NONE"))
+
+    assert comments.trusted_read(fake(seed), "66") == (None, "")
+
+
+def test_a_pr_comment_s_body_that_is_no_text_fails_the_read(seed):
+    gh = PlantedPrComments(seed.store, {}, answer=comments_answer("Fine.", 5))
+
+    assert comments.trusted_read(gh, "70", kind="pr") == (None, "")
