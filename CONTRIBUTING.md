@@ -76,7 +76,8 @@ time, a module the entry or a hook imports on every run keeps `typing` and
 `dataclasses` out (`typing`'s names are imported under `TYPE_CHECKING =
 False`, and a record is a `collections.namedtuple`) and imports what only one
 branch needs inside that branch; `tests/test_hooks_import_cost.py` pins it for
-the guard hooks', the grilling hook's and `orch.sh help`'s early-return calls.
+the guard hooks', the grilling hook's and `orch.sh help`'s early-return calls,
+and for the Autopilot session module's import, which loads no `typing`.
 The package
 directory never goes on `PYTHONPATH`, which would split a plugin path holding a
 colon and hand the directory on to every command the noun starts; the caller's

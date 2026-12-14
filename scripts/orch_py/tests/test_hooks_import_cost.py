@@ -8,7 +8,9 @@ runs it leaves the standard library's slow starters unloaded (#5224), and each
 guard call that allows at once leaves json and its own later branches' modules
 unloaded too, as orch.sh help leaves typing and dataclasses (#5222). A grilling
 call on Claude Code that names no entry point returns before it parses its
-payload, so it loads neither the slow starters nor json (#5498)."""
+payload, so it loads neither the slow starters nor json (#5498). And importing
+the Autopilot session module, as the bash guard does in every autopilot
+session, leaves typing unloaded (#5508)."""
 from __future__ import annotations
 
 import json

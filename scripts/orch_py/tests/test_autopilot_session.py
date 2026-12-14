@@ -84,7 +84,7 @@ def test_put_keeps_a_later_reset_already_recorded(main, name):
 
 
 @EVERY
-@pytest.mark.parametrize("text", ["2027-01-15T08:10:00Z\n", "soon\n"],
+@pytest.mark.parametrize("text", [iso(NOW + 300) + "\n", "soon\n"],
                          ids=["earlier", "unreadable"])
 def test_put_replaces_an_earlier_or_unreadable_reset(main, name, text):
     recorded(main, name, text)
