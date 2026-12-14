@@ -1,5 +1,52 @@
 # Changelog
 
+## 7.3.235
+
+The Bash hook now reads every host's payload through the hooks' one payload
+reader and decides in one path: one scope test yields the command, and one
+decision follows - a deny on any host, and the `exec </dev/null` rewrite only
+under bypassPermissions off Antigravity. The payload reader gains the
+`agent_type` and `permission_mode` fields, so no hook parses its payload
+itself. Every hook decision is unchanged for any payload a host sends, and a
+root-session Bash call still skips the JSON parse.
+
+## 7.3.234
+
+`ticket block` and `ticket unblock` now check their preconditions in two
+GitHub reads - the ticket's parent, then that parent's sub-issue listing -
+whatever the number of `--by` issues, instead of one parent read per blocker.
+A spec review's `apply --tickets` run lists a sub-issues breakdown once and
+hands that listing to its ticket checks and edge writes, so no edge item reads
+GitHub again before it writes. Every refusal keeps its words; an issue both
+closed and no sub-issue is now refused as no sub-issue.
+
+## 7.3.233
+
+A comment's body is now checked once, where the comments read normalises gh's
+answer, for every issue and PR comment read: an absent body reads as empty
+text, and any other body that is not text - `false` included - fails the whole
+read. The reads that report an unparsed answer as "its comments did not parse"
+- `orch.sh issue comments`, `orch.sh pr comments` and the review pass's known
+items among them - now fail with that message on such a body. The issue
+timeline read keeps its own wording, `could not read issue #<n>'s comments`
+where it dies, and now also fails on a `false` body, which it used to read as
+empty text, so such a body stops autopilot's standing chain and the handoff
+fetch. A comment with no body is rendered with an empty body, and published by
+`issue fetch --json` as `"body":""`, never as `null`.
+
+## 7.3.232
+
+The Autopilot session module holds each Limit pause kind as one `LimitPause` value - its file, the hour cap on a GitHub or early GitHub pause, and the wording and stream of the line naming it - so the cap is stated once and no caller pairs a pause file with the wrong cap. Nothing a user sees changes.
+
+## 7.3.231
+
+The gh adapter's issue and PR listings and its state, labels and body reads
+now ask gh for one JSON array per line and read every answer through one
+shared reader and a small builder per record, in place of four hand-made
+line formats each with its own parser. The test double's stale answers are
+seeded as the same JSON lines. No operation's signature or record changes;
+the open-PR-bodies listing no longer refuses PR #0.
+
 ## 7.3.230
 
 The planning-message hook no longer parses the payload of a Claude Code or

@@ -39,9 +39,8 @@ from typing import (Any, Callable, ContextManager, Dict, FrozenSet, List, Mappin
 
 from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
-from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, github_early_file,
-                                    github_pause_file, github_reset_cap, iso_epoch, pause_extend,
-                                    pause_held, pause_put, usage_pause_file)
+from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
+                                    epoch_iso, github_pause, iso_epoch, usage_pause)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
@@ -770,19 +769,19 @@ def github_paused(tick_run: "TickRun") -> bool:
     """Whether a GitHub pause holds under the run's main checkout at the
     run's clock, saying nothing but the warning of a pause it cut, bash
     autopilot_github_paused. A pause file that exists but cannot be read
-    dies `could not read <path>` (pause_held)."""
-    return pause_held(github_pause_file(tick_run.main), tick_run.ap.clock(), True) is not None
+    dies `could not read <path>` (LimitPause.held)."""
+    return github_pause(tick_run.main).held(tick_run.ap.clock()) is not None
 
 
 def github_pause_wait(tick_run: "TickRun", wait: float = 0) -> None:
     """Sleeps until a GitHub pause that holds under the run's main checkout
     has passed, else <wait> seconds; ORCH_GH_LIMIT_WAIT, the guard's test
     knob, replaces the wait either way. A pause file that exists but cannot
-    be read dies `could not read <path>` (pause_held)."""
+    be read dies `could not read <path>` (LimitPause.held)."""
     ap = tick_run.ap
-    shown = pause_held(github_pause_file(tick_run.main), ap.clock(), True)
+    shown = github_pause(tick_run.main).held(ap.clock())
     if shown is not None:
-        # pause_held shows only a reset that reads, so the 0 is never used.
+        # held shows only a reset that reads, so the 0 is never used.
         wait = (iso_epoch(shown) or 0) - ap.clock()
     knob = ap.env.get("ORCH_GH_LIMIT_WAIT", "")
     try:
@@ -817,29 +816,19 @@ def tick_run_of(ap: Autopilot, main: str) -> TickRun:
     return TickRun(ap, main, gh)
 
 
-def pause_until(tick_run: TickRun, kind: str = "") -> bool:
-    """bash autopilot_pause_until: whether a limit pauses pickup under the
-    run's main checkout - the usage limit, with <kind> "github" the GitHub
-    API rate limit, or with a pool (core or graphql) its early GitHub pause.
-    While it holds, one line names its reset: the GitHub pauses on stderr,
-    which the watcher keeps so its log says why it is idle, the usage limit
-    on stdout. A passed pause's file is removed; one that exists but cannot
-    be read dies `could not read <path>` (pause_held)."""
-    if kind == "github":
-        path = github_pause_file(tick_run.main)
-        what = "GitHub API rate limit: the tick does nothing until"
-    elif kind:
-        path = github_early_file(tick_run.main, kind)
-        what = "GitHub %s pool is below the github-reserve: no issue is picked up until" % kind
-    else:
-        path, what = usage_pause_file(tick_run.main), "usage limit: no issue is picked up until"
-    shown = pause_held(path, tick_run.ap.clock(), bool(kind))
+def pause_until(tick_run: TickRun, pause: LimitPause) -> bool:
+    """bash autopilot_pause_until: whether the Limit pause <pause> holds
+    pickup at the run's clock. While it holds, one line in the pause's
+    wording names its reset, on the pause's stream. A passed pause's file
+    is removed; one that exists but cannot be read dies `could not read
+    <path>` (LimitPause.held)."""
+    shown = pause.held(tick_run.ap.clock())
     if shown is None:
         return False
-    if kind:
-        warn("%s %s" % (what, shown))
+    if pause.stderr:
+        warn("%s %s" % (pause.wording, shown))
     else:
-        stdout_write("%s %s\n" % (what, shown))
+        stdout_write("%s %s\n" % (pause.wording, shown))
     return True
 
 
@@ -859,8 +848,7 @@ def github_early(tick_run: TickRun, reserve: int) -> None:
             continue
         if pool.limit <= 0 or pool.remaining * 100 >= reserve * pool.limit or pool.reset <= now:
             continue
-        path = github_early_file(tick_run.main, pool.name)
-        if not pause_put(path, github_reset_cap(pool.reset, now)):
+        if not early_pause(tick_run.main, pool.name).put(pool.reset, now):
             warn("could not write the early GitHub pause under " + tick_run.main)
 
 
@@ -1372,7 +1360,7 @@ def tick_verb(ap: Autopilot) -> int:
     # the tick still makes none.
     tick_run = tick_run_of(ap, main)
     gh = tick_run.gh
-    if pause_until(tick_run, "github"):
+    if pause_until(tick_run, github_pause(main)):
         return 0
     reserve = int(ap.setting("github-reserve")[0])
     github_early(tick_run, reserve)
@@ -1380,16 +1368,17 @@ def tick_verb(ap: Autopilot) -> int:
     claims = claims_read_or_die(gh)
     # The claim count is the read's claims less those cleanup released.
     count = len(claims) - cleanup_stale(tick_run, claims)
-    if pause_until(tick_run, "github"):
+    if pause_until(tick_run, github_pause(main)):
         return 0
     table = close_missed(tick_run, done_read(gh))
-    if pause_until(tick_run):
+    if pause_until(tick_run, usage_pause(main)):
         return 0
     # A reserve of 0 turns the early pause off, a recorded one included.
-    if reserve > 0 and (pause_until(tick_run, "core") or pause_until(tick_run, "graphql")):
+    if reserve > 0 and (pause_until(tick_run, early_pause(main, "core"))
+                        or pause_until(tick_run, early_pause(main, "graphql"))):
         return 0
     housekeeping(tick_run)
-    if pause_until(tick_run, "github"):
+    if pause_until(tick_run, github_pause(main)):
         return 0
     if auto_sync == "true":
         sync_detect(gh, table)
@@ -1417,7 +1406,7 @@ def tick_verb(ap: Autopilot) -> int:
         liveness.tick_begin(main, issue, pid, ap.env)
         count += 1
         pickup(tick_run, issue, phase, standing.limited)
-        if pause_until(tick_run, "github"):
+        if pause_until(tick_run, github_pause(main)):
             return 0
     return 0
 
@@ -1625,8 +1614,6 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     now = ap.clock()
     said = session_log_read(log, now)
     hit_epoch = iso_epoch(liveness.hit_take(main, issue)) or 0
-    # A hit file from before the write cap may name a reset past the hour.
-    gh_reset = github_reset_cap(hit_epoch, now) if hit_epoch > 0 else 0
     outcome, limit = "failure", None
     if not held:
         outcome = "released"
@@ -1639,9 +1626,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
     if limit is not None and (pause is None or limit > pause):
         pause = limit
     if pause is not None:
-        pause_extend(usage_pause_file(main), pause, log)
+        usage_pause(main).extend(pause, now, log)
     if outcome == "github":
-        pause_extend(github_pause_file(main), gh_reset, log, "GitHub")
+        github_pause(main).extend(hit_epoch, now, log)
     closing = "the session exited with code %d" % rc
     if outcome == "released":
         note = "autopilot run: issue #%s's session exited %d with its claim released" % (issue, rc)
@@ -1653,7 +1640,11 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
         return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, reset, epoch_iso(limit), rc, log))
     if outcome == "github":
-        shown = epoch_iso(gh_reset)
+        # A hit file from before the write cap may name a reset past the
+        # hour: the stop names the capped reset the extend asked put to
+        # record, which a later reset already in the file or a failed
+        # write may leave the file not holding.
+        shown = epoch_iso(github_pause(main).cap(hit_epoch, now))
         return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, shown, shown, rc, log, "github"))
     detail = closing + "; "

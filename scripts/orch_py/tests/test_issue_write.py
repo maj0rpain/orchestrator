@@ -183,6 +183,9 @@ def test_a_failed_create_dies_printing_no_number(orch, seed, body):
     )
 
 
+# A read-back that read an empty record: no title and no labels.
+NOTHING_READ = '["",[]]'
+
 UNVERIFIED = (
     "orch: issue #9's title and 'ready-for-agent' label did not verify"
     " - checked twice, both failed\n"
@@ -191,14 +194,15 @@ UNVERIFIED = (
 
 def test_a_publish_readback_right_on_its_retry_verifies(orch, seed, body):
     seed.next_issue(9)
-    seed.lag("adapter_issue_title_labels", 1)
+    seed.lag("adapter_issue_title_labels", 1, NOTHING_READ)
 
     assert orch("publish", TITLE, str(body)) == (0, "9\n", "")
 
 
 @pytest.mark.parametrize(
     "stale",
-    [None, "Something else\nready-for-agent", "Widgets need a handle\nneeds-triage"],
+    [NOTHING_READ, '["Something else",["ready-for-agent"]]',
+     '["Widgets need a handle",["needs-triage"]]'],
     ids=["nothing-read", "wrong-title", "no-ready-label"],
 )
 def test_a_publish_readback_wrong_twice_dies_unverified(orch, seed, body, stale):
@@ -352,7 +356,7 @@ def test_a_failed_relabel_dies_posting_no_comment(orch, seed):
 
 def test_a_triage_readback_stale_once_verifies_without_relabelling_again(orch, seed):
     seed.issue(49, "open", "needs-triage")
-    seed.lag_after("adapter_issue_state_labels", 1, 1, "OPEN\nneeds-triage")
+    seed.lag_after("adapter_issue_state_labels", 1, 1, '["OPEN",["needs-triage"]]')
     # A second relabel would fail, so a re-read that relabelled again cannot
     # pass.
     seed.fail_after("adapter_issue_relabel", 1)
@@ -370,7 +374,7 @@ TRIAGE_UNVERIFIED = (
 @pytest.mark.parametrize(
     "seeding, message",
     [(lambda s: s.lag_after("adapter_issue_state_labels", 1, 2,
-                            "OPEN\nneeds-triage\nready-for-agent"),
+                            '["OPEN",["needs-triage","ready-for-agent"]]'),
       TRIAGE_UNVERIFIED),
      (lambda s: s.fail_after("adapter_issue_state_labels", 1, GH_502),
       "orch: gh could not read issue #50: HTTP 502: Bad Gateway\n")],

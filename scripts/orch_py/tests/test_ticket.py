@@ -229,6 +229,14 @@ def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     assert seed.blockers_of(802) == [801]
 
 
+def test_block_takes_a_ticket_number_given_with_a_leading_zero(seed):
+    breakdown(seed, 801, 802)
+
+    ticket_block(fake(seed), "0802", "801")
+
+    assert seed.blockers_of(802) == [801]
+
+
 @pytest.mark.parametrize("command, n, by, message", [
     (ticket_block, "abc", "801", "not a plain issue number: abc"),
     (ticket_unblock, "802", "", "--by must be plain issue numbers, got nothing"),
@@ -238,12 +246,15 @@ def test_an_edge_on_a_closed_blocker_is_still_a_record(seed):
     (ticket_block, "96", "801", "#96 is not a sub-issue, so it is no ticket of a breakdown"),
     (ticket_block, "802", "801,900",
      "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
+    (ticket_block, "802", "801,900,901",
+     "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
 ])
 def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n, by, message):
     breakdown(seed, 801, 802, 803)
     seed.issue(803, "closed")
     seed.issue(97, "open")
     seed.issue(900, "open")
+    seed.issue(901, "open")
     seed.sub_issue(97, 900)
     before = snapshot(store)
 
@@ -251,8 +262,86 @@ def test_an_edge_change_refused_before_any_write(seed, store, capsys, command, n
     assert snapshot(store) == before
 
 
+@pytest.mark.parametrize("command, want", [(ticket_block, [801, 802, 803]), (ticket_unblock, [])])
+def test_block_and_unblock_check_any_number_of_siblings_in_two_reads(seed, command, want):
+    breakdown(seed, 801, 802, 803, 804)
+    if command is ticket_unblock:
+        seed.blocked_by(804, 801, 802, 803)
+    seed.fail("adapter_issue_state", GH_502)
+    seed.fail_after("adapter_issue_parent", 1, GH_502)
+    seed.fail_after("adapter_sub_issues", 1, GH_502)
+
+    command(fake(seed), "804", "801,802,803")
+
+    assert seed.blockers_of(804) == want
+
+
+def precondition_reads_fail(seed):
+    """Every read the edge preconditions could make fails outright."""
+    for operation in ("adapter_issue_state", "adapter_issue_parent", "adapter_sub_issues"):
+        seed.fail(operation, GH_502)
+
+
+# 96's breakdown as the caller holds it: 801 and 802 open, 803 closed.
+HANDED = [SubIssue(801, "OPEN", 0, ""), SubIssue(802, "OPEN", 0, ""),
+          SubIssue(803, "CLOSED", 0, "completed")]
+
+
+@pytest.mark.parametrize("command, want", [(ticket_block, [801]), (ticket_unblock, [])])
+def test_an_edge_change_handed_the_listing_makes_no_precondition_read(seed, command, want):
+    breakdown(seed, 801, 802)
+    if command is ticket_unblock:
+        seed.blocked_by(802, 801)
+    precondition_reads_fail(seed)
+
+    command(fake(seed), "802", "801", parent="96", listing=HANDED)
+
+    assert seed.blockers_of(802) == want
+
+
+@pytest.mark.parametrize("command, n, by, message", [
+    (ticket_unblock, "803", "801",
+     "ticket #803 is closed - its blocking edges can no longer change anything"),
+    (ticket_block, "804", "801", "#804 is not a sub-issue, so it is no ticket of a breakdown"),
+    (ticket_block, "802", "801,900",
+     "#900 is not a sub-issue of #96, ticket #802's parent - edges never cross breakdowns"),
+])
+def test_an_edge_change_handed_the_listing_refuses_from_it_before_any_write(
+        seed, store, capsys, command, n, by, message):
+    breakdown(seed, 801, 802, 803, 804)
+    seed.issue(900, "open")
+    precondition_reads_fail(seed)
+    before = snapshot(store)
+
+    assert died_of(capsys, lambda: command(fake(seed), n, by, parent="96", listing=HANDED)) == (
+        1, "", "orch: %s\n" % message)
+    assert snapshot(store) == before
+
+
+@pytest.mark.parametrize("command", [ticket_block, ticket_unblock])
+@pytest.mark.parametrize("handed", [{"parent": "96"}, {"listing": HANDED}])
+def test_an_edge_change_handed_half_the_listing_raises_before_any_read(seed, command, handed):
+    seed.offline()
+
+    with pytest.raises(ValueError):
+        command(fake(seed), "802", "801", **handed)
+
+
+@pytest.mark.parametrize("n, prepare", [
+    ("805", lambda seed: seed.issue(805, "closed")),
+    ("802", lambda seed: seed.lag("adapter_sub_issues", 1, "801\tOPEN\t0\t")),
+])
+def test_a_ticket_its_parent_s_listing_lacks_is_no_sub_issue(seed, capsys, n, prepare):
+    breakdown(seed, 801, 802)
+    prepare(seed)
+
+    assert died_of(capsys, lambda: ticket_block(fake(seed), n, "801")) == (
+        1, "", "orch: #%s is not a sub-issue, so it is no ticket of a breakdown\n" % n)
+    assert seed.blockers_of(int(n)) == []
+
+
 @pytest.mark.parametrize("operation, after, message", [
-    ("adapter_issue_state", 0, "gh could not read ticket #802: HTTP 502: Bad Gateway"),
+    ("adapter_sub_issues", 0, "gh could not list sub-issues of #96: HTTP 502: Bad Gateway"),
     ("adapter_blocker_add", 0,
      "gh could not add a blocking edge from ticket #802 on #801: HTTP 502: Bad Gateway"),
     ("adapter_issue_body_edit", 0,
