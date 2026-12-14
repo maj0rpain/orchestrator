@@ -19,7 +19,11 @@ only when it is a valid branch name, so noise in gh's answer - or a failed
 gh call - falls through to the next (#465). The lookup and every reader on it
 take its adapters whole, as one LookupAdapters - the gh adapter, made only
 when GitHub is asked, the git adapter and the repo pin - never the three
-loose.
+loose. The carrier keeps the lookup's answer: the first lookup on it works
+the default branch out, and every later one on it answers what that one
+found, GitHub never asked again and no name checked or origin/HEAD read
+again, a failed or unusable GitHub answer included. A carrier lives for one
+run, so no answer outlives it.
 """
 from __future__ import annotations
 
@@ -52,12 +56,15 @@ class LookupAdapters:
     """The default-branch lookup's adapters, carried whole through it and
     every reader on it: the gh adapter's maker <gh_of>, memoised, so it makes
     the adapter at the first gh() call and answers that one from then on, the
-    git adapter <git> and the repo pin <pin>."""
+    git adapter <git> and the repo pin <pin>. The carrier is the lookup's
+    memo too: it keeps the DefaultBranch its first default_branch call
+    answered, empty when made, and every later call on it answers that."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
+        self._default: Optional[DefaultBranch] = None
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
@@ -79,7 +86,16 @@ def default_branch(adapters: LookupAdapters) -> DefaultBranch:
     resolves - the gh adapter made only then - when it is a valid branch
     name; else the branch origin/HEAD names in the checkout the git adapter
     reads; else main, all read through <adapters>. Never fails: a failed gh
-    call falls through, silently."""
+    call falls through, silently. Worked out once per carrier: the carrier
+    <adapters> keeps the answer, and every later call on it answers that."""
+    if adapters._default is None:
+        adapters._default = _looked_up(adapters)
+    return adapters._default
+
+
+def _looked_up(adapters: LookupAdapters) -> DefaultBranch:
+    """The default branch as default_branch works it out, unmemoised, read
+    through <adapters>."""
     git = adapters.git
     repo = adapters.pin.resolve()
     if repo is not None:
