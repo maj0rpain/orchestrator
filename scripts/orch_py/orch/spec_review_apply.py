@@ -518,10 +518,10 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     if not resume:
         options = _checked(_parse(given))
         this_round = _round_of(options.directory)
-        return _run(options, this_round, resume, gh_of, git, env, root)
+        return _run(options, this_round, False, gh_of, git, env, root)
     this_round, resumed_round, saved = _resume_args(given)
     parsed = _parse([this_round.directory] + saved)
     if resumed_round != parsed.round:
         die("--resume --round %s: the saved answer in %s is for round %s"
             % (resumed_round, this_round.directory, parsed.round))
-    return _run(_checked(parsed), this_round, resume, gh_of, git, env, root)
+    return _run(_checked(parsed), this_round, True, gh_of, git, env, root)
