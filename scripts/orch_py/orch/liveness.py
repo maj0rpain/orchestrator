@@ -226,7 +226,7 @@ def hit_take(main: str, issue: str) -> str:
     """The text of issue <issue>'s hit file, its trailing newlines dropped,
     the file removed; "" when there is none. A failed removal is ignored.
     The file is read once, through common.read_text_or_die, as
-    autopilot_session.pause_held reads the limit file: one gone after its
+    autopilot_session.LimitPause.held reads a pause file: one gone after its
     existence check is no hit and nothing is removed; one that exists but
     cannot be read dies `could not read <path>`, kept, so the GitHub reset
     it records is never lost."""

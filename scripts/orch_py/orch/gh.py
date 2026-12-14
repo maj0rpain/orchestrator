@@ -43,9 +43,7 @@ import subprocess
 import sys
 import time
 from typing import (
-    Any,
     Callable,
-    Iterator,
     List,
     Mapping,
     NamedTuple,
@@ -57,8 +55,8 @@ from typing import (
 )
 
 from orch.autopilot_session import epoch_iso, github_limit_record
-from orch.common import (JqUnreadable, die, is_positive_int, jq_alternative, jq_field,
-                         jq_tostring, lines_of, message_line, plain_number, warn)
+from orch.common import (JqUnreadable, die, jq_alternative, jq_field, jq_tostring,
+                         lines_of, message_line, plain_number, warn)
 from orch.git import NO_GIT_REASON, Git, git_push_reason
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -190,7 +188,7 @@ class OpenPrBody(NamedTuple):
 
 class MergedPrHead(NamedTuple):
     """One PR of the merged PRs from a branch: its number, its head SHA - ""
-    where gh's line gave none - and whether it comes from a fork
+    where GitHub gave none - and whether it comes from a fork
     (isCrossRepository)."""
 
     number: int
@@ -200,9 +198,8 @@ class MergedPrHead(NamedTuple):
 
 class OpenPr(NamedTuple):
     """One PR of the open PRs with their mergeability: its number, its head
-    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN, ""
-    where gh's line gave none - and whether it comes from a fork
-    (isCrossRepository)."""
+    branch, its mergeability - gh's MERGEABLE, CONFLICTING or UNKNOWN - and
+    whether it comes from a fork (isCrossRepository)."""
 
     number: int
     head: str
@@ -212,10 +209,9 @@ class OpenPr(NamedTuple):
 
 class MergedPr(NamedTuple):
     """One PR of the merged PRs with their closing issues: its number, its
-    head branch, its merge time (a UTC timestamp), its closing issues - the
-    numbers of its closingIssuesReferences, empty for none - and whether it
-    comes from a fork (isCrossRepository). A field gh's line gave none of
-    is ""."""
+    head branch, its merge time (a UTC timestamp, "" where GitHub gave
+    none), its closing issues - the numbers of its closingIssuesReferences,
+    empty for none - and whether it comes from a fork (isCrossRepository)."""
 
     number: int
     head: str
@@ -409,7 +405,6 @@ def label_listed(labels: Sequence[str], label: str) -> bool:
 # issues_titled_rows, are no search, but cut at it too.
 ISSUE_SEARCH_CAP = 1000
 LISTING_UNPARSED = "gh answered a listing that does not parse"
-PR_LINE_UNPARSED = "gh answered a PR line that does not parse"
 
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
@@ -453,33 +448,107 @@ def _captured_lines(text: str) -> List[str]:
     return lines_of(text.rstrip("\n"))
 
 
-def _label_block(lines: List[str], i: int, count: str) -> Tuple[List[str], int]:
-    """The <count> labels of a record's label block starting at lines[i], and
-    the index past them. Raises Unparsed "gh answered a listing that does not
-    parse" when fewer are left."""
-    labels = lines[i:i + int(count)]
-    if len(labels) < int(count):
+def _json_lines(text: str) -> List[object]:
+    """The non-empty lines of a JSON-lines answer, each decoded. Raises
+    Unparsed "gh answered a listing that does not parse" on a line that is
+    not JSON."""
+    try:
+        return [json.loads(line) for line in _captured_lines(text) if line]
+    except ValueError:
+        raise Unparsed(LISTING_UNPARSED) from None
+
+
+def json_rows(text: str, build: Callable[[object], T]) -> List[T]:
+    """A JSON-lines listing's records, in order: each non-empty line decoded
+    and handed to <build>, which raises Unparsed on a value that is not its
+    record. Raises Unparsed "gh answered a listing that does not parse" on a
+    line that is not JSON."""
+    return [build(value) for value in _json_lines(text)]
+
+
+def json_record(text: str, build: Callable[[object], T]) -> T:
+    """A single-record read's record: its one non-empty line decoded and
+    handed to <build>. Raises Unparsed "gh answered a listing that does not
+    parse" on an answer with no non-empty line or more than one, or whose
+    line is not JSON."""
+    values = _json_lines(text)
+    if len(values) != 1:
         raise Unparsed(LISTING_UNPARSED)
-    return labels, i + int(count)
+    return build(values[0])
 
 
-def _field_rows(text: str) -> List[Tuple[int, str, List[str]]]:
-    """The count-marked records of a listing whose second line is one field:
-    number, that field, label count, then one label per line - each as its
-    number, field and labels. Raises Unparsed "gh answered a listing that
-    does not parse" on a record that is not, as the bash adapter did."""
-    lines = _captured_lines(text)
-    rows = []
-    i = 0
-    while i < len(lines):
-        number = lines[i]
-        field = lines[i + 1] if i + 1 < len(lines) else ""
-        count = lines[i + 2] if i + 2 < len(lines) else ""
-        if not (plain_number(number) and field and plain_number(count)):
-            raise Unparsed(LISTING_UNPARSED)
-        labels, i = _label_block(lines, i + 3, count)
-        rows.append((int(number), field, labels))
-    return rows
+def _json_number(value: object) -> bool:
+    """Whether a decoded JSON value is a number as a builder takes one: an
+    integer, never a boolean, at least 0."""
+    return type(value) is int and value >= 0
+
+
+def _json_strings(value: object) -> bool:
+    """Whether a decoded JSON value is a list of strings."""
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _json_string(value: object) -> bool:
+    """Whether a decoded JSON value is a string."""
+    return isinstance(value, str)
+
+
+def _json_flag(value: object) -> bool:
+    """Whether a decoded JSON value is a boolean."""
+    return type(value) is bool
+
+
+def _json_numbers(value: object) -> bool:
+    """Whether a decoded JSON value is a list of numbers, each as a builder
+    takes one (_json_number)."""
+    return isinstance(value, list) and all(_json_number(item) for item in value)
+
+
+def _json_number_or_null(value: object) -> bool:
+    """Whether a decoded JSON value is null or a number as a builder takes
+    one (_json_number)."""
+    return value is None or _json_number(value)
+
+
+def _json_fields(value: object, *checks: Callable[[object], bool]) -> list:
+    """A decoded JSON-lines value as its fields: an array as wide as
+    <checks>, each field passing the check at its place. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not."""
+    if not (isinstance(value, list) and len(value) == len(checks)
+            and all(check(field) for check, field in zip(checks, value))):
+        raise Unparsed(LISTING_UNPARSED)
+    return value
+
+
+def field_labels(value: object) -> Tuple[str, List[str]]:
+    """One decoded [field, [labels]] array - a state or a title, and the
+    labels - as that field and the labels. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    field, labels = _json_fields(value, _json_string, _json_strings)
+    return field, labels
+
+
+def state_labels_body(value: object) -> Tuple[str, List[str], str]:
+    """One decoded [state, [labels], body] array as the state, the labels and
+    the body, its trailing newlines dropped. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    state, labels, body = _json_fields(value, _json_string, _json_strings, _json_string)
+    return state, labels, body.rstrip("\n")
+
+
+def state_row(value: object) -> StateRow:
+    """One decoded [number, state, [labels]] array as its StateRow. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
+    return StateRow(*_json_fields(value, _json_number, _json_string, _json_strings))
+
+
+def labelled_body(value: object) -> LabelledBody:
+    """One decoded [number, [labels], body] array as its LabelledBody, the
+    body's trailing newlines dropped. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
+    number, labels, body = _json_fields(value, _json_number, _json_strings, _json_string)
+    return LabelledBody(number, labels, body.rstrip("\n"))
 
 
 def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
@@ -492,13 +561,6 @@ def parse_label_details(text: str) -> List[Tuple[str, str, str]]:
             name, colour, description = (line.split("\t") + ["", ""])[:3]
             rows.append((name, colour, description))
     return rows
-
-
-def parse_state_rows(text: str) -> List[StateRow]:
-    """The count-marked records of a state listing: number, state, label
-    count, then one label per line. Raises Unparsed "gh answered a listing
-    that does not parse" on a record that is not."""
-    return [StateRow(*row) for row in _field_rows(text)]
 
 
 # The GraphQL query and --jq behind issues_open_candidate_rows: the open issues,
@@ -517,47 +579,19 @@ CANDIDATE_ROWS_JQ = (
     ".data.repository.issues.nodes[] | [.number, .state, [.labels.nodes[].name], "
     + AUTHORSHIP_JQ_FIELDS + ", .parent.number] | tojson"
 )
-# The width of one CANDIDATE_ROWS_JQ array: CandidateRow's fields but its
-# authorship, and Authorship's four in its place.
-CANDIDATE_ROW_WIDTH = len(CandidateRow._fields) - 1 + len(Authorship._fields)
 
 
-def _listing_fields(line: str, width: int) -> List[Any]:
-    """One line of a JSON-line listing's answer as its <width> fields. Raises
-    Unparsed "gh answered a listing that does not parse" on a line that is
-    no JSON array of that width."""
-    try:
-        fields = json.loads(line)
-    except ValueError:
-        raise Unparsed(LISTING_UNPARSED) from None
-    if not (isinstance(fields, list) and len(fields) == width):
-        raise Unparsed(LISTING_UNPARSED)
-    return fields
-
-
-def _candidate_row(line: str) -> CandidateRow:
-    """One line of CANDIDATE_ROWS_JQ's answer as its CandidateRow. Raises
-    Unparsed "gh answered a listing that does not parse" on a line that is
-    not one."""
-    fields = _listing_fields(line, CANDIDATE_ROW_WIDTH)
-    number, state, labels, author, association, editor, renamer, parent = fields
-    if not (isinstance(number, int) and isinstance(state, str)
-            and isinstance(labels, list)
-            and all(isinstance(value, str)
-                    for value in labels + [author, association, editor, renamer])
-            and (parent is None or isinstance(parent, int))):
-        raise Unparsed(LISTING_UNPARSED)
+def candidate_row(value: object) -> CandidateRow:
+    """One decoded CANDIDATE_ROWS_JQ array as its CandidateRow, its parent
+    None where the array holds null. Raises Unparsed "gh answered a listing
+    that does not parse" on a value that is not one."""
+    number, state, labels, author, association, editor, renamer, parent = _json_fields(
+        value, _json_number, _json_string, _json_strings, _json_string, _json_string,
+        _json_string, _json_string, _json_number_or_null)
     authorship = Authorship(author=author, association=association, editor=editor,
                             renamer=renamer)
     return CandidateRow(number=number, state=state, labels=labels, authorship=authorship,
                         parent=parent)
-
-
-def parse_candidate_rows(text: str) -> List[CandidateRow]:
-    """The lines of CANDIDATE_ROWS_JQ's answer, every page's in turn, as
-    CandidateRow records in order, an empty line skipped. Raises Unparsed
-    "gh answered a listing that does not parse" on a line that is not one."""
-    return [_candidate_row(line) for line in _captured_lines(text) if line]
 
 
 # The GraphQL query and --jq behind issues_titled_rows: the open issues
@@ -577,63 +611,13 @@ TITLED_ROWS_JQ = (
 )
 
 
-def _titled_row(line: str) -> IssueRow:
-    """One line of TITLED_ROWS_JQ's answer as its IssueRow. Raises Unparsed
-    "gh answered a listing that does not parse" on a line that is not one."""
-    number, state, title, labels, parent = _listing_fields(line, len(IssueRow._fields))
-    if not (isinstance(number, int) and isinstance(state, str) and isinstance(title, str)
-            and isinstance(labels, list) and all(isinstance(label, str) for label in labels)
-            and (parent is None or isinstance(parent, int))):
-        raise Unparsed(LISTING_UNPARSED)
-    return IssueRow(number=number, state=state, title=title, labels=labels, parent=parent)
-
-
-def parse_titled_rows(text: str) -> List[IssueRow]:
-    """The lines of TITLED_ROWS_JQ's answer, every page's in turn, as
-    IssueRow records in order, an empty line skipped. Raises Unparsed "gh
-    answered a listing that does not parse" on a line that is not one."""
-    return [_titled_row(line) for line in _captured_lines(text) if line]
-
-
-def parse_labelled_bodies(text: str) -> List[LabelledBody]:
-    """The count-marked records of a listing with bodies: number, label
-    count, one label per line, the body's line count, then the body's lines.
-    The answer's trailing newlines are dropped first, so the last record's
-    body lines missing at its end are empty lines. Raises Unparsed "gh
-    answered a listing that does not parse" on a record that is not."""
-    lines = _captured_lines(text)
-    rows = []
-    i = 0
-    while i < len(lines):
-        number = lines[i]
-        count = lines[i + 1] if i + 1 < len(lines) else ""
-        if not (plain_number(number) and plain_number(count)):
-            raise Unparsed(LISTING_UNPARSED)
-        labels, i = _label_block(lines, i + 2, count)
-        if i >= len(lines) or not plain_number(lines[i]):
-            raise Unparsed(LISTING_UNPARSED)
-        body_line_count = int(lines[i])
-        i += 1
-        body = lines[i:i + body_line_count]
-        body += [""] * (body_line_count - len(body))
-        i += body_line_count
-        rows.append(LabelledBody(int(number), labels, "\n".join(body).rstrip("\n")))
-    return rows
-
-
-def parse_state_labels_body(text: str) -> Tuple[str, List[str], str]:
-    """State, label count, the labels, then the body, its trailing newlines
-    dropped, as a `$(...)` capture drops them. Raises Unparsed "gh answered
-    no label count" when the count is not a number."""
-    state, _, rest = text.rstrip("\n").partition("\n")
-    count, _, rest = rest.partition("\n")
-    if not plain_number(count):
-        raise Unparsed("gh answered no label count")
-    labels = []
-    for _ in range(int(count)):
-        label, _, rest = rest.partition("\n")
-        labels.append(label)
-    return state, labels, rest
+def issue_row(value: object) -> IssueRow:
+    """One decoded TITLED_ROWS_JQ array - [number, state, title, [labels],
+    parent] - as its IssueRow, its parent None where the array holds null.
+    Raises Unparsed "gh answered a listing that does not parse" on a value
+    that is not one."""
+    return IssueRow(*_json_fields(value, _json_number, _json_string, _json_string,
+                                  _json_strings, _json_number_or_null))
 
 
 def parse_numbered_lines(text: str) -> List[Tuple[int, str]]:
@@ -666,106 +650,58 @@ def parse_sub_issues(text: str) -> List[SubIssue]:
     return rows
 
 
-def _pr_rows(text: str, width: int) -> Iterator[Tuple[int, List[str], bool, str]]:
-    """Each non-empty line of a PR listing, `<number>[<TAB><field>...]<TAB>
-    <flag>`: its number, its <width> fields between the number and the flag
-    - a field a shorter line lacks read as "", one a longer line has past
-    them dropped - its flag, the line's last field, isCrossRepository, and
-    the line itself. Unparsed on a number that is not a plain number or a
-    flag neither `true` nor `false`."""
-    for line in _captured_lines(text):
-        if not line:
-            continue
-        fields = line.split("\t")
-        number, flag = fields[0], fields[-1]
-        if len(fields) < 2 or not plain_number(number) or flag not in ("true", "false"):
-            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
-        between = (fields[1:-1] + [""] * width)[:width]
-        yield int(number), between, flag == "true", line
+def listed_pr(value: object) -> ListedPr:
+    """One decoded prs_open array, [number, isCrossRepository], as its
+    ListedPr. Raises Unparsed "gh answered a listing that does not parse" on
+    a value that is not one."""
+    return ListedPr(*_json_fields(value, _json_number, _json_flag))
 
 
-def parse_listed_prs(text: str) -> List[ListedPr]:
-    """prs_open's `<number><TAB><flag>` lines as ListedPr records, an empty
-    line skipped; Unparsed on a line that does not parse (_pr_rows)."""
-    return [ListedPr(number, cross) for number, _, cross, _ in _pr_rows(text, 0)]
+def open_pr_body(value: object) -> OpenPrBody:
+    """One decoded prs_open_bodies array, [number, body, isCrossRepository],
+    as its OpenPrBody, the body's trailing newlines dropped. Raises Unparsed
+    "gh answered a listing that does not parse" on a value that is not
+    one."""
+    number, body, cross = _json_fields(value, _json_number, _json_string, _json_flag)
+    return OpenPrBody(number, body.rstrip("\n"), cross)
 
 
-def parse_open_pr_bodies(text: str) -> List[OpenPrBody]:
-    """prs_open_bodies' `<number><TAB><body><TAB><flag>` lines as
-    OpenPrBody records, split as bash's `IFS=$'\t' read -r` split them: a
-    run of tabs one separator, the flag taking the rest of the line, and a
-    line with no number skipped. The body, a JSON string, is decoded as
-    `jq -r .` decodes it under a `$(...)` capture, every trailing newline
-    dropped; one that decodes to an array or object is written as jq's
-    tostring writes it, compact on one line: GitHub answers neither here.
-    Unparsed on a number that is not a positive integer, a flag neither
-    `true` nor `false` - a line with a field beyond its three among them -
-    or a body that is not JSON."""
-    rows = []
-    for line in _captured_lines(text):
-        fields = re.split(r"\t+", line.strip("\t"), maxsplit=2) + ["", ""]
-        number, encoded, flag = fields[:3]
-        if not number:
-            continue
-        if not is_positive_int(number) or flag not in ("true", "false"):
-            raise Unparsed(PR_LINE_UNPARSED + ": " + line)
-        try:
-            body = jq_tostring(json.loads(encoded)).rstrip("\n")
-        except ValueError:
-            raise Unparsed("gh answered a PR body that is not JSON: " + line) from None
-        rows.append(OpenPrBody(int(number), body, flag == "true"))
-    return rows
+def merged_pr_head(value: object) -> MergedPrHead:
+    """One decoded prs_merged array, [number, headRefOid,
+    isCrossRepository], as its MergedPrHead. Raises Unparsed "gh answered a
+    listing that does not parse" on a value that is not one."""
+    return MergedPrHead(*_json_fields(value, _json_number, _json_string, _json_flag))
 
 
-def parse_merged_pr_heads(text: str) -> List[MergedPrHead]:
-    """prs_merged's `<number><TAB><head SHA><TAB><flag>` lines as
-    MergedPrHead records, an empty line skipped; Unparsed on a line that does
-    not parse (_pr_rows)."""
-    return [MergedPrHead(number, head_oid, cross)
-            for number, (head_oid,), cross, _ in _pr_rows(text, 1)]
+def open_pr(value: object) -> OpenPr:
+    """One decoded prs_open_mergeability array, [number, headRefName,
+    mergeable, isCrossRepository], as its OpenPr. Raises Unparsed "gh
+    answered a listing that does not parse" on a value that is not one."""
+    return OpenPr(*_json_fields(value, _json_number, _json_string, _json_string, _json_flag))
 
 
-def parse_open_prs(text: str) -> List[OpenPr]:
-    """prs_open_mergeability's `<number><TAB><head branch><TAB><mergeable>
-    <TAB><flag>` lines as OpenPr records, an empty line skipped; Unparsed on
-    a line that does not parse (_pr_rows)."""
-    return [OpenPr(number, head, mergeable, cross)
-            for number, (head, mergeable), cross, _ in _pr_rows(text, 2)]
+def merged_pr(value: object) -> MergedPr:
+    """One decoded prs_merged_closing array, [number, headRefName, mergedAt,
+    [closing issue numbers], isCrossRepository], as its MergedPr. Raises
+    Unparsed "gh answered a listing that does not parse" on a value that is
+    not one."""
+    number, head, merged_at, closing, cross = _json_fields(
+        value, _json_number, _json_string, _json_string, _json_numbers, _json_flag)
+    return MergedPr(number, head, merged_at, tuple(closing), cross)
 
 
-def _closing_issues(closing: str, line: str) -> Tuple[int, ...]:
-    """The numbers of a merged-PR line's comma-separated closing issues
-    <closing>, an empty one skipped; Unparsed, naming <line>, on one that
-    is not a plain number."""
-    issues = [issue for issue in closing.split(",") if issue]
-    if not all(plain_number(issue) for issue in issues):
-        raise Unparsed(PR_LINE_UNPARSED + ": " + line)
-    return tuple(map(int, issues))
-
-
-def parse_merged_prs(text: str) -> List[MergedPr]:
-    """prs_merged_closing's `<number><TAB><head branch><TAB><mergedAt><TAB>
-    <closing issues><TAB><flag>` lines as MergedPr records, the closing
-    issues comma-separated, an empty one skipped, an empty line skipped.
-    Unparsed on a line that does not parse (_pr_rows) or a closing issue
-    that is not a plain number."""
-    return [MergedPr(number, head, merged_at, _closing_issues(closing, line), cross)
-            for number, (head, merged_at, closing), cross, line in _pr_rows(text, 3)]
-
-
-def parse_merged_pr(text: str, base: str) -> List[MergedPr]:
-    """pr_merged_closing's `<number><TAB><head branch><TAB><base branch>
-    <TAB><mergedAt><TAB><closing issues><TAB><flag>` line as zero or one
-    MergedPr record: the PR when it has merged - a merge time neither empty
-    nor `null` - into <base>, and none otherwise. The closing issues are
-    read as parse_merged_prs reads them; Unparsed on a line that does not
-    parse (_pr_rows) or a closing issue that is not a plain number."""
-    rows = []
-    for number, (head, into, merged_at, closing), cross, line in _pr_rows(text, 4):
-        issues = _closing_issues(closing, line)
-        if into == base and merged_at not in ("", "null"):
-            rows.append(MergedPr(number, head, merged_at, issues, cross))
-    return rows
+def _merged_pr_into(value: object) -> Tuple[str, MergedPr]:
+    """The decoded pr_merged_closing array, [number, headRefName,
+    baseRefName, mergedAt, [closing issue numbers], isCrossRepository], as
+    its base branch, a string, and the MergedPr merged_pr builds from the
+    other five fields. Raises Unparsed "gh answered a listing that does not
+    parse" on a value that is not one."""
+    if not (isinstance(value, list) and len(value) == len(MergedPr._fields) + 1):
+        raise Unparsed(LISTING_UNPARSED)
+    number, head, base, *rest = value
+    if not _json_string(base):
+        raise Unparsed(LISTING_UNPARSED)
+    return base, merged_pr([number, head, *rest])
 
 
 def parse_numbers(text: str) -> List[int]:
@@ -921,11 +857,6 @@ def _json(text: str):
         return json.loads(text)
     except ValueError:
         raise Unparsed("not JSON") from None
-
-
-def first_and_rest(text: str) -> Tuple[str, List[str]]:
-    lines = _captured_lines(text)
-    return (lines[0], lines[1:]) if lines else ("", [])
 
 
 # --- GitHub API rate limits (#2577) -------------------------------------------
@@ -1234,25 +1165,25 @@ class Gh:
 
     def issue_state_labels(self, n: int) -> Tuple[str, List[str]]:
         """OPEN or CLOSED, and the labels."""
-        return first_and_rest(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "state,labels",
-             "--jq", ".state, (.labels[].name)"]
-        ))
+             "--jq", "[.state, [.labels[].name]] | tojson"]
+        ), field_labels)
 
     def issue_state_labels_body(self, n: int) -> Tuple[str, List[str], str]:
         """OPEN or CLOSED, the labels, and the body less its trailing
         newlines."""
-        return parse_state_labels_body(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "state,labels,body",
-             "--jq", ".state, (.labels | length), (.labels[].name), .body"]
-        ))
+             "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
+        ), state_labels_body)
 
     def issue_title_labels(self, n: int) -> Tuple[str, List[str]]:
         """The title, and the labels."""
-        return first_and_rest(self._gh(
+        return json_record(self._gh(
             ["issue", "view", str(n), "--json", "title,labels",
-             "--jq", ".title, (.labels[].name)"]
-        ))
+             "--jq", "[.title, [.labels[].name]] | tojson"]
+        ), field_labels)
 
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         """The open issues carrying <label>, oldest first and cut at the
@@ -1260,10 +1191,10 @@ class Gh:
         newest dropped - each with its parent, in one paged GraphQL read;
         warns, naming the label, when the cut is reached. The label goes in
         raw (-f), so gh neither converts it nor reads an @-label as a file."""
-        rows = parse_titled_rows(self._gh(
+        rows = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              "-f", "label=" + label, "-f", "query=" + TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
-        ))
+        ), issue_row)
         rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
         labelled_limit_warn(self.env, len(rows), label)
         return rows
@@ -1277,11 +1208,11 @@ class Gh:
         for label in labels:
             args += ["--label", label]
         query = (search + " " if search else "") + "sort:created-asc"
-        return parse_state_rows(self._gh(
+        return json_rows(self._gh(
             args + ["--search", query, "--limit", str(issue_list_limit(self.env)),
                     "--json", "number,state,labels",
-                    "--jq", ".[] | .number, .state, (.labels | length), (.labels[].name)"]
-        ))
+                    "--jq", ".[] | [.number, .state, [.labels[].name]] | tojson"]
+        ), state_row)
 
     def issues_open_candidate_rows(self) -> List[CandidateRow]:
         """Every open issue, oldest first and cut at the issue-list limit -
@@ -1290,10 +1221,10 @@ class Gh:
         GraphQL read; warns when the cut is reached. A GraphQL listing has no
         search cap of its own: the cut keeps the listed issues the ones the
         old search listing gave."""
-        rows = parse_candidate_rows(self._gh(
+        rows = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              "-f", "query=" + CANDIDATE_ROWS_QUERY, "--jq", CANDIDATE_ROWS_JQ]
-        ))
+        ), candidate_row)
         rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
         issue_list_limit_warn(self.env, len(rows), "the open issues")
         return rows
@@ -1327,18 +1258,15 @@ class Gh:
     def issues_labelled_bodies(self, *labels: str) -> List[LabelledBody]:
         """The open issues carrying every label named, oldest first and cut
         at the issue-list limit (the newest dropped), each with its labels and
-        body, warning when the cut is reached. The body's line count is its
-        newlines plus one, counted with `indices`, never `split`, whose answer
-        on an empty string differs between jq implementations."""
+        body, warning when the cut is reached."""
         args = ["issue", "list", "--state", "open"]
         for label in labels:
             args += ["--label", label]
-        rows = parse_labelled_bodies(self._gh(
+        rows = json_rows(self._gh(
             args + ["--search", "sort:created-asc", "--limit", str(issue_list_limit(self.env)),
                     "--json", "number,labels,body",
-                    "--jq", '.[] | .number, (.labels | length), (.labels[].name),'
-                    ' ((.body | indices("\\n") | length) + 1), .body']
-        ))
+                    "--jq", '.[] | [.number, [.labels[].name], (.body // "")] | tojson']
+        ), labelled_body)
         labelled_limit_warn(self.env, len(rows), *labels)
         return rows
 
@@ -1482,97 +1410,84 @@ class Gh:
 
     def prs_open(self, head: str, base: str = "") -> List[ListedPr]:
         """The open PRs from the head branch - into the base branch, where one
-        is named - newest first, as ListedPr records read from gh's
-        `<number><TAB><isCrossRepository>` lines (parse_listed_prs, Unparsed
-        on a line that does not parse), unfiltered: the Trust module's
+        is named - newest first, as ListedPr records (listed_pr, Unparsed on
+        a line that does not parse), unfiltered: the Trust module's
         trust_filter_prs drops the fork PRs."""
         args = ["pr", "list", "--head", head]
         if base:
             args += ["--base", base]
-        return parse_listed_prs(self._gh(
+        return json_rows(self._gh(
             args + ["--state", "open", "--json", "number,isCrossRepository",
-                    "--jq", '.[] | "\\(.number)\\t\\(.isCrossRepository)"']
-        ))
+                    "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
+        ), listed_pr)
 
     def prs_open_bodies(self) -> List[OpenPrBody]:
         """Every open PR, newest first and cut at the issue-list limit, as
-        OpenPrBody records read from gh's `<number><TAB><body><TAB><flag>`
-        lines - the body a JSON string (jq's @json), so a multi-line body
-        stays on its line, the flag isCrossRepository (parse_open_pr_bodies,
+        OpenPrBody records, a body GitHub sends as null read as "" (open_pr_body,
         Unparsed on a line that does not parse) - unfiltered:
         trust_filter_prs drops the fork PRs. pr read's one listing."""
-        return parse_open_pr_bodies(self._gh(
+        return json_rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,body,isCrossRepository",
-             "--jq", '.[] | "\\(.number)\\t\\(.body | @json)\\t\\(.isCrossRepository)"']
-        ))
+             "--jq", '.[] | [.number, (.body // ""), .isCrossRepository] | tojson']
+        ), open_pr_body)
 
     def prs_open_mergeability(self) -> List[OpenPr]:
         """Every open PR, newest first and cut at the issue-list limit, as
-        OpenPr records read from gh's `<number><TAB><head branch><TAB>
-        <mergeable><TAB><flag>` lines - mergeable gh's MERGEABLE, CONFLICTING
-        or UNKNOWN, the flag isCrossRepository (parse_open_prs, Unparsed on a
-        line that does not parse) - unfiltered: trust_filter_prs drops the
-        fork PRs. Sync detection's one read a tick (#2325)."""
-        return parse_open_prs(self._gh(
+        OpenPr records - mergeable gh's MERGEABLE, CONFLICTING or UNKNOWN
+        (open_pr, Unparsed on a line that does not parse) - unfiltered:
+        trust_filter_prs drops the fork PRs. Sync detection's one read a tick
+        (#2325)."""
+        return json_rows(self._gh(
             ["pr", "list", "--state", "open", "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefName,mergeable,isCrossRepository",
-             "--jq", '.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergeable)'
-                     '\\t\\(.isCrossRepository)"']
-        ))
+             "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
+        ), open_pr)
 
     def prs_merged(self, head: str, base: str) -> List[MergedPrHead]:
         """The PRs from <head> merged into <base>, newest first, as
-        MergedPrHead records read from gh's `<number><TAB><head SHA><TAB>
-        <flag>` lines, the flag isCrossRepository (parse_merged_pr_heads,
-        Unparsed on a line that does not parse) - unfiltered:
+        MergedPrHead records, a head SHA GitHub sends as null read as ""
+        (merged_pr_head, Unparsed on a line that does not parse) - unfiltered:
         trust_filter_prs drops the fork PRs. The finished check's read for a
         side checkout with no flow, which records no PR of its own; GitHub
         reports a squash or rebase merge as merged too, which git ancestry
         never would."""
-        return parse_merged_pr_heads(self._gh(
+        return json_rows(self._gh(
             ["pr", "list", "--head", head, "--base", base, "--state", "merged",
              "--json", "number,headRefOid,isCrossRepository",
-             "--jq", '.[] | "\\(.number)\\t\\(.headRefOid)\\t\\(.isCrossRepository)"']
-        ))
+             "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
+        ), merged_pr_head)
 
     def prs_merged_closing(self, base: str, since: str) -> List[MergedPr]:
         """Every PR merged into <base> at or after the UTC timestamp
         <since>, newest created first and cut at the issue-list limit, as
-        MergedPr records read from gh's `<number><TAB><head branch><TAB>
-        <mergedAt><TAB><closing issues><TAB><flag>` lines - the closing
-        issues the numbers of its closingIssuesReferences, comma-separated,
-        empty for none (parse_merged_prs, Unparsed on a line that does not
-        parse) - unfiltered: trust_filter_prs drops the fork PRs. The
+        MergedPr records, a merge time GitHub sends as null read as ""
+        (merged_pr, Unparsed on a line that does not parse) - unfiltered: trust_filter_prs drops the fork PRs. The
         merged-PR backstop's listing read (#2478), for a finished checkout
         with no recorded PR and for the tick, bounded by <since> (#3061)."""
-        return parse_merged_prs(self._gh(
+        return json_rows(self._gh(
             ["pr", "list", "--base", base, "--state", "merged",
              "--search", "merged:>=%s sort:created-desc" % since,
              "--limit", str(issue_list_limit(self.env)),
              "--json", "number,headRefName,mergedAt,closingIssuesReferences,isCrossRepository",
-             "--jq", '.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergedAt)\\t'
-             '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))\\t'
-             '\\(.isCrossRepository)"']
-        ))
+             "--jq", '.[] | [.number, .headRefName, (.mergedAt // ""),'
+                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
+        ), merged_pr)
 
     def pr_merged_closing(self, n: int, base: str) -> List[MergedPr]:
-        """PR #n as a list of zero or one MergedPr record, read from gh's
-        `<number><TAB><head branch><TAB><base branch><TAB><mergedAt><TAB>
-        <closing issues><TAB><flag>` line, mergedAt empty where it is
-        unset: the PR when it has merged into <base>, none otherwise
-        (parse_merged_pr, Unparsed on a line that does not parse) -
-        unfiltered: trust_filter_prs drops a fork PR. The merged-PR
-        backstop's read for a recorded PR (#5497)."""
-        return parse_merged_pr(self._gh(
+        """PR #n as a list of zero or one MergedPr record, read from gh's one
+        line, mergedAt empty where it is unset: the PR when it has merged into
+        <base>, none otherwise (_merged_pr_into, Unparsed on an answer that
+        does not parse) - unfiltered: trust_filter_prs drops a fork PR. The
+        merged-PR backstop's read for a recorded PR (#5497)."""
+        into, pr = json_record(self._gh(
             ["pr", "view", str(n),
              "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
                        "isCrossRepository",
-             "--jq", '"\\(.number)\\t\\(.headRefName)\\t\\(.baseRefName)'
-                     '\\t\\(.mergedAt // "")\\t'
-                     '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))'
-                     '\\t\\(.isCrossRepository)"']
-        ), base)
+             "--jq", '[.number, .headRefName, .baseRefName, (.mergedAt // ""),'
+                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
+        ), _merged_pr_into)
+        return [pr] if into == base and pr.merged_at else []
 
     def prs_merged_bodies(self, base: str) -> str:
         """The body of every PR merged into <base>, cut at the issue-list
