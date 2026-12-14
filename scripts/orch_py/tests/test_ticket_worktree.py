@@ -668,3 +668,28 @@ def test_add_forks_from_root_s_branch_never_a_tag_named_like_it(beside, capsys):
     assert ticket_worktree.run(["add", "7"], str(root), git=git) == 0
 
     assert tip(root, TICKET7) == tip(root, TICKET_PARENT)
+
+
+# --- a verb handed a checkout from another repository's directory ----------------
+
+
+def test_add_from_another_repository_s_directory_forks_in_the_handed_checkout(
+        ticket_repo, elsewhere, capsys):
+    assert ticket_worktree.run(["add", "7"], str(ticket_repo)) == 0
+
+    path = wt_path(ticket_repo, 7)
+    assert capsys.readouterr().out == path + "\n"
+    assert run_git(path, "branch", "--show-current") == TICKET7
+    assert tip(ticket_repo, TICKET7) == tip(ticket_repo, TICKET_PARENT)
+    assert run_git(ticket_repo, "config", "--get",
+                   "branch.%s.orchestrator-ticket-parent" % TICKET7) == TICKET_PARENT
+
+
+def test_remove_from_another_repository_s_directory_tears_down_the_handed_checkout_s_ticket(
+        ticket_repo, elsewhere, capsys):
+    assert ticket_worktree.run(["add", "7"], str(ticket_repo), git=Git(cwd=str(ticket_repo))) == 0
+    path = capsys.readouterr().out.rstrip("\n")
+
+    assert ticket_worktree.run(["remove", "7"], str(ticket_repo)) == 0
+
+    assert not os.path.exists(path) and not has_branch(ticket_repo, TICKET7)

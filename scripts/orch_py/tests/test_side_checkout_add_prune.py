@@ -57,7 +57,7 @@ class Clone(SideCheckouts):
 
     def add(self, name, branch, sha=None, marker="7\n"):
         path = super().add(name, branch, sha, marker)
-        self.git.seed("worktree_remove", self.main, path, answer=None)
+        self.git.at(self.main).seed("worktree_remove", path, answer=None)
         self.git.branches[branch] = None
         return path
 
@@ -510,7 +510,7 @@ def test_add_dies_on_a_base_setting_git_cannot_read_before_its_sweep_or_any_work
 
 def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(capsys, clone):
     lk = clone.flow("lk", 47)
-    clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(
+    clone.git.at(clone.main).seed("worktree_remove", lk, answer=GitFailure(
         128, "fatal: cannot remove a locked working tree\n"))
     q2 = clone.quick("q2", 10, 48)
 
@@ -695,10 +695,9 @@ class Adding(Clone):
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / "git-dir" / "worktrees" / name
-        self.git.seed("fetch_branch_at", self.main, base, answer=None)
-        self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/" + base,
-                      answer=None)
-        self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
+        main = self.git.at(self.main)
+        main.seed("fetch_branch", base, answer=None)
+        main.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
         self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path, gitdir / "orchestrator-side-checkout"
@@ -779,8 +778,9 @@ def test_add_refuses_a_path_that_exists(capsys, adding):
 def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
         capsys, adding):
     path, _ = adding.addable("nofetch")
-    adding.git.seed("fetch_branch_at", adding.main, "main",
-                    answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
+    adding.git.at(adding.main).seed(
+        "fetch_branch", "main",
+        answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
 
     code, out, err = add(capsys, adding, "nofetch")
     assert (code, out) == (1, "")
@@ -792,8 +792,8 @@ def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
 
 def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, adding):
     path, _ = adding.addable("refused")
-    adding.git.seed("worktree_add_detached_at", adding.main, path, "refs/remotes/origin/main",
-                    answer=GitFailure(128, "fatal: invalid reference\n"))
+    adding.git.at(adding.main).seed("worktree_add_detached", path, "refs/remotes/origin/main",
+                                    answer=GitFailure(128, "fatal: invalid reference\n"))
 
     code, out, err = add(capsys, adding, "refused")
     assert (code, out) == (1, "")
@@ -807,9 +807,9 @@ class RecordingGit(FakeGit):
         super().__init__(*args, **kwargs)
         self.removed = []
 
-    def worktree_remove(self, checkout, path):
+    def worktree_remove(self, path):
         self.removed.append(path)
-        return super().worktree_remove(checkout, path)
+        return super().worktree_remove(path)
 
 
 @pytest.mark.parametrize("breaks", ["no-git-folder", "unwritable"])
@@ -818,7 +818,7 @@ def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
     recording = Adding(tmp_path, seed, cls=RecordingGit)
     path, marker = recording.addable("nomarker")
     if breaks == "no-git-folder":
-        recording.git.seed("absolute_git_dir_at", path, answer=None)
+        recording.git.at(path).seed("absolute_git_dir", answer=None)
     else:
         marker.mkdir()
 

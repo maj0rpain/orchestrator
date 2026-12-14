@@ -12,8 +12,9 @@ git exclude writer (orch.common) appends under and the clone's orchestrator
 directory (orch.liveness) sits in, the current branch a review pass
 starts on, the worktree list, and a bound checkout's branch and git folder
 the checkout scan (orch.checkout) reads, the worktree removal a side
-checkout's teardown (orch.side_checkout) makes, and the base fetch and
-detached worktree add that side-checkout add makes, the git-dir probes
+checkout's teardown (orch.side_checkout) makes, and the base fetch,
+detached worktree add and git folder read that side-checkout add makes, each
+through the adapter bound at the checkout it acts on, the git-dir probes
 the edit guard (orch.hooks.guard) makes, bound at a file's directory -
 whether it is inside a git dir, whether the repo is bare, its common
 directory - the push the gh adapter's claim delete makes, the empty commit
@@ -28,12 +29,13 @@ and branch create's restart (an existing branch checked out), branch sync's
 merge, its newest first-parent merge commit and that merge's second parent, and what the ticket nouns need: a ticket branch's
 create with no tracking and its delete (-D), the worktree add that checks it
 out and the removal that takes it back out, the rebase, rebase abort,
-unmerged-path listing and fast-forward-only merge `ticket merge` runs in a
-given checkout, the status the clean-tree check (orch.common) reads where
-it binds, and the merge-in-progress probe, merge abort, rebase abort, hard reset
-and clean of the discard sequence (orch.checkout), bound to the checkout it
-discards. A ticket branch's ref verify is
-branch_exists, and the toplevel read at its worktree's path toplevel_at.
+unmerged-path listing and fast-forward-only merge `ticket merge` runs
+through an adapter bound at the checkout each acts on, the status the
+clean-tree check (orch.common) reads where it binds, and the
+merge-in-progress probe, merge abort, rebase abort, hard reset and clean of
+the discard sequence (orch.checkout), bound to the checkout it discards. A
+ticket branch's ref verify is branch_exists, and the toplevel read at its
+worktree's path the toplevel of an adapter bound there.
 `review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
 remote-tracking reflog with its unix dates, a commit's existence
 (has_commit) and a full-tree name listing under a path. The autopilot
@@ -63,8 +65,7 @@ adapter in the same environment at <path>, as `git -C <path>` run from its
 own directory, a top-level operation at the bound checkout's top level. A
 bound directory git cannot change to answers as `git -C` does, status 128
 and git's `cannot change to` line, never an exception. The operations above
-that name a location (`*_at`, worktree_remove) keep it until their callers
-bind.
+that name a location (`*_at`) keep it until their callers bind.
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
@@ -171,7 +172,6 @@ COULD_NOT: Dict[str, Any] = {
     "config_value": None,
     "main_checkout": None,
     "worktree_list": None,
-    "absolute_git_dir_at": None,
     "absolute_git_dir": None,
     "guard_probe": (False, None),
     "bare": None,
@@ -186,7 +186,7 @@ COULD_NOT: Dict[str, Any] = {
     "push_set_upstream": GitFailure(1, ""),
     "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
-    "fetch_branch_at": GitFailure(1, ""),
+    "worktree_add_detached": GitFailure(1, ""),
     "worktree_add_detached_at": GitFailure(1, ""),
     "toplevel_read_at": GitFailure(1, ""),
     "show_at": GitFailure(1, ""),
@@ -195,11 +195,10 @@ COULD_NOT: Dict[str, Any] = {
     "dirty_paths": NO_GIT_REASON,
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
-    "rebase_at": GitFailure(1, ""),
-    "rebase_abort_at": GitFailure(1, ""),
+    "rebase": GitFailure(1, ""),
     "rebase_abort": GitFailure(1, ""),
-    "unmerged_paths_at": [],
-    "merge_ff_only_at": GitFailure(1, ""),
+    "unmerged_paths": [],
+    "merge_ff_only": GitFailure(1, ""),
     "merge_no_edit": GitFailure(1, ""),
     "newest_merge_commit": None,
     "second_parent": None,
@@ -263,13 +262,6 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
     if run.returncode == 0:
         return None
     return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
-
-
-def _branch_refspec(branch: str) -> str:
-    """The forced refspec fetching origin's <branch> into its remote ref,
-    `+refs/heads/<branch>:refs/remotes/origin/<branch>`: the one copy
-    fetch_branch and fetch_branch_at share."""
-    return "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
 
 
 def _bound_path(base: Optional[str], path: str) -> Optional[str]:
@@ -545,7 +537,8 @@ class Git:
         """Fetches origin's <branch> into its remote ref,
         `refs/remotes/origin/<branch>`, forced, from the top level: None
         when it did, else git's status and stderr."""
-        return self._failure_at_top(["fetch", "-q", "origin", _branch_refspec(branch)])
+        refspec = "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
+        return self._failure_at_top(["fetch", "-q", "origin", refspec])
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         """Whether <ref>'s tree holds <path>, from the top level; False too
@@ -787,11 +780,6 @@ class Git:
         prints it; None outside a checkout."""
         return self._output(["rev-parse", "--absolute-git-dir"])
 
-    def absolute_git_dir_at(self, path: str) -> Optional[str]:
-        """absolute_git_dir of the checkout holding <path>, for side-checkout
-        add until it binds."""
-        return self.at(path).absolute_git_dir()
-
     # The edit guard's probes (orch.hooks.guard), run where the adapter is
     # bound: at the directory the guard probes.
 
@@ -817,31 +805,28 @@ class Git:
         return {"true": True, "false": False}.get(answer or "")
 
     # A worktree's removal - the side checkout's teardown and the ticket
-    # worktree's - run in the checkout it names.
+    # worktree's - and side-checkout add's detached worktree, each run in the
+    # checkout the adapter is bound to: the sweep before an add may have
+    # removed the checkout the command ran in.
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree remove <path>`, never with force: None
-        when the worktree is gone, else git's status and stderr, for the
-        caller to keep as much of as it shows."""
-        return self._failure(["-C", checkout, "worktree", "remove", path])
+    def worktree_remove(self, path: str) -> Optional[GitFailure]:
+        """`worktree remove <path>`, never with force: None when the worktree
+        is gone, else git's status and stderr, for the caller to keep as much
+        of as it shows."""
+        return self._failure(["worktree", "remove", path])
 
-    # Side-checkout add's operations, run in the main checkout they name: the
-    # sweep before them may have removed the checkout the command ran in.
-
-    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
-        """`git -C <checkout> fetch --quiet origin
-        +refs/heads/<branch>:refs/remotes/origin/<branch>`: origin's <branch>
-        fetched into its remote ref, forced. None when it did, else git's
-        status and stderr."""
-        return self._failure(["-C", checkout, "fetch", "--quiet", "origin",
-                              _branch_refspec(branch)])
+    def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
+        """`worktree add -q --detach <path> <ref>`: a new worktree at <path>,
+        on no branch, at the commit <ref> names. None when it was added, else
+        git's status and stderr."""
+        return self._failure(["worktree", "add", "-q", "--detach", path, ref])
 
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
                                  ) -> Optional[GitFailure]:
         """`git -C <checkout> worktree add -q --detach <path> <ref>`: a new
         worktree at <path>, on no branch, at the commit <ref> names. None
         when it was added, else git's status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "add", "-q", "--detach", path, ref])
+        return self.at(checkout).worktree_add_detached(path, ref)
 
     # The lens bench's operations, each run in the checkout it names, as
     # the bash lens bench's `git -C` ran them.
@@ -1045,42 +1030,38 @@ class Git:
         return (self._failure(["init", "-q", path])
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
 
-    # The ticket merge's operations, each run in the checkout it names, as
-    # bash's `git -C <path>`, a branch named in full (refs/heads/<b>) so a tag
-    # of its name is never taken for it (#2337).
+    # The ticket merge's operations, each run in the checkout the adapter is
+    # bound to, a branch named in full (refs/heads/<b>) so a tag of its name
+    # is never taken for it (#2337); the discard sequence's rebase abort too.
 
-    def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
-        """`git -C <path> rebase -q <onto>`: rebases the branch checked out at
-        <path> onto <onto>. None when it landed, else git's status and stderr,
-        a conflict's rebase left in progress."""
-        return self._failure(["-C", path, "rebase", "-q", onto])
+    def rebase(self, onto: str) -> Optional[GitFailure]:
+        """`rebase -q <onto>`: rebases the branch checked out where the
+        adapter is bound onto <onto>. None when it landed, else git's status
+        and stderr, a conflict's rebase left in progress."""
+        return self._failure(["rebase", "-q", onto])
 
     def rebase_abort(self) -> Optional[GitFailure]:
-        """`git rebase --abort`: None when the rebase in progress in the
-        checkout was aborted, its branch back at its prior tip, else git's
-        status and stderr - a failure too when no rebase is in progress."""
+        """`rebase --abort`: None when the rebase in progress where the
+        adapter is bound was aborted, its branch back at its prior tip, else
+        git's status and stderr - a failure too when no rebase is in
+        progress."""
         return self._failure(["rebase", "--abort"])
 
-    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
-        """rebase_abort in the checkout at <path>, for the ticket merge until
-        it binds."""
-        return self.at(path).rebase_abort()
-
-    def unmerged_paths_at(self, path: str) -> List[str]:
-        """The unmerged paths of the checkout at <path>, `git -C <path> diff
-        --name-only --diff-filter=U`'s lines: what tells a rebase stopped on a
-        conflict from one failing any other way. Empty when there are none,
-        and when the listing cannot run."""
-        run = self._run(["-C", path, "diff", "--name-only", "--diff-filter=U"])
+    def unmerged_paths(self) -> List[str]:
+        """The unmerged paths where the adapter is bound, `diff --name-only
+        --diff-filter=U`'s lines: what tells a rebase stopped on a conflict
+        from one failing any other way. Empty when there are none, and when
+        the listing cannot run."""
+        run = self._run(["diff", "--name-only", "--diff-filter=U"])
         if run.returncode != 0:
             return []
         return run.stdout.decode("utf-8", "surrogateescape").splitlines()
 
-    def merge_ff_only_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        """`git -C <path> merge -q --ff-only <ref>`: fast-forwards the branch
-        checked out at <path> to <ref>. None when it moved, else git's status
-        and stderr, the branch left at its tip."""
-        return self._failure(["-C", path, "merge", "-q", "--ff-only", ref])
+    def merge_ff_only(self, ref: str) -> Optional[GitFailure]:
+        """`merge -q --ff-only <ref>`: fast-forwards the branch checked out
+        where the adapter is bound to <ref>. None when it moved, else git's
+        status and stderr, the branch left at its tip."""
+        return self._failure(["merge", "-q", "--ff-only", ref])
 
     # Branch sync's operations (orch.branch), each run where the adapter is
     # bound: sync binds it at the checkout root it is handed.
@@ -1457,20 +1438,17 @@ class FakeGit:
     def absolute_git_dir(self) -> Optional[str]:
         return self._answer("absolute_git_dir")
 
-    def absolute_git_dir_at(self, path: str) -> Optional[str]:
-        return self._answer("absolute_git_dir_at", path)
-
     def guard_probe(self) -> Tuple[bool, Optional[str]]:
         return self._answer("guard_probe")
 
     def bare(self) -> Optional[bool]:
         return self._answer("bare")
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_remove", checkout, path)
+    def worktree_remove(self, path: str) -> Optional[GitFailure]:
+        return self._answer("worktree_remove", path)
 
-    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
-        return self._answer("fetch_branch_at", checkout, branch)
+    def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
+        return self._answer("worktree_add_detached", path, ref)
 
     def worktree_add_detached_at(self, checkout: str, path: str, ref: str
                                  ) -> Optional[GitFailure]:
@@ -1494,20 +1472,17 @@ class FakeGit:
     def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
         return self._answer("init_with_origin", path, url)
 
-    def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
-        return self._answer("rebase_at", path, onto)
+    def rebase(self, onto: str) -> Optional[GitFailure]:
+        return self._answer("rebase", onto)
 
     def rebase_abort(self) -> Optional[GitFailure]:
         return self._answer("rebase_abort")
 
-    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
-        return self._answer("rebase_abort_at", path)
+    def unmerged_paths(self) -> List[str]:
+        return self._answer("unmerged_paths")
 
-    def unmerged_paths_at(self, path: str) -> List[str]:
-        return self._answer("unmerged_paths_at", path)
-
-    def merge_ff_only_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_ff_only_at", path, ref)
+    def merge_ff_only(self, ref: str) -> Optional[GitFailure]:
+        return self._answer("merge_ff_only", ref)
 
     def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
         return self._answer("merge_no_edit", ref)

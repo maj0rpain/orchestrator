@@ -690,7 +690,9 @@ def ticket_close(args: List[str], gh_of, git, root: str, _env: Mapping[str, str]
     worktree at that path itself, never a leftover t<n> directory - must be
     on a ticket branch merged into its forked-from branch, so work that has
     not landed is never closed (#1146). With no ticket worktree, no check
-    runs. Every refusal comes before any gh call, leaving the issue open."""
+    runs. Every refusal comes before any gh call, leaving the issue open.
+    Every git read runs through the adapter bound at <root>."""
+    git = git.at(root)
     n, unmerged = ticket_unmerged_args(args, CLOSE_USAGE)
     if not n:
         die(CLOSE_USAGE)
@@ -715,7 +717,10 @@ def ticket_merge(git, root: str, text: str) -> None:
     A rebase that fails any other way is aborted too and exits 1, naming
     git's first line. An abort that fails hands git's stderr on and exits
     1, leaving the ticket worktree mid-rebase. A failed fast-forward hands git's stderr on and
-    dies, the ticket branch left rebased."""
+    dies, the ticket branch left rebased. Every read runs through the adapter
+    bound at <root>, the rebase through one bound at the ticket worktree and
+    the fast-forward through one bound at the parent's checkout."""
+    git = git.at(root)
     n = ticket_worktree_number(text)
     facts = ticket_facts(git, root, n)
     ticket_facts_require_worktree(facts, WORKTREE)
@@ -733,20 +738,21 @@ def ticket_merge(git, root: str, text: str) -> None:
     require_clean_tree(git, parent_checkout,
                        "%s, the checkout of %s, is dirty - commit or discard its changes first"
                        % (parent_checkout, parent))
-    failed = git.rebase_at(path, "refs/heads/" + parent)
+    worktree = git.at(path)
+    failed = worktree.rebase("refs/heads/" + parent)
     if failed is not None:
         # A conflict is a rebase stopped with unmerged paths; anything else -
         # a refusing hook, say - is a plain failure, named by git's first
         # line.
-        unmerged = git.unmerged_paths_at(path)
-        if rebase_in_progress(git, path) and git_failed(git.rebase_abort_at(path)):
+        unmerged = worktree.unmerged_paths()
+        if rebase_in_progress(git, path) and git_failed(worktree.rebase_abort()):
             die("could not abort the rebase in ticket worktree %s - it is left mid-rebase" % path)
         if unmerged:
             die("rebasing %s onto %s hit a conflict - aborted; both branches are as they were"
                 % (wt_branch, parent), 3)
         said = failed.stderr.split("\n", 1)[0]
         die("rebasing %s onto %s failed: %s" % (wt_branch, parent, said or NO_GIT_REASON))
-    if git_failed(git.merge_ff_only_at(parent_checkout, "refs/heads/" + wt_branch)):
+    if git_failed(git.at(parent_checkout).merge_ff_only("refs/heads/" + wt_branch)):
         die("could not fast-forward %s to %s in %s" % (parent, wt_branch, parent_checkout))
 
 
@@ -825,7 +831,9 @@ def ticket_reclaim(args: List[str], gh_of, git, root: str, env: Mapping[str, str
     merge` it, close it and remove the worktree (a conflict prints `conflict
     <n>` and exits 3, both branches at their prior tips, later leftovers
     untouched); anything else, discard it so it is rebuilt. One line per
-    action; a failed write dies naming the ticket."""
+    action; a failed write dies naming the ticket. Every git read and command
+    runs through the adapter bound at <root>."""
+    git = git.at(root)
     parent = _one_arg(args, "usage: orch.sh ticket reclaim <parent>")
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent)
