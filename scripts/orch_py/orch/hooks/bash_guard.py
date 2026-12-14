@@ -235,6 +235,18 @@ class _Scan:
         return False
 
 
+def _cannot_be_in_scope(stdin_text: str, env: Mapping[str, str]) -> bool:
+    """Whether a Claude Code or Junie call is out of scope on its raw text
+    alone, with no JSON parse: no autopilot, and neither `orch-` nor a JSON
+    `\\u` escape, so no agent_type can start with one of AGENT_PREFIXES.
+    Never on Antigravity, which marks a subagent by its conversationId, not
+    by an `orch-` string; the host is settled by core.payload_host before any
+    parse, since hook.py's `--host` alone names Antigravity."""
+    if core.payload_host(env) == ANTIGRAVITY or _autopilot_active(env):
+        return False
+    return "orch-" not in stdin_text and "\\u" not in stdin_text
+
+
 def _command_in_scope(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     """<payload>'s command, when it is in scope: a string command - on
     Antigravity the CommandLine of a run_command call, the hook checking the
@@ -272,18 +284,6 @@ def _deny_reason(command: str, readers_wanted: bool) -> str:
     if scan.reader:
         return READER_REASON % scan.reader
     return ""
-
-
-def _cannot_be_in_scope(stdin_text: str, env: Mapping[str, str]) -> bool:
-    """Whether a Claude Code or Junie call is out of scope on its raw text
-    alone, with no JSON parse: no autopilot, and neither `orch-` nor a JSON
-    `\\u` escape, so no agent_type can start with one of AGENT_PREFIXES.
-    Never on Antigravity, which marks a subagent by its conversationId, not
-    by an `orch-` string; the host is settled by core.payload_host before any
-    parse, since hook.py's `--host` alone names Antigravity."""
-    if core.payload_host(env) == ANTIGRAVITY or _autopilot_active(env):
-        return False
-    return "orch-" not in stdin_text and "\\u" not in stdin_text
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
