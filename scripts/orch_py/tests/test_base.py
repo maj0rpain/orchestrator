@@ -21,9 +21,8 @@ BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 def lookup(seed, git):
     """The lookup on the gh fake over <seed>'s store, its repo pinned to
     <git>'s origin."""
-    pin = RepoPin({}, git)
-    gh = FakeGh(seed.store, {}, pin=pin, sleep=lambda _: None)
-    return default_branch(LookupAdapters(lambda: gh, git, pin))
+    gh = FakeGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
+    return default_branch(carrier(gh, git))
 
 
 def unmade(git):
