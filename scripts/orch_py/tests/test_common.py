@@ -1,6 +1,7 @@
 """The primitives of orch.common no concept owns: so far a plain number's
 canonical form, the unfenced-line reader and the fence info string, the move of named files aside into a folder, an integer as bash's test reads
-one, the clean-tree refusal, on FakeGit's status answers, the two
+one, the clean-tree refusal, on FakeGit's status answers, the git exclude
+writer, on a real repository, the two
 runners that read a caught death as a status, the file writer the fake
 stores share, the read that dies on a file that exists but cannot be
 read, and the read that dies on a file that is missing or cannot be read."""
@@ -10,11 +11,12 @@ import sys
 
 import pytest
 
-from conftest import died_of, files_under, unreadable
-from orch.common import (capture, fence_info, file_write, int_as_test_reads, move_files_aside,
-                         read_existing_or_die, read_or_die, read_raw, read_text_or_die,
-                         require_clean_tree, rm_rf_or_raise, subshell, unfenced_lines)
-from orch.git import FakeGit, GitFailure
+from conftest import committed, died_of, files_under, git_repo, unreadable, worktree_add
+from orch.common import (capture, exclude_line, fence_info, file_write, int_as_test_reads,
+                         move_files_aside, read_existing_or_die, read_or_die, read_raw,
+                         read_text_or_die, require_clean_tree, rm_rf_or_raise, subshell,
+                         unfenced_lines)
+from orch.git import FakeGit, Git, GitFailure
 
 
 def test_int_as_test_reads_parses_ascii_integers_and_rejects_non_integers():
@@ -117,6 +119,24 @@ def test_a_status_that_cannot_run_dies_naming_git_s_first_line_never_read_as_cle
     assert died_of(capsys, lambda: require_clean_tree(status(failed), WT, DIRTY)) == (
         1, "", "orch: git status failed - cannot check the working tree:"
         " fatal: not a git repository\n")
+
+
+# --- the git exclude writer ----------------------------------------------------
+
+
+@pytest.mark.parametrize("where", ["top", "linked"])
+def test_the_exclude_writer_writes_the_clone_s_shared_exclude_file_from_any_checkout(
+        tmp_path, monkeypatch, where):
+    main = tmp_path.resolve() / "main"
+    git_repo(main)
+    committed(main, {"a.txt": "a\n"}, "first")
+    linked = worktree_add(main, tmp_path.resolve() / "linked", "-b", "side")
+    monkeypatch.chdir(main if where == "top" else linked)
+
+    exclude_line(["probe/"], Git())
+
+    assert (main / ".git" / "info" / "exclude").read_text().splitlines()[-1] == "probe/"
+    assert not (main / ".git" / "worktrees" / "linked" / "info").exists()
 
 
 # --- the runners that catch a death ---------------------------------------------

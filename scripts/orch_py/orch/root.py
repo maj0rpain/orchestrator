@@ -49,7 +49,7 @@ def checkout_root(git, env: Mapping[str, str]) -> str:
     target = GENERIC_TARGET
     came = env.get("OLDPWD", "")
     if came:
-        came_from = git.toplevel_at(came)
+        came_from = git.at(came).toplevel()
         if came_from is not None:
             target = "the checkout you came from, %s," % came_from
     die(

@@ -439,7 +439,7 @@ def test_an_exclude_write_that_fails_dies_keeping_the_done_flow_s_archive(main, 
 
     assert capsys.readouterr() == (
         "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file"
-            " .git/info/exclude\n")
+            " %s\n" % (main / ".git" / "info" / "exclude"))
     archive = archived(main, "first")
     assert archived_slug(archive) == "first"
     assert not state_json(main).exists()

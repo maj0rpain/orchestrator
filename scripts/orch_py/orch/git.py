@@ -7,14 +7,15 @@ directory's checkout the outside-a-checkout remedy names, the comparisons
 an audit body's drift line reads, the commit resolution, fetches, file and
 line histories finding triage's scan, Lines fate and the default-branch
 lookup read, the working-tree state, object names, config value and main
-checkout the verification noun reads, the common directory the git exclude
-writer (orch.common) appends under, the current branch a review pass
+checkout the verification noun reads, the absolute common directory the
+git exclude writer (orch.common) appends under and the clone's orchestrator
+directory (orch.liveness) sits in, the current branch a review pass
 starts on, the worktree list, and a bound checkout's branch and git folder
 the checkout scan (orch.checkout) reads, the worktree removal a side
 checkout's teardown (orch.side_checkout) makes, and the base fetch and
 detached worktree add that side-checkout add makes, the git-dir probes
-the edit guard (orch.hooks.guard) makes at a file's directory - whether it
-is inside a git dir, whether the repo is bare, its absolute common
+the edit guard (orch.hooks.guard) makes, bound at a file's directory -
+whether it is inside a git dir, whether the repo is bare, its common
 directory - the push the gh adapter's claim delete makes, the empty commit
 and its lease push the claim create makes, branch retire's local branch check
 and rename, origin probe, tracking push and remote delete (orch.branch),
@@ -172,9 +173,8 @@ COULD_NOT: Dict[str, Any] = {
     "worktree_list": None,
     "absolute_git_dir_at": None,
     "absolute_git_dir": None,
-    "guard_probe_at": (False, None),
-    "bare_at": None,
-    "absolute_git_common_dir_at": None,
+    "guard_probe": (False, None),
+    "bare": None,
     "git_common_dir": None,
     "current_branch": None,
     "push": GitFailure(1, ""),
@@ -792,16 +792,16 @@ class Git:
         add until it binds."""
         return self.at(path).absolute_git_dir()
 
-    # The edit guard's operations (orch.hooks.guard), each at the directory
-    # it names, as the bash guard's `git -C "$dir" rev-parse` ran.
+    # The edit guard's probes (orch.hooks.guard), run where the adapter is
+    # bound: at the directory the guard probes.
 
-    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
-        """Whether <path> is inside a git dir, and the root of the checkout it
-        is in, as one `git -C <path> rev-parse --is-inside-git-dir
+    def guard_probe(self) -> Tuple[bool, Optional[str]]:
+        """Whether the adapter's directory is inside a git dir, and the root
+        of the checkout it is in, as one `rev-parse --is-inside-git-dir
         --show-toplevel` answers both: (False, the root) in a working tree,
         (True, None) inside a git dir, whatever root git names there, and
         (False, None) where git cannot say."""
-        run = self._run(["-C", path, "rev-parse", "--is-inside-git-dir", "--show-toplevel"])
+        run = self._run(["rev-parse", "--is-inside-git-dir", "--show-toplevel"])
         inside, _, top = run.stdout.decode("utf-8", "surrogateescape").partition("\n")
         if inside == "true":
             return True, None
@@ -809,19 +809,12 @@ class Git:
             return False, None
         return False, top.rstrip("\n") or None
 
-    def bare_at(self, path: str) -> Optional[bool]:
-        """Whether the repository holding <path> is bare, as `git -C <path>
-        rev-parse --is-bare-repository` answers it; None where git cannot
+    def bare(self) -> Optional[bool]:
+        """Whether the repository holding the adapter's directory is bare, as
+        `rev-parse --is-bare-repository` answers it; None where git cannot
         say."""
-        answer = self._output(["-C", path, "rev-parse", "--is-bare-repository"])
+        answer = self._output(["rev-parse", "--is-bare-repository"])
         return {"true": True, "false": False}.get(answer or "")
-
-    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
-        """The common directory of the repository holding <path>, as `git -C
-        <path> rev-parse --path-format=absolute --git-common-dir` prints it;
-        None where <path> is in no repository."""
-        return self._output(
-            ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
 
     # A worktree's removal - the side checkout's teardown and the ticket
     # worktree's - run in the checkout it names.
@@ -878,14 +871,15 @@ class Git:
         return self._failure(["-C", checkout, "worktree", "prune"])
 
 
-    # The git exclude writer's operation, run where the adapter runs.
+    # The common directory the git exclude writer, the clone's orchestrator
+    # directory and the edit guard read, run where the adapter is bound.
 
     def git_common_dir(self) -> Optional[str]:
         """The clone's common directory, whose info/exclude is the one git
-        reads for every worktree of it, as `rev-parse --git-common-dir` prints
-        it: relative to the adapter's directory where git prints it so. None
-        outside a repository."""
-        return self._output(["rev-parse", "--git-common-dir"])
+        reads for every worktree of it, as `rev-parse --path-format=absolute
+        --git-common-dir` prints it: absolute, whatever the adapter's
+        directory. None outside a repository."""
+        return self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
 
     # The review pass's operation, run where the adapter runs.
 
@@ -1466,14 +1460,11 @@ class FakeGit:
     def absolute_git_dir_at(self, path: str) -> Optional[str]:
         return self._answer("absolute_git_dir_at", path)
 
-    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
-        return self._answer("guard_probe_at", path)
+    def guard_probe(self) -> Tuple[bool, Optional[str]]:
+        return self._answer("guard_probe")
 
-    def bare_at(self, path: str) -> Optional[bool]:
-        return self._answer("bare_at", path)
-
-    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
-        return self._answer("absolute_git_common_dir_at", path)
+    def bare(self) -> Optional[bool]:
+        return self._answer("bare")
 
     def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
         return self._answer("worktree_remove", checkout, path)

@@ -946,32 +946,30 @@ def test_the_git_dir_probes_read_the_same_from_a_real_repo_and_the_fake(worked, 
     git = Git(cwd=str(tmp_path))
     common = str((worked / ".git").resolve())
 
-    assert [alike(git, "guard_probe_at", str(worked / ".git")),
-            alike(git, "guard_probe_at", str(worked / "sub")),
-            alike(git, "guard_probe_at", str(wt)),
-            alike(git, "bare_at", str(worked)),
-            alike(git, "absolute_git_common_dir_at", str(wt))] == [
+    assert [alike(git.at(str(worked / ".git")), "guard_probe"),
+            alike(git.at(str(worked / "sub")), "guard_probe"),
+            alike(git.at(str(wt)), "guard_probe"),
+            alike(git.at(str(worked)), "bare"),
+            alike(git.at(str(wt)), "git_common_dir")] == [
                 (True, None), (False, str(worked.resolve())), (False, str(wt.resolve())),
                 False, common]
 
 
-def test_a_bare_repo_is_bare_at(tmp_path):
+def test_a_bare_repo_is_bare(tmp_path):
     bare = tmp_path / "bare.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True,
                    stdin=subprocess.DEVNULL)
 
-    git = Git(cwd=str(tmp_path))
+    git = Git(cwd=str(tmp_path)).at(str(bare))
 
-    assert (alike(git, "bare_at", str(bare)), alike(git, "guard_probe_at", str(bare))) == (
-        True, (True, None))
+    assert (alike(git, "bare"), alike(git, "guard_probe")) == (True, (True, None))
 
 
 def test_outside_a_repository_the_git_dir_probes_answer_could_not(tmp_path):
-    git = Git(cwd=str(tmp_path))
+    git = Git().at(str(tmp_path))
 
-    assert [fails_alike(git, name, str(tmp_path)) for name in
-            ("guard_probe_at", "bare_at", "absolute_git_common_dir_at")] == [
-                (False, None), None, None]
+    assert [fails_alike(git, name) for name in
+            ("guard_probe", "bare", "git_common_dir")] == [(False, None), None, None]
 
 
 def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
@@ -981,7 +979,7 @@ def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
     elsewhere.mkdir()
     env = dict(os.environ, GIT_DIR=str(worked / ".git"))
 
-    assert Git(env=env).absolute_git_common_dir_at(str(elsewhere)) == \
+    assert Git(env=env).at(str(elsewhere)).git_common_dir() == \
         str((worked / ".git").resolve())
 
 
@@ -989,8 +987,9 @@ def test_an_adapter_given_an_environment_runs_git_in_it(worked, tmp_path):
 
 
 @pytest.mark.parametrize("where", ["top", "sub"])
-def test_the_common_dir_reads_the_same_from_a_real_repo_and_the_fake(read_only_worked, where):
-    expected = ".git" if where == "top" else "../.git"
+def test_the_common_dir_reads_the_same_absolute_one_from_a_real_repo_and_the_fake(
+        read_only_worked, where):
+    expected = str((read_only_worked / ".git").resolve())
 
     assert alike(adapter(read_only_worked, where), "git_common_dir") == expected
 

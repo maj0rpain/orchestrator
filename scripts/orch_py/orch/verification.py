@@ -614,7 +614,7 @@ def checkout_named(git, path: str) -> str:
     except OSError as error:
         die("cannot make %s an absolute path: the working directory cannot be read (%s) - %s"
             % (path, error.strerror, STOP_USAGE))
-    return git.toplevel_at(absolute) or os.path.realpath(absolute)
+    return git.at(absolute).toplevel() or os.path.realpath(absolute)
 
 
 def run(argv: List[str], root: str, git=None,
