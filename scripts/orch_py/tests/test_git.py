@@ -42,7 +42,7 @@ def test_outside_a_repository_there_is_no_toplevel(tmp_path):
     assert FakeGit().toplevel() is None
 
 
-def test_toplevel_at_reads_another_directory_s_checkout_the_same_from_both(tmp_path):
+def test_a_bound_toplevel_reads_another_directory_s_checkout_the_same_from_both(tmp_path):
     root = tmp_path / "checkout"
     git_repo(root)
     (root / "sub").mkdir()
@@ -51,15 +51,15 @@ def test_toplevel_at_reads_another_directory_s_checkout_the_same_from_both(tmp_p
     sub, top = str(root / "sub"), str(root.resolve())
     fake = FakeGit(checkouts={sub: top})
 
-    assert Git(cwd=str(elsewhere)).toplevel_at(sub) == top
-    assert fake.toplevel_at(sub) == top
+    assert Git(cwd=str(elsewhere)).at(sub).toplevel() == top
+    assert fake.at(sub).toplevel() == top
 
 
-def test_a_directory_in_no_repository_has_no_toplevel_at(tmp_path):
+def test_a_missing_directory_bound_to_has_no_toplevel(tmp_path):
     path = tmp_path / "missing"
 
-    assert Git(cwd=str(tmp_path)).toplevel_at(str(path)) is None
-    assert FakeGit().toplevel_at(str(path)) is None
+    assert Git(cwd=str(tmp_path)).at(str(path)).toplevel() is None
+    assert FakeGit().at(str(path)).toplevel() is None
 
 
 # --- the top level follows the process's directory ---------------------------

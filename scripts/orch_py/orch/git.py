@@ -66,8 +66,8 @@ An operation runs where its adapter is bound, and `at(path)` binds it: the
 adapter in the same environment at <path>, as `git -C <path>` run from its
 own directory, a top-level operation at the bound checkout's top level. A
 bound directory git cannot change to answers as `git -C` does, status 128
-and git's `cannot change to` line, never an exception. The operations above
-that name a location (`*_at`) keep it until their callers bind.
+and git's `cannot change to` line, never an exception. No operation names
+a location: path_exists_at's `at` names a revision.
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
@@ -451,16 +451,9 @@ class Git:
 
     def toplevel(self) -> Optional[str]:
         """The checkout's root, as `git rev-parse --show-toplevel` reads it;
-        None outside a repository."""
-        return self.toplevel_at(None)
-
-    def toplevel_at(self, path: Optional[str]) -> Optional[str]:
-        """The root of the checkout directory <path> is in (this adapter's
-        own directory when None), as `git -C <path> rev-parse --show-toplevel`
-        reads it; None when it is in no repository or does not exist."""
-        return self._output(
-            (["-C", path] if path is not None else []) + ["rev-parse", "--show-toplevel"]
-        )
+        None outside a repository, or where the bound directory does not
+        exist."""
+        return self._output(["rev-parse", "--show-toplevel"])
 
     def changed_paths(self, base: str, paths: Sequence[str]) -> Optional[Set[str]]:
         """Which of <paths> differ between commit <base>'s tree and HEAD's:
@@ -1305,9 +1298,6 @@ class FakeGit:
     def toplevel(self) -> Optional[str]:
         return self.root
 
-    def toplevel_at(self, path: Optional[str]) -> Optional[str]:
-        return self.root if path is None else self.checkouts.get(path)
-
     def changed_paths(self, base: str, paths: Sequence[str]) -> Optional[Set[str]]:
         if self.diff_fails or self.head is None or base not in self.commits:
             return None
@@ -1625,7 +1615,7 @@ class _FakeGitView(FakeGit):
     fake, its every piece of state shared - read and written through to it -
     but its seeded answers, read and written, keyed by the view's <root>, and
     its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
-    path it does not map, as toplevel_at answered it."""
+    path it does not map."""
 
     def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
         # Its own attributes, set past __setattr__, which hands every other
