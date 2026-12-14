@@ -48,7 +48,7 @@ class Clone(SideCheckouts):
         super().__init__(tmp_path, clone_git(tmp_path, **git_kwargs))
         self.seed = seed
         seed.default_branch("main\n")
-        self.git.seed("branch_at", str(tmp_path), answer="main")
+        self.git.at(str(tmp_path)).seed("current_branch", answer="main")
         self.git.seed("main_checkout", answer=str(tmp_path))
 
     @property
@@ -172,7 +172,7 @@ def test_the_sweep_archives_removes_and_deletes_each_finished_checkout_and_repor
     qk = clone.quick("qk", 7, 42)
     op = clone.quick("op", 8, 43, state="open")
     dt = clone.quick("dt", 9, 44)
-    clone.git.seed("status_at", dt, answer="?? wip.txt\n")
+    clone.git.at(dt).seed("status", answer="?? wip.txt\n")
     nd = clone.flow("nd", 46, phase="implement")
     po = clone.flow("po", 61)
     clone.seed.pr(61, "open", "orch/po-flow", "main")
@@ -210,8 +210,8 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
         capsys, clone):
     fin = clone.quick("fin", 20, 60)
     broken = clone.quick("broken", 21, 61)
-    clone.git.seed("status_at", broken,
-                   answer=GitFailure(128, "fatal: index file corrupt\nmore"))
+    clone.git.at(broken).seed("status",
+                              answer=GitFailure(128, "fatal: index file corrupt\nmore"))
     bad = clone.add("bad", "orch/bad-flow")
     (Path(bad) / ".orchestrator").mkdir()
     (Path(bad) / ".orchestrator" / "state.json").write_text('{"phase": "do')
@@ -583,7 +583,7 @@ def test_a_main_checkout_flow_that_cannot_be_archived_is_warned_of_with_one_pref
 def test_a_detached_main_checkout_s_in_place_archive_names_an_empty_branch(capsys, clone):
     hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="56")
     clone.seed.pr(56, "merged", "orch/main-flow", "main")
-    clone.git.seed("branch_at", clone.main, answer=None)
+    clone.git.at(clone.main).seed("current_branch", answer=None)
 
     code, out, _ = prune(capsys, clone)
     assert (code, out.splitlines()[-1]) == (
@@ -699,6 +699,7 @@ class Adding(Clone):
         self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/" + base,
                       answer=None)
         self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
+        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path, gitdir / "orchestrator-side-checkout"
 

@@ -52,9 +52,7 @@ def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(
     git = FakeGit(toplevel=str(tmp_path), local_config=local,
                   branches=dict.fromkeys(b for b in (base, on) + tuple(branches) if b))
     git.seed("current_branch", answer=on)
-    git.seed("branch_at", str(tmp_path), answer=on)
-    git.seed("dirty_paths_at", str(tmp_path),
-             answer=dirty if isinstance(dirty, str) else list(dirty))
+    git.seed("dirty_paths", answer=dirty if isinstance(dirty, str) else list(dirty))
     git.seed("fetch_branch", base, answer=None if fetched else UNREACHABLE)
     git.seed("resolve_commit", "refs/remotes/origin/" + base, answer=ORIGIN_TIP)
     git.seed("resolve_commit", "refs/heads/" + base, answer=LOCAL_TIP)
@@ -326,8 +324,9 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort_at", "rebase_abort_at", "reset_hard_at", "clean_at"):
-        git.seed(step, root, answer=None)
+    for step in ("merge_abort", "reset_hard", "clean"):
+        git.seed(step, answer=None)
+    git.seed("rebase_abort_at", root, answer=None)
     return git
 
 
@@ -431,7 +430,7 @@ def test_create_refuses_a_name_already_taken_discarding_and_writing_nothing(
     # A branch the flow never recorded; the dirty detached HEAD shows the
     # discard never ran: in the interactive main checkout it would refuse.
     git = flowing(tmp_path, on=None, dirty=["README.md"], branches=(FLOW,))
-    git.seed("reset_hard_at", str(tmp_path), answer=GitFailure(1, ""))
+    git.at(str(tmp_path)).seed("reset_hard", answer=GitFailure(1, ""))
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=env) == (
@@ -501,7 +500,7 @@ def test_the_fresh_path_on_a_dirty_branch_not_the_flow_s_dies_discarding_and_wri
 def test_the_fresh_path_on_a_branch_not_the_flow_s_with_a_merge_in_progress_dies(
         tmp_path, seed, capsys):
     git = flowing(tmp_path, on="scratch-m")
-    git.seed("merge_in_progress_at", str(tmp_path), answer=True)
+    git.at(str(tmp_path)).seed("merge_in_progress", answer=True)
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-m"))
@@ -575,7 +574,7 @@ def test_a_restart_s_dirty_tree_in_an_interactive_main_checkout_is_refused(
 def test_a_restart_s_merge_in_progress_in_an_interactive_main_checkout_names_merge_abort(
         tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW)
-    git.seed("merge_in_progress_at", str(tmp_path), answer=True)
+    git.at(str(tmp_path)).seed("merge_in_progress", answer=True)
 
     assert create(capsys, seed, git) == (1, "", interactive_refusal(
         tmp_path, " merge in progress", 'git -C "%s" merge --abort; ' % tmp_path))
@@ -604,8 +603,8 @@ def test_a_restart_s_dirty_tree_is_discarded_where_the_discard_rule_allows(
 
 def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW, dirty=["README.md"])
-    git.seed("reset_hard_at", str(tmp_path),
-             answer=GitFailure(128, "fatal: Unable to create index.lock\n"))
+    git.at(str(tmp_path)).seed("reset_hard",
+                               answer=GitFailure(128, "fatal: Unable to create index.lock\n"))
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
         "fatal: Unable to create index.lock\n"

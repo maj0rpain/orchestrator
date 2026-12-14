@@ -96,7 +96,7 @@ DIRTY = "ticket worktree %s is dirty - commit or discard its changes first" % WT
 def status(answer):
     """A FakeGit whose status at WT is <answer>."""
     git = FakeGit()
-    git.seed("status_at", WT, answer=answer)
+    git.at(WT).seed("status", answer=answer)
     return git
 
 

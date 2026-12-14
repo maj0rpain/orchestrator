@@ -49,6 +49,7 @@ class Picker(Ticker):
         self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/main",
                       answer=None)
         self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
+        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path
 

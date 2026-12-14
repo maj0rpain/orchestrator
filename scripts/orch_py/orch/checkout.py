@@ -60,9 +60,9 @@ def worktree_list_or_die(git) -> List[Worktree]:
 
 
 def current_branch_or_die(git, code: int = 1, suffix: str = "", *,
-                          path: Optional[str] = None) -> str:
+                          path: str = "") -> str:
     """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when None), read through checkout_branch; dies on a
+    adapter <git> runs when empty), read through checkout_branch; dies on a
     detached HEAD, exit <code> - 2 for a verb that reserves exit 1 for a
     "no" - saying "not on a branch (detached HEAD)" and <suffix>."""
     branch = checkout_branch(git, path)
@@ -71,12 +71,12 @@ def current_branch_or_die(git, code: int = 1, suffix: str = "", *,
     return branch
 
 
-def checkout_branch(git, path: Optional[str] = None) -> Optional[str]:
+def checkout_branch(git, path: str = "") -> Optional[str]:
     """The branch checked out in the checkout at <path> (where the git
-    adapter <git> runs when None), read in full and
+    adapter <git> runs when empty, as at("") binds nothing), read in full and
     its refs/heads/ taken off, never through --short; None on a detached
     HEAD."""
-    return git.current_branch() if path is None else git.branch_at(path)
+    return git.at(path).current_branch()
 
 
 def checkout_branch_or_rebasing(git, path: str) -> Optional[str]:
@@ -189,7 +189,7 @@ def checkout_kind(git, path: str) -> Optional[str]:
     the checkout holding <path>, a folder inside a checkout included, as
     bash checkout_kind was, classifying only the matching entry. None when <path> is
     in no checkout, the list fails, or no entry matches."""
-    top = git.toplevel_at(path)
+    top = git.at(path).toplevel()
     worktrees = git.worktree_list() if top is not None else None
     if worktrees is None:
         return None
@@ -246,7 +246,7 @@ def checkout_gitdir_into(git, path: str) -> Optional[str]:
         gitdir = _pointed_gitdir(base, pointer)
     if gitdir is not None and os.path.isfile(gitdir + "/HEAD"):
         return gitdir
-    return git.absolute_git_dir_at(path)
+    return git.at(path).absolute_git_dir()
 
 
 def _pointed_gitdir(base: str, pointer: str) -> Optional[str]:
@@ -282,7 +282,7 @@ def _pointed_gitdir(base: str, pointer: str) -> Optional[str]:
 
 def merge_in_progress(git, path: str) -> bool:
     """Whether a merge is in progress in the checkout at <path>."""
-    return git.merge_in_progress_at(path)
+    return git.at(path).merge_in_progress()
 
 
 def rebase_in_progress(git, path: str) -> bool:
@@ -301,13 +301,14 @@ def discard_work_in(git, path: str, who: str) -> None:
     progress is aborted, then the tree is reset and cleaned, through the git
     adapter <git>. Nothing to discard changes nothing. A failed step prints
     git's stderr, then dies "<who>: <git command> failed in <path>"."""
-    if merge_in_progress(git, path) and git_failed(git.merge_abort_at(path)):
+    checkout = git.at(path)
+    if checkout.merge_in_progress() and git_failed(checkout.merge_abort()):
         die("%s: git merge --abort failed in %s" % (who, path))
     if rebase_in_progress(git, path) and git_failed(git.rebase_abort_at(path)):
         die("%s: git rebase --abort failed in %s" % (who, path))
-    if git_failed(git.reset_hard_at(path)):
+    if git_failed(checkout.reset_hard()):
         die("%s: git reset --hard failed in %s" % (who, path))
-    if git_failed(git.clean_at(path)):
+    if git_failed(checkout.clean()):
         die("%s: git clean failed in %s" % (who, path))
 
 

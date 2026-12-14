@@ -41,7 +41,7 @@ def test_the_caller_s_own_branch_is_discarded_on(dirty, recorded, active):
     discard_own_branch_work(git, str(dirty), AUTOPILOT_ONLY, "ticket reclaim", QUICK, recorded,
                             active)
 
-    assert git.status_at(str(dirty)) == ""
+    assert git.at(str(dirty)).status() == ""
 
 
 def test_with_an_active_flow_another_branch_is_refused_by_the_flow_branch_proof(capsys):

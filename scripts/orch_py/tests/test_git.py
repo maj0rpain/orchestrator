@@ -373,9 +373,9 @@ def push_reason_alike(git, name, *args):
 # The commands the one failure shape moved from a bool or a reason string,
 # each with arguments a call nothing was seeded for can take.
 MOVED_COMMANDS = {
-    "merge_abort_at": ("/main",),
-    "reset_hard_at": ("/main",),
-    "clean_at": ("/main",),
+    "merge_abort": (),
+    "reset_hard": (),
+    "clean": (),
     "fetch_branch": ("main",),
     "fetch_branch_at": ("/main", "main"),
     "worktree_force_remove_at": ("/main", "/main/wt"),
@@ -750,17 +750,17 @@ def test_the_main_checkout_reads_the_same_from_a_worktree_and_the_fake(worked, t
 # --- the planning allowlist's dirty-path scan's operation -----------------------
 
 
-def test_the_dirty_paths_at_a_checkout_read_the_same_from_a_real_repo_and_the_fake(
+def test_a_bound_checkout_s_dirty_paths_read_the_same_from_a_real_repo_and_the_fake(
         read_only_worked, where, tmp_path):
     path = read_only_worked if where == "top" else read_only_worked / "sub"
 
-    assert alike(Git(cwd=str(tmp_path)), "dirty_paths_at", str(path)) == [
+    assert alike(Git(cwd=str(tmp_path)).at(str(path)), "dirty_paths") == [
         "a.txt", "b.txt", ".orchestrator/x", "bin.dat", "sub/new.txt",
     ]
 
 
-def test_outside_a_repository_the_dirty_paths_at_it_are_git_s_error_line(tmp_path):
-    answer = Git(cwd=str(tmp_path)).dirty_paths_at(str(tmp_path))
+def test_outside_a_repository_the_dirty_paths_are_git_s_error_line(tmp_path):
+    answer = Git(cwd=str(tmp_path)).dirty_paths()
 
     assert answer.startswith("fatal: not a git repository")
 
@@ -903,19 +903,19 @@ def test_outside_a_repository_there_is_no_worktree_list(tmp_path):
     assert fails_alike(Git(cwd=str(tmp_path)), "worktree_list") is None
 
 
-def test_a_branch_at_another_checkout_reads_the_same_from_a_real_repo_and_the_fake(
+def test_the_branch_of_another_bound_checkout_reads_the_same_from_a_real_repo_and_the_fake(
         worked, tmp_path):
     wt = worktree_add(worked, tmp_path / "wt", "-b", "quick/7-bar")
 
-    assert alike(Git(cwd=str(worked)), "branch_at", str(wt)) == "quick/7-bar"
+    assert alike(Git(cwd=str(worked)).at(str(wt)), "current_branch") == "quick/7-bar"
 
 
-def test_a_detached_or_missing_checkout_has_no_branch_at(worked, tmp_path):
+def test_a_bound_detached_or_missing_checkout_has_no_current_branch(worked, tmp_path):
     run_git(worked, "checkout", "-q", "--detach")
     git = Git(cwd=str(tmp_path))
 
-    assert fails_alike(git, "branch_at", str(worked)) is None
-    assert fails_alike(git, "branch_at", str(tmp_path / "gone")) is None
+    assert fails_alike(git.at(str(worked)), "current_branch") is None
+    assert fails_alike(git.at(str(tmp_path / "gone")), "current_branch") is None
 
 
 def test_the_absolute_git_dir_at_a_worktree_reads_the_same_from_a_real_repo_and_the_fake(
@@ -925,6 +925,16 @@ def test_the_absolute_git_dir_at_a_worktree_reads_the_same_from_a_real_repo_and_
     assert alike(Git(cwd=str(tmp_path)), "absolute_git_dir_at", str(wt)) == \
         str((worked / ".git" / "worktrees" / "wt").resolve())
     assert fails_alike(Git(cwd=str(tmp_path)), "absolute_git_dir_at", str(tmp_path)) is None
+
+
+def test_a_bound_worktree_s_absolute_git_dir_reads_the_same_from_a_real_repo_and_the_fake(
+        worked, tmp_path):
+    wt = worktree_add(worked, tmp_path / "wt", "-b", "side")
+    git = Git(cwd=str(tmp_path))
+
+    assert alike(git.at(str(wt)), "absolute_git_dir") == \
+        str((worked / ".git" / "worktrees" / "wt").resolve())
+    assert fails_alike(git.at(str(tmp_path)), "absolute_git_dir") is None
 
 
 # --- the edit guard's operations ----------------------------------------------
@@ -1665,23 +1675,23 @@ def test_a_checkout_s_status_reads_the_same_from_a_real_repo_and_the_fake(landin
     (wt / "new.txt").write_text("new\n")
     git = Git(cwd=str(tmp_path))
 
-    assert alike(git, "status_at", str(main)) == ""
-    assert alike(git, "status_at", str(wt)) == " M b.txt\n?? new.txt\n"
+    assert alike(git.at(str(main)), "status") == ""
+    assert alike(git.at(str(wt)), "status") == " M b.txt\n?? new.txt\n"
 
 
 def test_a_checkout_s_short_head_reads_the_same_from_a_real_repo_and_the_fake(landing, tmp_path):
     main, _ = landing
     git = Git(cwd=str(tmp_path))
 
-    assert alike(git, "short_head_at", str(main)) == run_git(main, "rev-parse", "--short", "HEAD")
-    assert fails_alike(git, "short_head_at", str(tmp_path)) is None
+    assert alike(git.at(str(main)), "short_head") == run_git(main, "rev-parse", "--short", "HEAD")
+    assert fails_alike(git.at(str(tmp_path)), "short_head") is None
 
 
 def test_a_status_that_cannot_run_gives_git_s_status_and_stderr(tmp_path):
-    failed = Git().status_at(str(tmp_path))
+    failed = Git().at(str(tmp_path)).status()
 
     assert failed.code == 128 and failed.stderr.startswith("fatal: not a git repository")
-    assert FakeGit().status_at(str(tmp_path)) == GitFailure(1, "")
+    assert FakeGit().at(str(tmp_path)).status() == GitFailure(1, "")
 
 
 def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_the_fake(
@@ -1689,12 +1699,12 @@ def test_a_merge_in_progress_is_seen_and_aborted_the_same_from_a_real_repo_and_t
     main, _ = landing
     conflicted(landing)
     run_git_failing(main, "merge", "-q", TICKET)
-    git = Git()
+    git = Git().at(str(main))
 
-    assert alike(git, "merge_in_progress_at", str(main)) is True
-    assert alike(git, "merge_abort_at", str(main)) is None
-    assert fails_alike(git, "merge_in_progress_at", str(main)) is False
-    assert command_fails_alike(git, "merge_abort_at", str(main)).stderr.startswith("fatal: ")
+    assert alike(git, "merge_in_progress") is True
+    assert alike(git, "merge_abort") is None
+    assert fails_alike(git, "merge_in_progress") is False
+    assert command_fails_alike(git, "merge_abort").stderr.startswith("fatal: ")
 
 
 def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_from_both(
@@ -1703,12 +1713,12 @@ def test_a_hard_reset_and_a_clean_discard_tracked_then_untracked_work_the_same_f
     (wt / "b.txt").write_text("edited\n")
     (wt / "sub").mkdir()
     (wt / "sub" / "new.txt").write_text("new\n")
-    git = Git()
+    git = Git().at(str(wt))
 
-    assert alike(git, "reset_hard_at", str(wt)) is None
-    assert git.status_at(str(wt)) == "?? sub/\n"
-    assert alike(git, "clean_at", str(wt)) is None
-    assert git.status_at(str(wt)) == ""
+    assert alike(git, "reset_hard") is None
+    assert git.status() == "?? sub/\n"
+    assert alike(git, "clean") is None
+    assert git.status() == ""
 
 
 # --- branch sync's operations ----------------------------------------------------------
@@ -1733,7 +1743,7 @@ def test_a_conflicting_merge_fails_leaving_the_merge_in_progress(landing):
     git = Git().at(str(main))
     failed = git.merge_no_edit("refs/heads/" + TICKET)
 
-    assert failed.code == 1 and git.merge_in_progress_at(str(main)) is True
+    assert failed.code == 1 and git.merge_in_progress() is True
     assert tip(main, PARENT) == before
     assert FakeGit().at(str(main)).merge_no_edit("refs/heads/" + TICKET) == GitFailure(1, "")
 

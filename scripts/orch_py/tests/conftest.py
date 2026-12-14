@@ -1034,7 +1034,7 @@ def no_worktrees(root):
     holding no worktrees."""
     git = FakeGit(toplevel=str(root))
     git.seed("worktree_list", answer=[])
-    git.seed("branch_at", str(root), answer=TICKET_PARENT)
+    git.at(str(root)).seed("current_branch", answer=TICKET_PARENT)
     return git
 
 
@@ -1236,8 +1236,8 @@ class SideCheckouts:
         path = linked_worktree(self.tmp_path, self.tmp_path / ".orchestrator" / "checkouts" / name,
                                marker)
         self.worktrees.append(Worktree(path, branch))
-        self.git.seed("status_at", path, answer="")
-        self.git.seed("branch_at", path, answer=branch)
+        self.git.at(path).seed("status", answer="")
+        self.git.at(path).seed("current_branch", answer=branch)
         self.tip(branch, sha or sha_of(name))
         return path
 
@@ -1258,14 +1258,15 @@ class VerdictReadCounting(FakeGit):
     """FakeGit counting, at the git adapter's boundary, the reads a side
     checkout's finished verdict can make: record_reads, the config_regexp
     reads over the branch records' keys; base_reads, the config_value reads
-    of the base setting; and branch_ats. <records_unreadable> answers every
-    record read as an unreadable config does, the base setting still read.
-    Any test counting reads of the branch records uses its record_reads."""
+    of the base setting; and branch_reads, the current_branch reads of a
+    checkout bound with at. <records_unreadable> answers every record read as
+    an unreadable config does, the base setting still read. Any test counting
+    reads of the branch records uses its record_reads."""
 
     def __init__(self, *args, records_unreadable=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.records_unreadable = records_unreadable
-        self.record_reads = self.base_reads = self.branch_ats = 0
+        self.record_reads = self.base_reads = self.branch_reads = 0
 
     def config_regexp(self, scope, pattern):
         if re.search(pattern, branch_record_key("any", "base")):
@@ -1278,13 +1279,28 @@ class VerdictReadCounting(FakeGit):
         self.base_reads += key == "orchestrator.base"
         return super().config_value(key)
 
-    def branch_at(self, path):
-        self.branch_ats += 1
-        return super().branch_at(path)
+    def at(self, path):
+        return _BranchReadCounted(super().at(path), self)
 
     def reads(self):
-        """(record reads, base-setting reads, branch_at calls) so far."""
-        return self.record_reads, self.base_reads, self.branch_ats
+        """(record reads, base-setting reads, bound branch reads) so far."""
+        return self.record_reads, self.base_reads, self.branch_reads
+
+
+class _BranchReadCounted:
+    """<bound>, what VerdictReadCounting's at answered, each of its
+    current_branch reads counted in <counting>'s branch_reads."""
+
+    def __init__(self, bound, counting):
+        self._bound = bound
+        self._counting = counting
+
+    def __getattr__(self, name):
+        return getattr(self._bound, name)
+
+    def current_branch(self):
+        self._counting.branch_reads += 1
+        return self._bound.current_branch()
 
 
 def sha_of(name):

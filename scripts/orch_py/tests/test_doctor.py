@@ -70,7 +70,7 @@ def checkout_git(tmp_path, origin=ORIGIN, origin_head=None, exclude=EXCLUDED,
     if exclude is not None:
         (common / "info" / "exclude").write_text(exclude)
     git.seed("git_common_dir", answer=str(common))
-    git.seed("dirty_paths_at", str(tmp_path), answer=[])
+    git.at(str(tmp_path)).seed("dirty_paths", answer=[])
     git.seed("worktree_list", answer=[Worktree(str(tmp_path), "main")])
     return git
 
@@ -1927,7 +1927,7 @@ def dirty_git(tmp_path, answer):
     """checkout_git's checkout, git status answering <answer>: the dirty
     paths, or git's error line."""
     git = checkout_git(tmp_path)
-    git.seed("dirty_paths_at", str(tmp_path), answer=answer)
+    git.at(str(tmp_path)).seed("dirty_paths", answer=answer)
     return git
 
 
@@ -2191,9 +2191,9 @@ def test_a_dirty_tree_is_not_finished_and_one_git_cannot_read_is_warned_unchecke
     sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
     dirty = sides.add("dirty", "quick/40-dirty")
     sides.merged(seed, 80, "quick/40-dirty", sha_of("dirty"))
-    sides.git.seed("status_at", dirty, answer="?? new.txt\n")
+    sides.git.at(dirty).seed("status", answer="?? new.txt\n")
     broken = sides.add("broken", "quick/41-broken")
-    sides.git.seed("status_at", broken, answer=GitFailure(128, "fatal: index file corrupt\nmore"))
+    sides.git.at(broken).seed("status", answer=GitFailure(128, "fatal: index file corrupt\nmore"))
 
     run = orch_doctor(capsys, seed, tmp_path, "--env", git=sides.git)
 
