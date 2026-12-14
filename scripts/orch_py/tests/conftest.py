@@ -1120,6 +1120,17 @@ def hold_flow(path, **state):
     return write(state_file.parent, state_file.name, raw=json.dumps(state) + "\n")
 
 
+@pytest.fixture
+def handed_state(monkeypatch):
+    """The Review record module's own flow state read
+    (orch.review_record.flow_state_get_many) made to fail the test when
+    called, so a verb that classifies its review loop is proven to hand over
+    the state it read."""
+    def read(*_):
+        pytest.fail("the Review record module read flow state itself")
+    monkeypatch.setattr("orch.review_record.flow_state_get_many", read)
+
+
 def done_flow(path, slug):
     """A done flow named <slug> in the checkout at <path>, with a spec
     handoff."""

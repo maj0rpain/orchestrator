@@ -1,12 +1,14 @@
 """The review-record module's (orch.review_record) terminal-state read,
-flat-record fallback during a mid-redo transition, and redo-midway predicate."""
+review_terminal: its answer's word, detail and record, the lines and status
+derived from them, the flat-record fallback during a mid-redo transition and
+the flow state reads it makes; and the redo-midway predicate."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import hold_flow
-from orch.review_record import (redo_midway, review_flat_record_gone, review_terminal_record,
-                                review_terminal_state)
+from orch import review_record
+from orch.review_record import redo_midway, review_terminal
 
 MALFORMED = [
     "malformed",
@@ -34,23 +36,31 @@ MALFORMED = [
 ], ids=["iteration-0", "missing-before-budget", "missing-at-budget", "empty-section", "ready",
         "stop-bare", "stop-hyphen", "stop-em-dash", "stop-reason-below", "malformed",
         "crlf-ready", "crlf-stop-reason-below"])
-def test_review_terminal_state_classifies_each_record_state(tmp_path, i, budget, text, expected):
+def test_review_terminal_classifies_each_record_state(tmp_path, i, budget, text, expected):
     root = tmp_path / "repo"
     review = root / ".orchestrator" / "review"
     review.mkdir(parents=True)
+    flat = review / ("iteration-%02d.md" % int(i))
     if text is not None:
-        (review / ("iteration-%02d.md" % int(i))).write_text(text)
+        flat.write_text(text)
 
-    assert review_terminal_state(str(root), i, budget) == expected
+    terminal = review_terminal(str(root), i, budget)
+
+    assert (terminal.lines, terminal.status) == expected
+    assert terminal.record == ("" if i == "0" else str(flat))
 
 
-def test_review_terminal_state_reports_unreadable_review_directory(tmp_path):
+def test_review_terminal_answers_unreadable_for_a_review_directory_it_cannot_make(
+        tmp_path):
     root = tmp_path / "repo"
     (root / ".orchestrator").mkdir(parents=True)
     (root / ".orchestrator" / "review").write_text("not a directory\n")
+    message = "cannot create the review directory %s/.orchestrator/review" % root
 
-    assert review_terminal_state(str(root), "2", "5") == (
-        ["unreadable", "cannot create the review directory %s/.orchestrator/review" % root, ""], 1)
+    terminal = review_terminal(str(root), "2", "5")
+
+    assert (terminal.lines, terminal.status) == (["unreadable", message, ""], 1)
+    assert (terminal.word, terminal.detail, terminal.record) == ("unreadable", message, "")
 
 
 def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path):
@@ -60,17 +70,74 @@ def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path):
     retired.parent.mkdir(parents=True)
     retired.write_text("## Terminal state\nstop - CI is red\n")
 
-    assert review_terminal_record(str(root), "2") == str(retired)
-    assert review_terminal_state(str(root), "2", "5") == (["stop", "CI is red"], 0)
+    assert review_terminal(str(root), "2", "5") == ("stop", "CI is red", str(retired))
 
     flat = root / ".orchestrator" / "review" / "iteration-02.md"
     flat.write_text("## Terminal state\nready\n")
-    assert review_terminal_record(str(root), "2") == str(flat)
+    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
 
 
-@pytest.mark.parametrize("i", ["0", "x"])
-def test_an_iteration_not_above_zero_has_no_flat_record_to_be_gone(tmp_path, i):
-    assert review_flat_record_gone(str(tmp_path), i) is False
+@pytest.fixture
+def state_reads(monkeypatch):
+    """The Review record module's own flow state reads, counted: a list
+    that grows by one per read, each read delegated to the real one."""
+    reads = []
+    real = review_record.flow_state_get_many
+
+    def counted(*args):
+        reads.append(args)
+        return real(*args)
+    monkeypatch.setattr(review_record, "flow_state_get_many", counted)
+    return reads
+
+
+def test_a_state_handed_over_is_used_without_reading_flow_state(tmp_path, state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x", redo_count=0)
+    retired = root / ".orchestrator" / "review" / "pre-redo-1" / "iteration-02.md"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("## Terminal state\nready\n")
+    state = {"issue": "7", "slug": "x", "branch": "orch/7-x-redo-1", "redo_count": "1"}
+
+    assert review_terminal(str(root), "2", "5", state) == ("ready", "", str(retired))
+    assert state_reads == []
+
+
+def test_with_no_state_flow_state_is_read_once_when_the_flat_record_is_gone(tmp_path,
+                                                                            state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
+    retired = root / ".orchestrator" / "review" / "pre-redo-1" / "iteration-02.md"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("## Terminal state\nstopped\n")
+
+    assert review_terminal(str(root), "2", "5").record == str(retired)
+    assert len(state_reads) == 1
+
+
+def test_with_no_state_flow_state_is_not_read_while_the_flat_record_exists(tmp_path,
+                                                                          state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
+    flat = root / ".orchestrator" / "review" / "iteration-02.md"
+    flat.parent.mkdir(parents=True)
+    flat.write_text("## Terminal state\nready\n")
+
+    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
+    assert state_reads == []
+
+
+def test_a_failed_state_read_counts_as_no_redo_in_progress(tmp_path, state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root)
+    (root / ".orchestrator" / "state.json").write_text("[]\n")
+    retired = root / ".orchestrator" / "review" / "pre-redo-1" / "iteration-02.md"
+    retired.parent.mkdir(parents=True)
+    retired.write_text("## Terminal state\nready\n")
+    flat = root / ".orchestrator" / "review" / "iteration-02.md"
+
+    assert review_terminal(str(root), "2", "5") == ("pending", "", str(flat))
+    assert len(state_reads) == 1
 
 
 def test_a_redo_is_midway_while_the_branch_is_its_count_s_redo_name():

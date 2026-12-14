@@ -5,35 +5,33 @@ redo noun (orch.redo), so neither noun depends on the other through it.
 
 It holds the review loop's terminal-state read: an iteration's record path
 (review_record_path), the record's Terminal state section
-(review_record_terminal), the record the terminal state is read from, the
-flat one or, while a redo is half-finished, its retired copy under
-pre-redo-<n>/ (review_terminal_record), whether the flat record is gone
-(review_flat_record_gone), and the classification itself
-(review_terminal_state), messages included; and `review
-retire <n>`'s move of the iteration records aside into pre-redo-<n>/
-(review_retire), which a redo review makes, its <n> read in canonical form
-(canonical_number) where bash kept it as written. tests/test_review_record.py pins
-this classification by the golden review records of tests/review_terminal/,
-bash's answers while the bash noun stood, and tests/test_review_noun.py reads
-them through `review terminal`.
+(review_record_terminal), and the classification itself, review_terminal,
+messages included, one entry point answering a Terminal of its word, detail
+and the record it read - the flat one or, while a redo is half-finished,
+its retired copy under pre-redo-<n>/ - with the lines and exit status
+`review terminal` prints derived from them; and `review retire <n>`'s move
+of the iteration records aside into pre-redo-<n>/ (review_retire), which a
+redo review makes, its <n> read in canonical form (canonical_number) where
+bash kept it as written. tests/test_review_record.py pins this
+classification, and tests/test_review_noun.py reads it through `review
+terminal`. The review and redo nouns hand over the flow state they read;
+doctor's terminal-state check hands over none, and the classification reads
+the redo keys itself, only when the flat record is gone.
 
 Beside it: redo_midway, the predicate that says a redo is half-finished,
-which the terminal-state read and orch.redo's retire plan share; the budget
-fallback and its default of 5 (review_budget_fallback), which the review and
-redo nouns, doctor's budget check and status read; and review_terminal_report,
-the terminal-state check's classification doctor reads in process, a
-TerminalReport of its word, detail and record path.
+which the terminal-state read and orch.redo's retire plan share; and the
+budget fallback and its default of 5 (review_budget_fallback), which the
+review and redo nouns, doctor's budget check and status read.
 """
 from __future__ import annotations
 
 import fnmatch
 import os
-from typing import List, Mapping, NamedTuple, Optional, Tuple
+from typing import List, Mapping, NamedTuple, Optional
 
 from orch.branch import branch_name_redo
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, int_as_test_reads,
-                         is_positive_int, mkdir_p_or_die, move_files_aside, plain_number,
-                         read_raw, trim)
+                         mkdir_p_or_die, move_files_aside, plain_number, read_raw, trim)
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.handoff import section_body
 
@@ -98,15 +96,14 @@ def redo_midway(issue: str, slug: str, branch: str, redo_count: str) -> Optional
     return redo_count
 
 
-def review_terminal_record(root: str, i: str,
-                           state: Optional[Mapping[str, str]] = None) -> str:
+def _terminal_record(root: str, i: str, state: Optional[Mapping[str, str]]) -> str:
     """The path of the record iteration <i>'s terminal state is read from:
     the flat iteration-NN.md, or, when that is gone while a redo review is
     half-finished (redo_midway), the same record under
-    review/pre-redo-<redo_count>/ if it is there. A caller that already read
-    FALLBACK_KEYS hands them over as <state>; otherwise it reads state only
-    on that fallback, those keys in one read, a failed one counting as no
-    redo in progress. Dies as review_record_path does."""
+    review/pre-redo-<redo_count>/ if it is there. <state> holds the
+    FALLBACK_KEYS a caller already read; when None, state is read only on
+    that fallback, those keys in one read, a failed one counting as no redo
+    in progress. Dies as review_record_path does."""
     flat = review_record_path(root, i)
     if not os.path.exists(flat):
         if state is None:
@@ -120,25 +117,39 @@ def review_terminal_record(root: str, i: str,
     return flat
 
 
-def review_flat_record_gone(root: str, i: str) -> bool:
-    """Whether iteration <i> is an integer above 0 and its flat
-    iteration-NN.md is gone - the one state in which review_terminal_record
-    looks past it (redo_midway)."""
-    if not is_positive_int(i):
-        return False
-    flat, _, died = capture(lambda: review_record_path(root, i))
-    return not died and not os.path.exists(flat)
+class Terminal(NamedTuple):
+    """review_terminal's answer. <word> is the classification: ready, stop,
+    none, pending, interrupted, malformed or unreadable. <detail> is the
+    lines after it, joined with newlines, its trailing newlines stripped:
+    the stop reason and the lines below it, the expected-shape line for
+    malformed, review_record_path's own message for unreadable, "" otherwise.
+    <record> is the path of the record the classification looked at, the
+    flat one or a half-finished redo's retired copy, whether or not a file
+    is there; "" for none and unreadable, which look at no path."""
+
+    word: str
+    detail: str
+    record: str
+
+    @property
+    def lines(self) -> List[str]:
+        """The answer as `review terminal` prints it: the word, then the
+        detail's lines - and, for unreadable alone, the blank line bash's
+        kept newline gave, added here and nowhere else."""
+        lines = [self.word] + (self.detail.split("\n") if self.detail else [])
+        return (lines + [""]) if self.word == "unreadable" else lines
+
+    @property
+    def status(self) -> int:
+        """`review terminal`'s exit status: 0 for ready and stop, else 1."""
+        return 0 if self.word in ("ready", "stop") else 1
 
 
-def review_terminal_state(root: str, i: str, budget: str,
-                          state: Optional[Mapping[str, str]] = None) -> Tuple[List[str], int]:
-    """The review loop's last iteration, <i>, classified against <budget>,
-    as bash's review_terminal_state was, its bash copy gone: (its lines, its
-    status). The first line is
-    the classification word: ready or stop (status 0), or none, pending,
-    interrupted, malformed or unreadable (status 1). For stop the recorded
-    reason follows, for malformed the expected-shape line, and for
-    unreadable review_record_path's own message.
+def review_terminal(root: str, i: str, budget: str,
+                    state: Optional[Mapping[str, str]] = None) -> Terminal:
+    """The review loop's last iteration, <i>, classified against <budget>
+    as the bash classifier did, its bash copy gone: a Terminal of its word,
+    detail and the record it read.
 
     The section is read as markdown is written: blank lines under the heading
     are skipped, the first line is trimmed, and `stop` may carry its reason
@@ -146,29 +157,29 @@ def review_terminal_state(root: str, i: str, budget: str,
     non-empty section is malformed. A missing or empty record is pending
     short of the budget and interrupted once it is spent. While a redo review
     is half-finished and the flat record is gone, the record is read from
-    pre-redo-<redo_count>/ (review_terminal_record), <state> its keys when
-    the caller read them."""
+    pre-redo-<redo_count>/. <state> is the FALLBACK_KEYS the caller already
+    read, or None, and then they are read here at most once, only when the
+    flat record is gone."""
     if int_as_test_reads(i) == 0:
-        return ["none"], 1
-    path, err, died = capture(lambda: review_terminal_record(root, i, state))
+        return Terminal("none", "", "")
+    path, err, died = capture(lambda: _terminal_record(root, i, state))
     if died:
-        # The detail is review_record_path's own last orch: line, its
-        # newline kept, so a blank line follows.
-        return ["unreadable"] + err.rpartition("orch: ")[2].split("\n"), 1
+        # review_record_path's own last orch: line.
+        return Terminal("unreadable", err.rpartition("orch: ")[2].rstrip("\n"), "")
     # A loop can stop short of its budget, so a recorded terminal state is
     # read whatever the iteration; only its absence depends on the budget.
     sec = review_record_terminal(path)
     if sec is None:
         n, budget_n = int_as_test_reads(i), int_as_test_reads(budget)
         pending = n is not None and budget_n is not None and n < budget_n
-        return ["pending" if pending else "interrupted"], 1
+        return Terminal("pending" if pending else "interrupted", "", path)
     # The section from its first line holding more than spaces and tabs on.
     lines = sec.split("\n")
     start = next(k for k, line in enumerate(lines) if line.strip(" \t"))
     first_raw, _, rest = "\n".join(lines[start:]).rstrip("\n").partition("\n")
     first = trim(first_raw)
     if first == "ready":
-        return ["ready"], 0
+        return Terminal("ready", "", path)
     if first.startswith("stop"):
         after = trim(first[len("stop"):])
         sep = next((s for s in STOP_SEPARATORS if after.startswith(s)), "")
@@ -176,8 +187,8 @@ def review_terminal_state(root: str, i: str, budget: str,
         # (`stopped`, `stop CI failed`) falls through to malformed.
         if not after or sep:
             reason = trim(after[len(sep):])
-            return ["stop"] + ([reason] if reason else []) + (rest.split("\n") if rest else []), 0
-    return ["malformed", MALFORMED_SHAPE], 1
+            return Terminal("stop", "\n".join(part for part in (reason, rest) if part), path)
+    return Terminal("malformed", MALFORMED_SHAPE, path)
 
 
 def review_retire(root: str, n: str) -> str:
@@ -214,32 +225,3 @@ def review_budget_fallback(raw: str) -> str:
     empty or not a plain number - as bash's review_budget_fallback was, the
     bash copy gone. Doctor's budget check reads it too."""
     return raw if plain_number(raw) else DEFAULT_BUDGET
-
-
-class TerminalReport(NamedTuple):
-    """review_terminal_report's answer: <word>, the classification (ready,
-    stop, none, pending, interrupted, malformed or unreadable); <detail>,
-    the lines after it joined with newlines, its trailing newlines stripped,
-    so the unreadable answer's blank tail is dropped here, once; and
-    <record>, the path of the record the malformed remedy names, "" for
-    every other word."""
-
-    word: str
-    detail: str
-    record: str
-
-
-def review_terminal_report(root: str, i: str, budget: str) -> TerminalReport:
-    """What doctor's terminal-state check reads for the checkout at <root>,
-    handed the iteration <i> and budget <budget> it already read:
-    review_terminal_state's classification as a TerminalReport. Flow state
-    is read once, and only when the flat record is gone, for the retired
-    record of a half-finished redo."""
-    state = None
-    if review_flat_record_gone(root, i):
-        # A failed read counts as no redo in progress, and is not made again.
-        state = flow_state_get_many(flow_state_file(root), FALLBACK_KEYS) or {}
-    lines, _ = review_terminal_state(root, i, budget, state)
-    word = lines[0]
-    record = review_terminal_record(root, i, state) if word == "malformed" else ""
-    return TerminalReport(word, "\n".join(lines[1:]).rstrip("\n"), record)
