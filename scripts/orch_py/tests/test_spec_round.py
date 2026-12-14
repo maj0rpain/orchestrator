@@ -146,7 +146,7 @@ def test_ticket_numbers_lists_each_ticket_file_in_name_order(tmp_path):
     assert Round(str(tmp_path)).ticket_numbers() == ["10", "2"]
 
 
-# --- the round's local tail-------------------------------------------------------
+# --- the round's local tail -------------------------------------------------------
 
 
 def applying_over_waiting(directory):
