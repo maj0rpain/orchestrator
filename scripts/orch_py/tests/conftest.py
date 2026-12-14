@@ -33,8 +33,8 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
-                  spec_review, ticket_worktree, verification)
+from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review,
+                  review_pass, spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
 from orch.gh import parse_comments
@@ -256,15 +256,21 @@ def root(tmp_path):
     return path
 
 
-@pytest.fixture
-def elsewhere(tmp_path, monkeypatch):
-    """The process's directory, for a verb handed a checkout root apart from
-    it: a repository of its own, with no origin and an unborn branch
-    recording no base."""
+def move_elsewhere(tmp_path, monkeypatch):
+    """The process moved into <tmp_path>/elsewhere, for a verb handed a
+    checkout root apart from it: a repository of its own, with no origin and
+    an unborn branch recording no base. A test whose setup must run first
+    calls it after that setup: the directory."""
     path = tmp_path / "elsewhere"
     git_repo(path)
     monkeypatch.chdir(path)
     return path
+
+
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """The process's directory, moved there as move_elsewhere moves it."""
+    return move_elsewhere(tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -1536,6 +1542,13 @@ def outcome(capsys, call):
         code = died.code
     out, err = capsys.readouterr()
     return (0 if code is None else code), out, err
+
+
+def orch_from_elsewhere(capsys, seed, root, *argv):
+    """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
+    running where the process runs: (exit code, stdout, stderr)."""
+    return outcome(capsys, lambda: branch.run(
+        list(argv), str(root), gh=fake(seed), git=Git(), env={}))
 
 
 def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):

@@ -16,7 +16,8 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, VerdictReadCounting, commit_of, committed,
                       copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
-                      origin_main_clone, outcome, record_base, run_git, state_json, tip)
+                      orch_from_elsewhere, origin_main_clone, outcome, record_base, run_git,
+                      state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
@@ -283,13 +284,6 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
     assert "would be overwritten" in err and "docs/agents/notes.md" in err
     assert repo_facts(root, "quick/7-x") == ("none", "<unset>", "main", "")
     assert (root / "docs" / "agents" / "notes.md").read_text() == "one\nmine\n"
-
-
-def orch_from_elsewhere(capsys, seed, root, *argv):
-    """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
-    running where the process runs: (exit code, stdout, stderr)."""
-    return outcome(capsys, lambda: module.run(
-        list(argv), str(root), gh=fake(seed), git=Git(), env={}))
 
 
 def test_off_from_another_directory_forks_in_the_handed_checkout(

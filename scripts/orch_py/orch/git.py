@@ -12,6 +12,8 @@ Each operation is named for what its callers need, as the gh adapter's are
   is_ancestor, ancestry, file_commits, first_parent_file_commits,
   file_commits_oldest_first, newest_file_commit, newest_lines_commit,
   blame_last_seen, origin_head_branch and is_branch_name;
+- branch create's and off's fork, branch sync's merge and side-checkout
+  add: fetch_branch too;
 - the verification noun: tree_state, text_hash, config_value and
   main_checkout;
 - the git exclude writer (orch.common), the clone's orchestrator directory
@@ -20,6 +22,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - the checkout scan (orch.checkout), side-checkout add and teardown
   (orch.side_checkout) and a review pass: worktree_list, current_branch,
   absolute_git_dir, worktree_add_detached and worktree_remove;
+- the ticket worktree's teardown and add's rollback
+  (orch.ticket_worktree): worktree_remove too;
 - the edit guard (orch.hooks.guard): guard_probe and bare - whether a path
   is inside a git dir, whether the repo is bare;
 - the gh adapter's claims: push, empty_commit, push_new_ref, fetch_prune and

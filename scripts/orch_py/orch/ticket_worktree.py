@@ -286,15 +286,15 @@ def remove(args: List[str], git, root: str) -> None:
     is no worktree and exiting 1 when either removal step fails. Every read
     and command runs through the adapter bound at <root>."""
     n, unmerged = ticket_unmerged_args(args, REMOVE_USAGE)
-    git = git.at(root)
+    checkout = git.at(root)
     # Only that a worktree or git's record of one exists is required here:
     # its branch cannot be read, while a rebase leaves HEAD detached, until
     # the teardown has aborted the rebase. A record with something else at
     # its path is the teardown's refusal to make.
     n = ticket_worktree_number(n)
-    facts = ticket_facts(git, root, n)
+    facts = ticket_facts(checkout, root, n)
     ticket_facts_require_worktree(facts, WORKTREE, GONE, OCCUPIED)
-    if ticket_worktree_teardown(git, facts, unmerged=unmerged) != 0:
+    if ticket_worktree_teardown(checkout, facts, unmerged=unmerged) != 0:
         sys.exit(1)
 
 

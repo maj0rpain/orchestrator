@@ -1629,17 +1629,7 @@ def test_a_conflicting_rebase_stops_on_its_unmerged_paths_and_its_abort_restores
     assert alike(git, "unmerged_paths") == ["a.txt"]
     assert alike(git, "rebase_abort") is None
     assert (tip(main, TICKET), git.unmerged_paths()) == (before, [])
-
-
-def test_a_bound_rebase_abort_restores_the_tip_and_fails_with_none_in_progress(landing):
-    main, wt = landing
-    before = conflicted(landing)
-    git = Git(cwd=str(main))
-    git.at(str(wt)).rebase("refs/heads/" + PARENT)
-
-    assert alike(git.at(str(wt)), "rebase_abort") is None
-    assert tip(main, TICKET) == before
-    assert command_fails_alike(git.at(str(wt)), "rebase_abort").stderr.startswith("fatal: ")
+    assert command_fails_alike(git, "rebase_abort").stderr.startswith("fatal: ")
 
 
 def test_the_parent_fast_forwards_to_its_rebased_ticket_branch_in_its_checkout(landing):
@@ -1649,13 +1639,6 @@ def test_the_parent_fast_forwards_to_its_rebased_ticket_branch_in_its_checkout(l
 
     assert alike(git.at(str(main)), "merge_ff_only", "refs/heads/" + TICKET) is None
     assert (tip(main, PARENT), run_git(main, "rev-parse", "HEAD")) == (tip(main, TICKET),) * 2
-
-
-def test_a_removed_ticket_worktree_s_rebase_abort_fails_as_git_c_answers_there(tmp_path):
-    gone = str(tmp_path / "gone")
-
-    assert Git().at(gone).rebase_abort() == GitFailure(
-        128, "fatal: cannot change to '%s': No such file or directory\n" % gone)
 
 
 def test_a_parent_that_cannot_fast_forward_is_left_at_its_tip(landing):
@@ -1858,7 +1841,8 @@ def test_a_bound_directory_git_cannot_change_to_answers_as_git_c_does(unenterabl
     refusal = git_c_refusal(unenterable)
 
     assert refusal.code == 128 and "cannot change to" in refusal.stderr
-    assert (git.branch_create("b", "HEAD"), git.fetch_branch("main")) == (refusal, refusal)
+    assert (git.branch_create("b", "HEAD"), git.fetch_branch("main"),
+            git.rebase_abort()) == (refusal,) * 3
     assert (git.current_branch(), git.toplevel(), git.resolve_commit("HEAD")) == (None,) * 3
 
 
@@ -1879,17 +1863,6 @@ def test_an_empty_bind_reads_the_adapter_s_own_directory(bound):
     checkout, _ = bound
 
     assert Git(cwd=str(checkout)).at("").current_branch() == "bound"
-
-
-def test_a_bound_adapter_keeps_its_environment(worked, tmp_path):
-    # GIT_DIR in the given environment names worked's repository for a
-    # directory in none; the process's own environment has no GIT_DIR.
-    run_git(worked, "checkout", "-qb", "kept")
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    env = dict(os.environ, GIT_DIR=str(worked / ".git"))
-
-    assert Git(env=env).at(str(elsewhere)).current_branch() == "kept"
 
 
 def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_top(bound):

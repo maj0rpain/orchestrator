@@ -23,9 +23,9 @@ from pathlib import Path
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET7,
-                      TICKET_PARENT, added, committed, conflicting, died_of, fake, git_repo,
-                      has_branch, hold_flow, mid_rebase, orch_tw, rebasing, run_git, tip, write,
-                      wt_path)
+                      TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
+                      hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing, run_git, tip,
+                      write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeGh
@@ -744,14 +744,6 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
 # --- a verb handed a checkout from another repository's directory ----------------
 
 
-def moved_away(tmp_path, monkeypatch):
-    """The process moved into a repository of its own, apart from the
-    checkout root a verb is handed."""
-    path = tmp_path / "elsewhere"
-    git_repo(path)
-    monkeypatch.chdir(path)
-
-
 def orch_ticket_at(root, seed, *argv):
     """`orch.sh ticket <argv>` in-process, handed the checkout root <root>
     whatever the process's directory, on <seed>'s store: its exit code."""
@@ -762,7 +754,7 @@ def test_merge_from_another_repository_s_directory_lands_the_handed_checkout_s_t
         ticket_repo, seed, capsys, tmp_path, monkeypatch):
     work(added(capsys), "ticket.txt", "one")
     work(ticket_repo, "other.txt", "landed-first")
-    moved_away(tmp_path, monkeypatch)
+    move_elsewhere(tmp_path, monkeypatch)
 
     assert orch_ticket_at(ticket_repo, seed, "merge", "7") == 0
 
@@ -776,7 +768,7 @@ def test_close_from_another_repository_s_directory_closes_the_handed_checkout_s_
     seed.issue(7, "open")
     work(added(capsys), "ticket.txt", "one")
     merged(seed, capsys, 7)
-    moved_away(tmp_path, monkeypatch)
+    move_elsewhere(tmp_path, monkeypatch)
 
     assert orch_ticket_at(ticket_repo, seed, "close", "7") == 0
 
@@ -788,7 +780,7 @@ def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkou
     reclaim_setup(ticket_repo, seed, capsys, 1)
     report(ticket_repo, 7)
     merged(seed, capsys, 7)
-    moved_away(tmp_path, monkeypatch)
+    move_elsewhere(tmp_path, monkeypatch)
 
     assert orch_ticket_at(ticket_repo, seed, "reclaim", str(SPEC)) == 0
 

@@ -13,8 +13,9 @@ import json
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
-                      committed, done_flow, git_repo, hold_flow, labels_doc, orch_review_pass,
-                      run_git, side_checkout, snapshot, state_json, write_labels_doc)
+                      committed, done_flow, fake, git_repo, hold_flow, labels_doc,
+                      orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
+                      write_labels_doc)
 from orch import init
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
@@ -405,6 +406,23 @@ def test_an_exclude_file_s_lines_are_kept_and_its_last_line_ended_first(
     (fresh / ".scratch").mkdir()
     (fresh / ".scratch" / "plan.md").write_text("plan\n")
     assert run_git(fresh, "status", "--porcelain") == ""
+
+
+# --- from another process directory -------------------------------------------
+
+
+def test_init_from_another_directory_seeds_and_excludes_in_the_handed_checkout(
+        fresh, seed, capsys, elsewhere):
+    # The process's repository sets no base and has no origin, so a read
+    # there would seed main and write its own exclude file.
+    run_git(fresh, "config", "orchestrator.base", "uat")
+    before = exclude_of(fresh).read_text()
+
+    assert outcome(capsys, lambda: init.run(
+        ["feat"], str(fresh), gh=fake(seed), git=Git(), env=dict(CLAUDE_DETECTED),
+        clock=lambda: PINNED_CLOCK)) == (0, "feat\n", "")
+    assert (json.loads(state_json(fresh).read_text())["base"], exclude_of(fresh).read_text()) == (
+        "uat", before + ".orchestrator/\n.scratch/\n")
 
 
 # --- failures ------------------------------------------------------------------

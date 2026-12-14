@@ -179,19 +179,23 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     last iteration the dead run's reviewer reports are cleared and `rerun
     <i>` printed; with a record, the iteration finished, and `next`
     (pending) or `terminate` (interrupted) is printed. `iteration` and
-    `budget` are never written. A failed clear dies naming the report."""
+    `budget` are never written. A failed clear dies naming the report.
+    Every git read and command runs through the adapter bound at the
+    checkout root once, here, wherever the process runs: the branch, the
+    branch record and the discard."""
     if args:
         die("usage: orch.sh review resume")
+    checkout = call.git.at(call.root)
     state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
     i = state["iteration"]
     lines, _ = review_terminal_state(call.root, i, review_budget_fallback(state["budget"]), state)
     word = lines[0]
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
-    branch = checkout_branch_or_rebasing(call.git, call.root)
+    branch = checkout_branch_or_rebasing(checkout, call.root)
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
-    discard_own_branch_work(call.git, call.root, call.env, "review resume", branch,
+    discard_own_branch_work(checkout, call.root, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
     path = review_record_path(call.root, i)
     if not os.path.isfile(path):
