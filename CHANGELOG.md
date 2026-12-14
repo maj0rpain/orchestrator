@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.232
+
+The Autopilot session module holds each Limit pause kind as one `LimitPause` value - its file, the hour cap on a GitHub or early GitHub pause, and the wording and stream of the line naming it - so the cap is stated once and no caller pairs a pause file with the wrong cap. Nothing a user sees changes.
+
 ## 7.3.231
 
 The gh adapter's issue and PR listings and its state, labels and body reads
