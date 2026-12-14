@@ -34,19 +34,18 @@ the paste guards arm on its "; it is saved in <path>/view.md" tail - or,
 with --unattended, in a tail of its own they never arm on. check --tickets
 validates the round's tickets.md the same way (orch/spec_review_tickets.py),
 reading no GitHub; with @@ none-affected it removes any earlier view.md and
-saves none. apply applies a round's answer and publishes it: its arguments
-are parsed and checked here, and the machinery it calls - the answer, the
-edits, the changelog, --resume and the order of the GitHub writes - is
-orch/spec_review_apply.py's, each made through orch/spec_round.py's Round,
-which saves the answer and records each write in applied.log.
+saves none. apply applies a round's answer and publishes it: run() hands it
+to orch/spec_review_apply.py, the verb whole - its arguments and their checks,
+the answer, the edits, the changelog, --resume and the order of the GitHub
+writes - each write made through orch/spec_round.py's Round, which saves the
+answer and records each write in applied.log.
 """
 from __future__ import annotations
 
 import os
-import re
 import sys
 import time
-from typing import Callable, List, Mapping, Optional, Sequence, Tuple
+from typing import Callable, List, Mapping, Optional, Sequence
 
 from orch import spec_review_apply, spec_round
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
@@ -536,137 +535,6 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
                    unattended, env)
 
 
-APPLY_USAGE = (
-    "usage: orch.sh spec-review apply <dir> <answer> --round <k>/<n> [--reasons <file>]"
-    " [--tickets <answer> [--ticket-reasons <file>]] [--issue <n>] [--unattended]"
-    " [--host-fallbacks <file>] | orch.sh spec-review apply <dir> --resume --round <k>/<n>")
-
-# apply's options that take a value, each with the ApplyOptions attribute it
-# sets.
-APPLY_VALUE_OPTIONS = {"--round": "round", "--reasons": "reasons", "--issue": "issue",
-                       "--host-fallbacks": "hosts_file", "--tickets": "ticket_answer",
-                       "--ticket-reasons": "ticket_reasons"}
-
-
-class ApplyOptions:
-    """apply's parsed arguments: <saved> the ones the saved answer keeps, in
-    the order given."""
-
-    def __init__(self) -> None:
-        self.directory = self.answer = self.round = self.reasons = self.issue = ""
-        self.hosts_file = self.ticket_answer = self.ticket_reasons = ""
-        self.have_answer = self.unattended = False
-        self.saved: List[str] = []
-
-
-def _apply_parse(args: List[str]) -> ApplyOptions:
-    options = ApplyOptions()
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        if arg in APPLY_VALUE_OPTIONS:
-            if i + 1 >= len(args) or not args[i + 1]:
-                die("%s needs a value (%s)" % (arg, APPLY_USAGE))
-            value = args[i + 1]
-            options.saved += [arg, value]
-            setattr(options, APPLY_VALUE_OPTIONS[arg], value)
-            i += 2
-            continue
-        if arg == "--unattended":
-            options.unattended = True
-            options.saved.append(arg)
-            i += 1
-            continue
-        # An override answer may begin with -, as -4: before <dir> any leading
-        # dash makes an unknown option, after it only a double one - one dash
-        # is stripped first, so a single dash starts the answer.
-        option_like = arg if not options.directory else (arg[1:] if arg.startswith("-") else arg)
-        if option_like.startswith("-"):
-            die("unknown option: %s (%s)" % (arg, APPLY_USAGE))
-        if not options.directory:
-            options.directory = arg
-        elif not options.have_answer:
-            options.answer, options.have_answer = arg, True
-            options.saved.append(arg)
-        else:
-            die(APPLY_USAGE)
-        i += 1
-    return options
-
-
-def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
-    """`apply <dir> --resume --round <k>/<n>`'s arguments, after their own
-    checks: the round directory the saved answer resolves, the --round value
-    given, and the arguments the dead apply saved."""
-    directory = round_arg = ""
-    i = 0
-    while i < len(given):
-        arg = given[i]
-        if arg == "--round":
-            if i + 1 >= len(given) or not given[i + 1]:
-                die("--round needs a value (%s)" % APPLY_USAGE)
-            round_arg = given[i + 1]
-            i += 2
-        elif arg.startswith("-"):
-            die("--resume takes only <dir> and --round <k>/<n>, got: %s (%s)"
-                % (arg, APPLY_USAGE))
-        else:
-            if directory:
-                die(APPLY_USAGE)
-            directory = arg
-            i += 1
-    if not directory or not round_arg:
-        die(APPLY_USAGE)
-    directory, saved = spec_review_apply.saved_answer(directory)
-    return directory, round_arg, saved
-
-
-def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, str],
-          root: str) -> int:
-    """`spec-review apply <dir> <answer> --round <k>/<n> [--reasons <file>]
-    [--tickets <answer> [--ticket-reasons <file>]] [--issue <n>]
-    [--unattended] [--host-fallbacks <file>]`, or `spec-review apply <dir>
-    --resume --round <k>/<n>`: its exit code, 3 for the ticket pause. <gh_of>
-    answers the run's one gh adapter, made at its first call. The arguments
-    are checked here; the run is orch/spec_review_apply.py's apply_answer."""
-    resume = "--resume" in argv
-    given = [arg for arg in argv if arg != "--resume"]
-    resumed_round = ""
-    if resume:
-        resumed_dir, resumed_round, saved = _apply_resume_args(given)
-        given = [resumed_dir] + saved
-    options = _apply_parse(given)
-    if resume and resumed_round != options.round:
-        die("--resume --round %s: the saved answer in %s is for round %s"
-            % (resumed_round, resumed_dir, options.round))
-    if not options.directory or not options.have_answer:
-        die(APPLY_USAGE)
-    if not options.round:
-        die("--round <k>/<n> is required (%s)" % APPLY_USAGE)
-    spec_round.count_parse(options.round)
-    issue = options.issue
-    if issue and not plain_number(issue):
-        die("--issue must be a plain issue number, got: " + issue)
-    if issue:
-        # Written back: apply_answer reads options.issue again.
-        options.issue = issue = canonical_number(issue)
-    ticket_answer = options.ticket_answer
-    if ticket_answer not in ("", "recommended", "all", "none", "retire") and re.search(
-            r"[^0-9, ]", ticket_answer):
-        die("--tickets wants recommended, all, none, retire or a list such as 1, 3, got: "
-            + ticket_answer)
-    if options.ticket_reasons and not ticket_answer:
-        die("--ticket-reasons goes with --tickets: it holds the ticket answer's decline reasons")
-    if options.unattended:
-        if not issue:
-            die("--unattended needs --issue: an unattended spec review is a standalone one")
-        if options.answer != "recommended":
-            die("--unattended takes only the answer recommended, got: " + options.answer)
-        if ticket_answer not in ("", "recommended"):
-            die("--unattended takes only --tickets recommended, got: " + ticket_answer)
-    return spec_review_apply.apply_answer(options, resume, gh_of, git, env, root)
-
-
 def run(
     argv: List[str],
     root: str,
@@ -690,7 +558,7 @@ def run(
     # whose plan handoff may be read from a comment.
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "apply":
-        return apply(argv[1:], gh_of, git, env, root)
+        return spec_review_apply.apply(argv[1:], gh_of, git, env, root)
     if op == "check":
         return check(argv[1:], env)
     if op == "wait":

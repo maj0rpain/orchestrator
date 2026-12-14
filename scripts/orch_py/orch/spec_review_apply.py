@@ -1,7 +1,9 @@
-"""The machinery the spec-review noun's apply verb calls, the way
-orch/spec_review_batch.py and orch/spec_review_tickets.py serve the noun:
-the verb itself - its entry, usage line and argument parse - is
-orch/spec_review.py's. Here a round's answer is applied, the tickets
+"""The spec-review noun's apply verb, whole: its one entry, apply(), which
+orch/spec_review.py's run dispatches to as it does check, wait and prompt,
+and behind it the usage line, the one option table, the options record, the
+argument parse and checks, --resume's re-parse and saved-answer read, and the
+run, served by orch/spec_review_batch.py and orch/spec_review_tickets.py as
+the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
@@ -40,12 +42,13 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Callable, Dict, List, Mapping, Tuple
+from typing import Callable, Dict, List, Mapping, NamedTuple, Tuple
 
 from orch import ticket
 from orch.autopilot_session import autopilot_active
-from orch.common import (capture, copy_or_die, die, err_line, lines_of, read_existing_or_die,
-                         read_raw, stdout_write, text_file_write)
+from orch.common import (canonical_number, capture, copy_or_die, die, err_line, lines_of,
+                         plain_number, read_existing_or_die, read_raw, stdout_write,
+                         text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
@@ -55,11 +58,50 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decl
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
 from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_COMPLETE, Round,
-                             RoundState, label_changelog, label_retire)
+                             RoundState, count_parse, label_changelog, label_retire)
 
-# The value options of apply (orch/spec_review.py's APPLY_VALUE_OPTIONS)
-# whose value is a file the saved answer copies into the round directory.
-FILE_OPTIONS = ("--reasons", "--ticket-reasons", "--host-fallbacks")
+_USAGE = (
+    "usage: orch.sh spec-review apply <dir> <answer> --round <k>/<n> [--reasons <file>]"
+    " [--tickets <answer> [--ticket-reasons <file>]] [--issue <n>] [--unattended]"
+    " [--host-fallbacks <file>] | orch.sh spec-review apply <dir> --resume --round <k>/<n>")
+
+
+class _ValueOption(NamedTuple):
+    """A value option's row: the _Options attribute it sets, and whether its
+    value is a file the saved answer copies into the round directory."""
+    attribute: str
+    file: bool
+
+
+# apply's options that take a value, each declared once.
+_VALUE_OPTIONS = {
+    "--round": _ValueOption("round", file=False),
+    "--reasons": _ValueOption("reasons", file=True),
+    "--issue": _ValueOption("issue", file=False),
+    "--host-fallbacks": _ValueOption("hosts_file", file=True),
+    "--tickets": _ValueOption("ticket_answer", file=False),
+    "--ticket-reasons": _ValueOption("ticket_reasons", file=True),
+}
+
+# The value options the saved answer copies (Round.save_answer).
+_FILE_OPTIONS = tuple(name for name, row in _VALUE_OPTIONS.items() if row.file)
+
+
+class _Options(NamedTuple):
+    """apply's arguments: <saved> the ones the saved answer keeps, in the
+    order given. The parse fills them as given; the checks return them
+    finished, the issue canonical."""
+    directory: str
+    answer: str
+    have_answer: bool
+    unattended: bool
+    saved: List[str]
+    round: str
+    reasons: str
+    issue: str
+    hosts_file: str
+    ticket_answer: str
+    ticket_reasons: str
 
 
 def local_write(path: str, text: str) -> None:
@@ -143,18 +185,119 @@ def changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool,
     return out.rstrip("\n")
 
 
-def saved_answer(directory: str) -> Tuple[str, List[str]]:
-    """`apply <dir> --resume`'s round directory, its trailing slash dropped,
-    and the answer the dead apply saved in it; dies when it holds no apply
-    to resume."""
+def _parse(args: List[str]) -> _Options:
+    """apply's arguments as given, refusing a missing value, an unknown
+    option and a third positional argument."""
+    values = {row.attribute: "" for row in _VALUE_OPTIONS.values()}
+    directory = answer = ""
+    have_answer = unattended = False
+    saved: List[str] = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in _VALUE_OPTIONS:
+            if i + 1 >= len(args) or not args[i + 1]:
+                die("%s needs a value (%s)" % (arg, _USAGE))
+            value = args[i + 1]
+            saved += [arg, value]
+            values[_VALUE_OPTIONS[arg].attribute] = value
+            i += 2
+            continue
+        if arg == "--unattended":
+            unattended = True
+            saved.append(arg)
+            i += 1
+            continue
+        # An override answer may begin with -, as -4: before <dir> any leading
+        # dash makes an unknown option, after it only a double one - one dash
+        # is stripped first, so a single dash starts the answer.
+        option_like = arg if not directory else (arg[1:] if arg.startswith("-") else arg)
+        if option_like.startswith("-"):
+            die("unknown option: %s (%s)" % (arg, _USAGE))
+        if not directory:
+            directory = arg
+        elif not have_answer:
+            answer, have_answer = arg, True
+            saved.append(arg)
+        else:
+            die(_USAGE)
+        i += 1
+    return _Options(directory=directory, answer=answer, have_answer=have_answer,
+                    unattended=unattended, saved=saved, **values)
+
+
+def _checked(options: _Options) -> _Options:
+    """<options> checked, in order, and returned finished: the issue, when
+    given, canonical."""
+    if not options.directory or not options.have_answer:
+        die(_USAGE)
+    if not options.round:
+        die("--round <k>/<n> is required (%s)" % _USAGE)
+    count_parse(options.round)
+    issue = options.issue
+    if issue and not plain_number(issue):
+        die("--issue must be a plain issue number, got: " + issue)
+    if issue:
+        issue = canonical_number(issue)
+    ticket_answer = options.ticket_answer
+    if ticket_answer not in ("", "recommended", "all", "none", "retire") and re.search(
+            r"[^0-9, ]", ticket_answer):
+        die("--tickets wants recommended, all, none, retire or a list such as 1, 3, got: "
+            + ticket_answer)
+    if options.ticket_reasons and not ticket_answer:
+        die("--ticket-reasons goes with --tickets: it holds the ticket answer's decline reasons")
+    if options.unattended:
+        if not issue:
+            die("--unattended needs --issue: an unattended spec review is a standalone one")
+        if options.answer != "recommended":
+            die("--unattended takes only the answer recommended, got: " + options.answer)
+        if ticket_answer not in ("", "recommended"):
+            die("--unattended takes only --tickets recommended, got: " + ticket_answer)
+    return options._replace(issue=issue)
+
+
+def _round_of(directory: str) -> Round:
+    """The Round of the round directory <directory>, its one trailing slash
+    dropped; dies naming it as given when it is no directory."""
     if not os.path.isdir(directory):
         die("no such directory: " + directory)
-    directory = directory[:-1] if directory.endswith("/") else directory
-    this_round = Round(directory)
+    return Round(directory[:-1] if directory.endswith("/") else directory)
+
+
+def _saved_answer(directory: str) -> Tuple[Round, List[str]]:
+    """`apply <dir> --resume`'s Round and the answer the dead apply saved in
+    it; dies when it holds no apply to resume."""
+    this_round = _round_of(directory)
     if this_round.state() is not RoundState.APPLYING:
         die("--resume: %s holds no %s - there is no apply to resume; run apply with its answer"
-            % (directory, ROUND_APPLY_ANSWER))
-    return directory, this_round.load_answer()
+            % (this_round.directory, ROUND_APPLY_ANSWER))
+    return this_round, this_round.load_answer()
+
+
+def _resume_args(given: List[str]) -> Tuple[Round, str, List[str]]:
+    """`apply <dir> --resume --round <k>/<n>`'s arguments, after their own
+    checks: the Round the saved answer resolves, the --round value given, and
+    the arguments the dead apply saved."""
+    directory = round_arg = ""
+    i = 0
+    while i < len(given):
+        arg = given[i]
+        if arg == "--round":
+            if i + 1 >= len(given) or not given[i + 1]:
+                die("--round needs a value (%s)" % _USAGE)
+            round_arg = given[i + 1]
+            i += 2
+        elif arg.startswith("-"):
+            die("--resume takes only <dir> and --round <k>/<n>, got: %s (%s)" % (arg, _USAGE))
+        else:
+            if directory:
+                die(_USAGE)
+            directory = arg
+            i += 1
+    if not directory or not round_arg:
+        die(_USAGE)
+    this_round, saved = _saved_answer(directory)
+    return this_round, round_arg, saved
 
 
 def _hosts(path: str) -> str:
@@ -218,19 +361,15 @@ def _refuse_unrunnable(this_round: Round, round_count: str) -> None:
             % (this_round.path(ROUND_APPLIED_LOG), this_round.landed(), ROUND_COMPLETE))
 
 
-def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
-                 env: Mapping[str, str], root: str) -> int:
-    """apply's run once orch/spec_review.py's apply has parsed and checked
-    its arguments, <options>: the round directory's checks, the answer
-    validated and applied, the ticket step and the GitHub writes - its exit
-    code, 3 for the ticket pause. <resume> is a --resume run's; <gh_of>
-    answers the run's one gh adapter, made at its first call."""
+def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[], object],
+         git, env: Mapping[str, str], root: str) -> int:
+    """apply's run on its finished <options> and the Round of its round
+    directory, <this_round>: the round's checks, the answer validated and
+    applied, the ticket step and the GitHub writes - its exit code, 3 for the
+    ticket pause. <resume> is a --resume run's; <gh_of> answers the run's one
+    gh adapter, made at its first call."""
     issue, ticket_answer = options.issue, options.ticket_answer
-    directory = options.directory
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
-    directory = directory[:-1] if directory.endswith("/") else directory
-    this_round = Round(directory)
+    directory = this_round.directory
     if not resume:
         _refuse_unrunnable(this_round, options.round)
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
@@ -333,7 +472,7 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     # The answer saved before the first GitHub write, for --resume to rerun; a
     # resumed run keeps the file it was resumed from.
     if not resume:
-        this_round.save_answer(FILE_OPTIONS, options.saved)
+        this_round.save_answer(_FILE_OPTIONS, options.saved)
     log = changelog(result, reasons, options.round, options.unattended, tickets_section, hosts)
     local_write(changelog_file, log + "\n")
 
@@ -363,3 +502,26 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
                      lambda: issues.comment([issue, changelog_file]))
     this_round.complete(log)
     return 0
+
+
+def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, str],
+          root: str) -> int:
+    """`spec-review apply <dir> <answer> --round <k>/<n> [--reasons <file>]
+    [--tickets <answer> [--ticket-reasons <file>]] [--issue <n>]
+    [--unattended] [--host-fallbacks <file>]`, or `spec-review apply <dir>
+    --resume --round <k>/<n>`: its exit code, 3 for the ticket pause. <gh_of>
+    answers the run's one gh adapter, made at its first call. A fresh run
+    resolves its round directory after every argument check, a resume at its
+    saved-answer read, before the saved arguments are parsed."""
+    resume = "--resume" in argv
+    given = [arg for arg in argv if arg != "--resume"]
+    if not resume:
+        options = _checked(_parse(given))
+        this_round = _round_of(options.directory)
+        return _run(options, this_round, resume, gh_of, git, env, root)
+    this_round, resumed_round, saved = _resume_args(given)
+    parsed = _parse([this_round.directory] + saved)
+    if resumed_round != parsed.round:
+        die("--resume --round %s: the saved answer in %s is for round %s"
+            % (resumed_round, this_round.directory, parsed.round))
+    return _run(_checked(parsed), this_round, resume, gh_of, git, env, root)
