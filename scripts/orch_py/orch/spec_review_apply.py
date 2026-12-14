@@ -7,10 +7,13 @@ the noun is. Here a round's answer is applied, the tickets
 followed, the body published when it changed, any retire run, and the
 changelog written to <dir>/changelog.md, posted, and appended to the
 review-wide settled file, as the bash spec-review module had them, with its
-messages, exit codes and order of checks - save the messages of two
-refusals, new since the bash cutover (#4751): a rerun on a complete round,
+messages, exit codes and order of checks - save three messages. Two are
+of refusals new since the bash cutover (#4751): a rerun on a complete round,
 and on a stranded one whose writes landed with no saved answer to resume
 them - bash refused both already, through its non-empty applied.log guard.
+The third is a missing <dir> given with a trailing slash: apply and apply
+--resume make the round with Round.given, so they die `no such directory:
+<dir>` without the slash, where bash named <dir> as given.
 
 Every check runs before the first write, so a refusal changes nothing; every
 accepted edit is applied to the body as first fetched, <dir>/spec.fetched.md,
@@ -46,18 +49,17 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Tuple
 
 from orch import ticket
 from orch.autopilot_session import autopilot_active
-from orch.common import (canonical_number, capture, copy_or_die, die, err_line, lines_of,
-                         plain_number, read_existing_or_die, read_raw, stdout_write,
-                         text_file_write)
+from orch.common import (canonical_number, capture, die, err_line, lines_of, plain_number,
+                         read_existing_or_die, read_raw, stdout_write, text_file_write)
 from orch.flow_state import flow_state_file, require_issue
 from orch.issue import Issue
 from orch.marked_comment import marked_comment_write
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Violations, decline_reason,
-                                    lens_state_line, one_line, reasons_read,
-                                    round_file_required, validate)
+                                    lens_state_line, one_line, reasons_read, validate)
 from orch.spec_review_tickets import (TICKETS_NO_BREAKDOWN, TICKETS_NO_EDIT, tickets_answer,
                                       tickets_follow, tickets_lines, tickets_parse)
-from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_COMPLETE, Round,
+from orch.spec_round import (ROUND_APPLIED_LOG, ROUND_APPLY_ANSWER, ROUND_BATCH,
+                             ROUND_CHANGELOG, ROUND_COMPLETE, ROUND_SPEC, ROUND_TICKETS, Round,
                              RoundState, count_parse, label_changelog, label_retire)
 
 _USAGE = (
@@ -108,17 +110,6 @@ def _local_write(path: str, text: str) -> None:
     """<text> written to <path>, exactly, before any GitHub write - so a
     failure dies saying none was made."""
     text_file_write(path, text, "could not write %s - nothing written to GitHub" % path)
-
-
-def _ticket_numbers(directory: str) -> List[str]:
-    """The numbers of <directory>'s ticket-<n>.md files; the .fetched.md
-    copies are not among them."""
-    numbers = []
-    for name in sorted(os.listdir(directory)):
-        match = re.fullmatch(r"ticket-([0-9]+)\.md", name)
-        if match:
-            numbers.append(match.group(1))
-    return numbers
 
 
 def _item_sections(item) -> List[str]:
@@ -256,18 +247,11 @@ def _checked(options: _Options) -> _Options:
     return options._replace(issue=issue)
 
 
-def _round_of(directory: str) -> Round:
-    """The Round of the round directory <directory>, its one trailing slash
-    dropped; dies naming it as given when it is no directory."""
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
-    return Round(directory[:-1] if directory.endswith("/") else directory)
-
-
 def _saved_answer(directory: str) -> Tuple[Round, List[str]]:
-    """`apply <dir> --resume`'s Round and the answer the dead apply saved in
-    it; dies when it holds no apply to resume."""
-    this_round = _round_of(directory)
+    """`apply <dir> --resume`'s round, made by Round.given from <directory>,
+    and the answer the dead apply saved in it; dies when it holds no apply
+    to resume."""
+    this_round = Round.given(directory)
     if this_round.state() is not RoundState.APPLYING:
         die("--resume: %s holds no %s - there is no apply to resume; run apply with its answer"
             % (this_round.directory, ROUND_APPLY_ANSWER))
@@ -369,7 +353,6 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     ticket pause. <resume> is a --resume run's; <gh_of> answers the run's one
     gh adapter, made at its first call."""
     issue, ticket_answer = options.issue, options.ticket_answer
-    directory = this_round.directory
     if not resume:
         _refuse_unrunnable(this_round, options.round)
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
@@ -383,37 +366,30 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     if flow:
         issue = _flow_issue(root, env)
 
-    changelog_file = this_round.path("changelog.md")
+    changelog_file = this_round.path(ROUND_CHANGELOG)
     # The changelog comment landed: only the local tail is left.
     if resume and this_round.logged(label_changelog(issue)):
-        round_file_required(directory, "changelog.md")
+        this_round.require(ROUND_CHANGELOG)
         settled_log = read_raw(changelog_file)
         if settled_log is None:
             die("could not read %s - every GitHub write landed: %s"
                 % (changelog_file, this_round.landed()))
         this_round.complete(settled_log.replace("\x00", "").rstrip("\n"))
         return 0
-    round_file_required(directory, "spec.md")
-    round_file_required(directory, "batch.md")
-    spec_file = this_round.path("spec.md")
-    fetched_spec_file = this_round.path("spec.fetched.md")
-    if not os.path.exists(fetched_spec_file):
-        copy_or_die(spec_file, fetched_spec_file,
-                    "could not copy spec.md to %s - nothing written" % fetched_spec_file)
+    this_round.require(ROUND_SPEC)
+    this_round.require(ROUND_BATCH)
+    spec_file = this_round.path(ROUND_SPEC)
+    this_round.take_base(ROUND_SPEC)
     # Each ticket file's fetched copy, taken by the first run that finds the
     # file - the --tickets rerun, as the session fetches tickets after the
     # pause.
-    for t in _ticket_numbers(directory):
-        fetched_ticket_file = this_round.path("ticket-%s.fetched.md" % t)
-        if not os.path.exists(fetched_ticket_file):
-            copy_or_die(this_round.path("ticket-%s.md" % t), fetched_ticket_file,
-                        "could not copy ticket-%s.md to %s - nothing written"
-                        % (t, fetched_ticket_file))
+    for t in this_round.ticket_numbers():
+        this_round.take_base(this_round.ticket_file(t))
 
     # Every anchor checked against the fetched copy, and every accepted one
     # applied to it; the first problem refuses the batch.
-    result = validate(directory, fetched_spec_file, Violations(collect=False), env,
-                      options.answer, run)
+    result = validate(this_round, this_round.path(this_round.fetched_file(ROUND_SPEC)),
+                      Violations(collect=False), env, options.answer, run)
     if result.problems:
         die(result.problems[0] + " - nothing applied, nothing written")
     batch = result.batch
@@ -457,10 +433,10 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
             this_round.clear_answer()
             stdout_write(kind + "\n")
             return 3
-        tickets_file = this_round.path("tickets.md")
+        tickets_file = this_round.path(ROUND_TICKETS)
         if not os.path.isfile(tickets_file):
             die("tickets.md not found in %s - --tickets answers the ticket items it holds"
-                % directory)
+                % this_round.directory)
         tickets_text = read_existing_or_die(tickets_file)
         ticket_items = tickets_parse(tickets_text, Violations(collect=False))
         taken = tickets_answer(ticket_items, ticket_answer)
@@ -468,13 +444,13 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
             "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],
             [taken.dispositions.get(i) == "declined" for i in range(len(ticket_items.items))],
             "ticket item", "tickets.md", "the --tickets answer")
-        followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue,
+        followed = tickets_follow(gh_of(), ticket_items, taken, this_round, text, kind, issue,
                                   listing)
         text, copies = followed.body.text, followed.copies
         tickets_section = tickets_lines(ticket_items, taken, ticket_reasons)
     _local_write(spec_file, text)
     for t, copy in copies.items():
-        _local_write(this_round.path("ticket-%s.md" % t), copy.text)
+        _local_write(this_round.path(this_round.ticket_file(t)), copy.text)
 
     # The answer saved before the first GitHub write, for --resume to rerun; a
     # resumed run keeps the file it was resumed from.
@@ -494,7 +470,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
         if item.kind == "ticket" and item.t not in done:
             done.append(item.t)
             this_round.write("ticket #%s's body" % item.t, lambda t=item.t: issues.update(
-                [t, this_round.path("ticket-%s.md" % t)]))
+                [t, this_round.path(this_round.ticket_file(t))]))
     # An edge write trusts the checks tickets_follow made against the listing:
     # it checks them again against that listing, reading nothing.
     parent = None if listing is None else issue
@@ -528,7 +504,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     given = [arg for arg in argv if arg != "--resume"]
     if not resume:
         options = _checked(_parse(given))
-        this_round = _round_of(options.directory)
+        this_round = Round.given(options.directory)
         return _run(options, this_round, False, gh_of, git, env, root)
     this_round, resumed_round, saved = _resume_args(given)
     parsed = _parse([this_round.directory] + saved)

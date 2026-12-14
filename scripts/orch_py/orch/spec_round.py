@@ -4,18 +4,35 @@ settled.md - and applied.log, the record of the round's GitHub writes that
 landed. Round(directory) is the lifecycle of the round its directory holds (a
 standalone review's one directory holds each of its rounds in turn): its
 state, the hold, the saved answer, the local tail, and the applied.log reads
-and the one GitHub write that records itself. What acts on the rounds
-directory or on an argument rather than on one round - the file names, the
-rounds directory, the reset with its carry, the in-flow check, the entries
-removal, the round count's parse, round 1's sweep, round k's carry and the
-two applied.log labels - are module functions and constants. The spec noun
-(orch/spec.py), the spec-review noun (orch/spec_review.py) and its apply verb,
-whole in orch/spec_review_apply.py, reach the files this module owns - the
-saved answer, fundamental.md, round-complete, settled.md and applied.log -
-through here alone, and leave to it the reset and the carry of what a round
-hands the next. The files a round's sessions write and read besides -
-spec.md, changelog.md, the lens files and the code map among them - stay their
-own.
+and the one GitHub write that records itself. Round.given makes it from a
+verb's <dir> argument, its trailing slash dropped and the directory checked.
+It names the round's files too: each fixed round file is a constant here,
+the lens and ticket files have accessors, Round.require checks a round file
+is there and Round.ticket_numbers lists the ticket files. The session files,
+spec.md and ticket-<t>.md, follow its fetched-copy rule: Round.take_base
+takes a session file's fetched copy, and Round.base_file answers the base a
+batch is checked against, that copy once taken. What acts on the rounds
+directory or on an argument rather than on one round - the fixed round-file
+names, the rounds directory, the reset with its carry, the in-flow check, the
+entries removal, the round count's parse, round 1's sweep, round k's carry and
+the two applied.log labels - are module functions and constants. The one
+exception is the three file-name accessors, Round.lens_file,
+Round.ticket_file and Round.fetched_file: each acts on its argument alone,
+but is a Round method so its callers name every round file through a Round.
+The spec noun
+(orch/spec.py), the spec-review noun (orch/spec_review.py), its apply verb,
+whole in orch/spec_review_apply.py, and its batch and tickets modules
+(orch/spec_review_batch.py, orch/spec_review_tickets.py) act on one round
+through a Round: they reach every round file - the session files and their
+fetched copies, the lens files, batch.md, tickets.md, view.md, the saved
+answer, fundamental.md, round-complete, settled.md and applied.log - through
+here alone, build no round-file path nor the fetched-copy rule themselves,
+and leave to it the reset and the carry of what a round hands the next. The
+module functions above still take a directory string - begin and `spec
+round-dir` reset theirs with dir_reset, the prompt's Fidelity check asks
+in_flow of its - and apply's --tickets check is the one round-file check
+that is not Round.require: it tests Round.path(ROUND_TICKETS) itself, since
+its refusal goes on to say what --tickets answers.
 
 Every function keeps bash's messages and the order of its local steps. The
 golden round directories of tests/spec_round/ hold each state's files, read
@@ -38,6 +55,7 @@ from __future__ import annotations
 import enum
 import glob
 import os
+import re
 import shlex
 from typing import Callable, List, Sequence, Tuple
 
@@ -64,9 +82,30 @@ ROUND_SETTLED = "settled.md"
 # The round's GitHub writes that landed, one label a line, each appended by
 # Round.write once its write lands: a resume skips the writes it records.
 ROUND_APPLIED_LOG = "applied.log"
+# The files a round's sessions write and read besides, each named once here
+# and reached through Round.path: the body as fetched (a session file), the
+# issue's comments, the batch, its ticket items, the compact view, the
+# changelog, the glossary the Consistency lens reads and the Implementability
+# lens's code map.
+ROUND_SPEC = "spec.md"
+ROUND_COMMENTS = "comments.md"
+ROUND_BATCH = "batch.md"
+ROUND_TICKETS = "tickets.md"
+ROUND_VIEW = "view.md"
+ROUND_CHANGELOG = "changelog.md"
+ROUND_GLOSSARY = "glossary.md"
+ROUND_MAP = "map-implementability.md"
+# The parameterised round files, as Round.lens_file and Round.ticket_file
+# fill them: a lens's findings, and an open ticket's body as fetched (a
+# session file).
+_LENS_FILE = "lens-%s.md"
+_TICKET_FILE = "ticket-%s.md"
+# What a session file's fetched copy adds before its extension
+# (Round.fetched_file): spec.md's is spec.fetched.md.
+_FETCHED = ".fetched"
 # What a round hands the next: the Implementability lens's code map and the
 # settled file, kept by dir_reset's carry.
-ROUND_CARRIED = ("map-implementability.md", ROUND_SETTLED)
+ROUND_CARRIED = (ROUND_MAP, ROUND_SETTLED)
 # The file round 1 of a flow's spec review writes its `agent get lens` read
 # to, in its round directory: every later round, in a session of its own,
 # starts its lenses on these values rather than reading the setting again, so
@@ -161,17 +200,88 @@ def _ends_with(path: str, log: str) -> bool:
 
 
 class Round:
-    """The round its <directory> holds: where it stands, and every write to
-    its round files and applied.log. Messages name a file as
-    `<directory>/<name>`."""
+    """The round its <directory> holds: where it stands (state, held), the
+    writes it makes itself - the saved answer and its file copies,
+    fundamental.md, settled.md's append, round-complete, applied.log and the
+    session files' fetched copies - the round-file paths and names (path,
+    lens_file, ticket_file, fetched_file, base_file), the required-file
+    check (require), the ticket files' numbers and the fetched-copy rule
+    (take_base, base_file). Round.given makes one from a verb's <dir>
+    argument. The callers write the other round files themselves, at the
+    paths Round.path builds."""
 
     def __init__(self, directory: str) -> None:
         self.directory = directory
+
+    @classmethod
+    def given(cls, arg: str) -> "Round":
+        """The round of a verb's <dir> argument <arg>, one trailing slash
+        dropped; dies `no such directory: <dir>`, naming it without that
+        slash, when it is not a directory. Round(directory) stays unchecked,
+        for a round directory that may not exist yet."""
+        directory = arg[:-1] if arg.endswith("/") else arg
+        if not os.path.isdir(directory):
+            die("no such directory: " + directory)
+        return cls(directory)
 
     def path(self, name: str) -> str:
         """The round file <name>'s path, `<directory>/<name>`: the one
         builder of a round-file path, the messages that name one included."""
         return "%s/%s" % (self.directory, name)
+
+    def require(self, name: str, shown: str = "") -> None:
+        """Dies `<shown> not found in <directory>` unless the round file
+        <name> is a file; <shown> is <name> unless given, for a check that
+        names the file it stands for."""
+        if not os.path.isfile(self.path(name)):
+            die("%s not found in %s" % (shown or name, self.directory))
+
+    def lens_file(self, lens: str) -> str:
+        """The name of <lens>'s findings file in the round directory,
+        `lens-<lens>.md`; Round.path makes it a path."""
+        return _LENS_FILE % lens
+
+    def ticket_file(self, t: str) -> str:
+        """The name of ticket #<t>'s session file in the round directory,
+        `ticket-<t>.md`; Round.path makes it a path."""
+        return _TICKET_FILE % t
+
+    def ticket_numbers(self) -> List[str]:
+        """The numbers of the round's ticket files, in the order of their
+        names; the fetched copies are not among them."""
+        prefix, suffix = _TICKET_FILE.split("%s")
+        pattern = re.compile(re.escape(prefix) + "([0-9]+)" + re.escape(suffix))
+        numbers = []
+        for name in sorted(os.listdir(self.directory)):
+            match = pattern.fullmatch(name)
+            if match:
+                numbers.append(match.group(1))
+        return numbers
+
+    def fetched_file(self, name: str) -> str:
+        """The name of the session file <name>'s fetched copy, the copy
+        apply takes before its first edit: spec.md's is spec.fetched.md,
+        ticket-<t>.md's ticket-<t>.fetched.md."""
+        stem, extension = os.path.splitext(name)
+        return stem + _FETCHED + extension
+
+    def base_file(self, name: str) -> str:
+        """The name of the session file <name>'s base, the text a batch's
+        anchors are checked and applied against: its fetched copy once one
+        has been taken, else <name> itself."""
+        fetched = self.fetched_file(name)
+        return fetched if os.path.exists(self.path(fetched)) else name
+
+    def take_base(self, name: str) -> None:
+        """The session file <name> copied to its fetched copy when that copy
+        is missing, an existing copy left alone, so every apply run of the
+        round - fresh, resumed or held - edits against the text as first
+        fetched; dies `could not copy <name> to <copy> - nothing written`
+        when the copy fails."""
+        fetched = self.path(self.fetched_file(name))
+        if not os.path.exists(fetched):
+            copy_or_die(self.path(name), fetched,
+                        "could not copy %s to %s - nothing written" % (name, fetched))
 
     def state(self) -> RoundState:
         """RoundState.APPLYING while the directory holds the saved apply
@@ -300,7 +410,7 @@ class Round:
         _, err, code = capture(call)
         if code != 0:
             die("could not write %s: %s - already landed: %s; %s is kept, and the review stops"
-                " here" % (label, err_line(err), self.landed(), self.path("changelog.md")))
+                " here" % (label, err_line(err), self.landed(), self.path(ROUND_CHANGELOG)))
         log = self.path(ROUND_APPLIED_LOG)
         text_file_append(log, label, "%s landed, but %s could not record it" % (label, log))
 
