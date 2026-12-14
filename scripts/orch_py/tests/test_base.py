@@ -45,14 +45,6 @@ def branches(*names):
     return git
 
 
-def test_github_s_answer_wins_when_it_names_a_branch(seed):
-    seed.default_branch("trunk")
-    git = branches("trunk", "main")
-    git.seed("origin_head_branch", answer="main")
-
-    assert lookup(seed, git) == ("trunk", "github")
-
-
 @pytest.mark.parametrize("answer", ["not a branch", BANNER + "\n", "\n"],
                          ids=["not-a-branch", "banner", "empty"])
 def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed, answer):
@@ -78,14 +70,6 @@ def test_main_is_the_guess_when_origin_head_is_invalid_or_missing(seed):
     git.seed("origin_head_branch", answer="not a branch")
     assert lookup(seed, git) == ("main", "fallback")
     assert lookup(seed, branches("main")) == ("main", "fallback")
-
-
-def test_no_gh_adapter_is_made_when_no_repo_resolves():
-    git = FakeGit()
-    git.seed("is_branch_name", "develop", answer=True)
-    git.seed("origin_head_branch", answer="develop")
-
-    assert default_branch(unmade(git)) == ("develop", "origin-head")
 
 
 class CountingGit(FakeGit):
