@@ -38,9 +38,9 @@ from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (checkout_branch, current_branch_or_die, discard_work_in,
                            rebase_in_progress, ticket_worktrees_dir, ticket_worktrees_under,
                            worktree_list_or_die)
-from orch.common import (die, exclude_orch_dirs, lines_print, plain_positive_number,
-                         require_clean_tree, stdout_write, warn)
+from orch.common import die, lines_print, plain_positive_number, stdout_write, warn
 from orch.git import Git, git_failed
+from orch.git_helpers import exclude_orch_dirs, require_clean_tree
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
 # the path; git's record names the path and nothing is there; git's record

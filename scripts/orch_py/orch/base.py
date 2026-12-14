@@ -27,9 +27,10 @@ import os
 from typing import Any, Callable, List, Mapping, NamedTuple, Optional
 
 from orch.branch_record import BranchRecord, branch_record
-from orch.common import config_value_or_die, die, stdout_write
+from orch.common import die, stdout_write
 from orch.gh import GhFailed, adapter_of
 from orch.git import Git, exit_on_failure
+from orch.git_helpers import config_value_or_die
 from orch.host import flow_cmd
 from orch.repo import RepoPin
 

@@ -37,8 +37,8 @@ from typing import List, Mapping, Optional
 from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
 from orch import comments
-from orch.common import (ORCH_DIR_NAME, canonical_number, die, exclude_orch_dirs, mkdir_p_or_die,
-                         plain_number, read_existing_or_die)
+from orch.common import (ORCH_DIR_NAME, canonical_number, die, mkdir_p_or_die, plain_number,
+                         read_existing_or_die)
 from orch.flow_state import (
     STATE_UNREADABLE_MSG,
     StateUnreadable,
@@ -47,6 +47,7 @@ from orch.flow_state import (
 )
 from orch.gh import gh_or_die
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append

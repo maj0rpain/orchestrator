@@ -70,7 +70,7 @@ from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, NoRetur
 from orch.autopilot_session import autopilot_active
 from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int, lines_of,
                          lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
-                         stdout_write, temp_text_file, trim, warn, without_cr)
+                         stdout_write, trim, warn, without_cr)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
@@ -81,6 +81,7 @@ from orch.markdown import fenced
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASE_TABLE, handoff_sections, handoffs_due, phase_handoff
 from orch.repo import RepoPin
+from orch.temp_file import temp_text_file
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"

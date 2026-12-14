@@ -9,8 +9,8 @@ finding as a GitHub issue, or with --run a run's picked findings from its
 ranked file, linking the overlapping ones by a **Related:** line, and an
 audit-filed body's drift line, which the issue noun reads. run() is the
 noun's entry point; its filing checks are the Filed finding module's
-(orch/filed_finding.py), its run-directory stamp and git exclude writer the
-common module's.
+(orch/filed_finding.py), its run-directory stamp the common module's and its
+git exclude writer orch.git_helpers'.
 
 begin's checks all come before the run directory is made, and a write
 failing after it is made removes it again; the git exclude lines already
@@ -44,7 +44,6 @@ from orch.common import (
     canonical_number,
     die,
     dir_stamp,
-    exclude_orch_dirs,
     file_write_atomic,
     lines_of,
     mkdir_p_or_die,
@@ -67,6 +66,7 @@ from orch.filed_finding import (
 )
 from orch.gh import adapter, gh_or_die
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 from orch.markdown import (
     FENCE_DELIMITER,
     IN_FENCE,

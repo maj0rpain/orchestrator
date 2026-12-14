@@ -18,9 +18,10 @@ import re
 from contextlib import contextmanager
 from typing import Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
-from orch.common import SPACE, die, read_existing_or_die, temp_text_file, text_file_write, trim
+from orch.common import SPACE, die, read_existing_or_die, text_file_write, trim
 from orch.gh import GhFailed, gh_or_die, label_listed
 from orch.space_class import SPACE_CLASS
+from orch.temp_file import temp_text_file
 from orch.triage_labels import TriageLabels
 
 # A review label: review: in any casing, followed by at least one character.

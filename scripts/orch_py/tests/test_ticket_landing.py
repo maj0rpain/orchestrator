@@ -26,9 +26,9 @@ from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, T
                       TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
                       hold_flow, mid_rebase, orch_tw, rebasing, run_git, tip, write, wt_path)
 from orch import ticket
-from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeGh
 from orch.git import Git, GitFailure
+from orch.git_helpers import exclude_orch_dirs
 
 
 def orch_ticket(seed, *argv, env=None, gh=None):

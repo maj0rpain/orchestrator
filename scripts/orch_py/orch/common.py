@@ -13,16 +13,12 @@ text that dies `could not read <path>` when it exists but cannot be read, ""
 when it is missing (read_or_die), and the one that dies the same way when
 it is missing too (read_existing_or_die), the lines
 of a text and of a file, the byte lines awk reads a file's records as and the
-bytes its print writes them back as, the temporary file a comment is handed
-to gh from, the words a list and a state read as in a line, the
-orchestrator's directory name, the UTC stamp a run directory is named with, the git exclude writer, the copy bash's cp
-makes, the directory bash's mkdir -p makes, the removals bash's rm -f and
-rm -rf make, the move of named files aside into a folder, every name
-checked before the first move, as bash's move_files_aside made it (its bash
-copy gone), the clean-tree refusal bash's require_clean_tree made (its bash
-copy gone), the keys a git config scope holds, dying where git cannot read
-it (config_scope_read_or_die), and one key's value, dying the same way
-(config_value_or_die), the capture of a call's stderr and death
+bytes its print writes them back as, the words a list and a state read as
+in a line, the orchestrator's directory name, the UTC stamp a run directory
+is named with, the copy bash's cp makes, the directory bash's mkdir -p
+makes, the removals bash's rm -f and rm -rf make, the move of named files
+aside into a folder, every name checked before the first move, as bash's
+move_files_aside made it (its bash copy gone), the capture of a call's stderr and death
 that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
 and the status a call ends with that bash's subshell gives (subshell).
 
@@ -49,9 +45,6 @@ ORCH_DIR_NAME = ".orchestrator"
 # The one format of a UTC timestamp the plugin writes: ISO-8601, to the
 # second, as bash's `date -u +%Y-%m-%dT%H:%M:%SZ` prints it.
 UTC_STAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
-# The directories the plugin writes to and keeps out of git status: its own,
-# and .scratch/, where planning drafts land.
-EXCLUDED_DIRS = (ORCH_DIR_NAME + "/", ".scratch/")
 
 # What the refusal of an unescaped @@ line inside a block adds: how a body
 # line starting with @@ is written. The breakdown draft grammar's parser and
@@ -570,59 +563,6 @@ def move_files_aside(directory: str, dest: str, what: str, names: Sequence[str])
                 die("could not move %s into %s" % (source, dest))
 
 
-class _TempTextFile:
-    """Context manager backing temp_text_file without importing contextlib or
-    tempfile at module load."""
-
-    def __init__(
-        self,
-        text: str,
-        unmade: str,
-        unwritten: str,
-        mkstemp: Optional[Callable[[], Tuple[int, str]]] = None,
-    ) -> None:
-        self._text = text
-        self._unmade = unmade
-        self._unwritten = unwritten
-        self._mkstemp = mkstemp
-        self._path = ""
-
-    def __enter__(self) -> str:
-        mkstemp = self._mkstemp
-        if mkstemp is None:
-            import tempfile
-
-            mkstemp = tempfile.mkstemp
-        try:
-            fd, path = mkstemp()
-        except OSError:
-            die(self._unmade)
-        self._path = path
-        try:
-            text_file_write(fd, self._text, self._unwritten)
-        except BaseException:
-            os.remove(path)
-            raise
-        return path
-
-    def __exit__(self, *exc) -> None:
-        os.remove(self._path)
-
-
-def temp_text_file(
-    text: str,
-    unmade: str,
-    unwritten: str,
-    mkstemp: Optional[Callable[[], Tuple[int, str]]] = None,
-) -> _TempTextFile:
-    """Yields the path of a temporary file, made by <mkstemp>, holding
-    <text> as UTF-8 - surrogateescape, so bytes read that way come back as
-    they were - and removes it on exit, a death included. Dies with <unmade>
-    when the file cannot be made, and with <unwritten> when it cannot be
-    written."""
-    return _TempTextFile(text, unmade, unwritten, mkstemp)
-
-
 def list_join(items: Iterable[str]) -> str:
     """The non-empty items joined with ", ", as a list reads in a sentence."""
     return ", ".join(item for item in items if item)
@@ -637,32 +577,6 @@ def state_word(state: str) -> str:
     return STATE_WORDS.get(state, state)
 
 
-# bash's tr '[:upper:]' '[:lower:]', which lowercases ASCII letters alone.
-_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
-# A run of anything but a slug's characters, one hyphen in a slug (compiled on
-# first use so importing orch.common does not pull in `re`).
-_SLUG_SEPARATORS = None
-
-
-def normalize_slug(text: str) -> str:
-    """The one normalisation a slug gets, as bash's normalize_slug made it,
-    its bash copy gone: ASCII letters lowercased, each run of anything but a-z and 0-9 one
-    hyphen, hyphens trimmed. Like bash's sed it reads <text> a line at a time,
-    so a newline survives, and trailing newlines go as $(...) drops them. Dies
-    when nothing survives."""
-    global _SLUG_SEPARATORS
-    if _SLUG_SEPARATORS is None:
-        import re
-
-        _SLUG_SEPARATORS = re.compile(r"[^a-z0-9]+")
-    lines = [_SLUG_SEPARATORS.sub("-", line.translate(_ASCII_LOWER)).strip("-")
-             for line in text.split("\n")]
-    slug = "\n".join(lines).rstrip("\n")
-    if not slug:
-        die("slug is empty after normalisation")
-    return slug
-
-
 # dir_stamp's shape as a regular expression, owned here beside it so a name
 # test elsewhere (the session log prune) follows a change to it.
 DIR_STAMP_PATTERN = r"[0-9]{8}-[0-9]{6}"
@@ -672,107 +586,6 @@ def dir_stamp(clock: Callable[[], float] = time.time) -> str:
     """The time <clock> reads, in UTC, as a directory name's stamp:
     %Y%m%d-%H%M%S."""
     return time.strftime("%Y%m%d-%H%M%S", time.gmtime(clock()))
-
-
-def _exclude_file(git) -> str:
-    """The clone's shared info/exclude, under the common directory the git
-    adapter <git> reads - the only one git reads, so a linked worktree writes
-    it too. Under "" when the read fails."""
-    return (git.git_common_dir() or "") + "/info/exclude"
-
-
-def exclude_orch_dirs(git) -> None:
-    """Keeps every EXCLUDED_DIRS entry out of git status through the clone's
-    shared info/exclude, never a tracked .gitignore, read through the git
-    adapter <git>; dies as exclude_line does."""
-    exclude_line(EXCLUDED_DIRS, git)
-
-
-def exclude_line(lines: Sequence[str], git) -> None:
-    """Makes each of <lines> a line of the clone's shared info/exclude,
-    through the git adapter <git>: appends those exclude_missing finds absent,
-    making the file's directory first and ending an unterminated last line
-    first, so the first line added is never glued onto the user's pattern.
-    Does nothing when none is missing; dies naming the missing lines and the
-    file when the write fails."""
-    path = _exclude_file(git)
-    missing = _exclude_missing_at(lines, path)
-    if not missing:
-        return
-    added = "".join(line + "\n" for line in missing).encode("utf-8", "surrogateescape")
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "a+b") as f:
-            end = f.seek(0, os.SEEK_END)
-            if end:
-                f.seek(end - 1)
-                if f.read(1) != b"\n":
-                    added = b"\n" + added
-            f.write(added)
-    except OSError:
-        die("cannot add %s to the git exclude file %s" % (list_join(missing), path))
-
-
-def _exclude_missing_at(lines: Sequence[str], path: str) -> List[str]:
-    text = read_raw(path)
-    present = set() if text is None else set(text.split("\n"))
-    return [line for line in lines if line and line not in present]
-
-
-def exclude_missing(lines: Sequence[str], git) -> List[str]:
-    """Each of the non-empty <lines> the clone's shared info/exclude, read
-    through the git adapter <git>, lacks as a whole line, in order: every one
-    when the file cannot be read."""
-    return _exclude_missing_at(lines, _exclude_file(git))
-
-
-def tree_status(git, path: str) -> Tuple[Optional[str], str]:
-    """As bash's tree_status was, its bash copy gone: the working tree at
-    <path>'s `git status
-    --porcelain` text, read through the git adapter <git>'s status_at -
-    empty when it is clean - and "". A git status that cannot run must never
-    read as a clean tree, so instead (None, the line saying why, naming
-    git's first error line)."""
-    status = git.status_at(path)
-    if not isinstance(status, str):
-        return None, ("git status failed - cannot check the working tree: "
-                      + status.stderr.split("\n", 1)[0])
-    return status, ""
-
-
-def require_clean_tree(git, path: str, dirty: str) -> None:
-    """As bash's require_clean_tree was, its bash copy gone: returns when
-    the working tree at <path> is clean (tree_status). Dies with <dirty> when it is dirty, and with
-    tree_status's own line when git status cannot run: that must refuse,
-    never read as a clean tree."""
-    status, why = tree_status(git, path)
-    if status is None:
-        die(why)
-    if status:
-        die(dirty)
-
-
-def config_scope_read_or_die(git, scope: str, pattern: str) -> Dict[str, str]:
-    """The keys at <scope> matching <pattern>, through the git adapter
-    <git>'s config_regexp; dies with `cannot read <scope> git config` where
-    git cannot read that scope's config, so it never reads as no keys."""
-    keys = git.config_regexp(scope, pattern)
-    if keys is None:
-        die("cannot read %s git config" % scope)
-    return keys
-
-
-def config_value_or_die(git, key: str) -> Optional[str]:
-    """The value of <key>, through the git adapter <git>'s config_value: the
-    trimmed value, or None when it is unset or blank; dies with `cannot read
-    git config` where git cannot read the config, so it never reads as
-    unset. The line names no scope: `git config --get` reads them all and
-    does not say which one failed."""
-    value = git.config_value(key)
-    if value is not None and not isinstance(value, str):
-        # Neither a value nor None: the adapter's GitFailure.
-        die("cannot read git config")
-    return value
 
 
 def capture(call: Callable[[], Any]) -> Tuple[Any, str, int]:

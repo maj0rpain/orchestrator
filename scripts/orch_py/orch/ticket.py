@@ -59,14 +59,15 @@ from orch.checkout import (branch_checkout, checkout_branch, discard_work_in, re
                            require_flow_branch, ticket_worktrees_under)
 from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic, lines_of,
                          lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
-                         require_clean_tree, rm_f_or_die, state_word, stdout_write, subshell,
-                         temp_text_file, without_cr)
+                         rm_f_or_die, state_word, stdout_write, subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
 from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import NO_GIT_REASON, Git, git_failed
+from orch.git_helpers import require_clean_tree
 from orch.markdown import fenced, unfenced_lines
 from orch.repo import REPO_REMEDY, RepoPin
+from orch.temp_file import temp_text_file
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
                                   ticket_branch_merged,
                                   ticket_branch_merged_or_die, ticket_facts,

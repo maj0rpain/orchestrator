@@ -8,7 +8,7 @@ an audit body's drift line reads, the commit resolution, fetches, file and
 line histories finding triage's scan, Lines fate and the default-branch
 lookup read, the working-tree state, object names, config value and main
 checkout the verification noun reads, the common directory the git exclude
-writer (orch.common) appends under, the current branch a review pass
+writer (orch.git_helpers) appends under, the current branch a review pass
 starts on, the worktree list, another checkout's branch and its git folder
 the checkout scan (orch.checkout) reads, the worktree removal a side
 checkout's teardown (orch.side_checkout) makes, and the base fetch and
@@ -29,7 +29,7 @@ merge's second parent, and what the ticket nouns need: a ticket branch's
 create with no tracking and its delete (-D), the worktree add that checks it
 out and the removal that takes it back out, the rebase, rebase abort,
 unmerged-path listing and fast-forward-only merge `ticket merge` runs in a
-given checkout, the status the clean-tree check (orch.common) reads there, and the
+given checkout, the status the clean-tree check (orch.git_helpers) reads there, and the
 merge-in-progress probe, merge abort, hard reset and clean of the
 discard sequence (orch.checkout). A ticket branch's ref verify is
 branch_exists, and the toplevel read at its worktree's path toplevel_at.
@@ -68,7 +68,7 @@ value, or git's own failure where the read hands it on: toplevel_read_at,
 show_at and status_at answer a GitFailure with git's status and stderr, and
 dirty_paths_at git's first stderr line. config_value tells a config git
 cannot read, a GitFailure, from an unset key, None, so no caller takes one
-for the other; orch.common's config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
+for the other; orch.git_helpers' config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
 its "could not" value, what FakeGit answers for a call nothing was seeded for:
 a command's "could not" value is GitFailure(1, ""), a read's is the value its
 entry holds.
@@ -1104,7 +1104,7 @@ class Git:
             return None
         return list(zip(hashes, paths))
 
-    # The clean-tree check's operation (orch.common), autopilot-up's short
+    # The clean-tree check's operation (orch.git_helpers), autopilot-up's short
     # commit read (short_head_at, orch.autopilot_up) and the discard
     # sequence's (orch.checkout), each run in the checkout it names. The
     # sequence's steps answer None when done, else git's status and stderr;

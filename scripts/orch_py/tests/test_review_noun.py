@@ -14,8 +14,8 @@ import pytest
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
                       committed, hold_flow, orch_review, rebasing, record, run_git,
                       run_git_failing, state_json, worktree_add, write)
-from orch.common import exclude_orch_dirs
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 
 
 # --- the dispatch -------------------------------------------------------------

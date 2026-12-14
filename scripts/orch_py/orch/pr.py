@@ -65,8 +65,7 @@ from orch.branch_record import branch_record_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, file_write_atomic, first_line, is_positive_int,
-                         lines_of, plain_number, read_existing_or_die, read_raw, stdout_write,
-                         temp_text_file, warn)
+                         lines_of, plain_number, read_existing_or_die, read_raw, stdout_write, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
@@ -75,6 +74,7 @@ from orch.gh import (GhFailed, MergedPr, OpenPr, Unparsed, adapter_of, gh_or_die
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY, RepoPin
+from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 

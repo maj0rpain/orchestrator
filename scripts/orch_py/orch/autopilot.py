@@ -44,10 +44,10 @@ from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, 
                                     pause_held, pause_put, usage_pause_file)
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
-from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
-                         die, exit_status, file_write_atomic, is_positive_int, lines_of,
-                         lines_print, plain_number, read_existing_or_die, read_raw, read_text,
-                         rm_f, stderr_write, stdout_write, subshell, temp_text_file, warn)
+from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
+                         file_write_atomic, is_positive_int, lines_of, lines_print, plain_number,
+                         read_existing_or_die, read_raw, read_text, rm_f, stderr_write,
+                         stdout_write, subshell, warn)
 from orch.filed_finding import finding_untriaged
 from orch.flow_state import (flow_state_file, flow_state_get_many, require_state_exists,
                              state_write_many)
@@ -55,6 +55,7 @@ from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      any_labels_phrase, claim_ref, gh_die, gh_issue_not_found, gh_or_die,
                      gh_reason, label_listed, pools_parse)
 from orch.git import Git
+from orch.git_helpers import config_scope_read_or_die
 from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
                           handoff_comment_post, handoff_required, recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
@@ -75,6 +76,7 @@ from orch.standing import (STANDING_HUMAN_LABEL, STANDING_SYNC_LABEL, STANDING_S
                            standing_read_or_die, standing_reenter, standing_resume,
                            standing_start, standing_stop, standing_sync_dropped,
                            standing_sync_finish, standing_sync_request)
+from orch.temp_file import temp_text_file
 from orch.triage_labels import TriageLabels
 from orch.trust import (Untrusted, authorship_check, issue_check, trust_filter_prs,
                         writer_text)

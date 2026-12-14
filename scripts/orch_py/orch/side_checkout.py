@@ -36,13 +36,14 @@ from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, chec
                            main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
                            side_checkout_marker)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
-                         exclude_orch_dirs, file_write_atomic, first_line, mkdir_p_or_die,
-                         normalize_slug, plain_number, read_text, require_clean_tree, state_word,
-                         stdout_write, subshell, tree_status, warn)
+                         file_write_atomic, first_line, mkdir_p_or_die, plain_number, read_text,
+                         state_word, stdout_write, subshell, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
 from orch.git import Git, git_failed
+from orch.git_helpers import exclude_orch_dirs, require_clean_tree, tree_status
 from orch.repo import RepoPin
+from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are

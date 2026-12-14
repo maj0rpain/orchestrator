@@ -114,7 +114,6 @@ import orch
 from orch.checkout import main_checkout_or_die, ticket_path
 from orch.common import (
     ORCH_DIR_NAME,
-    config_value_or_die,
     die,
     exit_status,
     file_write_atomic,
@@ -127,6 +126,7 @@ from orch.common import (
     warn,
 )
 from orch.git import Git
+from orch.git_helpers import config_value_or_die
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
 
