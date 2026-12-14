@@ -323,7 +323,7 @@ def test_a_sync_request_in_a_free_sync_slot_is_read_and_the_phase_past_the_cap_n
 def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_silently(
         p, capsys, state, labels):
     p.issue(47, "Late 47")
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, "47\nOPEN\n2\norch:spec\nready-for-agent")
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[47,"OPEN",["orch:spec","ready-for-agent"]]')
     p.seed.issue(47, state, *labels)
 
     assert p.tick() == 0
@@ -334,7 +334,7 @@ def test_a_row_served_late_whose_issue_is_no_longer_pickable_there_is_skipped_si
 
 def test_the_pickup_acts_on_the_direct_read_s_limited_flag_not_the_row_s(p):
     p.issue(48, "Limited 48", "orch:limited", *READY_SPEC)
-    p.seed.lag("adapter_issues_any_labelled_rows", 1, "48\nOPEN\n2\norch:spec\nready-for-agent")
+    p.seed.lag("adapter_issues_any_labelled_rows", 1, '[48,"OPEN",["orch:spec","ready-for-agent"]]')
 
     assert p.tick() == 0
     assert p.runs() == ["48"]

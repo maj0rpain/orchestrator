@@ -290,6 +290,10 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
     text, changed = result.text, result.text != result.fetched
     tickets_section = TICKETS_NO_EDIT
     kind, breakdown = "", changed
+    # The breakdown's one sub-issue listing this run reads: the ticket-item
+    # checks and every edge write check against it. None when no breakdown
+    # check ran.
+    listing = None
     copies: Dict[str, object] = {}
     ticket_items = None
     if changed and resume and this_round.logged(label_retire(issue)):
@@ -297,9 +301,11 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
         # breakdown it decided on; the rerun keeps that decision.
         kind = ""
     elif changed:
-        kind, err, code = capture(lambda: ticket.ticket_exists(gh_of(), issue))
-        if code == 0 and kind is None:
-            code = 1
+        found, err, code = capture(lambda: ticket.ticket_breakdown(gh_of(), issue))
+        if code == 0:
+            kind, listing = found
+            if kind is None:
+                code = 1
         if code == 1:
             tickets_section, breakdown = TICKETS_NO_BREAKDOWN, False
         elif code != 0:
@@ -323,7 +329,8 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],
             [taken.dispositions.get(i) == "declined" for i in range(len(ticket_items.items))],
             "ticket item", "tickets.md", "the --tickets answer")
-        followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue)
+        followed = tickets_follow(gh_of(), ticket_items, taken, directory, text, kind, issue,
+                                  listing)
         text, copies = followed.body.text, followed.copies
         tickets_section = tickets_lines(ticket_items, taken, ticket_reasons)
     local_write(spec_file, text)
@@ -349,11 +356,15 @@ def apply_answer(options, resume: bool, gh_of: Callable[[], object], git,
             done.append(item.t)
             this_round.write("ticket #%s's body" % item.t, lambda t=item.t: issues.update(
                 [t, this_round.path("ticket-%s.md" % t)]))
+    # An edge write trusts the checks tickets_follow made against the listing:
+    # it checks them again against that listing, reading nothing.
+    parent = None if listing is None else issue
     for item in applied:
         if item.kind in ("block", "unblock"):
             change = ticket.ticket_block if item.kind == "block" else ticket.ticket_unblock
             this_round.write("%s #%s by #%s" % (item.kind, item.t, item.b),
-                             lambda item=item, change=change: change(gh_of(), item.t, item.b))
+                             lambda item=item, change=change: change(
+                                 gh_of(), item.t, item.b, parent=parent, listing=listing))
     if changed:
         this_round.write("the body of issue #" + issue,
                          lambda: issues.update([issue, spec_file]))

@@ -91,6 +91,46 @@ def test_a_payload_that_is_no_object_leaves_every_field_empty(text, tmp_path, mo
     assert (read.session, read.skill, read.cwd) == ("", "", os.getcwd())
 
 
+def test_the_reader_reads_claude_code_s_agent_type_and_permission_mode():
+    read = core.read_payload(payload(cwd="/c", agent_type="orch-implementer",
+                                     permission_mode="bypassPermissions"))
+
+    assert (read.host, read.agent_type, read.permission_mode) == (
+        "claude", "orch-implementer", "bypassPermissions")
+
+
+def test_the_reader_reads_junie_s_agent_type_and_permission_mode():
+    read = core.read_payload(payload(project_path="/p", agent_type="orchestrator:orch-fixer",
+                                     permission_mode="default"))
+
+    assert (read.host, read.agent_type, read.permission_mode) == (
+        "junie", "orchestrator:orch-fixer", "default")
+
+
+@pytest.mark.parametrize("text", [payload(cwd="/c"),
+                                  payload(cwd="/c", agent_type=None, permission_mode=None)],
+                         ids=["missing", "null"])
+def test_a_missing_or_null_agent_type_and_permission_mode_read_empty(text):
+    read = core.read_payload(text)
+
+    assert (read.agent_type, read.permission_mode) == ("", "")
+
+
+@pytest.mark.parametrize("value, expected", [
+    (True, "true"),
+    (["bypassPermissions"], '["bypassPermissions"]'),
+], ids=["true", "array"])
+def test_a_permission_mode_that_is_no_string_reads_as_its_json_text(value, expected):
+    assert core.read_payload(payload(cwd="/c", permission_mode=value)).permission_mode == expected
+
+
+def test_a_nul_inside_agent_type_or_permission_mode_is_dropped():
+    read = core.read_payload(payload(cwd="/c", agent_type="orch\x00-implementer",
+                                     permission_mode="bypass\x00Permissions"))
+
+    assert (read.agent_type, read.permission_mode) == ("orch-implementer", "bypassPermissions")
+
+
 # --- Antigravity's payload ----------------------------------------------------
 
 # The env mapping hook.py hands a hook it runs with `--host antigravity`.
@@ -149,6 +189,13 @@ def test_on_antigravity_a_tool_call_that_is_no_object_reads_empty():
     read = core.read_payload(payload(toolCall="read_file"), ANTIGRAVITY)
 
     assert (read.tool, read.tool_args, read.tool_path) == ("", {}, "")
+
+
+def test_on_antigravity_agent_type_and_permission_mode_read_empty():
+    read = core.read_payload(payload(agent_type="orch-implementer",
+                                     permission_mode="bypassPermissions"), ANTIGRAVITY)
+
+    assert (read.agent_type, read.permission_mode) == ("", "")
 
 
 def test_without_the_host_key_the_reader_reads_claude_code_s_payload():
