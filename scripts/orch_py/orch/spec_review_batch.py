@@ -23,7 +23,8 @@ on its own against the body as read - each problem naming its `@@ anchor`
 line. check takes the all answer; apply takes the batch question's answer
 (answer_dispositions), and the decline reasons the human gave
 (reasons_read), which the ticket items' answer reads with the same rule.
-Both verbs first require the round's files with round_file_required.
+Both verbs first require the round's files with Round.require
+(orch/spec_round.py).
 
 An autopilot round's apply runs twice (the spec module's hold): the first,
 the hold run, takes every fundamental item as recommended and holds it back;
@@ -40,6 +41,7 @@ from orch.autopilot_session import autopilot_active
 from orch.common import (AT_LINE_ESCAPE_HINT, IFS, die, is_at_line, lines_of, plain_number,
                          plain_positive_number, read_raw, read_words, trim, warn,
                          without_cr)
+from orch.spec_round import ROUND_BATCH, Round
 
 # The lenses, in the lens table's order - the changelog's section order.
 SPEC_REVIEW_LENSES = ("fidelity", "consistency", "testability", "implementability")
@@ -53,14 +55,6 @@ TITLES = {"consolidation": "Consolidation", "fidelity": "Fidelity",
 # The most words a @@ summary may hold (#1352), so each line of the compact
 # view stays short.
 SUMMARY_WORDS = 30
-
-
-def round_file_required(directory: str, name: str, shown: str = "") -> None:
-    """Die `<shown> not found in <directory>` unless <directory>/<name> is a
-    file; <shown> is <name> unless given, for a check that names the file it
-    stands for."""
-    if not os.path.isfile("%s/%s" % (directory, name)):
-        die("%s not found in %s" % (shown or name, directory))
 
 
 def lens_known(name: str) -> bool:
@@ -642,16 +636,17 @@ def batch_parse(text: str, violations: Violations, autopilot: bool) -> Batch:
     return parser.finish(len(lines))
 
 
-def lens_parse(directory: str, lens: str, violations: Violations) -> List[Tuple[str, int, str]]:
-    """<directory>/lens-<lens>.md's `@@ finding <k>` blocks, numbered from 1
-    in order, as (lens, k, text), or none for the single line `@@ none`;
-    stops on a missing or unreadable file or a malformed line."""
-    name = "lens-%s.md" % lens
-    path = "%s/%s" % (directory, name)
+def lens_parse(this_round: Round, lens: str,
+               violations: Violations) -> List[Tuple[str, int, str]]:
+    """<this_round>'s lens-<lens>.md's `@@ finding <k>` blocks, numbered
+    from 1 in order, as (lens, k, text), or none for the single line `@@
+    none`; stops on a missing or unreadable file or a malformed line."""
+    name = this_round.lens_file(lens)
+    path = this_round.path(name)
     text = read_raw(path)
     if text is None and not os.path.isfile(path):
         violations.stop("%s not found in %s - lens %s is marked ran in batch.md"
-                        % (name, directory, lens))
+                        % (name, this_round.directory, lens))
     if text is None:
         violations.stop("could not read " + path)
     findings: List[List] = []
@@ -689,9 +684,9 @@ def lens_parse(directory: str, lens: str, violations: Violations) -> List[Tuple[
     return [tuple(finding) for finding in findings]
 
 
-def findings_check(batch: Batch, violations: Violations) -> None:
+def findings_check(batch: Batch, this_round: Round, violations: Violations) -> None:
     """Reports, naming the batch line, a citation of a lens that did not run
-    or past its file's count of findings, and an item in a lens's group when
+    or past its <this_round> lens file's count of findings, and an item in a lens's group when
     that lens did not run; then a finding of a lens that ran which no item
     cites, naming every one at once (#1914)."""
     for item in batch.items:
@@ -705,8 +700,9 @@ def findings_check(batch: Batch, violations: Violations) -> None:
                 continue
             count = sum(1 for lens, _, _ in batch.lens_findings if lens == finding.lens)
             if int(finding.k) > count:
-                violations.content(where + "cites finding %s of lens %s, but lens-%s.md holds %d"
-                                   % (finding.k, finding.lens, finding.lens, count))
+                violations.content(where + "cites finding %s of lens %s, but %s holds %d"
+                                   % (finding.k, finding.lens,
+                                      this_round.lens_file(finding.lens), count))
     for item in batch.items:
         if lens_known(item.group) and batch.lens(item.group).state != "ran":
             violations.content("batch.md line %d: item %s is in group %s, which did not run"
@@ -951,22 +947,23 @@ def decline_reason(reasons: Dict[int, str], index: int, as_recommended: bool,
     return "declined"
 
 
-def validate(directory: str, body: str, violations: Violations, env, answer: str = "all",
+def validate(this_round: Round, body: str, violations: Violations, env, answer: str = "all",
              run: str = "") -> Validation:
-    """The one validation check and apply share: reads <directory>/batch.md
-    and the lens files of the lenses that ran, checks the citations, takes
+    """The one validation check and apply share: reads <this_round>'s
+    batch.md and the lens files of the lenses that ran, checks the citations, takes
     <answer> (answer_dispositions, in the autopilot <run>), and visits every
     anchor, in batch order, against the file <body>. Stops on the first
     structure violation, unreadable file or malformed lens file; each anchor problem is in the
     answer's problems, for the caller to react to."""
-    text = read_raw(directory + "/batch.md")
+    batch_file = this_round.path(ROUND_BATCH)
+    text = read_raw(batch_file)
     if text is None:
-        violations.stop("could not read %s/batch.md" % directory)
+        violations.stop("could not read " + batch_file)
     batch = batch_parse(text, violations, autopilot_active(env))
     for name in SPEC_REVIEW_LENSES:
         if batch.lens(name).state == "ran":
-            batch.lens_findings += lens_parse(directory, name, violations)
-    findings_check(batch, violations)
+            batch.lens_findings += lens_parse(this_round, name, violations)
+    findings_check(batch, this_round, violations)
     dispositions = answer_dispositions(batch, answer, run)
     fetched = read_raw(body)
     if fetched is None:

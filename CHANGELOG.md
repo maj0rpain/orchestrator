@@ -1,5 +1,32 @@
 # Changelog
 
+## 7.3.237
+
+Keep the once-per-run default-branch answer on the lookup's carrier
+
+The default-branch lookup now keeps its answer, failures and fallbacks
+included, on the carrier it is handed, so every later lookup on that carrier
+asks GitHub nothing more, checks the name no more and reads origin/HEAD no
+more. The pr noun's `DefaultOnce` proxy around the whole gh adapter is gone,
+along with the side-checkout module's `_default_once` and its import of the
+pr noun's internals: the pr run, the side-checkout run and the sweep's
+merged-PR backstop share the answer through one `LookupAdapters` carrier.
+Every verdict, message, exit status and GitHub call count is unchanged; a
+run starts fewer git processes.
+
+## 7.3.236
+
+The spec review's round directory now has one owner: `Round` in
+`orch/spec_round.py` takes the raw `<dir>` argument (`Round.given`, which drops
+one trailing slash and refuses a missing directory), names every round file,
+checks a required file (`Round.require`), lists the ticket files and owns the
+fetched-copy rule (`fetched_file`, `base_file`, `take_base`). The spec-review
+verbs, their batch, tickets and apply modules no longer spell a round file's
+name or rebuild its path, and a `--resume` run builds one Round. The one visible
+change: `orch.sh spec-review apply` and `apply --resume` given a missing
+directory with a trailing slash now name it without the slash, as wait, prompt
+and check already did (#5507).
+
 ## 7.3.235
 
 The Bash hook now reads every host's payload through the hooks' one payload

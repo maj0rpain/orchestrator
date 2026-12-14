@@ -60,6 +60,92 @@ def test_hold_writes_the_blocks_byte_for_byte_and_marks_waiting(tmp_path):
     assert Round(str(tmp_path)).state() == RoundState.WAITING
 
 
+# --- the round directory's argument and its files -----------------------------------
+
+
+def test_given_drops_one_trailing_slash_from_the_directory_argument(tmp_path):
+    assert Round.given(str(tmp_path) + "/").directory == str(tmp_path)
+
+
+def test_given_refuses_a_missing_directory_naming_it_without_its_slash(tmp_path, capsys):
+    code, _, err = died_of(capsys, lambda: Round.given(str(tmp_path / "nowhere") + "/"))
+
+    assert (code, err) == (1, "orch: no such directory: %s/nowhere\n" % tmp_path)
+
+
+def test_a_round_built_plainly_over_a_missing_directory_is_unchecked(tmp_path):
+    assert Round(str(tmp_path / "nowhere") + "/").directory == str(tmp_path / "nowhere") + "/"
+
+
+def test_require_returns_for_a_round_file_that_is_there(tmp_path):
+    write_files(tmp_path, {"batch.md": "@@ item 1\n"})
+
+    assert Round(str(tmp_path)).require("batch.md") is None
+
+
+@pytest.mark.parametrize("shown, named", [("", "spec.fetched.md"), ("spec.md", "spec.md")],
+                         ids=["its-name", "shown"])
+def test_require_refuses_a_missing_round_file_naming_it(tmp_path, capsys, shown, named):
+    code, _, err = died_of(capsys, lambda: Round(str(tmp_path)).require("spec.fetched.md", shown))
+
+    assert (code, err) == (1, "orch: %s not found in %s\n" % (named, tmp_path))
+
+
+def test_the_lens_and_ticket_files_are_named_by_their_lens_and_number(tmp_path):
+    this_round = Round(str(tmp_path))
+
+    assert (this_round.lens_file("fidelity"), this_round.ticket_file("12")) == (
+        "lens-fidelity.md", "ticket-12.md")
+
+
+@pytest.mark.parametrize("name, fetched", [("spec.md", "spec.fetched.md"),
+                                           ("ticket-12.md", "ticket-12.fetched.md")])
+def test_a_session_file_s_fetched_copy_is_named_after_it(tmp_path, name, fetched):
+    assert Round(str(tmp_path)).fetched_file(name) == fetched
+
+
+@pytest.mark.parametrize("name, fetched", [("spec.md", "spec.fetched.md"),
+                                           ("ticket-12.md", "ticket-12.fetched.md")])
+def test_the_base_is_the_session_file_until_its_fetched_copy_is_taken(tmp_path, name, fetched):
+    this_round = Round(str(tmp_path))
+    write_files(tmp_path, {name: "body\n"})
+    before = this_round.base_file(name)
+    write_files(tmp_path, {fetched: "body\n"})
+
+    assert (before, this_round.base_file(name)) == (name, fetched)
+
+
+def test_take_base_copies_the_session_file_to_its_fetched_copy(tmp_path):
+    write_files(tmp_path, {"ticket-12.md": "as fetched\n"})
+
+    Round(str(tmp_path)).take_base("ticket-12.md")
+
+    assert (tmp_path / "ticket-12.fetched.md").read_text() == "as fetched\n"
+
+
+def test_take_base_leaves_a_fetched_copy_already_taken_alone(tmp_path):
+    write_files(tmp_path, {"spec.md": "edited\n", "spec.fetched.md": "as fetched\n"})
+
+    Round(str(tmp_path)).take_base("spec.md")
+
+    assert (tmp_path / "spec.fetched.md").read_text() == "as fetched\n"
+
+
+def test_take_base_that_cannot_copy_dies_with_nothing_written(tmp_path, capsys):
+    code, _, err = died_of(capsys, lambda: Round(str(tmp_path)).take_base("spec.md"))
+
+    assert (code, err) == (1, "orch: could not copy spec.md to %s/spec.fetched.md - nothing"
+                              " written\n" % tmp_path)
+    assert os.listdir(str(tmp_path)) == []
+
+
+def test_ticket_numbers_lists_each_ticket_file_in_name_order(tmp_path):
+    write_files(tmp_path, {"ticket-2.md": "", "ticket-10.md": "", "ticket-10.fetched.md": "",
+                           "ticket-x.md": "", "tickets.md": "", "spec.md": ""})
+
+    assert Round(str(tmp_path)).ticket_numbers() == ["10", "2"]
+
+
 # --- the round's local tail -------------------------------------------------------
 
 

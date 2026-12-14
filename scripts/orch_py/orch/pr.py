@@ -34,8 +34,9 @@ dies.
 Bash cached the default branch for its process, so pr open's base fallback
 and its issue-line check - and pr publish's recorded base and its check, and
 pr release's base and default branch - share one ask of GitHub; one run here
-shares it the same way (DefaultOnce), as side_checkout.py's sweep shares it
-with the closes it makes. The open-tickets refusal is
+shares it the same way, the memo living on the run's carrier of the
+default-branch lookup (LookupAdapters), as side_checkout.py's sweep hands its
+carrier, and so its answer, to the closes it makes. The open-tickets refusal is
 orch.ticket's require_no_open_tickets, called directly.
 
 pr draft and pr ready (#967) turn the current branch's open PR into a draft,
@@ -54,8 +55,8 @@ import os
 import re
 import time
 from contextlib import contextmanager
-from typing import (Any, Callable, Iterator, List, Mapping, Optional, Sequence, Set,
-                    Tuple, TypeVar)
+from typing import (Callable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple,
+                    TypeVar)
 
 from orch import comments
 from orch.autopilot_session import iso_epoch
@@ -70,10 +71,9 @@ from orch.common import (canonical_number, die, file_write_atomic, first_line, i
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import (GhFailed, MergedPr, OpenPr, Unparsed, adapter_of, gh_or_die, gh_reason,
-                     label_listed)
+from orch.gh import GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason, label_listed
 from orch.git import Git, git_failed, git_push_reason
-from orch.repo import REPO_REMEDY, RepoPin
+from orch.repo import REPO_REMEDY
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 
@@ -122,43 +122,16 @@ def current_open_pr(gh, git, code: int) -> Optional[int]:
 # --- one run ------------------------------------------------------------------
 
 
-class DefaultOnce:
-    """The gh adapter its maker <gh_of> answers, called at each use, its
-    default-branch answer - or failure - asked of GitHub once and kept, as
-    the bash lookup kept it for the process. Every other operation is the
-    adapter's own."""
-
-    def __init__(self, gh_of: Callable[[], Any]) -> None:
-        self._gh_of = gh_of
-        self._answer: Optional[Tuple[str, Optional[GhFailed]]] = None
-
-    def __getattr__(self, name: str):
-        return getattr(self._gh_of(), name)
-
-    def repo_default_branch(self, repo: str) -> str:
-        if self._answer is None:
-            try:
-                self._answer = (self._gh_of().repo_default_branch(repo), None)
-            except GhFailed as failed:
-                self._answer = ("", failed)
-        answer, failed = self._answer
-        if failed is not None:
-            raise failed
-        return answer
-
-
 class _Run:
     """One pr command's adapters and environment: adapters, the
-    default-branch lookup's (LookupAdapters) - the git adapter, the repo pin
-    resolved once, and the gh adapter, made at its first call by its
-    memoised maker, its default-branch answer asked once (one DefaultOnce)
-    - and env, the environment."""
+    default-branch lookup's carrier (LookupAdapters) - the git adapter, the
+    repo pin resolved once, the gh adapter, made at its first call by its
+    memoised maker, and the memo of the default branch, asked of GitHub at
+    most once on it - and env, the environment."""
 
-    def __init__(self, gh, git, env: Mapping[str, str]) -> None:
+    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str]) -> None:
+        self.adapters = adapters
         self.env = env
-        pin = RepoPin(env, git)
-        once = DefaultOnce(adapter_of(gh, env, pin=pin))
-        self.adapters = LookupAdapters(lambda: once, git, pin)
 
     @property
     def git(self):
@@ -171,7 +144,8 @@ class _Run:
         return self.adapters.gh()
 
     def default(self) -> str:
-        """The default branch, the name the default-branch lookup answers."""
+        """The default branch, the name the default-branch lookup answers
+        from the carrier's memo."""
         return default_branch(self.adapters).name
 
 
@@ -318,7 +292,8 @@ def close_missed_issues(issues: Sequence[str], gh=None, git=None,
     closed: Set[str] = set()
     if not issues:
         return closed
-    cmd = _Run(gh, Git() if git is None else git, os.environ if env is None else env)
+    env = os.environ if env is None else env
+    cmd = _Run(LookupAdapters.of(gh, Git() if git is None else git, env), env)
     read = pr_merged_closing_read(cmd, "no merged-PR close this tick", issues[0])
     if read is None:
         return closed
@@ -336,8 +311,7 @@ FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
 
 def close_missed_finish(
     args: List[str],
-    gh=None,
-    git=None,
+    adapters: LookupAdapters,
     env: Optional[Mapping[str, str]] = None,
     now: Callable[[], float] = time.time,
 ) -> None:
@@ -350,12 +324,13 @@ def close_missed_finish(
     (pr_merged_closing_read): the PRs merged into the default branch since
     <issue> was created. A merge inside the grace period gets a warning,
     since no later sweep will see it. A failed read or close warns and
-    never fails the sweep. The real adapters, the process's environment
-    and clock unless a test hands in others."""
+    never fails the sweep. Read through the sweep's carrier <adapters>, so
+    its default branch is the one the sweep's verdicts read; the process's
+    environment and clock unless a test hands in others."""
     if len(args) != 3 or not plain_number(args[0]) or not (args[1] == "" or plain_number(args[1])):
         die(FINISH_USAGE)
     issue, number, branch = args
-    cmd = _Run(gh, Git() if git is None else git, os.environ if env is None else env)
+    cmd = _Run(adapters, os.environ if env is None else env)
     skip = "no merged-PR close for issue #" + issue
     if number:
         read = pr_merged_recorded(cmd, skip, issue, number)
@@ -914,5 +889,5 @@ def run(
     verb = VERBS.get(op)
     if verb is None:
         die("unknown pr op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], _Run(gh, git, env), root)
+    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env), root)
     return 0 if code is None else code
