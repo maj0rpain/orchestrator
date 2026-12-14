@@ -22,9 +22,10 @@ plain-number guard, so `012` means ticket #12 in the breakdown check, the
 check. The `@@ item <n>` positions are kept as written.
 
 The offline checks read no GitHub: every text item's anchor is visited
-against the copy apply would edit - ticket-<t>.fetched.md once an apply run
-has taken it, else ticket-<t>.md, or the round's body for a `## Ticket`
-item - and every accepted edge against its ticket's `## Blocked by`
+against the copy apply would edit - ticket-<t>.md's base, by Round's
+fetched-copy rule (orch/spec_round.py's Round.base_file): its fetched copy
+once an apply run has taken it, else the file itself; or the round's body
+for a `## Ticket` item - and every accepted edge against its ticket's `## Blocked by`
 (orch/ticket.py's blocked_by_section_numbers). Each problem names its
 tickets.md line, for the caller to react to.
 
@@ -42,6 +43,7 @@ from orch.common import (canonical_number, die, is_at_line, lines_of, plain_numb
                          plain_positive_number, read_raw, read_words, trim, without_cr)
 from orch.spec_review_batch import (Block, Edit, Edited, Violations, _BlockParser,
                                     answer_tokens, at_line, decline_reason, one_line)
+from orch.spec_round import Round
 from orch.ticket import blocked_by_section_numbers, ticket_listing_state, ticket_sub_issues
 
 # The Tickets lines that report no ticket outcome.
@@ -247,13 +249,13 @@ def tickets_parse(text: str, violations: Violations) -> Tickets:
 
 
 class TicketsOffline:
-    """The offline checks of one run over the ticket items in <directory>:
+    """The offline checks of one run over the ticket items in <this_round>:
     the ticket copies loaded, each once, the anchors visited, each problem
     found. <body> is the round's body as the batch items left it, which a
     `## Ticket` item edits."""
 
-    def __init__(self, directory: str, body: Edited, violations: Violations):
-        self.directory = directory
+    def __init__(self, this_round: Round, body: Edited, violations: Violations):
+        self.round = this_round
         self.body = body
         self.violations = violations
         self.copies: Dict[str, Edited] = {}
@@ -261,20 +263,20 @@ class TicketsOffline:
         self.problems: List[str] = []
 
     def load(self, t: str, what: str) -> Optional[Edited]:
-        """Ticket #<t>'s copy, loaded once - ticket-<t>.fetched.md, else,
-        before any apply run has taken that copy, ticket-<t>.md. When the
+        """Ticket #<t>'s copy, loaded once - ticket-<t>.md's base
+        (Round.base_file): its fetched copy, else, before any apply run has
+        taken that copy, ticket-<t>.md. When the
         session wrote no ticket-<t>.md, the problem, naming <what>, is
         recorded and None answered; a copy that cannot be read stops, naming
         <what> too."""
         if t in self.copies:
             return self.copies[t]
-        if not os.path.isfile("%s/ticket-%s.md" % (self.directory, t)):
-            self.problems.append("%s: ticket-%s.md not found in %s - fetch each ticket a ticket"
-                                 " item names into it" % (what, t, self.directory))
+        name = self.round.ticket_file(t)
+        if not os.path.isfile(self.round.path(name)):
+            self.problems.append("%s: %s not found in %s - fetch each ticket a ticket"
+                                 " item names into it" % (what, name, self.round.directory))
             return None
-        path = "%s/ticket-%s.fetched.md" % (self.directory, t)
-        if not os.path.exists(path):
-            path = "%s/ticket-%s.md" % (self.directory, t)
+        path = self.round.path(self.round.base_file(name))
         text = read_raw(path)
         if text is None:
             self.violations.stop("%s: could not read %s - nothing written" % (what, path))
@@ -388,10 +390,10 @@ def _named_check(where: str, t: str, want: str, listing, issue: str) -> None:
         die("%s #%s is an open ticket of #%s's breakdown - nothing written" % (where, t, issue))
 
 
-def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, directory: str, body: str,
+def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, this_round: Round, body: str,
                    kind: str, issue: str) -> TicketsOffline:
     """Every ticket item checked against <body>, the round's body as the
-    batch items left it, and the ticket copies in <directory>: an accepted
+    batch items left it, and the ticket copies in <this_round>: an accepted
     one applied in memory, a declined text item's anchor checked on its own
     (TicketsOffline) - and the checks that read GitHub: every entry naming a
     ticket is a ticket of <issue>'s breakdown in the state its kind needs (a
@@ -401,7 +403,7 @@ def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, directory: str, bo
     GitHub-reading check that fails - the items in order, then the `@@
     closed` lines - else on the first offline problem. The checks' answer
     holds the edited body and copies; a retire checks nothing."""
-    offline = TicketsOffline(directory, Edited(body), Violations(collect=False))
+    offline = TicketsOffline(this_round, Edited(body), Violations(collect=False))
     if taken.retire:
         return offline
     listing = []

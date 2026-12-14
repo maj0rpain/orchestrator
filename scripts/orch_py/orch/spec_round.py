@@ -16,11 +16,15 @@ directory or on an argument rather than on one round - the file names, the
 rounds directory, the reset with its carry, the in-flow check, the entries
 removal, the round count's parse, round 1's sweep, round k's carry and the
 two applied.log labels - are module functions and constants. The spec noun
-(orch/spec.py) and the spec-review noun and its apply machinery
-(orch/spec_review.py, orch/spec_review_apply.py) reach the files this module
-owns - the saved answer, fundamental.md, round-complete, settled.md and
-applied.log - through here alone, and leave to it the reset and the carry of
-what a round hands the next.
+(orch/spec.py) and the spec-review noun, its apply machinery and its batch
+and tickets modules (orch/spec_review.py, orch/spec_review_apply.py,
+orch/spec_review_batch.py, orch/spec_review_tickets.py) take a Round, never
+a directory string: they reach every round file - the session files and
+their fetched copies, the lens files, batch.md, tickets.md, view.md, the
+saved answer, fundamental.md, round-complete, settled.md and applied.log -
+through here alone, spell neither a file name nor the fetched-copy rule
+themselves, and leave to it the reset and the carry of what a round hands
+the next.
 
 Every function keeps bash's messages and the order of its local steps. The
 golden round directories of tests/spec_round/ hold each state's files, read
