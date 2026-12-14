@@ -19,8 +19,8 @@ import os
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import (FENCE_DELIMITER, SPACE, SPACE_CLASS, fenced, file_lines, frontmatter_end,
-                         lines_of, read_bytes, read_raw, unfenced_lines)
+from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, read_bytes, read_raw
+from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 
@@ -198,9 +198,10 @@ def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
     """The lines after the first line that is exactly <heading> (trailing
     whitespace allowed), up to the next heading of the same or higher level;
     None when the heading is absent, so a missing section is told apart from
-    an empty one. Only a line outside a fenced code block, by common's fenced
-    rule, is read as a heading: a fenced heading-shaped line neither opens
-    the section nor ends it, and is kept in its body."""
+    an empty one. Only a line outside a fenced code block, by
+    orch.markdown's fenced rule, is read as a heading: a fenced
+    heading-shaped line neither opens the section nor ends it, and is kept in
+    its body."""
     level = len(heading) - len(heading.lstrip("#"))
     section: Optional[List[str]] = None
     for line, state in zip(lines, fenced(lines)):
@@ -216,8 +217,8 @@ def md_section(lines: List[str], heading: str) -> Optional[List[str]]:
 
 def md_section_first_block(lines: List[str], heading: str) -> List[str]:
     """The lines of the first fenced code block in md_section's <heading>
-    section, as common's fenced rule reads fences, each with its leading
-    whitespace stripped, so an indented block reads the same as a flush one;
+    section, as orch.markdown's fenced rule reads fences, each with its
+    leading whitespace stripped, so an indented block reads the same as a flush one;
     none when the section has no fence or the heading is absent."""
     section = md_section(lines, heading) or []
     block: Optional[List[str]] = None

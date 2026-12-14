@@ -47,8 +47,7 @@ from orch.checkout import (Checkout, checkouts_of, checkouts_unreadable,
                            ticket_worktrees_among)
 from orch.ci import ci_probe
 from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
-                         file_lines, int_as_test_reads, list_join, stderr_write, stdout_write,
-                         trim, unfenced_lines)
+                         file_lines, int_as_test_reads, list_join, stderr_write, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
@@ -58,6 +57,7 @@ from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
 from orch.host import (ALL_HOSTS_INSTALL_LINES, HOSTS, NO_HOST_PLUGIN_ROOT_UNSET, Host, flow_cmd,
                        host_detect, known_host)
 from orch.liveness import issue_alive
+from orch.markdown import unfenced_lines
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name

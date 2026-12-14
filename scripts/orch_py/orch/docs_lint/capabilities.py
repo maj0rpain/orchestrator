@@ -15,11 +15,12 @@ import os
 import re
 from typing import Iterator, List, Optional, Pattern, Tuple
 
-from orch.common import SPACE_CLASS, file_lines, unfenced_lines
+from orch.common import SPACE_CLASS, file_lines
 from orch.docs_lint.markdown import (agent_files, file_text, flat_lines, matching_lines,
                                      md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_entry_files,
                                      step_section_of, unread_finding)
+from orch.markdown import unfenced_lines
 
 REFERENCE = "docs/host-capabilities.md"
 
