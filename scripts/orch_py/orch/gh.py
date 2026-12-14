@@ -57,9 +57,9 @@ from typing import (
 )
 
 from orch.autopilot_session import epoch_iso, github_limit_record
-from orch.common import (JqUnreadable, die, is_positive_int, jq_alternative, jq_field,
-                         jq_tostring, lines_of, message_line, plain_number, warn)
+from orch.common import die, is_positive_int, lines_of, message_line, plain_number, warn
 from orch.git import NO_GIT_REASON, Git, git_push_reason
+from orch.jq import JqUnreadable, jq_alternative, jq_field, jq_tostring
 from orch.repo import REPO_REMEDY, RepoPin
 
 T = TypeVar("T")

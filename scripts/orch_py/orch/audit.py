@@ -41,7 +41,6 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence
 
 from orch.common import (
     ORCH_DIR_NAME,
-    SPACE_CLASS,
     canonical_number,
     die,
     dir_stamp,
@@ -74,6 +73,7 @@ from orch.markdown import (
     fence_info,
     fenced,
 )
+from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
 # The verbs, each of which run() calls by name.

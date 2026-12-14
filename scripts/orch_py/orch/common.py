@@ -3,8 +3,8 @@ unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
 @@ grammars read each line with, the plain-number tests every verb checks its
 issue numbers with - any plain number, and one with no leading zero - a
 plain number's canonical form, without its leading zeros, the decimal-number tests and the poll-knob check a waiting verb reads its knobs
-with, the ASCII whitespace set bash's [:space:] names (SPACE) and its
-regex character class (SPACE_CLASS), the whitespace trim over it, the word
+with, the ASCII whitespace set bash's [:space:] names (SPACE), the whitespace
+trim over it, the word
 split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
 stdout and stderr writes, the lines printed to stdout, each ended by a
 newline (lines_print), the file read as bash's
@@ -24,11 +24,7 @@ copy gone), the keys a git config scope holds, dying where git cannot read
 it (config_scope_read_or_die), and one key's value, dying the same way
 (config_value_or_die), the capture of a call's stderr and death
 that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
-the status a call ends with that bash's subshell gives (subshell), a
-JSON value as jq's tostring and string interpolation write it (jq_tostring),
-jq's `.<key>` (jq_field) and the JqUnreadable it raises, jq's `//`
-(jq_alternative) and the White_Space characters jq's regexes read \\s as
-(JQ_WHITESPACE).
+and the status a call ends with that bash's subshell gives (subshell).
 
 Every `orch: ` message a noun prints, but for the entry point's version check
 (orch/__main__.py's require_python), goes through die or warn: die(message, 2) is the
@@ -146,9 +142,6 @@ def canonical_number(text: str) -> str:
 
 # bash's [:space:], the ASCII whitespace set: the characters trim drops.
 SPACE = " \t\n\r\v\f"
-# SPACE as one regex character class (identical to "[%s]" % re.escape(SPACE),
-# spelled literally so importing orch.common does not pull in `re`).
-SPACE_CLASS = "[\\ \\\t\\\n\\\r\\\x0b\\\x0c]"
 
 
 def int_as_test_reads(text: str) -> Optional[int]:
@@ -628,46 +621,6 @@ def temp_text_file(
     when the file cannot be made, and with <unwritten> when it cannot be
     written."""
     return _TempTextFile(text, unmade, unwritten, mkstemp)
-
-
-def jq_tostring(value: Any) -> str:
-    """<value> as jq's tostring and string interpolation write it: a string
-    as itself, anything else - true and false as words, a number, null, an
-    array or object - as its compact JSON text, non-ASCII kept but DEL
-    escaped, as jq escapes it."""
-    if isinstance(value, str):
-        return value
-    import json
-
-    # Python's encoder leaves DEL as it is; a DEL can only stand inside a
-    # string.
-    text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-    return text.replace("\x7f", "\\u007f")
-
-
-class JqUnreadable(Exception):
-    """A jq step met a value it cannot read."""
-
-
-def jq_field(value: Any, key: str) -> Any:
-    """jq's `.<key>`: None on None, the field on a dict (None where it is
-    absent); JqUnreadable on anything else."""
-    if value is None:
-        return None
-    if not isinstance(value, dict):
-        raise JqUnreadable(key)
-    return value.get(key)
-
-
-def jq_alternative(value: Any, default: Any) -> Any:
-    """<value>, or <default> when it is None or False: jq's
-    `<value> // <default>`."""
-    return default if value is None or value is False else value
-
-
-# What jq's regexes (Oniguruma's) read \s as, Unicode's White_Space
-# characters: a regex character class's body, to write inside [...].
-JQ_WHITESPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000"
 
 
 def list_join(items: Iterable[str]) -> str:

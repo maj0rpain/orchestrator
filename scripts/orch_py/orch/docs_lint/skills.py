@@ -15,12 +15,13 @@ import re
 from typing import List, Sequence, Tuple
 
 from orch import glossary
-from orch.common import SPACE_CLASS, byte_lines, file_lines, read_bytes
+from orch.common import byte_lines, file_lines, read_bytes
 from orch.docs_lint.markdown import (file_text, flat_lines, flat_text, md_section,
                                      readable_lines, relative, skill_description,
                                      skill_entry_files, skill_top_files, unread_finding)
 from orch.docs_lint.phrases import Site, scan_names_phrase
 from orch.markdown import unfenced_lines
+from orch.space_class import SPACE_CLASS
 
 # Some headings are load-bearing: a step or section that a model is sent to by
 # name. Each must stay present exactly as written, in the listed order. The

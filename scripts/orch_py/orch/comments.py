@@ -16,9 +16,10 @@ import re
 from typing import List, Optional, Tuple
 
 from orch import trust
-from orch.common import jq_tostring, lines_of
+from orch.common import lines_of
 from orch.flow_state import recorded_number
 from orch.gh import Unparsed, gh_or_die, gh_or_reason
+from orch.jq import jq_tostring
 
 FIELDS = ("createdAt", "body", "url")
 # The kinds of thing a comment read reads the comments of.

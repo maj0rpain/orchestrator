@@ -39,9 +39,10 @@ import re
 from typing import List, Mapping, NamedTuple, Optional, Sequence
 
 from orch import docker as docker_adapter
-from orch.common import SPACE_CLASS, die, read_raw, stdout_write, subshell, warn
+from orch.common import die, read_raw, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
+from orch.space_class import SPACE_CLASS
 
 # The busy probe, run by plain sh inside the container so that it works against
 # an image built before this script existed: one "<issue> <phase>" line per

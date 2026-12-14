@@ -42,9 +42,9 @@ if TYPE_CHECKING:
                         Union)
     from orch.base import LookupAdapters
 
-from orch.common import (ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, jq_tostring,
-                         plain_number)
+from orch.common import ORCH_DIR_NAME, UTC_STAMP_FORMAT, die, file_write_atomic, plain_number
 from orch.host import flow_cmd
+from orch.jq import jq_tostring
 
 # Every flow state key, in the order init seeds them into state.json, with its
 # default, seed and owner: the one key table, which pytest's golden tests pin.

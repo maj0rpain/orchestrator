@@ -25,7 +25,6 @@ from orch.common import (
     comment_text_or_die,
     die,
     file_write_atomic,
-    jq_tostring,
     list_join,
     plain_number,
     state_word,
@@ -45,6 +44,7 @@ from orch.gh import (
 )
 from orch.git import Git
 from orch.host import finding_triage_cmd
+from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 

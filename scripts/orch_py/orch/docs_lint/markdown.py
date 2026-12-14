@@ -19,8 +19,9 @@ import os
 import re
 from typing import Dict, Iterable, Iterator, List, Optional, Pattern, Sequence, Tuple
 
-from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, read_bytes, read_raw
+from orch.common import SPACE, file_lines, lines_of, read_bytes, read_raw
 from orch.markdown import FENCE_DELIMITER, fenced, frontmatter_end, unfenced_lines
+from orch.space_class import SPACE_CLASS
 
 _HEADING = re.compile("(#+)" + SPACE_CLASS)
 

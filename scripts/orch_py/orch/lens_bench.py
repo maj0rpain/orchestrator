@@ -96,11 +96,12 @@ from decimal import Decimal
 from typing import (IO, Any, AnyStr, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence,
                     Tuple)
 
-from orch.common import (JQ_WHITESPACE, SPACE, SPACE_CLASS, JqUnreadable, exit_status, file_write,
-                         jq_alternative, jq_field, lines_of, plain_positive_number,
+from orch.common import (SPACE, exit_status, file_write, lines_of, plain_positive_number,
                          read_bytes, read_bytes_opt, read_raw, read_text, rm_f, stderr_write,
                          stdout_write, trim)
 from orch.git import Git, GitFailure, git_failed
+from orch.jq import JQ_WHITESPACE, JqUnreadable, jq_alternative, jq_field
+from orch.space_class import SPACE_CLASS
 from orch.wakeup import STOP_SIGNALS, Wakeup, held_steps
 
 NAME = "lens-bench.py"

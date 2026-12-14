@@ -26,8 +26,9 @@ import os
 import re
 from typing import List, NamedTuple, Optional, Tuple
 
-from orch.common import SPACE, SPACE_CLASS, lines_of, read_raw, trim
+from orch.common import SPACE, lines_of, read_raw, trim
 from orch.markdown import FENCE_DELIMITER, IN_FENCE, fenced, unfenced_lines
+from orch.space_class import SPACE_CLASS
 
 # A URL's scheme: a letter, then any letters, digits, +, . or -, then a colon.
 URL_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
