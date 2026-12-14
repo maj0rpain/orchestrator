@@ -206,6 +206,15 @@ def test_a_closed_issue_a_late_listing_still_carries_is_never_next(seed, capsys)
     assert capsys.readouterr().out == "161\tStill open\n"
 
 
+def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
+    seed.issue(162, "open", "ready-for-agent")
+    seed.lag("adapter_issue_title_labels", 1)
+
+    with pytest.raises(Unparsed) as failed:
+        FakeGh(seed.store, {}).issue_title_labels(162)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
 @pytest.mark.parametrize("operation, message", [
     ("adapter_issues_titled_rows", "list the open issues labelled ready-for-agent"),
     ("adapter_issue_open_blockers", "read the dependency summary of issue #140"),
