@@ -15,7 +15,7 @@ from orch.issue_timeline import (Entry, timeline_die, timeline_has_body, timelin
                                  timeline_read_or_raise)
 from orch.marked_comment import MarkedInfo, marked_comment_info
 
-from conftest import died_of, fake
+from conftest import comments_answer, died_of, fake
 
 
 def _entries(*bodies):
@@ -32,8 +32,7 @@ def test_a_comment_body_is_the_text_with_trailing_ascii_whitespace_aside(body, t
 
 
 # A comment list whose one comment's body is no text.
-NOT_TEXT = ('{"comments": [{"author": {"login": "ann"}, "authorAssociation": "OWNER",'
-            ' "createdAt": "2026-02-01T00:00:00Z", "body": 5, "url": null}]}')
+NOT_TEXT = comments_answer(5)
 
 # The answers that do not parse: a comment list, and a comment body that is
 # not text.
