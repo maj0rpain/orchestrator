@@ -1,5 +1,19 @@
 # Changelog
 
+## 7.3.233
+
+A comment's body is now checked once, where the comments read normalises gh's
+answer, for every issue and PR comment read: an absent body reads as empty
+text, and any other body that is not text - `false` included - fails the whole
+read. The reads that report an unparsed answer as "its comments did not parse"
+- `orch.sh issue comments`, `orch.sh pr comments` and the review pass's known
+items among them - now fail with that message on such a body. The issue
+timeline read keeps its own wording, `could not read issue #<n>'s comments`
+where it dies, and now also fails on a `false` body, which it used to read as
+empty text, so such a body stops autopilot's standing chain and the handoff
+fetch. A comment with no body is rendered with an empty body, and published by
+`issue fetch --json` as `"body":""`, never as `null`.
+
 ## 7.3.232
 
 The Autopilot session module holds each Limit pause kind as one `LimitPause` value - its file, the hour cap on a GitHub or early GitHub pause, and the wording and stream of the line naming it - so the cap is stated once and no caller pairs a pause file with the wrong cap. Nothing a user sees changes.
