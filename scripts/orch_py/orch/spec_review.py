@@ -59,8 +59,10 @@ from orch.handoff import handoff_store
 from orch.host import flow_cmd
 from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
-                                    lens_state_line, round_file_required, validate)
+                                    lens_state_line, validate)
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
+from orch.spec_round import (ROUND_BATCH, ROUND_COMMENTS, ROUND_GLOSSARY, ROUND_MAP, ROUND_SETTLED,
+                             ROUND_SPEC, ROUND_TICKETS, ROUND_VIEW, Round)
 from orch.wait import StoredTotal, still_running, wait_block
 
 # The verbs.
@@ -139,10 +141,8 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
     stdout and exit 1 naming the lenses still missing."""
     if len(argv) < 2:
         die("usage: orch.sh spec-review wait <dir> <lens>...")
-    directory = argv[0][:-1] if argv[0].endswith("/") else argv[0]
+    this_round = Round.given(argv[0])
     lenses = argv[1:]
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
     for lens in lenses:
         require_lens(lens)
     timeout, interval = _knob(env, WAIT_TIMEOUT), _knob(env, WAIT_INTERVAL)
@@ -150,12 +150,12 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
     block = wait_block(env)
     # The total belongs to this directory and these lenses; it is forgotten
     # once a call delivers an outcome.
-    key = "spec-review wait %s %s" % (os.path.realpath(directory), " ".join(lenses))
+    key = "spec-review wait %s %s" % (os.path.realpath(this_round.directory), " ".join(lenses))
     total = StoredTotal.open("%s/%s" % (root, ORCH_DIR_NAME), key, block,
                              clock=clock, sleep=sleep)
     while True:
         missing = [lens for lens in lenses
-                   if not os.path.exists("%s/lens-%s.md" % (directory, lens))]
+                   if not os.path.exists(this_round.path(this_round.lens_file(lens)))]
         if not missing:
             break
         if not total.taken() < float(timeout):
@@ -164,7 +164,7 @@ def wait(argv: List[str], env: Mapping[str, str], root: str,
         if not total.tick(interval):
             return still_running(block)
     total.forget()
-    counts = [finding_count("%s/lens-%s.md" % (directory, lens)) for lens in lenses]
+    counts = [finding_count(this_round.path(this_round.lens_file(lens))) for lens in lenses]
     stdout_write("lenses back: %s\n" % ", ".join(
         "%s %d" % (lens, count) for lens, count in zip(lenses, counts)))
     return 0
@@ -201,16 +201,14 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
     if len(argv) != 2:
         die("usage: orch.sh spec-review prompt <dir> <lens>")
     given, lens = argv
-    directory = given[:-1] if given.endswith("/") else given
     require_lens(lens)
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
+    directory = Round.given(given).directory
     if not os.access(directory, os.X_OK):
         die("cannot resolve the directory: " + given)
     directory = os.path.realpath(directory)
-    this_round = spec_round.Round(directory)
-    spec_file = this_round.path("spec.md")
-    comments_file = this_round.path("comments.md")
+    this_round = Round(directory)
+    spec_file = this_round.path(ROUND_SPEC)
+    comments_file = this_round.path(ROUND_COMMENTS)
     if not os.path.isfile(spec_file):
         die("no spec body: %s does not exist - fetch it first" % spec_file)
     if not os.path.isfile(comments_file):
@@ -224,19 +222,19 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
         plan = plan_handoff(gh_of(), env, root)
     lines = ["Spec body: " + spec_file, "Comments: " + comments_file]
     if lens == "consistency":
-        lines += [prompt_line("Glossary", this_round.path("glossary.md")),
+        lines += [prompt_line("Glossary", this_round.path(ROUND_GLOSSARY)),
                   prompt_line("ADR directory", root + "/docs/adr/")]
     elif lens == "testability":
         lines.append("Repo root: " + root)
     elif lens == "implementability":
-        map_file = this_round.path("map-implementability.md")
+        map_file = this_round.path(ROUND_MAP)
         lines += ["Repo root: " + root,
                   prompt_line("Previous map", map_file),
                   "Map file: " + map_file]
     else:
         lines.append("Plan handoff: " + plan)
-    lines += [prompt_line("Settled", this_round.path(spec_round.ROUND_SETTLED)),
-              "Findings file: " + this_round.path("lens-%s.md" % lens)]
+    lines += [prompt_line("Settled", this_round.path(ROUND_SETTLED)),
+              "Findings file: " + this_round.path(this_round.lens_file(lens))]
     lines_print(lines)
     return 0
 
@@ -256,19 +254,20 @@ NUDGE = (" - end your turn on one plain-text reply, no tool call: the view above
 # no "; it is saved in" tail, so the paste guards never arm on it.
 UNATTENDED_TAIL = " - unattended: not a turn-final reply; go straight on to apply"
 
-def view_path(directory: str, env: Mapping[str, str]) -> str:
-    """<directory>/view.md's path - <directory> taken from the working
+def view_path(this_round: Round, env: Mapping[str, str]) -> str:
+    """<this_round>'s view.md's path - its directory taken from the working
     directory, as bash's $PWD names it, when relative; symlinks left as
-    named. Absolute, but for a relative <directory> from a removed working
+    named. Absolute, but for a relative directory from a removed working
     directory with no absolute PWD: that one is led by working_directory's
     stand-in, DELETED_DIRECTORY, not a path."""
-    if directory.startswith("/"):
-        return directory + "/view.md"
-    return "%s/%s/view.md" % (working_directory(env), directory)
+    view = this_round.path(ROUND_VIEW)
+    if view.startswith("/"):
+        return view
+    return "%s/%s" % (working_directory(env), view)
 
 
-def nudge(directory: str, env: Mapping[str, str]) -> str:
-    return NUDGE % view_path(directory, env)
+def nudge(this_round: Round, env: Mapping[str, str]) -> str:
+    return NUDGE % view_path(this_round, env)
 
 
 def group_title(item) -> str:
@@ -422,19 +421,20 @@ def _refused(violations: Violations, problems: Sequence[str]) -> int:
     return 1
 
 
-def _passed(directory: str, view: str, head: str, unattended: bool,
+def _passed(this_round: Round, view: str, head: str, unattended: bool,
             env: Mapping[str, str]) -> int:
-    """A check's end on a pass: <view> saved to <directory>/view.md and
+    """A check's end on a pass: <view> saved to <this_round>'s view.md and
     printed, then the pass line, <head> and its tail - the unattended one, or
     the nudge to end the turn on the view; exit 0."""
-    text_file_write(directory + "/view.md", view, "could not write " + view_path(directory, env))
+    text_file_write(this_round.path(ROUND_VIEW), view,
+                    "could not write " + view_path(this_round, env))
     stdout_write(view)
-    tail = UNATTENDED_TAIL if unattended else nudge(directory, env)
+    tail = UNATTENDED_TAIL if unattended else nudge(this_round, env)
     sys.stderr.write(head + tail + "\n")
     return 0
 
 
-def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> int:
+def tickets_check(this_round: Round, unattended: bool, env: Mapping[str, str]) -> int:
     """`spec-review check <dir> --tickets [--unattended]`: <dir>/tickets.md
     validated as apply --tickets would take the all answer, against the
     ticket copies and <dir>/spec.md, with nothing written but view.md and no
@@ -444,17 +444,19 @@ def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> i
     view.md, and the pass line; with @@ none-affected its stdout is a stub,
     any earlier view.md is removed, none written, and the pass line names
     none."""
-    round_file_required(directory, "tickets.md")
-    round_file_required(directory, "spec.md")
+    this_round.require(ROUND_TICKETS)
+    this_round.require(ROUND_SPEC)
     violations = Violations(collect=True)
-    tickets_text = read_raw(directory + "/tickets.md")
+    tickets_file = this_round.path(ROUND_TICKETS)
+    tickets_text = read_raw(tickets_file)
     if tickets_text is None:
-        violations.stop("could not read %s/tickets.md" % directory)
+        violations.stop("could not read " + tickets_file)
     tickets = tickets_parse(tickets_text, violations)
-    body = read_raw(directory + "/spec.md")
+    spec_file = this_round.path(ROUND_SPEC)
+    body = read_raw(spec_file)
     if body is None:
-        violations.stop("could not read %s/spec.md" % directory)
-    offline = TicketsOffline(directory, Edited(body.replace("\x00", "")), violations)
+        violations.stop("could not read " + spec_file)
+    offline = TicketsOffline(this_round, Edited(body.replace("\x00", "")), violations)
     # The all answer applies every item, a recommended decline included.
     for item in tickets.items:
         offline.visit(item, True)
@@ -462,11 +464,11 @@ def tickets_check(directory: str, unattended: bool, env: Mapping[str, str]) -> i
         return _refused(violations, offline.problems)
     view = tickets_view(tickets)
     if tickets.none_affected:
-        rm_f_or_die(directory + "/view.md", "could not remove " + view_path(directory, env))
+        rm_f_or_die(this_round.path(ROUND_VIEW), "could not remove " + view_path(this_round, env))
         stdout_write(view)
         sys.stderr.write("tickets.md passes: no open ticket affected\n")
         return 0
-    return _passed(directory, view,
+    return _passed(this_round, view,
                    "tickets.md passes: %d items, %d anchors, each matching once, and the all"
                    " answer applies cleanly" % (len(tickets.items), offline.anchors),
                    unattended, env)
@@ -507,19 +509,14 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
         die("--full needs at least one item number (%s)" % CHECK_USAGE)
     if full and unattended:
         die("--full and --unattended do not combine (%s)" % CHECK_USAGE)
-    if directory.endswith("/"):
-        directory = directory[:-1]
-    if not os.path.isdir(directory):
-        die("no such directory: " + directory)
+    this_round = Round.given(directory)
     if tickets:
-        return tickets_check(directory, unattended, env)
-    round_file_required(directory, "batch.md")
-    body = "spec.fetched.md"
-    if not os.path.exists("%s/%s" % (directory, body)):
-        body = "spec.md"
-    round_file_required(directory, body, "spec.md")
+        return tickets_check(this_round, unattended, env)
+    this_round.require(ROUND_BATCH)
+    body = this_round.base_file(ROUND_SPEC)
+    this_round.require(body, ROUND_SPEC)
     violations = Violations(collect=True)
-    result = validate(directory, "%s/%s" % (directory, body), violations, env)
+    result = validate(this_round, this_round.path(body), violations, env)
     if violations.recorded or result.problems:
         return _refused(violations, result.problems)
     batch = result.batch
@@ -530,7 +527,7 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
         view = "".join(item_view(batch, batch.item(n)) for n in wanted)
     else:
         view = batch_view(batch)
-    return _passed(directory, view,
+    return _passed(this_round, view,
                    "batch.md passes: %d items, %d anchors, each matching once in %s, and the"
                    " all answer applies cleanly" % (len(batch.items), result.anchors, body),
                    unattended, env)
@@ -594,10 +591,10 @@ def _apply_parse(args: List[str]) -> ApplyOptions:
     return options
 
 
-def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
+def _apply_resume_args(given: List[str]) -> Tuple[Round, str, List[str]]:
     """`apply <dir> --resume --round <k>/<n>`'s arguments, after their own
-    checks: the round directory the saved answer resolves, the --round value
-    given, and the arguments the dead apply saved."""
+    checks: the round the saved-answer read made, the --round value given,
+    and the arguments the dead apply saved."""
     directory = round_arg = ""
     i = 0
     while i < len(given):
@@ -617,8 +614,8 @@ def _apply_resume_args(given: List[str]) -> Tuple[str, str, List[str]]:
             i += 1
     if not directory or not round_arg:
         die(APPLY_USAGE)
-    directory, saved = spec_review_apply.saved_answer(directory)
-    return directory, round_arg, saved
+    resumed, saved = spec_review_apply.saved_answer(directory)
+    return resumed, round_arg, saved
 
 
 def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, str],
@@ -629,16 +626,16 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     --resume --round <k>/<n>`: its exit code, 3 for the ticket pause. <gh_of>
     answers the run's one gh adapter, made at its first call. The arguments
     are checked here; the run is orch/spec_review_apply.py's apply_answer."""
-    resume = "--resume" in argv
     given = [arg for arg in argv if arg != "--resume"]
-    resumed_round = ""
-    if resume:
-        resumed_dir, resumed_round, saved = _apply_resume_args(given)
-        given = [resumed_dir] + saved
+    resumed: Optional[Round] = None
+    resumed_count = ""
+    if "--resume" in argv:
+        resumed, resumed_count, saved = _apply_resume_args(given)
+        given = [resumed.directory] + saved
     options = _apply_parse(given)
-    if resume and resumed_round != options.round:
+    if resumed is not None and resumed_count != options.round:
         die("--resume --round %s: the saved answer in %s is for round %s"
-            % (resumed_round, resumed_dir, options.round))
+            % (resumed_count, resumed.directory, options.round))
     if not options.directory or not options.have_answer:
         die(APPLY_USAGE)
     if not options.round:
@@ -664,7 +661,7 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
             die("--unattended takes only the answer recommended, got: " + options.answer)
         if ticket_answer not in ("", "recommended"):
             die("--unattended takes only --tickets recommended, got: " + ticket_answer)
-    return spec_review_apply.apply_answer(options, resume, gh_of, git, env, root)
+    return spec_review_apply.apply_answer(options, resumed, gh_of, git, env, root)
 
 
 def run(

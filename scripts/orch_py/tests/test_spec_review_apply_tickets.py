@@ -19,6 +19,7 @@ from conftest import AUTOPILOT_ONLY, edit, fake, snapshot
 from orch.common import read_raw
 from orch.spec_review_batch import Violations
 from orch.spec_review_tickets import tickets_answer, tickets_follow, tickets_parse
+from orch.spec_round import Round
 from test_spec_review_apply import (BODY, CLEAN, apply, batch_edit,
                                     on_disk, refused, resume, round_dir)
 
@@ -584,7 +585,7 @@ def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no
     items = tickets_parse(read_raw(str(d / "tickets.md")), Violations(collect=False))
 
     with pytest.raises(SystemExit):
-        tickets_follow(fake(seed), items, tickets_answer(items, "recommended"), str(d), CLEAN,
-                       "sub-issues", "14")
+        tickets_follow(fake(seed), items, tickets_answer(items, "recommended"), Round(str(d)),
+                       CLEAN, "sub-issues", "14")
     assert capsys.readouterr().err == ("orch: tickets.md line 3: ticket item 2: #99 is not a"
                                        " ticket of #14's breakdown - nothing written\n")
