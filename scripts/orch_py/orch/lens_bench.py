@@ -1118,7 +1118,7 @@ def _planned(args: List[str], bench_dir: str) -> _Plan:
     for name in ("spec.md", "snapshot"):
         if not os.path.isfile("%s/%s" % (fixture, name)):
             raise _Failed("%s/%s: missing" % (fixture, name))
-    repo = Git().toplevel_read_at(bench_dir)
+    repo = Git().at(bench_dir).toplevel_read()
     if isinstance(repo, GitFailure):
         stderr_write(repo.stderr)
         raise _Failed("%s: not in a git repo" % bench_dir)
@@ -1231,10 +1231,10 @@ class _Scratch:
         prunes the worktree list, each step's failure ignored, and removes
         the run subdirectory being written."""
         if self.tmp is not None:
-            git = Git()
-            git.worktree_force_remove_at(self.repo, self.tmp + "/repo")
+            git = Git().at(self.repo)
+            git.worktree_force_remove(self.tmp + "/repo")
             shutil.rmtree(self.tmp, ignore_errors=True)
-            git.worktree_prune_at(self.repo)
+            git.worktree_prune()
         if self.partial is not None:
             _remove(self.partial)
 
@@ -1244,10 +1244,10 @@ def _collect(plan: _Plan, scratch: _Scratch, runner: Runner) -> None:
     into the output directory."""
     scratch.tmp = tempfile.mkdtemp(prefix="lens-bench.", dir=os.environ.get("TMPDIR") or "/tmp")
     worktree = scratch.tmp + "/repo"
-    git = Git()
-    if git_failed(git.worktree_add_detached_at(plan.repo, worktree, plan.snapshot)):
+    git = Git().at(plan.repo)
+    if git_failed(git.worktree_add_detached(worktree, plan.snapshot)):
         raise _Failed("%s: cannot check out the snapshot in a worktree" % plan.snapshot)
-    shown = git.show_at(plan.repo, "%s:%s" % (plan.sha, plan.definition))
+    shown = git.show("%s:%s" % (plan.sha, plan.definition))
     if isinstance(shown, GitFailure):
         stderr_write(shown.stderr)
         raise _Exited(shown.code)

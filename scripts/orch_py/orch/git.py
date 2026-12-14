@@ -44,20 +44,22 @@ config_regexp_entries, every match in order and None for an unreadable
 config, and the gh fake's clone leaves its repository through
 init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
 checkout's short commit (short_head) and status (status), bound there. The dev
-width hook (orch.width_hook) reads a checkout's dirty files with their
-content hashes (dirty_file_hashes). The lens bench (orch.lens_bench) reads
-the checkout its bench directory is in with git's refusal kept
-(toplevel_read_at), resolves the revision and snapshot (resolve_commit),
-checks and shows the lens definition at the revision (path_exists_at,
-show_at), adds the snapshot's detached worktree (worktree_add_detached_at),
-and takes it back out with a forced removal and a prune
-(worktree_force_remove_at, worktree_prune_at).
+width hook (orch.width_hook) and the width reader (orch.width) read the
+toplevel a directory is in, and the hook a checkout's dirty files with their
+content hashes (dirty_file_hashes), bound at its root. The lens bench
+(orch.lens_bench) reads, bound at its bench directory, the checkout that
+directory is in with git's refusal kept (toplevel_read); bound at that
+checkout, it
+resolves the revision and snapshot (resolve_commit), checks and shows the
+lens definition at the revision (path_exists_at, show), adds the snapshot's
+detached worktree (worktree_add_detached), and takes it back out with a
+forced removal and a prune (worktree_force_remove, worktree_prune).
 The docs linter (orch.docs_lint) reads git's list of its repo-local
 variables (local_env_vars), its names rules a root's tracked files
 (tracked_paths), and its changelog fragment rule a merge-base, the
 name statuses of a diff under a path (name_status), files at a revision
-(show_at) and a full-tree name listing under a path (tree_names), to tell
-an absent path from a failed read.
+(show, bound at the root) and a full-tree name listing under a path
+(tree_names), to tell an absent path from a failed read.
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
 An operation runs where its adapter is bound, and `at(path)` binds it: the
@@ -73,8 +75,8 @@ checkout's top level, and their reads answer their "could not" value, never
 raising, on a git failure. The one rule: every command - an operation run only
 for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
-value, or git's own failure where the read hands it on: toplevel_read_at,
-show_at and status answer a GitFailure with git's status and stderr, and
+value, or git's own failure where the read hands it on: toplevel_read,
+show and status answer a GitFailure with git's status and stderr, and
 dirty_paths git's first stderr line. config_value tells a config git
 cannot read, a GitFailure, from an unset key, None, so no caller takes one
 for the other; orch.common's config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
@@ -137,7 +139,7 @@ NO_GIT_REASON = "git gave no reason"
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
 # nothing was seeded for. A read's is what it answers on a git failure, save
-# the reads that hand git's own failure on - toplevel_read_at, show_at and
+# the reads that hand git's own failure on - toplevel_read, show and
 # status, whose real failure carries git's status and stderr,
 # dirty_paths, whose carries git's first stderr line when it printed one,
 # and config_value, whose real failure carries git's status and stderr and
@@ -187,11 +189,10 @@ COULD_NOT: Dict[str, Any] = {
     "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
     "worktree_add_detached": GitFailure(1, ""),
-    "worktree_add_detached_at": GitFailure(1, ""),
-    "toplevel_read_at": GitFailure(1, ""),
-    "show_at": GitFailure(1, ""),
-    "worktree_force_remove_at": GitFailure(1, ""),
-    "worktree_prune_at": GitFailure(1, ""),
+    "toplevel_read": GitFailure(1, ""),
+    "show": GitFailure(1, ""),
+    "worktree_force_remove": GitFailure(1, ""),
+    "worktree_prune": GitFailure(1, ""),
     "dirty_paths": NO_GIT_REASON,
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
@@ -821,39 +822,32 @@ class Git:
         git's status and stderr."""
         return self._failure(["worktree", "add", "-q", "--detach", path, ref])
 
-    def worktree_add_detached_at(self, checkout: str, path: str, ref: str
-                                 ) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree add -q --detach <path> <ref>`: a new
-        worktree at <path>, on no branch, at the commit <ref> names. None
-        when it was added, else git's status and stderr."""
-        return self.at(checkout).worktree_add_detached(path, ref)
+    # The lens bench's operations (orch.lens_bench), and the changelog
+    # fragment rule's show (orch.docs_lint), run where the adapter is bound.
 
-    # The lens bench's operations, each run in the checkout it names, as
-    # the bash lens bench's `git -C` ran them.
-
-    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
-        """The root of the checkout directory <path> is in, as `git -C <path>
-        rev-parse --show-toplevel` reads it; else git's status and stderr, for
-        a caller that lets them through as a command substitution did."""
-        output = self._output_or_failure(["-C", path, "rev-parse", "--show-toplevel"])
+    def toplevel_read(self) -> Union[str, GitFailure]:
+        """The checkout's root, as `git rev-parse --show-toplevel` reads it;
+        else git's status and stderr, for a caller that lets them through as
+        a command substitution did."""
+        output = self._output_or_failure(["rev-parse", "--show-toplevel"])
         if isinstance(output, GitFailure):
             return output
         return output.decode("utf-8", "surrogateescape").rstrip("\n")
 
-    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
-        """`git -C <checkout> show <spec>`: what it prints, as bytes; else
-        git's status and stderr."""
-        return self._output_or_failure(["-C", checkout, "show", spec])
+    def show(self, spec: str) -> Union[bytes, GitFailure]:
+        """`git show <spec>`: what it prints, as bytes; else git's status and
+        stderr."""
+        return self._output_or_failure(["show", spec])
 
-    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree remove --force <path>`: None when the
-        worktree went, else git's status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "remove", "--force", path])
+    def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
+        """`git worktree remove --force <path>`: None when the worktree
+        went, else git's status and stderr."""
+        return self._failure(["worktree", "remove", "--force", path])
 
-    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree prune`: None when it ran, else git's
-        status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "prune"])
+    def worktree_prune(self) -> Optional[GitFailure]:
+        """`git worktree prune`: None when it ran, else git's status and
+        stderr."""
+        return self._failure(["worktree", "prune"])
 
 
     # The common directory the git exclude writer, the clone's orchestrator
@@ -1089,25 +1083,22 @@ class Git:
         or names no commit."""
         return self._output(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"]) or None
 
-    # The dev width hook's operation (orch.width_hook), run in the checkout it
-    # names.
+    # The dev width hook's operation (orch.width_hook), run where the adapter
+    # is bound.
 
-    def dirty_file_hashes(self, root: Optional[str] = None
-                          ) -> Optional[List[Tuple[str, str]]]:
-        """Each dirty or untracked file of the checkout at <root> - where the
-        adapter runs when None - as a (hash, path) pair, the path relative to
-        <root>, in `git -C <root> status
-        --porcelain -uall -z`'s order, a rename or copy under its new path,
-        each hash from one `git hash-object --stdin-paths` run, started only
-        when a file is listed: one status and at most one hash run, however
-        many files are dirty. A path that is not a regular readable file
+    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
+        """Each dirty or untracked file of the checkout the adapter is bound
+        to, as a (hash, path) pair, the path relative to the bound directory,
+        in `git status --porcelain -uall -z`'s order, a rename or copy under
+        its new path, each hash from one `git hash-object --stdin-paths` run,
+        started only when a file is listed: one status and at most one hash
+        run, however many files are dirty. A path that is not a regular readable file
         (a deleted one among them), or holds a newline, is left out. Every
         path is C-quoted for the hash run, which reads an unquoted line's
         trailing CR as its line ending. None when the status or the hash run
         fails, or the hash run prints another number of hashes than paths."""
-        lead = [] if root is None else ["-C", root]
-        here = (self.cwd or os.curdir) if root is None else root
-        status = self._run([*lead, "status", "--porcelain", "-uall", "-z"])
+        here = self.cwd or os.curdir
+        status = self._run(["status", "--porcelain", "-uall", "-z"])
         if status.returncode != 0:
             return None
         paths: List[str] = []
@@ -1118,7 +1109,7 @@ class Git:
             paths.append(path)
         if not paths:
             return []
-        hashed = self._run([*lead, "hash-object", "--stdin-paths"],
+        hashed = self._run(["hash-object", "--stdin-paths"],
                            data=_stdin_paths(paths))
         if hashed.returncode != 0:
             return None
@@ -1450,21 +1441,17 @@ class FakeGit:
     def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
         return self._answer("worktree_add_detached", path, ref)
 
-    def worktree_add_detached_at(self, checkout: str, path: str, ref: str
-                                 ) -> Optional[GitFailure]:
-        return self._answer("worktree_add_detached_at", checkout, path, ref)
+    def toplevel_read(self) -> Union[str, GitFailure]:
+        return self._answer("toplevel_read")
 
-    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
-        return self._answer("toplevel_read_at", path)
+    def show(self, spec: str) -> Union[bytes, GitFailure]:
+        return self._answer("show", spec)
 
-    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
-        return self._answer("show_at", checkout, spec)
+    def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
+        return self._answer("worktree_force_remove", path)
 
-    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_force_remove_at", checkout, path)
-
-    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
-        return self._answer("worktree_prune_at", checkout)
+    def worktree_prune(self) -> Optional[GitFailure]:
+        return self._answer("worktree_prune")
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         return self._answer("worktree_add", path, branch)
@@ -1496,10 +1483,8 @@ class FakeGit:
     def status(self) -> Union[str, GitFailure]:
         return self._answer("status")
 
-    def dirty_file_hashes(self, root: Optional[str] = None
-                          ) -> Optional[List[Tuple[str, str]]]:
-        # Keyed as called: by <root> when given, else by the view's root alone.
-        return self._answer("dirty_file_hashes", *(() if root is None else (root,)))
+    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
+        return self._answer("dirty_file_hashes")
 
     def short_head(self) -> Optional[str]:
         return self._answer("short_head")

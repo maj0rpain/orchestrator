@@ -378,8 +378,9 @@ MOVED_COMMANDS = {
     "clean": (),
     "rebase_abort": (),
     "fetch_branch": ("main",),
-    "worktree_force_remove_at": ("/main", "/main/wt"),
-    "worktree_prune_at": ("/main",),
+    "worktree_force_remove": ("/main/wt",),
+    "worktree_prune": (),
+    "worktree_add_detached": ("/main/wt", "HEAD"),
     "fetch_pr_head": ("7",),
     "push": ("origin", "HEAD:refs/heads/main"),
     "push_new_ref": ("origin", "abc123", "refs/claims/7"),
@@ -786,7 +787,7 @@ def blob(root, path):
 
 def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(edited, tmp_path):
     # A rename is listed under its new path; a deleted file is left out.
-    answer = alike(Git(cwd=str(tmp_path)), "dirty_file_hashes", str(edited))
+    answer = alike(Git(cwd=str(tmp_path)).at(str(edited)), "dirty_file_hashes")
 
     assert answer == [
         (blob(edited, "kept.md"), "kept.md"),
@@ -807,7 +808,7 @@ def test_odd_names_are_listed_and_hashed_as_they_are(tmp_path):
     for k, name in enumerate(ODD_NAMES):
         (root / name).write_text("%d\n" % k)
 
-    answer = Git().dirty_file_hashes(str(root))
+    answer = Git().at(str(root)).dirty_file_hashes()
 
     assert sorted(answer, key=lambda pair: pair[1]) == sorted(
         ((blob(root, name), name) for name in ODD_NAMES), key=lambda pair: pair[1])
@@ -822,7 +823,7 @@ def test_a_name_holding_a_newline_or_an_unreadable_file_is_left_out(tmp_path):
     unreadable.write_text("u\n")
     unreadable.chmod(0)
     try:
-        answer = Git().dirty_file_hashes(str(root))
+        answer = Git().at(str(root)).dirty_file_hashes()
     finally:
         unreadable.chmod(0o644)
 
@@ -854,7 +855,7 @@ def wrapped_git(tmp_path, hash_run, cwd=None):
 def test_one_status_and_one_hash_run_list_any_number_of_dirty_files(edited, tmp_path):
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
-    assert len(git.dirty_file_hashes(str(edited))) == 3
+    assert len(git.at(str(edited)).dirty_file_hashes()) == 3
     assert log.read_text() == "status --porcelain\nhash-object --stdin-paths\n"
 
 
@@ -864,12 +865,12 @@ def test_a_clean_tree_lists_nothing_with_no_hash_run(tmp_path):
     committed(root, {"a.md": "a\n"}, "first")
     git, log = wrapped_git(tmp_path, 'exec "$REAL" "$@"')
 
-    assert git.dirty_file_hashes(str(root)) == []
+    assert git.at(str(root)).dirty_file_hashes() == []
     assert log.read_text() == "status --porcelain\n"
 
 
 def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
-    assert fails_alike(Git(), "dirty_file_hashes", str(tmp_path)) is None
+    assert fails_alike(Git().at(str(tmp_path)), "dirty_file_hashes") is None
 
 
 @pytest.mark.parametrize("hash_run", ["exit 1", '"$REAL" "$@" | sed \'$d\''],
@@ -877,7 +878,7 @@ def test_a_failed_status_lists_no_dirty_file_hashes_from_both(tmp_path):
 def test_a_failed_or_short_hash_run_lists_no_dirty_file_hashes(edited, tmp_path, hash_run):
     git, _ = wrapped_git(tmp_path, hash_run)
 
-    assert git.dirty_file_hashes(str(edited)) is None
+    assert git.at(str(edited)).dirty_file_hashes() is None
 
 
 # --- the checkout scan's operations ---------------------------------------------
@@ -1536,46 +1537,59 @@ def test_a_detached_worktree_is_added_at_a_ref_the_same_from_a_real_repo_and_the
                  "refs/remotes/origin/" + PARENT) is None
     assert run_git(path, "branch", "--show-current") == ""
     assert run_git(path, "rev-parse", "HEAD") == tip(forking, PARENT)
+    assert command_fails_alike(Git(cwd=str(elsewhere)).at(str(forking)),
+                               "worktree_add_detached", str(path),
+                               "HEAD").stderr.startswith("fatal: ")
 
 
-# --- the lens bench's operations, run in the checkout they name -------------------
+# --- the lens bench's operations, run where the adapter is bound -----------------
 
 
 def test_a_checkout_s_root_is_read_from_a_directory_in_it_the_same_from_both(forking, tmp_path):
     inside = forking / "sub"
     inside.mkdir()
 
-    assert alike(Git(cwd=str(tmp_path)), "toplevel_read_at", str(inside)) == str(forking)
+    assert alike(Git(cwd=str(tmp_path)).at(str(inside)), "toplevel_read") == str(forking)
 
 
 def test_a_root_read_outside_any_checkout_gives_git_s_status_and_stderr(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
-    failed = Git().toplevel_read_at(str(tmp_path))
+    failed = Git().at(str(tmp_path)).toplevel_read()
 
     assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert FakeGit().toplevel_read_at(str(tmp_path)) == GitFailure(1, "")
+    assert FakeGit().at(str(tmp_path)).toplevel_read() == GitFailure(1, "")
+
+
+def test_a_root_read_of_a_missing_directory_gives_git_s_cannot_change_to(tmp_path):
+    missing = tmp_path / "gone"
+
+    assert Git().at(str(missing)).toplevel_read() == GitFailure(
+        128, "fatal: cannot change to '%s': No such file or directory\n" % missing)
 
 
 def test_a_file_is_shown_at_a_revision_as_bytes_the_same_from_both(forking, tmp_path):
-    assert alike(Git(cwd=str(tmp_path)), "show_at", str(forking), "HEAD:a.txt") == b"a\n"
-    failed = Git().show_at(str(forking), "HEAD:nope.txt")
+    bound = Git(cwd=str(tmp_path)).at(str(forking))
+
+    assert alike(bound, "show", "HEAD:a.txt") == b"a\n"
+    failed = bound.show("HEAD:nope.txt")
     assert failed.code == 128 and failed.stderr.startswith("fatal: ")
-    assert FakeGit().show_at(str(forking), "HEAD:nope.txt") == GitFailure(1, "")
+    assert FakeGit().at(str(forking)).show("HEAD:nope.txt") == GitFailure(1, "")
 
 
 def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forking, tmp_path):
     path = tmp_path / "spare"
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
     (path / "a.txt").write_text("changed\n")
+    bound = Git().at(str(forking))
 
-    assert alike(Git(), "worktree_force_remove_at", str(forking), str(path)) is None
+    assert alike(bound, "worktree_force_remove", str(path)) is None
     assert not path.exists()
-    assert command_fails_alike(Git(), "worktree_force_remove_at", str(forking),
+    assert command_fails_alike(bound, "worktree_force_remove",
                                str(path)).stderr.startswith("fatal: ")
-    assert alike(Git(), "worktree_prune_at", str(forking)) is None
+    assert alike(bound, "worktree_prune") is None
     assert run_git(forking, "worktree", "list").count("\n") == 0
-    assert command_fails_alike(Git(), "worktree_prune_at",
-                               str(tmp_path / "nowhere")).stderr.startswith("fatal: ")
+    assert command_fails_alike(Git().at(str(tmp_path / "nowhere")),
+                               "worktree_prune").stderr.startswith("fatal: ")
 
 
 @pytest.fixture
