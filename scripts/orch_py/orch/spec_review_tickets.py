@@ -37,10 +37,11 @@ Tickets lines (tickets_lines).
 from __future__ import annotations
 
 import os
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Sequence
 
 from orch.common import (canonical_number, die, is_at_line, lines_of, plain_number,
                          plain_positive_number, read_raw, read_words, trim, without_cr)
+from orch.gh import SubIssue
 from orch.spec_review_batch import (Block, Edit, Edited, Violations, _BlockParser,
                                     answer_tokens, at_line, decline_reason, one_line)
 from orch.spec_round import Round
@@ -391,7 +392,8 @@ def _named_check(where: str, t: str, want: str, listing, issue: str) -> None:
 
 
 def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, this_round: Round, body: str,
-                   kind: str, issue: str) -> TicketsOffline:
+                   kind: str, issue: str,
+                   listing: Optional[Sequence[SubIssue]] = None) -> TicketsOffline:
     """Every ticket item checked against <body>, the round's body as the
     batch items left it, and the ticket copies in <this_round>: an accepted
     one applied in memory, a declined text item's anchor checked on its own
@@ -401,14 +403,17 @@ def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, this_round: Round,
     either, a `@@ closed` line's closed), and a `## Ticket` item only on a
     breakdown of <kind> collapsed. Dies, before any write, on the first
     GitHub-reading check that fails - the items in order, then the `@@
-    closed` lines - else on the first offline problem. The checks' answer
+    closed` lines - else on the first offline problem. <listing> is
+    <issue>'s sub-issue listing when the caller already holds it; when None,
+    it is read here, only if an entry names a ticket. The checks' answer
     holds the edited body and copies; a retire checks nothing."""
     offline = TicketsOffline(this_round, Edited(body), Violations(collect=False))
     if taken.retire:
         return offline
-    listing = []
-    if tickets.closed or any(item.kind != "section" for item in tickets.items):
-        listing = ticket_sub_issues(gh, issue)
+    if listing is None:
+        listing = []
+        if tickets.closed or any(item.kind != "section" for item in tickets.items):
+            listing = ticket_sub_issues(gh, issue)
     for index, item in enumerate(tickets.items):
         what = "tickets.md line %d: ticket item %s:" % (item.line, item.n)
         if item.kind == "section":

@@ -343,8 +343,8 @@ def handoff_comment_write(entries: List[Entry], name: str, path: str) -> Copy:
 def handoff_comment_fetch_due(gh, issue: str, phase: str, scratch: str) -> Tuple[Fetch, str]:
     """Clears the scratch copy of every handoff due at <phase>, reads
     <issue>'s comments once and writes each live one to <scratch>:
-    (FETCHED, ""); (COMMENTS_UNREAD, gh's reason, "" for an answer that is
-    no comment list) when the comments cannot be read, leaving no copy;
+    (FETCHED, ""); (COMMENTS_UNREAD, gh's reason, "" for an answer that
+    does not parse) when the comments cannot be read, leaving no copy;
     (COPY_UNWRITTEN, "") when a copy cannot be written, its line on stderr,
     after the others are written."""
     due = handoffs_due(phase)

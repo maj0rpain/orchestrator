@@ -20,7 +20,6 @@ from orch.common import jq_tostring, lines_of
 from orch.flow_state import recorded_number
 from orch.gh import Unparsed, gh_or_die, gh_or_reason
 
-FIELDS = ("createdAt", "body", "url")
 # The kinds of thing a comment read reads the comments of.
 KINDS = ("issue", "pr")
 # The marker line opening each rendered comment, as split() recognises it.
@@ -29,8 +28,10 @@ _MARKER = re.compile(r"<!-- comment @[^ ]* [^ ]* -->")
 
 def normalised(comments: List[object]) -> List[dict]:
     """Each comment as {author, authorAssociation, createdAt, body, url},
-    the author its login; a missing field is None. Unparsed when a comment,
-    or its author, is no object."""
+    the author its login, the body always a str ("" for an absent or null
+    one); any other missing field is None. Unparsed when a comment or its
+    author is no object, or its body is no text - false included - whoever
+    wrote it: the check reads the body's type, never its text."""
     out = []
     for comment in comments:
         if not isinstance(comment, dict):
@@ -38,21 +39,29 @@ def normalised(comments: List[object]) -> List[dict]:
         author = comment.get("author")
         if author is not None and not isinstance(author, dict):
             raise Unparsed("a comment's author is no object")
+        body = comment.get("body")
+        if body is None:
+            body = ""
+        if not isinstance(body, str):
+            raise Unparsed("a comment body is no text")
         out.append({
             "author": None if author is None else author.get("login"),
             "authorAssociation": comment.get("authorAssociation"),
-            **{field: comment.get(field) for field in FIELDS},
+            "createdAt": comment.get("createdAt"),
+            "body": body,
+            "url": comment.get("url"),
         })
     return out
 
 
 def trusted_or_raise(gh, n: str, kind: str = "issue") -> List[dict]:
     """Issue or PR <n>'s trusted comments, by <kind> (issue or pr), each
-    {author, createdAt, body, url}: Unparsed on an answer that is no comment
-    list, GhFailed with gh's stderr on a gh failure. <n> goes to gh through
-    recorded_number, so one that is no plain number reaches gh as it is. The
-    trust filter's line names #<n>. Any other <kind> is a programming error,
-    a ValueError."""
+    {author, createdAt, body, url}, the body always a str ("" for an absent
+    one): Unparsed on an answer that is no comment list or holds a comment,
+    author or body of the wrong type, GhFailed with gh's stderr on a gh
+    failure. <n> goes to gh through recorded_number, so one that is no plain
+    number reaches gh as it is. The trust filter's line names #<n>. Any
+    other <kind> is a programming error, a ValueError."""
     if kind not in KINDS:
         raise ValueError("comments: unknown kind: %s (want issue|pr)" % kind)
     read = gh.issue_comments if kind == "issue" else gh.pr_comments
@@ -64,9 +73,10 @@ def trusted_or_raise(gh, n: str, kind: str = "issue") -> List[dict]:
 
 
 def trusted_read(gh, n: str, kind: str = "issue") -> Tuple[Optional[List[dict]], str]:
-    """trusted_or_raise's comments and "", never dying: on an answer that is
-    no comment list None and ""; on a gh failure None and gh's reason. Its
-    ValueError on an unknown <kind> is raised as it is."""
+    """trusted_or_raise's comments and "", never dying: on an answer that
+    does not parse, a body that is no text included, None and ""; on a gh
+    failure None and gh's reason. Its ValueError on an unknown <kind> is
+    raised as it is."""
     return gh_or_reason(trusted_or_raise, gh, n, kind)
 
 
@@ -74,9 +84,9 @@ def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
             code: int = 1) -> List[dict]:
     """trusted_or_raise's comments, dying through gh_or_die where gh fails
     or its answer does not parse, exit <code>: a gh failure as "gh could not
-    <what>", then " - <hint>" when a hint is given; an answer that is no
-    comment list as "could not <what>: its comments did not parse", never
-    hinted. Its ValueError on an unknown <kind> is raised as it is."""
+    <what>", then " - <hint>" when a hint is given; an answer that does not
+    parse, a body that is no text included, as "could not <what>: its
+    comments did not parse", never hinted. Its ValueError on an unknown <kind> is raised as it is."""
     return gh_or_die(what, trusted_or_raise, gh, n, kind, hint=hint, code=code,
                      unparsed="could not %s: its comments did not parse" % what)
 
@@ -87,8 +97,7 @@ def render(comments: List[dict]) -> str:
     they are; "" for none."""
     return "\n\n".join(
         "<!-- comment @%s %s -->\n%s" % (
-            jq_tostring(c.get("author")), jq_tostring(c.get("createdAt")),
-            jq_tostring(c.get("body")),
+            jq_tostring(c.get("author")), jq_tostring(c.get("createdAt")), c["body"],
         )
         for c in comments
     )

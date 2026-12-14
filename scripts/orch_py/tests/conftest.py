@@ -37,7 +37,7 @@ from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, 
                   spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
-from orch.gh import Unparsed
+from orch.gh import parse_comments
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1395,11 +1395,34 @@ class CountingGh(FakeGh):
         return super().repo_default_branch(repo)
 
 
-class UnparsedPrComments(FakeGh):
-    """The gh fake, its PR comments an answer that is no comment list."""
+# A comment body left out of gh's answer, for comments_answer.
+ABSENT = object()
+
+
+def comments_answer(*bodies, association="OWNER"):
+    """gh's raw `--json comments` answer, one comment by ann per entry of
+    <bodies>, each of <association>: a body of ABSENT has no body key, any
+    other is given as it is, text or not."""
+    raw = []
+    for index, body in enumerate(bodies, 1):
+        comment = {"author": {"login": "ann"}, "authorAssociation": association,
+                   "createdAt": "2026-02-01T00:00:00Z", "url": "u%d" % index}
+        if body is not ABSENT:
+            comment["body"] = body
+        raw.append(comment)
+    return json.dumps({"comments": raw})
+
+
+class PlantedPrComments(FakeGh):
+    """The gh fake, its PR comments read from <answer>, gh's raw answer
+    (comments_answer's shape), as the issue comments read a lagged one."""
+
+    def __init__(self, *args, answer, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.answer = answer
 
     def pr_comments(self, n):
-        raise Unparsed("no comment list")
+        return parse_comments(self.answer)
 
 
 def answered(capsys, code):
