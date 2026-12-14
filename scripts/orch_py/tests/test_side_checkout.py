@@ -12,6 +12,7 @@ import pytest
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
                       committed, died_of, done_flow, fake, files_under, hold_flow, origin_clone,
                       refuse, run_git, side_checkout, worktree_add)
+from orch.base import LookupAdapters
 from orch.git import Git
 from orch.side_checkout import (
     SideCheckoutRun,
@@ -166,10 +167,16 @@ def cloned(tmp_path, seed):
     return clone_root
 
 
+def run_on(seed, git, root):
+    """The side-checkout run on the git adapter <git> from the checkout at
+    <root>, the gh fake on <seed>'s store, stamped by archive_clock."""
+    return SideCheckoutRun(LookupAdapters.of(fake(seed), git, {}), {}, root, archive_clock)
+
+
 def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merged(
         cloned, seed, capsys):
     git = Git(cwd=str(cloned))
-    side_run = SideCheckoutRun(fake(seed), git, {}, str(cloned), archive_clock)
+    side_run = run_on(seed, git, str(cloned))
 
     path = side_checkout_add(["alpha", "--issue", "5"], side_run)
 
@@ -209,12 +216,11 @@ def pushed(cloned):
 def test_add_from_a_side_checkout_nests_under_the_main_checkout_at_origin_s_fetched_tip(
         pushed, seed, capsys):
     clone_root, moved = pushed
-    first = side_checkout_add(["first"], SideCheckoutRun(
-        fake(seed), Git(cwd=str(clone_root)), {}, str(clone_root), archive_clock))
+    first = side_checkout_add(["first"], run_on(seed, Git(cwd=str(clone_root)),
+                                                str(clone_root)))
     capsys.readouterr()
 
-    path = side_checkout_add(["second"], SideCheckoutRun(
-        fake(seed), Git(cwd=first), {}, first, archive_clock))
+    path = side_checkout_add(["second"], run_on(seed, Git(cwd=first), first))
 
     assert path == str(clone_root / ".orchestrator" / "checkouts" / "second")
     assert run_git(path, "rev-parse", "HEAD") == moved

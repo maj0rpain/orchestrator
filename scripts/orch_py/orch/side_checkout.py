@@ -40,9 +40,8 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stam
                          normalize_slug, plain_number, read_text, require_clean_tree, state_word,
                          stdout_write, subshell, tree_status, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
-from orch.gh import GhFailed, Unparsed, adapter_of, gh_reason
+from orch.gh import GhFailed, Unparsed, gh_reason
 from orch.git import Git, git_failed
-from orch.repo import RepoPin
 from orch.trust import trust_filter_prs
 
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
@@ -488,18 +487,29 @@ def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, her
 
 
 class SideCheckoutRun(NamedTuple):
-    """What the side-checkout verbs share on every call: the gh and git
-    adapters, the environment, the root of the checkout the command runs in
-    (an archive's directory is shown from it), the clock an archive is
-    stamped by, and the directory the command runs in - None reads the
-    working directory."""
+    """What the side-checkout verbs share on every call: the default-branch
+    lookup's carrier <adapters> - the gh and git adapters, the repo pin and
+    the memo of the default branch, so add, its sweep and the sweep's
+    merged-PR closes ask GitHub for it at most once - the environment, the
+    root of the checkout the command runs in (an archive's directory is
+    shown from it), the clock an archive is stamped by, and the directory
+    the command runs in - None reads the working directory."""
 
-    gh: object
-    git: Git
+    adapters: LookupAdapters
     env: Mapping[str, str]
     root: str
     clock: Callable[[], float]
     here: Optional[str] = None
+
+    @property
+    def gh(self):
+        """The gh adapter the carrier answers, made at the first read."""
+        return self.adapters.gh()
+
+    @property
+    def git(self) -> Git:
+        """The git adapter the carrier holds."""
+        return self.adapters.git
 
 
 PRUNE_USAGE = "usage: orch.sh side-checkout prune"
@@ -540,20 +550,6 @@ def _in_main_checkout(main_root: str) -> Iterator[None]:
                 pass
 
 
-def _default_once(side_run: SideCheckoutRun) -> Tuple[SideCheckoutRun, VerdictReads]:
-    """<side_run> with its gh asking GitHub for the default branch once
-    (pr's DefaultOnce), and the VerdictReads verdict_reads builds on the
-    default branch read through it, the lookup's adapters carrying it: the
-    one memo of the default branch, with the base memo beside it, which a
-    sweep, its merged-PR closes and add share."""
-    from orch.pr import DefaultOnce
-
-    once = DefaultOnce(lambda: side_run.gh)
-    adapters = LookupAdapters(lambda: once, side_run.git, RepoPin(side_run.env, side_run.git))
-    return side_run._replace(gh=once), verdict_reads(side_run.git,
-                                                      lambda: default_branch(adapters).name)
-
-
 def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str) -> None:
     """The merged-PR backstop (#2477) for a checkout the sweep judged
     finished, run before it is archived or removed, as bash
@@ -588,7 +584,7 @@ def side_checkout_close_missed(side_run: SideCheckoutRun, path: str, branch: str
         return
     if state_read != "OPEN":
         return
-    subshell(lambda: close_missed_finish([issue, pr, branch], gh=side_run.gh, git=side_run.git,
+    subshell(lambda: close_missed_finish([issue, pr, branch], side_run.adapters,
                                          env=side_run.env, now=side_run.clock))
 
 
@@ -607,8 +603,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     branch left checked out. A hand-made worktree holding a flow is reported
     and left alone. Its status: 0, or 1 when any finished checkout failed;
     it dies when a verdict could not be read. <reads> are the clone-wide
-    facts its verdicts share, a caller's that read some already - its gh
-    then already the one _default_once made - else _default_once's own."""
+    facts its verdicts share, a caller's that read some already, else its
+    own; either way the default branch is the one <side_run>'s carrier
+    keeps, so the sweep and its merged-PR closes ask GitHub for it at most
+    once."""
     if argv:
         die(PRUNE_USAGE)
     git, root, clock = side_run.git, side_run.root, side_run.clock
@@ -617,7 +615,8 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
     if not walk:
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
-    shared, reads = (side_run, reads) if reads is not None else _default_once(side_run)
+    if reads is None:
+        reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -625,10 +624,10 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             if checkout.kind == "main":
                 if not checkout.flow:
                     continue
-                verdict, branch, _ = finished_flow(shared.gh, flow_state_file(checkout.path),
+                verdict, branch, _ = finished_flow(side_run.gh, flow_state_file(checkout.path),
                                                    reads.default)
             elif checkout.kind == "side":
-                verdict, branch = side_checkout_verdict(shared.gh, git, checkout, reads)
+                verdict, branch = side_checkout_verdict(side_run.gh, git, checkout, reads)
             else:
                 if checkout.flow:
                     stdout_write("%s: not a side checkout, left alone\n" % checkout.path)
@@ -647,7 +646,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             return 0
         failed = False
         for path, branch in finished:
-            side_checkout_close_missed(shared, path, branch)
+            side_checkout_close_missed(side_run, path, branch)
             if path == main_root:
                 failed = not _archive_main_in_place(git, main_root, root, clock) or failed
                 continue
@@ -725,10 +724,11 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     git = side_run.git
     main_root = main_checkout_or_die(git)
     # The base is read before the sweep, so the sweep shares its one ask of
-    # GitHub for the default branch and its one read of the base setting.
-    shared, reads = _default_once(side_run)
+    # GitHub for the default branch, kept on the run's carrier, and its one
+    # read of the base setting.
+    reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
     base = reads.base()
-    finished_sweep(shared, " with add", reads)
+    finished_sweep(side_run, " with add", reads)
     with _in_main_checkout(main_root):
         path = "%s/%s" % (side_checkouts_dir(main_root), slug)
         if os.path.exists(path):
@@ -843,16 +843,17 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    gh_of = adapter_of(gh, env, RepoPin(env, git))
     if op == "add":
-        side_checkout_add(rest, SideCheckoutRun(gh_of(), git, env, root, clock))
+        side_checkout_add(rest, SideCheckoutRun(LookupAdapters.of(gh, git, env), env, root,
+                                                clock))
         return 0
     if op == "list":
         return list_verb(rest, git)
     if op == "remove":
         return remove_verb(rest, git, root, clock)
     if op == "prune":
-        return side_checkout_prune(rest, SideCheckoutRun(gh_of(), git, env, root, clock))
+        return side_checkout_prune(rest, SideCheckoutRun(LookupAdapters.of(gh, git, env), env,
+                                                         root, clock))
     if op == "issue":
         return issue_verb(rest, git)
     die("unknown side-checkout op: %s (want %s)" % (op or "<none>", OPS))
