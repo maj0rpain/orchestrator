@@ -139,3 +139,8 @@ def test_orch_sh_help_loads_neither_typing_nor_dataclasses(hook_env, hook_repo):
                                       ("dataclasses", "typing"), cwd=hook_repo)
 
     assert (returncode, loaded) == (0, "")
+
+
+def test_importing_the_autopilot_session_module_leaves_typing_unloaded():
+    # The bash guard imports it in every autopilot session.
+    assert fresh_loaded("import orch.autopilot_session\n", watched=("typing",)) == ("", [])
