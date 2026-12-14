@@ -1,33 +1,49 @@
-"""The primitives no concept owns: the `orch: ` message lines, the hint an
-unescaped @@ line's refusal adds, the @@-line test and the trailing-CR drop the
-@@ grammars read each line with, the plain-number tests every verb checks its
-issue numbers with - any plain number, and one with no leading zero - a
-plain number's canonical form, without its leading zeros, the decimal-number tests and the poll-knob check a waiting verb reads its knobs
-with, the ASCII whitespace set bash's [:space:] names (SPACE), the whitespace
-trim over it, the word
-split bash's read -r makes, the atomic file write, the plain file write and append, the surrogateescape
-stdout and stderr writes, the lines printed to stdout, each ended by a
-newline (lines_print), the file read as bash's
-$(<file) gives it, the file's bytes, none when it cannot be read, the file's
-text that dies `could not read <path>` when it exists but cannot be read, ""
-when it is missing (read_or_die), and the one that dies the same way when
-it is missing too (read_existing_or_die), the lines
-of a text and of a file, the byte lines awk reads a file's records as and the
-bytes its print writes them back as, the words a list and a state read as
-in a line, the orchestrator's directory name, the UTC stamp a run directory
-is named with, the copy bash's cp makes, the directory bash's mkdir -p
-makes, the removals bash's rm -f and rm -rf make, the move of named files
-aside into a folder, every name checked before the first move, as bash's
-move_files_aside made it (its bash copy gone), the capture of a call's stderr and death
-that bash's capture made, with the first-line quote bash's err_line made (its bash copy gone),
-and the status a call ends with that bash's subshell gives (subshell).
+"""The primitives no concept owns, which the entry path and the hooks load on
+every run:
+
+- the `orch: ` message lines: die, warn, message_line, and err_line, a
+  captured error's first line quoted inside a message of our own;
+- the stream writes: stdout_write and stderr_write, through surrogateescape,
+  and lines_print, the lines printed to stdout, each ended by a newline;
+- the @@-line helpers: is_at_line, and AT_LINE_ESCAPE_HINT, what the refusal
+  of an unescaped @@ line adds;
+- the number tests: plain_number, plain_positive_number (no leading zero),
+  is_positive_int, canonical_number (a plain number without its leading
+  zeros), int_as_test_reads (an integer as bash's test reads it), and
+  is_number and is_positive_number, the decimal-number tests;
+- the whitespace and words: SPACE, the ASCII set bash's [:space:] names,
+  trim over it, IFS, the characters bash's read splits on, read_words, the
+  split bash's read -r makes, and require_poll_knobs, the check a waiting
+  verb reads its knobs with;
+- the line helpers: without_cr, first_line, lines_of, byte_lines and
+  join_lines (awk's records read and printed), and list_join;
+- the file reads: read_text (as bash's $(<file) gives it), read_raw,
+  read_bytes, read_bytes_opt, file_lines and nonempty_file, the dying reads
+  read_or_die, read_existing_or_die, read_text_or_die and
+  comment_text_or_die, and read_cache, a run-scoped cache of them;
+- the file writes: file_write, file_write_atomic, text_file_write,
+  text_file_append, copy_or_die (bash's cp) and mkdir_p_or_die (bash's
+  mkdir -p);
+- the removals bash's rm -f and rm -rf make: rm_f, rm_f_or_die,
+  rm_f_or_raise, rm_rf_or_die and rm_rf_or_raise; and move_files_aside, the
+  move of named files aside into a folder, every name checked before the
+  first move;
+- the state word: state_word over STATE_WORDS, GitHub's state as a message
+  prints it; and the dir stamp: dir_stamp, a directory name's UTC stamp, and
+  DIR_STAMP_PATTERN, its shape;
+- the call helpers: capture (bash's capture of a call's stderr and death),
+  subshell (the status a call ends with, as bash's subshell gives it), and
+  the exit helpers exit_status and died_status;
+- ORCH_DIR_NAME, the orchestrator's directory name, and UTC_STAMP_FORMAT, the
+  UTC stamp the plugin writes.
 
 Every `orch: ` message a noun prints, but for the entry point's version check
-(orch/__main__.py's require_python), goes through die or warn: die(message, 2) is the
-exit-2 death, for a command that reserves exit 1 for a meaningful "no". Both flush stdout first, so a line printed ahead of
-the message comes ahead of it, as bash's unbuffered output does. Both build
-the line with message_line, which a message handed on rather than printed -
-the gh adapter's rate-limit failure - uses alone.
+(orch/__main__.py's require_python), goes through die or warn: die(message,
+2) is the exit-2 death, for a command that reserves exit 1 for a meaningful
+"no". Both flush stdout first, so a line printed ahead of the message comes
+ahead of it, as bash's unbuffered output does. Both build the line with
+message_line, which a message handed on rather than printed - the gh
+adapter's rate-limit failure - uses alone.
 """
 from __future__ import annotations
 
