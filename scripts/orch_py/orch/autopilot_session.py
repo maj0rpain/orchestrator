@@ -8,7 +8,8 @@ the hour cap stated once in the module - and the GitHub limit record the gh
 adapter's limit handling makes in an autopilot process: the GitHub limit
 pause under the main checkout and a session's hit file, in the format and at
 the path the bash gh adapter's limit record wrote them (pinned by
-tests/github_pause/, ADR-0067).
+tests/test_github_limit_record.py and tests/test_autopilot_session.py,
+ADR-0067).
 
 It imports only the standard library and leaf modules, never the autopilot
 noun, so any module may import it at its own import.
@@ -115,8 +116,9 @@ class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr"
     __slots__ = ()
 
     def cap(self, epoch: int, now: float) -> int:
-        """The reset put records for <epoch> at <now>: cut to an hour on
-        when the pause is capped, else <epoch>."""
+        """The reset a put of <epoch> at <now> asks to record, not what the
+        file ends up holding: cut to an hour on when the pause is capped,
+        else <epoch>."""
         return _github_cap(epoch, now) if self.capped else epoch
 
     def put(self, epoch: int, now: float) -> bool:
@@ -171,24 +173,27 @@ class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr"
 def usage_pause(main: str) -> LimitPause:
     """The usage limit's pause under the main checkout <main>: uncapped, its
     held line on stdout."""
-    return LimitPause(_usage_pause_file(main), False,
-                      "usage limit: no issue is picked up until", False, "")
+    return LimitPause(_usage_pause_file(main), capped=False,
+                      wording="usage limit: no issue is picked up until",
+                      stderr=False, prefix="")
 
 
 def github_pause(main: str) -> LimitPause:
     """The GitHub API rate limit's pause under the main checkout <main>:
     capped, its held line on stderr, which the watcher keeps so its log says
     why it is idle."""
-    return LimitPause(_github_pause_file(main), True,
-                      "GitHub API rate limit: the tick does nothing until", True, "GitHub")
+    return LimitPause(_github_pause_file(main), capped=True,
+                      wording="GitHub API rate limit: the tick does nothing until",
+                      stderr=True, prefix="GitHub")
 
 
 def early_pause(main: str, pool: str) -> LimitPause:
     """The early GitHub pause of <pool> (core or graphql) under the main
     checkout <main>: capped, its held line on stderr."""
-    return LimitPause(_github_early_file(main, pool), True,
-                      "GitHub %s pool is below the github-reserve: no issue is picked up until"
-                      % pool, True, "")
+    return LimitPause(_github_early_file(main, pool), capped=True,
+                      wording="GitHub %s pool is below the github-reserve:"
+                      " no issue is picked up until" % pool,
+                      stderr=True, prefix="")
 
 
 # --- the GitHub limit record ----------------------------------------------------

@@ -1641,7 +1641,9 @@ def session_end(tick_run: TickRun, issue: str, phase: str, log: str, rc: int, mi
             chain, phase, reset, epoch_iso(limit), rc, log))
     if outcome == "github":
         # A hit file from before the write cap may name a reset past the
-        # hour: the stop names the reset the extend recorded.
+        # hour: the stop names the capped reset the extend asked put to
+        # record, which a later reset already in the file or a failed
+        # write may leave the file not holding.
         shown = epoch_iso(github_pause(main).cap(hit_epoch, now))
         return stop_attempts(tick_run, issue, log, closing, lambda chain: standing_limit_stop(
             chain, phase, shown, shown, rc, log, "github"))
