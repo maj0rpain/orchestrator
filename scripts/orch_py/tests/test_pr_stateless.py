@@ -7,15 +7,16 @@ the verbs that list the branch's PRs, and one case of each verb run once
 more under ORCH_AUTOPILOT=1 (release's cases in full)."""
 from __future__ import annotations
 
+import functools
 import os
 import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, UnparsedPrComments,
-                      orch_pr, snapshot)
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, PlantedPrComments,
+                      comments_answer, orch_pr, snapshot)
 from orch.common import read_raw
-from orch.gh import parse_open_pr_bodies
+from orch.gh import json_rows, open_pr_body
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY, RepoPin
@@ -392,8 +393,11 @@ def test_comments_writes_the_trusted_comments_in_issue_comments_format(
      "gh could not list the open PRs from quick/12-foo: HTTP 502: Bad Gateway"),
     (("adapter_pr_comments", GH_502), FakeGh,
      "gh could not read the comments of PR #57: HTTP 502: Bad Gateway"),
-    (None, UnparsedPrComments, "could not read the comments of PR #57: its comments did not parse"),
-])
+    (None, functools.partial(PlantedPrComments, answer='{"comments": 3}'),
+     "could not read the comments of PR #57: its comments did not parse"),
+    (None, functools.partial(PlantedPrComments, answer=comments_answer("Fine.", 5)),
+     "could not read the comments of PR #57: its comments did not parse"),
+], ids=["listing failed", "comments failed", "comments unparsed", "a body no text"])
 def test_comments_exits_2_when_github_cannot_be_read_leaving_the_file(
         root, seed, capsys, pr_comments, fail, gh_class, line):
     seed.pr(57, "open", QUICK, "main")
@@ -700,7 +704,7 @@ def listing(seed, *lines):
 
     class Listed(FakeGh):
         def prs_open_bodies(self):
-            return parse_open_pr_bodies("".join(line + "\n" for line in lines))
+            return json_rows("".join(line + "\n" for line in lines), open_pr_body)
 
     return Listed(seed.store, CLAUDE, sleep=lambda _: None)
 
@@ -708,7 +712,7 @@ def listing(seed, *lines):
 def test_read_fails_on_another_issues_unreadable_line_before_its_own_pr(
         root, seed, capsys, pr_md):
     pr_md.write_text("known content\n")
-    lines = ('x\t"Closes #99"\tfalse', '57\t"Refs #12"\tfalse')
+    lines = ('[-1,"Closes #99",false]', '[57,"Refs #12",false]')
 
     assert orch_pr(seed, checkout_git(root), "read", "12", str(pr_md),
                    gh=listing(seed, *lines)) == 1

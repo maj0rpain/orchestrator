@@ -2,18 +2,26 @@
 decision for a plugin subagent's or an autopilot session's shell command
 (#2001, #2002, #2085, #2567).
 
-In scope on Claude Code and Junie: an agent_type starting
-`orchestrator:orch-` or `orch-`, or ORCH_AUTOPILOT=1 in the hook's
-environment, and a string tool_input.command.
-Everything else, a payload with no command, and a payload that is not JSON,
-passes through with no output and no walk.
+The hook reads every host's payload through core.read_payload - on
+Antigravity, whose root hooks.json runs it with `--host antigravity` on
+PreToolUse for run_command, agy's payload. One scope test (_command_in_scope)
+yields the command: a string command - tool_input.command on Claude Code and
+Junie, toolCall.args.CommandLine of a run_command call on Antigravity, the
+hook checking the tool name itself - from a session with ORCH_AUTOPILOT=1 in
+the hook's environment, an Antigravity subagent (its conversationId differs
+from its rootConversationId), or a plugin subagent (an agent_type starting
+`orchestrator:orch-` or `orch-`). Everything else - an Antigravity root
+session's command, a payload with no command, and a payload that is not JSON
+- passes through with no output and no walk. Off Antigravity, a call with no
+autopilot whose raw text holds neither `orch-` nor a JSON `\\u` escape
+passes before any JSON parse.
 
-The hook walks the command at most once (orch.hooks.bash_walk) and emits
-exactly one decision, in this order:
-  1. deny, when the command holds an unquoted pgrep or pkill word, under
-     every permission mode. `pgrep -f x` in a wait loop matches the polling
-     shell's own command line, so the loop never ends; `pkill -f x` kills
-     that shell. A word inside a `$(...)` or backtick substitution within
+The hook then walks the command at most once (orch.hooks.bash_walk) and
+emits exactly one decision, on every host, in this order:
+  1. deny, in the host's shape (core.deny), when the command holds an
+     unquoted pgrep or pkill word, under every permission mode. `pgrep -f x`
+     in a wait loop matches the polling shell's own command line, so the
+     loop never ends; `pkill -f x` kills that shell. A word inside a `$(...)` or backtick substitution within
      double quotes (#5077) or in an unquoted-delimiter heredoc body (#5133)
      counts as unquoted, as bash runs it; a quoted-delimiter body is still
      text. The walk goes on past a stdin reader looking for one.
@@ -27,31 +35,25 @@ exactly one decision, in this order:
      hang, and so does a reader on an inner line of a multi-line command
      substitution or array literal, which the walker keeps inside an open `(`
      (#3049).
-  3. else, under bypassPermissions, allow with the command rewritten to
-     `exec </dev/null`, a newline, then the original, so a stray read gets
-     end-of-file at once; heredocs and here-strings inside the command still
+  3. else, under bypassPermissions and never on Antigravity, allow with the
+     command rewritten to `exec </dev/null`, a newline, then the original, so
+     a stray read gets end-of-file at once; heredocs and here-strings inside the command still
      feed their readers, as they redirect after the exec, and a pipe feeds
      only the commands after it. An already-prefixed command is returned
      unchanged, still allowed. Under bypassPermissions the walk looks only
      for a pgrep or pkill word.
   4. else no output.
 
-On Antigravity, whose root hooks.json runs this hook with `--host
-antigravity` on PreToolUse for run_command, the payload is agy's (read by
-core.read_payload) and the hook checks the tool name itself. In scope: a
-subagent's payload (its conversationId differs from its rootConversationId),
-or ORCH_AUTOPILOT=1 in the hook's environment, with a string
-toolCall.args.CommandLine; a root session's command passes untouched. The
-same walk denies, in agy's shape, steps 1 and 2 with the same reasons, and
-nothing else is written: agy's payload carries no permission mode, and agy's
-"allow", the one decision that carries a rewritten command, would also
-approve the call past agy's own permission check, so step 3 never applies.
+Step 3's host check is explicit, not left to agy's payload carrying no
+permission mode: agy's "allow", the one decision that carries a rewritten
+command, would also approve the call past agy's own permission check
+(ADR-0072), so on Antigravity only steps 1 and 2 apply.
 """
 from __future__ import annotations
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Mapping
+    from typing import Mapping, Optional
 
 from orch.common import SPACE
 from orch.hooks import core
@@ -233,32 +235,38 @@ class _Scan:
         return False
 
 
-def _scoped_command(stdin_text: str, env: Mapping[str, str]):
-    """The payload object and its command, when the payload is in scope: an
-    object whose tool_input.command is a string, from a plugin subagent or
-    under env's ORCH_AUTOPILOT=1. None otherwise."""
-    autopilot = _autopilot_active(env)
-    # Fast-path out-of-scope root-session calls without importing `json`:
-    # every in-scope non-autopilot agent_type starts with "orch-" or
-    # "orchestrator:orch-", so both contain "orch-" (unless JSON \u-escaped).
-    if not autopilot and "orch-" not in stdin_text and "\\u" not in stdin_text:
-        return None
-    import json
+def _cannot_be_in_scope(stdin_text: str, env: Mapping[str, str]) -> bool:
+    """Whether a Claude Code or Junie call is out of scope on its raw text
+    alone, with no JSON parse: no autopilot, and neither `orch-` nor a JSON
+    `\\u` escape, so no agent_type can start with one of AGENT_PREFIXES.
+    Never on Antigravity, which marks a subagent by its conversationId, not
+    by an `orch-` string; the host is settled by core.payload_host before any
+    parse, since hook.py's `--host` alone names Antigravity."""
+    if core.payload_host(env) == ANTIGRAVITY or _autopilot_active(env):
+        return False
+    return "orch-" not in stdin_text and "\\u" not in stdin_text
 
-    try:
-        data = json.loads(stdin_text)
-    except ValueError:
-        return None
-    if not isinstance(data, dict) or not isinstance(data.get("tool_input"), dict):
-        return None
-    command = data["tool_input"].get("command")
+
+def _command_in_scope(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
+    """<payload>'s command, when it is in scope: a string command - on
+    Antigravity the CommandLine of a run_command call, the hook checking the
+    tool name itself, elsewhere tool_input's command - from a session under
+    env's ORCH_AUTOPILOT=1, an Antigravity subagent, or a plugin subagent
+    (an agent_type with one of AGENT_PREFIXES). None otherwise. subagent is
+    never set off Antigravity, nor agent_type on it, so the scope test needs
+    no host branch."""
+    if payload.host == ANTIGRAVITY:
+        if payload.tool != core.ANTIGRAVITY_SHELL_TOOL:
+            return None
+        command = payload.tool_args.get("CommandLine")
+    else:
+        command = payload.tool_args.get("command")
     if not isinstance(command, str):
         return None
-    agent = data.get("agent_type")
-    if not autopilot and not (
-            isinstance(agent, str) and agent.startswith(AGENT_PREFIXES)):
+    if not (_autopilot_active(env) or payload.subagent
+            or payload.agent_type.startswith(AGENT_PREFIXES)):
         return None
-    return data, command
+    return command
 
 
 def _deny_reason(command: str, readers_wanted: bool) -> str:
@@ -278,37 +286,20 @@ def _deny_reason(command: str, readers_wanted: bool) -> str:
     return ""
 
 
-def _antigravity_main(payload: core.Payload, env: Mapping[str, str]) -> core.Result:
-    """The decision on agy's PreToolUse payload <payload>: in scope, a
-    run_command call - the hook checks the tool name itself - from a
-    subagent or under env's ORCH_AUTOPILOT=1, its CommandLine a string; then
-    a deny in agy's shape, or no output. Never an allow: agy's allow, the
-    one decision that carries a rewritten command, also approves the call
-    past agy's own permission check."""
-    command = payload.tool_args.get("CommandLine")
-    in_scope = payload.subagent or _autopilot_active(env)
-    if payload.tool != core.ANTIGRAVITY_SHELL_TOOL or not isinstance(command, str) or not in_scope:
-        return core.Result()
-    reason = _deny_reason(command, readers_wanted=True)
-    return core.Result(out=core.deny(reason, payload.host) if reason else "")
-
-
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
-    # The host is settled before any parse, so a Claude Code or Junie call
-    # parses its payload once, in _scoped_command: core.payload_host, the
-    # rule core.read_payload applies, read here with no project path, since
-    # hook.py's `--host` alone names Antigravity.
-    if core.payload_host(env) == ANTIGRAVITY:
-        return _antigravity_main(core.read_payload(stdin_text, env), env)
-    scoped = _scoped_command(stdin_text, env)
-    if scoped is None:
+    if _cannot_be_in_scope(stdin_text, env):
         return core.Result()
-    data, command = scoped
-    bypass = data.get("permission_mode") == "bypassPermissions"
+    payload = core.read_payload(stdin_text, env)
+    command = _command_in_scope(payload, env)
+    if command is None:
+        return core.Result()
+    # Never a bypass on Antigravity, whatever its payload reads: agy's allow
+    # would approve the call past agy's own permission check (ADR-0072).
+    bypass = payload.host != ANTIGRAVITY and payload.permission_mode == "bypassPermissions"
     reason = _deny_reason(command, readers_wanted=not bypass)
     if reason:
-        return core.Result(out=core.deny(reason))
+        return core.Result(out=core.deny(reason, payload.host))
     if not bypass:
         return core.Result()
     rewritten = command if command.startswith(STDIN_CLOSE) else STDIN_CLOSE + command
-    return core.Result(out=core.allow(dict(data["tool_input"], command=rewritten)))
+    return core.Result(out=core.allow(dict(payload.tool_args, command=rewritten)))

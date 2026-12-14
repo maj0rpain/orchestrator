@@ -14,7 +14,8 @@ import pytest
 
 from orch.gh import (Authorship, CandidateRow, Check, ClaimRow, Gh, GhFailed, IssueRow,
                      LabelledBody, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody, Pool,
-                     StateRow, SubIssue, Unparsed, gh_die, gh_or_die, gh_or_reason, pools_parse)
+                     StateRow, SubIssue, Unparsed, candidate_row, gh_die, gh_or_die, gh_or_reason,
+                     json_record, pools_parse)
 from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY, RepoPin
 
@@ -22,6 +23,7 @@ from conftest import (GITHUB_LIMIT_LINE, copied_origin, died_of, git_identity, o
                       run_git)
 
 FORK = "https://github.com/fork/widgets.git"
+LISTING_UNPARSED = "gh answered a listing that does not parse"
 BODY = ["issue", "view", "5", "--json", "body", "--jq", ".body"]
 RATE_LIMIT = [
     "api",
@@ -167,12 +169,12 @@ def test_issue_comments_that_are_no_comment_list_are_unparsed(fixture_gh, answer
 
 def state_labels_argv(number):
     return ["issue", "view", str(number), "--json", "state,labels",
-            "--jq", ".state, (.labels[].name)"]
+            "--jq", "[.state, [.labels[].name]] | tojson"]
 
 
 def test_issue_state_labels_reads_the_state_then_the_labels(fixture_gh):
-    fixture_gh.reply(state_labels_argv(5), "OPEN\nbug\nready-for-agent\n")
-    fixture_gh.reply(state_labels_argv(6), "CLOSED\n")
+    fixture_gh.reply(state_labels_argv(5), '["OPEN",["bug","ready-for-agent"]]\n')
+    fixture_gh.reply(state_labels_argv(6), '["CLOSED",[]]\n')
     gh = real_gh(fixture_gh)
 
     assert gh.issue_state_labels(5) == ("OPEN", ["bug", "ready-for-agent"])
@@ -181,25 +183,66 @@ def test_issue_state_labels_reads_the_state_then_the_labels(fixture_gh):
 
 def state_labels_body_argv(number):
     return ["issue", "view", str(number), "--json", "state,labels,body",
-            "--jq", ".state, (.labels | length), (.labels[].name), .body"]
+            "--jq", '[.state, [.labels[].name], (.body // "")] | tojson']
 
 
-def test_issue_state_labels_body_splits_on_the_label_count(fixture_gh):
-    fixture_gh.reply(state_labels_body_argv(5), "OPEN\n2\nbug\nwip\nline one\nline two\n\n")
-    fixture_gh.reply(state_labels_body_argv(6), "OPEN\nmany\n")
-    gh = real_gh(fixture_gh)
+def test_issue_state_labels_body_reads_the_state_labels_and_body(fixture_gh):
+    fixture_gh.reply(state_labels_body_argv(5),
+                     '["OPEN",["bug","wip"],"line one\\r\\nline two"]\n')
 
-    assert gh.issue_state_labels_body(5) == ("OPEN", ["bug", "wip"], "line one\nline two")
+    assert real_gh(fixture_gh).issue_state_labels_body(5) == (
+        "OPEN", ["bug", "wip"], "line one\r\nline two")
+
+
+def test_issue_state_labels_body_drops_the_body_s_trailing_newlines(fixture_gh):
+    fixture_gh.reply(state_labels_body_argv(5), '["OPEN",[],"text\\n\\n"]\n')
+
+    assert real_gh(fixture_gh).issue_state_labels_body(5) == ("OPEN", [], "text")
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    '["OPEN",[],""]\n["OPEN",[],""]\n',
+    '["OPEN",[],7]\n',
+], ids=["empty", "two lines", "body not a string"])
+def test_an_issue_state_labels_body_read_that_does_not_parse_fails(fixture_gh, answer):
+    fixture_gh.reply(state_labels_body_argv(5), answer)
+
     with pytest.raises(Unparsed) as failed:
-        gh.issue_state_labels_body(6)
-    assert failed.value.stderr == "gh answered no label count"
+        real_gh(fixture_gh).issue_state_labels_body(5)
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+TITLE_LABELS = ["issue", "view", "5", "--json", "title,labels",
+                "--jq", "[.title, [.labels[].name]] | tojson"]
 
 
 def test_issue_title_labels_reads_the_title_then_the_labels(fixture_gh):
-    fixture_gh.reply(["issue", "view", "5", "--json", "title,labels",
-                      "--jq", ".title, (.labels[].name)"], "A title\nready-for-agent\n")
+    fixture_gh.reply(TITLE_LABELS, '["A title",["ready-for-agent"]]\n')
 
     assert real_gh(fixture_gh).issue_title_labels(5) == ("A title", ["ready-for-agent"])
+
+
+# Each two-field single-record read's refusals: an empty answer, two non-empty
+# lines, and a wrongly typed field, labels that are not a list.
+SINGLE_RECORD_UNPARSED = pytest.mark.parametrize("answer", [
+    "",
+    '["OPEN",[]]\n["OPEN",[]]\n',
+    '["OPEN","bug"]\n',
+], ids=["empty", "two lines", "labels not a list"])
+
+
+@SINGLE_RECORD_UNPARSED
+@pytest.mark.parametrize("argv, read", [
+    (state_labels_argv(5), lambda gh: gh.issue_state_labels(5)),
+    (TITLE_LABELS, lambda gh: gh.issue_title_labels(5)),
+], ids=["state labels", "title labels"])
+def test_a_single_record_read_that_does_not_parse_fails(fixture_gh, answer, argv, read):
+    fixture_gh.reply(argv, answer)
+
+    with pytest.raises(Unparsed) as failed:
+        read(real_gh(fixture_gh))
+    assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
 TITLED_ROWS_QUERY = (
@@ -221,7 +264,7 @@ def titled_rows_argv(label="ready-for-agent"):
 def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_gh, capsys):
     page_one = '[7,"OPEN","First\\t tab",["ready-for-agent","bug"],12]\n'
     page_two = '[9,"CLOSED","Second",[],null]\n'
-    fixture_gh.reply(titled_rows_argv(), page_one + page_two)
+    fixture_gh.reply(titled_rows_argv(), page_one + "\n" + page_two)
 
     assert real_gh(fixture_gh).issues_titled_rows("ready-for-agent") == [
         IssueRow(7, "OPEN", "First\t tab", ["ready-for-agent", "bug"], 12),
@@ -234,11 +277,13 @@ def test_issues_titled_rows_reads_both_pages_in_order_with_each_parent(fixture_g
     "x\n",
     '[7,"OPEN","T",[]]\n',
     '[7.5,"OPEN","T",[],null]\n',
+    '[true,"OPEN","T",[],null]\n',
+    '[-1,"OPEN","T",[],null]\n',
     '[7,"OPEN",8,[],null]\n',
     '[7,"OPEN","T","bug",null]\n',
     '[7,"OPEN","T",[],"12"]\n',
-], ids=["not json", "short", "number not an integer", "title not a string",
-        "labels not a list", "parent neither integer nor null"])
+], ids=["not json", "short", "number not an integer", "number a boolean", "number negative",
+        "title not a string", "labels not a list", "parent neither integer nor null"])
 def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(titled_rows_argv(), answer)
 
@@ -280,7 +325,7 @@ def test_a_titled_listing_is_cut_at_github_s_search_cap(fixture_gh, capsys):
         1000, 1000, TITLED_LIMIT_WARNING % 1000)
 
 
-STATE_ROWS_JQ = ".[] | .number, .state, (.labels | length), (.labels[].name)"
+STATE_ROWS_JQ = ".[] | [.number, .state, [.labels[].name]] | tojson"
 
 CANDIDATE_ROWS = [
     "api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
@@ -306,7 +351,7 @@ def candidate_lines(*numbers):
 def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys):
     page_one = '[7,"OPEN",["ready-for-agent","bug"],"ann","NONE","bob","",12]\n'
     page_two = '[9,"OPEN",[],"","OWNER","","cid",null]\n'
-    fixture_gh.reply(CANDIDATE_ROWS, page_one + page_two)
+    fixture_gh.reply(CANDIDATE_ROWS, page_one + "\n" + page_two)
 
     rows = real_gh(fixture_gh).issues_open_candidate_rows()
 
@@ -324,12 +369,36 @@ def test_issues_open_candidate_rows_reads_both_pages_in_order(fixture_gh, capsys
     "x\n",
     '[7,"OPEN",[],"ann","OWNER","",""]\n',
     '[7,"OPEN","bug","ann","OWNER","","",null]\n',
-], ids=["not json", "short", "labels not a list"])
+    '[true,"OPEN",[],"ann","OWNER","","",null]\n',
+    '[-1,"OPEN",[],"ann","OWNER","","",null]\n',
+    '[7,"OPEN",[],"ann","OWNER","","",false]\n',
+    '[7,"OPEN",[],"ann","OWNER","","",-1]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative",
+        "parent a boolean", "parent negative"])
 def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(CANDIDATE_ROWS, answer)
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_candidate_rows()
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
+def test_a_single_record_read_answers_its_one_line_s_record():
+    record = json_record('\n[7,"OPEN",[],"ann","OWNER","","",null]\n', candidate_row)
+
+    assert record == CandidateRow(7, "OPEN", [], Authorship(
+        author="ann", association="OWNER", editor="", renamer=""), None)
+
+
+@pytest.mark.parametrize("answer", [
+    "",
+    "\n",
+    '[7,"OPEN",[],"ann","OWNER","","",null]\n[9,"OPEN",[],"ann","OWNER","","",null]\n',
+    "x\n",
+], ids=["empty", "only an empty line", "two lines", "not json"])
+def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
+    with pytest.raises(Unparsed) as failed:
+        json_record(answer, candidate_row)
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
@@ -370,7 +439,7 @@ def labelled_rows_argv(*labels, limit="1000"):
 
 def test_issues_labelled_rows_lists_the_issues_carrying_every_label_named(fixture_gh, capsys):
     fixture_gh.reply(labelled_rows_argv("needs-human", "orch:spec"),
-                     "7\nOPEN\n2\nneeds-human\norch:spec\n")
+                     '[7,"OPEN",["needs-human","orch:spec"]]\n')
 
     assert real_gh(fixture_gh).issues_labelled_rows("needs-human", "orch:spec") == [
         StateRow(7, "OPEN", ["needs-human", "orch:spec"])]
@@ -383,9 +452,28 @@ def any_labelled_rows_argv(*labels, limit="1000"):
             "--limit", limit, "--json", "number,state,labels", "--jq", STATE_ROWS_JQ]
 
 
+@pytest.mark.parametrize("answer", [
+    "x\n",
+    '[7,"OPEN"]\n',
+    '[7,"OPEN","orch:spec"]\n',
+    '[true,"OPEN",[]]\n',
+    '[-1,"OPEN",[]]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
+@pytest.mark.parametrize("argv, listing", [
+    (labelled_rows_argv("needs-human"), lambda gh: gh.issues_labelled_rows("needs-human")),
+    (any_labelled_rows_argv("orch:spec"), lambda gh: gh.issues_any_labelled_rows("orch:spec")),
+], ids=["every label", "any label"])
+def test_a_state_listing_that_does_not_parse_fails(fixture_gh, answer, argv, listing):
+    fixture_gh.reply(argv, answer)
+
+    with pytest.raises(Unparsed) as failed:
+        listing(real_gh(fixture_gh))
+    assert failed.value.stderr == "gh answered a listing that does not parse"
+
+
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
     fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync"),
-                     "7\nOPEN\n1\norch:spec\n9\nOPEN\n2\norch:done\norch:sync\n")
+                     '[7,"OPEN",["orch:spec"]]\n[9,"OPEN",["orch:done","orch:sync"]]\n')
 
     assert real_gh(fixture_gh).issues_any_labelled_rows("orch:spec", "orch:sync") == [
         StateRow(7, "OPEN", ["orch:spec"]), StateRow(9, "OPEN", ["orch:done", "orch:sync"])]
@@ -395,7 +483,7 @@ def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixt
 def test_an_any_labelled_listing_at_the_issue_list_limit_warns_naming_its_labels_by_or(
         fixture_gh, capsys):
     fixture_gh.reply(any_labelled_rows_argv("orch:spec", "orch:sync", limit="2"),
-                     "1\nOPEN\n0\n2\nOPEN\n0\n")
+                     '[1,"OPEN",[]]\n[2,"OPEN",[]]\n')
 
     assert len(real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_any_labelled_rows(
         "orch:spec", "orch:sync")) == 2
@@ -418,8 +506,7 @@ def test_issue_state_is_open_closed_or_pull_for_a_pull_request(fixture_gh):
     assert (gh.issue_state(5), gh.issue_state(62)) == ("OPEN", "PULL")
 
 
-BODIES_JQ = ('.[] | .number, (.labels | length), (.labels[].name),'
-             ' ((.body | indices("\\n") | length) + 1), .body')
+BODIES_JQ = '.[] | [.number, [.labels[].name], (.body // "")] | tojson'
 
 
 def bodies_argv(*labels, limit="1000"):
@@ -432,9 +519,9 @@ def bodies_argv(*labels, limit="1000"):
 
 def test_issues_labelled_bodies_reads_each_record_with_its_labels_and_body(fixture_gh, capsys):
     fixture_gh.reply(bodies_argv("review:nit", "triage me"),
-                     "3\n1\nreview:nit\n2\nline one\r\nline two\n"
-                     "012\n0\n1\n\n"
-                     "9\n2\nreview:nit\ntriage me\n4\nlast\n\n")
+                     '[3,["review:nit"],"line one\\r\\nline two"]\n'
+                     '[12,[],""]\n'
+                     '[9,["review:nit","triage me"],"last"]\n')
 
     assert real_gh(fixture_gh).issues_labelled_bodies("review:nit", "triage me") == [
         LabelledBody(3, ["review:nit"], "line one\r\nline two"),
@@ -444,9 +531,20 @@ def test_issues_labelled_bodies_reads_each_record_with_its_labels_and_body(fixtu
     assert capsys.readouterr().err == ""
 
 
+def test_a_listed_body_s_trailing_newlines_are_dropped(fixture_gh):
+    fixture_gh.reply(bodies_argv("review:nit"), '[3,[],"text\\n\\n"]\n')
+
+    assert real_gh(fixture_gh).issues_labelled_bodies("review:nit") == [
+        LabelledBody(3, [], "text")]
+
+
 @pytest.mark.parametrize("answer", [
-    "x\n0\n1\nbody\n", "3\n2\nreview:nit\n", "3\n0\nlines\nbody\n",
-], ids=["number", "labels-run-out", "line-count"])
+    "x\n",
+    '[3,[]]\n',
+    '[3,"review:nit",""]\n',
+    '[true,[],""]\n',
+    '[-1,[],""]\n',
+], ids=["not json", "short", "labels not a list", "number a boolean", "number negative"])
 def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
     fixture_gh.reply(bodies_argv("review:nit"), answer)
 
@@ -457,7 +555,7 @@ def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
 
 def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixture_gh, capsys):
     fixture_gh.reply(bodies_argv("review:major", "needs-triage", limit="2"),
-                     "1\n0\n1\nA\n2\n0\n1\nB\n")
+                     '[1,[],"A"]\n[2,[],"B"]\n')
 
     rows = real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="2").issues_labelled_bodies(
         "review:major", "needs-triage")
@@ -921,12 +1019,12 @@ def test_a_sub_issue_probe_failing_any_other_way_passes_gh_s_stderr_through(fixt
 def prs_open_argv(head, *base):
     return ["pr", "list", "--head", head, *base, "--state", "open",
             "--json", "number,isCrossRepository",
-            "--jq", '.[] | "\\(.number)\\t\\(.isCrossRepository)"']
+            "--jq", ".[] | [.number, .isCrossRepository] | tojson"]
 
 
 def test_prs_open_lists_each_open_pr_from_the_head_with_its_fork_flag_unfiltered(fixture_gh):
-    fixture_gh.reply(prs_open_argv("topic"), "12\ttrue\n4\tfalse\n")
-    fixture_gh.reply(prs_open_argv("topic", "--base", "main"), "4\tfalse\n")
+    fixture_gh.reply(prs_open_argv("topic"), "[12,true]\n\n[4,false]\n")
+    fixture_gh.reply(prs_open_argv("topic", "--base", "main"), "[4,false]\n")
     fixture_gh.reply(prs_open_argv("none"), "")
     gh = real_gh(fixture_gh)
 
@@ -935,29 +1033,42 @@ def test_prs_open_lists_each_open_pr_from_the_head_with_its_fork_flag_unfiltered
     assert gh.prs_open("none") == []
 
 
+@pytest.mark.parametrize("line", ["12\ttrue", "[12]", "[12,\"true\"]"],
+                         ids=["not json", "short", "flag a string"])
+def test_an_open_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(prs_open_argv("topic"), "[4,false]\n%s\n" % line)
+
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).prs_open("topic")
+    assert failed.value.stderr == LISTING_UNPARSED
+
+
 def prs_merged_argv(head, base):
     return ["pr", "list", "--head", head, "--base", base, "--state", "merged",
             "--json", "number,headRefOid,isCrossRepository",
-            "--jq", '.[] | "\\(.number)\\t\\(.headRefOid)\\t\\(.isCrossRepository)"']
+            "--jq", '.[] | [.number, (.headRefOid // ""), .isCrossRepository] | tojson']
 
 
 def test_prs_merged_lists_each_merged_pr_from_the_head_into_the_base_unfiltered(fixture_gh):
     fixture_gh.reply(prs_merged_argv("quick/12-foo", "main"),
-                     "61\tabc123\ttrue\n62\tdef456\tfalse\n")
+                     '[61,"abc123",true]\n[62,"",false]\n')
     fixture_gh.reply(prs_merged_argv("none", "main"), "")
     gh = real_gh(fixture_gh)
 
     assert gh.prs_merged("quick/12-foo", "main") == [
-        MergedPrHead(61, "abc123", True), MergedPrHead(62, "def456", False)]
+        MergedPrHead(61, "abc123", True), MergedPrHead(62, "", False)]
     assert gh.prs_merged("none", "main") == []
 
 
-@pytest.mark.parametrize("line", ["61", "x61\tabc123\tfalse", "61\tabc123\tmaybe"])
+@pytest.mark.parametrize("line", [
+    "61\tabc123\tfalse", '[61,"abc123"]', '[-1,"abc123",false]', '[61,null,false]',
+], ids=["not json", "short", "number negative", "head null"])
 def test_a_merged_prs_line_that_does_not_parse_is_unparsed(fixture_gh, line):
-    fixture_gh.reply(prs_merged_argv("topic", "main"), "62\tdef456\tfalse\n%s\n" % line)
+    fixture_gh.reply(prs_merged_argv("topic", "main"), '[62,"def456",false]\n%s\n' % line)
 
-    with pytest.raises(Unparsed):
+    with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).prs_merged("topic", "main")
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 PR_BODY = ["pr", "view", "4", "--json", "body", "--jq", ".body"]
@@ -1101,7 +1212,7 @@ def test_a_pr_write_hands_gh_its_one_argv_and_answers_nothing(fixture_gh, call, 
 def open_bodies_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
             "--json", "number,body,isCrossRepository",
-            "--jq", '.[] | "\\(.number)\\t\\(.body | @json)\\t\\(.isCrossRepository)"']
+            "--jq", '.[] | [.number, (.body // ""), .isCrossRepository] | tojson']
 
 
 def open_bodies(fixture_gh, answer):
@@ -1113,30 +1224,39 @@ def open_bodies(fixture_gh, answer):
 def test_prs_open_bodies_lists_every_open_pr_its_body_decoded_unfiltered(fixture_gh):
     fixture_gh.reply(open_bodies_argv("7"), "")
 
-    assert open_bodies(fixture_gh, '12\t"Refs #3\\r\\n\\nBody\\n\\n"\ttrue\n4\t""\tfalse\n') == [
+    assert open_bodies(fixture_gh, '[12,"Refs #3\\r\\n\\nBody",true]\n\n[4,"",false]\n') == [
         OpenPrBody(12, "Refs #3\r\n\nBody", True), OpenPrBody(4, "", False)]
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_bodies() == []
 
 
+def test_an_open_pr_body_comes_back_with_its_trailing_newlines_gone(fixture_gh):
+    assert open_bodies(fixture_gh, '[12,"Body\\n\\n",false]\n') == [
+        OpenPrBody(12, "Body", False)]
+
+
+def test_an_open_pr_numbered_0_comes_back_as_an_open_pr_body(fixture_gh):
+    assert open_bodies(fixture_gh, '[0,"Refs #3",false]\n') == [OpenPrBody(0, "Refs #3", False)]
+
+
 @pytest.mark.parametrize("line", [
-    "x12\t\"x\"\tfalse", '12\t"x"\tmaybe', "12\tnot json\tfalse",
-], ids=["number", "flag", "json"])
+    '12\t"x"\tfalse', '[12,"x"]', '[true,"x",false]', '[12,["x"],false]',
+], ids=["not json", "short", "number a boolean", "body a list"])
 def test_an_open_bodies_line_that_does_not_parse_is_unparsed(fixture_gh, line):
-    with pytest.raises(Unparsed):
-        open_bodies(fixture_gh, '4\t""\tfalse\n%s\n' % line)
+    with pytest.raises(Unparsed) as failed:
+        open_bodies(fixture_gh, '[4,"",false]\n%s\n' % line)
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def open_mergeability_argv(limit="1000"):
     return ["pr", "list", "--state", "open", "--limit", limit,
             "--json", "number,headRefName,mergeable,isCrossRepository",
-            "--jq", '.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergeable)'
-                    '\\t\\(.isCrossRepository)"']
+            "--jq", ".[] | [.number, .headRefName, .mergeable, .isCrossRepository] | tojson"]
 
 
 def test_prs_open_mergeability_lists_every_open_pr_s_head_and_mergeability_unfiltered(
         fixture_gh):
-    fixture_gh.reply(open_mergeability_argv(), "12\torch/3-x\tCONFLICTING\ttrue\n"
-                                               "4\torch/5-y\tUNKNOWN\tfalse\n")
+    fixture_gh.reply(open_mergeability_argv(), '[12,"orch/3-x","CONFLICTING",true]\n'
+                                               '[4,"orch/5-y","UNKNOWN",false]\n')
     fixture_gh.reply(open_mergeability_argv("7"), "")
 
     assert real_gh(fixture_gh).prs_open_mergeability() == [
@@ -1144,19 +1264,20 @@ def test_prs_open_mergeability_lists_every_open_pr_s_head_and_mergeability_unfil
     assert real_gh(fixture_gh, ORCH_ISSUE_LIST_LIMIT="7").prs_open_mergeability() == []
 
 
-def test_an_open_mergeability_line_reads_a_missing_field_as_empty_and_drops_one_too_many(
-        fixture_gh):
-    fixture_gh.reply(open_mergeability_argv(), "12\ttrue\n\n4\torch/5-y\tfalse\n"
-                                               "6\torch/7-z\tMERGEABLE\textra\tfalse\n")
+@pytest.mark.parametrize("line", [
+    "12\torch/3-x\tMERGEABLE\tfalse", '[12,"orch/3-x",false]',
+    '[12,"orch/3-x","MERGEABLE","false"]',
+], ids=["not json", "short", "flag a string"])
+def test_an_open_mergeability_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    fixture_gh.reply(open_mergeability_argv(), '[4,"orch/5-y","UNKNOWN",false]\n%s\n' % line)
 
-    assert real_gh(fixture_gh).prs_open_mergeability() == [
-        OpenPr(12, "", "", True), OpenPr(4, "orch/5-y", "", False),
-        OpenPr(6, "orch/7-z", "MERGEABLE", False)]
+    with pytest.raises(Unparsed) as failed:
+        real_gh(fixture_gh).prs_open_mergeability()
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
-MERGED_CLOSING_JQ = ('.[] | "\\(.number)\\t\\(.headRefName)\\t\\(.mergedAt)\\t'
-                     '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))\\t'
-                     '\\(.isCrossRepository)"')
+MERGED_CLOSING_JQ = ('.[] | [.number, .headRefName, (.mergedAt // ""),'
+                     ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson')
 
 
 MERGED_CLOSING_SINCE = "2026-03-01T00:00:00Z"
@@ -1176,27 +1297,36 @@ def merged_closing(fixture_gh, answer):
 
 
 def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixture_gh):
-    assert merged_closing(fixture_gh, "9\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse\n"
-                                      "8\tquick/6-y\t2026-03-01T00:00:00Z\t\ttrue\n") == [
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7],false]\n'
+                                      '[8,"quick/6-y","2026-03-01T00:00:00Z",[],true]\n') == [
         MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), False),
         MergedPr(8, "quick/6-y", "2026-03-01T00:00:00Z", (), True),
     ]
 
 
-def test_a_merged_closing_line_that_does_not_parse_is_unparsed(fixture_gh):
-    with pytest.raises(Unparsed):
-        merged_closing(fixture_gh,
-                       "8\tquick/6-y\t2026-03-01T00:00:00Z\t\tfalse\n"
-                       "9\torch/5-x\t2026-03-02T00:00:00Z\t5,x\tfalse\n")
+def test_prs_merged_closing_reads_a_merge_time_gh_sends_as_null_as_empty(fixture_gh):
+    assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false]\n') == [
+        MergedPr(9, "orch/5-x", "", (5,), False)]
+
+
+@pytest.mark.parametrize("line", [
+    "9\torch/5-x\t2026-03-02T00:00:00Z\t5,7\tfalse",
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,7]]',
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",[5,"7"],false]',
+    '[9,"orch/5-x","2026-03-02T00:00:00Z",5,false]',
+], ids=["not json", "short", "closing issue a string", "closing issues not a list"])
+def test_a_merged_closing_line_that_does_not_parse_is_unparsed(fixture_gh, line):
+    with pytest.raises(Unparsed) as failed:
+        merged_closing(fixture_gh, '[8,"quick/6-y","2026-03-01T00:00:00Z",[],false]\n%s\n'
+                       % line)
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 MERGED_ONE_ARGV = ["pr", "view", "9",
                    "--json", "number,headRefName,baseRefName,mergedAt,closingIssuesReferences,"
                              "isCrossRepository",
-                   "--jq", '"\\(.number)\\t\\(.headRefName)\\t\\(.baseRefName)'
-                           '\\t\\(.mergedAt // "")\\t'
-                           '\\([.closingIssuesReferences[].number] | map(tostring) | join(","))'
-                           '\\t\\(.isCrossRepository)"']
+                   "--jq", '[.number, .headRefName, .baseRefName, (.mergedAt // ""),'
+                           ' [.closingIssuesReferences[].number], .isCrossRepository] | tojson']
 
 
 def merged_one(fixture_gh, answer):
@@ -1206,26 +1336,29 @@ def merged_one(fixture_gh, answer):
 
 
 def test_pr_merged_closing_reads_one_pr_merged_into_the_base(fixture_gh):
-    assert merged_one(fixture_gh, "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5,7\ttrue\n") == [
+    assert merged_one(fixture_gh, '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5,7],true]\n') == [
         MergedPr(9, "orch/5-x", "2026-03-02T00:00:00Z", (5, 7), True)]
 
 
 @pytest.mark.parametrize("answer", [
-    "9\torch/5-x\trelease\t2026-03-02T00:00:00Z\t5\tfalse\n",
-    "9\torch/5-x\tmain\t\t5\tfalse\n",
-    "9\torch/5-x\tmain\tnull\t5\tfalse\n",
-], ids=["another-base", "empty-merge-time", "null-merge-time"])
+    '[9,"orch/5-x","release","2026-03-02T00:00:00Z",[5],false]\n',
+    '[9,"orch/5-x","main","",[5],false]\n',
+], ids=["another-base", "empty-merge-time"])
 def test_a_pr_not_merged_into_the_base_is_no_merged_pr(fixture_gh, answer):
     assert merged_one(fixture_gh, answer) == []
 
 
 @pytest.mark.parametrize("answer", [
-    "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5,x\tfalse\n",
-    "9\torch/5-x\tmain\t2026-03-02T00:00:00Z\t5\tmaybe\n",
-], ids=["closing", "flag"])
-def test_a_merged_one_line_that_does_not_parse_is_unparsed(fixture_gh, answer):
-    with pytest.raises(Unparsed):
+    "",
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n'
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],false]\n',
+    '[9,"orch/5-x",null,"2026-03-02T00:00:00Z",[5],false]\n',
+    '[9,"orch/5-x","main","2026-03-02T00:00:00Z",[5],"false"]\n',
+], ids=["empty", "two lines", "base null", "flag a string"])
+def test_a_merged_one_answer_that_does_not_parse_is_unparsed(fixture_gh, answer):
+    with pytest.raises(Unparsed) as failed:
         merged_one(fixture_gh, answer)
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def test_prs_merged_bodies_is_every_merged_pr_s_body_each_ending_in_a_newline(fixture_gh):
