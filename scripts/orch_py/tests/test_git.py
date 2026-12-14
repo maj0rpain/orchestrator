@@ -376,6 +376,7 @@ MOVED_COMMANDS = {
     "merge_abort": (),
     "reset_hard": (),
     "clean": (),
+    "rebase_abort": (),
     "fetch_branch": ("main",),
     "fetch_branch_at": ("/main", "main"),
     "worktree_force_remove_at": ("/main", "/main/wt"),
@@ -1627,6 +1628,17 @@ def test_a_conflicting_rebase_stops_on_its_unmerged_paths_and_its_abort_restores
     assert alike(git, "unmerged_paths_at", str(wt)) == ["a.txt"]
     assert alike(git, "rebase_abort_at", str(wt)) is None
     assert (tip(main, TICKET), git.unmerged_paths_at(str(wt))) == (before, [])
+
+
+def test_a_bound_rebase_abort_restores_the_tip_and_fails_with_none_in_progress(landing):
+    main, wt = landing
+    before = conflicted(landing)
+    git = Git(cwd=str(main))
+    git.rebase_at(str(wt), "refs/heads/" + PARENT)
+
+    assert alike(git.at(str(wt)), "rebase_abort") is None
+    assert tip(main, TICKET) == before
+    assert command_fails_alike(git.at(str(wt)), "rebase_abort").stderr.startswith("fatal: ")
 
 
 def test_the_parent_fast_forwards_to_its_rebased_ticket_branch_in_its_checkout(landing):

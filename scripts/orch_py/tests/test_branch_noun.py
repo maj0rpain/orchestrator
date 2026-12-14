@@ -324,9 +324,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort", "reset_hard", "clean"):
-        git.seed(step, answer=None)
-    git.seed("rebase_abort_at", root, answer=None)
+    for step in ("merge_abort", "rebase_abort", "reset_hard", "clean"):
+        git.at(root).seed(step, answer=None)
     return git
 
 

@@ -29,8 +29,9 @@ create with no tracking and its delete (-D), the worktree add that checks it
 out and the removal that takes it back out, the rebase, rebase abort,
 unmerged-path listing and fast-forward-only merge `ticket merge` runs in a
 given checkout, the status the clean-tree check (orch.common) reads where
-it binds, and the merge-in-progress probe, merge abort, hard reset and clean
-of the discard sequence (orch.checkout), bound to the checkout it discards. A ticket branch's ref verify is
+it binds, and the merge-in-progress probe, merge abort, rebase abort, hard reset
+and clean of the discard sequence (orch.checkout), bound to the checkout it
+discards. A ticket branch's ref verify is
 branch_exists, and the toplevel read at its worktree's path toplevel_at.
 `review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
 remote-tracking reflog with its unix dates, a commit's existence
@@ -196,6 +197,7 @@ COULD_NOT: Dict[str, Any] = {
     "init_with_origin": GitFailure(1, ""),
     "rebase_at": GitFailure(1, ""),
     "rebase_abort_at": GitFailure(1, ""),
+    "rebase_abort": GitFailure(1, ""),
     "unmerged_paths_at": [],
     "merge_ff_only_at": GitFailure(1, ""),
     "merge_no_edit": GitFailure(1, ""),
@@ -1059,11 +1061,16 @@ class Git:
         a conflict's rebase left in progress."""
         return self._failure(["-C", path, "rebase", "-q", onto])
 
-    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
-        """`git -C <path> rebase --abort`: None when the rebase in progress
-        at <path> was aborted, its branch back at its prior tip, else git's
+    def rebase_abort(self) -> Optional[GitFailure]:
+        """`git rebase --abort`: None when the rebase in progress in the
+        checkout was aborted, its branch back at its prior tip, else git's
         status and stderr - a failure too when no rebase is in progress."""
-        return self._failure(["-C", path, "rebase", "--abort"])
+        return self._failure(["rebase", "--abort"])
+
+    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
+        """rebase_abort in the checkout at <path>, for the ticket merge until
+        it binds."""
+        return self.at(path).rebase_abort()
 
     def unmerged_paths_at(self, path: str) -> List[str]:
         """The unmerged paths of the checkout at <path>, `git -C <path> diff
@@ -1498,6 +1505,9 @@ class FakeGit:
 
     def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
         return self._answer("rebase_at", path, onto)
+
+    def rebase_abort(self) -> Optional[GitFailure]:
+        return self._answer("rebase_abort")
 
     def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
         return self._answer("rebase_abort_at", path)

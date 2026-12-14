@@ -304,7 +304,7 @@ def discard_work_in(git, path: str, who: str) -> None:
     checkout = git.at(path)
     if checkout.merge_in_progress() and git_failed(checkout.merge_abort()):
         die("%s: git merge --abort failed in %s" % (who, path))
-    if rebase_in_progress(git, path) and git_failed(git.rebase_abort_at(path)):
+    if rebase_in_progress(git, path) and git_failed(checkout.rebase_abort()):
         die("%s: git rebase --abort failed in %s" % (who, path))
     if git_failed(checkout.reset_hard()):
         die("%s: git reset --hard failed in %s" % (who, path))

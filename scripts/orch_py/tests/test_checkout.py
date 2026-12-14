@@ -464,7 +464,7 @@ REFUSED = GitFailure(128, "fatal: the step's own reason\n")
 
 @pytest.mark.parametrize("seeds, rebasing, step", [
     ({"merge_in_progress": True, "merge_abort": REFUSED}, False, "git merge --abort"),
-    ({"rebase_abort_at": REFUSED}, True, "git rebase --abort"),
+    ({"rebase_abort": REFUSED}, True, "git rebase --abort"),
     ({"reset_hard": REFUSED}, False, "git reset --hard"),
     ({"reset_hard": None, "clean": REFUSED}, False, "git clean"),
 ], ids=["merge-abort", "rebase-abort", "reset", "clean"])
@@ -474,12 +474,9 @@ def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_c
         # A git folder holding a rebase's record, read from the file system.
         (tmp_path / ".git" / "rebase-merge").mkdir(parents=True)
         (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
-    git = FakeGit(toplevel=str(tmp_path))
+    git = FakeGit()
     for name, answer in seeds.items():
-        # rebase_abort_at still names the checkout; the other steps run bound
-        # to it, the fake's own toplevel.
-        where = (str(tmp_path),) if name == "rebase_abort_at" else ()
-        git.seed(name, *where, answer=answer)
+        git.at(str(tmp_path)).seed(name, answer=answer)
 
     assert died_of(capsys, lambda: discard_work_in(git, str(tmp_path), "ticket #5")) == (
         1, "", "fatal: the step's own reason\norch: ticket #5: %s failed in %s\n"
