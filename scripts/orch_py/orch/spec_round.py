@@ -196,8 +196,15 @@ def _ends_with(path: str, log: str) -> bool:
 
 
 class Round:
-    """The round its <directory> holds: where it stands, and every write to
-    its round files and applied.log."""
+    """The round its <directory> holds: where it stands (state, held), the
+    writes it makes itself - the saved answer and its file copies,
+    fundamental.md, settled.md's append, round-complete, applied.log and the
+    session files' fetched copies - the round-file paths and names (path,
+    lens_file, ticket_file, fetched_file, base_file), the required-file
+    check (require), the ticket files' numbers and the fetched-copy rule
+    (take_base, base_file). Round.given makes one from a verb's <dir>
+    argument. The callers write the other round files themselves, at the
+    paths Round.path builds."""
 
     def __init__(self, directory: str) -> None:
         self.directory = directory
