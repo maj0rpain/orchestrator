@@ -1,9 +1,10 @@
-"""The primitives of orch.common no concept owns: so far a plain number's
-canonical form, the move of named files aside into a folder, an integer as
-bash's test reads one, the two runners that read a caught death as a status,
-the file writer the fake stores share, the read that dies on a file that
-exists but cannot be read, and the read that dies on a file that is missing
-or cannot be read."""
+"""The primitives of orch.common no concept owns: an integer as bash's test
+reads one, the move of named files aside into a folder, the two runners that
+read a caught death as a status, the file writer the fake stores share, the
+read that dies on a file that exists but cannot be read, the read that dies on
+a file that is missing or cannot be read, the read that strips trailing
+newlines and dies on a file that exists but cannot be read, and the removal
+that raises on a path it cannot remove."""
 from __future__ import annotations
 
 import sys
