@@ -1,11 +1,15 @@
 """The Autopilot session module, a concept module with no noun: the autopilot
 concept every noun reads. Whether this is an autopilot session, where a
 clone's autopilot files live, the UTC timestamps the pause files hold, every
-Limit pause file - its path, read, put, cap, held read and extend - and the
-GitHub limit record the gh adapter's limit handling makes in an autopilot
-process: the GitHub limit pause under the main checkout and a session's hit
-file, in the format and at the path the bash gh adapter's limit record wrote
-them (pinned by tests/github_pause/, ADR-0067).
+Limit pause as one LimitPause value per kind - usage_pause, github_pause and
+early_pause, each holding its file's path, whether the hour cap applies, and
+its held line's wording and stream, with its held read, put, cap and extend,
+the hour cap stated once in the module - and the GitHub limit record the gh
+adapter's limit handling makes in an autopilot process: the GitHub limit
+pause under the main checkout and a session's hit file, in the format and at
+the path the bash gh adapter's limit record wrote them (pinned by
+tests/test_github_limit_record.py and tests/test_autopilot_session.py,
+ADR-0067).
 
 It imports only the standard library and leaf modules, never the autopilot
 noun, so any module may import it at its own import.
@@ -14,6 +18,7 @@ from __future__ import annotations
 
 import os
 import time
+from collections import namedtuple
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
@@ -57,90 +62,138 @@ def autopilot_dir(main: str) -> str:
     return "%s/%s/autopilot" % (main, ORCH_DIR_NAME)
 
 
-def github_pause_file(main: str) -> str:
+def _github_pause_file(main: str) -> str:
     """The GitHub limit file under <main>, the pause a GitHub API rate limit
     writes (#2577)."""
     return autopilot_dir(main) + "/github-limit"
 
 
-def usage_pause_file(main: str) -> str:
+def _usage_pause_file(main: str) -> str:
     """The usage limit file under <main>: pickup paused until a usage
     limit's reset."""
     return autopilot_dir(main) + "/limit"
 
 
-def github_early_file(main: str, pool: str) -> str:
+def _github_early_file(main: str, pool: str) -> str:
     """The early GitHub pause's file for <pool> (core or graphql) under
     <main>: pickup paused, before any limit is hit, while the pool is below
     the github-reserve (#2577)."""
     return "%s/github-early-%s" % (autopilot_dir(main), pool)
 
 
-def pause_epoch(path: str) -> int:
+def _pause_epoch(path: str) -> int:
     """The reset recorded in the limit file <path> as epoch seconds; 0 when
     the file is missing or its text does not read."""
     return iso_epoch(read_text(path) or "") or 0
 
 
-def pause_put(path: str, epoch: int) -> bool:
+def _pause_put(path: str, epoch: int) -> bool:
     """Records <epoch> in <path> as one UTC
     timestamp line, keeping a reset already there that is later and
     replacing one that is earlier or does not read. Whether it held: False
     when the file cannot be written."""
-    if os.path.isfile(path) and not pause_epoch(path) < epoch:
+    if os.path.isfile(path) and not _pause_epoch(path) < epoch:
         return True
     return file_write_atomic(path, epoch_iso(epoch) + "\n")
 
 
-def github_reset_cap(epoch: int, now: float) -> int:
-    """<epoch>, or <now> plus AUTOPILOT_GITHUB_PAUSE_MAX when <epoch> is
-    further ahead."""
+def _github_cap(epoch: int, now: float) -> int:
+    """The hour cap, its one statement: <epoch>, or <now> plus
+    AUTOPILOT_GITHUB_PAUSE_MAX when <epoch> is further ahead."""
     return min(epoch, int(now) + AUTOPILOT_GITHUB_PAUSE_MAX)
 
 
-def pause_held(path: str, now: float, capped: bool) -> Optional[str]:
-    """Whether the limit file <path> pauses pickup at <now>, bash
-    autopilot_pause_until's read: while its reset is ahead, the reset as
-    shown (the file's text); once it has passed, the file removed and None.
-    A <capped> file - the GitHub one or an early pool's - more than an hour
-    ahead is first rewritten to an hour on, the cut warned; a failed rewrite
-    still holds until the cut time, and the next read cuts again. The file
-    is read once, through common.read_text_or_die. A file gone after its
-    existence check holds nothing and nothing is removed; one that exists
-    but cannot be read dies `could not read <path>`, kept, never read as a
-    passed reset - unlike one whose text reads but does not parse, removed
-    as passed."""
-    if not os.path.isfile(path):
-        return None
-    shown = read_text_or_die(path)
-    if shown is None:
-        return None
-    epoch = iso_epoch(shown) or 0
-    if epoch <= now:
-        rm_f(path)
-        return None
-    if capped:
-        cut = github_reset_cap(epoch, now)
-        if cut != epoch:
-            shown = epoch_iso(cut)
-            file_write_atomic(path, shown + "\n", make_directory=False)
-            warn("the GitHub pause until %s is more than an hour away, which no GitHub limit"
-                 " names; it is cut to %s" % (epoch_iso(epoch), shown))
-    return shown
+class LimitPause(namedtuple("LimitPause", ("path", "capped", "wording", "stderr", "prefix"))):
+    """One Limit pause kind under a main checkout: its file <path>, whether
+    the hour cap applies to it (<capped>) as it is recorded and as it is
+    read, the <wording> of the line naming its reset while it holds, whether
+    that line goes to stderr (<stderr>, else stdout), and the <prefix>
+    ("GitHub", or "") of "limit file" in a failed extend's note. Made by
+    usage_pause, github_pause and early_pause, never by hand. A namedtuple,
+    as the noun table's Noun row is, so importing this module loads no
+    typing."""
 
+    __slots__ = ()
 
-def pause_extend(path: str, epoch: int, log: str, what: str = "") -> None:
-    """Records <epoch> as the reset of the limit file <path>, by
-    pause_put's rule; <what> ("GitHub") prefixes "limit file" in a
-    failure's note. A failed write is noted in <log> and on stderr, and is
-    no failure of the caller."""
-    if not pause_put(path, epoch):
+    def cap(self, epoch: int, now: float) -> int:
+        """The reset a put of <epoch> at <now> asks to record, not what the
+        file ends up holding: cut to an hour on when the pause is capped,
+        else <epoch>."""
+        return _github_cap(epoch, now) if self.capped else epoch
+
+    def put(self, epoch: int, now: float) -> bool:
+        """Records <epoch>, through cap, in the pause file, keeping a reset
+        already there that is later and replacing one that is earlier or
+        does not read. Whether it held: False when the file cannot be
+        written."""
+        return _pause_put(self.path, self.cap(epoch, now))
+
+    def extend(self, epoch: int, now: float, log: str) -> None:
+        """put, a failure noted in the session log <log> and on stderr, and
+        no failure of the caller."""
+        if self.put(epoch, now):
+            return
         from orch.session_log import log_append
 
         message = "autopilot run: could not write the %slimit file %s" % (
-            what + " " if what else "", path)
+            self.prefix + " " if self.prefix else "", self.path)
         warn(message)
         log_append(log, message + "\n")
+
+    def held(self, now: float) -> Optional[str]:
+        """Whether the pause holds pickup at <now>, bash
+        autopilot_pause_until's read: while its reset is ahead, the reset as
+        shown (the file's text); once it has passed, the file removed (a
+        failed removal ignored) and None. A capped pause more than an hour
+        ahead is first rewritten to an hour on, the cut warned; a failed
+        rewrite still holds until the cut time, and the next read cuts
+        again. The file is read once, through common.read_text_or_die. A
+        file gone after its existence check holds nothing and nothing is
+        removed; one that exists but cannot be read dies `could not read
+        <path>`, kept, never read as a passed reset - unlike one whose text
+        reads but does not parse, removed as passed."""
+        if not os.path.isfile(self.path):
+            return None
+        shown = read_text_or_die(self.path)
+        if shown is None:
+            return None
+        epoch = iso_epoch(shown) or 0
+        if epoch <= now:
+            rm_f(self.path)
+            return None
+        cut = self.cap(epoch, now)
+        if cut != epoch:
+            shown = epoch_iso(cut)
+            file_write_atomic(self.path, shown + "\n", make_directory=False)
+            warn("the GitHub pause until %s is more than an hour away, which no GitHub limit"
+                 " names; it is cut to %s" % (epoch_iso(epoch), shown))
+        return shown
+
+
+def usage_pause(main: str) -> LimitPause:
+    """The usage limit's pause under the main checkout <main>: uncapped, its
+    held line on stdout."""
+    return LimitPause(_usage_pause_file(main), capped=False,
+                      wording="usage limit: no issue is picked up until",
+                      stderr=False, prefix="")
+
+
+def github_pause(main: str) -> LimitPause:
+    """The GitHub API rate limit's pause under the main checkout <main>:
+    capped, its held line on stderr, which the watcher keeps so its log says
+    why it is idle."""
+    return LimitPause(_github_pause_file(main), capped=True,
+                      wording="GitHub API rate limit: the tick does nothing until",
+                      stderr=True, prefix="GitHub")
+
+
+def early_pause(main: str, pool: str) -> LimitPause:
+    """The early GitHub pause of <pool> (core or graphql) under the main
+    checkout <main>: capped, its held line on stderr."""
+    return LimitPause(_github_early_file(main, pool), capped=True,
+                      wording="GitHub %s pool is below the github-reserve:"
+                      " no issue is picked up until" % pool,
+                      stderr=True, prefix="")
 
 
 # --- the GitHub limit record ----------------------------------------------------
@@ -161,15 +214,17 @@ def github_limit_record(env: Mapping[str, str], reset: int, now: float,
     if not (autopilot_active(env) or env.get("ORCH_AUTOPILOT_TICK", "")
             or env.get("ORCH_AUTOPILOT_RUN", "")):
         return reset, []
-    capped = github_reset_cap(reset, now)
+    # The pause caps <reset> as it records it; this cap names the reset returned
+    # and the hit file's, whether or not the main checkout reads.
+    capped = _github_cap(reset, now)
     clauses = []
     main = main_checkout()
     if main:
-        if not pause_put(github_pause_file(main), capped):
+        if not github_pause(main).put(reset, now):
             clauses.append("could not write the GitHub limit pause under " + main)
     else:
         clauses.append("could not write the GitHub limit pause: the main checkout is unreadable")
     hit = env.get("ORCH_AUTOPILOT_HIT_FILE", "")
-    if autopilot_active(env) and hit and not pause_put(hit, capped):
+    if autopilot_active(env) and hit and not _pause_put(hit, capped):
         clauses.append("could not write the GitHub limit hit file " + hit)
     return capped, clauses
