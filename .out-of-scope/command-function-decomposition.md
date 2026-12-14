@@ -2,8 +2,8 @@
 
 This project does not split a converted noun's verb that validates its
 preconditions and then runs its steps into smaller functions, even when the
-verb runs past what might read as "long" in isolation - among them
-`orch.spec_review_apply`'s `apply_answer` and the issue noun's `triage`.
+verb runs past what might read as "long" in isolation - among them the
+issue noun's `triage`.
 
 ## Why this is out of scope
 
