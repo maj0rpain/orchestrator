@@ -434,11 +434,12 @@ def ref_find(text: str) -> Optional[Tuple[str, int]]:
     """A reference to a report's numbering in <text>, outside inline
     backtick spans and fenced blocks and without regard to letter case:
     finding, findings, candidate or candidates followed by a number (an
-    optional # before it), or "this report". Fenced blocks follow common's
-    fence rule (fenced): a fence's delimiter line ends a paragraph, as a blank
-    line does, and the lines inside it are skipped. A paragraph's lines read
-    as one, so a reference split by a line wrap is found too. The phrase as
-    written and the 1-based line it starts on; None when there is none."""
+    optional # before it), or "this report". Fenced blocks follow
+    orch.markdown's fence rule (fenced): a fence's delimiter line ends a
+    paragraph, as a blank line does, and the lines inside it are skipped.
+    A paragraph's lines read as one, so a reference split by a line wrap is
+    found too. The phrase as written and the 1-based line it starts on; None
+    when there is none."""
     para = ""
     starts: List[int] = []
     numbers: List[int] = []
