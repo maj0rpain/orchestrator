@@ -10,6 +10,7 @@ import pytest
 
 from conftest import GH_502, GITHUB_ORIGIN, died_of, fake
 from orch import pr
+from orch.base import LookupAdapters
 from orch.gh import GhFailed, MergedPr
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -285,8 +286,8 @@ def finish(seed, *args, gh=None):
     """close_missed_finish <args> as side-checkout's sweep hands them on, against
     <gh> (the gh fake on <seed>'s store when None), at NOW: its exit
     code."""
-    result = pr.close_missed_finish(list(args), gh=fake(seed) if gh is None else gh,
-                                    git=checkout(), env={}, now=lambda: NOW)
+    adapters = LookupAdapters.of(fake(seed) if gh is None else gh, checkout(), {})
+    result = pr.close_missed_finish(list(args), adapters, env={}, now=lambda: NOW)
     return 0 if result is None else result
 
 
