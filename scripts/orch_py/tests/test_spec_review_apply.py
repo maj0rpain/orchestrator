@@ -638,6 +638,17 @@ def test_a_resume_with_no_apply_to_resume_is_refused(root, seed, capsys, argv, m
     assert message.replace("{d}", str(d)) in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("argv", [
+    ["recommended", "--round", "1/2", "--issue", "14"],
+    ["--resume", "--round", "1/2"],
+], ids=["apply", "resume"])
+def test_a_missing_directory_is_named_without_its_trailing_slash(root, seed, capsys, argv):
+    missing = "%s/nowhere" % root
+
+    assert orch_spec_review(root, "apply", missing + "/", *argv, seed=seed) == 1
+    assert capsys.readouterr().err == "orch: no such directory: %s\n" % missing
+
+
 def test_a_tail_only_resume_with_no_changelog_md_is_refused(root, seed, capsys):
     d = round_dir(root, seed)
     seed.fail("adapter_issue_comment")
