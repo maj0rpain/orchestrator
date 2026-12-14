@@ -1,4 +1,4 @@
-# Shared accessor for review-terminal-state's word/detail output
+# Shared classify-and-describe helper for the review terminal-state classifier's answer
 
 This project does not extract a shared classify-and-describe helper for
 the review-terminal-state classifier's answer — even though the messaging
