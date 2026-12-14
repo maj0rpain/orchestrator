@@ -243,6 +243,19 @@ def test_set_on_a_truncated_state_json_dies_leaving_orchestrator_base_unchanged(
     assert setting(git) == "keep"
 
 
+def test_set_from_another_directory_sets_the_handed_checkout_s_base_beside_its_flow(
+        tmp_path, seed, capsys, elsewhere):
+    # The process's repository has no origin to ask and no flow.
+    root, _ = origin_main_clone(tmp_path, {"a.txt": "a\n"})
+    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
+    hold_flow(root, slug="flowbase", phase="spec", issue=7, base="main")
+
+    assert outcome(capsys, lambda: module.run(["set", "uat"], str(root), gh=fake(seed),
+                                              git=Git(), env={})) == (
+        0, "uat (set)\nnote: the active flow flowbase keeps its own base branch: main\n", "")
+    assert run_git(root, "config", "orchestrator.base") == "uat"
+
+
 # --- set --flow ------------------------------------------------------------------------
 
 NO_FLOW = "orch: no active flow - nothing was set\n"

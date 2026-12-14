@@ -193,13 +193,14 @@ def run(argv: List[str], root: str, gh=None, git=None,
         env: Optional[Mapping[str, str]] = None, pin=None) -> int:
     """`orch.sh base <op>` in the checkout root <root> cli.main resolved:
     the real adapters and the process's environment unless a test hands in
-    others."""
+    others. set, the one op reading the flow at <root>, reads every git fact
+    through the adapter bound there, wherever the process runs."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "set":
-        return set_verb(rest, adapters, root, env)
+        return set_verb(rest, LookupAdapters.of(gh, git.at(root), env, pin), root, env)
+    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "show":
         if rest:
             die("usage: orch.sh base show")

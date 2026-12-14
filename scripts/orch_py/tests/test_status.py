@@ -18,6 +18,7 @@ from conftest import (
     mark_side,
     orch_files,
     run_git,
+    uat_default_clone,
     worktree_add,
 )
 from orch import status
@@ -110,6 +111,17 @@ def test_a_failed_checkout_read_dies_after_the_no_flow_line(root, seed, capsys):
     assert died_of(capsys, lambda: orch_status(seed, git)) == (
         1, "No active flow. Run /orchestrator:start from an approved plan.\n",
         "orch: could not read the checkouts - git worktree list failed\n")
+
+
+def test_status_from_another_directory_reads_the_handed_checkout_s_default_branch(
+        tmp_path, capsys, elsewhere):
+    # The process's repository has no origin, so its default branch would be
+    # main.
+    root = uat_default_clone(tmp_path)
+    hold_flow(root, slug="legacy", phase="spec", issue=7, base="")
+
+    assert status.run([], str(root), git=Git(), env=CLAUDE_DETECTED) == 0
+    assert "base:      uat\n" in capsys.readouterr().out
 
 
 # --- the other checkouts, against real worktrees ------------------------------

@@ -10,9 +10,9 @@ from collections import Counter
 
 import pytest
 
-from conftest import died_of
+from conftest import died_of, git_repo
 from orch import agent
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.root import checkout_root
 
 
@@ -607,6 +607,18 @@ def copy_names(directory):
 def excluded(common):
     path = common / "info" / "exclude"
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config and an exclude file of its own.
+    plugin = fake_plugin(tmp_path)
+    git_repo(root)
+
+    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert (Git(cwd=str(root)).config_value("orchestrator.junie.model.implementer"),
+            excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
 
 
 def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_path, capsys):

@@ -621,10 +621,12 @@ def run(argv: List[str], root: str, git=None,
         env: Optional[Mapping[str, str]] = None) -> int:
     """`orch.sh verification <op> ...` in the checkout root <root> cli.main
     resolved: the real git adapter and the process's environment unless a
-    test hands in others."""
+    test hands in others. Every git read runs through the adapter bound at
+    <root> once, here, wherever the process runs: the store, the ceiling,
+    the tree state and the record's name."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    noun = Verification(git, env, root)
+    noun = Verification(git.at(root), env, root)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(USAGE)

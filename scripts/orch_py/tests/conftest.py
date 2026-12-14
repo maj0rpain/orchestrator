@@ -862,6 +862,21 @@ def origin_main_clone(tmp_path, files):
     return root, first
 
 
+def uat_default_clone(tmp_path):
+    """A clone at <tmp_path>/repo of a bare origin at <tmp_path>/origin.git,
+    on uat with one commit, pushed as origin's uat and fetched, origin/HEAD
+    naming uat - a default branch other than the main a repository with no
+    origin falls back to: the clone's root, resolved."""
+    root = tmp_path.resolve() / "repo"
+    origin_clone(tmp_path / "origin.git", root)
+    run_git(root, "checkout", "-qb", "uat")
+    committed(root, {"uat.txt": "uat\n"}, "uat")
+    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
+    run_git(root, "fetch", "-q", "origin")
+    run_git(root, "remote", "set-head", "origin", "uat")
+    return root
+
+
 def copied_origin(template, tmp_path, *clones):
     """<template>'s bare origin.git and each of its <clones> copied to the
     same relative path under <tmp_path>, each copied clone's origin the

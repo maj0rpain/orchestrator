@@ -699,6 +699,18 @@ def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed
     assert until(lambda: gone(runners[0]))
 
 
+def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
+        repo, capsys, elsewhere):
+    # The process's repository has a store and a tree of its own, so a read
+    # there would find no record and run the command afresh.
+    command = "cat README.md"
+    bash_record(repo, command, pid="99999999 x\n", out="recorded\n", err="", status="0\n")
+    env = dict(os.environ, **KNOBS)
+
+    assert verification.run(["run", command], str(repo), git=Git(), env=env) == 0
+    assert capsys.readouterr() == ("recorded\n", "")
+
+
 def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_path, capsys):
     command = 'echo start >>"%s"; echo done $(cat README.md)' % (tmp_path / "starts")
     bash_record(repo, command, pid="99999999 x\n", out="bash out\n", err="", status="0\n")

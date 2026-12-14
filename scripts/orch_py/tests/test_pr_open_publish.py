@@ -15,9 +15,10 @@ import json
 
 import pytest
 
-from conftest import (GH_502, CLAUDE, CountingGh, declined_push, hold_flow, lines, orch_pr,
-                      outcome, state_json)
-from orch.git import FakeGit
+from conftest import (GH_502, CLAUDE, CountingGh, declined_push, fake, hold_flow, lines, orch_pr,
+                      outcome, run_git, state_json, uat_default_clone)
+from orch import pr
+from orch.git import FakeGit, Git
 
 ORIGIN = "https://github.com/acme/widgets.git"
 FLOW_BRANCH = "orch/16-propen"
@@ -513,6 +514,22 @@ def test_a_failed_branch_record_warns_and_open_still_records_the_pr(tmp_path, ro
         "orch: could not record PR #23 on branch %s - it counts as busy until you switch off"
         " it\n" % FLOW_BRANCH)
     assert recorded_pr(root) == 23
+
+
+def test_open_from_another_directory_pushes_and_records_in_the_handed_checkout(
+        tmp_path, github, seed, capsys, elsewhere):
+    # The process's repository has no origin, so its default branch would be
+    # main, and no flow branch to push.
+    root = uat_default_clone(tmp_path)
+    run_git(root, "checkout", "-qb", FLOW_BRANCH)
+    flow(root, base=None)
+
+    assert outcome(capsys, lambda: pr.run(
+        ["open", "Title", body_file(tmp_path)], str(root), gh=fake(github), git=Git(),
+        env=CLAUDE)) == (0, "23\n", "")
+    recorded = run_git(root, "config", "branch.%s.orchestrator-pr" % FLOW_BRANCH)
+    pushed = run_git(root, "ls-remote", "origin", FLOW_BRANCH) != ""
+    assert (seed.pr_base_of(23), recorded, pushed) == ("uat", "23", True)
 
 
 # --- pr open: the open-tickets refusal (#1734) --------------------------------------

@@ -1568,7 +1568,10 @@ def run(
 ) -> int:
     """`orch.sh doctor [--env|--flow]` in the checkout root <root> cli.main
     resolved: the real adapters, the process's environment and this
-    package's plugin root unless a test hands in others."""
+    package's plugin root unless a test hands in others. Every git read
+    runs through the adapter bound at <root> once, here, wherever the
+    process runs: the repo pin's origin, the exclude and base checks, the
+    flow's branch and upstream, the worktree list and the dirty paths."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     if len(argv) > 1:
@@ -1577,8 +1580,9 @@ def run(
     scope = SCOPES.get(flag)
     if scope is None:
         die("unknown doctor flag: %s (want --env or --flow)" % flag)
-    pin = RepoPin(env, git) if pin is None else pin
-    d = Doctor(env, git, root, pin, adapter_of(gh, env, pin), plugin)
+    checkout = git.at(root)
+    pin = RepoPin(env, checkout) if pin is None else pin
+    d = Doctor(env, checkout, root, pin, adapter_of(gh, env, pin), plugin)
     d.probe(scope)
     if scope != "flow":
         d.run(ENV_CHECKS)

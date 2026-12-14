@@ -24,7 +24,7 @@ from conftest import (GH_502, SideCheckouts, VerdictReadCounting, died_of, exclu
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
-from orch.git import FakeGit, Worktree
+from orch.git import FakeGit, Git, Worktree
 from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
@@ -1416,6 +1416,25 @@ def test_a_pushed_branch_beside_a_local_origin_branch_still_reports_its_upstream
     assert "git push -u origin" not in run.out
 
 
+def test_a_flow_doctor_from_another_directory_reads_the_handed_checkout_s_branch(
+        capsys, seed, tmp_path, elsewhere):
+    # The process's repository has no origin and an unborn branch, so a read
+    # there would find the flow's branch gone.
+    root = tmp_path.resolve() / "repo"
+    git_repo(root, origin=ORIGIN)
+    exclude_orchestrator(root)
+    run_git(root, "checkout", "-q", "-b", "orch/11-x")
+    run_git(root, "commit", "-q", "--allow-empty", "-m", "first")
+    seed.issue(11, "open")
+    flow(root, phase="implement", issue=11, branch="orch/11-x")
+    env = flow_env(tmp_path)
+    gh = FakeGh(seed.store, env, pin=RepoPin(env, Git(cwd=str(root))))
+
+    doctor.run(["--flow"], str(root), gh=gh, git=Git(), env=env, plugin=str(tmp_path))
+
+    assert "ok    branch: orch/11-x" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("local", [False, True])
 def test_a_done_flow_s_branch_gone_is_the_routine_end_of_a_flow(capsys, seed, tmp_path, local):
     seed.issue(11, "closed")
@@ -2591,13 +2610,22 @@ def test_offline_side_flows_are_one_more_skipped_github_check(capsys, seed, tmp_
 
 
 class CountingGit:
-    """<git>, a FakeGit, counting every method call made on it: <calls> all
-    of them, <by_method> each adapter method's."""
+    """<git>, a FakeGit, counting every method call made on it or on an
+    adapter bound from it: <calls> all of them, <by_method> each adapter
+    method's, one tally <by_method> shared with every adapter bound from
+    it."""
 
-    def __init__(self, git):
+    def __init__(self, git, by_method=None):
         self._git = git
-        self.calls = 0
-        self.by_method = Counter()
+        self.by_method = Counter() if by_method is None else by_method
+
+    @property
+    def calls(self):
+        return sum(self.by_method.values())
+
+    def at(self, path):
+        self.by_method["at"] += 1
+        return CountingGit(self._git.at(path), self.by_method)
 
     def __getattr__(self, name):
         attr = getattr(self._git, name)
@@ -2605,7 +2633,6 @@ class CountingGit:
             return attr
 
         def counted(*args, **kwargs):
-            self.calls += 1
             self.by_method[name] += 1
             return attr(*args, **kwargs)
 

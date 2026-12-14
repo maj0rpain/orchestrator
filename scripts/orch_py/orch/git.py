@@ -4,24 +4,39 @@ Each operation is named for what its callers need, as the gh adapter's are
 (ADR-0033), and each is named once here, beside the callers it serves:
 
 - the repo pin and doctor: origin_url;
-- the issue noun, root resolution, the hooks, the width reader and the
-  outside-a-checkout remedy: toplevel, the checkout a directory is in;
-- an audit body's drift line: changed_paths and has_head_commit;
+- root resolution and its outside-a-checkout remedy (orch.root), the hooks,
+  the width reader, the dev width hook, the checkout scan's kind
+  (orch.checkout), side-checkout remove, the ticket nouns' worktree check
+  and the verification noun's checkout_named: toplevel, the checkout a
+  directory is in;
+- an audit body's drift line: changed_paths, has_head_commit and
+  has_commit; audit begin's HEAD commit: resolve_commit;
 - finding triage's scan, Lines fate and the default-branch lookup:
   resolve_commit, fetch_pr_head, fetch_branch, file_diff, merge_base,
-  is_ancestor, ancestry, file_commits, first_parent_file_commits,
+  is_ancestor, file_commits, first_parent_file_commits,
   file_commits_oldest_first, newest_file_commit, newest_lines_commit,
-  blame_last_seen, origin_head_branch and is_branch_name;
+  blame_last_seen, path_exists_at, origin_head_branch and is_branch_name;
+- the default-branch noun's SHA: resolve_commit too; base set --flow's
+  name check and doctor's default-branch check: is_branch_name too;
+- a side checkout's finished verdict (orch.side_checkout), whether its
+  branch's tip is covered by its merged PRs: resolve_commit, has_commit and
+  ancestry;
 - branch create's and off's fork, branch sync's merge and side-checkout
   add: fetch_branch too;
-- the verification noun: tree_state, text_hash, config_value and
-  main_checkout;
+- the verification noun: tree_state, text_hash and main_checkout; the
+  checkout scan's main checkout (orch.checkout), which the autopilot and
+  side-checkout nouns read, and side-checkout archive's: main_checkout too;
+- orch.common's config_value_or_die, which the verification noun's
+  ceiling, the base setting, branch sync's upstream and the parallel and
+  route nouns read: config_value;
 - the git exclude writer (orch.common), the clone's orchestrator directory
   (orch.liveness) and the edit guard: git_common_dir, the absolute common
   directory;
-- the checkout scan (orch.checkout), side-checkout add and teardown
+- the checkout scan (orch.checkout), whose checkout_branch every verb that
+  reads a checkout's branch calls, side-checkout add and teardown
   (orch.side_checkout) and a review pass: worktree_list, current_branch,
-  absolute_git_dir, worktree_add_detached and worktree_remove;
+  absolute_git_dir, worktree_add_detached and worktree_remove; doctor:
+  worktree_list too;
 - the ticket worktree's teardown and add's rollback
   (orch.ticket_worktree): worktree_remove too;
 - the edit guard (orch.hooks.guard): guard_probe and bare - whether a path
@@ -29,23 +44,35 @@ Each operation is named for what its callers need, as the gh adapter's are
 - the gh adapter's claims: push, empty_commit, push_new_ref, fetch_prune and
   refs_contents;
 - branch retire (orch.branch): branch_exists, branch_rename,
-  origin_has_branch, push_set_upstream and remote_delete; doctor's
+  origin_has_branch, push_set_upstream and remote_delete; branch create's
+  restart, the fork's start (branch create and off), doctor's flow-branch
+  check and the ticket worktree's facts: branch_exists too; the fork's
+  start, base set and doctor's base and upstream checks: origin_has_branch
+  too; pr open's and pr publish's push: push_set_upstream too; doctor's
   flow-upstream read: branch_upstream;
 - the planning allowlist's flow-start scan: dirty_paths;
-- the agent and autopilot nouns' scoped config: config_regexp, config_set and
-  config_unset, both nouns taking its None for a config git cannot read; the
+- the agent and autopilot nouns' scoped config and the branch records
+  (orch.branch_record), through orch.common's config_scope_read_or_die:
+  config_regexp; the agent noun, base set and the branch records:
+  config_set; the agent noun and base set and clear: config_unset - each
+  noun taking config_regexp's None for a config git cannot read; the
   autopilot container's entrypoint: config_regexp_entries, every match in
-  order and None for an unreadable config;
+  order and None for an unreadable config, and config_set and config_unset
+  too;
 - branch off's and branch create's fork, a new branch checked out with no
   tracking: checkout_new_branch; create's restart: checkout_existing_branch;
+  create's, off's and sync's base SHA: resolve_commit too; the fork's start
+  and branch base-sha: ref_exists;
 - branch sync: merge_no_edit, newest_merge_commit, its newest first-parent
-  merge, and second_parent;
+  merge, second_parent, ref_exists and is_ancestor, and its finish's push;
+  branch base-sha: merge_base too;
 - the ticket nouns: branch_create, branch_delete (-D), worktree_add, rebase,
-  rebase_abort, unmerged_paths and merge_ff_only;
+  rebase_abort, unmerged_paths and merge_ff_only; ticket-worktree remove's
+  merged check: is_ancestor too; side-checkout prune: branch_delete too;
 - the clean-tree check (orch.common) and autopilot-up (orch.autopilot_up):
   status and short_head;
 - the discard sequence (orch.checkout): merge_in_progress, merge_abort,
-  reset_hard and clean;
+  rebase_abort, reset_hard and clean;
 - `review ci`'s push-time and no-CI-evidence checks: ref_exists,
   reflog_dates, a remote-tracking reflog with its unix dates, has_commit and
   tree_names, a full-tree name listing under a path;
@@ -53,10 +80,11 @@ Each operation is named for what its callers need, as the gh adapter's are
 - the dev width hook (orch.width_hook): dirty_file_hashes, a checkout's dirty
   files with their content hashes;
 - the lens bench (orch.lens_bench): toplevel_read, the checkout a directory
-  is in with git's refusal kept, path_exists_at, show, worktree_force_remove
-  and worktree_prune;
+  is in with git's refusal kept, resolve_commit, path_exists_at, show,
+  worktree_add_detached, worktree_force_remove, worktree_prune and clean;
 - the docs linter (orch.docs_lint): local_env_vars, tracked_paths and
-  name_status.
+  name_status; its changelog fragment rule: merge_base, show and tree_names
+  too.
 
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
@@ -1065,8 +1093,10 @@ class Git:
 
     def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
         """Each dirty or untracked file of the checkout the adapter is bound
-        to, as a (hash, path) pair, the path relative to the bound directory,
-        in `git status --porcelain -uall -z`'s order, a rename or copy under
+        to, which must be bound at that checkout's top level, as a (hash,
+        path) pair, the path relative to that top level - git status prints
+        it so, and the hash run reads it there - in `git status --porcelain
+        -uall -z`'s order, a rename or copy under
         its new path, each hash from one `git hash-object --stdin-paths` run,
         started only when a file is listed: one status and at most one hash
         run, however many files are dirty. A path that is not a regular readable file

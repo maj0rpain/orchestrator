@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import pytest
 
-from orch.git import FakeGit
-from conftest import CLAUDE_DETECTED, GITHUB_ORIGIN, flow_state, orch_review_pass, state_json
+from orch import review_pass
+from orch.git import FakeGit, Git
+from conftest import (CLAUDE_DETECTED, GITHUB_ORIGIN, fake, flow_state, git_repo,
+                      orch_review_pass, outcome, record_base, run_git, state_json)
 
 BRANCH = "quick/12-foo"
 USAGE = "orch: usage: orch.sh review-pass begin <issue>\n"
@@ -209,6 +211,20 @@ def test_a_hold_refusal_writes_no_exclude_line(root, seed, capsys):
     assert begin(seed, checkout_git(root), "12") == 1
 
     assert not exclude_of(root).exists()
+
+
+def test_begin_from_another_directory_numbers_and_excludes_in_the_handed_checkout(
+        root, seed, capsys, elsewhere):
+    # The process's repository is on another, unborn branch and has its own
+    # exclude file, so a read there would number and exclude in its name.
+    git_repo(root)
+    run_git(root, "checkout", "-qb", BRANCH)
+    record_base(root, BRANCH, "trunk")
+
+    assert outcome(capsys, lambda: review_pass.run(
+        ["begin", "12"], str(root), gh=fake(seed), git=Git(), env={})) == (
+        0, "%s/iteration-01\n" % pass_dir(root), "")
+    assert exclude_of(root).read_text().endswith(".orchestrator/\n.scratch/\n")
 
 
 # --- the numbered prefix ---------------------------------------------------------
