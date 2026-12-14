@@ -12,10 +12,14 @@ is there and Round.ticket_numbers lists the ticket files. The session files,
 spec.md and ticket-<t>.md, follow its fetched-copy rule: Round.take_base
 takes a session file's fetched copy, and Round.base_file answers the base a
 batch is checked against, that copy once taken. What acts on the rounds
-directory or on an argument rather than on one round - the file names, the
-rounds directory, the reset with its carry, the in-flow check, the entries
-removal, the round count's parse, round 1's sweep, round k's carry and the
-two applied.log labels - are module functions and constants. The spec noun
+directory or on an argument rather than on one round - the fixed round-file
+names, the rounds directory, the reset with its carry, the in-flow check, the
+entries removal, the round count's parse, round 1's sweep, round k's carry and
+the two applied.log labels - are module functions and constants. The one
+exception is the three file-name accessors, Round.lens_file,
+Round.ticket_file and Round.fetched_file: each acts on its argument alone,
+but is a Round method so its callers name every round file through a Round.
+The spec noun
 (orch/spec.py) and the spec-review noun, its apply machinery and its batch
 and tickets modules (orch/spec_review.py, orch/spec_review_apply.py,
 orch/spec_review_batch.py, orch/spec_review_tickets.py) act on one round
