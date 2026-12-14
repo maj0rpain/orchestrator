@@ -42,6 +42,7 @@ from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (autopilot_active, autopilot_dir, epoch_iso, github_early_file,
                                     github_pause_file, github_reset_cap, iso_epoch, pause_extend,
                                     pause_held, pause_put, usage_pause_file)
+from orch.base import LookupAdapters
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_text_or_die, config_scope_read_or_die,
@@ -817,6 +818,16 @@ def tick_run_of(ap: Autopilot, main: str) -> TickRun:
     return TickRun(ap, main, gh)
 
 
+def side_run_of(tick_run: TickRun) -> SideCheckoutRun:
+    """A side-checkout run for one sweep or one add of the tick <tick_run>,
+    on a carrier of its own over the tick's gh adapter and the run's git
+    adapter and repo pin: its default-branch answer shared within that sweep
+    or add, and read afresh by the next."""
+    ap = tick_run.ap
+    return SideCheckoutRun(LookupAdapters.of(tick_run.gh, ap.git, ap.env, ap.pin), ap.env,
+                           ap.root, ap.clock)
+
+
 def pause_until(tick_run: TickRun, kind: str = "") -> bool:
     """bash autopilot_pause_until: whether a limit pauses pickup under the
     run's main checkout - the usage limit, with <kind> "github" the GitHub
@@ -1072,7 +1083,7 @@ def housekeeping(tick_run: TickRun) -> None:
         warn("could not write the housekeeping stamp %s: housekeeping is skipped" % stamp)
         return
     liveness.logs_prune(main, ap.clock())
-    finished_sweep(SideCheckoutRun(tick_run.gh, ap.git, ap.env, ap.root, ap.clock))
+    finished_sweep(side_run_of(tick_run))
 
 
 # --- pickup ---------------------------------------------------------------------
@@ -1225,8 +1236,7 @@ def pickup_side_add(tick_run: TickRun, issue: str) -> str:
         raise PickupStop("failure", "%s: could not read the issue's title: %s"
                          % (detail, gh_reason(failed.stderr)))
     slug = side_checkout_free_slug(tick_run.main, title, issue)
-    ap = tick_run.ap
-    side_run = SideCheckoutRun(tick_run.gh, ap.git, ap.env, ap.root, ap.clock)
+    side_run = side_run_of(tick_run)
     return str(contained("failure", detail, lambda: side_checkout_add(
         [slug, "--issue", issue], side_run)))
 
