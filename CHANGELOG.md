@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.231
+
+The gh adapter's issue and PR listings and its state, labels and body reads
+now ask gh for one JSON array per line and read every answer through one
+shared reader and a small builder per record, in place of four hand-made
+line formats each with its own parser. The test double's stale answers are
+seeded as the same JSON lines. No operation's signature or record changes;
+the open-PR-bodies listing no longer refuses PR #0.
+
 ## 7.3.230
 
 The planning-message hook no longer parses the payload of a Claude Code or
