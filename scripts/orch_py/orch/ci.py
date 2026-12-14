@@ -376,7 +376,7 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     start = int(clock())
     call.refs_read()
     unread = call.unread_verdict()
-    if unread:
+    if unread is not None:
         lines_print(unread.lines())
         return 1
     call.push_age_read(start)
@@ -412,7 +412,7 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
     if not guard.limited_check():
         return still_running(block)
     unread = call.unread_verdict()
-    if unread:
+    if unread is not None:
         lines_print(unread.lines())
         return 1
     total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
