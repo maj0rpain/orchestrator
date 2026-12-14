@@ -24,8 +24,7 @@ the autopilot noun reads its settings through `config_regexp` too, and
 both take its None for a config git cannot read - branch
 off's and branch create's fork (a new branch checked out with no tracking)
 and branch create's restart (an existing branch checked out), branch sync's
-merge in a given checkout, its newest first-parent merge commit and that
-merge's second parent, and what the ticket nouns need: a ticket branch's
+merge, its newest first-parent merge commit and that merge's second parent, and what the ticket nouns need: a ticket branch's
 create with no tracking and its delete (-D), the worktree add that checks it
 out and the removal that takes it back out, the rebase, rebase abort,
 unmerged-path listing and fast-forward-only merge `ticket merge` runs in a
@@ -199,7 +198,7 @@ COULD_NOT: Dict[str, Any] = {
     "rebase_abort_at": GitFailure(1, ""),
     "unmerged_paths_at": [],
     "merge_ff_only_at": GitFailure(1, ""),
-    "merge_no_edit_at": GitFailure(1, ""),
+    "merge_no_edit": GitFailure(1, ""),
     "newest_merge_commit": None,
     "second_parent": None,
     "status_at": GitFailure(1, ""),
@@ -1084,15 +1083,15 @@ class Git:
         and stderr, the branch left at its tip."""
         return self._failure(["-C", path, "merge", "-q", "--ff-only", ref])
 
-    # Branch sync's operations (orch.branch): the merge run in the checkout it
-    # names, the checkout's root, the reads where the adapter runs.
+    # Branch sync's operations (orch.branch), each run where the adapter is
+    # bound: sync binds it at the checkout root it is handed.
 
-    def merge_no_edit_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        """`git -C <path> merge --quiet --no-edit <ref>`: merges <ref> into
-        the branch checked out at <path>, with git's own message. None when
-        it merged, else git's status and stderr - a conflict's merge left in
-        progress."""
-        return self._failure(["-C", path, "merge", "--quiet", "--no-edit", ref])
+    def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
+        """`merge --quiet --no-edit <ref>`: merges <ref> into the branch
+        checked out where the adapter runs, with git's own message. None
+        when it merged, else git's status and stderr - a conflict's merge
+        left in progress."""
+        return self._failure(["merge", "--quiet", "--no-edit", ref])
 
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         """The newest merge commit on <rev>'s first-parent chain, <rev>
@@ -1512,8 +1511,8 @@ class FakeGit:
     def merge_ff_only_at(self, path: str, ref: str) -> Optional[GitFailure]:
         return self._answer("merge_ff_only_at", path, ref)
 
-    def merge_no_edit_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_no_edit_at", path, ref)
+    def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
+        return self._answer("merge_no_edit", ref)
 
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         return self._answer("newest_merge_commit", rev, exclude)

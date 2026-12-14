@@ -257,6 +257,17 @@ def root(tmp_path):
 
 
 @pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """The process's directory, for a verb handed a checkout root apart from
+    it: a repository of its own, with no origin and an unborn branch
+    recording no base."""
+    path = tmp_path / "elsewhere"
+    git_repo(path)
+    monkeypatch.chdir(path)
+    return path
+
+
+@pytest.fixture
 def standards_docs(root):
     """root holding a Standards resolution's empty fixture documents:
     docs/agents/{c,p,q}.md, docs/deep/third.md and CONTRIBUTING.md."""

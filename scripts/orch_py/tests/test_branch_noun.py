@@ -287,6 +287,21 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
     assert (root / "docs" / "agents" / "notes.md").read_text() == "one\nmine\n"
 
 
+def orch_from_elsewhere(capsys, seed, root, *argv):
+    """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
+    running where the process runs: (exit code, stdout, stderr)."""
+    return outcome(capsys, lambda: module.run(
+        list(argv), str(root), gh=fake(seed), git=Git(), env={}))
+
+
+def test_off_from_another_directory_forks_in_the_handed_checkout(
+        off_repo, seed, capsys, elsewhere):
+    root, origin_tip, _ = off_repo
+
+    assert orch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
+    assert repo_facts(root, NAME) == ("made", origin_tip, NAME, "")
+
+
 # --- create ----------------------------------------------------------------------------
 
 FLOW = "orch/11-feat"
@@ -676,6 +691,16 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
 
 
+def test_create_from_another_directory_forks_the_flow_s_branch_in_the_handed_checkout(
+        off_repo, seed, capsys, elsewhere):
+    root, origin_tip, _ = off_repo
+    hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
+    exclude_orchestrator(root)
+
+    assert orch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
+    assert repo_facts(root, FLOW) == ("made", origin_tip, FLOW, "")
+
+
 # --- busy ------------------------------------------------------------------------------
 
 TREE_BUSY = "busy: the working tree has changes outside the planning allowlist: "
@@ -708,6 +733,16 @@ def test_a_plugin_made_branch_with_no_pr_is_busy_ahead_of_a_dirty_tree(tmp_path,
                   **{"branch__quick/5-held__orchestrator_base": "main"})
 
     assert busy(capsys, git) == (3, "busy: branch quick/5-held has no PR yet\n", "")
+
+
+def test_busy_from_another_directory_reads_the_handed_checkout_s_branch_record(
+        off_repo, seed, capsys, elsewhere):
+    root, _, _ = off_repo
+    run_git(root, "checkout", "-qb", NAME)
+    record_base(root, NAME, "main")
+
+    assert orch_from_elsewhere(capsys, seed, root, "busy") == (
+        3, "busy: branch %s has no PR yet\n" % NAME, "")
 
 
 def test_a_flow_mid_pipeline_is_busy_ahead_of_the_branch_and_tree(tmp_path, capsys):
