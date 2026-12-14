@@ -51,10 +51,6 @@ class MarkedInfo(NamedTuple):
     cause: str
 
 
-class NotText(ValueError):
-    """A comment body that is neither text nor absent."""
-
-
 def marked_comment_write(kind: str, arg: Optional[str] = None, tag: str = "") -> str:
     """The first line a marked comment of <kind> opens with, newline
     included, as the bash writer printed it: the spec-review and
@@ -82,15 +78,9 @@ def marked_comment_write(kind: str, arg: Optional[str] = None, tag: str = "") ->
 
 def is_spec_review(comment: dict) -> bool:
     """Whether the comment's first line, less a trailing CR, is the spec
-    review's heading, trailing blanks allowed. NotText for a body that is
-    no string."""
-    body = comment.get("body")
-    if body is None:
-        body = ""
-    if not isinstance(body, str):
-        raise NotText("a comment body is no text")
-    first = first_line(body)
-    return _SPEC_REVIEW_LINE.fullmatch(first) is not None
+    review's heading, trailing blanks allowed. The body is text, as the
+    comments read gives it; nothing is raised."""
+    return _SPEC_REVIEW_LINE.fullmatch(first_line(comment["body"])) is not None
 
 
 def drop_spec_reviews(comments: List[dict]) -> List[dict]:
@@ -99,25 +89,14 @@ def drop_spec_reviews(comments: List[dict]) -> List[dict]:
     return [c for c in comments if not is_spec_review(c)]
 
 
-def _body_text(comment: dict) -> str:
-    """The comment's body as jq's `.body // ""` reads it: null or false as
-    "". NotText for any other body that is no string."""
-    body = comment.get("body")
-    if body is None or body is False:
-        return ""
-    if not isinstance(body, str):
-        raise NotText("a comment body is no text")
-    return body
-
-
 def marked_comment_texts(comments: List[dict]) -> List[str]:
     """For every spec ruling among <comments>, in order, its body with the
     `Spec ruling:` prefix alone removed and every CR removed - bash's
-    `marked_comment_texts spec-ruling`, the one kind read so far. NotText for
-    a body that is no text."""
+    `marked_comment_texts spec-ruling`, the one kind read so far. Each body
+    is text, as the comments read gives it; nothing is raised."""
     texts = []
     for comment in comments:
-        body = _body_text(comment)
+        body = comment["body"]
         if body.split("\n", 1)[0].startswith(SPEC_RULING_OPENING):
             texts.append(body[len(SPEC_RULING_OPENING):].replace("\r", ""))
     return texts
@@ -127,9 +106,9 @@ def marked_comment_info(comment: dict) -> MarkedInfo:
     """The comment's MarkedInfo, read from its first line less a trailing
     CR: a hidden marker of a registered kind, retired only on a handoff and
     with a cause only on a limited comment, else the spec review's heading,
-    else a spec ruling's opening, else a legacy stop's opening. NotText for a
-    body that is no text."""
-    line = first_line(_body_text(comment))
+    else a spec ruling's opening, else a legacy stop's opening. The body is
+    text, as the comments read gives it; nothing is raised."""
+    line = first_line(comment["body"])
     marker = _MARKER.fullmatch(line)
     if marker is not None:
         kind, cause = marker.group("kind"), marker.group("cause") or ""

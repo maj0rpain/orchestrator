@@ -134,10 +134,7 @@ class Issue:
         n = self.file_args_issue("comments", "--with-spec-review", args)
         path, keep_reviews = args[1], len(args) == 3
         kept = comments.trusted(self.gh, "read the comments of issue #%s" % n, n)
-        try:
-            text = comments.render(kept if keep_reviews else marked_comment.drop_spec_reviews(kept))
-        except marked_comment.NotText:
-            die("could not read the comments of issue #%s" % n)
+        text = comments.render(kept if keep_reviews else marked_comment.drop_spec_reviews(kept))
         text = text.rstrip("\n")
         if not file_write_atomic(path, text + "\n" if text else ""):
             die("could not write the comments of issue #%s to %s" % (n, path))

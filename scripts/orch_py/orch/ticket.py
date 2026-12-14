@@ -49,7 +49,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence
+from typing import Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from orch import comments
 from orch.branch import discard_own_branch_work
@@ -122,9 +122,10 @@ def require_no_open_tickets(gh, spec: str, command: str) -> None:
 
 def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     """The state, OPEN or CLOSED, of the sub-issue in <listing> numbered
-    <n>, compared as text; "" when none is."""
+    <n>, a plain number compared as a number, so "0802" finds #802 for a
+    caller that keeps its argument as written; "" when none is."""
     for row in listing:
-        if str(row.number) == n:
+        if row.number == int(n):
             return row.state
     return ""
 
@@ -345,35 +346,52 @@ def ticket_link(gh, parent: str, n: str, want: Sequence[int], *,
     ticket_blocked_by_rewrite(gh, n, want)
 
 
-def ticket_exists(gh, parent: str) -> Optional[str]:
-    """`ticket exists <parent>`: "sub-issues" when <parent> has sub-issues,
-    open or closed, else "collapsed" when its body has the `## Ticket`
-    heading outside a code fence, else None - bash's exit 1. A GitHub it
-    cannot read, a repo it cannot pin, or a parent that is no plain number
-    dies with 2, never 1."""
+def ticket_breakdown(gh, parent: str) -> Tuple[Optional[str], List[SubIssue]]:
+    """<parent>'s ticket breakdown: (its kind, its sub-issue listing). The
+    kind is "sub-issues" when the listing holds any sub-issue, open or
+    closed, else "collapsed" when <parent>'s body has the `## Ticket`
+    heading outside a code fence, else None; the body is read only when the
+    listing is empty. A GitHub it cannot read, a repo it cannot pin, or a
+    parent that is no plain number dies with 2, never 1."""
     if not plain_number(parent):
         die(PARENT_NOT_PLAIN + parent, 2)
     if not gh.pin():
         die(REPO_REMEDY, 2)
-    if ticket_sub_issues(gh, parent, code=2):
-        return "sub-issues"
+    listing = ticket_sub_issues(gh, parent, code=2)
+    if listing:
+        return "sub-issues", listing
     body = gh_or_die("read issue #%s's body" % parent, gh.issue_body, int(parent), code=2)
-    return "collapsed" if has_ticket_heading(body) else None
+    return ("collapsed" if has_ticket_heading(body) else None), listing
 
 
-def ticket_edge_preconditions(gh, n: str, by: Sequence[int]) -> None:
-    """Dies, before any write, unless ticket <n> is open, is a sub-issue,
-    and every <by> issue is its sibling. A closed blocker is allowed."""
-    state = gh_or_die("read ticket #" + n, gh.issue_state, int(n))
+def ticket_exists(gh, parent: str) -> Optional[str]:
+    """`ticket exists <parent>`: ticket_breakdown's kind alone - None is
+    bash's exit 1."""
+    return ticket_breakdown(gh, parent)[0]
+
+
+def ticket_edge_preconditions(gh, n: str, by: Sequence[int], parent: Optional[str] = None,
+                              listing: Optional[Sequence[SubIssue]] = None) -> None:
+    """Dies, before any write, unless ticket <n> is a sub-issue, is open,
+    and every <by> issue is its sibling - checked in that order, against
+    one sub-issue listing of <n>'s parent. A caller holding that listing
+    hands <parent> and <listing>, and no GitHub read is made; else two
+    are: <n>'s parent, then its listing. A closed blocker is allowed."""
+    no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
+    if listing is None:
+        found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
+        if found is None:
+            die(no_ticket)
+        parent = str(found)
+        listing = ticket_sub_issues(gh, parent)
+    state = ticket_listing_state(listing, n)
+    if not state:
+        die(no_ticket)
     if state == "CLOSED":
         die("ticket #%s is closed - its blocking edges can no longer change anything" % n)
-    parent = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
-    if parent is None:
-        die("#%s is not a sub-issue, so it is no ticket of a breakdown" % n)
     for b in by:
-        if gh_or_die("read issue #%d's parent, a blocker of ticket #%s" % (b, n),
-                     gh.issue_parent, b) != parent:
-            die("#%d is not a sub-issue of #%d, ticket #%s's parent - edges never cross breakdowns"
+        if not ticket_listing_state(listing, str(b)):
+            die("#%d is not a sub-issue of #%s, ticket #%s's parent - edges never cross breakdowns"
                 % (b, parent, n))
 
 
@@ -382,18 +400,24 @@ def ticket_blockers(gh, n: str) -> List[int]:
     return sorted(set(gh_or_die("read ticket #%s's blockers" % n, gh.blockers, int(n))))
 
 
-def ticket_edges_change(gh, verb: str, n: str, by_text: str) -> None:
+def ticket_edges_change(gh, verb: str, n: str, by_text: str, *, parent: Optional[str] = None,
+                        listing: Optional[Sequence[SubIssue]] = None) -> None:
     """`ticket block` and `ticket unblock`'s one driver, on ticket <n> and the
     --by list <by_text>: the preconditions, one edge write per edge that
     needs it - block adds those missing, unblock removes those present - the
     edges verified twice against the wanted set, and the `## Blocked by`
-    rewrite. Either re-run is idempotent."""
+    rewrite. Either re-run is idempotent. A caller that already holds <n>'s
+    parent and its sub-issue listing hands both, as <parent> and <listing>,
+    and the preconditions are checked against them; one without the other
+    is a ValueError, raised before any GitHub read."""
+    if (parent is None) != (listing is None):
+        raise ValueError("ticket_edges_change takes parent and listing both or neither")
     if not plain_number(n):
         die("not a plain issue number: " + n)
     if not by_text:
         die("--by must be plain issue numbers, got nothing")
     by = issue_number_list("--by", by_text)
-    ticket_edge_preconditions(gh, n, by)
+    ticket_edge_preconditions(gh, n, by, parent, listing)
     before = ticket_blockers(gh, n)
     block = verb == "block"
     for b in by:
@@ -408,16 +432,20 @@ def ticket_edges_change(gh, verb: str, n: str, by_text: str) -> None:
     ticket_blocked_by_rewrite(gh, n, want)
 
 
-def ticket_block(gh, n: str, by: str) -> None:
+def ticket_block(gh, n: str, by: str, *, parent: Optional[str] = None,
+                 listing: Optional[Sequence[SubIssue]] = None) -> None:
     """`ticket block <n> --by <by>`: a native blocking edge on <n> for every
-    --by issue it lacks."""
-    ticket_edges_change(gh, "block", n, by)
+    --by issue it lacks; <parent> and <listing> as ticket_edges_change
+    takes them."""
+    ticket_edges_change(gh, "block", n, by, parent=parent, listing=listing)
 
 
-def ticket_unblock(gh, n: str, by: str) -> None:
+def ticket_unblock(gh, n: str, by: str, *, parent: Optional[str] = None,
+                   listing: Optional[Sequence[SubIssue]] = None) -> None:
     """`ticket unblock <n> --by <by>`: the native blocking edge on <n>
-    removed for every --by issue it has."""
-    ticket_edges_change(gh, "unblock", n, by)
+    removed for every --by issue it has; <parent> and <listing> as
+    ticket_edges_change takes them."""
+    ticket_edges_change(gh, "unblock", n, by, parent=parent, listing=listing)
 
 
 def ticket_reports_dir(root: str) -> str:

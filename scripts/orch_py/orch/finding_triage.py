@@ -500,8 +500,7 @@ class FindingTriage:
         if text is None:
             return False
         want = text.rstrip("\n")
-        return any(isinstance(c.get("body"), str) and c["body"].rstrip("\n") == want
-                   for c in kept)
+        return any(c["body"].rstrip("\n") == want for c in kept)
 
 
 def triage_comment_text(path: str) -> Optional[str]:

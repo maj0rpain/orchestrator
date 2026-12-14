@@ -54,12 +54,14 @@ Payload = namedtuple(
         "invocation",
         "execution",
         "continuation_active",
+        "agent_type",
+        "permission_mode",
     ),
 )
 Payload.__doc__ = (
-    """Every payload field the hooks that use read_payload read - the Bash
-    hook reads its payload itself but on Antigravity - each a string ("" when
-    missing or null), but stop_active and continuation_active, True only
+    """Every payload field the hooks read, each a string ("" when missing or
+    null) - agent_type and permission_mode among them, Claude Code's and
+    Junie's alone - but stop_active and continuation_active, True only
     when their field is JSON true; subagent, Antigravity's alone; tool_args,
     the tool call's arguments object ({} when it is none); workspaces, a
     tuple of strings; and invocation and execution, Antigravity's counts,
@@ -106,8 +108,7 @@ def payload_host(env: Optional[Mapping[str, str]], project_path: str = "") -> st
 
 
 def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Payload:
-    """The payload on stdin, every field the hooks that use this reader read
-    (the Bash hook reads its own but on Antigravity). A missing or null
+    """The payload on stdin, every field the hooks read. A missing or null
     field reads empty, and so does every field of a payload that is not a JSON
     object. `host` is payload_host of env and the payload's project_path;
     on Antigravity the payload is agy's, read by _antigravity_payload. A missing session_id leaves
@@ -147,6 +148,8 @@ def read_payload(stdin_text: str, env: Optional[Mapping[str, str]] = None) -> Pa
         invocation=None,
         execution=None,
         continuation_active=False,
+        agent_type=_text(data.get("agent_type")),
+        permission_mode=_text(data.get("permission_mode")),
     )
 
 
@@ -186,6 +189,8 @@ def _antigravity_payload(data: dict) -> Payload:
         invocation=_count(data.get("invocationNum")),
         execution=_count(data.get("executionNum")),
         continuation_active=data.get("continuationActive") is True,
+        agent_type="",
+        permission_mode="",
     )
 
 
