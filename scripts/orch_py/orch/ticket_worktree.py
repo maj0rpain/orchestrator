@@ -165,8 +165,7 @@ def add(args: List[str], git, root: str) -> None:
     .orchestrator/worktrees/t<n> under <root> and prints the path. The
     exclude entry is written before the branch exists; anything failing
     after that takes the worktree and the branch back out before dying. Every
-    read and command but the exclude write runs through the adapter bound at
-    <root>."""
+    read and command runs through the adapter bound at <root>."""
     if len(args) != 1:
         die("usage: orch.sh ticket-worktree add <n>")
     n = ticket_worktree_number(args[0])
@@ -178,10 +177,7 @@ def add(args: List[str], git, root: str) -> None:
         die("ticket worktree %s already exists" % path)
     if facts.own_exists:
         die("branch %s already exists" % own_branch)
-    # The exclude writer opens the common directory git names from the
-    # process's directory, and git names it relative to the adapter's: only
-    # the unbound adapter's answer opens there (#5655).
-    exclude_orch_dirs(git)
+    exclude_orch_dirs(checkout)
     if git_failed(checkout.branch_create(own_branch, "refs/heads/" + facts.parent)):
         die("could not create branch %s" % own_branch)
     if git_failed(checkout.worktree_add(path, own_branch)) \

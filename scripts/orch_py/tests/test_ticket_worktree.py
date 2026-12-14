@@ -683,6 +683,8 @@ def test_add_from_another_repository_s_directory_forks_in_the_handed_checkout(
     assert tip(ticket_repo, TICKET7) == tip(ticket_repo, TICKET_PARENT)
     assert run_git(ticket_repo, "config", "--get",
                    "branch.%s.orchestrator-ticket-parent" % TICKET7) == TICKET_PARENT
+    assert exclude_count(ticket_repo, ".orchestrator/") == 1
+    assert run_git(ticket_repo, "status", "--porcelain") == ""
 
 
 def test_remove_from_another_repository_s_directory_tears_down_the_handed_checkout_s_ticket(
