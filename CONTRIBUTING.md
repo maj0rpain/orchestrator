@@ -258,9 +258,12 @@ earlier read first; and the init, archive and status nouns'
 and git-status semantics are the behaviour under test - init's archive of a done
 flow and its git exclude, archive's side-checkout teardown, status's listing of
 the other checkouts - as are the checkout scan's and the side-checkout module's
-own tests, but for four of the side-checkout noun's refusals that read no git
-state - list's and remove's on an unreadable checkout list, remove's usage
-before that read, and its unknown-op refusal - which run on `FakeGit`. So are
+own tests, and the archive module's, which call `archive_flow` and
+`archive_root` directly, but for four of the side-checkout noun's refusals that
+read no git state - list's and remove's on an unreadable checkout list, remove's
+usage before that read, and its unknown-op refusal - and the archive module's
+unreadable checkout reads - the noun's, `archive_flow`'s and `archive_root`'s -
+which run on `FakeGit`. So are
 the ticket nouns' git cases, handed the real `Git` adapter on real repositories
 where git's history semantics are the behaviour under test - the ticket noun's
 close, merge and reclaim, and the ticket-worktree noun's add, list and remove
