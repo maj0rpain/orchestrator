@@ -25,10 +25,10 @@ branch.<ticket branch>.orchestrator-ticket-parent.
 run(argv, root) takes the arguments after `ticket-worktree`, as orch.sh hands
 them on, and returns the exit code; every error dies through orch.common.die. A
 git command whose stderr bash let through hands it on here too, before the
-`orch:` line, through orch.git's git_failed. add and remove, which read the
-checkout at root, bind the git adapter there once, at their start, so they
-read one checkout from one place whatever directory the process runs in;
-list reads only git's clone-wide worktree list.
+`orch:` line, through orch.git's git_failed. add, list and remove, which
+read the checkout at root, each bind the git adapter there once, at their
+start, so they read one checkout from one place whatever directory the
+process runs in.
 """
 from __future__ import annotations
 
