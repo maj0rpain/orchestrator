@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.243
+
+The spec-review apply verb now lives whole in its own module, `spec_review_apply.py`, behind one entry: its usage line, one option table (each value option declared once, with whether its value is a file the saved answer copies), the argument parse and checks, the `--resume` re-parse and the run. The spec-review noun hands apply off in one line, the options record is finished before the run reads it, and a run checks its round directory and builds its Round once. No message, exit code or order of checks changes.
+
 ## 7.3.242
 
 The archive concept now lives in the archive noun's module: which
