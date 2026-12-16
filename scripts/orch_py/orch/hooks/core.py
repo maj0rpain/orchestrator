@@ -24,8 +24,8 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable, Mapping, Optional, Pattern, Sequence
 
-from orch.common import SPACE_CLASS, jq_alternative, jq_tostring
 from orch.host import ANTIGRAVITY, CLAUDE, JUNIE, hook_host
+from orch.jq import jq_alternative, jq_tostring
 
 
 Result = namedtuple("Result", ("out", "err", "status"), defaults=("", "", 0))
@@ -280,6 +280,8 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
     # Imported here: only a hook that names an entry point builds a pattern,
     # and every hook imports this module.
     import re
+
+    from orch.space_class import SPACE_CLASS
 
     alt = "([a-z-]+:)?(%s)" % names
     if exact:

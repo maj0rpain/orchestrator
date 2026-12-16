@@ -6,7 +6,7 @@ loop read (`review known-items`).
 
 An entry is a top-level `- ` bullet joined with its indented continuation
 lines by single spaces, its leading `- ` stripped, or a non-blank line at the
-margin that is no bullet. A line inside a code fence (orch.common.fenced),
+margin that is no bullet. A line inside a code fence (orch.markdown.fenced),
 its delimiters included, is a continuation of the open bullet whatever its
 column, and with no bullet open an entry of its own: it never ends an entry
 or opens one. An entry reading None, None. or None declined. is a source
@@ -19,8 +19,9 @@ from __future__ import annotations
 import re
 from typing import Iterable, List
 
-from orch.common import SPACE, die, fenced, file_write_atomic, lines_of
+from orch.common import SPACE, die, file_write_atomic, lines_of
 from orch.handoff import section_body
+from orch.markdown import fenced
 
 _NOTHING = re.compile(r"None( declined)?\.?")
 

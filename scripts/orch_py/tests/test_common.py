@@ -1,51 +1,25 @@
-"""The primitives of orch.common no concept owns: so far a plain number's
-canonical form, the unfenced-line reader and the fence info string, the move of named files aside into a folder, an integer as bash's test reads
-one, the clean-tree refusal, on FakeGit's status answers, the git exclude
-writer, on a real repository, the two
-runners that read a caught death as a status, the file writer the fake
-stores share, the read that dies on a file that exists but cannot be
-read, and the read that dies on a file that is missing or cannot be read."""
+"""The primitives of orch.common no concept owns: an integer as bash's test
+reads one, the move of named files aside into a folder, the two runners that
+read a caught death as a status, the file writer the fake stores share, the
+read that dies on a file that exists but cannot be read, the read that dies on
+a file that is missing or cannot be read, the read that strips trailing
+newlines and dies on a file that exists but cannot be read, and the removal
+that raises on a path it cannot remove."""
 from __future__ import annotations
 
 import sys
 
 import pytest
 
-from conftest import committed, died_of, files_under, git_repo, unreadable, worktree_add
-from orch.common import (capture, exclude_line, fence_info, file_write, int_as_test_reads,
-                         move_files_aside, read_existing_or_die, read_or_die, read_raw,
-                         read_text_or_die, require_clean_tree, rm_rf_or_raise, subshell,
-                         unfenced_lines)
-from orch.git import FakeGit, Git, GitFailure
+from conftest import died_of, files_under, unreadable
+from orch.common import (capture, file_write, int_as_test_reads, move_files_aside,
+                         read_existing_or_die, read_or_die, read_raw, read_text_or_die,
+                         rm_rf_or_raise, subshell)
 
 
 def test_int_as_test_reads_parses_ascii_integers_and_rejects_non_integers():
     assert [int_as_test_reads(t) for t in (" 3\n", "-0", "007", "", "3x", "1_0", "٣")] == [
         3, 0, 7, None, None, None, None]
-
-
-# Each input and the (line number, line) pairs read outside its fences.
-@pytest.mark.parametrize("lines, unfenced", [
-    (["a", "b"], [(1, "a"), (2, "b")]),
-    (["a", "```sh", "# in", "```", "b"], [(1, "a"), (5, "b")]),
-    (["# top", "```", "# never closed", "tail"], [(1, "# top")]),
-    (["```make test``` runs everything.", "# after", "```sh", "# in", "```", "tail"],
-     [(1, "```make test``` runs everything."), (2, "# after"), (6, "tail")]),
-    (["~~~ a `b`", "# in", "~~~", "tail"], [(4, "tail")]),
-    ([], []),
-])
-def test_unfenced_lines_numbers_from_1_and_drops_delimiters_and_fenced_lines(lines, unfenced):
-    assert list(unfenced_lines(lines)) == unfenced
-
-
-# Each line and the info string the fence rule reads from it.
-@pytest.mark.parametrize("line, info", [
-    ("```sh", "sh"),
-    ("```make test``` runs everything.", ""),
-    ("~~~ a `b`", "a `b`"),
-])
-def test_fence_info_reads_a_backtick_free_info_string_and_any_tilde_one(line, info):
-    assert fence_info(line) == info
 
 
 def test_the_named_files_that_exist_move_aside_into_the_folder_made_for_them(tmp_path):
@@ -87,56 +61,6 @@ def test_a_folder_already_holding_one_of_the_files_is_refused_before_any_move(
         % (tmp_path / "aside"))
     assert files_under(tmp_path) == ["a", "aside/b", "b"]
     assert (tmp_path / "aside" / "b").read_text() == "old b"
-
-
-# --- the clean-tree refusal -----------------------------------------------------
-
-WT = "/repo/.orchestrator/worktrees/t5"
-DIRTY = "ticket worktree %s is dirty - commit or discard its changes first" % WT
-
-
-def status(answer):
-    """A FakeGit whose status at WT is <answer>."""
-    git = FakeGit()
-    git.at(WT).seed("status", answer=answer)
-    return git
-
-
-def test_a_clean_tree_passes_the_clean_tree_check(capsys):
-    require_clean_tree(status(""), WT, DIRTY)
-
-    assert capsys.readouterr() == ("", "")
-
-
-def test_a_dirty_tree_dies_with_the_caller_s_message(capsys):
-    assert died_of(capsys, lambda: require_clean_tree(status("?? new.txt\n"), WT, DIRTY)) == (
-        1, "", "orch: %s\n" % DIRTY)
-
-
-def test_a_status_that_cannot_run_dies_naming_git_s_first_line_never_read_as_clean(capsys):
-    failed = GitFailure(128, "fatal: not a git repository\nsecond\n")
-
-    assert died_of(capsys, lambda: require_clean_tree(status(failed), WT, DIRTY)) == (
-        1, "", "orch: git status failed - cannot check the working tree:"
-        " fatal: not a git repository\n")
-
-
-# --- the git exclude writer ----------------------------------------------------
-
-
-@pytest.mark.parametrize("where", ["top", "linked"])
-def test_the_exclude_writer_writes_the_clone_s_shared_exclude_file_from_any_checkout(
-        tmp_path, monkeypatch, where):
-    main = tmp_path.resolve() / "main"
-    git_repo(main)
-    committed(main, {"a.txt": "a\n"}, "first")
-    linked = worktree_add(main, tmp_path.resolve() / "linked", "-b", "side")
-    monkeypatch.chdir(main if where == "top" else linked)
-
-    exclude_line(["probe/"], Git())
-
-    assert (main / ".git" / "info" / "exclude").read_text().splitlines()[-1] == "probe/"
-    assert not (main / ".git" / "worktrees" / "linked" / "info").exists()
 
 
 # --- the runners that catch a death ---------------------------------------------

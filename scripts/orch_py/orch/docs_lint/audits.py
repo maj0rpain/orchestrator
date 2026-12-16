@@ -12,10 +12,10 @@ import os
 import re
 from typing import List
 
-from orch.common import unfenced_lines
 from orch.docs_lint.markdown import (files_present, flat_lines, md_section, readable_lines,
                                      step_section, step_section_of, unread_finding)
 from orch.docs_lint.skills import AUDIT_CODE_SKILL, AUDIT_DOCS_SKILL, AUDIT_TESTS_SKILL
+from orch.markdown import unfenced_lines
 
 AUDIT_SKILLS = (AUDIT_DOCS_SKILL, AUDIT_CODE_SKILL, AUDIT_TESTS_SKILL)
 # The categories each audit skill files its findings under.

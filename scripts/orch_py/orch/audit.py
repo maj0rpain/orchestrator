@@ -9,8 +9,8 @@ finding as a GitHub issue, or with --run a run's picked findings from its
 ranked file, linking the overlapping ones by a **Related:** line, and an
 audit-filed body's drift line, which the issue noun reads. run() is the
 noun's entry point; its filing checks are the Filed finding module's
-(orch/filed_finding.py), its run-directory stamp and git exclude writer the
-common module's.
+(orch/filed_finding.py), its run-directory stamp the common module's and its
+git exclude writer orch.git_helpers'.
 
 begin's checks all come before the run directory is made, and a write
 failing after it is made removes it again; the git exclude lines already
@@ -40,16 +40,10 @@ import time
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from orch.common import (
-    FENCE_DELIMITER,
-    IN_FENCE,
     ORCH_DIR_NAME,
-    SPACE_CLASS,
     canonical_number,
     die,
     dir_stamp,
-    exclude_orch_dirs,
-    fence_info,
-    fenced,
     file_write_atomic,
     lines_of,
     mkdir_p_or_die,
@@ -72,6 +66,14 @@ from orch.filed_finding import (
 )
 from orch.gh import adapter, gh_or_die
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
+from orch.markdown import (
+    FENCE_DELIMITER,
+    IN_FENCE,
+    fence_info,
+    fenced,
+)
+from orch.space_class import SPACE_CLASS
 from orch.triage_labels import TriageLabels
 
 # The verbs, each of which run() calls by name.
@@ -381,7 +383,7 @@ def fields_split(text: str, first: int) -> List[Tuple[str, str, int]]:
     line being <first>. A field opens on a line outside a fenced block that
     starts with a label - a capital letter, then letters, spaces or / - and a
     colon, and runs to the next field; values are trimmed. Fenced blocks
-    follow common's fence rule (fenced): a fence's delimiter line or a line
+    follow orch.markdown's fence rule (fenced): a fence's delimiter line or a line
     inside it never opens a field, and joins the open field's value. Text
     before the first field is dropped."""
     fields: List[List] = []
@@ -432,11 +434,12 @@ def ref_find(text: str) -> Optional[Tuple[str, int]]:
     """A reference to a report's numbering in <text>, outside inline
     backtick spans and fenced blocks and without regard to letter case:
     finding, findings, candidate or candidates followed by a number (an
-    optional # before it), or "this report". Fenced blocks follow common's
-    fence rule (fenced): a fence's delimiter line ends a paragraph, as a blank
-    line does, and the lines inside it are skipped. A paragraph's lines read
-    as one, so a reference split by a line wrap is found too. The phrase as
-    written and the 1-based line it starts on; None when there is none."""
+    optional # before it), or "this report". Fenced blocks follow
+    orch.markdown's fence rule (fenced): a fence's delimiter line ends a
+    paragraph, as a blank line does, and the lines inside it are skipped.
+    A paragraph's lines read as one, so a reference split by a line wrap is
+    found too. The phrase as written and the 1-based line it starts on; None
+    when there is none."""
     para = ""
     starts: List[int] = []
     numbers: List[int] = []
@@ -785,8 +788,8 @@ def md_render(text: str) -> str:
     """<text> as HTML, in the one small markup set: every character escaped;
     a blank line ends a paragraph; a fenced block is preformatted code, a
     fenced block tagged mermaid a Mermaid diagram, one left open plain code;
-    an inline backtick span is code. Fenced blocks follow common's fence rule
-    (fenced), and a fence's tag is its opener's info string by that rule
+    an inline backtick span is code. Fenced blocks follow orch.markdown's fence
+    rule (fenced), and a fence's tag is its opener's info string by that rule
     (fence_info)."""
     out = []
     fence = False

@@ -5,13 +5,15 @@ records at once (branch_records), or one branch's (branch_record, built on
 it) - which carries the branch kinds, the one spelling of its keys
 (branch_record_key), and the issue a flow or quick branch name gives
 (branch_issue_of), which the kinds read. A leaf: it imports only the git
-adapter's module, the common module and the standard library."""
+adapter's module, the git helpers' module beside it, the common module and
+the standard library."""
 from __future__ import annotations
 
 from typing import Mapping, NamedTuple, Optional
 
-from orch.common import config_scope_read_or_die, plain_number
+from orch.common import plain_number
 from orch.git import GitFailure
+from orch.git_helpers import config_scope_read_or_die
 
 # Every plugin-made branch's record keys, read in one run; BranchRecords.of
 # picks a branch's out in Python, so no branch name is escaped into git's regex.

@@ -26,10 +26,11 @@ from orch.checkout import (BUSY_SIGNALS, checkout_branch, checkout_branch_or_reb
                            checkout_busy, current_branch_or_die, discard_flow_branch_work,
                            merge_in_progress, refuse_busy_checkout, require_flow_branch,
                            work_to_discard)
-from orch.common import config_value_or_die, die, require_clean_tree, stdout_write
+from orch.common import die, stdout_write
 from orch.flow_state import (flow_base_fallback_into, flow_state_file, require_state_read,
                              require_value, state_write_many)
 from orch.git import Git, exit_on_failure, git_failed, git_push_reason
+from orch.git_helpers import config_value_or_die, require_clean_tree
 
 
 def branch_name_flow(issue: str, slug: str) -> str:

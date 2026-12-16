@@ -33,7 +33,7 @@ import tempfile
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from orch.base import LookupAdapters, default_branch
-from orch.common import canonical_number, die, plain_number, read_raw, temp_text_file
+from orch.common import canonical_number, die, plain_number, read_raw
 from orch import comments
 from orch.filed_finding import (
     FILED_SEVERITIES,
@@ -53,6 +53,7 @@ from orch.gh import (
 from orch.git import Git, git_failed
 from orch.host import finding_triage_cmd
 from orch.lines_fate import NEVER_REACHED, lines_fate
+from orch.temp_file import temp_text_file
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each a FindingTriage method of its name.
