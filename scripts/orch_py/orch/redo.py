@@ -34,8 +34,8 @@ from orch.handoff import handoff_file_retire, handoff_store
 from orch.host import flow_cmd
 from orch.phases import handoffs_written_from
 from orch.repo import RepoPin
-from orch.review_record import (redo_midway, review_budget_fallback, review_retire,
-                                review_terminal_record, review_terminal_state)
+from orch.review_record import (Terminal, redo_midway, review_budget_fallback, review_retire,
+                                review_terminal)
 from orch.spec import SPEC_PAUSED_MARKER, SPEC_ROUND_MARKER
 from orch.ticket import ticket_reset, ticket_retire
 
@@ -123,10 +123,10 @@ REVIEW_KEYS = ("phase", "iteration", "budget", "slug", "issue", "branch", "pr", 
 SPEC_KEYS = ("phase", "issue", "slug", "branch", "pr", "redo_count")
 
 
-def _refuse_unstopped(word: str, detail: str, i: str, budget: str, root: str,
-                      env: Mapping[str, str]) -> None:
-    """Dies unless the terminal-state word <word> is stop, with today's
-    message for each other word: only a loop that stopped is redone."""
+def _refuse_unstopped(terminal: Terminal, i: str, budget: str, env: Mapping[str, str]) -> None:
+    """Dies unless <terminal>'s word is stop, with today's message for each
+    other word: only a loop that stopped is redone."""
+    word = terminal.word
     if word == "stop":
         return
     if word == "none":
@@ -142,10 +142,10 @@ def _refuse_unstopped(word: str, detail: str, i: str, budget: str, root: str,
     if word == "malformed":
         die("the review loop's last iteration (%s) has a malformed terminal state - rewrite the"
             " first line of %s in the shape below; redo only runs once a loop actually ends.\n%s"
-            % (i, review_terminal_record(root, i), detail))
+            % (i, terminal.record, terminal.detail))
     if word == "unreadable":
-        die("cannot read the review loop's terminal state: " + detail)
-    die("review_terminal_state answered something redo does not know: " + word)
+        die("cannot read the review loop's terminal state: " + terminal.detail)
+    die("review_terminal answered something redo does not know: " + word)
 
 
 def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
@@ -168,8 +168,7 @@ def review(args: List[str], root: str, git, gh_of, env: Mapping[str, str],
         die("flow is not at the review phase - nothing to redo back from")
     i, issue, branch, pr = state["iteration"], state["issue"], state["branch"], state["pr"]
     budget = review_budget_fallback(state["budget"])
-    lines, _ = review_terminal_state(root, i, budget)
-    _refuse_unstopped(lines[0], "\n".join(lines[1:]).rstrip("\n"), i, budget, root, env)
+    _refuse_unstopped(review_terminal(root, i, budget, state), i, budget, env)
     refuse_ticket_worktrees(git, root, STRANDED)
     for key in ("issue", "branch", "pr"):
         require_value(key, state[key])
