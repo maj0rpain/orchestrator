@@ -15,8 +15,8 @@ import os
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, done_flow, has_branch,
-                      hold_flow, mark_side, outcome, run_git, side_checkout, worktree_add)
+from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive, done_flow,
+                      has_branch, hold_flow, mark_side, outcome, run_git, side_checkout, worktree_add)
 from orch import side_checkout as module
 from orch.git import FakeGit, Git
 
@@ -251,8 +251,7 @@ def test_remove_whose_archive_fails_removes_nothing_and_relays_the_error_with_on
         capsys, monkeypatch, main):
     alpha = side_checkout(main, "alpha")
     done_flow(alpha, "alpha-flow")
-    (main / ".orchestrator").mkdir(exist_ok=True)
-    (main / ".orchestrator" / "archive").write_text("")
+    block_archive(main)
 
     assert orch(capsys, monkeypatch, main, "remove", "alpha") == (1, "", (
         "orch: could not create the archive directory %s - nothing was archived\n"

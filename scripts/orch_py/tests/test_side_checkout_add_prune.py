@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, fake, hold_flow,
-                      linked_worktree, outcome, sha_of)
+from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, block_archive, fake,
+                      hold_flow, linked_worktree, outcome, sha_of)
 from orch import side_checkout
 from orch.base import LookupAdapters
 from orch.branch_record import branch_record_key
@@ -373,7 +373,7 @@ def test_a_side_checkout_whose_archive_cannot_be_made_stays_and_the_sweep_carrie
         capsys, clone):
     ab = clone.flow("ab", 57)
     ac = clone.quick("ac", 12, 59)
-    (clone.tmp_path / ".orchestrator" / "archive").write_text("")
+    block_archive(clone.tmp_path)
 
     assert prune(capsys, clone) == (1, "removed side checkout %s\ndeleted branch quick/12-ac\n"
                                     % ac, (
@@ -573,7 +573,7 @@ def test_a_main_checkout_flow_that_cannot_be_archived_is_warned_of_with_one_pref
         capsys, clone):
     hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="64")
     clone.seed.pr(64, "merged", "orch/main-flow", "main")
-    (clone.tmp_path / ".orchestrator" / "archive").write_text("")
+    block_archive(clone.tmp_path)
 
     assert prune(capsys, clone) == (1, "", (
         "orch: could not archive the main checkout's flow: could not create the archive"
