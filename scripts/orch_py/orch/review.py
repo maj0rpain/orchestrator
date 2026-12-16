@@ -70,9 +70,9 @@ from orch.triage_labels import TriageLabels
 
 class ReviewCall(NamedTuple):
     """One review command's context, built once by run and handed to every
-    verb beside its arguments: the checkout root, the git adapter, the
-    environment, the clock, gh_of - the maker of the gh adapter, so a verb
-    that makes no GitHub call never makes one - and sleep."""
+    verb beside its arguments: the checkout root, the git adapter bound at
+    it, the environment, the clock, gh_of - the maker of the gh adapter, so
+    a verb that makes no GitHub call never makes one - and sleep."""
 
     root: str
     git: Git
@@ -93,15 +93,19 @@ def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] =
     the real git and gh adapters, the process's environment and the system
     clock and sleep unless a test hands in others; the exit code. The gh
     adapter is made at an op's first GitHub call (adapter_of), pinned to the
-    repo of the checkout at <root>."""
+    repo of the checkout at <root>. Every git read runs through the adapter
+    bound at <root> once, here, wherever the process runs: the repo pin,
+    ci's PR-head reads, ready's side-checkout pointer and resume's
+    branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
+    checkout = git.at(root)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, git.at(root)))
-    return verb(args, ReviewCall(root, git, env, clock, gh_of, sleep)) or 0
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, checkout))
+    return verb(args, ReviewCall(root, checkout, env, clock, gh_of, sleep)) or 0
 
 
 def _begin(args: List[str], call: ReviewCall) -> None:
@@ -181,21 +185,19 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     <i>` printed; with a record, the iteration finished, and `next`
     (pending) or `terminate` (interrupted) is printed. `iteration` and
     `budget` are never written. A failed clear dies naming the report.
-    Every git read and command runs through the adapter bound at the
-    checkout root once, here, wherever the process runs: the branch, the
-    branch record and the discard."""
+    Every git read and command runs through the noun's adapter, bound at
+    the checkout root: the branch, the branch record and the discard."""
     if args:
         die("usage: orch.sh review resume")
-    checkout = call.git.at(call.root)
     state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
     i = state["iteration"]
     word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
-    branch = checkout_branch_or_rebasing(checkout, call.root)
+    branch = checkout_branch_or_rebasing(call.git, call.root)
     if branch is None:
         die("review resume: the current checkout is on no branch - nothing was discarded")
-    discard_own_branch_work(checkout, call.root, call.env, "review resume", branch,
+    discard_own_branch_work(call.git, call.root, call.env, "review resume", branch,
                             state["branch"], state["phase"] != "done")
     path = review_record_path(call.root, i)
     if not os.path.isfile(path):

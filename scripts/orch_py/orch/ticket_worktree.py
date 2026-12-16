@@ -253,10 +253,11 @@ def _listing(git, root: str) -> None:
 def list_(args: List[str], git, root: str) -> None:
     """Prints <n> <path> for every ticket worktree under this checkout's
     .orchestrator/worktrees/, and nothing else: another checkout's ticket
-    worktrees are that checkout's business."""
+    worktrees are that checkout's business. The worktree list is read
+    through the adapter bound at <root>."""
     if args:
         die("usage: orch.sh ticket-worktree list")
-    _listing(git, root)
+    _listing(git.at(root), root)
 
 
 def ticket_unmerged_args(args: List[str], usage: str) -> Tuple[str, bool]:

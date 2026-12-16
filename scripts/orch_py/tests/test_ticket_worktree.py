@@ -687,6 +687,16 @@ def test_add_from_another_repository_s_directory_forks_in_the_handed_checkout(
     assert run_git(ticket_repo, "status", "--porcelain") == ""
 
 
+def test_list_from_another_repository_s_directory_prints_the_handed_checkout_s_tickets(
+        ticket_repo, elsewhere, capsys):
+    assert ticket_worktree.run(["add", "7"], str(ticket_repo), git=Git(cwd=str(ticket_repo))) == 0
+    capsys.readouterr()
+
+    assert ticket_worktree.run(["list"], str(ticket_repo)) == 0
+
+    assert capsys.readouterr() == ("7 %s\n" % wt_path(ticket_repo, 7), "")
+
+
 def test_remove_from_another_repository_s_directory_tears_down_the_handed_checkout_s_ticket(
         ticket_repo, elsewhere, capsys):
     assert ticket_worktree.run(["add", "7"], str(ticket_repo), git=Git(cwd=str(ticket_repo))) == 0

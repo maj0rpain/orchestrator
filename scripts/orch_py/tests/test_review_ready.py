@@ -216,6 +216,19 @@ def test_in_a_side_checkout_stdout_stays_the_pr_number_and_stderr_points_at_fini
         0, "70\n", POINTER % 70)
 
 
+def test_ready_from_another_directory_points_a_side_checkout_at_finish(
+        main, seed, capsys, tmp_path, monkeypatch):
+    # The process's repository lists no worktree but its own, so the side
+    # checkout would be found in no checkout there, and get no pointer.
+    sc = side_checkout(main, "rr")
+    reviewing_at(sc, seed, 70)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    code = review.run(["ready"], str(sc), env=dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store)))
+
+    assert answered(capsys, code) == (0, "70\n", POINTER % 70)
+
+
 def test_a_ticket_worktree_carrying_a_copied_marker_gets_no_pointer(main, seed, capsys):
     marked = worktree_add(main, main / ".orchestrator" / "worktrees" / "t43", "-b", "main--t43")
     mark_side(marked)
