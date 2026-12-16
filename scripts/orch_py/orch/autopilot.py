@@ -897,11 +897,11 @@ def stop_contained(tick_run: TickRun, issue: str, tail: str, kind: str, phase: s
     the run's one gh adapter, its landed record the issue's stop record
     (liveness.stop_path), so a later tick's retry resumes from the first
     write that did not land: the record is removed when the stop lands and
-    kept when it fails. A record that cannot be made ready (stop_ready)
+    kept when it fails. A record that cannot be made (stop_record_make)
     warns "could not write the stop record for issue #<issue> - the stop
     runs with no landed record" first, and the stop runs with none."""
     record = liveness.stop_path(tick_run.main, issue)
-    if not liveness.stop_ready(tick_run.main, issue):
+    if not liveness.stop_record_make(tick_run.main, issue):
         warn("could not write the stop record for issue #%s - the stop runs with no landed"
              " record" % issue)
         record = ""

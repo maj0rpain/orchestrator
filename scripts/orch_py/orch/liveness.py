@@ -206,7 +206,7 @@ def stop_path(main: str, issue: str) -> str:
     return _issue_file(main, issue, "stop")
 
 
-def stop_ready(main: str, issue: str) -> bool:
+def stop_record_make(main: str, issue: str) -> bool:
     """Makes the run directory under <main> where it is missing and opens
     issue <issue>'s stop record for appending, created empty where it is
     missing. Whether both held."""
