@@ -23,12 +23,14 @@ mark a PR ready (ci_ready_gate), with the helpers under it - which checks count
 (ci_counted_scopes, and ci_counted, its one look that always asks the
 required scope), one look at them (ci_counted_probe), its classification
 (ci_classify) and the unreachable verdict (ci_unreachable) - each as the
-bash noun's were, messages included.
+bash noun's were, messages included. Every classification is a Verdict
+record, its word one of the five VERDICT_* words and its details unindented,
+turned into the lines printed only by its lines().
 """
 from __future__ import annotations
 
 import re
-from typing import Callable, List, Mapping, Optional, Tuple
+from typing import Callable, List, Mapping, NamedTuple, Optional, Tuple
 
 from orch.common import ORCH_DIR_NAME, die, is_number, lines_print, require_poll_knobs, warn
 from orch.flow_state import recorded_number
@@ -43,32 +45,52 @@ CI_DETAIL_INDENT = "      "
 # and what review rerun and review ci-log act on.
 FAILING_BUCKETS = ("fail", "cancel")
 
+# The five verdict words, printed as they are: every Verdict carries one.
+VERDICT_GREEN = "green"
+VERDICT_NONE = "none"
+VERDICT_PENDING = "pending"
+VERDICT_FAILING = "failing"
+VERDICT_UNREACHABLE = "unreachable"
 
-def ci_unreachable(detail: str) -> List[str]:
-    """The `unreachable` verdict and its indented detail line, the one
+
+class Verdict(NamedTuple):
+    """One classification of a PR's checks: its <word>, one of the five
+    VERDICT_* words, and its <details>, the lines that say more, without
+    indent."""
+
+    word: str
+    details: Tuple[str, ...] = ()
+
+    def lines(self) -> List[str]:
+        """The verdict as printed: its word, then each detail indented."""
+        return [self.word] + [CI_DETAIL_INDENT + detail for detail in self.details]
+
+
+def ci_unreachable(detail: str) -> Verdict:
+    """The `unreachable` Verdict with <detail> its one detail, the one
     spelling of both."""
-    return ["unreachable", CI_DETAIL_INDENT + detail]
+    return Verdict(VERDICT_UNREACHABLE, (detail,))
 
 
-def ci_classify(checks: Optional[List[Check]], stderr: str) -> List[str]:
+def ci_classify(checks: Optional[List[Check]], stderr: str) -> Verdict:
     """One read of a PR's checks classified, as bash's ci_classify was, its
-    bash copy gone: the verdict, then any detail lines, indented. <checks> is None for a read
-    that failed, with gh's <stderr>: unreachable, naming its reason. No
-    checks is none; any failed or cancelled check with a name is failing,
-    naming each; else any pending one is pending; else green."""
+    bash copy gone, into a Verdict. <checks> is None for a read that failed,
+    with gh's <stderr>: unreachable, its detail the reason. No checks is
+    none; any failed or cancelled check with a name is failing, each name a
+    detail; else any pending one is pending; else green."""
     if checks is None:
         return ci_unreachable(gh_reason(stderr))
     if not checks:
-        return ["none"]
-    failed = [c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name]
+        return Verdict(VERDICT_NONE)
+    failed = tuple(c.name for c in checks if c.bucket in FAILING_BUCKETS and c.name)
     if failed:
-        return ["failing"] + [CI_DETAIL_INDENT + name for name in failed]
+        return Verdict(VERDICT_FAILING, failed)
     if any(c.bucket == "pending" for c in checks):
-        return ["pending"]
-    return ["green"]
+        return Verdict(VERDICT_PENDING)
+    return Verdict(VERDICT_GREEN)
 
 
-def ci_read_classify(read: Callable[[], List[Check]]) -> List[str]:
+def ci_read_classify(read: Callable[[], List[Check]]) -> Verdict:
     """One read of a PR's checks, <read>, made and classified (ci_classify):
     a read that raises GhFailed is unreachable, naming gh's reason. The one
     shape of ci_probe, ci_counted_probe and CiCall.probe's counted read
@@ -103,7 +125,7 @@ def ci_counted(gh, pr: int) -> List[Check]:
     return ci_counted_scopes(gh, pr, False)[0]
 
 
-def ci_counted_probe(gh, pr: int) -> List[str]:
+def ci_counted_probe(gh, pr: int) -> Verdict:
     """ci_classify's classification of PR <pr>'s counted checks
     (ci_counted)."""
     return ci_read_classify(lambda: ci_counted(gh, pr))
@@ -115,15 +137,17 @@ def ci_ready_gate(gh, pr: int, code: int = 1, hint: str = "") -> None:
     waiting. Failed and unreadable checks die, exit <code>, " - <hint>"
     appended where one is given; pending ones warn on stderr and return;
     green or none return silently."""
-    verdict, *detail = ci_counted_probe(gh, pr)
-    # The detail lines, unindented, comma-separated, empty ones skipped.
-    checks = ", ".join(line.lstrip(" ") for line in detail if line.lstrip(" "))
-    if verdict == "failing":
+    verdict = ci_counted_probe(gh, pr)
+    # The details, each stripped of its leading spaces, comma-separated,
+    # empty ones skipped.
+    stripped = (detail.lstrip(" ") for detail in verdict.details)
+    checks = ", ".join(detail for detail in stripped if detail)
+    if verdict.word == VERDICT_FAILING:
         message = "PR #%s has failed checks: %s" % (pr, checks)
-    elif verdict == "unreachable":
+    elif verdict.word == VERDICT_UNREACHABLE:
         message = "PR #%s checks cannot be read: %s" % (pr, checks)
     else:
-        if verdict == "pending":
+        if verdict.word == VERDICT_PENDING:
             warn("PR #%s checks are still pending" % pr)
         return
     die(message + (" - " + hint if hint else ""), code)
@@ -154,9 +178,9 @@ def ci_knob(env: Mapping[str, str], knob: Tuple[str, str]) -> str:
     return env.get(name, "") or default
 
 
-def ci_probe(gh, pr: int, scope: str) -> List[str]:
+def ci_probe(gh, pr: int, scope: str) -> Verdict:
     """One look at PR <pr>'s checks in <scope> - "required", else every
-    check - classified (ci_classify): the verdict, then its detail lines.
+    check - classified (ci_classify) into a Verdict.
     pr_checks answers none for a repo with no checks and fails for an API
     that would not answer or an answer it could not read, so the two
     meanings an empty read could carry stay apart. Doctor's CI check reads
@@ -262,11 +286,11 @@ class CiCall:
             self.head = ""
             self.unread = failed.stderr
 
-    def unread_verdict(self) -> Optional[List[str]]:
-        """The `unreachable` verdict and its detail line the call stops with
-        when the PR it was given by number could not be read; None when the
-        refs were read, or for the flow's PR, whose unread refs only key its
-        total by PR and which goes on. Prints nothing."""
+    def unread_verdict(self) -> Optional[Verdict]:
+        """The `unreachable` Verdict, gh's reason in its detail, the call
+        stops with when the PR it was given by number could not be read; None
+        when the refs were read, or for the flow's PR, whose unread refs only
+        key its total by PR and which goes on. Prints nothing."""
         if self.unread is None or not self.given:
             return None
         return ci_unreachable("could not read PR #%s: %s" % (self.pr, gh_reason(self.unread)))
@@ -291,8 +315,8 @@ class CiCall:
             self._no_ci = no_ci_evidence(self.gh, self.git, self.head, self.base, self.n)
         return self._no_ci
 
-    def probe(self, elapsed: float) -> Tuple[List[str], bool]:
-        """One probe of the PR's checks: its lines, and whether it answered
+    def probe(self, elapsed: float) -> Tuple[Verdict, bool]:
+        """One probe of the PR's checks: its Verdict, and whether it answered
         `none` from the required checks while the grace remains. Branch
         protection's required checks decide it wherever it names any: gh
         cannot tell "this repo requires nothing" from "what it requires has
@@ -305,21 +329,21 @@ class CiCall:
         that is seen from the next call on; the reads inside the grace never
         set that memo. The
         evidence of CI is read only while the grace remains, or for a widened
-        `none`, which only a spent or skipped grace reaches: its lines carry
-        the detail line saying which, so every gh read of a waiting pass is
-        made here, before its rate-limit check. The line is added here rather
-        than in ci_probe, so doctor's lines are unchanged."""
+        `none`, which only a spent or skipped grace reaches: its Verdict
+        carries the detail saying which, so every gh read of a waiting pass
+        is made here, before its rate-limit check. The detail is added here
+        rather than in ci_probe, so doctor's lines are unchanged."""
         if self.push_age + elapsed < float(self.grace) and not self.no_ci():
-            lines = ci_probe(self.gh, self.n, "required")
-            return lines, lines[0] == "none"
-        lines = ci_read_classify(self.counted_read)
-        if lines[0] != "none":
-            return lines, False
+            verdict = ci_probe(self.gh, self.n, "required")
+            return verdict, verdict.word == VERDICT_NONE
+        verdict = ci_read_classify(self.counted_read)
+        if verdict.word != VERDICT_NONE:
+            return verdict, False
         if self.no_ci():
             detail = NO_CI_SIGNALS % (self.base, self.base)
         else:
             detail = "nothing reported before the %ss grace ran out" % self.grace
-        return lines + [CI_DETAIL_INDENT + detail], False
+        return verdict._replace(details=verdict.details + (detail,)), False
 
     def counted_read(self) -> List[Check]:
         """The PR's counted checks (ci_counted_scopes), the required scope
@@ -330,19 +354,14 @@ class CiCall:
         checks, self._required_none = ci_counted_scopes(self.gh, self.n, self._required_none)
         return checks
 
-    def deliver(self, lines: List[str]) -> Optional[int]:
-        """Prints a terminal verdict's <lines> and returns its status; None,
-        printing nothing, for `pending`."""
-        verdict = lines[0]
-        if verdict == "pending":
+    def deliver(self, verdict: Verdict) -> Optional[int]:
+        """Prints a terminal <verdict>'s lines and returns its status: 0 for
+        green or none, 1 for failing or unreachable; None, printing nothing,
+        for pending."""
+        if verdict.word == VERDICT_PENDING:
             return None
-        if verdict in ("green", "none", "failing", "unreachable"):
-            lines_print(lines)
-            return 0 if verdict in ("green", "none") else 1
-        # Unreachable while ci_classify answers one of the five words: the arm
-        # that keeps an unrecognised answer from spinning the waiting form.
-        lines_print(ci_unreachable("unrecognised answer from gh pr checks: " + verdict))
-        return 1
+        lines_print(verdict.lines())
+        return 0 if verdict.word in (VERDICT_GREEN, VERDICT_NONE) else 1
 
 
 def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
@@ -357,17 +376,17 @@ def ci_once(call: CiCall, clock: Callable[[], float]) -> int:
     start = int(clock())
     call.refs_read()
     unread = call.unread_verdict()
-    if unread:
-        lines_print(unread)
+    if unread is not None:
+        lines_print(unread.lines())
         return 1
     call.push_age_read(start)
-    lines, grace_none = call.probe(0)
+    verdict, grace_none = call.probe(0)
     if grace_none:
-        lines_print(["pending"])
+        lines_print(Verdict(VERDICT_PENDING).lines())
         return 0
-    status = call.deliver(lines)
+    status = call.deliver(verdict)
     if status is None:
-        lines_print(lines)
+        lines_print(verdict.lines())
         status = 0
     return status
 
@@ -393,8 +412,8 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
     if not guard.limited_check():
         return still_running(block)
     unread = call.unread_verdict()
-    if unread:
-        lines_print(unread)
+    if unread is not None:
+        lines_print(unread.lines())
         return 1
     total = StoredTotal.open(orch_dir, "review ci %s %s" % (call.pr, call.head), block, clock,
                              sleep, call_start=guard.call_start, code=2)
@@ -402,10 +421,10 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
     elapsed = total.taken()
     call.push_age_read(int(total.start))
     while True:
-        lines, grace_none = call.probe(elapsed)
+        verdict, grace_none = call.probe(elapsed)
         if not total.limited_check():
             return still_running(block)
-        status = None if grace_none else call.deliver(lines)
+        status = None if grace_none else call.deliver(verdict)
         if status is None and (grace_none or elapsed < float(call.timeout)):
             if not total.tick(call.interval):
                 return still_running(block)
@@ -415,7 +434,8 @@ def ci_wait(call: CiCall, root: str, clock: Callable[[], float],
             # Still pending at the cap is an answer we do not have, not a
             # green one: the loop stops rather than marking a PR ready over
             # something nothing ever verified.
-            lines_print(ci_unreachable("checks were still pending after %ss" % call.timeout))
+            timed_out = ci_unreachable("checks were still pending after %ss" % call.timeout)
+            lines_print(timed_out.lines())
             status = 1
         break
     # Every terminal verdict leaves the loop with its status, so the stored
