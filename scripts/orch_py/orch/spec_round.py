@@ -20,9 +20,9 @@ exception is the three file-name accessors, Round.lens_file,
 Round.ticket_file and Round.fetched_file: each acts on its argument alone,
 but is a Round method so its callers name every round file through a Round.
 The spec noun
-(orch/spec.py) and the spec-review noun, its apply machinery and its batch
-and tickets modules (orch/spec_review.py, orch/spec_review_apply.py,
-orch/spec_review_batch.py, orch/spec_review_tickets.py) act on one round
+(orch/spec.py), the spec-review noun (orch/spec_review.py), its apply verb,
+whole in orch/spec_review_apply.py, and its batch and tickets modules
+(orch/spec_review_batch.py, orch/spec_review_tickets.py) act on one round
 through a Round: they reach every round file - the session files and their
 fetched copies, the lens files, batch.md, tickets.md, view.md, the saved
 answer, fundamental.md, round-complete, settled.md and applied.log - through
