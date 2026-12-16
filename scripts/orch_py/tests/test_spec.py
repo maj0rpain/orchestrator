@@ -1,5 +1,7 @@
 """The spec noun run in-process against the gh adapter's fake on a tmp_path
-store and a FakeGit checkout under tmp_path: the four reads and writes of the
+store and a FakeGit checkout under tmp_path - or, for a handed checkout read
+from another repository's directory, a real one, against a fixture gh: the
+four reads and writes of the
 flow's issue (fetch, update, comment, comments), the pause that stops the
 spec phase's session, the round directory a flow's spec review round works
 in (round-dir) with the round marker a resumed one reads (round), and the
@@ -12,7 +14,8 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, GH_502, flow_state, snapshot, write, write_files)
+from conftest import (AUTOPILOT, GH_502, GITHUB_ORIGIN, flow_state, git_repo, move_elsewhere,
+                      snapshot, write, write_files)
 from orch import audit, spec
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -223,6 +226,22 @@ def test_comment_posts_the_file_on_the_flow_issue_alone(root, seed, capsys, tmp_
     assert capsys.readouterr() == ("", "")
     assert seed.comments_of(14) == [TRICKY]
     assert issue_15(seed) == untouched
+
+
+def test_comment_from_another_directory_posts_on_the_handed_checkout_s_repo(
+        root, fixture_gh, capsys, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to post on.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    flow_state(root, "spec", 14)
+    body = write(tmp_path, "body.md", raw=TRICKY)
+    post = ["issue", "comment", "14", "--body-file", str(body)]
+    fixture_gh.reply(post)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert spec.run(["comment", str(body)], str(root),
+                    env={"PATH": fixture_gh.path()}) == 0
+    assert capsys.readouterr() == ("", "")
+    assert fixture_gh.calls() == [("acme/widgets", "github.com", post)]
 
 
 def test_comments_writes_the_flow_issue_s_comments_without_review_changelogs(

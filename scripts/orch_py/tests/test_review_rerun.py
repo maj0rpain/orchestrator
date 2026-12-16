@@ -1,6 +1,7 @@
 """The review noun's rerun and ci-log verbs, `review rerun <pr>` and `review
 ci-log <pr>`, run in-process through review.run in a FakeGit checkout under
-tmp_path, the gh fake on its store - each call checked by its stdout, stderr,
+tmp_path - or, for a handed checkout read from another repository's
+directory, a real one - the gh fake on its store - each call checked by its stdout, stderr,
 exit code and the reruns it leaves: the cases of the bash review rerun and
 review ci-log sections. Both read the counted checks - the required ones
 where any are reported, else every check - and need no flow. The autopilot

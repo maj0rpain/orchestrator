@@ -1,5 +1,6 @@
-"""The review-pass noun's begin verb, run in-process against FakeGit and the
-gh fake, with the checkout, its state.json, its pass directory and its git
+"""The review-pass noun's begin verb, run in-process against FakeGit - or, for
+a handed checkout read from another repository's directory, a real repository
+- and the gh fake, with the checkout, its state.json, its pass directory and its git
 exclude file under tmp_path, each checked by its stdout, its exit code, its
 `orch:` message and the files it leaves - as the bash review-pass begin it
 replaced answered."""

@@ -1,7 +1,8 @@
 """The status noun: the flow lines of the checkout's own flow, the "No active
 flow" line naming the host's start command, and the listing of every other
 checkout holding a flow and every side checkout. The flow lines run
-in-process against FakeGit and the gh fake; the listing against real
+in-process against FakeGit - or, for a handed checkout read from another
+repository's directory, a real repository - and the gh fake; the listing against real
 repositories under tmp_path, since git's worktree semantics are git's. Every
 expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations

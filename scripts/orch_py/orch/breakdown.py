@@ -276,8 +276,9 @@ def run(
     hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    # The Repo, resolved once and memoised, for every gh call the op makes.
-    pin = RepoPin(env, git) if pin is None else pin
+    # The Repo of the checkout at root, resolved once and memoised, for every
+    # gh call the op makes.
+    pin = RepoPin(env, git.at(root)) if pin is None else pin
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown breakdown op: %s (want %s)" % (op or "<none>", OPS))

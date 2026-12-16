@@ -1,5 +1,6 @@
-"""The redo noun, run in-process in a FakeGit checkout under tmp_path against
-the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
+"""The redo noun, run in-process in a FakeGit checkout under tmp_path - or,
+for a handed checkout read from another repository's directory, a real one -
+against the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
 records - the cases of the deleted bash redo sections. `redo review`: each
 refusal in its guard order, a clean redo and a second one numbering on, the
 retry after a failed PR close, a loop stopped short of its budget, the

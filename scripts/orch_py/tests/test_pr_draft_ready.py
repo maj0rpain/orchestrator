@@ -1,5 +1,6 @@
-"""The pr noun's draft and ready verbs, run in-process against FakeGit and the
-gh fake, with the checkout and its state.json under tmp_path, each checked by
+"""The pr noun's draft and ready verbs, run in-process against FakeGit - or,
+for a handed checkout read from another repository's directory, a real
+repository - and the gh fake, with the checkout and its state.json under tmp_path, each checked by
 its stdout, its `orch:` message, its exit code and the PR's draft flag in the
 store - as the bash pr draft and pr ready answered. pr ready's CI gate is
 the CI module's ci_ready_gate (orch/ci.py)."""

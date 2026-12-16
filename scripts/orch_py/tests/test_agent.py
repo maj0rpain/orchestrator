@@ -1,5 +1,6 @@
-"""The agent noun run in-process on FakeGit and tmp_path: immutable HostSpec
-table, canonical roles and name shapes, scoped config caching, all seven CLI
+"""The agent noun run in-process on FakeGit - or, for a handed checkout read
+from another repository's directory, a real one - and tmp_path: immutable
+HostSpec table, canonical roles and name shapes, scoped config caching, all seven CLI
 verbs (set, show, clear, get, definition, sync, roles), partial-mutation order
 on errors, shared agent_sync_plan, and .junie/agents/ and .agents/agents/
 copy-sync."""

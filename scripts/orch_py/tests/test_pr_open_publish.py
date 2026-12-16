@@ -1,5 +1,6 @@
 """The pr noun's `open` and `publish`, run in-process through pr.run in a
-FakeGit checkout under tmp_path against the gh fake on a tmp_path store - the
+FakeGit checkout under tmp_path - or, for a handed checkout read from another
+repository's directory, a real one - against the gh fake on a tmp_path store - the
 cases of the bash `pr open` and `pr publish` sections: each guard in order,
 the Closes/Refs issue line, the push failure before any create, the create
 failure, the branch record and its warning, the state record failing after

@@ -1815,9 +1815,13 @@ def run(
     cli.main resolved: the real adapters, the process's environment, the
     system clock and its sleep, subprocess.Popen as the process starter and
     orch.wakeup's Wakeup as the signal-safe wait the watch arms, unless a
-    test hands in others."""
+    test hands in others. Every git read runs through the adapter bound at
+    <root> once, here, wherever the process runs: the repo pin, the
+    settings and the checkouts."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    pin = RepoPin(env, git)
-    ap = Autopilot(root, git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep, wakeup)
+    checkout = git.at(root)
+    pin = RepoPin(env, checkout)
+    ap = Autopilot(root, checkout, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
+                   wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

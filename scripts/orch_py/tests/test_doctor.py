@@ -2,7 +2,8 @@
 arguments: its report on stdout - each group under its header, every check's
 ok, warn and FAIL line and its remedies, the skip report and the tally - and
 its exit code. The tools it looks for are stubs on a PATH under tmp_path, the
-checkout a FakeGit, and GitHub the gh fake on its store."""
+checkout a FakeGit - or, for a handed checkout read from another repository's
+directory, a real one - and GitHub the gh fake on its store."""
 from __future__ import annotations
 
 import builtins
