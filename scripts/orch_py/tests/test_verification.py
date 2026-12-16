@@ -314,23 +314,6 @@ def wt(repo, tmp_path):
     return worktree_add(repo, (tmp_path / "wt").resolve(), "-b", "wt")
 
 
-def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
-        repo, side, tmp_path, capsys):
-    side_root, ticket = side
-    own = started(capsys, side_root, tmp_path, gated(tmp_path, "echo side"), at=repo)
-    ticket_run = started(capsys, ticket, tmp_path, gated(tmp_path, "echo ticket"), at=repo)
-    other = started(capsys, repo, tmp_path, gated(tmp_path, "echo main"))
-    finished = started(capsys, side_root, tmp_path, gated(tmp_path, "true", "finish"), at=repo)
-    groups = [group_of(record) for record in (own, ticket_run, other)]
-    (tmp_path / "finish").write_text("")
-    assert until(lambda: (finished / "status").exists())
-
-    code = verify(repo, "stop", str(side_root) + "/")
-
-    assert (code, [gone(group) for group in groups]) == (0, [True, True, False])
-    assert records(repo) == sorted([other.name, finished.name])
-
-
 # A watch interval no test outlasts, so the orphan sweep or a stop, never the
 # runner's own checkout watch, is what stops a run in a removed checkout.
 UNWATCHED = {"ORCH_VERIFICATION_WATCH": "600"}
@@ -358,6 +341,17 @@ def side_stopped(runs):
     worktree's run of side_runs' <runs> are stopped and the main checkout's
     is left."""
     return 0, [True, True, False], [runs[2].name]
+
+
+def test_stop_stops_the_live_runs_of_a_checkout_and_its_ticket_worktrees(
+        repo, side, tmp_path, capsys):
+    runs = side_runs(capsys, repo, side, tmp_path)
+    finished = started(capsys, side[0], tmp_path, gated(tmp_path, "true", "finish"), at=repo)
+    (tmp_path / "finish").write_text("")
+    assert until(lambda: (finished / "status").exists())
+
+    assert stop_outcome(repo, runs, str(side[0]) + "/") == (
+        0, [True, True, False], sorted([runs[2].name, finished.name]))
 
 
 def test_stop_of_a_relative_dot_stops_the_checkout_the_call_runs_in(
