@@ -114,7 +114,6 @@ import orch
 from orch.checkout import main_checkout_or_die, ticket_path
 from orch.common import (
     ORCH_DIR_NAME,
-    config_value_or_die,
     die,
     exit_status,
     file_write_atomic,
@@ -127,6 +126,7 @@ from orch.common import (
     warn,
 )
 from orch.git import Git
+from orch.git_helpers import config_value_or_die
 from orch.liveness import record_alive, record_of, record_pid
 from orch.wait import still_running, wait_block
 
@@ -614,17 +614,19 @@ def checkout_named(git, path: str) -> str:
     except OSError as error:
         die("cannot make %s an absolute path: the working directory cannot be read (%s) - %s"
             % (path, error.strerror, STOP_USAGE))
-    return git.toplevel_at(absolute) or os.path.realpath(absolute)
+    return git.at(absolute).toplevel() or os.path.realpath(absolute)
 
 
 def run(argv: List[str], root: str, git=None,
         env: Optional[Mapping[str, str]] = None) -> int:
     """`orch.sh verification <op> ...` in the checkout root <root> cli.main
     resolved: the real git adapter and the process's environment unless a
-    test hands in others."""
+    test hands in others. Every git read runs through the adapter bound at
+    <root> once, here, wherever the process runs: the store, the ceiling,
+    the tree state and the record's name."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    noun = Verification(git, env, root)
+    noun = Verification(git.at(root), env, root)
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die(USAGE)

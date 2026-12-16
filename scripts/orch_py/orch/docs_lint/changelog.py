@@ -16,11 +16,13 @@ import re
 from collections import Counter
 from typing import List, NamedTuple, Optional, Tuple, Union
 
-from orch.common import SPACE, SPACE_CLASS, file_lines, lines_of, unfenced_lines
+from orch.common import SPACE, file_lines, lines_of
 from orch.docs_lint.checks import Check, Run, nothing
 from orch.docs_lint.markdown import md_section, readable_lines, unread_finding
 from orch.gh import GhFailed, adapter
 from orch.git import Git, GitFailure
+from orch.markdown import unfenced_lines
+from orch.space_class import SPACE_CLASS
 from orch.version_bump import (ANTIGRAVITY_JSON, CHANGELOG, FRAGMENT_NAME, FRAGMENTS, KEEP,
                                PLUGIN_JSON, fragment_problem)
 
@@ -85,7 +87,7 @@ def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, _
     cannot show it - <rev> names no tree git can read, or <path> is listed but
     not shown - the failed read, its finding saying that <what> is
     unchecked."""
-    shown = git.show_at(root, "%s:%s" % (rev, path))
+    shown = git.at(root).show("%s:%s" % (rev, path))
     if not isinstance(shown, GitFailure):
         return shown
     if git.tree_names(rev, path) == []:

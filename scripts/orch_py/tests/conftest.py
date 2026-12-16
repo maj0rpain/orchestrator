@@ -33,8 +33,8 @@ from pathlib import Path
 
 import pytest
 
-from orch import (audit, autopilot, finding_triage, handoff, issue, pr, review, review_pass,
-                  spec_review, ticket_worktree, verification)
+from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, review,
+                  review_pass, spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
 from orch.gh import parse_comments
@@ -254,6 +254,23 @@ def root(tmp_path):
     path = tmp_path.resolve() / "repo"
     path.mkdir()
     return path
+
+
+def move_elsewhere(tmp_path, monkeypatch):
+    """The process moved into <tmp_path>/elsewhere, for a verb handed a
+    checkout root apart from it: a repository of its own, with no origin and
+    an unborn branch recording no base. A test whose setup must run first
+    calls it after that setup: the directory."""
+    path = tmp_path / "elsewhere"
+    git_repo(path)
+    monkeypatch.chdir(path)
+    return path
+
+
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """The process's directory, moved there as move_elsewhere moves it."""
+    return move_elsewhere(tmp_path, monkeypatch)
 
 
 @pytest.fixture
@@ -845,6 +862,21 @@ def origin_main_clone(tmp_path, files):
     return root, first
 
 
+def uat_default_clone(tmp_path):
+    """A clone at <tmp_path>/repo of a bare origin at <tmp_path>/origin.git,
+    on uat with one commit, pushed as origin's uat and fetched, origin/HEAD
+    naming uat - a default branch other than the main a repository with no
+    origin falls back to: the clone's root, resolved."""
+    root = tmp_path.resolve() / "repo"
+    origin_clone(tmp_path / "origin.git", root)
+    run_git(root, "checkout", "-qb", "uat")
+    committed(root, {"uat.txt": "uat\n"}, "uat")
+    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
+    run_git(root, "fetch", "-q", "origin")
+    run_git(root, "remote", "set-head", "origin", "uat")
+    return root
+
+
 def copied_origin(template, tmp_path, *clones):
     """<template>'s bare origin.git and each of its <clones> copied to the
     same relative path under <tmp_path>, each copied clone's origin the
@@ -1023,7 +1055,7 @@ def no_worktrees(root):
     holding no worktrees."""
     git = FakeGit(toplevel=str(root))
     git.seed("worktree_list", answer=[])
-    git.seed("branch_at", str(root), answer=TICKET_PARENT)
+    git.at(str(root)).seed("current_branch", answer=TICKET_PARENT)
     return git
 
 
@@ -1118,6 +1150,17 @@ def hold_flow(path, **state):
     path."""
     state_file = state_json(path)
     return write(state_file.parent, state_file.name, raw=json.dumps(state) + "\n")
+
+
+@pytest.fixture
+def handed_state(monkeypatch):
+    """The Review record module's own flow state read
+    (orch.review_record.flow_state_get_many) made to fail the test when
+    called, so a verb that classifies its review loop is proven to hand over
+    the state it read."""
+    def read(*_):
+        pytest.fail("the Review record module read flow state itself")
+    monkeypatch.setattr("orch.review_record.flow_state_get_many", read)
 
 
 def done_flow(path, slug):
@@ -1225,8 +1268,8 @@ class SideCheckouts:
         path = linked_worktree(self.tmp_path, self.tmp_path / ".orchestrator" / "checkouts" / name,
                                marker)
         self.worktrees.append(Worktree(path, branch))
-        self.git.seed("status_at", path, answer="")
-        self.git.seed("branch_at", path, answer=branch)
+        self.git.at(path).seed("status", answer="")
+        self.git.at(path).seed("current_branch", answer=branch)
         self.tip(branch, sha or sha_of(name))
         return path
 
@@ -1247,14 +1290,15 @@ class VerdictReadCounting(FakeGit):
     """FakeGit counting, at the git adapter's boundary, the reads a side
     checkout's finished verdict can make: record_reads, the config_regexp
     reads over the branch records' keys; base_reads, the config_value reads
-    of the base setting; and branch_ats. <records_unreadable> answers every
-    record read as an unreadable config does, the base setting still read.
-    Any test counting reads of the branch records uses its record_reads."""
+    of the base setting; and branch_reads, the current_branch reads of a
+    checkout bound with at. <records_unreadable> answers every record read as
+    an unreadable config does, the base setting still read. Any test counting
+    reads of the branch records uses its record_reads."""
 
     def __init__(self, *args, records_unreadable=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.records_unreadable = records_unreadable
-        self.record_reads = self.base_reads = self.branch_ats = 0
+        self.record_reads = self.base_reads = self.branch_reads = 0
 
     def config_regexp(self, scope, pattern):
         if re.search(pattern, branch_record_key("any", "base")):
@@ -1267,13 +1311,28 @@ class VerdictReadCounting(FakeGit):
         self.base_reads += key == "orchestrator.base"
         return super().config_value(key)
 
-    def branch_at(self, path):
-        self.branch_ats += 1
-        return super().branch_at(path)
+    def at(self, path):
+        return _BranchReadCounted(super().at(path), self)
 
     def reads(self):
-        """(record reads, base-setting reads, branch_at calls) so far."""
-        return self.record_reads, self.base_reads, self.branch_ats
+        """(record reads, base-setting reads, bound branch reads) so far."""
+        return self.record_reads, self.base_reads, self.branch_reads
+
+
+class _BranchReadCounted:
+    """<bound>, what VerdictReadCounting's at answered, each of its
+    current_branch reads counted in <counting>'s branch_reads."""
+
+    def __init__(self, bound, counting):
+        self._bound = bound
+        self._counting = counting
+
+    def __getattr__(self, name):
+        return getattr(self._bound, name)
+
+    def current_branch(self):
+        self._counting.branch_reads += 1
+        return self._bound.current_branch()
 
 
 def sha_of(name):
@@ -1509,6 +1568,13 @@ def outcome(capsys, call):
         code = died.code
     out, err = capsys.readouterr()
     return (0 if code is None else code), out, err
+
+
+def orch_from_elsewhere(capsys, seed, root, *argv):
+    """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
+    running where the process runs: (exit code, stdout, stderr)."""
+    return outcome(capsys, lambda: branch.run(
+        list(argv), str(root), gh=fake(seed), git=Git(), env={}))
 
 
 def orch_issue(seed, *argv, gh=None, git=None, env=None, pin=None):

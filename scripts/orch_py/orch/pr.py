@@ -66,14 +66,15 @@ from orch.branch_record import branch_record_set
 from orch.checkout import checkout_branch, current_branch_or_die
 from orch.ci import ci_ready_gate
 from orch.common import (canonical_number, die, file_write_atomic, first_line, is_positive_int,
-                         lines_of, plain_number, read_existing_or_die, read_raw, stdout_write,
-                         temp_text_file, unfenced_lines, warn)
+                         lines_of, plain_number, read_existing_or_die, read_raw, stdout_write, warn)
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
 from orch.gh import GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason, label_listed
 from orch.git import Git, git_failed, git_push_reason
+from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
+from orch.temp_file import temp_text_file
 from orch.ticket import require_no_open_tickets
 from orch.trust import trust_filter_prs
 
@@ -127,11 +128,22 @@ class _Run:
     default-branch lookup's carrier (LookupAdapters) - the git adapter, the
     repo pin resolved once, the gh adapter, made at its first call by its
     memoised maker, and the memo of the default branch, asked of GitHub at
-    most once on it - and env, the environment."""
+    most once on it - env, the environment, and handed_gh, the gh adapter a
+    test handed in (None for none), which bound rebuilds the adapters
+    from."""
 
-    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str]) -> None:
+    def __init__(self, adapters: LookupAdapters, env: Mapping[str, str], handed_gh=None) -> None:
         self.adapters = adapters
         self.env = env
+        self.handed_gh = handed_gh
+
+    def bound(self, root: str) -> "_Run":
+        """This command with its git adapter bound at the checkout root
+        <root>, so a verb that reads the checkout there reads every fact of
+        it there, wherever the process runs: the lookup's adapters rebuilt
+        around the bound adapter, the repo pin on it."""
+        adapters = LookupAdapters.of(self.handed_gh, self.git.at(root), self.env)
+        return _Run(adapters, self.env, self.handed_gh)
 
     @property
     def git(self):
@@ -566,7 +578,10 @@ def pr_open(args: List[str], cmd: _Run, root: str) -> None:
     opened from its branch into its base as a draft - the review loop has
     not run yet, so marking it ready is the loop's success condition - and
     recorded in state and on the branch; or, with a PR already recorded,
-    that PR updated (update_pr). Prints the PR's number."""
+    that PR updated (update_pr). Prints the PR's number. Every git read and
+    command runs through the adapter bound at <root> (_Run.bound), wherever
+    the process runs: the base fallback, the push and the branch record."""
+    cmd = cmd.bound(root)
     state_file = flow_state_file(root)
     state = require_state_read(state_file, cmd.env, ("issue", "branch", "base", "pr"), 1)
     if len(args) < 2:
@@ -804,10 +819,11 @@ def pr_read(args: List[str], cmd: _Run, _root: str) -> Optional[int]:
 
 
 def open_pr_draft_flag(cmd: _Run, root: str) -> Optional[Tuple[int, bool]]:
-    """pr draft's and pr ready's shared front: refuses, exit 2, a branch an
-    active flow holds or a state.json that cannot be read, then answers the
-    current branch's open PR number and whether it is a draft; None when the
-    branch has no open PR, as current_open_pr answers."""
+    """pr draft's and pr ready's shared front, on <cmd> bound at <root>:
+    refuses, exit 2, a branch an active flow holds or a state.json that
+    cannot be read, then answers the current branch's open PR number and
+    whether it is a draft; None when the branch has no open PR, as
+    current_open_pr answers."""
     branch = current_branch_or_die(cmd.git, 2)
     try:
         hold = flow_holding_phase(flow_state_file(root), branch, "")
@@ -824,9 +840,12 @@ def open_pr_draft_flag(cmd: _Run, root: str) -> Optional[Tuple[int, bool]]:
 
 
 def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
-    """`pr draft`: the current branch's open PR turned into a draft."""
+    """`pr draft`: the current branch's open PR turned into a draft. Every
+    git read runs through the adapter bound at <root> (_Run.bound), wherever
+    the process runs."""
     if args:
         die("usage: orch.sh pr draft", 2)
+    cmd = cmd.bound(root)
     found = open_pr_draft_flag(cmd, root)
     if found is None:
         return 1
@@ -841,9 +860,11 @@ def pr_draft(args: List[str], cmd: _Run, root: str) -> int:
 
 def pr_ready(args: List[str], cmd: _Run, root: str) -> int:
     """`pr ready`: the current branch's open draft PR marked ready, once the
-    CI gate lets it through."""
+    CI gate lets it through. Every git read runs through the adapter bound
+    at <root> (_Run.bound), wherever the process runs."""
     if args:
         die("usage: orch.sh pr ready", 2)
+    cmd = cmd.bound(root)
     found = open_pr_draft_flag(cmd, root)
     if found is None:
         return 1
@@ -889,5 +910,5 @@ def run(
     verb = VERBS.get(op)
     if verb is None:
         die("unknown pr op: %s (want %s)" % (op or "<none>", OPS))
-    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env), root)
+    code = verb(argv[1:], _Run(LookupAdapters.of(gh, git, env), env, gh), root)
     return 0 if code is None else code

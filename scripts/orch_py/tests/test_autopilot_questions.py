@@ -1,7 +1,8 @@
 """The autopilot noun's question, reply and re-entry verbs - `questions`,
 `reply`, `resume`, `ask`, `answer` and `reenter` - run in-process through
-autopilot.run in a FakeGit checkout under tmp_path, against the gh fake on a
-tmp_path store: their output, comments, labels, claims, messages and exit
+autopilot.run in a FakeGit checkout under tmp_path - or, for a handed
+checkout read from another repository's directory, a real one - against the
+gh fake on a tmp_path store: their output, comments, labels, claims, messages and exit
 codes. Ported from the bash autopilot sections that held them - autopilot
 ask and answer, autopilot reenter, autopilot questions, reply and resume,
 the phase argument, answer on a truncated state.json, the label casing,
@@ -12,10 +13,11 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, hold_flow, marker_of,
-                      orch_autopilot, snapshot)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, flow_state, git_repo, hold_flow, marker_of,
+                      move_elsewhere, orch_autopilot, run_git, snapshot)
+from orch import autopilot
 from orch.repo import REPO_REMEDY
-from test_autopilot import checkout
+from test_autopilot import ORIGIN, checkout
 
 QUESTION = "1. Keep it? Recommended: yes\n\nReply like `1: A`.\n"
 REPLY_FORMAT = ("Reply in one comment like `1: A, 2: recommended, 3: <free text>`"
@@ -66,6 +68,20 @@ def test_ask_mentions_the_handle_setting_when_one_is_set(root, seed, tmp_path, a
 
     assert orch_autopilot(seed, git, AUTOPILOT, "ask", "spec",
                           text_file(tmp_path, "q.md", "Q\n")) == 0
+    assert seed.comments_of(7)[0].split("\n")[1] == "@maintainer"
+
+
+def test_ask_from_another_directory_reads_the_handed_checkout_s_handle_and_repo(
+        root, seed, tmp_path, monkeypatch, asking):
+    # The process's repository has no origin and no handle set, so no repo to
+    # post on and no handle to mention.
+    git_repo(root, ORIGIN)
+    run_git(root, "config", "orchestrator.autopilot.handle", "maintainer")
+    q = text_file(tmp_path, "q.md", "Q\n")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert autopilot.run(["ask", "spec", q], str(root),
+                         env=dict(AUTOPILOT, ORCH_GH_FAKE_STORE=str(seed.store))) == 0
     assert seed.comments_of(7)[0].split("\n")[1] == "@maintainer"
 
 

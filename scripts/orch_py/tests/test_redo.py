@@ -1,5 +1,6 @@
-"""The redo noun, run in-process in a FakeGit checkout under tmp_path against
-the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
+"""The redo noun, run in-process in a FakeGit checkout under tmp_path - or,
+for a handed checkout read from another repository's directory, a real one -
+against the gh fake on a tmp_path store, with tmp_path flow state, handoffs and review
 records - the cases of the deleted bash redo sections. `redo review`: each
 refusal in its guard order, a clean redo and a second one numbering on, the
 retry after a failed PR close, a loop stopped short of its budget, the
@@ -19,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, declined_push,
-                      died_of, fake, files_under, hold_flow, record, snapshot, state_json,
-                      write)
+from conftest import (ARCHIVE_STAMP, AUTOPILOT, CLAUDE, GH_502, PINNED_CLOCK, committed,
+                      declined_push, died_of, fake, files_under, hold_flow, origin_clone, record,
+                      run_git, snapshot, state_json, write)
 from orch import redo
-from orch.git import FakeGit, GitFailure, Worktree
+from orch.git import FakeGit, Git, GitFailure, Worktree
 
 ISSUE, SLUG, PR = 21, "redotest", 30
 BRANCH = "orch/21-redotest"
@@ -142,6 +143,20 @@ STRANDED = ("orch: ticket worktrees are left under {root} - a redo would strand 
             " remove 4)\n     Remove each with orch.sh ticket-worktree remove <n> first.\n")
 
 
+def test_redo_review_from_another_directory_retires_the_handed_checkout_s_branch(
+        tmp_path, root, seed, capsys, elsewhere):
+    # The process's repository has no flow branch to retire.
+    origin_clone(tmp_path / "origin.git", root)
+    run_git(root, "checkout", "-qb", BRANCH)
+    committed(root, {"a.txt": "a\n"}, "one")
+    reviewing(root, seed)
+    record(root, 5, *STOPPED)
+
+    assert redo.run(["review"], str(root), gh=fake(seed), git=Git(), env=CLAUDE,
+                    clock=lambda: PINNED_CLOCK) == 0
+    assert run_git(root, "branch", "--format=%(refname:short)") == redone(1)
+
+
 def test_redo_review_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
     git = checkout(root)
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (1, "", NO_FLOW)
@@ -172,8 +187,7 @@ NEXT = {"claude": "/orchestrator:next",
     ("claude", 5, 5, (), "the review loop's last iteration (5) has no recorded terminal state - the"
                          " session looks interrupted, not stopped. Resume it with {next}; redo"
                          " only runs once a loop actually ends."),
-    ("claude", 1, 1, ("ready",), "review_terminal_state answered something redo does not know:"
-                                 " ready"),
+    ("claude", 1, 1, ("ready",), "review_terminal answered something redo does not know: ready"),
 ], ids=["none", "pending-junie", "interrupted", "ready"])
 def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
         root, seed, store, capsys, host, iteration, budget, records, message):
@@ -196,6 +210,20 @@ def test_redo_review_refuses_a_malformed_record_quoting_the_rewrite_to_make(
 
     assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review")) == (
         1, "", "orch: the review loop's last iteration (5) has a malformed terminal state -"
+               " rewrite the first line of %s in the shape below; redo only runs once a loop"
+               " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
+               " separator (-, –, —, :) or on the lines below\n" % path)
+    assert untouched(root, store) == before
+
+
+def test_redo_review_mid_redo_refuses_a_malformed_retired_record_naming_it(
+        root, seed, store, capsys, handed_state):
+    reviewing(root, seed, iteration=1, budget=1, branch=redone(1), redo_count=1)
+    path = record(root, 1, "## Terminal state", "Stop", "CI failed twice.", under="pre-redo-1")
+    before = untouched(root, store)
+
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, redone(1)), "review")) == (
+        1, "", "orch: the review loop's last iteration (1) has a malformed terminal state -"
                " rewrite the first line of %s in the shape below; redo only runs once a loop"
                " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
                " separator (-, –, —, :) or on the lines below\n" % path)
@@ -574,6 +602,19 @@ def test_new_issue_retires_a_branch_with_no_pr_under_the_old_issue_s_name(
     assert git.branch_exists(redone(1))
     assert seed.state_of(ISSUE) == "CLOSED"
     assert [state_of(root)[k] for k in ("issue", "redo_count")] == [None, 1]
+
+
+def test_redo_spec_from_another_directory_retires_the_handed_checkout_s_branch(
+        tmp_path, root, seed, capsys, elsewhere):
+    # The process's repository has no flow branch to retire.
+    origin_clone(tmp_path / "origin.git", root)
+    run_git(root, "checkout", "-qb", BRANCH)
+    committed(root, {"a.txt": "a\n"}, "one")
+    implementing(root, seed, issue=ISSUE, branch=BRANCH)
+
+    assert redo.run(["spec"], str(root), gh=fake(seed), git=Git(), env=CLAUDE,
+                    clock=lambda: PINNED_CLOCK) == 0
+    assert run_git(root, "branch", "--format=%(refname:short)") == redone(1)
 
 
 def test_redo_spec_with_no_branch_retires_nothing(root, seed, store, capsys):

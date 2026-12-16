@@ -37,8 +37,8 @@ from typing import List, Mapping, Optional
 from orch.base import LookupAdapters, recorded_base_into
 from orch.checkout import current_branch_or_die
 from orch import comments
-from orch.common import (ORCH_DIR_NAME, canonical_number, die, exclude_orch_dirs, mkdir_p_or_die,
-                         plain_number, read_existing_or_die)
+from orch.common import (ORCH_DIR_NAME, canonical_number, die, mkdir_p_or_die, plain_number,
+                         read_existing_or_die)
 from orch.flow_state import (
     STATE_UNREADABLE_MSG,
     StateUnreadable,
@@ -47,6 +47,7 @@ from orch.flow_state import (
 )
 from orch.gh import gh_or_die
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import section_count
 from orch.host import flow_cmd
 from orch.known_items import known_items_write, section_entries_append, text_entries_append
@@ -101,8 +102,8 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
     """`review-pass begin <issue>`: prints the next numbered report prefix,
     <root>/.orchestrator/review-pass/<branch>/iteration-NN, making the
     directory, unless the current branch is its own base - read through the
-    lookup's adapters <adapters> - or an active flow holds the branch or
-    <issue>."""
+    lookup's adapters <adapters>, their git adapter bound at <root> - or an
+    active flow holds the branch or <issue>."""
     if len(argv) != 1:
         die("usage: orch.sh review-pass begin <issue>")
     issue = argv[0]
@@ -195,7 +196,9 @@ def run(
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
-    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "known-items":
-        return known_items(argv[1:], adapters.gh(), git)
-    return begin(argv[1:], adapters, env, root)
+        return known_items(argv[1:], LookupAdapters.of(gh, git, env, pin).gh(), git)
+    # begin reads the checkout at root - its branch, base and exclude file -
+    # beside the flow there: through the adapter bound at root once, wherever
+    # the process runs.
+    return begin(argv[1:], LookupAdapters.of(gh, git.at(root), env, pin), env, root)

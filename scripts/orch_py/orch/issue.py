@@ -25,11 +25,9 @@ from orch.common import (
     comment_text_or_die,
     die,
     file_write_atomic,
-    jq_tostring,
     list_join,
     plain_number,
     state_word,
-    temp_text_file,
     trim,
     warn,
 )
@@ -45,7 +43,9 @@ from orch.gh import (
 )
 from orch.git import Git
 from orch.host import finding_triage_cmd
+from orch.jq import jq_tostring
 from orch.repo import REPO_REMEDY
+from orch.temp_file import temp_text_file
 from orch.triage_labels import TRIAGE_ROLES, TriageLabels
 
 # The verbs, each an Issue method of its name: the dispatch table, in the

@@ -16,8 +16,9 @@ from typing import NamedTuple
 import pytest
 
 from conftest import (base_sha_of, commit_of, committed, copied_origin,
-                      exclude_orchestrator, fake, git_identity, git_of, hold_flow, maintenance_off,
-                      origin_main_clone, outcome, record_base, run_git, state_json, tip)
+                      exclude_orchestrator, fake, git_identity, git_of, hold_flow,
+                      maintenance_off, orch_from_elsewhere, origin_main_clone, outcome,
+                      record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record
 from orch.git import FakeGit, Git
@@ -583,6 +584,95 @@ def test_an_unreadable_state_json_is_refused(repo, seed, capsys):
         1, "", "orch: state.json cannot be read - run orch.sh doctor --flow\n")
 
 
+# --- from another process directory ----------------------------------------------------
+
+
+def test_a_sync_from_another_directory_merges_origin_s_tip_into_the_handed_checkout(
+        repo, seed, capsys, elsewhere):
+    before = commit_of(repo.root)
+    new_tip = advance(repo, "elsewhere.txt", "elsewhere\n")
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (0, synced(FLOW, new_tip), "")
+    assert (commit_of(repo.root, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == (before, new_tip)
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (new_tip, new_tip)
+
+
+def test_finish_from_another_directory_records_the_handed_checkout_s_merge_and_pushes_it(
+        repo, seed, capsys, elsewhere):
+    merge, theirs = resolved(capsys, repo, seed)
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
+        0, synced(FLOW, theirs), "")
+    assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
+    assert origin_tip(repo, FLOW) == merge
+
+
+def test_a_held_flow_recording_no_base_syncs_from_another_directory_with_the_checkout_s_default(
+        repo, seed, capsys, elsewhere):
+    # The handed checkout's origin/HEAD names uat; the process's repository
+    # has no origin, so its own default branch would be main.
+    uat_tip = uat_apart(repo)
+    run_git(repo.root, "fetch", "-q", "origin")
+    run_git(repo.root, "remote", "set-head", "origin", "uat")
+    hold_flow(repo.root, slug="bsync", issue=11, phase="implement", base="", branch=FLOW,
+              base_sha="")
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (
+        0, "%s synced with origin/uat at %s\n" % (FLOW, uat_tip), "")
+    assert commit_of(repo.root, "HEAD^2") == uat_tip
+
+
+def test_a_dirty_handed_checkout_is_refused_from_another_directory(
+        repo, seed, capsys, elsewhere):
+    before = commit_of(repo.root)
+    advance(repo, "refused.txt", "refused\n")
+    (repo.root / "a.txt").write_text("dirty\n")
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
+        "orch: the working tree is dirty - commit or discard its changes first; nothing was"
+        " synced\n"))
+    assert commit_of(repo.root) == before
+
+
+@pytest.mark.parametrize("argv,refusal", [((), MERGING), (("--finish",), FINISH_MERGING)],
+                         ids=["plain", "finish"])
+def test_a_merge_in_progress_in_the_handed_checkout_is_refused_from_another_directory(
+        repo, seed, capsys, elsewhere, argv, refusal):
+    run_git(repo.root, "checkout", "-q", "-b", "other", "refs/remotes/origin/main")
+    committed(repo.root, {"other.txt": "other\n"}, "other side")
+    run_git(repo.root, "checkout", "-q", FLOW)
+    committed(repo.root, {"other.txt": "mine\n"}, "mine")
+    git_of(repo.root, "merge", "-q", "--no-edit", "refs/heads/other")
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", *argv) == (1, "", refusal)
+    assert merging(repo.root)
+
+
+def test_a_conflict_from_another_directory_leaves_the_merge_in_progress_in_the_handed_checkout(
+        repo, seed, capsys, elsewhere):
+    committed(repo.root, {"clash.txt": "ours\n"}, "clash: ours")
+    before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
+    advance(repo, "clash.txt", "theirs\n")
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (3, "", CONFLICT)
+    assert merging(repo.root)
+    assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
+
+
+def test_finish_from_another_directory_refuses_the_handed_checkout_s_stale_origin_base(
+        repo, seed, capsys, elsewhere):
+    # The merge took origin's main at theirs; the checkout's origin/main is
+    # wound back before it, so the merge's second parent is not on it.
+    _, theirs = resolved(capsys, repo, seed)
+    run_git(repo.root, "update-ref", "refs/remotes/origin/main", theirs + "^")
+    sha_before = base_sha_of(repo.root, FLOW)
+
+    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (1, "", (
+        "orch: the second parent of the newest merge on %s is not on origin/main - nothing to"
+        " finish; nothing was synced\n" % FLOW))
+    assert base_sha_of(repo.root, FLOW) == sha_before
+
+
 # --- an unreadable git config ----------------------------------------------------------
 
 
@@ -595,9 +685,9 @@ class RecordingGit(FakeGit):
         super().__init__(**config)
         self.sent = []
 
-    def merge_no_edit_at(self, path, ref):
+    def merge_no_edit(self, ref):
         self.sent.append(("merge", ref))
-        return super().merge_no_edit_at(path, ref)
+        return super().merge_no_edit(ref)
 
     def push(self, remote, refspec):
         self.sent.append(("push", remote, refspec))
@@ -613,13 +703,14 @@ def ready_to_sync(root, branch):
         "branch.%s.orchestrator-base-sha" % branch: "b0",
         "branch.%s.remote" % branch: "origin",
         "branch.%s.merge" % branch: "refs/heads/" + branch})
-    git.seed("current_branch", answer=branch)
-    git.seed("merge_in_progress_at", str(root), answer=False)
-    git.seed("status_at", str(root), answer="")
-    git.seed("fetch_branch_at", str(root), "main", answer=None)
-    git.seed("resolve_commit", "refs/remotes/origin/main", answer="t1")
-    git.seed("merge_no_edit_at", str(root), "refs/remotes/origin/main", answer=None)
-    git.seed("push", "origin", "refs/heads/%s:refs/heads/%s" % (branch, branch), answer=None)
+    at_root = git.at(str(root))
+    at_root.seed("current_branch", answer=branch)
+    at_root.seed("merge_in_progress", answer=False)
+    at_root.seed("status", answer="")
+    at_root.seed("fetch_branch", "main", answer=None)
+    at_root.seed("resolve_commit", "refs/remotes/origin/main", answer="t1")
+    at_root.seed("merge_no_edit", "refs/remotes/origin/main", answer=None)
+    at_root.seed("push", "origin", "refs/heads/%s:refs/heads/%s" % (branch, branch), answer=None)
     return git
 
 

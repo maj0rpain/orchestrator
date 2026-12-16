@@ -351,8 +351,8 @@ def _write_marker(marker: str) -> Optional[core.Result]:
 def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     """The root of the repository the payload's cwd is in, by the git <env>
     names, or None outside any, or when git cannot start, or with no cwd (an
-    agy payload with none), which `git -C ""` would read as the hook's own
-    directory: nothing is sent."""
+    agy payload with none), which an adapter bound at "" would read as the
+    hook's own directory: nothing is sent."""
     if not payload.cwd:
         return None
     # Imported only here, as the repo root is looked up only once there is a
@@ -360,7 +360,7 @@ def _repo_root(payload: core.Payload, env: Mapping[str, str]) -> Optional[str]:
     from orch.git import Git
 
     try:
-        return Git(env=env).toplevel_at(payload.cwd)
+        return Git(env=env).at(payload.cwd).toplevel()
     except OSError:
         return None
 

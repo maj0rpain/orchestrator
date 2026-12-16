@@ -1,5 +1,6 @@
-"""The pr noun's draft and ready verbs, run in-process against FakeGit and the
-gh fake, with the checkout and its state.json under tmp_path, each checked by
+"""The pr noun's draft and ready verbs, run in-process against FakeGit - or,
+for a handed checkout read from another repository's directory, a real
+repository - and the gh fake, with the checkout and its state.json under tmp_path, each checked by
 its stdout, its `orch:` message, its exit code and the PR's draft flag in the
 store - as the bash pr draft and pr ready answered. pr ready's CI gate is
 the CI module's ci_ready_gate (orch/ci.py)."""
@@ -7,10 +8,12 @@ from __future__ import annotations
 
 import pytest
 
+from orch import pr
 from orch.flow_state import STATE_UNREADABLE_MSG
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.repo import REPO_REMEDY
-from conftest import GH_502, GITHUB_ORIGIN, CLAUDE, hold_flow, orch_pr, snapshot, write
+from conftest import (GH_502, GITHUB_ORIGIN, CLAUDE, fake, git_repo, hold_flow, orch_pr, outcome,
+                      run_git, snapshot, write)
 
 BRANCH = "quick/12-foo"
 ACTIVE = pytest.mark.parametrize("phase", ["spec", "implement", "review"])
@@ -102,6 +105,23 @@ def test_a_failed_promotion_exits_2_with_gh_s_reason(seed, git, mine, capsys):
         "", "orch: gh could not mark PR #57 ready: HTTP 403: Resource not accessible by"
         " integration\n")
     assert seed.draft_of(57)
+
+
+@pytest.mark.parametrize("op, draft, said", [
+    ("draft", False, "PR #57 is now a draft\n"),
+    ("ready", True, "PR #57 is now ready\n"),
+])
+def test_draft_and_ready_from_another_directory_read_the_handed_checkout_s_branch(
+        seed, root, mine, capsys, elsewhere, op, draft, said):
+    # The process's repository is on another branch, with no PR open from it.
+    git_repo(root, origin=GITHUB_ORIGIN)
+    run_git(root, "checkout", "-qb", BRANCH)
+    if draft:
+        seed.pr_draft(mine)
+
+    assert outcome(capsys, lambda: pr.run([op], str(root), gh=fake(seed), git=Git(),
+                                          env=CLAUDE)) == (0, said, "")
+    assert seed.draft_of(mine) is not draft
 
 
 # --- pr ready's CI gate: one look at the counted checks ----------------------

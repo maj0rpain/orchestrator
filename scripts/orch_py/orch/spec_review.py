@@ -56,6 +56,7 @@ from orch.gh import adapter_of
 from orch.git import Git
 from orch.handoff import handoff_store
 from orch.host import flow_cmd
+from orch.repo import RepoPin
 from orch.root import working_directory
 from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violations, lens_known,
                                     lens_state_line, validate)
@@ -550,12 +551,15 @@ def run(
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown spec-review op: %s (want %s)" % (op or "<none>", OPS))
-    # The gh adapter, made at the first GitHub call: apply's refusals before
-    # it make none, and prompt makes one only for the Fidelity lens, the one
-    # whose plan handoff may be read from a comment.
+    # The git adapter bound at root once, wherever the process runs, and the
+    # gh adapter on the pin of its repo, made at the first GitHub call:
+    # apply's refusals before it make none, and prompt makes one only for the
+    # Fidelity lens, the one whose plan handoff may be read from a comment.
+    checkout = git.at(root)
+    pin = RepoPin(env, checkout) if pin is None else pin
     gh_of = adapter_of(gh, env, pin=pin)
     if op == "apply":
-        return spec_review_apply.apply(argv[1:], gh_of, git, env, root)
+        return spec_review_apply.apply(argv[1:], gh_of, checkout, env, root)
     if op == "check":
         return check(argv[1:], env)
     if op == "wait":

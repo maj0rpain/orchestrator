@@ -15,12 +15,13 @@ import re
 from typing import List
 
 from orch import cli
-from orch.common import SPACE_CLASS, file_lines
+from orch.common import file_lines
 from orch.docs_lint.markdown import (command_files, file_text, flat_text, matching_lines,
                                      md_section, readable_lines, relative,
                                      skill_and_agent_top_files, skill_and_agent_tree_files,
                                      text_lines, unread_finding, walked_files)
 from orch.docs_lint.orch_sh import USES_ORCH
+from orch.space_class import SPACE_CLASS
 
 # --- commands (#127) ----------------------------------------------------------
 

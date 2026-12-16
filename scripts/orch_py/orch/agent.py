@@ -23,10 +23,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
-    config_scope_read_or_die,
     die,
-    exclude_line,
-    frontmatter_end,
     lines_of,
     lines_print,
     mkdir_p_or_die,
@@ -36,7 +33,9 @@ from orch.common import (
     warn,
 )
 from orch.git import Git
+from orch.git_helpers import config_scope_read_or_die, exclude_line
 from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
+from orch.markdown import frontmatter_end
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"
@@ -1033,14 +1032,16 @@ def run(
         die("unknown agent op: %s (want %s)" % (op or "<none>", OPS))
     if op == "roles":
         return _roles(argv[1:])
-    cache = ConfigCache(git)
     if op == "show":
-        return _show(argv[1:], cache)
+        return _show(argv[1:], ConfigCache(git))
     if op == "get":
-        return _get(argv[1:], cache)
-    context = sync_context(cache, root, plugin_root)
+        return _get(argv[1:], ConfigCache(git))
+    # The sync context works in the checkout at root - its agent copies,
+    # its exclude file and the settings they are synced from: through the
+    # adapter bound at root once, wherever the process runs.
+    context = sync_context(ConfigCache(git.at(root)), root, plugin_root)
     if op == "definition":
-        return _definition(argv[1:], cache, context.plugin_root)
+        return _definition(argv[1:], context.cache, context.plugin_root)
     if op == "set":
         return _set(argv[1:], context)
     if op == "clear":

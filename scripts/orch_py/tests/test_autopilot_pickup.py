@@ -45,11 +45,12 @@ class Picker(Ticker):
         path."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = Path(self.main) / "git-dir" / "worktrees" / name
-        self.git.seed("fetch_branch_at", self.main, "main", answer=None)
-        self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/main",
-                      answer=None)
-        self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
+        main = self.git.at(self.main)
+        main.seed("fetch_branch", "main", answer=None)
+        main.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
+        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
+        (gitdir / "HEAD").write_text("ref: refs/heads/main\n")
         return path
 
     def issue(self, n, title, *labels):
@@ -429,7 +430,7 @@ def test_a_failed_title_read_is_a_failed_side_checkout_add(p):
 def test_a_failed_side_checkout_add_is_a_failure_its_report_on_the_tick_s_stderr(p, capsys):
     p.seed.issue(8, "open", *READY_SPEC)
     p.seed.title(8, "Blocked add")
-    p.git.seed("fetch_branch_at", p.main, "main", answer=GitFailure(1, ""))
+    p.git.at(p.main).seed("fetch_branch", "main", answer=GitFailure(1, ""))
 
     assert p.tick() == 0
     comment = p.seed.comments_of(8)[-1]

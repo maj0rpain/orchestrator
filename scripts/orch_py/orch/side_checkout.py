@@ -36,12 +36,13 @@ from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, chec
                            main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
                            side_checkout_marker)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
-                         exclude_orch_dirs, file_write_atomic, first_line, mkdir_p_or_die,
-                         normalize_slug, plain_number, read_text, require_clean_tree, state_word,
-                         stdout_write, subshell, tree_status, warn)
+                         file_write_atomic, first_line, mkdir_p_or_die, plain_number, read_text,
+                         state_word, stdout_write, subshell, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
 from orch.git import Git, git_failed
+from orch.git_helpers import exclude_orch_dirs, require_clean_tree, tree_status
+from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
@@ -420,7 +421,7 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     inside <path>, tells the human to close the session. A refusal, naming
     the first line of git's stderr, dies under the `die` <policy>; under
     `warn` it warns and gives False."""
-    refused = git.worktree_remove(main_root, path)
+    refused = git.at(main_root).worktree_remove(path)
     if refused is not None:
         reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
@@ -734,16 +735,16 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         if os.path.exists(path):
             die("side checkout %s already exists" % path)
         exclude_orch_dirs(git)
-        if git_failed(git.fetch_branch_at(main_root, base)):
+        main = git.at(main_root)
+        if git_failed(main.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
-        if git_failed(git.worktree_add_detached_at(main_root, path,
-                                                   "refs/remotes/origin/" + base)):
+        if git_failed(main.worktree_add_detached(path, "refs/remotes/origin/" + base)):
             die("could not add side checkout " + path)
-        gitdir = git.absolute_git_dir_at(path)
+        gitdir = git.at(path).absolute_git_dir()
         if gitdir is None or not _marker_written(gitdir, issue):
             # A freshly added worktree holds nothing of anyone's, so no force
             # is needed.
-            git.worktree_remove(main_root, path)
+            main.worktree_remove(path)
             die("could not write the side-checkout marker - removed %s again" % path)
     stdout_write(path + "\n")
     return path
@@ -821,7 +822,7 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
     slug = normalize_slug(argv[0])
     main_root = main_checkout_or_die(git)
     path = "%s/%s" % (side_checkouts_dir(main_root), slug)
-    if git.toplevel_at(path) != path:
+    if git.at(path).toplevel() != path:
         die("no side checkout %s at %s" % (slug, path))
     if side_checkout_marker(git, path) is None:
         die("%s carries no side-checkout marker - it is not the plugin's to remove, so it is left"

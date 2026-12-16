@@ -39,9 +39,10 @@ import re
 from typing import List, Mapping, NamedTuple, Optional, Sequence
 
 from orch import docker as docker_adapter
-from orch.common import SPACE_CLASS, die, read_raw, stdout_write, subshell, warn
+from orch.common import die, read_raw, stdout_write, subshell, warn
 from orch.docker import Compose, compose_of
 from orch.git import Git
+from orch.space_class import SPACE_CLASS
 
 # The busy probe, run by plain sh inside the container so that it works against
 # an image built before this script existed: one "<issue> <phase>" line per
@@ -309,10 +310,10 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     if engine is None:
         die("docker info failed; is Docker running?")
     stdout_write("engine: %s\n" % engine)
-    git = Git(env=env)
-    commit = git.short_head_at(root) or "unknown"
+    checkout = Git(env=env).at(root)
+    commit = checkout.short_head() or "unknown"
     baked = "orchestrator %s @ %s" % (plugin_version(root) or "unknown", commit)
-    status = git.status_at(root)
+    status = checkout.status()
     if isinstance(status, str) and status:
         warn("warning: the checkout has uncommitted changes; the build uses the working tree")
     docker_dir = os.path.join(root, "docker")

@@ -25,7 +25,10 @@ branch.<ticket branch>.orchestrator-ticket-parent.
 run(argv, root) takes the arguments after `ticket-worktree`, as orch.sh hands
 them on, and returns the exit code; every error dies through orch.common.die. A
 git command whose stderr bash let through hands it on here too, before the
-`orch:` line, through orch.git's git_failed.
+`orch:` line, through orch.git's git_failed. add, list and remove, which
+read the checkout at root, each bind the git adapter there once, at their
+start, so they read one checkout from one place whatever directory the
+process runs in.
 """
 from __future__ import annotations
 
@@ -38,9 +41,9 @@ from orch.branch_record import branch_record, branch_record_set
 from orch.checkout import (checkout_branch, current_branch_or_die, discard_work_in,
                            rebase_in_progress, ticket_worktrees_dir, ticket_worktrees_under,
                            worktree_list_or_die)
-from orch.common import (die, exclude_orch_dirs, lines_print, plain_positive_number,
-                         require_clean_tree, stdout_write, warn)
+from orch.common import die, lines_print, plain_positive_number, stdout_write, warn
 from orch.git import Git, git_failed
+from orch.git_helpers import exclude_orch_dirs, require_clean_tree
 
 # The worktree states ticket_facts reads, one word each: a worktree sits at
 # the path; git's record names the path and nothing is there; git's record
@@ -97,7 +100,7 @@ def ticket_facts(git, root: str, n: str) -> TicketFacts:
     worktrees = worktree_list_or_die(git)
     entry = next((worktree for worktree in worktrees if worktree.path == path), None)
     state, wt_branch = NONE, ""
-    if git.toplevel_at(path) == path:
+    if git.at(path).toplevel() == path:
         state = WORKTREE
         wt_branch = (entry.branch or "") if entry is not None else ""
     elif entry is not None:
@@ -161,28 +164,30 @@ def add(args: List[str], git, root: str) -> None:
     records the forked-from branch on it, checks it out at
     .orchestrator/worktrees/t<n> under <root> and prints the path. The
     exclude entry is written before the branch exists; anything failing
-    after that takes the worktree and the branch back out before dying."""
+    after that takes the worktree and the branch back out before dying. Every
+    read and command runs through the adapter bound at <root>."""
     if len(args) != 1:
         die("usage: orch.sh ticket-worktree add <n>")
     n = ticket_worktree_number(args[0])
-    facts = ticket_facts(git, root, n)
-    ticket_facts_require_parent(git, facts)
+    checkout = git.at(root)
+    facts = ticket_facts(checkout, root, n)
+    ticket_facts_require_parent(checkout, facts)
     path, own_branch = facts.path, facts.own_branch
     if os.path.exists(path):
         die("ticket worktree %s already exists" % path)
     if facts.own_exists:
         die("branch %s already exists" % own_branch)
-    exclude_orch_dirs(git)
-    if git_failed(git.branch_create(own_branch, "refs/heads/" + facts.parent)):
+    exclude_orch_dirs(checkout)
+    if git_failed(checkout.branch_create(own_branch, "refs/heads/" + facts.parent)):
         die("could not create branch %s" % own_branch)
-    if git_failed(git.worktree_add(path, own_branch)) \
-            or git_failed(branch_record_set(git, own_branch, ticket_parent=facts.parent)):
+    if git_failed(checkout.worktree_add(path, own_branch)) \
+            or git_failed(branch_record_set(checkout, own_branch, ticket_parent=facts.parent)):
         # A freshly added worktree holds nothing of anyone's, so no force is
         # needed to take it back out; -D deletes the branch's config section
         # too. Both run silenced, as bash's 2>/dev/null.
         if os.path.exists(path):
-            git.worktree_remove(root, path)
-        git.branch_delete(own_branch)
+            checkout.worktree_remove(path)
+        checkout.branch_delete(own_branch)
         die("could not add ticket worktree %s - removed branch %s again" % (path, own_branch))
     stdout_write(path + "\n")
 
@@ -222,7 +227,7 @@ def ticket_worktree_teardown(git, facts: TicketFacts, unmerged: bool = False,
         if discard:
             discard_work_in(git, path, "ticket #" + facts.n)
         if unmerged and rebase_in_progress(git, path) \
-                and git_failed(git.rebase_abort_at(path)):
+                and git_failed(git.at(path).rebase_abort()):
             die("could not abort the rebase in progress in ticket worktree %s" % path)
         require_clean_tree(git, path, "ticket worktree %s is dirty - commit or discard its"
                                       " changes first; it is never removed with force" % path)
@@ -230,7 +235,7 @@ def ticket_worktree_teardown(git, facts: TicketFacts, unmerged: bool = False,
         die("no ticket worktree or branch for ticket %s at %s" % (facts.n, path))
     if not unmerged:
         ticket_branch_merged_or_die(git, facts.own_branch, "discard it")
-    if facts.worktree != NONE and git_failed(git.worktree_remove(facts.root, path)):
+    if facts.worktree != NONE and git_failed(git.at(facts.root).worktree_remove(path)):
         warn("could not remove ticket worktree %s" % path)
         return TICKET_TEARDOWN_WORKTREE_FAILED
     if facts.own_exists and git_failed(git.branch_delete(facts.own_branch)):
@@ -248,10 +253,11 @@ def _listing(git, root: str) -> None:
 def list_(args: List[str], git, root: str) -> None:
     """Prints <n> <path> for every ticket worktree under this checkout's
     .orchestrator/worktrees/, and nothing else: another checkout's ticket
-    worktrees are that checkout's business."""
+    worktrees are that checkout's business. The worktree list is read
+    through the adapter bound at <root>."""
     if args:
         die("usage: orch.sh ticket-worktree list")
-    _listing(git, root)
+    _listing(git.at(root), root)
 
 
 def ticket_unmerged_args(args: List[str], usage: str) -> Tuple[str, bool]:
@@ -278,16 +284,18 @@ REMOVE_USAGE = "usage: orch.sh ticket-worktree remove <n> [--unmerged]"
 def remove(args: List[str], git, root: str) -> None:
     """Removes ticket <n>'s worktree and deletes its branch, never with
     force: argument parsing over ticket_worktree_teardown, dying when there
-    is no worktree and exiting 1 when either removal step fails."""
+    is no worktree and exiting 1 when either removal step fails. Every read
+    and command runs through the adapter bound at <root>."""
     n, unmerged = ticket_unmerged_args(args, REMOVE_USAGE)
+    checkout = git.at(root)
     # Only that a worktree or git's record of one exists is required here:
     # its branch cannot be read, while a rebase leaves HEAD detached, until
     # the teardown has aborted the rebase. A record with something else at
     # its path is the teardown's refusal to make.
     n = ticket_worktree_number(n)
-    facts = ticket_facts(git, root, n)
+    facts = ticket_facts(checkout, root, n)
     ticket_facts_require_worktree(facts, WORKTREE, GONE, OCCUPIED)
-    if ticket_worktree_teardown(git, facts, unmerged=unmerged) != 0:
+    if ticket_worktree_teardown(checkout, facts, unmerged=unmerged) != 0:
         sys.exit(1)
 
 

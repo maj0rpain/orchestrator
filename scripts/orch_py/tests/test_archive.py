@@ -2,15 +2,16 @@
 refused while a ticket worktree is left; in a side checkout it is archived
 into the main checkout's archive and then the worktree is removed, a refused
 removal kept and warned of with exit 0 (ADR-0037). Run in-process from the
-checkout, against real repositories under tmp_path, since git's worktree
-semantics are git's; only the failed checkout read runs against FakeGit.
+checkout - or, for a handed checkout, from another repository's directory -
+against real repositories under tmp_path, since git's worktree semantics are
+git's; only the failed checkout read runs against FakeGit.
 Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, died_of, done_flow,
-                      refuse, run_git, side_checkout, worktree_add)
+                      move_elsewhere, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.git import FakeGit, Git
 
@@ -39,6 +40,19 @@ def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch,
         "handoff", "state.json"]
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
         "archive", "review-pass"]
+
+
+def test_archive_from_another_directory_moves_the_handed_checkout_s_flow_in_place(
+        main, monkeypatch, capsys, tmp_path):
+    # The process's repository lists no worktree but its own, so the handed
+    # checkout would be found in no checkout there.
+    done_flow(main, "my-feature")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert archive.run([], str(main), git=Git(), env={}, clock=archive_clock) == 0
+    assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
+    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
+        "handoff", "state.json"]
 
 
 def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, capsys):

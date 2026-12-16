@@ -115,7 +115,7 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import Callable
 
-from orch.common import SPACE, SPACE_CLASS
+from orch.common import SPACE
 
 # The longest command walk scans; a longer one is not scanned (a false
 # negative), to stay fast.

@@ -12,10 +12,11 @@ import shutil
 import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
-                      committed, hold_flow, orch_review, rebasing, record, run_git,
-                      run_git_failing, state_json, worktree_add, write)
-from orch.common import exclude_orch_dirs
+                      committed, fake, hold_flow, orch_review, outcome, rebasing, record,
+                      record_base, run_git, run_git_failing, state_json, worktree_add, write)
+from orch import review
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 
 
 # --- the dispatch -------------------------------------------------------------
@@ -160,6 +161,16 @@ def test_terminal_prints_the_classification_and_exits_its_status(root, capsys, s
     assert capsys.readouterr() == (out, "")
 
 
+def test_terminal_on_a_review_directory_it_cannot_make_prints_unreadable_and_a_blank_line(
+        root, capsys, seed):
+    flow(root, iteration=2, budget=5)
+    review_dir(root).write_text("not a directory\n")
+
+    assert orch_review(seed, root, "terminal") == 1
+    assert capsys.readouterr() == (
+        "unreadable\ncannot create the review directory %s\n\n" % review_dir(root), "")
+
+
 MALFORMED = ("malformed\nexpected: first line 'ready', or 'stop' with its reason after a"
              " separator (-, –, —, :) or on the lines below\n")
 
@@ -181,7 +192,8 @@ def midway(root, branch="orch/21-rtmid-redo-1"):
     (None, "interrupted\n", 1),
     ("## Terminal state\nstopped here\n", MALFORMED, 1),
 ], ids=["stop", "no-record", "malformed"])
-def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, seed):
+def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, seed,
+                                                    handed_state):
     retired = midway(root)
     if text is None:
         shutil.rmtree(str(retired.parent))
@@ -298,6 +310,18 @@ def test_resume_with_no_record_clears_the_dead_run_s_reports_and_reruns_it(resum
     assert capsys.readouterr() == ("rerun 2\n", "")
     assert review_files(resuming) == ["iteration-01.md"]
     assert state_json(resuming).read_text() == before
+
+
+def test_resume_mid_redo_reruns_an_iteration_whose_flat_record_is_gone(resuming, capsys, seed,
+                                                                         handed_state):
+    redo_branch = TICKET_PARENT + "-redo-1"
+    run_git(resuming, "checkout", "-q", "-b", redo_branch)
+    flow(resuming, slug="feature", issue=5, branch=redo_branch, redo_count=1, iteration=2,
+         budget=5)
+    record(resuming, 2, raw="## Findings\nNone\n", under="pre-redo-1")
+
+    assert orch_resume(seed, resuming) == 0
+    assert capsys.readouterr() == ("rerun 2\n", "")
 
 
 def test_resume_with_a_record_short_of_the_budget_goes_on_to_the_next(resuming, capsys, seed):
@@ -423,3 +447,16 @@ def test_a_dirty_tree_in_a_side_checkout_is_discarded_in_a_plain_session(resumin
     assert orch_resume(seed, side) == 0
     assert capsys.readouterr() == ("rerun 1\n", "")
     assert run_git(side, "status", "--porcelain") == ""
+
+
+def test_resume_from_another_directory_reads_the_handed_checkout_s_branch_record(
+        resuming, capsys, seed, elsewhere):
+    flow(resuming, branch=TICKET_PARENT, iteration=2, budget=5, phase="done")
+    run_git(resuming, "checkout", "-qb", "quick/9-thing")
+    record_base(resuming, "quick/9-thing", "main")
+    (resuming / "stray.txt").write_text("junk\n")
+
+    assert outcome(capsys, lambda: review.run(
+        ["resume"], str(resuming), git=Git(), env=AUTOPILOT, gh=fake(seed))) == (
+        0, "rerun 2\n", "")
+    assert run_git(resuming, "status", "--porcelain") == ""

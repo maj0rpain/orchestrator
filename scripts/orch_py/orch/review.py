@@ -11,8 +11,8 @@ orch/phase.py's finish called in process.
 
 Doctor reads none of its review checks' answers here: its Standards
 declaration check reads the Standards module's Resolution record, its
-terminal-state check review_terminal_report, the classification as a
-TerminalReport of its word, detail and record path, and its budget check
+terminal-state check review_terminal, the classification as a Terminal of
+its word, detail and record path, and its budget check
 review_budget_fallback, both from the review-record module
 (orch/review_record.py).
 
@@ -27,8 +27,9 @@ it give it without leading zeros, where bash kept them as written.
 
 The verbs `begin`, `path`, `terminal`, `resume` and `retire` read the
 review-record module (orch/review_record.py): the review loop's
-terminal-state read, `review retire <n>`'s move (review_retire) and the
-budget fallback with its default of 5 (review_budget_fallback).
+terminal-state read (review_terminal), `review retire <n>`'s move
+(review_retire) and the budget fallback with its default of 5
+(review_budget_fallback).
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ from orch.phase import finish
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_dir,
                                 review_record_path, review_record_terminal, review_retire,
-                                review_terminal_state)
+                                review_terminal)
 from orch.standards import standards_resolution
 from orch.triage_labels import TriageLabels
 
@@ -69,9 +70,9 @@ from orch.triage_labels import TriageLabels
 
 class ReviewCall(NamedTuple):
     """One review command's context, built once by run and handed to every
-    verb beside its arguments: the checkout root, the git adapter, the
-    environment, the clock, gh_of - the maker of the gh adapter, so a verb
-    that makes no GitHub call never makes one - and sleep."""
+    verb beside its arguments: the checkout root, the git adapter bound at
+    it, the environment, the clock, gh_of - the maker of the gh adapter, so
+    a verb that makes no GitHub call never makes one - and sleep."""
 
     root: str
     git: Git
@@ -92,15 +93,19 @@ def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] =
     the real git and gh adapters, the process's environment and the system
     clock and sleep unless a test hands in others; the exit code. The gh
     adapter is made at an op's first GitHub call (adapter_of), pinned to the
-    repo of the checkout <git> runs in."""
+    repo of the checkout at <root>. Every git read runs through the adapter
+    bound at <root> once, here, wherever the process runs: the repo pin,
+    ci's PR-head reads, ready's side-checkout pointer and resume's
+    branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
+    checkout = git.at(root)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, git))
-    return verb(args, ReviewCall(root, git, env, clock, gh_of, sleep)) or 0
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, checkout))
+    return verb(args, ReviewCall(root, checkout, env, clock, gh_of, sleep)) or 0
 
 
 def _begin(args: List[str], call: ReviewCall) -> None:
@@ -179,13 +184,14 @@ def _resume(args: List[str], call: ReviewCall) -> None:
     last iteration the dead run's reviewer reports are cleared and `rerun
     <i>` printed; with a record, the iteration finished, and `next`
     (pending) or `terminate` (interrupted) is printed. `iteration` and
-    `budget` are never written. A failed clear dies naming the report."""
+    `budget` are never written. A failed clear dies naming the report.
+    Every git read and command runs through the noun's adapter, bound at
+    the checkout root: the branch, the branch record and the discard."""
     if args:
         die("usage: orch.sh review resume")
     state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
     i = state["iteration"]
-    lines, _ = review_terminal_state(call.root, i, review_budget_fallback(state["budget"]), state)
-    word = lines[0]
+    word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
     branch = checkout_branch_or_rebasing(call.git, call.root)
@@ -220,15 +226,15 @@ def _path(args: List[str], call: ReviewCall) -> None:
 
 
 def _terminal(args: List[str], call: ReviewCall) -> int:
-    """`review terminal`: review_terminal_state's lines, and its status as
-    the exit code."""
+    """`review terminal`: review_terminal's lines, and its status as the
+    exit code."""
     state = require_state_read(flow_state_file(call.root), call.env, TERMINAL_KEYS, 1)
     if args:
         die("usage: orch.sh review terminal")
-    lines, status = review_terminal_state(call.root, state["iteration"],
-                                          review_budget_fallback(state["budget"]), state)
-    lines_print(lines)
-    return status
+    terminal = review_terminal(call.root, state["iteration"],
+                               review_budget_fallback(state["budget"]), state)
+    lines_print(terminal.lines)
+    return terminal.status
 
 
 def _retire(args: List[str], call: ReviewCall) -> None:

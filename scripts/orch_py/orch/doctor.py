@@ -45,23 +45,24 @@ from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import (Checkout, checkouts_of, checkouts_unreadable,
                            ticket_worktrees_among)
-from orch.ci import ci_probe
-from orch.common import (EXCLUDED_DIRS, ORCH_DIR_NAME, capture, die, err_line, exclude_missing,
-                         file_lines, int_as_test_reads, list_join, stderr_write, stdout_write,
-                         trim, unfenced_lines)
+from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
+from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_as_test_reads,
+                         list_join, stderr_write, stdout_write, trim)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_state_exists)
 from orch.gh import GhFailed, adapter_of, claim_ref, gh_reason, label_listed
 from orch.git import Git, Worktree
+from orch.git_helpers import EXCLUDED_DIRS, exclude_missing
 from orch.handoff import (Fetch, Readiness, handoff_report, handoff_scratch_dir,
                           handoff_store)
 from orch.host import (ALL_HOSTS_INSTALL_LINES, HOSTS, NO_HOST_PLUGIN_ROOT_UNSET, Host, flow_cmd,
                        host_detect, known_host)
 from orch.liveness import issue_alive
+from orch.markdown import unfenced_lines
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review_record import review_budget_fallback, review_terminal_report
+from orch.review_record import review_budget_fallback, review_terminal
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue, verdict_reads)
 from orch.standards import standards_resolution
@@ -1275,14 +1276,15 @@ def check_flow_review_terminal(d: Doctor) -> None:
     """The proactive surface for the classification `redo review` refuses
     on: a human sees "this loop looks interrupted" before wondering why redo
     won't run. The classification is the review-record module's
-    (orch.review_record), handed the iteration and budget the probe read: a
-    TerminalReport, read by field - the word, its detail and, for malformed,
-    the record path."""
+    (orch.review_record), handed the iteration and budget the probe read and
+    no state, so it reads the redo keys itself only when the flat record is
+    gone: a Terminal, read by field - the word, its detail and, for
+    malformed, the record it read."""
     i, budget = d.flow["iteration"], d.flow["budget"]
-    report = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
-    if report is None:
+    terminal = d.answer_or_fail(lambda: review_terminal(d.root, i, budget))
+    if terminal is None:
         return
-    word, detail = report.word, report.detail
+    word, detail = terminal.word, terminal.detail
     if word == "none":
         d.ok("review loop: not started yet")
     elif word == "ready":
@@ -1305,7 +1307,7 @@ def check_flow_review_terminal(d: Doctor) -> None:
     elif word == "malformed":
         d.fail("review loop's last iteration (%s) has a malformed terminal state - %s"
                % (i, detail))
-        d.remedy("rewrite the first line of %s in the expected shape above" % report.record)
+        d.remedy("rewrite the first line of %s in the expected shape above" % terminal.record)
     elif word == "unreadable":
         d.fail("review loop's terminal state cannot be read: " + detail)
 
@@ -1327,21 +1329,24 @@ def check_flow_review_budget(d: Doctor) -> None:
 def check_flow_review_ci(d: Doctor) -> None:
     """The loop requires CI green before it marks the PR ready, so the
     CI module's ci_probe over the required checks is the loop's read of
-    exactly this, asked once: a snapshot, never the live loop's grace."""
+    exactly this, asked once: a snapshot, never the live loop's grace. Its
+    Verdict's word picks the state. A read state's details, rendered
+    indented by the Verdict, follow its line; an unreadable one's ride,
+    trimmed, inside its warn."""
     pr = d.flow["pr"]
     if not pr or not d.gh_gate():
         return
-    lines = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_number(pr), "required"))
-    if lines is None:
+    verdict = d.answer_or_fail(lambda: ci_probe(d.gh, recorded_number(pr), "required"))
+    if verdict is None:
         return
-    verdict, detail = lines[0], "\n".join(lines[1:])
-    if verdict == "green":
+    detail = "\n".join(verdict.lines()[1:])
+    if verdict.word == VERDICT_GREEN:
         d.ok("CI: required checks green")
-    elif verdict == "none":
+    elif verdict.word == VERDICT_NONE:
         d.ok("CI: no required checks reported")
-    elif verdict == "pending":
+    elif verdict.word == VERDICT_PENDING:
         d.ok("CI: required checks still pending")
-    elif verdict == "failing":
+    elif verdict.word == VERDICT_FAILING:
         d.fail("CI: required check(s) failing on PR #%s." % pr)
         d.remedy("gh pr checks " + pr)
     else:
@@ -1568,7 +1573,10 @@ def run(
 ) -> int:
     """`orch.sh doctor [--env|--flow]` in the checkout root <root> cli.main
     resolved: the real adapters, the process's environment and this
-    package's plugin root unless a test hands in others."""
+    package's plugin root unless a test hands in others. Every git read
+    runs through the adapter bound at <root> once, here, wherever the
+    process runs: the repo pin's origin, the exclude and base checks, the
+    flow's branch and upstream, the worktree list and the dirty paths."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     if len(argv) > 1:
@@ -1577,8 +1585,9 @@ def run(
     scope = SCOPES.get(flag)
     if scope is None:
         die("unknown doctor flag: %s (want --env or --flow)" % flag)
-    pin = RepoPin(env, git) if pin is None else pin
-    d = Doctor(env, git, root, pin, adapter_of(gh, env, pin), plugin)
+    checkout = git.at(root)
+    pin = RepoPin(env, checkout) if pin is None else pin
+    d = Doctor(env, checkout, root, pin, adapter_of(gh, env, pin), plugin)
     d.probe(scope)
     if scope != "flow":
         d.run(ENV_CHECKS)

@@ -16,8 +16,9 @@ from __future__ import annotations
 
 from typing import List
 
-from orch.common import config_value_or_die, die
+from orch.common import die
 from orch.git import Git
+from orch.git_helpers import config_value_or_die
 
 # The verbs.
 OPS = "show"

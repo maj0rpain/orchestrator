@@ -19,9 +19,9 @@ lines with a URL, "# shellcheck" directives and one-token lines are exempt.
 Columns count characters, so a multi-byte character is one column.
 
 Every line of a markdown file is decoded once as UTF-8 with surrogateescape.
-Frontmatter is judged by common's frontmatter rule, orch.common's
-frontmatter_end, on those decoded lines, and fenced code by common's fence
-rule, orch.common's fenced, on the decoded lines after the frontmatter. Every
+Frontmatter is judged by the frontmatter rule, orch.markdown's
+frontmatter_end, on those decoded lines, and fenced code by the fence rule,
+orch.markdown's fenced, on the decoded lines after the frontmatter. Every
 other check is a port of the deleted bash rule, byte for byte: files are read as bytes and split on newlines alone as awk
 splits them, every pattern matched on bytes with [[:space:]] the C locale's
 class, and columns are the line's bytes less its UTF-8 continuation bytes, the
@@ -38,9 +38,9 @@ import os
 import re
 from typing import List, Optional, Sequence, Union
 
-from orch.common import (SPACE, byte_lines, fenced, frontmatter_end, join_lines, read_bytes,
-                         stderr_write, stdout_write)
+from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
 from orch.git import Git
+from orch.markdown import fenced, frontmatter_end
 from orch.shell_code import top_level
 
 StrOrBytesPath = Union[str, bytes, "os.PathLike[str]"]
@@ -79,8 +79,8 @@ def _one_token(stripped: bytes) -> bool:
 
 def _markdown_spared(lines: Sequence[bytes]) -> List[bool]:
     """For each of a markdown file's <lines>, whether it is frontmatter or
-    fenced code: by common's frontmatter rule, from a "---" line 1 through
-    its closer, or every line when none closes it; then by common's fence
+    fenced code: by orch.markdown's frontmatter rule, from a "---" line 1
+    through its closer, or every line when none closes it; then by its fence
     rule over the lines after it, a fence delimiter or a line inside one.
     The lines are decoded with surrogateescape, which is one-to-one, so a
     decoded line is "---" exactly when its bytes are."""
@@ -94,8 +94,8 @@ def _markdown_spared(lines: Sequence[bytes]) -> List[bool]:
 def line_findings(name: bytes, data: bytes) -> List[bytes]:
     """The findings of one file named <name> holding <data>, each line
     without its newline, as the bash rule's awk program judged them, its
-    frontmatter and fenced code as common's frontmatter and fence rules
-    judge them."""
+    frontmatter and fenced code as orch.markdown's frontmatter and fence
+    rules judge them."""
     lines = byte_lines(data)
     # A line's column count (bytes minus UTF-8 continuation bytes) never
     # exceeds len(line), so a file with no line past LIMIT has no findings.
@@ -216,7 +216,7 @@ def files_findings(
     def repo_top(directory: bytes) -> Optional[bytes]:
         """The physical root of the repo holding <directory>, a physical
         directory; None when it is in no repo. Cached for this call."""
-        repo = reader.toplevel_at(os.fsdecode(directory))
+        repo = reader.at(os.fsdecode(directory)).toplevel()
         return None if repo is None else _physical(os.fsencode(repo))
 
     findings: List[bytes] = []

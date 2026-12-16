@@ -115,10 +115,10 @@ def run(
     git = Git() if git is None else git
     op = argv[0] if argv else ""
     if op == "advance":
-        # The gh adapter, made at the first GitHub call, on a repo pin
-        # resolved once: only an autopilot session and leaving implement
-        # make one.
-        advance(argv[1:], root, adapter_of(gh, env, RepoPin(env, git)), env, clock)
+        # The gh adapter, made at the first GitHub call, on the pin of the
+        # repo of the checkout at root, resolved once: only an autopilot
+        # session and leaving implement make one.
+        advance(argv[1:], root, adapter_of(gh, env, RepoPin(env, git.at(root))), env, clock)
     elif op == "boundary":
         boundary(argv[1:], root, env)
     else:

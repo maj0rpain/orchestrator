@@ -42,6 +42,7 @@ from orch.git import Git
 from orch.handoff import handoff_dir
 from orch.host import print_next_block
 from orch.issue import Issue
+from orch.repo import RepoPin
 from orch.standing import standing_pause
 
 # The verbs, in the unknown-op message's order.
@@ -68,7 +69,7 @@ class SpecCall(NamedTuple):
     handed to every op that acts on the flow's issue: the flow's issue and
     phase, the checkout root, the environment, gh_of - the maker of the gh
     adapter, so an op that makes no GitHub call never makes one - and the git
-    adapter."""
+    adapter bound at the checkout root."""
 
     issue: str
     phase: str
@@ -257,9 +258,12 @@ def run(
     state = require_state_read(flow_state_file(root), env, ("issue", "phase"), 1)
     if op not in OPS.split("|"):
         die("unknown spec op: %s (want %s)" % (op or "<none>", OPS))
-    # The gh adapter, made at the first GitHub call: only the issue ops and
-    # an autopilot flow's pause --round make one.
-    call = SpecCall(state["issue"], state["phase"], root, env, adapter_of(gh, env), git)
+    # The git adapter bound at root once, wherever the process runs, and the
+    # gh adapter on the pin of its repo, made at the first GitHub call: only
+    # the issue ops and an autopilot flow's pause --round make one.
+    checkout = git.at(root)
+    call = SpecCall(state["issue"], state["phase"], root, env,
+                    adapter_of(gh, env, RepoPin(env, checkout)), checkout)
     if op in ISSUE_OPS:
         return issue_op(op, args, call)
     if op == "pause":

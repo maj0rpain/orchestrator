@@ -43,8 +43,9 @@ class Checkouts(FakeGit):
     those whose bytes differ from what commit() last recorded, each with the
     hash of its bytes - left out, as the adapter leaves them out, when it is
     not a regular readable file or its name holds a newline. A directory in
-    two checkouts is in the one given first. Counts the toplevel_at and the
-    dirty_file_hashes calls, and answers None to the latter while
+    two checkouts is in the one given first. Bound with at(path), as the hook
+    binds the adapter, it answers toplevel() and dirty_file_hashes() at
+    <path>; it counts those calls, and answers None to the latter while
     listing_fails."""
 
     def __init__(self, *roots):
@@ -76,14 +77,21 @@ class Checkouts(FakeGit):
         except OSError:
             return None
 
-    def toplevel_at(self, path):
+    def at(self, path):
+        return Bound(self, path)
+
+    def root_of(self, path):
+        """The root of the checkout holding directory <path>, else None:
+        what toplevel() of the fake bound at <path> answers."""
         self.lookups += 1
         for root in self.committed:
             if os.path.isdir(path) and (path == root or path.startswith(root + "/")):
                 return root
         return None
 
-    def dirty_file_hashes(self, root):
+    def listing(self, root):
+        """The dirty files of checkout <root>, as (hash, path) pairs: what
+        dirty_file_hashes() of the fake bound at <root> answers."""
         self.listings += 1
         if self.listing_fails:
             return None
@@ -95,6 +103,21 @@ class Checkouts(FakeGit):
                 continue
             listing.append((hashlib.sha1(data).hexdigest(), rel))
         return listing
+
+
+class Bound:
+    """Checkouts <checkouts> bound at <path>: its toplevel and dirty files
+    read there."""
+
+    def __init__(self, checkouts, path):
+        self.checkouts = checkouts
+        self.path = path
+
+    def toplevel(self):
+        return self.checkouts.root_of(self.path)
+
+    def dirty_file_hashes(self):
+        return self.checkouts.listing(self.path)
 
 
 def checkout(tmp_path, name="repo"):

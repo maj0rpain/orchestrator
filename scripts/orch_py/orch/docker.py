@@ -25,7 +25,7 @@ import subprocess
 import sys
 from typing import List, Mapping, NamedTuple, Optional
 
-from orch.common import SPACE_CLASS
+from orch.space_class import SPACE_CLASS
 
 # A compose project's name line in `docker compose config`, as
 # autopilot-up.sh's sed read it.
