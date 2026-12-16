@@ -52,10 +52,11 @@ def fenced(lines: Iterable[str]) -> List[int]:
     IN_FENCE (1) for a line inside a fence and 0 otherwise. A fence opens on
     a line whose first non-space character, after at most three spaces of
     indent, starts a run of at least three backticks or tildes, unless the
-    run is of backticks and the rest of the line holds a
-    backtick: such a line, as "```make test``` runs.", is text; it closes only on a line that, with the same indent allowance,
-    is a bare run of the same character at least as long. Each line's CR and
-    trailing blanks are ignored."""
+    run is of backticks and the rest of the line holds a backtick: such a
+    line, as "```make test``` runs.", is text. The fence closes only on a
+    line that, with the same indent allowance, is a bare run of the same
+    character at least as long. Each line's CR and trailing blanks are
+    ignored."""
     states = []
     append = states.append
     fence_char = ""
