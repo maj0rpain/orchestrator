@@ -74,7 +74,7 @@ def dirty_outside_allowlist(git, root: str) -> List[str]:
     sides of a rename or copy counted. Dies, exit 1, naming git's own error
     line when git status cannot run: that must refuse, never read as a clean
     tree."""
-    paths = git.dirty_paths_at(root)
+    paths = git.at(root).dirty_paths()
     if isinstance(paths, str):
         die("git status failed - cannot check the working tree: " + paths)
     return [path for path in paths if not planning_allowlisted(path)]

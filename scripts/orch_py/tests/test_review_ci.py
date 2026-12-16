@@ -1,11 +1,12 @@
 """The review noun's ci verb, `review ci [--no-wait] [<pr>]`, run in-process
-through review.run in a FakeGit checkout under tmp_path, with flow state and
-the wait store there, the gh fake on its store and a FakeClock - its sleep
-advancing its clock, so no test sleeps - each call checked by its stdout,
-stderr, exit code and the files it leaves: the cases of the bash review ci,
-required-scope-asked-no-more-after-none (#5085), grace-from-the-push (#475),
---no-wait, no-CI-evidence (#476) and review ci <pr> sections, and the rate
-limits met inside it. Cases run again in an autopilot session print what the
+through review.run in a FakeGit checkout under tmp_path - or, for a handed
+checkout read from another repository's directory, a real one - with flow
+state and the wait store there, the gh fake on its store and a FakeClock -
+its sleep advancing its clock, so no test sleeps - each call checked by its
+stdout, stderr, exit code and the files it leaves: the cases of the bash
+review ci, required-scope-asked-no-more-after-none (#5085),
+grace-from-the-push (#475), --no-wait, no-CI-evidence (#476) and review ci
+<pr> sections, and the rate limits met inside it. Cases run again in an autopilot session print what the
 plain one prints."""
 from __future__ import annotations
 
@@ -14,8 +15,9 @@ import os
 import pytest
 
 from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
-                      answered, fake, hold_flow, orch_review, pause_of, snapshot)
-from orch import wait
+                      answered, committed, fake, git_repo, hold_flow, move_elsewhere,
+                      orch_review, pause_of, snapshot)
+from orch import review, wait
 from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate, ci_unreachable
 from orch.gh import Check
 from orch.git import FakeGit
@@ -651,6 +653,23 @@ def test_no_repo_to_pin_is_refused_at_exit_2(flow, seed, capsys):
     git = FakeGit(toplevel=str(flow))
 
     assert answered(capsys, ci(flow, seed, git=git)) == (2, "", "orch: %s\n" % REPO_REMEDY)
+
+
+def test_ci_from_another_directory_reads_the_pr_head_in_the_handed_checkout(
+        bare_flow, seed, capsys, tmp_path, monkeypatch):
+    # The process's repository holds no commit, so the head would read as
+    # one this clone never fetched there, keeping the grace (green).
+    git_repo(bare_flow, GITHUB_ORIGIN["origin"])
+    seed.pr_head(7, committed(bare_flow, {"a.txt": "a\n"}, "first"))
+    seed.checks(7, "required", "none", "green")
+    seed.checks(7, "all", "none")
+    move_elsewhere(tmp_path, monkeypatch)
+    clock = FakeClock()
+    env = dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store), **dict(KNOBS, ORCH_CI_GRACE="600"))
+
+    code = review.run(["ci"], str(bare_flow), env=env, clock=clock, sleep=clock.sleep)
+
+    assert answered(capsys, code) == (0, NO_SIGNALS, "")
 
 
 # --- review ci <pr> ------------------------------------------------------------------

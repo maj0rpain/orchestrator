@@ -1,5 +1,6 @@
-"""The agent noun run in-process on FakeGit and tmp_path: immutable HostSpec
-table, canonical roles and name shapes, scoped config caching, all seven CLI
+"""The agent noun run in-process on FakeGit - or, for a handed checkout read
+from another repository's directory, a real one - and tmp_path: immutable
+HostSpec table, canonical roles and name shapes, scoped config caching, all seven CLI
 verbs (set, show, clear, get, definition, sync, roles), partial-mutation order
 on errors, shared agent_sync_plan, and .junie/agents/ and .agents/agents/
 copy-sync."""
@@ -10,9 +11,9 @@ from collections import Counter
 
 import pytest
 
-from conftest import died_of
+from conftest import died_of, git_repo
 from orch import agent
-from orch.git import FakeGit
+from orch.git import FakeGit, Git
 from orch.root import checkout_root
 
 
@@ -607,6 +608,52 @@ def copy_names(directory):
 def excluded(common):
     path = common / "info" / "exclude"
     return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+
+def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config and an exclude file of its own.
+    plugin = fake_plugin(tmp_path)
+    git_repo(root)
+
+    assert agent.run(["set", "implementer", "--host", "junie", "--model", "gpt-5"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert (Git(cwd=str(root)).config_value("orchestrator.junie.model.implementer"),
+            excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
+
+
+def test_clear_from_another_directory_unsets_the_handed_checkout_s_setting(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no setting.
+    plugin = fake_plugin(tmp_path)
+    checkout = git_repo(root)
+    checkout.config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
+
+    assert agent.run(["clear", "implementer", "--host", "junie"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert checkout.config_value("orchestrator.junie.model.implementer") is None
+
+
+def test_sync_from_another_directory_copies_the_handed_checkout_s_settings(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no setting.
+    plugin = fake_plugin(tmp_path)
+    git_repo(root).config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
+
+    assert agent.run(["sync", "--host", "junie"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert copy_names(root / ".junie" / "agents") == ["orch-implementer.md"]
+
+
+def test_definition_from_another_directory_reads_the_handed_checkout_s_tier(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no tier.
+    plugin = tooled_plugin(tmp_path)
+    git_repo(root).config_set("local", "orchestrator.antigravity.model.lens", "pro")
+
+    assert agent.run(["definition", "orch-lens-fidelity"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == (definition_lines(plugin, "orch-lens-fidelity", "pro"), "")
 
 
 def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_path, capsys):

@@ -286,7 +286,7 @@ def test_a_plugin_made_branch_with_a_pr_retired_or_a_ticket_s_is_no_refusal(main
 def test_a_branch_whose_config_cannot_be_read_dies_rather_than_read_as_free(tmp_path, capsys):
     git = FakeGit(local_config={"branch.orch/1-feature.orchestrator-base": "main"},
                   config_read_fails=["local"])
-    git.seed("branch_at", str(tmp_path), answer="orch/1-feature")
+    git.at(str(tmp_path)).seed("current_branch", answer="orch/1-feature")
 
     assert died_of(capsys, lambda: checkout_busy(
         git, str(tmp_path), CLAUDE_DETECTED, ("branch",))) == (
@@ -436,7 +436,7 @@ def test_the_discard_sequence_aborts_a_rebase_then_resets_and_cleans(stuck):
 
     discard_work_in(git, str(wt), "ticket #5")
 
-    assert (rebase_in_progress(git, str(wt)), git.status_at(str(wt))) == (False, "")
+    assert (rebase_in_progress(git, str(wt)), git.at(str(wt)).status()) == (False, "")
     assert run_git(wt, "rev-parse", "HEAD") == before
 
 
@@ -447,7 +447,7 @@ def test_the_discard_sequence_aborts_a_merge(stuck):
 
     discard_work_in(git, str(main), "ticket #5")
 
-    assert (merge_in_progress(git, str(main)), git.status_at(str(main))) == (False, "")
+    assert (merge_in_progress(git, str(main)), git.at(str(main)).status()) == (False, "")
 
 
 def test_nothing_to_discard_changes_nothing(stuck):
@@ -463,10 +463,10 @@ REFUSED = GitFailure(128, "fatal: the step's own reason\n")
 
 
 @pytest.mark.parametrize("seeds, rebasing, step", [
-    ({"merge_in_progress_at": True, "merge_abort_at": REFUSED}, False, "git merge --abort"),
-    ({"rebase_abort_at": REFUSED}, True, "git rebase --abort"),
-    ({"reset_hard_at": REFUSED}, False, "git reset --hard"),
-    ({"reset_hard_at": None, "clean_at": REFUSED}, False, "git clean"),
+    ({"merge_in_progress": True, "merge_abort": REFUSED}, False, "git merge --abort"),
+    ({"rebase_abort": REFUSED}, True, "git rebase --abort"),
+    ({"reset_hard": REFUSED}, False, "git reset --hard"),
+    ({"reset_hard": None, "clean": REFUSED}, False, "git clean"),
 ], ids=["merge-abort", "rebase-abort", "reset", "clean"])
 def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_checkout(
         tmp_path, capsys, seeds, rebasing, step):
@@ -476,7 +476,7 @@ def test_a_failed_discard_step_prints_git_s_stderr_then_dies_naming_it_and_the_c
         (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/x\n")
     git = FakeGit()
     for name, answer in seeds.items():
-        git.seed(name, str(tmp_path), answer=answer)
+        git.at(str(tmp_path)).seed(name, answer=answer)
 
     assert died_of(capsys, lambda: discard_work_in(git, str(tmp_path), "ticket #5")) == (
         1, "", "fatal: the step's own reason\norch: ticket #5: %s failed in %s\n"
@@ -514,7 +514,7 @@ def test_the_flow_branch_discard_in_an_autopilot_main_checkout_discards(stuck):
 
     discard_flow_branch_work(git, str(main), AUTOPILOT_ONLY)
 
-    assert (merge_in_progress(git, str(main)), git.status_at(str(main))) == (False, "")
+    assert (merge_in_progress(git, str(main)), git.at(str(main)).status()) == (False, "")
 
 
 def test_the_flow_branch_discard_in_an_interactive_main_checkout_names_the_commands(
@@ -537,7 +537,7 @@ def test_the_flow_branch_discard_in_an_interactive_ticket_worktree_discards(stuc
 
     discard_flow_branch_work(git, str(wt), {})
 
-    assert (rebase_in_progress(git, str(wt)), git.status_at(str(wt))) == (False, "")
+    assert (rebase_in_progress(git, str(wt)), git.at(str(wt)).status()) == (False, "")
 
 
 def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_checkout(
@@ -556,14 +556,14 @@ def test_the_flow_branch_discard_names_a_rebase_s_abort_in_an_interactive_main_c
 def test_the_flow_branch_discard_with_nothing_to_discard_reads_no_checkout(main):
     # FakeGit answers no checkout kind: reading one would die.
     git = FakeGit(toplevel=str(main))
-    git.seed("dirty_paths_at", str(main), answer=[])
+    git.at(str(main)).seed("dirty_paths", answer=[])
 
     assert discard_flow_branch_work(git, str(main), {}) is None
 
 
 def test_the_flow_branch_discard_dies_when_it_cannot_tell_the_main_checkout(main, capsys):
     git = FakeGit(toplevel=str(main))
-    git.seed("dirty_paths_at", str(main), answer=["stray.py"])
+    git.at(str(main)).seed("dirty_paths", answer=["stray.py"])
 
     assert died_of(capsys, lambda: discard_flow_branch_work(git, str(main), {})) == (
         1, "", "orch: could not tell whether %s is the main checkout - nothing was discarded\n"

@@ -55,7 +55,7 @@ def test_the_scan_lists_each_dirty_path_outside_the_allowlist_both_sides_of_a_mo
 
 def test_a_seeded_dirty_list_is_judged_by_the_allowlist():
     git = FakeGit()
-    git.seed("dirty_paths_at", "/repo", answer=["docs/agents/a.md", "src/a.sh",
+    git.at("/repo").seed("dirty_paths", answer=["docs/agents/a.md", "src/a.sh",
                                                 ".scratch/p.md", "docs/adr/0001-x.md"])
 
     assert planning_allowlist.dirty_outside_allowlist(git, "/repo") == [
@@ -64,7 +64,7 @@ def test_a_seeded_dirty_list_is_judged_by_the_allowlist():
 
 def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(capsys):
     git = FakeGit()
-    git.seed("dirty_paths_at", "/repo", answer="fatal: unable to read index file")
+    git.at("/repo").seed("dirty_paths", answer="fatal: unable to read index file")
 
     assert died_of(capsys, lambda: planning_allowlist.dirty_outside_allowlist(git, "/repo")) == (
         1, "",

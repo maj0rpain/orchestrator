@@ -101,8 +101,8 @@ def begin(argv: List[str], adapters: LookupAdapters, env: Mapping[str, str], roo
     """`review-pass begin <issue>`: prints the next numbered report prefix,
     <root>/.orchestrator/review-pass/<branch>/iteration-NN, making the
     directory, unless the current branch is its own base - read through the
-    lookup's adapters <adapters> - or an active flow holds the branch or
-    <issue>."""
+    lookup's adapters <adapters>, their git adapter bound at <root> - or an
+    active flow holds the branch or <issue>."""
     if len(argv) != 1:
         die("usage: orch.sh review-pass begin <issue>")
     issue = argv[0]
@@ -195,7 +195,9 @@ def run(
     op = argv[0] if argv else ""
     if op not in OPS.split("|"):
         die("unknown review-pass op: %s (want %s)" % (op or "<none>", OPS))
-    adapters = LookupAdapters.of(gh, git, env, pin)
     if op == "known-items":
-        return known_items(argv[1:], adapters.gh(), git)
-    return begin(argv[1:], adapters, env, root)
+        return known_items(argv[1:], LookupAdapters.of(gh, git, env, pin).gh(), git)
+    # begin reads the checkout at root - its branch, base and exclude file -
+    # beside the flow there: through the adapter bound at root once, wherever
+    # the process runs.
+    return begin(argv[1:], LookupAdapters.of(gh, git.at(root), env, pin), env, root)
