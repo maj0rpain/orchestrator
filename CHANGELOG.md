@@ -1,5 +1,22 @@
 # Changelog
 
+## 7.3.241
+
+`orch.common` is split by concept, leaving it only the primitives every run
+uses. The markdown code-fence rule moves to `orch.markdown`, the jq emulation to
+`orch.jq`, `SPACE_CLASS` to `orch.space_class` (now derived from `SPACE`), slug
+normalisation into the slug noun's own `orch.slug`, the temporary text file to
+`orch.temp_file` (an ordinary context manager), and the helpers that take the
+git adapter to `orch.git_helpers`. No re-exports remain. Every command's output,
+exit code and message is unchanged, and so is the hooks' import cost.
+
+## 7.3.240
+
+The CI module's classification of a PR's checks is now a `Verdict` record, its
+word and its unindented details, rendered to printed lines in one place, so
+`review ci`, `pr ready`, `review ready` and doctor's CI check no longer parse
+that printed form back. What they print, and their exit codes, are unchanged.
+
 ## 7.3.239
 
 The git adapter no longer spells where a command runs into its operation

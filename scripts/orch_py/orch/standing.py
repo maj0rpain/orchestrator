@@ -50,8 +50,7 @@ import tempfile
 import time
 from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple)
 
-from orch.common import (die, plain_number, read_raw, stdout_write, temp_text_file,
-                         text_file_append)
+from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
 from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
 from orch.handoff import handoff_check, handoff_comment_post_url
@@ -59,6 +58,7 @@ from orch.issue_timeline import (timeline_has_body, timeline_limit_count, timeli
                                  timeline_reentry_count)
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASES
+from orch.temp_file import temp_text_file
 
 # The label an autopilot flow's issue carries while a session holds its claim.
 STANDING_RUNNING_LABEL = "orch:running"

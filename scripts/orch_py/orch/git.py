@@ -37,9 +37,9 @@ Each operation is named for what its callers need, as the gh adapter's are
   and doctor's default-branch check;
 - dirty_paths: the planning allowlist's flow-start scan;
 - tree_state and text_hash: the verification noun;
-- config_value: orch.common's config_value_or_die, which the verification
-  noun's ceiling, the base setting, branch sync's upstream and the parallel
-  and route nouns read;
+- config_value: orch.git_helpers' config_value_or_die, which the
+  verification noun's ceiling, the base setting, branch sync's upstream and
+  the parallel and route nouns read;
 - worktree_list: the checkout scan (orch.checkout) and doctor;
 - main_checkout: the checkout scan's main checkout, which the autopilot and
   side-checkout nouns read, side-checkout archive's and the gh adapter's
@@ -51,8 +51,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - worktree_remove: side-checkout add's rollback and teardown, and the ticket
   worktree's teardown and add's rollback (orch.ticket_worktree);
 - git_common_dir, the absolute common directory: the git exclude writer
-  (orch.common), the clone's orchestrator directory (orch.liveness) and the
-  edit guard;
+  (orch.git_helpers), the clone's orchestrator directory (orch.liveness) and
+  the edit guard;
 - guard_probe and bare, whether a path is inside a git dir and whether the
   repo is bare: the edit guard (orch.hooks.guard);
 - push: the gh adapter's claims and branch sync's finish;
@@ -79,11 +79,11 @@ Each operation is named for what its callers need, as the gh adapter's are
 - rebase_abort: the ticket nouns and the discard sequence (orch.checkout);
 - merge_in_progress, merge_abort, reset_hard and clean: the discard
   sequence;
-- status: the clean-tree check (orch.common) and autopilot-up
+- status: the clean-tree check (orch.git_helpers) and autopilot-up
   (orch.autopilot_up);
 - short_head: autopilot-up;
 - config_regexp: the agent and autopilot nouns' scoped config and the
-  branch records (orch.branch_record), through orch.common's
+  branch records (orch.branch_record), through orch.git_helpers'
   config_scope_read_or_die - each taking its None for a config git cannot
   read;
 - config_regexp_entries, every match in order and None for an unreadable
@@ -122,9 +122,9 @@ value, or git's own failure where the read hands it on: toplevel_read,
 show and status answer a GitFailure with git's status and stderr, and
 dirty_paths git's first stderr line. config_value tells a config git
 cannot read, a GitFailure, from an unset key, None, so no caller takes one
-for the other; orch.common's config_value_or_die dies on the failure. Each
-operation's COULD_NOT entry holds its "could not" value, what FakeGit answers
-for a call nothing was seeded for: a command's "could not" value is
+for the other; orch.git_helpers' config_value_or_die dies on the failure.
+Each operation's COULD_NOT entry holds its "could not" value, what FakeGit
+answers for a call nothing was seeded for: a command's "could not" value is
 GitFailure(1, ""), a read's is the value its entry holds.
 """
 from __future__ import annotations
@@ -1137,11 +1137,10 @@ class Git:
             return None
         return list(zip(hashes, paths))
 
-    # The clean-tree check's operation (orch.common), autopilot-up's short
-    # commit read (short_head, orch.autopilot_up) and the discard sequence's
-    # (orch.checkout). The sequence's
-    # steps answer None when done, else git's status and stderr; what they
-    # print on stdout is dropped.
+    # The clean-tree check's operation (orch.git_helpers), autopilot-up's
+    # short commit read (short_head, orch.autopilot_up) and the discard
+    # sequence's (orch.checkout). The sequence's steps answer None when done,
+    # else git's status and stderr; what they print on stdout is dropped.
 
     def status(self) -> Union[str, GitFailure]:
         """`git status --porcelain`'s text, empty for a clean tree; when

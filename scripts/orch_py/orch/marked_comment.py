@@ -17,7 +17,8 @@ from __future__ import annotations
 import re
 from typing import List, NamedTuple, Optional
 
-from orch.common import SPACE_CLASS, die, first_line
+from orch.common import die, first_line
+from orch.space_class import SPACE_CLASS
 
 SPEC_REVIEW_OPENING = "## Spec review"
 SPEC_RULING_OPENING = "Spec ruling:"

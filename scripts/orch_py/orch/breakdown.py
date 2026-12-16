@@ -39,11 +39,11 @@ from typing import Callable, Dict, List, Mapping, NamedTuple, NoReturn, Optional
 
 from orch.breakdown_save_point import BreakdownSavePoint
 from orch.common import (AT_LINE_ESCAPE_HINT, canonical_number, die, is_at_line, lines_of,
-                         lines_print, plain_number, read_existing_or_die, temp_text_file,
-                         without_cr)
+                         lines_print, plain_number, read_existing_or_die, without_cr)
 from orch.gh import adapter_of
 from orch.git import Git
 from orch.repo import REPO_REMEDY, RepoPin
+from orch.temp_file import temp_text_file
 from orch.ticket import (PARENT_NOT_PLAIN, blockers_set, issue_number_list, ticket_create,
                          ticket_exists, ticket_link)
 from orch.triage_labels import TriageLabels

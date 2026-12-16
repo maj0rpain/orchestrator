@@ -15,14 +15,15 @@ from typing import Callable, List, Mapping, Optional, Tuple
 from orch.archive import archive_flow
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import refuse_busy_checkout
-from orch.common import (ORCH_DIR_NAME, die, exclude_orch_dirs, normalize_slug, plain_number,
-                         stderr_write, stdout_write)
+from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
 from orch.flow_state import flow_state_create, flow_state_file, flow_state_seed
 from orch.gh import label_listed, open_issue_read
 from orch.git import Git
+from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import handoff_dir
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_allowlist,
                                      planning_allowlist_text, planning_record)
+from orch.slug import normalize_slug
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
 

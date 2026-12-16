@@ -14,7 +14,8 @@ import re
 import time
 from typing import Any, List, NamedTuple, Optional, Tuple
 
-from orch.common import jq_alternative, lines_of, read_raw
+from orch.common import lines_of, read_raw
+from orch.jq import jq_alternative
 
 # The text of Claude Code's usage-limit message, with its reset time when it
 # gives one: an epoch after `|`, or a `resets <time>`. Matched within one line,

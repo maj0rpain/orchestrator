@@ -23,10 +23,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orch.common import (
-    config_scope_read_or_die,
     die,
-    exclude_line,
-    frontmatter_end,
     lines_of,
     lines_print,
     mkdir_p_or_die,
@@ -36,7 +33,9 @@ from orch.common import (
     warn,
 )
 from orch.git import Git
+from orch.git_helpers import config_scope_read_or_die, exclude_line
 from orch.host import ANTIGRAVITY, CLAUDE, HOSTS, JUNIE, host_detect, known_host
+from orch.markdown import frontmatter_end
 
 # The verbs, in the unknown-op message's order.
 OPS = "set|show|clear|get|definition|sync|roles"

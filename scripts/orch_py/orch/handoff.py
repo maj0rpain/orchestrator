@@ -25,7 +25,7 @@ and known-items modules call. The comment copy (handoff_comment_write) stays
 the comment's body byte for byte, CRs included: the CR rule lives in the
 reader alone.
 
-A line inside a code fence (orch.common.fenced), its delimiters included, is
+A line inside a code fence (orch.markdown.fenced), its delimiters included, is
 never a heading: it neither opens nor closes a section, and inside an open
 one it is part of the body.
 
@@ -68,18 +68,20 @@ from typing import (Callable, Dict, Iterator, List, Mapping, NamedTuple, NoRetur
                     Sequence, Tuple, Union)
 
 from orch.autopilot_session import autopilot_active
-from orch.common import (ORCH_DIR_NAME, die, fenced, file_write_atomic, is_positive_int,
-                         lines_of, lines_print, move_files_aside, read_existing_or_die, read_raw,
-                         rm_f, stdout_write, temp_text_file, trim, warn, without_cr)
+from orch.common import (ORCH_DIR_NAME, die, file_write_atomic, is_positive_int, lines_of,
+                         lines_print, move_files_aside, read_existing_or_die, read_raw, rm_f,
+                         stdout_write, trim, warn, without_cr)
 from orch.flow_state import (flow_state_file, flow_state_get_many, recorded_number,
                              require_issue, require_state_readable, require_value)
 from orch.gh import GhFailed, adapter_of, gh_reason
 from orch.git import Git
 from orch.issue_timeline import (Entry, timeline_body, timeline_die, timeline_handoff, timeline_read,
                                  timeline_read_or_die)
+from orch.markdown import fenced
 from orch.marked_comment import marked_comment_write
 from orch.phases import PHASE_TABLE, handoff_sections, handoffs_due, phase_handoff
 from orch.repo import RepoPin
+from orch.temp_file import temp_text_file
 
 # The text under the marker of the comment that retires a handoff.
 RETIRED_TEXT = "Retired by an orchestrator redo: this handoff described work the redo sets aside.\n"
