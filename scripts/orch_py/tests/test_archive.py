@@ -1,18 +1,23 @@
 """The archive noun: in the main checkout the flow is archived in place,
 refused while a ticket worktree is left; in a side checkout it is archived
 into the main checkout's archive and then the worktree is removed, a refused
-removal kept and warned of with exit 0 (ADR-0037). Run in-process from the
-checkout - or, for a handed checkout, from another repository's directory -
-against real repositories under tmp_path, since git's worktree semantics are
-git's; only the failed checkout read runs against FakeGit.
+removal kept and warned of with exit 0 (ADR-0037). Then the archive concept
+the noun owns, archive_flow and archive_root called directly: the home
+resolved when none is given, the archive directory and the move. Run
+in-process from the checkout - or, for a handed checkout, from another
+repository's directory - against real repositories under tmp_path, since
+git's worktree semantics are git's; only the failed checkout reads run
+against FakeGit.
 Every expected text is a literal of the noun's output, byte for byte."""
 from __future__ import annotations
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, died_of, done_flow,
+from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
+                      block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
                       move_elsewhere, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
+from orch.archive import archive_flow, archive_root
 from orch.git import FakeGit, Git
 
 
@@ -144,3 +149,127 @@ def test_archive_on_a_truncated_state_json_still_archives_it(main, monkeypatch, 
     assert capsys.readouterr() == (".orchestrator/archive/%s-unreadable\n" % ARCHIVE_STAMP, "")
     assert not (main / ".orchestrator" / "state.json").exists()
     assert (archived(main, "unreadable") / "state.json").is_file()
+
+
+# --- archive_flow and archive_root, called directly ---
+
+
+def archive_into_main(main, root):
+    """archive_flow on the flow in the checkout at <root>, into the main
+    checkout <main>'s archive, shown from <main>: the directory it gives."""
+    return archive_flow(Git(cwd=str(main)), str(root), str(main), archive_clock,
+                        home=str(main))
+
+
+def archive_in_place(main, capsys):
+    """archive_flow on the main checkout <main>'s flow, archived in place and
+    shown from <main>, which must die: its (exit code, stdout, stderr)."""
+    return died_of(capsys, lambda: archive_into_main(main, main))
+
+
+def test_archive_flow_with_no_home_archives_a_main_checkout_s_flow_in_place(main):
+    done_flow(main, "first")
+
+    assert archive_flow(Git(cwd=str(main)), str(main), str(main), archive_clock) == (
+        ".orchestrator/archive/%s-first" % ARCHIVE_STAMP)
+    assert files_under(archived(main, "first")) == ["handoff/spec.md", "state.json"]
+
+
+def test_unreadable_checkouts_die_before_the_ticket_worktree_refusal_moving_nothing(
+        main, capsys):
+    done_flow(main, "first")
+    worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
+    # Bound at <main>, a fake with no toplevel of its own reads no top level
+    # there, so the checkout's kind cannot be read; its worktree list still
+    # holds the ticket worktree the refusal would name.
+    unread = FakeGit()
+    unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
+
+    assert died_of(capsys, lambda: archive_flow(unread, str(main), str(main), archive_clock)) \
+        == (1, "", "orch: could not read the checkouts - nothing was archived\n")
+    assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
+        "handoff", "state.json", "worktrees"]
+
+
+def test_a_side_checkout_whose_main_checkout_cannot_be_read_has_no_archive_root(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    unread = FakeGit(toplevel=str(sc), checkouts={str(sc): str(sc)})
+    unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
+
+    assert died_of(capsys, lambda: archive_root(unread, str(sc))) == (
+        1, "", "orch: could not read the checkouts - nothing was archived\n")
+
+
+def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys):
+    done_flow(main, "first")
+    block_archive(main)
+    before = (main / ".orchestrator" / "state.json").read_text()
+
+    code, out, err = archive_in_place(main, capsys)
+    assert (code, out, err) == (1, "", (
+        "orch: could not create the archive directory %s - nothing was archived\n"
+        % archived(main, "first")))
+    assert (main / ".orchestrator" / "state.json").read_text() == before
+
+
+def test_two_same_second_archives_of_one_slug_get_a_directory_each(main):
+    sc = side_checkout(main, "alpha")
+    hold_flow(main, slug="first", phase="done", issue=1)
+    hold_flow(sc, slug="first", phase="done", issue=2)
+    main_state = (main / ".orchestrator" / "state.json").read_text()
+    side_state = (sc / ".orchestrator" / "state.json").read_text()
+
+    archive_into_main(main, main)
+    assert archive_into_main(main, sc) == ".orchestrator/archive/%s-first-2" % ARCHIVE_STAMP
+    assert ((archived(main, "first") / "state.json").read_text(),
+            (archived_clash(main, "first", 2) / "state.json").read_text()) == (
+        main_state, side_state)
+
+
+def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_one(main):
+    taken = archived(main, "first") / "spec-rounds" / "round-1"
+    taken.mkdir(parents=True)
+    (taken / "kept.md").write_text("kept\n")
+    done_flow(main, "first")
+    (main / ".orchestrator" / "spec-rounds" / "round-1").mkdir(parents=True)
+    (main / ".orchestrator" / "spec-rounds" / "round-1" / "mine.md").write_text("mine\n")
+
+    archive_into_main(main, main)
+    assert (files_under(archived_clash(main, "first", 2)),
+            files_under(archived(main, "first"))) == (
+        ["handoff/spec.md", "spec-rounds/round-1/mine.md", "state.json"],
+        ["spec-rounds/round-1/kept.md"])
+
+
+def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_place(
+        main, monkeypatch, capsys):
+    done_flow(main, "first")
+    (main / ".orchestrator" / "a-notes.md").write_text("n\n")
+    refuse(monkeypatch, "rename", main / ".orchestrator" / "handoff")
+    orch, dest = main / ".orchestrator", archived(main, "first")
+
+    code, _, err = archive_in_place(main, capsys)
+    assert (code, err) == (1, (
+        "orch: could not move %s/handoff into %s - moved there: %s/a-notes.md; left in"
+        " place: %s/handoff %s/state.json\n" % (orch, dest, orch, orch, orch)))
+    assert (dest / "a-notes.md").is_file()
+    assert (orch / "state.json").is_file()
+
+
+def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
+    hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
+
+    assert archive_root(Git(cwd=str(main)), str(hand)) == str(hand)
+
+
+# --- import direction, each in a fresh interpreter ---
+
+
+def test_init_archives_through_the_archive_without_loading_the_side_checkout_module():
+    assert fresh_loaded("import orch.init\n", watched=("orch.side_checkout",)) == ("", [])
+
+
+@pytest.mark.parametrize("module", ["orch.archive", "orch.side_checkout"])
+def test_the_archive_and_the_side_checkout_module_each_import_alone(module):
+    assert fresh_loaded("import %s\n" % module, watched=(module,)) == ("", [module])
