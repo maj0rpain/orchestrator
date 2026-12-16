@@ -12,7 +12,8 @@ from __future__ import annotations
 import pytest
 
 from conftest import (AUTOPILOT, CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, answered,
-                      orch_review, pause_of)
+                      git_repo, move_elsewhere, orch_review, outcome, pause_of)
+from orch import review
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
@@ -130,6 +131,20 @@ def test_no_repo_to_work_on_exits_2_with_the_remedy(root, seed, capsys):
 
     assert answered(capsys, code) == (2, "", "orch: %s\n" % REPO_REMEDY)
     assert seed.reruns() == []
+
+
+def test_a_rerun_from_another_directory_pins_the_handed_checkout_s_repo(
+        root, seed, capsys, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to pin.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    seed.checks(7, "all", "failing")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    code = outcome(capsys, lambda: review.run(
+        ["rerun", "7"], str(root), env=dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store))))
+
+    assert code == (0, "4242\n", "")
+    assert seed.reruns() == ["4242"]
 
 
 # --- the autopilot reset record, met through rerun --------------------------------

@@ -332,7 +332,8 @@ so the global config it writes is the test's own.
   git's read refusal, a `GitFailure`, over any seeded answer. A bound
   operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,
   <args>..., answer=...)`, keyed by the checkout root `path` resolves to
-  through the fake's `checkouts`, so any directory of that checkout reads it;
+  through the fake's `checkouts`, so the root and any directory `checkouts`
+  maps to it read it;
   `at` of the fake's own toplevel, or a directory it maps there, answers the
   fake itself. A view shares the fake's every other piece of state.
 - `orch.docker_fake.FakeDocker`, the docker adapter's fake: the real adapter

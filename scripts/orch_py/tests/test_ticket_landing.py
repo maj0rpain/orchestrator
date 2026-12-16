@@ -22,10 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET7,
-                      TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
-                      hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing, run_git, tip,
-                      write, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE, RECLAIM_DONE,
+                      TICKET7, TICKET_PARENT, added, committed, conflicting, died_of, fake,
+                      has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
+                      run_git, tip, write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeGh
@@ -786,3 +786,18 @@ def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkou
 
     assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
     assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
+
+
+def test_close_from_another_repository_s_directory_closes_the_issue_on_the_handed_checkout_s_repo(
+        ticket_repo, fixture_gh, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to close it on.
+    run_git(ticket_repo, "remote", "set-url", "origin", GITHUB_ORIGIN["origin"])
+    close = ["issue", "close", "7", "--reason", "completed"]
+    fixture_gh.reply(close)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert ticket.run(["close", "7"], str(ticket_repo),
+                      env=dict(CLAUDE, PATH=fixture_gh.path())) == 0
+
+    assert fixture_gh.argvs() == [close]
+    assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]

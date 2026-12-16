@@ -963,9 +963,10 @@ def run(
     hands in others."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    # The Repo, resolved once and memoised, for every gh call the op makes;
-    # the adapter itself is made at the op's first GitHub call.
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, git))
+    # The Repo of the checkout at root, resolved once and memoised, for every
+    # gh call the op makes; the adapter itself is made at the op's first
+    # GitHub call.
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, git.at(root)))
     op = argv[0] if argv else ""
     git_verb = GIT_VERBS.get(op)
     if git_verb is not None:

@@ -1,90 +1,107 @@
 """The git adapter: the one place the orch package runs `git`, and its fake.
 
 Each operation is named for what its callers need, as the gh adapter's are
-(ADR-0033), and each is named once here, beside the callers it serves:
+(ADR-0033), and each is named once here, with every caller it serves:
 
-- the repo pin and doctor: origin_url;
-- root resolution and its outside-a-checkout remedy (orch.root), the hooks,
-  the width reader, the dev width hook, the checkout scan's kind
-  (orch.checkout), side-checkout remove, the ticket nouns' worktree check
-  and the verification noun's checkout_named: toplevel, the checkout a
-  directory is in;
-- an audit body's drift line: changed_paths, has_head_commit and
-  has_commit; audit begin's HEAD commit: resolve_commit;
-- finding triage's scan, Lines fate and the default-branch lookup:
-  resolve_commit, fetch_pr_head, fetch_branch, file_diff, merge_base,
-  is_ancestor, file_commits, first_parent_file_commits,
-  file_commits_oldest_first, newest_file_commit, newest_lines_commit,
-  blame_last_seen, path_exists_at, origin_head_branch and is_branch_name;
-- the default-branch noun's SHA: resolve_commit too; base set --flow's
-  name check and doctor's default-branch check: is_branch_name too;
-- a side checkout's finished verdict (orch.side_checkout), whether its
-  branch's tip is covered by its merged PRs: resolve_commit, has_commit and
-  ancestry;
-- branch create's and off's fork, branch sync's merge and side-checkout
-  add: fetch_branch too;
-- the verification noun: tree_state, text_hash and main_checkout; the
-  checkout scan's main checkout (orch.checkout), which the autopilot and
-  side-checkout nouns read, and side-checkout archive's: main_checkout too;
-- orch.common's config_value_or_die, which the verification noun's
-  ceiling, the base setting, branch sync's upstream and the parallel and
-  route nouns read: config_value;
-- the git exclude writer (orch.common), the clone's orchestrator directory
-  (orch.liveness) and the edit guard: git_common_dir, the absolute common
-  directory;
-- the checkout scan (orch.checkout), whose checkout_branch every verb that
-  reads a checkout's branch calls, side-checkout add and teardown
-  (orch.side_checkout) and a review pass: worktree_list, current_branch,
-  absolute_git_dir, worktree_add_detached and worktree_remove; doctor:
-  worktree_list too;
-- the ticket worktree's teardown and add's rollback
-  (orch.ticket_worktree): worktree_remove too;
-- the edit guard (orch.hooks.guard): guard_probe and bare - whether a path
-  is inside a git dir, whether the repo is bare;
-- the gh adapter's claims: push, empty_commit, push_new_ref, fetch_prune and
-  refs_contents;
-- branch retire (orch.branch): branch_exists, branch_rename,
-  origin_has_branch, push_set_upstream and remote_delete; branch create's
-  restart, the fork's start (branch create and off), doctor's flow-branch
-  check and the ticket worktree's facts: branch_exists too; the fork's
-  start, base set and doctor's base and upstream checks: origin_has_branch
-  too; pr open's and pr publish's push: push_set_upstream too; doctor's
-  flow-upstream read: branch_upstream;
-- the planning allowlist's flow-start scan: dirty_paths;
-- the agent and autopilot nouns' scoped config and the branch records
-  (orch.branch_record), through orch.common's config_scope_read_or_die:
-  config_regexp; the agent noun, base set and the branch records:
-  config_set; the agent noun and base set and clear: config_unset - each
-  noun taking config_regexp's None for a config git cannot read; the
-  autopilot container's entrypoint: config_regexp_entries, every match in
-  order and None for an unreadable config, and config_set and config_unset
-  too;
-- branch off's and branch create's fork, a new branch checked out with no
-  tracking: checkout_new_branch; create's restart: checkout_existing_branch;
-  create's, off's and sync's base SHA: resolve_commit too; the fork's start
-  and branch base-sha: ref_exists;
-- branch sync: merge_no_edit, newest_merge_commit, its newest first-parent
-  merge, second_parent, ref_exists and is_ancestor, and its finish's push;
-  branch base-sha: merge_base too;
-- the ticket nouns: branch_create, branch_delete (-D), worktree_add, rebase,
-  rebase_abort, unmerged_paths and merge_ff_only; ticket-worktree remove's
-  merged check: is_ancestor too; side-checkout prune: branch_delete too;
-- the clean-tree check (orch.common) and autopilot-up (orch.autopilot_up):
-  status and short_head;
-- the discard sequence (orch.checkout): merge_in_progress, merge_abort,
-  rebase_abort, reset_hard and clean;
-- `review ci`'s push-time and no-CI-evidence checks: ref_exists,
-  reflog_dates, a remote-tracking reflog with its unix dates, has_commit and
-  tree_names, a full-tree name listing under a path;
-- the gh fake's clone: init_with_origin;
-- the dev width hook (orch.width_hook): dirty_file_hashes, a checkout's dirty
-  files with their content hashes;
-- the lens bench (orch.lens_bench): toplevel_read, the checkout a directory
-  is in with git's refusal kept, resolve_commit, path_exists_at, show,
-  worktree_add_detached, worktree_force_remove, worktree_prune and clean;
-- the docs linter (orch.docs_lint): local_env_vars, tracked_paths and
-  name_status; its changelog fragment rule: merge_base, show and tree_names
-  too.
+- origin_url: the repo pin (orch.repo) and doctor;
+- toplevel, the checkout a directory is in: root resolution and its
+  outside-a-checkout remedy (orch.root), the hooks, the width reader, the
+  dev width hook, the checkout scan's kind (orch.checkout), side-checkout
+  remove, the ticket worktree's facts, the verification noun's
+  checkout_named and finding triage's labels;
+- toplevel_read, the checkout a directory is in with git's refusal kept,
+  worktree_force_remove and worktree_prune: the lens bench
+  (orch.lens_bench);
+- changed_paths and has_head_commit: an audit body's drift line;
+- has_commit: an audit body's drift line, a side checkout's finished
+  verdict (orch.side_checkout) and `review ci`'s no-CI-evidence check;
+- resolve_commit: audit begin's HEAD commit, finding triage's scan, Lines
+  fate, the default-branch noun's SHA, a side checkout's finished verdict,
+  branch create's, off's and sync's base SHA, branch sync's merge and the
+  lens bench;
+- ancestry, whether a side checkout's branch's tip is covered by its merged
+  PRs: a side checkout's finished verdict;
+- fetch_pr_head: finding triage's scan;
+- fetch_branch: finding triage's scan, branch create's and off's fork,
+  branch sync's merge and side-checkout add;
+- file_diff, file_commits, first_parent_file_commits,
+  file_commits_oldest_first, newest_file_commit, newest_lines_commit and
+  blame_last_seen: Lines fate;
+- path_exists_at: Lines fate and the lens bench;
+- merge_base: Lines fate, branch base-sha and the docs linter's changelog
+  fragment rule;
+- is_ancestor: Lines fate, branch sync and ticket-worktree remove's merged
+  check;
+- origin_head_branch: the default-branch lookup (orch.base);
+- is_branch_name: the default-branch lookup, base set --flow's name check
+  and doctor's default-branch check;
+- dirty_paths: the planning allowlist's flow-start scan;
+- tree_state and text_hash: the verification noun;
+- config_value: orch.common's config_value_or_die, which the verification
+  noun's ceiling, the base setting, branch sync's upstream and the parallel
+  and route nouns read;
+- worktree_list: the checkout scan (orch.checkout) and doctor;
+- main_checkout: the checkout scan's main checkout, which the autopilot and
+  side-checkout nouns read, side-checkout archive's and the gh adapter's
+  rate-limit pause;
+- current_branch: the checkout scan's checkout_branch, which every verb
+  that reads a checkout's branch calls;
+- absolute_git_dir: the checkout scan and side-checkout add;
+- worktree_add_detached: side-checkout add and the lens bench;
+- worktree_remove: side-checkout add's rollback and teardown, and the ticket
+  worktree's teardown and add's rollback (orch.ticket_worktree);
+- git_common_dir, the absolute common directory: the git exclude writer
+  (orch.common), the clone's orchestrator directory (orch.liveness) and the
+  edit guard;
+- guard_probe and bare, whether a path is inside a git dir and whether the
+  repo is bare: the edit guard (orch.hooks.guard);
+- push: the gh adapter's claims and branch sync's finish;
+- empty_commit, push_new_ref, fetch_prune and refs_contents: the gh
+  adapter's claims;
+- branch_exists: branch retire (orch.branch), create's restart, the fork's
+  start (branch create and off), doctor's flow-branch check and the ticket
+  worktree's facts;
+- branch_rename and remote_delete: branch retire;
+- origin_has_branch: branch retire, the fork's start, base set and doctor's
+  base and upstream checks;
+- push_set_upstream: branch retire and pr open's and pr publish's push;
+- branch_upstream: doctor's flow-upstream read;
+- checkout_new_branch, a new branch checked out with no tracking: branch
+  off's and branch create's fork;
+- checkout_existing_branch: create's restart;
+- ref_exists: the fork's start, branch base-sha, branch sync and `review
+  ci`'s push-time check;
+- merge_no_edit, newest_merge_commit, its newest first-parent merge, and
+  second_parent: branch sync;
+- branch_create, worktree_add, rebase, unmerged_paths and merge_ff_only: the
+  ticket nouns;
+- branch_delete (-D): the ticket nouns and side-checkout prune;
+- rebase_abort: the ticket nouns and the discard sequence (orch.checkout);
+- merge_in_progress, merge_abort, reset_hard and clean: the discard
+  sequence;
+- status: the clean-tree check (orch.common) and autopilot-up
+  (orch.autopilot_up);
+- short_head: autopilot-up;
+- config_regexp: the agent and autopilot nouns' scoped config and the
+  branch records (orch.branch_record), through orch.common's
+  config_scope_read_or_die - each taking its None for a config git cannot
+  read;
+- config_regexp_entries, every match in order and None for an unreadable
+  config: the autopilot container's entrypoint;
+- config_set: the agent noun, base set, the branch records and the
+  autopilot container's entrypoint;
+- config_unset: the agent noun, base set and clear, and the autopilot
+  container's entrypoint;
+- reflog_dates, a remote-tracking reflog with its unix dates: `review ci`'s
+  push-time check;
+- tree_names, a full-tree name listing under a path: `review ci`'s
+  no-CI-evidence check and the docs linter's changelog fragment rule;
+- show: the docs linter's changelog fragment rule and the lens bench;
+- local_env_vars and tracked_paths: the docs linter (orch.docs_lint);
+- name_status: the docs linter's changelog fragment rule;
+- init_with_origin: the gh fake's clone;
+- dirty_file_hashes, a checkout's dirty files with their content hashes: the
+  dev width hook (orch.width_hook).
 
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
@@ -395,15 +412,6 @@ class Git:
         if run.returncode != 0:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
-
-    def _head_branch(self, lead: List[str]) -> Optional[str]:
-        """The branch `git <lead> symbolic-ref --quiet HEAD` names, its
-        refs/heads/ taken off; None when the run fails."""
-        ref = self._output([*lead, "symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     def _top(self) -> Optional[str]:
         """The top level of the checkout the adapter runs in: None outside a
@@ -879,7 +887,11 @@ class Git:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
         --quiet HEAD` reads it: an unborn one included. None on a detached
         HEAD, or outside a repository."""
-        return self._head_branch([])
+        ref = self._output(["symbolic-ref", "--quiet", "HEAD"])
+        if ref is None:
+            return None
+        prefix = "refs/heads/"
+        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     # The claim delete's operation.
 
@@ -1248,7 +1260,8 @@ class FakeGit:
     at(path) answers the fake itself where <path> resolves to its toplevel,
     else a view of the fake bound to the checkout root <path> resolves to:
     one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
-    reads the same through any directory of it."""
+    reads the same through the root and any directory <checkouts> maps to
+    it."""
 
     def __init__(
         self,

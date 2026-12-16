@@ -93,14 +93,14 @@ def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] =
     the real git and gh adapters, the process's environment and the system
     clock and sleep unless a test hands in others; the exit code. The gh
     adapter is made at an op's first GitHub call (adapter_of), pinned to the
-    repo of the checkout <git> runs in."""
+    repo of the checkout at <root>."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, git))
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, git.at(root)))
     return verb(args, ReviewCall(root, git, env, clock, gh_of, sleep)) or 0
 
 
