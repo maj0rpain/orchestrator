@@ -1,5 +1,15 @@
 # Changelog
 
+## 7.3.242
+
+The archive concept now lives in the archive noun's module: which
+`.orchestrator/` entries a flow leaves behind, where a flow is archived, the
+archive directory and move, the archive itself and its ticket-worktree refusal.
+`orch.sh init` archives a done flow without loading the side-checkout module.
+Nothing a user sees changes, apart from `orch.sh init`'s death when the
+checkouts cannot be read, which now reads `could not read the checkouts -
+nothing was archived`, as `orch.sh archive`'s does.
+
 ## 7.3.241
 
 `orch.common` is split by concept, leaving it only the primitives every run
