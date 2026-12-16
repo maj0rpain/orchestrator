@@ -416,7 +416,7 @@ def test_a_done_flow_whose_checkouts_cannot_be_read_dies_left_in_place(root, see
 
     assert orch_init(seed, checkout_git(root), "next") == 1
     assert capsys.readouterr() == (
-        "", "orch: could not read the checkouts - nothing was archived or written\n")
+        "", "orch: could not read the checkouts - nothing was archived\n")
     assert state_json(root).read_bytes() == before
     assert sorted(p.name for p in (root / ".orchestrator").iterdir()) == ["state.json"]
 

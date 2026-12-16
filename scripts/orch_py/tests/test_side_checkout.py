@@ -1,23 +1,20 @@
-"""The side-checkout concept module's archive and teardown - archive_root,
-archive_flow, and archive-then-remove with its or-exit wrapper - and add, the
-issue lookup and the sweep, against real repositories under tmp_path: git's
-worktree semantics are git's, so no fake models them. Each message is the one
-the bash side-checkout noun gave, verbatim."""
+"""The side-checkout concept module's teardown - archive-then-remove with its
+or-exit wrapper - and add, the issue lookup and the sweep, against real
+repositories under tmp_path: git's worktree semantics are git's, so no fake
+models them. Each message is the one the bash side-checkout noun gave,
+verbatim."""
 from __future__ import annotations
 
 import os
 
 import pytest
 
-from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
-                      committed, died_of, done_flow, fake, files_under, hold_flow, origin_clone,
-                      refuse, run_git, side_checkout, worktree_add)
+from conftest import (archive_clock, archive_main, archived, block_archive, committed, died_of,
+                      done_flow, fake, origin_clone, run_git, side_checkout)
 from orch.base import LookupAdapters
 from orch.git import Git
 from orch.side_checkout import (
     SideCheckoutRun,
-    archive_flow,
-    archive_root,
     side_checkout_add,
     side_checkout_archive_and_remove_or_exit,
     side_checkout_for_issue,
@@ -36,18 +33,6 @@ def tear_down(main, path, policy, here=None):
     here = str(main if here is None else here)
     return side_checkout_archive_and_remove_or_exit(
         Git(cwd=str(main)), str(path), str(main), here, policy, str(main), archive_clock)
-
-
-def archive_into_main(main, root):
-    """archive_flow on the flow in the checkout at <root>, into the main
-    checkout <main>'s archive, shown from <main>: the directory it gives."""
-    return archive_flow(Git(cwd=str(main)), str(root), str(main), str(main), archive_clock)
-
-
-def archive_in_place(main, capsys):
-    """archive_flow on the main checkout <main>'s flow, archived in place and
-    shown from <main>, which must die: its (exit code, stdout, stderr)."""
-    return died_of(capsys, lambda: archive_into_main(main, main))
 
 
 def test_a_removal_from_inside_the_side_checkout_says_to_close_the_session(main, capsys):
@@ -74,68 +59,6 @@ def test_a_refused_removal_under_die_dies_with_the_same_message(main, capsys):
     assert (sc / "wip.txt").is_file()
 
 
-def block_archive(main):
-    """A file where <main>'s archive directory goes, so none can be made."""
-    (main / ".orchestrator").mkdir(exist_ok=True)
-    (main / ".orchestrator" / "archive").write_text("")
-
-
-def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys):
-    done_flow(main, "first")
-    block_archive(main)
-    before = (main / ".orchestrator" / "state.json").read_text()
-
-    code, out, err = archive_in_place(main, capsys)
-    assert (code, out, err) == (1, "", (
-        "orch: could not create the archive directory %s - nothing was archived\n"
-        % archived(main, "first")))
-    assert (main / ".orchestrator" / "state.json").read_text() == before
-
-
-def test_two_same_second_archives_of_one_slug_get_a_directory_each(main):
-    sc = side_checkout(main, "alpha")
-    hold_flow(main, slug="first", phase="done", issue=1)
-    hold_flow(sc, slug="first", phase="done", issue=2)
-    main_state = (main / ".orchestrator" / "state.json").read_text()
-    side_state = (sc / ".orchestrator" / "state.json").read_text()
-
-    archive_into_main(main, main)
-    assert archive_into_main(main, sc) == ".orchestrator/archive/%s-first-2" % ARCHIVE_STAMP
-    assert ((archived(main, "first") / "state.json").read_text(),
-            (archived_clash(main, "first", 2) / "state.json").read_text()) == (
-        main_state, side_state)
-
-
-def test_a_pre_existing_archive_directory_leaves_the_archive_whole_in_a_fresh_one(main):
-    taken = archived(main, "first") / "spec-rounds" / "round-1"
-    taken.mkdir(parents=True)
-    (taken / "kept.md").write_text("kept\n")
-    done_flow(main, "first")
-    (main / ".orchestrator" / "spec-rounds" / "round-1").mkdir(parents=True)
-    (main / ".orchestrator" / "spec-rounds" / "round-1" / "mine.md").write_text("mine\n")
-
-    archive_into_main(main, main)
-    assert (files_under(archived_clash(main, "first", 2)),
-            files_under(archived(main, "first"))) == (
-        ["handoff/spec.md", "spec-rounds/round-1/mine.md", "state.json"],
-        ["spec-rounds/round-1/kept.md"])
-
-
-def test_a_move_failing_after_some_moved_leaves_them_moved_and_the_state_in_place(
-        main, monkeypatch, capsys):
-    done_flow(main, "first")
-    (main / ".orchestrator" / "a-notes.md").write_text("n\n")
-    refuse(monkeypatch, "rename", main / ".orchestrator" / "handoff")
-    orch, dest = main / ".orchestrator", archived(main, "first")
-
-    code, _, err = archive_in_place(main, capsys)
-    assert (code, err) == (1, (
-        "orch: could not move %s/handoff into %s - moved there: %s/a-notes.md; left in"
-        " place: %s/handoff %s/state.json\n" % (orch, dest, orch, orch, orch)))
-    assert (dest / "a-notes.md").is_file()
-    assert (orch / "state.json").is_file()
-
-
 def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, capsys):
     sc = side_checkout(main, "alpha")
     done_flow(sc, "second")
@@ -146,12 +69,6 @@ def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, c
         "orch: could not create the archive directory %s - nothing was archived\n"
         % archived(main, "second")))
     assert (sc / ".orchestrator" / "state.json").is_file()
-
-
-def test_a_hand_made_worktree_archives_in_place(main, tmp_path):
-    hand = worktree_add(main, tmp_path.resolve() / "hand", "-b", "hand")
-
-    assert archive_root(Git(cwd=str(main)), str(hand)) == str(hand)
 
 
 @pytest.fixture

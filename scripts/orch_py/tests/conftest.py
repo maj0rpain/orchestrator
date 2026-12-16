@@ -1180,6 +1180,12 @@ def archived(main, slug):
     return main / ".orchestrator" / "archive" / ("%s-%s" % (ARCHIVE_STAMP, slug))
 
 
+def block_archive(main):
+    """A file where <main>'s archive directory goes, so none can be made."""
+    (main / ".orchestrator").mkdir(exist_ok=True)
+    (main / ".orchestrator" / "archive").write_text("")
+
+
 def archived_clash(main, slug, n):
     """The clash directory suffixed -<n> of <slug>'s flow under the archive
     of the main checkout at <main>: archived's directory with -<n> appended,
