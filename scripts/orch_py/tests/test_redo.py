@@ -142,6 +142,20 @@ STRANDED = ("orch: ticket worktrees are left under {root} - a redo would strand 
             " remove 4)\n     Remove each with orch.sh ticket-worktree remove <n> first.\n")
 
 
+def test_redo_review_from_another_directory_retires_the_handed_checkout_s_branch(
+        tmp_path, root, seed, capsys, elsewhere):
+    # The process's repository has no flow branch to retire.
+    origin_clone(tmp_path / "origin.git", root)
+    run_git(root, "checkout", "-qb", BRANCH)
+    committed(root, {"a.txt": "a\n"}, "one")
+    reviewing(root, seed)
+    record(root, 5, *STOPPED)
+
+    assert redo.run(["review"], str(root), gh=fake(seed), git=Git(), env=CLAUDE,
+                    clock=lambda: PINNED_CLOCK) == 0
+    assert run_git(root, "branch", "--format=%(refname:short)") == redone(1)
+
+
 def test_redo_review_refuses_no_flow_then_an_unreadable_state(root, seed, capsys):
     git = checkout(root)
     assert died_of(capsys, lambda: orch_redo(root, seed, git, "review")) == (1, "", NO_FLOW)

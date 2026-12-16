@@ -621,6 +621,40 @@ def test_set_from_another_directory_stores_and_excludes_in_the_handed_checkout(
             excluded(root / ".git").count(".junie/agents/orch-*.md")) == ("gpt-5", 1)
 
 
+def test_clear_from_another_directory_unsets_the_handed_checkout_s_setting(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no setting.
+    plugin = fake_plugin(tmp_path)
+    checkout = git_repo(root)
+    checkout.config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
+
+    assert agent.run(["clear", "implementer", "--host", "junie"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert checkout.config_value("orchestrator.junie.model.implementer") is None
+
+
+def test_sync_from_another_directory_copies_the_handed_checkout_s_settings(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no setting.
+    plugin = fake_plugin(tmp_path)
+    git_repo(root).config_set("local", "orchestrator.junie.model.implementer", "gpt-5")
+
+    assert agent.run(["sync", "--host", "junie"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert copy_names(root / ".junie" / "agents") == ["orch-implementer.md"]
+
+
+def test_definition_from_another_directory_reads_the_handed_checkout_s_tier(
+        root, tmp_path, capsys, elsewhere):
+    # The process's repository has a config of its own, holding no tier.
+    plugin = tooled_plugin(tmp_path)
+    git_repo(root).config_set("local", "orchestrator.antigravity.model.lens", "pro")
+
+    assert agent.run(["definition", "orch-lens-fidelity"], str(root),
+                     git=Git(), env={}, plugin_root=str(plugin)) == 0
+    assert capsys.readouterr() == (definition_lines(plugin, "orch-lens-fidelity", "pro"), "")
+
+
 def test_sync_writes_updates_prunes_copies_and_updates_git_exclude(root, tmp_path, capsys):
     plugin = fake_plugin(tmp_path)
     git, common = git_with_exclude(root)
