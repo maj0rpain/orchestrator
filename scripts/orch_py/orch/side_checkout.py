@@ -1,9 +1,10 @@
 """orch.sh side-checkout (ADR-0037): add, list, remove, prune and issue, and
 the side-checkout concept as the checkout scan and the other nouns need it -
-the ownership marker that makes a worktree a side checkout, where a flow is
-archived, the archive itself, the side checkout's teardown (archived first,
-then removed), and the finished check, the sweep's own, that doctor reports a
-side checkout left standing by.
+the ownership marker that makes a worktree a side checkout, the side
+checkout's teardown (archived first, through orch.archive's archive_flow into
+the main checkout, then removed), and the finished check, the sweep's own,
+that doctor reports a side checkout left standing by. What an archive is, and
+where a flow is archived, are orch.archive's.
 The autopilot noun reaches add, with the name a picked-up issue's side checkout
 is made under, the finished sweep (prune), whose merged-PR close calls the pr
 module's close_missed_finish in-process, and the side checkout an issue's
@@ -19,25 +20,24 @@ bash kept each as written.
 """
 from __future__ import annotations
 
-import errno
 import functools
 import os
-import shutil
 import sys
 import time
 from contextlib import contextmanager, redirect_stdout
 from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Sequence,
                     Tuple)
 
+from orch.archive import archive_flow, archive_refuse_ticket_worktrees
 from orch.base import LookupAdapters, base_in_effect, base_of_record, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
-                           main_checkout_or_die, refuse_ticket_worktrees, side_checkout_marked,
+                           main_checkout_or_die, side_checkout_marked,
                            side_checkout_marker)
-from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, dir_stamp, err_line,
-                         file_write_atomic, first_line, mkdir_p_or_die, plain_number, read_text,
-                         state_word, stdout_write, subshell, warn)
+from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line,
+                         file_write_atomic, first_line, plain_number, read_text, state_word,
+                         stdout_write, subshell, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
 from orch.git import Git, git_failed
@@ -48,28 +48,6 @@ from orch.trust import trust_filter_prs
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
 # defined in orch.checkout and re-exported here so checkout_classify does not
 # import this module.
-
-# The top-level entries under .orchestrator/ that belong to no flow, which
-# archive_flow leaves in place: the archive itself, the side checkouts, the
-# working directories of a standalone spec review (spec-review/<n>/, an
-# unattended one included) and of a review pass (review-pass/<branch>/), of an
-# audit run (audit/<kind>-<stamp>/), the autopilot watcher's records
-# (autopilot/, kept under the main checkout for the watcher), and the
-# breakdown save points (breakdown/<parent>/) and saved ticket reports
-# (reports/<n>.md), which are keyed by issue number and shared between a flow
-# and flow-less work in the same checkout, the verification runs' records and
-# checkout identity token (verification/), which key a command in a checkout
-# whatever flow it is in, and the stored totals of re-callable waits (wait/),
-# which outlive the phase that started them. The rule: an entry a command
-# creates for work that belongs to no flow goes on this list; every other
-# entry is the flow's, a spec phase's freely named round directories and a
-# flow's spec review round directories (spec-rounds/<k>/) included. The round
-# marker lives in the handoff folder, so it goes with it. The one copy of the
-# list: tests/test_flow_less_entries.py checks every entry the code builds is
-# classified by it.
-FLOW_LESS_ENTRIES = ("archive", "checkouts", "spec-review", "review-pass", "audit",
-                     "autopilot", "breakdown", "reports", "verification", "wait")
-
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
     """The issue the ownership marker of the worktree at <path> records, in
@@ -300,109 +278,6 @@ def side_checkout_verdict(gh, git, checkout: Checkout, reads: VerdictReads
     return tip_covered(git, branch, [(str(pr.number), pr.head_oid) for pr in prs]), branch
 
 
-def archive_root(git, root: str) -> Optional[str]:
-    """The checkout whose .orchestrator/archive/ receives the flow in the
-    checkout at <root> - the one computation of the rule. A side checkout's
-    flow goes to the main checkout's archive; any other checkout, a ticket
-    or hand-made worktree included, archives in place. None when the
-    checkouts cannot be read, or <root> is a side checkout and the main
-    checkout cannot be read - never archiving a side checkout's flow in
-    place."""
-    kind = checkout_kind(git, root)
-    if kind is None:
-        return None
-    return git.main_checkout() if kind == "side" else root
-
-
-def side_checkout_refuse_ticket_worktrees(git, root: str) -> None:
-    """Refuses while ticket worktrees are left under the checkout at <root>,
-    the one reason this module gives."""
-    refuse_ticket_worktrees(git, root, "moving them would break git's record of them")
-
-
-def _move_into(entry: str, dest: str) -> bool:
-    """mv <entry> <dest>/: whether it moved - renamed, or across file
-    systems copied and removed."""
-    target = os.path.join(dest, os.path.basename(entry))
-    try:
-        os.rename(entry, target)
-    except OSError as err:
-        if err.errno != errno.EXDEV:
-            return False
-        try:
-            shutil.move(entry, target)
-        except (OSError, shutil.Error):
-            return False
-    return True
-
-
-def _make_archive_dir(base: str) -> str:
-    """Makes <base>, a flow's archive directory, its parent made if missing,
-    or - when the name is already taken - <base>-2, then -3 and so on: the
-    first name nothing else holds, each taken by an exclusive mkdir, so no
-    two archives ever share a directory. Gives the directory made. A failure
-    other than a taken name dies naming the directory tried; one making the
-    parent names <base>."""
-    unmade = "could not create the archive directory %s - nothing was archived"
-    mkdir_p_or_die(os.path.dirname(base), unmade % base)
-    dest, suffix = base, 1
-    while True:
-        try:
-            os.mkdir(dest)
-            return dest
-        except FileExistsError:
-            suffix += 1
-            dest = "%s-%d" % (base, suffix)
-        except OSError:
-            die(unmade % dest)
-
-
-def archive_flow(git, root: str, home: str, here_root: str,
-                 clock: Callable[[], float] = time.time) -> str:
-    """Moves the flow in the checkout at <root> into a directory of its own
-    under <home>'s .orchestrator/archive/, named <stamp>-<slug> for
-    <clock>'s stamp and the flow's slug - or, when that name is already
-    taken, <stamp>-<slug>-2, then -3 and so on (see _make_archive_dir) - and
-    gives the directory made, relative to <here_root>, the checkout the
-    command runs in, when inside it, else in full. <home> is
-    the caller's: a side checkout's flow goes to the main checkout's
-    archive; any other checkout archives in place (see archive_root).
-
-    Refuses while ticket worktrees are left under <root>. A failed
-    archive-directory creation or move dies naming the path. state.json
-    moves last, so a move failing partway leaves the flow recognisable where
-    it stands - the entries already moved stay in the new archive directory,
-    the rest in place, the message naming both - and a rerun archives what
-    is left into a fresh directory. There is no rollback."""
-    orch = os.path.join(root, ORCH_DIR_NAME)
-    state_file = flow_state_file(root)
-    side_checkout_refuse_ticket_worktrees(git, root)
-    # A state.json that is not exactly one JSON object still archives - abort
-    # is the remedy for it - under a slug standing in for the one it cannot
-    # give.
-    state = flow_state_get_many(state_file, ("slug",))
-    slug = state["slug"] if state is not None else "unreadable"
-    dest = _make_archive_dir(
-        os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
-    try:
-        names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
-    except OSError:
-        names = []
-    entries = [
-        os.path.join(orch, name) for name in names
-        if name not in FLOW_LESS_ENTRIES and os.path.exists(os.path.join(orch, name))
-        and os.path.join(orch, name) != state_file
-    ]
-    if os.path.exists(state_file):
-        entries.append(state_file)
-    for i, entry in enumerate(entries):
-        if not _move_into(entry, dest):
-            die("could not move %s into %s - moved there: %s; left in place: %s"
-                % (entry, dest, " ".join(entries[:i]) or "nothing", " ".join(entries[i:])))
-    prefix = here_root + "/"
-    return dest[len(prefix):] if dest.startswith(prefix) else dest
-
-
 def side_checkout_close_note(path: str, here: str) -> None:
     """Tells the human to close the session when the command ran in <here>,
     inside <path>, a worktree just removed: the session's working directory
@@ -454,9 +329,9 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     refusal's error as printed. A made archive is noted."""
     if checkout_has_flow(path):
         archive_out, err, code = capture(
-            lambda: archive_flow(git, path, main_root, here_root, clock))
+            lambda: archive_flow(git, path, here_root, clock, home=main_root))
     else:
-        _, err, code = capture(lambda: side_checkout_refuse_ticket_worktrees(git, path))
+        _, err, code = capture(lambda: archive_refuse_ticket_worktrees(git, path))
         archive_out = ""
     if code != 0:
         return 2, err.rstrip("\n")
@@ -674,7 +549,8 @@ def _archive_main_in_place(git, main_root: str, root: str, clock: Callable[[], f
     """The sweep's step for the main checkout's finished flow: archived in
     place, its branch left checked out, each noted; a failed archive warned
     of with one prefix. Whether it was archived."""
-    shown, err, code = capture(lambda: archive_flow(git, main_root, main_root, root, clock))
+    shown, err, code = capture(
+        lambda: archive_flow(git, main_root, root, clock, home=main_root))
     if code != 0:
         warn("could not archive the main checkout's flow: " + err_line(err))
         return False

@@ -12,6 +12,7 @@ import os
 import time
 from typing import Callable, List, Mapping, Optional, Tuple
 
+from orch.archive import archive_flow
 from orch.base import LookupAdapters, base_branch_into
 from orch.checkout import refuse_busy_checkout
 from orch.common import ORCH_DIR_NAME, die, plain_number, stderr_write, stdout_write
@@ -22,7 +23,6 @@ from orch.git_helpers import exclude_orch_dirs
 from orch.handoff import handoff_dir
 from orch.planning_allowlist import (PLANNING_RECORD_REDIRECT, dirty_outside_allowlist,
                                      planning_allowlist_text, planning_record)
-from orch.side_checkout import archive_flow, archive_root
 from orch.slug import normalize_slug
 from orch.triage_labels import TriageLabels
 from orch.trust import warn_issue
@@ -190,10 +190,7 @@ def run(
     state_file = flow_state_file(root)
     archive_note = ""
     if os.path.isfile(state_file):
-        home = archive_root(checkout, root)
-        if home is None:
-            die("could not read the checkouts - nothing was archived or written")
-        archive_note = archive_flow(checkout, root, home, root, clock)
+        archive_note = archive_flow(checkout, root, root, clock)
     make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
     exclude_orch_dirs(checkout)
     if not flow_state_create(state_file, seed):

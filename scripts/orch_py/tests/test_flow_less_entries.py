@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 
-from orch.side_checkout import FLOW_LESS_ENTRIES
+from orch.archive import FLOW_LESS_ENTRIES
 
 SCRIPTS = Path(__file__).resolve().parents[2]
 
@@ -16,7 +16,7 @@ SCRIPTS = Path(__file__).resolve().parents[2]
 FLOW_OWN = ("state.json", "handoff", "review", "scratch", "spec-rounds", "worktrees")
 
 RULE = ("The rule: an entry a command creates for work that belongs to no flow goes on "
-        "FLOW_LESS_ENTRIES (scripts/orch_py/orch/side_checkout.py); every other entry is "
+        "FLOW_LESS_ENTRIES (scripts/orch_py/orch/archive.py); every other entry is "
         "the flow's and goes on the test's list of the flow's own entries.")
 
 PY_JOIN = re.compile(r'ORCH_DIR_NAME, *"([a-z][a-z.-]*)"')
