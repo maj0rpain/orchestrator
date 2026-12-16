@@ -136,7 +136,7 @@ in `autopilot.md` in this skill's directory.
 `## Terminal state` is written exactly once, here, only once a terminal state
 has actually been decided - never guessed or backfilled. It is what
 `bash "$ORCH" redo review` and `doctor --flow` both read, through the same
-`review_terminal_state` classifier, to tell a loop that genuinely finished
+`review_terminal` classifier, to tell a loop that genuinely finished
 from one whose driving session simply died mid-budget.
 
 ## The closer

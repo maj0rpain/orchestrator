@@ -172,8 +172,7 @@ NEXT = {"claude": "/orchestrator:next",
     ("claude", 5, 5, (), "the review loop's last iteration (5) has no recorded terminal state - the"
                          " session looks interrupted, not stopped. Resume it with {next}; redo"
                          " only runs once a loop actually ends."),
-    ("claude", 1, 1, ("ready",), "review_terminal_state answered something redo does not know:"
-                                 " ready"),
+    ("claude", 1, 1, ("ready",), "review_terminal answered something redo does not know: ready"),
 ], ids=["none", "pending-junie", "interrupted", "ready"])
 def test_redo_review_refuses_every_terminal_state_but_stop_touching_nothing(
         root, seed, store, capsys, host, iteration, budget, records, message):
@@ -196,6 +195,20 @@ def test_redo_review_refuses_a_malformed_record_quoting_the_rewrite_to_make(
 
     assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, BRANCH), "review")) == (
         1, "", "orch: the review loop's last iteration (5) has a malformed terminal state -"
+               " rewrite the first line of %s in the shape below; redo only runs once a loop"
+               " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
+               " separator (-, –, —, :) or on the lines below\n" % path)
+    assert untouched(root, store) == before
+
+
+def test_redo_review_mid_redo_refuses_a_malformed_retired_record_naming_it(
+        root, seed, store, capsys, handed_state):
+    reviewing(root, seed, iteration=1, budget=1, branch=redone(1), redo_count=1)
+    path = record(root, 1, "## Terminal state", "Stop", "CI failed twice.", under="pre-redo-1")
+    before = untouched(root, store)
+
+    assert died_of(capsys, lambda: orch_redo(root, seed, checkout(root, redone(1)), "review")) == (
+        1, "", "orch: the review loop's last iteration (1) has a malformed terminal state -"
                " rewrite the first line of %s in the shape below; redo only runs once a loop"
                " actually ends.\nexpected: first line 'ready', or 'stop' with its reason after a"
                " separator (-, –, —, :) or on the lines below\n" % path)

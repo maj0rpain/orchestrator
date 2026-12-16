@@ -161,6 +161,16 @@ def test_terminal_prints_the_classification_and_exits_its_status(root, capsys, s
     assert capsys.readouterr() == (out, "")
 
 
+def test_terminal_on_a_review_directory_it_cannot_make_prints_unreadable_and_a_blank_line(
+        root, capsys, seed):
+    flow(root, iteration=2, budget=5)
+    review_dir(root).write_text("not a directory\n")
+
+    assert orch_review(seed, root, "terminal") == 1
+    assert capsys.readouterr() == (
+        "unreadable\ncannot create the review directory %s\n\n" % review_dir(root), "")
+
+
 MALFORMED = ("malformed\nexpected: first line 'ready', or 'stop' with its reason after a"
              " separator (-, –, —, :) or on the lines below\n")
 
@@ -182,7 +192,8 @@ def midway(root, branch="orch/21-rtmid-redo-1"):
     (None, "interrupted\n", 1),
     ("## Terminal state\nstopped here\n", MALFORMED, 1),
 ], ids=["stop", "no-record", "malformed"])
-def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, seed):
+def test_terminal_mid_redo_reads_the_retired_record(root, capsys, text, out, status, seed,
+                                                    handed_state):
     retired = midway(root)
     if text is None:
         shutil.rmtree(str(retired.parent))
@@ -299,6 +310,18 @@ def test_resume_with_no_record_clears_the_dead_run_s_reports_and_reruns_it(resum
     assert capsys.readouterr() == ("rerun 2\n", "")
     assert review_files(resuming) == ["iteration-01.md"]
     assert state_json(resuming).read_text() == before
+
+
+def test_resume_mid_redo_reruns_an_iteration_whose_flat_record_is_gone(resuming, capsys, seed,
+                                                                         handed_state):
+    redo_branch = TICKET_PARENT + "-redo-1"
+    run_git(resuming, "checkout", "-q", "-b", redo_branch)
+    flow(resuming, slug="feature", issue=5, branch=redo_branch, redo_count=1, iteration=2,
+         budget=5)
+    record(resuming, 2, raw="## Findings\nNone\n", under="pre-redo-1")
+
+    assert orch_resume(seed, resuming) == 0
+    assert capsys.readouterr() == ("rerun 2\n", "")
 
 
 def test_resume_with_a_record_short_of_the_budget_goes_on_to_the_next(resuming, capsys, seed):

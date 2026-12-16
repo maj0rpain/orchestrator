@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.238
+
+The review loop's terminal-state classification now has one entry point that
+answers its word, detail and the record it read, which `review terminal`,
+`review resume`, `redo review` and doctor's terminal-state check all read by
+field, flow state read at most once. Nothing a user sees changes, apart from
+the wording of `redo review`'s internal-error refusal, which now names
+`review_terminal`.
+
 ## 7.3.237
 
 Keep the once-per-run default-branch answer on the lookup's carrier
