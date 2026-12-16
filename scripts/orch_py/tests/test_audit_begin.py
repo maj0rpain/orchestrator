@@ -1,13 +1,15 @@
-"""The audit noun's begin verb, run in-process against FakeGit with the
-checkout, its run directory and its git exclude file under tmp_path, each
+"""The audit noun's begin verb, run in-process against FakeGit - or, for a
+handed checkout read from another repository's directory, a real repository -
+with the checkout, its run directory and its git exclude file under tmp_path, each
 checked by its stdout, its exit code, its `orch:` message and the files it
 leaves."""
 from __future__ import annotations
 
 import pytest
 
-from orch.git import FakeGit
-from conftest import AUDIT_USAGE, orch_audit
+from orch import audit
+from orch.git import FakeGit, Git
+from conftest import AUDIT_CLOCK, AUDIT_USAGE, committed, git_repo, orch_audit, outcome
 
 HEAD = "0123456789abcdef0123456789abcdef01234567"
 # The run directory's stamp: AUDIT_CLOCK's UTC time.
@@ -53,6 +55,18 @@ def test_begin_makes_a_missing_info_directory_and_excludes_the_plugin_s_director
     assert orch_audit(checkout_git(root), "begin", "code") == 0
 
     assert exclude_of(root).read_text() == ".orchestrator/\n.scratch/\n"
+
+
+def test_begin_from_another_directory_records_the_handed_checkout_s_head(
+        root, capsys, elsewhere):
+    # The process's repository is on an unborn branch, with no HEAD commit.
+    git_repo(root)
+    head = committed(root, {"a.txt": "a\n"}, "one")
+
+    assert outcome(capsys, lambda: audit.run(["begin", "code"], str(root), git=Git(), env={},
+                                             clock=lambda: AUDIT_CLOCK)) == (
+        0, "%s\n" % run_dir(root, "code"), "")
+    assert (run_dir(root, "code") / "record").read_text() == "kind code\ncommit %s\n" % head
 
 
 @pytest.mark.parametrize("argv", [["begin", "bogus"], ["bogus"]],

@@ -1,5 +1,6 @@
 """The phase noun, run in-process in a FakeGit checkout under tmp_path
-against the gh fake on a tmp_path store, with tmp_path flow state and
+against the gh fake on a tmp_path store - or, for a handed checkout read from
+another repository's directory, a real one, against a fixture gh - with tmp_path flow state and
 handoffs. `phase advance`: every refusal in its guard order, each per-phase
 field check, the open-tickets refusal, a clean advance per phase, and the
 autopilot advance - the label moved, the phase recorded, the claim released
@@ -14,9 +15,11 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, PINNED_CLOCK, died_of, fake, flow_state,
-                      hold_flow, snapshot, state_json, write)
+from conftest import (AUTOPILOT, AUTOPILOT_ONLY, CLAUDE, GITHUB_ORIGIN, PINNED_CLOCK, died_of,
+                      fake, flow_state, git_repo, hold_flow, move_elsewhere, snapshot, state_json,
+                      write)
 from orch import phase
+from orch.gh import SUB_ISSUES_JQ
 from orch.git import FakeGit
 from orch.phases import handoff_sections
 
@@ -299,6 +302,22 @@ def test_advance_leaves_implement_once_every_ticket_is_closed(root, seed, capsys
 
     assert orch_phase(root, seed, "advance") == 0
     assert state_of(root) == "review"
+
+
+def test_advance_from_another_directory_lists_the_tickets_on_the_handed_checkout_s_repo(
+        root, fixture_gh, capsys, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to list them on.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    flow(root, "implement", branch="orch/7-advancing", base_sha="abc1234", pr=3)
+    complete(handoff(root, "03-implement.md"))
+    fixture_gh.reply(["api", "--paginate", "repos/{owner}/{repo}/issues/7/sub_issues", "--jq",
+                      SUB_ISSUES_JQ], "701\tCLOSED\t\tcompleted\n")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert phase.run(["advance"], str(root), env=dict(CLAUDE, PATH=fixture_gh.path()),
+                     clock=lambda: PINNED_CLOCK) == 0
+    assert state_of(root) == "review"
+    assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]
 
 
 @pytest.mark.parametrize("phase_name, message", [

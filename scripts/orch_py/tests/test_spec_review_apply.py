@@ -1,5 +1,6 @@
-"""The spec-review noun's apply, run in-process against FakeGit and the gh
-fake's store, with the checkout and its round directory under tmp_path: a
+"""The spec-review noun's apply, run in-process against FakeGit - or, for a
+handed checkout read from another repository's directory, a real repository -
+and the gh fake's store, with the checkout and its round directory under tmp_path: a
 round's answer applied to the body as fetched, the body published when it
 changed, the changelog written, posted and appended to settled.md, the
 round-complete marker, the autopilot hold and its reply, the saved answer
@@ -16,7 +17,9 @@ import os
 
 import pytest
 
-from conftest import AUTOPILOT_ONLY, flow_state, orch_spec_review, rewrite_lines, snapshot
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, flow_state, git_repo, move_elsewhere,
+                      orch_spec_review, rewrite_lines, snapshot)
+from orch import spec_review
 from orch.common import read_raw
 
 BODY = """# Spec
@@ -224,6 +227,18 @@ def test_recommended_applies_publishes_and_posts_the_changelog(root, seed):
     assert read_raw(str(d / "settled.md")) == LOG
     assert read_raw(str(d / "round-complete")) == ""
     assert on_disk(d / "apply-answer") == "absent"
+
+
+def test_recommended_from_another_directory_publishes_on_the_handed_checkout_s_repo(
+        root, seed, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to publish on.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    d = round_dir(root, seed)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert spec_review.run(["apply", str(d), "recommended", "--round", "1/2", "--issue", "14"],
+                           str(root), env={"ORCH_GH_FAKE_STORE": str(seed.store)}) == 0
+    assert seed.body_of(14) == CLEAN
 
 
 def stranded_message(d, landed):

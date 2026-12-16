@@ -257,17 +257,20 @@ def run(
 ) -> int:
     """`orch.sh redo <op>` in the checkout root <root> cli.main resolved:
     the real adapters, the process's environment and the system clock unless
-    a test hands in others."""
+    a test hands in others. Every git read and command runs through the
+    adapter bound at <root> once, here, wherever the process runs: the repo
+    pin, the ticket-worktree refusal and the branch retire."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op = argv[0] if argv else ""
+    checkout = git.at(root)
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
     # once.
-    gh_of = adapter_of(gh, env, RepoPin(env, git))
+    gh_of = adapter_of(gh, env, RepoPin(env, checkout))
     if op == "review":
-        review(argv[1:], root, git, gh_of, env, clock)
+        review(argv[1:], root, checkout, gh_of, env, clock)
     elif op == "spec":
-        spec(argv[1:], root, git, gh_of, env, clock)
+        spec(argv[1:], root, checkout, gh_of, env, clock)
     else:
         die("unknown redo op: %s (want %s)" % (op or "<none>", OPS))
     return 0

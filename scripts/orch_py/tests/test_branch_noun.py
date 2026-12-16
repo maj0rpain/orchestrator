@@ -3,7 +3,9 @@ called in-process through the branch module's run: create, off, busy and
 retire against FakeGit and the gh fake, base-sha against real repositories
 with a real origin under tmp_path, since its fallback is git's merge-base,
 which a fake would only restate - as are create's and off's full-ref naming
-beside same-named tags and git's own refusal of a clashing checkout. base-sha's
+beside same-named tags, git's own refusal of a clashing checkout, and
+create, off and busy for a handed checkout read from another repository's
+directory. base-sha's
 argument case reads no git state, so it runs on the FakeGit at ROOT instead,
 its unseeded current branch presenting a detached HEAD. Each
 expected message, exit code and order of checks is the noun's contract,
@@ -16,7 +18,8 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, VerdictReadCounting, commit_of, committed,
                       copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
-                      origin_main_clone, outcome, record_base, run_git, state_json, tip)
+                      orch_from_elsewhere, origin_main_clone, outcome, record_base, run_git,
+                      state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
@@ -52,9 +55,7 @@ def forking(tmp_path, base="main", on="main", dirty=(), fetched=True, branches=(
     git = FakeGit(toplevel=str(tmp_path), local_config=local,
                   branches=dict.fromkeys(b for b in (base, on) + tuple(branches) if b))
     git.seed("current_branch", answer=on)
-    git.seed("branch_at", str(tmp_path), answer=on)
-    git.seed("dirty_paths_at", str(tmp_path),
-             answer=dirty if isinstance(dirty, str) else list(dirty))
+    git.seed("dirty_paths", answer=dirty if isinstance(dirty, str) else list(dirty))
     git.seed("fetch_branch", base, answer=None if fetched else UNREACHABLE)
     git.seed("resolve_commit", "refs/remotes/origin/" + base, answer=ORIGIN_TIP)
     git.seed("resolve_commit", "refs/heads/" + base, answer=LOCAL_TIP)
@@ -287,6 +288,14 @@ def test_off_whose_checkout_clashes_with_an_edit_dies_with_git_s_message_writing
     assert (root / "docs" / "agents" / "notes.md").read_text() == "one\nmine\n"
 
 
+def test_off_from_another_directory_forks_in_the_handed_checkout(
+        off_repo, seed, capsys, elsewhere):
+    root, origin_tip, _ = off_repo
+
+    assert orch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
+    assert repo_facts(root, NAME) == ("made", origin_tip, NAME, "")
+
+
 # --- create ----------------------------------------------------------------------------
 
 FLOW = "orch/11-feat"
@@ -311,8 +320,8 @@ def flowing(tmp_path, on="main", recorded_branch=None, base="main", issue=11, ph
     git.checkouts[root] = root
     git.seed("worktree_list", answer=[Worktree(root, on)] if main else [
         Worktree("/elsewhere/main", "main"), Worktree(root, on)])
-    for step in ("merge_abort_at", "rebase_abort_at", "reset_hard_at", "clean_at"):
-        git.seed(step, root, answer=None)
+    for step in ("merge_abort", "rebase_abort", "reset_hard", "clean"):
+        git.at(root).seed(step, answer=None)
     return git
 
 
@@ -416,7 +425,7 @@ def test_create_refuses_a_name_already_taken_discarding_and_writing_nothing(
     # A branch the flow never recorded; the dirty detached HEAD shows the
     # discard never ran: in the interactive main checkout it would refuse.
     git = flowing(tmp_path, on=None, dirty=["README.md"], branches=(FLOW,))
-    git.seed("reset_hard_at", str(tmp_path), answer=GitFailure(1, ""))
+    git.at(str(tmp_path)).seed("reset_hard", answer=GitFailure(1, ""))
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=env) == (
@@ -486,7 +495,7 @@ def test_the_fresh_path_on_a_dirty_branch_not_the_flow_s_dies_discarding_and_wri
 def test_the_fresh_path_on_a_branch_not_the_flow_s_with_a_merge_in_progress_dies(
         tmp_path, seed, capsys):
     git = flowing(tmp_path, on="scratch-m")
-    git.seed("merge_in_progress_at", str(tmp_path), answer=True)
+    git.at(str(tmp_path)).seed("merge_in_progress", answer=True)
     before = untouched(tmp_path, git)
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", foreign_refusal("scratch-m"))
@@ -560,7 +569,7 @@ def test_a_restart_s_dirty_tree_in_an_interactive_main_checkout_is_refused(
 def test_a_restart_s_merge_in_progress_in_an_interactive_main_checkout_names_merge_abort(
         tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW)
-    git.seed("merge_in_progress_at", str(tmp_path), answer=True)
+    git.at(str(tmp_path)).seed("merge_in_progress", answer=True)
 
     assert create(capsys, seed, git) == (1, "", interactive_refusal(
         tmp_path, " merge in progress", 'git -C "%s" merge --abort; ' % tmp_path))
@@ -589,8 +598,8 @@ def test_a_restart_s_dirty_tree_is_discarded_where_the_discard_rule_allows(
 
 def test_a_restart_s_failed_discard_step_dies_naming_it(tmp_path, seed, capsys):
     git = restarting(tmp_path, on=FLOW, dirty=["README.md"])
-    git.seed("reset_hard_at", str(tmp_path),
-             answer=GitFailure(128, "fatal: Unable to create index.lock\n"))
+    git.at(str(tmp_path)).seed("reset_hard",
+                               answer=GitFailure(128, "fatal: Unable to create index.lock\n"))
 
     assert create(capsys, seed, git, env=AUTOPILOT_ONLY) == (1, "", (
         "fatal: Unable to create index.lock\n"
@@ -676,6 +685,16 @@ def test_a_restart_whose_checkout_git_refuses_dies_with_git_s_message_after_it(
             (root / "docs" / "agents" / "plan.md").read_text()) == ("main", "mine\n")
 
 
+def test_create_from_another_directory_forks_the_flow_s_branch_in_the_handed_checkout(
+        off_repo, seed, capsys, elsewhere):
+    root, origin_tip, _ = off_repo
+    hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
+    exclude_orchestrator(root)
+
+    assert orch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
+    assert repo_facts(root, FLOW) == ("made", origin_tip, FLOW, "")
+
+
 # --- busy ------------------------------------------------------------------------------
 
 TREE_BUSY = "busy: the working tree has changes outside the planning allowlist: "
@@ -708,6 +727,16 @@ def test_a_plugin_made_branch_with_no_pr_is_busy_ahead_of_a_dirty_tree(tmp_path,
                   **{"branch__quick/5-held__orchestrator_base": "main"})
 
     assert busy(capsys, git) == (3, "busy: branch quick/5-held has no PR yet\n", "")
+
+
+def test_busy_from_another_directory_reads_the_handed_checkout_s_branch_record(
+        off_repo, seed, capsys, elsewhere):
+    root, _, _ = off_repo
+    run_git(root, "checkout", "-qb", NAME)
+    record_base(root, NAME, "main")
+
+    assert orch_from_elsewhere(capsys, seed, root, "busy") == (
+        3, "busy: branch %s has no PR yet\n" % NAME, "")
 
 
 def test_a_flow_mid_pipeline_is_busy_ahead_of_the_branch_and_tree(tmp_path, capsys):

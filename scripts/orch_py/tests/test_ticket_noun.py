@@ -554,7 +554,7 @@ def fake_on_branch(root, branch, base=False):
     <base>."""
     based = [("branch.%s.orchestrator-base" % branch, "main")] if base else None
     git = FakeGit(toplevel=str(root), local_config=based)
-    git.seed("branch_at", str(root), answer=branch)
+    git.at(str(root)).seed("current_branch", answer=branch)
     return git
 
 
@@ -582,7 +582,7 @@ def test_reclaim_s_guard_refuses_any_branch_but_the_run_s_own(root, seed, capsys
 
 
 def test_reclaim_refuses_a_detached_checkout(root, seed, capsys):
-    # An unseeded branch_at answers None, which is a detached checkout.
+    # An unseeded current_branch answers None, which is a detached checkout.
     assert died_of(capsys, lambda: orch_ticket(root, seed, "reclaim", "90",
                                                git=FakeGit(toplevel=str(root)))) == (
         1, "", "orch: the current checkout is on no branch - nothing to reclaim onto\n")

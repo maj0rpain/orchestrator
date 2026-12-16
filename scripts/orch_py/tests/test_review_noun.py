@@ -12,8 +12,9 @@ import shutil
 import pytest
 
 from conftest import (AUTOPILOT, PINNED_CLOCK, CLAUDE, TICKET_PARENT, FakeClock, answered,
-                      committed, hold_flow, orch_review, rebasing, record, run_git,
-                      run_git_failing, state_json, worktree_add, write)
+                      committed, fake, hold_flow, orch_review, outcome, rebasing, record,
+                      record_base, run_git, run_git_failing, state_json, worktree_add, write)
+from orch import review
 from orch.common import exclude_orch_dirs
 from orch.git import Git
 
@@ -446,3 +447,16 @@ def test_a_dirty_tree_in_a_side_checkout_is_discarded_in_a_plain_session(resumin
     assert orch_resume(seed, side) == 0
     assert capsys.readouterr() == ("rerun 1\n", "")
     assert run_git(side, "status", "--porcelain") == ""
+
+
+def test_resume_from_another_directory_reads_the_handed_checkout_s_branch_record(
+        resuming, capsys, seed, elsewhere):
+    flow(resuming, branch=TICKET_PARENT, iteration=2, budget=5, phase="done")
+    run_git(resuming, "checkout", "-qb", "quick/9-thing")
+    record_base(resuming, "quick/9-thing", "main")
+    (resuming / "stray.txt").write_text("junk\n")
+
+    assert outcome(capsys, lambda: review.run(
+        ["resume"], str(resuming), git=Git(), env=AUTOPILOT, gh=fake(seed))) == (
+        0, "rerun 2\n", "")
+    assert run_git(resuming, "status", "--porcelain") == ""

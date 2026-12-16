@@ -1,5 +1,6 @@
 """The handoff noun's entry, run in-process in a FakeGit checkout under
-tmp_path against the gh fake on a tmp_path store - the cases of the deleted
+tmp_path against the gh fake on a tmp_path store - or, for a handed checkout
+read from another repository's directory, a real one, against a fixture gh - the cases of the deleted
 bash handoff sections, each verb's contract as the bash cmd_handoff had it:
 `path` through each Handoff store, `validate` (state readable, a missing
 state file passing), `section`'s trim and refusals, `post` and `fetch` in an
@@ -14,8 +15,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, died_of, fake, flow_state, hold_flow, lines,
-                      marker_of, snapshot, state_json, write)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, died_of, fake, flow_state,
+                      git_repo, hold_flow, lines, marker_of, move_elsewhere, snapshot,
+                      state_json, write)
 from orch import handoff
 from orch.git import FakeGit
 
@@ -349,6 +351,25 @@ def test_fetch_writes_the_newest_tagged_comment_s_body_without_its_marker(
     assert orch_handoff(root, seed, "fetch", "01-plan", str(got), env=AUTOPILOT) == 0
     assert capsys.readouterr() == ("", "")
     assert got.read_text() == PLAN
+
+
+def test_fetch_from_another_directory_reads_the_handed_checkout_s_repo(
+        root, fixture_gh, capsys, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to read the comment
+    # on.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    flow_state(root, "spec", 7)
+    comment = {"author": {"login": "ann"}, "authorAssociation": "OWNER",
+               "createdAt": "2030-01-01T00:00:00Z", "body": tagged("01-plan", PLAN)}
+    fixture_gh.reply(["issue", "view", "7", "--json", "comments"],
+                     json.dumps({"comments": [comment]}) + "\n")
+    out = tmp_path / "plan.md"
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert handoff.run(["fetch", "01-plan", str(out)], str(root),
+                       env=dict(AUTOPILOT, PATH=fixture_gh.path())) == 0
+    assert out.read_text() == PLAN
+    assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]
 
 
 def test_fetch_copies_a_crlf_comment_s_body_byte_for_byte(root, seed, capsys, tmp_path):
