@@ -62,7 +62,7 @@ from orch.markdown import unfenced_lines
 from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
-from orch.review_record import review_budget_fallback, review_terminal_report
+from orch.review_record import review_budget_fallback, review_terminal
 from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
                                 side_checkout_marker_issue, verdict_reads)
 from orch.standards import standards_resolution
@@ -1276,14 +1276,15 @@ def check_flow_review_terminal(d: Doctor) -> None:
     """The proactive surface for the classification `redo review` refuses
     on: a human sees "this loop looks interrupted" before wondering why redo
     won't run. The classification is the review-record module's
-    (orch.review_record), handed the iteration and budget the probe read: a
-    TerminalReport, read by field - the word, its detail and, for malformed,
-    the record path."""
+    (orch.review_record), handed the iteration and budget the probe read and
+    no state, so it reads the redo keys itself only when the flat record is
+    gone: a Terminal, read by field - the word, its detail and, for
+    malformed, the record it read."""
     i, budget = d.flow["iteration"], d.flow["budget"]
-    report = d.answer_or_fail(lambda: review_terminal_report(d.root, i, budget))
-    if report is None:
+    terminal = d.answer_or_fail(lambda: review_terminal(d.root, i, budget))
+    if terminal is None:
         return
-    word, detail = report.word, report.detail
+    word, detail = terminal.word, terminal.detail
     if word == "none":
         d.ok("review loop: not started yet")
     elif word == "ready":
@@ -1306,7 +1307,7 @@ def check_flow_review_terminal(d: Doctor) -> None:
     elif word == "malformed":
         d.fail("review loop's last iteration (%s) has a malformed terminal state - %s"
                % (i, detail))
-        d.remedy("rewrite the first line of %s in the expected shape above" % report.record)
+        d.remedy("rewrite the first line of %s in the expected shape above" % terminal.record)
     elif word == "unreadable":
         d.fail("review loop's terminal state cannot be read: " + detail)
 

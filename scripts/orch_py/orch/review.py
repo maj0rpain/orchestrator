@@ -11,8 +11,8 @@ orch/phase.py's finish called in process.
 
 Doctor reads none of its review checks' answers here: its Standards
 declaration check reads the Standards module's Resolution record, its
-terminal-state check review_terminal_report, the classification as a
-TerminalReport of its word, detail and record path, and its budget check
+terminal-state check review_terminal, the classification as a Terminal of
+its word, detail and record path, and its budget check
 review_budget_fallback, both from the review-record module
 (orch/review_record.py).
 
@@ -27,8 +27,9 @@ it give it without leading zeros, where bash kept them as written.
 
 The verbs `begin`, `path`, `terminal`, `resume` and `retire` read the
 review-record module (orch/review_record.py): the review loop's
-terminal-state read, `review retire <n>`'s move (review_retire) and the
-budget fallback with its default of 5 (review_budget_fallback).
+terminal-state read (review_terminal), `review retire <n>`'s move
+(review_retire) and the budget fallback with its default of 5
+(review_budget_fallback).
 """
 from __future__ import annotations
 
@@ -60,7 +61,7 @@ from orch.phase import finish
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.review_record import (TERMINAL_KEYS, review_budget_fallback, review_dir,
                                 review_record_path, review_record_terminal, review_retire,
-                                review_terminal_state)
+                                review_terminal)
 from orch.standards import standards_resolution
 from orch.triage_labels import TriageLabels
 
@@ -184,8 +185,7 @@ def _resume(args: List[str], call: ReviewCall) -> None:
         die("usage: orch.sh review resume")
     state = require_state_read(flow_state_file(call.root), call.env, RESUME_KEYS, 1)
     i = state["iteration"]
-    lines, _ = review_terminal_state(call.root, i, review_budget_fallback(state["budget"]), state)
-    word = lines[0]
+    word = review_terminal(call.root, i, review_budget_fallback(state["budget"]), state).word
     if word not in ("pending", "interrupted"):
         die("nothing to resume: review terminal says %s" % (word or "nothing"))
     branch = checkout_branch_or_rebasing(call.git, call.root)
@@ -220,15 +220,15 @@ def _path(args: List[str], call: ReviewCall) -> None:
 
 
 def _terminal(args: List[str], call: ReviewCall) -> int:
-    """`review terminal`: review_terminal_state's lines, and its status as
-    the exit code."""
+    """`review terminal`: review_terminal's lines, and its status as the
+    exit code."""
     state = require_state_read(flow_state_file(call.root), call.env, TERMINAL_KEYS, 1)
     if args:
         die("usage: orch.sh review terminal")
-    lines, status = review_terminal_state(call.root, state["iteration"],
-                                          review_budget_fallback(state["budget"]), state)
-    lines_print(lines)
-    return status
+    terminal = review_terminal(call.root, state["iteration"],
+                               review_budget_fallback(state["budget"]), state)
+    lines_print(terminal.lines)
+    return terminal.status
 
 
 def _retire(args: List[str], call: ReviewCall) -> None:
