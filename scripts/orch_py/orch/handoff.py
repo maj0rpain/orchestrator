@@ -824,9 +824,10 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    # The gh adapter, made at the first GitHub call, on a repo pin resolved
-    # once: only the comment store and the comment verbs make one.
-    gh_of = adapter_of(gh, env, RepoPin(env, git))
+    # The gh adapter, made at the first GitHub call, on the pin of the repo of
+    # the checkout at root, resolved once: only the comment store and the
+    # comment verbs make one.
+    gh_of = adapter_of(gh, env, RepoPin(env, git.at(root)))
     if op == "path":
         return path_verb(rest, gh_of, env, root)
     if op == "post":

@@ -415,6 +415,16 @@ def test_stop_of_a_relative_path_in_a_removed_working_directory_dies_stopping_no
         " (No such file or directory) - usage: orch.sh verification stop <checkout>\n")
 
 
+def test_stop_from_another_directory_stops_the_handed_checkout_s_live_run(
+        repo, tmp_path, capsys, elsewhere):
+    # The process's repository has a store of its own, holding no run.
+    group = group_of(started(capsys, repo, tmp_path, gated(tmp_path)))
+    env = dict(os.environ, **KNOBS)
+
+    assert verification.run(["stop", str(repo)], str(repo), git=Git(), env=env) == 0
+    assert (gone(group), records(repo)) == (True, [])
+
+
 def test_stop_with_no_live_run_is_a_no_op(refusing_repo, capsys):
     assert (verify(refusing_repo, "stop", str(refusing_repo)), records(refusing_repo)) == (0, [])
 
@@ -697,6 +707,18 @@ def test_a_runner_whose_pid_cannot_be_recorded_is_stopped_and_its_record_removed
         1, "orch: could not start the run in %s: its runner's pid could not be recorded\n"
         % repo, [])
     assert until(lambda: gone(runners[0]))
+
+
+def test_a_run_from_another_directory_is_handed_the_checkout_s_finished_result(
+        repo, capsys, elsewhere):
+    # The process's repository has a store and a tree of its own, so a read
+    # there would find no record and run the command afresh.
+    command = "cat README.md"
+    bash_record(repo, command, pid="99999999 x\n", out="recorded\n", err="", status="0\n")
+    env = dict(os.environ, **KNOBS)
+
+    assert verification.run(["run", command], str(repo), git=Git(), env=env) == 0
+    assert capsys.readouterr() == ("recorded\n", "")
 
 
 def test_a_stale_finished_result_is_discarded_and_the_run_made_again(repo, tmp_path, capsys):

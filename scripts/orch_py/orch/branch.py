@@ -10,11 +10,15 @@ the bash noun's usage line, output, exit codes and `orch: ` messages, its
 bash body gone. A branch's record - its base, base SHA, PR, retirement and
 ticket parent, and the branch kinds read off it - is the Branch record
 module's, which alone spells those keys; the verbs read and write it there.
+Each verb that reads the checkout root it is handed - busy, off, create and
+sync - binds the git adapter there once, at its start (_Run.bound), so it
+reads one checkout from one place whatever directory the process runs in;
+base-sha and retire read the repository where the adapter runs.
 """
 from __future__ import annotations
 
 import os
-from typing import List, Mapping, NamedTuple, Optional
+from typing import Any, List, Mapping, NamedTuple, Optional
 
 from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -177,17 +181,28 @@ class _Run(NamedTuple):
     """One branch command's context, the one argument every verb but retire
     takes after its own arguments: adapters, the default-branch lookup's
     (LookupAdapters) - the gh adapter's maker, the git adapter and the repo
-    pin; root, the checkout root cli.main resolved; and env, the
-    environment."""
+    pin; root, the checkout root cli.main resolved; env, the environment;
+    and gh and pin, the gh adapter and repo pin a test handed in (None for
+    none), which bound rebuilds the adapters from."""
 
     adapters: LookupAdapters
     root: str
     env: Mapping[str, str]
+    gh: Any
+    pin: Any
 
     @property
     def git(self):
         """The git adapter the lookup's adapters hold."""
         return self.adapters.git
+
+    def bound(self) -> "_Run":
+        """This command with its git adapter bound at root, so a verb that
+        reads the checkout there reads every fact of it there, wherever the
+        process runs: the lookup's adapters rebuilt around the bound
+        adapter, the repo pin on it unless a test handed one in."""
+        git = self.git.at(self.root)
+        return self._replace(adapters=LookupAdapters.of(self.gh, git, self.env, self.pin))
 
 
 def run(argv: List[str], root: str, gh=None, git=None,
@@ -198,7 +213,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    cmd = _Run(LookupAdapters.of(gh, git, env, pin), root, env)
+    cmd = _Run(LookupAdapters.of(gh, git, env, pin), root, env, gh, pin)
     if op == "busy":
         return busy_verb(rest, cmd)
     if op == "base-sha":
@@ -255,7 +270,10 @@ def create_verb(argv: List[str], cmd: _Run) -> int:
     base_sha in one write; the base and base SHA in the branch's git config,
     where branch sync and branch base-sha find them once the flow is gone;
     the name printed. A refusal before the fork writes and discards nothing.
-    The state refusals come before the usage check, as bash's did."""
+    The state refusals come before the usage check, as bash's did. Every
+    read and command runs through the adapter bound at cmd.root (_Run.bound),
+    wherever the process runs."""
+    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     state_file = flow_state_file(root)
     state = require_state_read(state_file, env, ("slug", "issue", "branch", "base"), 1)
@@ -292,10 +310,13 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
     cmd.adapters), records that base and the base tip at
     branching as the branch's base SHA in its git config - where pr publish
     and its reviewers find them, even if the setting moves - and prints the
-    name. A record git refuses ends the run as bash's `set -e` did."""
+    name. A record git refuses ends the run as bash's `set -e` did. Every
+    read and command runs through the adapter bound at cmd.root
+    (_Run.bound), wherever the process runs."""
     if len(argv) != 1:
         die("usage: orch.sh branch off <name>")
     name = argv[0]
+    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     refuse_busy_checkout(git, root, env, *BUSY_SIGNALS)
     base = base_branch_into(cmd.adapters)
@@ -307,15 +328,16 @@ def off_verb(argv: List[str], cmd: _Run) -> int:
 
 
 def busy_verb(argv: List[str], cmd: _Run) -> int:
-    """`branch busy`: whether the checkout at cmd.root, read through cmd.git
-    under cmd.env, is a busy checkout, every signal applying - exit 3 with
-    the one line naming what holds it on stdout, exit 0 printing nothing
-    when it is free, exit 1 on a usage error, a working tree that cannot
-    be read, or a local git config that cannot be read (the branch
-    signal's branch_record). Exit 3 is used by no other failure, so a
-    skill can branch on it."""
+    """`branch busy`: whether the checkout at cmd.root, under cmd.env, is a
+    busy checkout, every signal applying - exit 3 with the one line naming
+    what holds it on stdout, exit 0 printing nothing when it is free, exit
+    1 on a usage error, a working tree that cannot be read, or a local git
+    config that cannot be read (the branch signal's branch_record). Exit 3
+    is used by no other failure, so a skill can branch on it. Every read runs through the adapter bound at
+    cmd.root (_Run.bound), wherever the process runs."""
     if argv:
         die("usage: orch.sh branch busy")
+    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     busy = checkout_busy(git, root, env, BUSY_SIGNALS)
     if busy is None:
@@ -379,12 +401,17 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
     only among the branch's own commits - those not on origin/<base>, so a
     merge in the base's history is never taken for a sync merge - with fix
     commits above it accepted, must have its second parent on origin/<base>;
-    that parent is recorded as the base SHA, then pushed."""
+    that parent is recorded as the base SHA, then pushed.
+    Every read and command runs through the adapter bound at cmd.root
+    (_Run.bound), wherever the process runs: the current branch, config,
+    merge and tree checks, fetch, commit reads, merge, branch record and
+    push, and the flow base fallback's default-branch lookup."""
     # bash's case on "$*": the arguments joined by spaces.
     joined = " ".join(argv)
     if joined not in ("", "--finish"):
         die("usage: orch.sh branch sync [--finish]")
     finish = joined == "--finish"
+    cmd = cmd.bound()
     git, root, env = cmd.git, cmd.root, cmd.env
     branch = current_branch_or_die(git, suffix=" - nothing was synced")
     state_file = flow_state_file(root)
@@ -439,8 +466,8 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
 
 
 def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
-    """A plain sync's merge of origin's tip of <base> into <branch>: that
-    tip. Ends the run with exit 3 on a pending base merge (nothing fetched)
+    """A plain sync's merge of origin's tip of <base> into <branch>, through
+    <git> bound at the checkout root <root>: that tip. Ends the run with exit 3 on a pending base merge (nothing fetched)
     or a conflict (the merge left in progress), and dies on another merge in
     progress, a dirty tree, a failed fetch or a merge git could not start,
     both after git's stderr."""
@@ -453,10 +480,10 @@ def _merged_base_tip(git, root: str, branch: str, base: str) -> str:
             " orch.sh branch sync" % branch)
     require_clean_tree(git, root, "the working tree is dirty - commit or discard its changes"
                        " first; nothing was synced")
-    if git_failed(git.fetch_branch_at(root, base)):
+    if git_failed(git.fetch_branch(base)):
         die("could not fetch %s from origin - nothing was synced" % base)
     tip = git.resolve_commit("refs/remotes/origin/" + base) or ""
-    failure = git.merge_no_edit_at(root, "refs/remotes/origin/" + base)
+    failure = git.merge_no_edit("refs/remotes/origin/" + base)
     # A conflict's line names its cause; any other failure is git's.
     if failure is not None and merge_in_progress(git, root):
         die("merging origin/%s into %s hit a conflict - the merge is left in progress;"

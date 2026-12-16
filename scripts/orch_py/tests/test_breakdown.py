@@ -1,5 +1,7 @@
 """The breakdown noun run in-process against the gh adapter's fake on a
-tmp_path store and a FakeGit checkout under tmp_path: breakdown publish - the
+tmp_path store and a FakeGit checkout under tmp_path - or, for a handed
+checkout read from another repository's directory, a real one: breakdown
+publish - the
 draft's parse and publishing order with bash's messages, the tickets created,
 linked, blocked and verified, the save point a resume reads, bash's layout
 included, and every death on and off GitHub - and breakdown state, read from
@@ -10,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from conftest import GH_502, labels_doc, snapshot, write_labels_doc
+from conftest import GH_502, git_repo, labels_doc, move_elsewhere, snapshot, write_labels_doc
 from orch import breakdown
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit
@@ -104,6 +106,18 @@ def test_state_with_no_repo_and_an_empty_save_point_exits_2_naming_the_remedy(
 
     assert orch_breakdown(root, seed, "state", "50", remotes={}) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % REPO_REMEDY)
+
+
+def test_state_from_another_directory_reads_the_handed_checkout_s_repo(
+        root, seed, capsys, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to read the spec on.
+    git_repo(root, ORIGIN["origin"])
+    seed.issue(50, "open")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert breakdown.run(["state", "50"], str(root),
+                         env={"ORCH_GH_FAKE_STORE": str(seed.store)}) == 0
+    assert capsys.readouterr() == ("none\n", "")
 
 
 # --- breakdown publish --------------------------------------------------------

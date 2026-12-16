@@ -310,10 +310,10 @@ def run(argv: Sequence[str], env: Mapping[str, str], root: str) -> int:
     if engine is None:
         die("docker info failed; is Docker running?")
     stdout_write("engine: %s\n" % engine)
-    git = Git(env=env)
-    commit = git.short_head_at(root) or "unknown"
+    checkout = Git(env=env).at(root)
+    commit = checkout.short_head() or "unknown"
     baked = "orchestrator %s @ %s" % (plugin_version(root) or "unknown", commit)
-    status = git.status_at(root)
+    status = checkout.status()
     if isinstance(status, str) and status:
         warn("warning: the checkout has uncommitted changes; the build uses the working tree")
     docker_dir = os.path.join(root, "docker")

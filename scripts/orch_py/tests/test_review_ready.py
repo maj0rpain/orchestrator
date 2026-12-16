@@ -13,9 +13,10 @@ import os
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, hold_flow,
-                      mark_side, orch_review, run_git, side_checkout, snapshot, state_json,
-                      worktree_add)
+from conftest import (AUTOPILOT, CLAUDE, GITHUB_ORIGIN, answered, archive_main, git_repo,
+                      hold_flow, mark_side, move_elsewhere, orch_review, run_git, side_checkout,
+                      snapshot, state_json, worktree_add)
+from orch import review
 from orch.git import Git
 
 HINT = " - the flow stays in review"
@@ -164,6 +165,24 @@ def test_a_recorded_pr_that_is_no_number_goes_to_gh_as_it_is_and_dies_with_gh_s_
     assert phase_of(root) == "review"
 
 
+# --- the repo pin ------------------------------------------------------------------
+
+
+def test_ready_from_another_repository_s_directory_marks_the_pr_ready_on_the_handed_checkout_s_repo(
+        root, fixture_gh, tmp_path, monkeypatch, capsys):
+    # The process's repository has no origin, so no repo to mark it ready on.
+    git_repo(root, GITHUB_ORIGIN["origin"])
+    hold_flow(root, slug="reviewready", phase="review", issue=3, pr=7)
+    fixture_gh.reply(["pr", "checks", "7", "--required", "--json", "bucket,name,link"],
+                     '[{"bucket":"pass","name":"build","link":"u"}]')
+    fixture_gh.reply(["pr", "ready", "7"])
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert answered(capsys, review.run(["ready"], str(root),
+                                       env=dict(CLAUDE, PATH=fixture_gh.path()))) == (0, "7\n", "")
+    assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets", "acme/widgets"]
+
+
 # --- the side-checkout pointer (#727) -----------------------------------------------
 
 POINTER = ("orch: this is a side checkout - once PR #%d merges, run /orchestrator:finish to"
@@ -195,6 +214,19 @@ def test_in_a_side_checkout_stdout_stays_the_pr_number_and_stderr_points_at_fini
 
     assert answered(capsys, ready(seed, sc, env=CLAUDE, git=Git(str(sc)))) == (
         0, "70\n", POINTER % 70)
+
+
+def test_ready_from_another_directory_points_a_side_checkout_at_finish(
+        main, seed, capsys, tmp_path, monkeypatch):
+    # The process's repository lists no worktree but its own, so the side
+    # checkout would be found in no checkout there, and get no pointer.
+    sc = side_checkout(main, "rr")
+    reviewing_at(sc, seed, 70)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    code = review.run(["ready"], str(sc), env=dict(CLAUDE, ORCH_GH_FAKE_STORE=str(seed.store)))
+
+    assert answered(capsys, code) == (0, "70\n", POINTER % 70)
 
 
 def test_a_ticket_worktree_carrying_a_copied_marker_gets_no_pointer(main, seed, capsys):

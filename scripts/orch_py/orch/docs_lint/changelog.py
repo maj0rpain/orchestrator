@@ -87,7 +87,7 @@ def _read(git: Git, root: str, rev: str, path: str, what: str) -> Union[bytes, _
     cannot show it - <rev> names no tree git can read, or <path> is listed but
     not shown - the failed read, its finding saying that <what> is
     unchecked."""
-    shown = git.show_at(root, "%s:%s" % (rev, path))
+    shown = git.at(root).show("%s:%s" % (rev, path))
     if not isinstance(shown, GitFailure):
         return shown
     if git.tree_names(rev, path) == []:
