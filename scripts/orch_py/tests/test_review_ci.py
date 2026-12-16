@@ -15,9 +15,11 @@ import os
 import pytest
 
 from conftest import (CLAUDE, GITHUB_LIMIT_LINE, GITHUB_ORIGIN, NOW, FakeClock,
-                      answered, committed, git_repo, hold_flow, move_elsewhere, orch_review,
-                      pause_of, snapshot)
+                      answered, committed, fake, git_repo, hold_flow, move_elsewhere,
+                      orch_review, pause_of, snapshot)
 from orch import review, wait
+from orch.ci import CiCall, Verdict, ci_classify, ci_ready_gate, ci_unreachable
+from orch.gh import Check
 from orch.git import FakeGit
 from orch.repo import REPO_REMEDY
 
@@ -778,3 +780,48 @@ def test_no_wait_gives_a_secondary_limit_up_at_once_writing_nothing(flow, seed, 
     assert answered(capsys, code) == (1, "unreachable\n%s%s\n" % (INDENT, LIMIT_LINE), "")
     assert (clock.slept, snapshot(flow / ".orchestrator")) == ([], before)
     assert not (flow / ".orchestrator" / "autopilot").exists()
+
+
+# --- the classification interface ------------------------------------------------
+
+
+def test_a_verdict_renders_its_word_then_each_detail_indented():
+    verdict = Verdict("failing", ("build", "test"))
+
+    assert verdict.lines() == ["failing", INDENT + "build", INDENT + "test"]
+
+
+@pytest.mark.parametrize("checks, stderr, verdict", [
+    ([Check("pass", "build", "")], "", Verdict("green")),
+    ([], "", Verdict("none")),
+    ([Check("pending", "build", ""), Check("pass", "lint", "")], "", Verdict("pending")),
+    ([Check("fail", "build", ""), Check("pass", "lint", ""), Check("cancel", "test", "")], "",
+     Verdict("failing", ("build", "test"))),
+    (None, "error connecting to api.github.com\n",
+     Verdict("unreachable", ("error connecting to api.github.com",))),
+], ids=["green", "none", "pending", "failing", "unreachable"])
+def test_a_read_classifies_as_its_verdict_with_details_unindented(checks, stderr, verdict):
+    assert ci_classify(checks, stderr) == verdict
+
+
+def test_an_unreachable_verdict_carries_its_detail_unindented():
+    assert ci_unreachable("could not read PR #7: boom") == Verdict(
+        "unreachable", ("could not read PR #7: boom",))
+
+
+def test_a_widened_none_carries_its_added_detail_unindented(root, seed):
+    seed.checks(7, "all", "none")
+    call = CiCall(fake(seed), checkout(root), "7", True, {"ORCH_CI_GRACE": "0"})
+
+    assert call.probe(0) == (Verdict("none", ("nothing reported before the 0s grace ran out",)),
+                             False)
+
+
+def test_the_ready_gate_names_failed_checks_stripped_skipping_blank_ones(seed, capsys):
+    seed.checks(7, "required", "spaced")
+
+    with pytest.raises(SystemExit) as died:
+        ci_ready_gate(fake(seed), 7)
+
+    assert (died.value.code, capsys.readouterr().err) == (
+        1, "orch: PR #7 has failed checks: build\n")
