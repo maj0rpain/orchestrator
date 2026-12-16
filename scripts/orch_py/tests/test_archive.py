@@ -179,7 +179,10 @@ def test_unreadable_checkouts_die_before_the_ticket_worktree_refusal_moving_noth
         main, capsys):
     done_flow(main, "first")
     worktree_add(main, main / ".orchestrator" / "worktrees" / "t4", "-b", "f--t4")
-    unread = FakeGit(toplevel=str(main))
+    # Bound at <main>, a fake with no toplevel of its own reads no top level
+    # there, so the checkout's kind cannot be read; its worktree list still
+    # holds the ticket worktree the refusal would name.
+    unread = FakeGit()
     unread.seed("worktree_list", answer=Git(cwd=str(main)).worktree_list())
 
     assert died_of(capsys, lambda: archive_flow(unread, str(main), str(main), archive_clock)) \
