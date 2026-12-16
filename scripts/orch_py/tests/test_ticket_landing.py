@@ -22,9 +22,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (AUTOPILOT, CLAUDE, GH_502, RECLAIM_ACTIVE, RECLAIM_DONE, TICKET7,
-                      TICKET_PARENT, added, committed, conflicting, died_of, fake, has_branch,
-                      hold_flow, mid_rebase, orch_tw, rebasing, run_git, tip, write, wt_path)
+from conftest import (AUTOPILOT, CLAUDE, GH_502, GITHUB_ORIGIN, RECLAIM_ACTIVE, RECLAIM_DONE,
+                      TICKET7, TICKET_PARENT, added, committed, conflicting, died_of, fake,
+                      has_branch, hold_flow, mid_rebase, move_elsewhere, orch_tw, rebasing,
+                      run_git, tip, write, wt_path)
 from orch import ticket
 from orch.common import exclude_orch_dirs
 from orch.gh_fake import FakeGh
@@ -233,8 +234,8 @@ def test_an_abort_that_fails_after_a_conflict_hands_git_s_stderr_on_left_mid_reb
         ticket_repo, seed, capsys, monkeypatch):
     wt = added(capsys)
     conflicting(ticket_repo, 7)
-    monkeypatch.setattr(Git, "rebase_abort_at",
-                        lambda self, path: GitFailure(128, "fatal: abort refused\n"))
+    monkeypatch.setattr(Git, "rebase_abort",
+                        lambda self: GitFailure(128, "fatal: abort refused\n"))
 
     assert died_of(capsys, lambda: orch_ticket(seed, "merge", "7")) == (
         1, "", "fatal: abort refused\norch: could not abort the rebase in ticket worktree %s"
@@ -738,3 +739,65 @@ def test_with_no_flow_an_owned_quick_branch_is_reclaimed(ticket_repo, seed, caps
     assert run_git(ticket_repo, "status", "--porcelain") == ""
     assert (has_worktree(ticket_repo, 7), seed.state_of(7)) == (False, "OPEN")
 
+
+
+# --- a verb handed a checkout from another repository's directory ----------------
+
+
+def orch_ticket_at(root, seed, *argv):
+    """`orch.sh ticket <argv>` in-process, handed the checkout root <root>
+    whatever the process's directory, on <seed>'s store: its exit code."""
+    return ticket.run(list(argv), str(root), gh=fake(seed), env=CLAUDE)
+
+
+def test_merge_from_another_repository_s_directory_lands_the_handed_checkout_s_ticket(
+        ticket_repo, seed, capsys, tmp_path, monkeypatch):
+    work(added(capsys), "ticket.txt", "one")
+    work(ticket_repo, "other.txt", "landed-first")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert orch_ticket_at(ticket_repo, seed, "merge", "7") == 0
+
+    assert subjects(ticket_repo, TICKET_PARENT, 2) == ["ticket.txt: one",
+                                                       "other.txt: landed-first"]
+    assert tip(ticket_repo, TICKET_PARENT) == tip(ticket_repo, TICKET7)
+
+
+def test_close_from_another_repository_s_directory_closes_the_handed_checkout_s_merged_ticket(
+        ticket_repo, seed, capsys, tmp_path, monkeypatch):
+    seed.issue(7, "open")
+    work(added(capsys), "ticket.txt", "one")
+    merged(seed, capsys, 7)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert orch_ticket_at(ticket_repo, seed, "close", "7") == 0
+
+    assert seed.state_of(7) == "CLOSED"
+
+
+def test_reclaim_from_another_repository_s_directory_reclaims_the_handed_checkout_s_tickets(
+        ticket_repo, seed, capsys, tmp_path, monkeypatch):
+    reclaim_setup(ticket_repo, seed, capsys, 1)
+    report(ticket_repo, 7)
+    merged(seed, capsys, 7)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert orch_ticket_at(ticket_repo, seed, "reclaim", str(SPEC)) == 0
+
+    assert capsys.readouterr() == ("closed ticket #7\n" + removed(7), "")
+    assert not has_worktree(ticket_repo, 7) and not has_branch(ticket_repo, TICKET7)
+
+
+def test_close_from_another_repository_s_directory_closes_the_issue_on_the_handed_checkout_s_repo(
+        ticket_repo, fixture_gh, tmp_path, monkeypatch):
+    # The process's repository has no origin, so no repo to close it on.
+    run_git(ticket_repo, "remote", "set-url", "origin", GITHUB_ORIGIN["origin"])
+    close = ["issue", "close", "7", "--reason", "completed"]
+    fixture_gh.reply(close)
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert ticket.run(["close", "7"], str(ticket_repo),
+                      env=dict(CLAUDE, PATH=fixture_gh.path())) == 0
+
+    assert fixture_gh.argvs() == [close]
+    assert [repo for repo, _, _ in fixture_gh.calls()] == ["acme/widgets"]

@@ -1,62 +1,116 @@
 """The git adapter: the one place the orch package runs `git`, and its fake.
 
 Each operation is named for what its callers need, as the gh adapter's are
-(ADR-0033): the origin URL the repo pin reads, the checkout's toplevel
-the issue noun finds the triage-labels doc under, the toplevel of another
-directory's checkout the outside-a-checkout remedy names, the comparisons
-an audit body's drift line reads, the commit resolution, fetches, file and
-line histories finding triage's scan, Lines fate and the default-branch
-lookup read, the working-tree state, object names, config value and main
-checkout the verification noun reads, the common directory the git exclude
-writer (orch.common) appends under, the current branch a review pass
-starts on, the worktree list, another checkout's branch and its git folder
-the checkout scan (orch.checkout) reads, the worktree removal a side
-checkout's teardown (orch.side_checkout) makes, and the base fetch and
-detached worktree add that side-checkout add makes, the git-dir probes
-the edit guard (orch.hooks.guard) makes at a file's directory - whether it
-is inside a git dir, whether the repo is bare, its absolute common
-directory - the push the gh adapter's claim delete makes, the empty commit
-and its lease push the claim create makes, branch retire's local branch check
-and rename, origin probe, tracking push and remote delete (orch.branch),
-doctor's flow-upstream read (branch_upstream, orch.doctor), the dirty paths the planning allowlist's flow-start scan judges, the scoped git config reads, writes and unsets
-(`config_regexp`, `config_set`, `config_unset`) the agent noun uses -
-the autopilot noun reads its settings through `config_regexp` too, and
-both take its None for a config git cannot read - branch
-off's and branch create's fork (a new branch checked out with no tracking)
-and branch create's restart (an existing branch checked out), branch sync's
-merge in a given checkout, its newest first-parent merge commit and that
-merge's second parent, and what the ticket nouns need: a ticket branch's
-create with no tracking and its delete (-D), the worktree add that checks it
-out and the removal that takes it back out, the rebase, rebase abort,
-unmerged-path listing and fast-forward-only merge `ticket merge` runs in a
-given checkout, the status the clean-tree check (orch.common) reads there, and the
-merge-in-progress probe, merge abort, hard reset and clean of the
-discard sequence (orch.checkout). A ticket branch's ref verify is
-branch_exists, and the toplevel read at its worktree's path toplevel_at.
-`review ci`'s push-time and no-CI-evidence checks read a ref's verify, a
-remote-tracking reflog with its unix dates, a commit's existence
-(has_commit) and a full-tree name listing under a path. The autopilot
-container's entrypoint reads the clone's shadowing local keys through
-config_regexp_entries, every match in order and None for an unreadable
-config, and the gh fake's clone leaves its repository through
-init_with_origin. autopilot-up (orch.autopilot_up) reads its plugin
-checkout's short commit (short_head_at) and status (status_at). The dev
-width hook (orch.width_hook) reads a checkout's dirty files with their
-content hashes (dirty_file_hashes). The lens bench (orch.lens_bench) reads
-the checkout its bench directory is in with git's refusal kept
-(toplevel_read_at), resolves the revision and snapshot (resolve_commit),
-checks and shows the lens definition at the revision (path_exists_at,
-show_at), adds the snapshot's detached worktree (worktree_add_detached_at),
-and takes it back out with a forced removal and a prune
-(worktree_force_remove_at, worktree_prune_at).
-The docs linter (orch.docs_lint) reads git's list of its repo-local
-variables (local_env_vars), its names rules a root's tracked files
-(tracked_paths), and its changelog fragment rule a merge-base, the
-name statuses of a diff under a path (name_status), files at a revision
-(show_at) and a full-tree name listing under a path (tree_names), to tell
-an absent path from a failed read.
+(ADR-0033), and each is named once here, with every caller it serves:
+
+- origin_url: the repo pin (orch.repo) and doctor;
+- toplevel, the checkout a directory is in: root resolution and its
+  outside-a-checkout remedy (orch.root), the hooks, the width reader, the
+  dev width hook, the checkout scan's kind (orch.checkout), side-checkout
+  remove, the ticket worktree's facts, the verification noun's
+  checkout_named and finding triage's labels;
+- toplevel_read, the checkout a directory is in with git's refusal kept,
+  worktree_force_remove and worktree_prune: the lens bench
+  (orch.lens_bench);
+- changed_paths and has_head_commit: an audit body's drift line;
+- has_commit: an audit body's drift line, a side checkout's finished
+  verdict (orch.side_checkout) and `review ci`'s no-CI-evidence check;
+- resolve_commit: audit begin's HEAD commit, finding triage's scan, Lines
+  fate, the default-branch noun's SHA, a side checkout's finished verdict,
+  branch create's, off's and sync's base SHA, branch sync's merge and the
+  lens bench;
+- ancestry, whether a side checkout's branch's tip is covered by its merged
+  PRs: a side checkout's finished verdict;
+- fetch_pr_head: finding triage's scan;
+- fetch_branch: finding triage's scan, branch create's and off's fork,
+  branch sync's merge and side-checkout add;
+- file_diff, file_commits, first_parent_file_commits,
+  file_commits_oldest_first, newest_file_commit, newest_lines_commit and
+  blame_last_seen: Lines fate;
+- path_exists_at: Lines fate and the lens bench;
+- merge_base: Lines fate, branch base-sha and the docs linter's changelog
+  fragment rule;
+- is_ancestor: Lines fate, branch sync and ticket-worktree remove's merged
+  check;
+- origin_head_branch: the default-branch lookup (orch.base);
+- is_branch_name: the default-branch lookup, base set --flow's name check
+  and doctor's default-branch check;
+- dirty_paths: the planning allowlist's flow-start scan;
+- tree_state and text_hash: the verification noun;
+- config_value: orch.common's config_value_or_die, which the verification
+  noun's ceiling, the base setting, branch sync's upstream and the parallel
+  and route nouns read;
+- worktree_list: the checkout scan (orch.checkout) and doctor;
+- main_checkout: the checkout scan's main checkout, which the autopilot and
+  side-checkout nouns read, side-checkout archive's and the gh adapter's
+  rate-limit pause;
+- current_branch: the checkout scan's checkout_branch, which every verb
+  that reads a checkout's branch calls;
+- absolute_git_dir: the checkout scan and side-checkout add;
+- worktree_add_detached: side-checkout add and the lens bench;
+- worktree_remove: side-checkout add's rollback and teardown, and the ticket
+  worktree's teardown and add's rollback (orch.ticket_worktree);
+- git_common_dir, the absolute common directory: the git exclude writer
+  (orch.common), the clone's orchestrator directory (orch.liveness) and the
+  edit guard;
+- guard_probe and bare, whether a path is inside a git dir and whether the
+  repo is bare: the edit guard (orch.hooks.guard);
+- push: the gh adapter's claims and branch sync's finish;
+- empty_commit, push_new_ref, fetch_prune and refs_contents: the gh
+  adapter's claims;
+- branch_exists: branch retire (orch.branch), create's restart, the fork's
+  start (branch create and off), doctor's flow-branch check and the ticket
+  worktree's facts;
+- branch_rename and remote_delete: branch retire;
+- origin_has_branch: branch retire, the fork's start, base set and doctor's
+  base and upstream checks;
+- push_set_upstream: branch retire and pr open's and pr publish's push;
+- branch_upstream: doctor's flow-upstream read;
+- checkout_new_branch, a new branch checked out with no tracking: branch
+  off's and branch create's fork;
+- checkout_existing_branch: create's restart;
+- ref_exists: the fork's start, branch base-sha, branch sync and `review
+  ci`'s push-time check;
+- merge_no_edit, newest_merge_commit, its newest first-parent merge, and
+  second_parent: branch sync;
+- branch_create, worktree_add, rebase, unmerged_paths and merge_ff_only: the
+  ticket nouns;
+- branch_delete (-D): the ticket nouns and side-checkout prune;
+- rebase_abort: the ticket nouns and the discard sequence (orch.checkout);
+- merge_in_progress, merge_abort, reset_hard and clean: the discard
+  sequence;
+- status: the clean-tree check (orch.common) and autopilot-up
+  (orch.autopilot_up);
+- short_head: autopilot-up;
+- config_regexp: the agent and autopilot nouns' scoped config and the
+  branch records (orch.branch_record), through orch.common's
+  config_scope_read_or_die - each taking its None for a config git cannot
+  read;
+- config_regexp_entries, every match in order and None for an unreadable
+  config: the autopilot container's entrypoint;
+- config_set: the agent noun, base set, the branch records and the
+  autopilot container's entrypoint;
+- config_unset: the agent noun, base set and clear, and the autopilot
+  container's entrypoint;
+- reflog_dates, a remote-tracking reflog with its unix dates: `review ci`'s
+  push-time check;
+- tree_names, a full-tree name listing under a path: `review ci`'s
+  no-CI-evidence check and the docs linter's changelog fragment rule;
+- show: the docs linter's changelog fragment rule and the lens bench;
+- local_env_vars and tracked_paths: the docs linter (orch.docs_lint);
+- name_status: the docs linter's changelog fragment rule;
+- init_with_origin: the gh fake's clone;
+- dirty_file_hashes, a checkout's dirty files with their content hashes: the
+  dev width hook (orch.width_hook).
+
 A hook's adapter runs git in the environment the hook was handed, never
 os.environ (orch.hooks).
+An operation runs where its adapter is bound, and `at(path)` binds it: the
+adapter in the same environment at <path>, as `git -C <path>` run from its
+own directory, a top-level operation at the bound checkout's top level. A
+bound directory git cannot change to answers as `git -C` does, status 128
+and git's `cannot change to` line, never an exception. No operation names
+a location: path_exists_at's `at` names a revision.
 There is no generic run: each later noun adds the operations it needs, each
 with a test run against a real repository and against FakeGit, asserting the
 same answers. The scan's, Lines fate's and the lookup's operations run at the
@@ -64,14 +118,14 @@ checkout's top level, and their reads answer their "could not" value, never
 raising, on a git failure. The one rule: every command - an operation run only
 for its effect - answers Optional[GitFailure], None when it is done, else git's
 status and stderr. A read answers its value; on a git failure, its "could not"
-value, or git's own failure where the read hands it on: toplevel_read_at,
-show_at and status_at answer a GitFailure with git's status and stderr, and
-dirty_paths_at git's first stderr line. config_value tells a config git
+value, or git's own failure where the read hands it on: toplevel_read,
+show and status answer a GitFailure with git's status and stderr, and
+dirty_paths git's first stderr line. config_value tells a config git
 cannot read, a GitFailure, from an unset key, None, so no caller takes one
-for the other; orch.common's config_value_or_die dies on the failure. Each operation's COULD_NOT entry holds
-its "could not" value, what FakeGit answers for a call nothing was seeded for:
-a command's "could not" value is GitFailure(1, ""), a read's is the value its
-entry holds.
+for the other; orch.common's config_value_or_die dies on the failure. Each
+operation's COULD_NOT entry holds its "could not" value, what FakeGit answers
+for a call nothing was seeded for: a command's "could not" value is
+GitFailure(1, ""), a read's is the value its entry holds.
 """
 from __future__ import annotations
 
@@ -128,9 +182,9 @@ NO_GIT_REASON = "git gave no reason"
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
 # nothing was seeded for. A read's is what it answers on a git failure, save
-# the reads that hand git's own failure on - toplevel_read_at, show_at and
-# status_at, whose real failure carries git's status and stderr,
-# dirty_paths_at, whose carries git's first stderr line when it printed one,
+# the reads that hand git's own failure on - toplevel_read, show and
+# status, whose real failure carries git's status and stderr,
+# dirty_paths, whose carries git's first stderr line when it printed one,
 # and config_value, whose real failure carries git's status and stderr and
 # whose None is the unset-key answer, never its failure answer. A
 # command's is GitFailure(1, ""), a failure with no stderr, since a real
@@ -163,11 +217,9 @@ COULD_NOT: Dict[str, Any] = {
     "config_value": None,
     "main_checkout": None,
     "worktree_list": None,
-    "branch_at": None,
-    "absolute_git_dir_at": None,
-    "guard_probe_at": (False, None),
-    "bare_at": None,
-    "absolute_git_common_dir_at": None,
+    "absolute_git_dir": None,
+    "guard_probe": (False, None),
+    "bare": None,
     "git_common_dir": None,
     "current_branch": None,
     "push": GitFailure(1, ""),
@@ -179,29 +231,28 @@ COULD_NOT: Dict[str, Any] = {
     "push_set_upstream": GitFailure(1, ""),
     "remote_delete": GitFailure(1, ""),
     "worktree_remove": GitFailure(1, ""),
-    "fetch_branch_at": GitFailure(1, ""),
-    "worktree_add_detached_at": GitFailure(1, ""),
-    "toplevel_read_at": GitFailure(1, ""),
-    "show_at": GitFailure(1, ""),
-    "worktree_force_remove_at": GitFailure(1, ""),
-    "worktree_prune_at": GitFailure(1, ""),
-    "dirty_paths_at": NO_GIT_REASON,
+    "worktree_add_detached": GitFailure(1, ""),
+    "toplevel_read": GitFailure(1, ""),
+    "show": GitFailure(1, ""),
+    "worktree_force_remove": GitFailure(1, ""),
+    "worktree_prune": GitFailure(1, ""),
+    "dirty_paths": NO_GIT_REASON,
     "worktree_add": GitFailure(1, ""),
     "init_with_origin": GitFailure(1, ""),
-    "rebase_at": GitFailure(1, ""),
-    "rebase_abort_at": GitFailure(1, ""),
-    "unmerged_paths_at": [],
-    "merge_ff_only_at": GitFailure(1, ""),
-    "merge_no_edit_at": GitFailure(1, ""),
+    "rebase": GitFailure(1, ""),
+    "rebase_abort": GitFailure(1, ""),
+    "unmerged_paths": [],
+    "merge_ff_only": GitFailure(1, ""),
+    "merge_no_edit": GitFailure(1, ""),
     "newest_merge_commit": None,
     "second_parent": None,
-    "status_at": GitFailure(1, ""),
+    "status": GitFailure(1, ""),
     "dirty_file_hashes": None,
-    "short_head_at": None,
-    "merge_in_progress_at": False,
-    "merge_abort_at": GitFailure(1, ""),
-    "reset_hard_at": GitFailure(1, ""),
-    "clean_at": GitFailure(1, ""),
+    "short_head": None,
+    "merge_in_progress": False,
+    "merge_abort": GitFailure(1, ""),
+    "reset_hard": GitFailure(1, ""),
+    "clean": GitFailure(1, ""),
 }
 
 def git_push_reason(stderr: str) -> str:
@@ -240,6 +291,8 @@ _CONFIG_KEY_NOT_SET = 5
 # `git config --get`'s exit status when the key is not set, and
 # `--get-regexp`'s when no key matches.
 _CONFIG_GET_UNSET = 1
+# `git -C <path>`'s exit status when it cannot change to <path>.
+_CANNOT_CHANGE_DIRECTORY = 128
 
 
 def _check_config_scope(scope: str) -> None:
@@ -255,11 +308,13 @@ def _run_failure(run: "subprocess.CompletedProcess[bytes]") -> Optional[GitFailu
     return GitFailure(run.returncode, run.stderr.decode("utf-8", "surrogateescape"))
 
 
-def _branch_refspec(branch: str) -> str:
-    """The forced refspec fetching origin's <branch> into its remote ref,
-    `+refs/heads/<branch>:refs/remotes/origin/<branch>`: the one copy
-    fetch_branch and fetch_branch_at share."""
-    return "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
+def _bound_path(base: Optional[str], path: str) -> Optional[str]:
+    """The directory `git -C <path>` run from <base> changes to: <base> for
+    an empty <path>, <path> joined onto <base> otherwise, <path> itself when
+    <base> is None (the process's directory, where git resolves it)."""
+    if not path:
+        return base
+    return path if base is None else os.path.join(base, path)
 
 
 def _status_records(stdout: bytes) -> Iterator[Tuple[str, Optional[str]]]:
@@ -312,21 +367,43 @@ class Git:
         self._top_level: Optional[str] = None
         self._top_dir: Optional[str] = None
 
+    def at(self, path: str) -> Git:
+        """This adapter bound to <path>: a new one in the same environment,
+        running every operation there, as `git -C <path>` run from this
+        adapter's directory does - a relative <path> joined onto it, an
+        empty one binding nothing."""
+        return Git(cwd=_bound_path(self.cwd, path), env=self.env)
+
     def _run(
         self, args: List[str], cwd: Optional[str] = None, data: Optional[bytes] = None
     ) -> "subprocess.CompletedProcess[bytes]":
-        """A `git` run, reading <data> on stdin, or nothing when None."""
+        """A `git` run, reading <data> on stdin, or nothing when None. In a
+        directory it cannot change to - missing, not a directory, or not
+        enterable - the failed run `git -C` answers there: status 128 and
+        git's `cannot change to` line. A `git` that cannot start raises
+        OSError."""
         import subprocess
 
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
-        return subprocess.run(
-            ["git", *args],
-            cwd=self.cwd if cwd is None else cwd,
-            env=self.env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            **source,
-        )
+        where = self.cwd if cwd is None else cwd
+        try:
+            return subprocess.run(
+                ["git", *args],
+                cwd=where,
+                env=self.env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                **source,
+            )
+        except OSError as error:
+            # Only the directory's refusal is git's answer; any other error
+            # names the git that could not start, and is raised.
+            if where is None or error.filename != where:
+                raise
+            refusal = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            return subprocess.CompletedProcess(
+                ["git", *args], _CANNOT_CHANGE_DIRECTORY, b"",
+                refusal.encode("utf-8", "surrogateescape"))
 
     def _output(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its newline stripped; None when
@@ -335,15 +412,6 @@ class Git:
         if run.returncode != 0:
             return None
         return run.stdout.decode("utf-8", "surrogateescape").rstrip("\n")
-
-    def _head_branch(self, lead: List[str]) -> Optional[str]:
-        """The branch `git <lead> symbolic-ref --quiet HEAD` names, its
-        refs/heads/ taken off; None when the run fails."""
-        ref = self._output([*lead, "symbolic-ref", "--quiet", "HEAD"])
-        if ref is None:
-            return None
-        prefix = "refs/heads/"
-        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
     def _top(self) -> Optional[str]:
         """The top level of the checkout the adapter runs in: None outside a
@@ -417,16 +485,9 @@ class Git:
 
     def toplevel(self) -> Optional[str]:
         """The checkout's root, as `git rev-parse --show-toplevel` reads it;
-        None outside a repository."""
-        return self.toplevel_at(None)
-
-    def toplevel_at(self, path: Optional[str]) -> Optional[str]:
-        """The root of the checkout directory <path> is in (this adapter's
-        own directory when None), as `git -C <path> rev-parse --show-toplevel`
-        reads it; None when it is in no repository or does not exist."""
-        return self._output(
-            (["-C", path] if path is not None else []) + ["rev-parse", "--show-toplevel"]
-        )
+        None outside a repository, or where the bound directory does not
+        exist."""
+        return self._output(["rev-parse", "--show-toplevel"])
 
     def changed_paths(self, base: str, paths: Sequence[str]) -> Optional[Set[str]]:
         """Which of <paths> differ between commit <base>'s tree and HEAD's:
@@ -450,9 +511,8 @@ class Git:
         """Whether the clone holds commit <sha>."""
         return self._run(["cat-file", "-e", sha + "^{commit}"]).returncode == 0
 
-    # review ci's push-time and no-CI-evidence reads, run where the adapter
-    # runs, as the bash review ci ran its git; each a "could not" value on a
-    # git failure.
+    # review ci's push-time and no-CI-evidence reads, each a "could not" value
+    # on a git failure.
 
     def ref_exists(self, ref: str) -> bool:
         """Whether the full ref <ref> names an object: `rev-parse -q
@@ -504,7 +564,8 @@ class Git:
         """Fetches origin's <branch> into its remote ref,
         `refs/remotes/origin/<branch>`, forced, from the top level: None
         when it did, else git's status and stderr."""
-        return self._failure_at_top(["fetch", "-q", "origin", _branch_refspec(branch)])
+        refspec = "+refs/heads/%s:refs/remotes/origin/%s" % (branch, branch)
+        return self._failure_at_top(["fetch", "-q", "origin", refspec])
 
     def path_exists_at(self, ref: str, path: str) -> bool:
         """Whether <ref>'s tree holds <path>, from the top level; False too
@@ -621,21 +682,20 @@ class Git:
         --branch` takes it: False for an empty one."""
         return self._run_at_top(["check-ref-format", "--branch", name]).returncode == 0
 
-    # The planning allowlist's dirty-path scan's operation, run in the
-    # checkout it names.
+    # The planning allowlist's dirty-path scan's operation.
 
-    def dirty_paths_at(self, path: str) -> Union[List[str], str]:
+    def dirty_paths(self) -> Union[List[str], str]:
         """Every path with tracked changes, staged or not, or an untracked
-        file, in the checkout at <path>, relative to its top level, in `git
-        -C <path> status --porcelain=v1 -z -uall`'s order: each untracked
-        file named on its own, and both sides of a rename or copy, since the
-        source is gone from where it was. When status cannot run, git's own
-        error line, its stderr's first, instead: a str, never a list, so it
-        cannot read as a clean tree."""
-        run = self._run(["-C", path, "status", "--porcelain=v1", "-z", "-uall"])
+        file, in the checkout, relative to its top level, in `git status
+        --porcelain=v1 -z -uall`'s order: each untracked file named on its
+        own, and both sides of a rename or copy, since the source is gone
+        from where it was. When status cannot run, git's own error line, its
+        stderr's first, instead: a str, never a list, so it cannot read as a
+        clean tree."""
+        run = self._run(["status", "--porcelain=v1", "-z", "-uall"])
         if run.returncode != 0:
             line = run.stderr.decode("utf-8", "surrogateescape").split("\n", 1)[0]
-            return line or COULD_NOT["dirty_paths_at"]
+            return line or COULD_NOT["dirty_paths"]
         paths: List[str] = []
         for dirty_path, source in _status_records(run.stdout):
             paths.append(dirty_path)
@@ -714,9 +774,8 @@ class Git:
             return failure
         return run.stdout.decode("utf-8", "surrogateescape").strip() or None
 
-    # The checkout scan's operations (orch.checkout), the list, and the main
-    # checkout read from it, run where the adapter runs, the others in the
-    # checkout they name, as bash's `git -C <path>`.
+    # The checkout scan's operations (orch.checkout): the list, the main
+    # checkout read from it, and a checkout's branch and git folder.
 
     def worktree_list(self) -> Optional[List[Worktree]]:
         """Every checkout of the clone, the main checkout first, read from
@@ -741,28 +800,20 @@ class Git:
         worktrees = self.worktree_list()
         return worktrees[0].path if worktrees else None
 
-    def branch_at(self, path: str) -> Optional[str]:
-        """The branch checked out in the checkout at <path>, its refs/heads/
-        taken off: None on a detached HEAD, or where <path> is no
-        checkout."""
-        return self._head_branch(["-C", path])
+    def absolute_git_dir(self) -> Optional[str]:
+        """The checkout's git folder, as `rev-parse --absolute-git-dir`
+        prints it; None outside a checkout."""
+        return self._output(["rev-parse", "--absolute-git-dir"])
 
-    def absolute_git_dir_at(self, path: str) -> Optional[str]:
-        """The git folder of the checkout holding <path>, as `git -C <path>
-        rev-parse --absolute-git-dir` prints it; None where <path> is in no
-        checkout."""
-        return self._output(["-C", path, "rev-parse", "--absolute-git-dir"])
+    # The edit guard's probes (orch.hooks.guard).
 
-    # The edit guard's operations (orch.hooks.guard), each at the directory
-    # it names, as the bash guard's `git -C "$dir" rev-parse` ran.
-
-    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
-        """Whether <path> is inside a git dir, and the root of the checkout it
-        is in, as one `git -C <path> rev-parse --is-inside-git-dir
+    def guard_probe(self) -> Tuple[bool, Optional[str]]:
+        """Whether the adapter's directory is inside a git dir, and the root
+        of the checkout it is in, as one `rev-parse --is-inside-git-dir
         --show-toplevel` answers both: (False, the root) in a working tree,
         (True, None) inside a git dir, whatever root git names there, and
         (False, None) where git cannot say."""
-        run = self._run(["-C", path, "rev-parse", "--is-inside-git-dir", "--show-toplevel"])
+        run = self._run(["rev-parse", "--is-inside-git-dir", "--show-toplevel"])
         inside, _, top = run.stdout.decode("utf-8", "surrogateescape").partition("\n")
         if inside == "true":
             return True, None
@@ -770,94 +821,79 @@ class Git:
             return False, None
         return False, top.rstrip("\n") or None
 
-    def bare_at(self, path: str) -> Optional[bool]:
-        """Whether the repository holding <path> is bare, as `git -C <path>
-        rev-parse --is-bare-repository` answers it; None where git cannot
+    def bare(self) -> Optional[bool]:
+        """Whether the repository holding the adapter's directory is bare, as
+        `rev-parse --is-bare-repository` answers it; None where git cannot
         say."""
-        answer = self._output(["-C", path, "rev-parse", "--is-bare-repository"])
+        answer = self._output(["rev-parse", "--is-bare-repository"])
         return {"true": True, "false": False}.get(answer or "")
 
-    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
-        """The common directory of the repository holding <path>, as `git -C
-        <path> rev-parse --path-format=absolute --git-common-dir` prints it;
-        None where <path> is in no repository."""
-        return self._output(
-            ["-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"])
-
     # A worktree's removal - the side checkout's teardown and the ticket
-    # worktree's - run in the checkout it names.
+    # worktree's - and side-checkout add's detached worktree.
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree remove <path>`, never with force: None
-        when the worktree is gone, else git's status and stderr, for the
-        caller to keep as much of as it shows."""
-        return self._failure(["-C", checkout, "worktree", "remove", path])
+    def worktree_remove(self, path: str) -> Optional[GitFailure]:
+        """`worktree remove <path>`, never with force: None when the worktree
+        is gone, else git's status and stderr, for the caller to keep as much
+        of as it shows."""
+        return self._failure(["worktree", "remove", path])
 
-    # Side-checkout add's operations, run in the main checkout they name: the
-    # sweep before them may have removed the checkout the command ran in.
+    def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
+        """`worktree add -q --detach <path> <ref>`: a new worktree at <path>,
+        on no branch, at the commit <ref> names. None when it was added, else
+        git's status and stderr."""
+        return self._failure(["worktree", "add", "-q", "--detach", path, ref])
 
-    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
-        """`git -C <checkout> fetch --quiet origin
-        +refs/heads/<branch>:refs/remotes/origin/<branch>`: origin's <branch>
-        fetched into its remote ref, forced. None when it did, else git's
-        status and stderr."""
-        return self._failure(["-C", checkout, "fetch", "--quiet", "origin",
-                              _branch_refspec(branch)])
+    # The lens bench's operations (orch.lens_bench), and the changelog
+    # fragment rule's show (orch.docs_lint).
 
-    def worktree_add_detached_at(self, checkout: str, path: str, ref: str
-                                 ) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree add -q --detach <path> <ref>`: a new
-        worktree at <path>, on no branch, at the commit <ref> names. None
-        when it was added, else git's status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "add", "-q", "--detach", path, ref])
-
-    # The lens bench's operations, each run in the checkout it names, as
-    # the bash lens bench's `git -C` ran them.
-
-    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
-        """The root of the checkout directory <path> is in, as `git -C <path>
-        rev-parse --show-toplevel` reads it; else git's status and stderr, for
-        a caller that lets them through as a command substitution did."""
-        output = self._output_or_failure(["-C", path, "rev-parse", "--show-toplevel"])
+    def toplevel_read(self) -> Union[str, GitFailure]:
+        """The checkout's root, as `git rev-parse --show-toplevel` reads it;
+        else git's status and stderr, for a caller that lets them through as
+        a command substitution did."""
+        output = self._output_or_failure(["rev-parse", "--show-toplevel"])
         if isinstance(output, GitFailure):
             return output
         return output.decode("utf-8", "surrogateescape").rstrip("\n")
 
-    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
-        """`git -C <checkout> show <spec>`: what it prints, as bytes; else
-        git's status and stderr."""
-        return self._output_or_failure(["-C", checkout, "show", spec])
+    def show(self, spec: str) -> Union[bytes, GitFailure]:
+        """`git show <spec>`: what it prints, as bytes; else git's status and
+        stderr."""
+        return self._output_or_failure(["show", spec])
 
-    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree remove --force <path>`: None when the
-        worktree went, else git's status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "remove", "--force", path])
+    def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
+        """`git worktree remove --force <path>`: None when the worktree
+        went, else git's status and stderr."""
+        return self._failure(["worktree", "remove", "--force", path])
 
-    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
-        """`git -C <checkout> worktree prune`: None when it ran, else git's
-        status and stderr."""
-        return self._failure(["-C", checkout, "worktree", "prune"])
+    def worktree_prune(self) -> Optional[GitFailure]:
+        """`git worktree prune`: None when it ran, else git's status and
+        stderr."""
+        return self._failure(["worktree", "prune"])
 
 
-    # The git exclude writer's operation, run where the adapter runs.
+    # The common directory the git exclude writer, the clone's orchestrator
+    # directory and the edit guard read.
 
     def git_common_dir(self) -> Optional[str]:
         """The clone's common directory, whose info/exclude is the one git
-        reads for every worktree of it, as `rev-parse --git-common-dir` prints
-        it: relative to the adapter's directory where git prints it so. None
-        outside a repository."""
-        return self._output(["rev-parse", "--git-common-dir"])
+        reads for every worktree of it, as `rev-parse --path-format=absolute
+        --git-common-dir` prints it: absolute, whatever the adapter's
+        directory. None outside a repository."""
+        return self._output(["rev-parse", "--path-format=absolute", "--git-common-dir"])
 
-    # The review pass's operation, run where the adapter runs.
+    # The review pass's and the checkout scan's operation.
 
     def current_branch(self) -> Optional[str]:
         """The branch HEAD names, its refs/heads/ taken off, as `symbolic-ref
         --quiet HEAD` reads it: an unborn one included. None on a detached
         HEAD, or outside a repository."""
-        return self._head_branch([])
+        ref = self._output(["symbolic-ref", "--quiet", "HEAD"])
+        if ref is None:
+            return None
+        prefix = "refs/heads/"
+        return ref[len(prefix):] if ref.startswith(prefix) else ref
 
-    # The claim delete's operation, run where the adapter runs, as bash's
-    # git_push ran in orch.sh's directory.
+    # The claim delete's operation.
 
     def push(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git push <remote> <refspec>` - bash git_push: None when it
@@ -865,8 +901,7 @@ class Git:
         derives (git_push_reason)."""
         return self._failure(["push", remote, refspec])
 
-    # The claim create's operations, run where the adapter runs, as bash's
-    # adapter_claim_create ran its git.
+    # The claim create's operations.
 
     def empty_commit(self, subject: str, body: str) -> Optional[str]:
         """A commit of the empty tree with no parent, its message <subject>
@@ -885,8 +920,7 @@ class Git:
         return self._failure(["push", "--force-with-lease=%s:" % ref, remote,
                               "%s:%s" % (commit, ref)])
 
-    # The claim list's operations, run where the adapter runs, as bash's
-    # adapter_claim_list ran its git.
+    # The claim list's operations.
 
     def fetch_prune(self, remote: str, refspec: str) -> Optional[GitFailure]:
         """`git fetch --quiet --prune <remote> <refspec>`: None when it
@@ -906,8 +940,7 @@ class Git:
         # next ref's field.
         return [(fields[k].lstrip("\n"), fields[k + 1]) for k in range(0, len(fields) - 1, 2)]
 
-    # Doctor's flow-upstream check's operation (orch.doctor), run where the
-    # adapter runs.
+    # Doctor's flow-upstream check's operation (orch.doctor).
 
     def branch_upstream(self, name: str) -> Optional[str]:
         """The full ref branch <name> tracks; None when it tracks none, or
@@ -916,7 +949,7 @@ class Git:
             ["rev-parse", "--symbolic-full-name", "--verify", "--quiet", name + "@{upstream}"]
         ) or None
 
-    # Branch retire's operations (orch.branch), run where the adapter runs.
+    # Branch retire's operations (orch.branch).
 
     def branch_exists(self, name: str) -> bool:
         """Whether local branch <name> exists: `rev-parse --verify --quiet
@@ -967,8 +1000,7 @@ class Git:
         return self._failure(["push", "-q", remote, "--delete", ref])
 
     # Branch off's and branch create's operations (orch.branch): a branch
-    # checked out where the adapter runs, new for the fork, existing for
-    # create's restart.
+    # checked out, new for the fork, existing for create's restart.
 
     def checkout_new_branch(self, name: str, start: str) -> Optional[GitFailure]:
         """`git checkout -q --no-track -b <name> <start>`: a new local branch
@@ -984,8 +1016,7 @@ class Git:
         moved."""
         return self._failure(["checkout", "-q", name])
 
-    # The ticket nouns' operations: a ticket branch made and deleted where the
-    # adapter runs.
+    # The ticket nouns' operations: a ticket branch made and deleted.
 
     def branch_create(self, name: str, start: str) -> Optional[GitFailure]:
         """`git branch -q --no-track <name> <start>`: a new local branch at
@@ -1012,47 +1043,47 @@ class Git:
         return (self._failure(["init", "-q", path])
                 or self._failure(["-C", path, "remote", "add", "origin", url]))
 
-    # The ticket merge's operations, each run in the checkout it names, as
-    # bash's `git -C <path>`, a branch named in full (refs/heads/<b>) so a tag
-    # of its name is never taken for it (#2337).
+    # The ticket merge's operations, a branch named in full (refs/heads/<b>)
+    # so a tag of its name is never taken for it (#2337); the discard
+    # sequence's rebase abort too.
 
-    def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
-        """`git -C <path> rebase -q <onto>`: rebases the branch checked out at
-        <path> onto <onto>. None when it landed, else git's status and stderr,
-        a conflict's rebase left in progress."""
-        return self._failure(["-C", path, "rebase", "-q", onto])
+    def rebase(self, onto: str) -> Optional[GitFailure]:
+        """`rebase -q <onto>`: rebases the branch checked out where the
+        adapter is bound onto <onto>. None when it landed, else git's status
+        and stderr, a conflict's rebase left in progress."""
+        return self._failure(["rebase", "-q", onto])
 
-    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
-        """`git -C <path> rebase --abort`: None when the rebase in progress
-        at <path> was aborted, its branch back at its prior tip, else git's
-        status and stderr - a failure too when no rebase is in progress."""
-        return self._failure(["-C", path, "rebase", "--abort"])
+    def rebase_abort(self) -> Optional[GitFailure]:
+        """`rebase --abort`: None when the rebase in progress where the
+        adapter is bound was aborted, its branch back at its prior tip, else
+        git's status and stderr - a failure too when no rebase is in
+        progress."""
+        return self._failure(["rebase", "--abort"])
 
-    def unmerged_paths_at(self, path: str) -> List[str]:
-        """The unmerged paths of the checkout at <path>, `git -C <path> diff
-        --name-only --diff-filter=U`'s lines: what tells a rebase stopped on a
-        conflict from one failing any other way. Empty when there are none,
-        and when the listing cannot run."""
-        run = self._run(["-C", path, "diff", "--name-only", "--diff-filter=U"])
+    def unmerged_paths(self) -> List[str]:
+        """The unmerged paths where the adapter is bound, `diff --name-only
+        --diff-filter=U`'s lines: what tells a rebase stopped on a conflict
+        from one failing any other way. Empty when there are none, and when
+        the listing cannot run."""
+        run = self._run(["diff", "--name-only", "--diff-filter=U"])
         if run.returncode != 0:
             return []
         return run.stdout.decode("utf-8", "surrogateescape").splitlines()
 
-    def merge_ff_only_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        """`git -C <path> merge -q --ff-only <ref>`: fast-forwards the branch
-        checked out at <path> to <ref>. None when it moved, else git's status
-        and stderr, the branch left at its tip."""
-        return self._failure(["-C", path, "merge", "-q", "--ff-only", ref])
+    def merge_ff_only(self, ref: str) -> Optional[GitFailure]:
+        """`merge -q --ff-only <ref>`: fast-forwards the branch checked out
+        where the adapter is bound to <ref>. None when it moved, else git's
+        status and stderr, the branch left at its tip."""
+        return self._failure(["merge", "-q", "--ff-only", ref])
 
-    # Branch sync's operations (orch.branch): the merge run in the checkout it
-    # names, the checkout's root, the reads where the adapter runs.
+    # Branch sync's operations (orch.branch).
 
-    def merge_no_edit_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        """`git -C <path> merge --quiet --no-edit <ref>`: merges <ref> into
-        the branch checked out at <path>, with git's own message. None when
-        it merged, else git's status and stderr - a conflict's merge left in
-        progress."""
-        return self._failure(["-C", path, "merge", "--quiet", "--no-edit", ref])
+    def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
+        """`merge --quiet --no-edit <ref>`: merges <ref> into the branch
+        checked out where the adapter runs, with git's own message. None
+        when it merged, else git's status and stderr - a conflict's merge
+        left in progress."""
+        return self._failure(["merge", "--quiet", "--no-edit", ref])
 
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         """The newest merge commit on <rev>'s first-parent chain, <rev>
@@ -1070,32 +1101,34 @@ class Git:
         or names no commit."""
         return self._output(["rev-parse", "--verify", "--quiet", commit + "^2^{commit}"]) or None
 
-    # The dev width hook's operation (orch.width_hook), run in the checkout it
-    # names.
+    # The dev width hook's operation (orch.width_hook).
 
-    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
-        """Each dirty or untracked file of the checkout at <root> as a (hash,
-        path) pair, the path relative to <root>, in `git -C <root> status
-        --porcelain -uall -z`'s order, a rename or copy under its new path,
-        each hash from one `git hash-object --stdin-paths` run, started only
-        when a file is listed: one status and at most one hash run, however
-        many files are dirty. A path that is not a regular readable file
+    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
+        """Each dirty or untracked file of the checkout the adapter is bound
+        to, which must be bound at that checkout's top level, as a (hash,
+        path) pair, the path relative to that top level - git status prints
+        it so, and the hash run reads it there - in `git status --porcelain
+        -uall -z`'s order, a rename or copy under
+        its new path, each hash from one `git hash-object --stdin-paths` run,
+        started only when a file is listed: one status and at most one hash
+        run, however many files are dirty. A path that is not a regular readable file
         (a deleted one among them), or holds a newline, is left out. Every
         path is C-quoted for the hash run, which reads an unquoted line's
         trailing CR as its line ending. None when the status or the hash run
         fails, or the hash run prints another number of hashes than paths."""
-        status = self._run(["-C", root, "status", "--porcelain", "-uall", "-z"])
+        here = self.cwd or os.curdir
+        status = self._run(["status", "--porcelain", "-uall", "-z"])
         if status.returncode != 0:
             return None
         paths: List[str] = []
         for path, _ in _status_records(status.stdout):
-            full = os.path.join(root, path)
+            full = os.path.join(here, path)
             if "\n" in path or not os.path.isfile(full) or not os.access(full, os.R_OK):
                 continue
             paths.append(path)
         if not paths:
             return []
-        hashed = self._run(["-C", root, "hash-object", "--stdin-paths"],
+        hashed = self._run(["hash-object", "--stdin-paths"],
                            data=_stdin_paths(paths))
         if hashed.returncode != 0:
             return None
@@ -1105,48 +1138,46 @@ class Git:
         return list(zip(hashes, paths))
 
     # The clean-tree check's operation (orch.common), autopilot-up's short
-    # commit read (short_head_at, orch.autopilot_up) and the discard
-    # sequence's (orch.checkout), each run in the checkout it names. The
-    # sequence's steps answer None when done, else git's status and stderr;
-    # what they print on stdout is dropped.
+    # commit read (short_head, orch.autopilot_up) and the discard sequence's
+    # (orch.checkout). The sequence's
+    # steps answer None when done, else git's status and stderr; what they
+    # print on stdout is dropped.
 
-    def status_at(self, path: str) -> Union[str, GitFailure]:
-        """`git -C <path> status --porcelain`'s text, empty for a clean
-        tree; when status cannot run, git's status and stderr instead, never
-        a str, so it cannot read as a clean tree."""
-        output = self._output_or_failure(["-C", path, "status", "--porcelain"])
+    def status(self) -> Union[str, GitFailure]:
+        """`git status --porcelain`'s text, empty for a clean tree; when
+        status cannot run, git's status and stderr instead, never a str, so
+        it cannot read as a clean tree."""
+        output = self._output_or_failure(["status", "--porcelain"])
         if isinstance(output, GitFailure):
             return output
         return output.decode("utf-8", "surrogateescape")
 
-    def short_head_at(self, path: str) -> Optional[str]:
-        """`git -C <path> rev-parse --short HEAD`, the checkout's commit
-        abbreviated; None when it cannot be read."""
-        return self._output(["-C", path, "rev-parse", "--short", "HEAD"])
+    def short_head(self) -> Optional[str]:
+        """`git rev-parse --short HEAD`, the checkout's commit abbreviated;
+        None when it cannot be read."""
+        return self._output(["rev-parse", "--short", "HEAD"])
 
-    def merge_in_progress_at(self, path: str) -> bool:
-        """Whether a merge is in progress in the checkout at <path>: whether
-        its MERGE_HEAD names a commit."""
-        return self._run(
-            ["-C", path, "rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).returncode == 0
+    def merge_in_progress(self) -> bool:
+        """Whether a merge is in progress in the checkout: whether its
+        MERGE_HEAD names a commit."""
+        return self._run(["rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).returncode == 0
 
-    def merge_abort_at(self, path: str) -> Optional[GitFailure]:
-        """`git -C <path> merge --abort`: None when it aborted, else git's
-        status and stderr."""
-        return self._failure(["-C", path, "merge", "--abort"])
+    def merge_abort(self) -> Optional[GitFailure]:
+        """`git merge --abort`: None when it aborted, else git's status and
+        stderr."""
+        return self._failure(["merge", "--abort"])
 
-    def reset_hard_at(self, path: str) -> Optional[GitFailure]:
-        """`git -C <path> reset --hard -q`: None when the tracked files are
-        back at HEAD, else git's status and stderr."""
-        return self._failure(["-C", path, "reset", "--hard", "-q"])
+    def reset_hard(self) -> Optional[GitFailure]:
+        """`git reset --hard -q`: None when the tracked files are back at
+        HEAD, else git's status and stderr."""
+        return self._failure(["reset", "--hard", "-q"])
 
-    def clean_at(self, path: str) -> Optional[GitFailure]:
-        """`git -C <path> clean -fdq`: None when the untracked files and
-        folders git does not ignore are gone, else git's status and stderr."""
-        return self._failure(["-C", path, "clean", "-fdq"])
+    def clean(self) -> Optional[GitFailure]:
+        """`git clean -fdq`: None when the untracked files and folders git
+        does not ignore are gone, else git's status and stderr."""
+        return self._failure(["clean", "-fdq"])
 
-    # Scoped git config operations for the agent and autopilot nouns, run
-    # where the adapter runs, as bash's git_config_unset ran.
+    # Scoped git config operations for the agent and autopilot nouns.
 
     def config_regexp(self, scope: str, pattern: str) -> Optional[Dict[str, str]]:
         """The keys at <scope> ('local' or 'global') matching <pattern>, read
@@ -1224,7 +1255,13 @@ class FakeGit:
     The operations COULD_NOT names answer what seed() set for their
     arguments, and their "could not" value for a call nothing was seeded
     for - a GitFailure with no stderr for those answering one. config_value
-    alone reads the config entries for a key nothing was seeded for."""
+    alone reads the config entries for a key nothing was seeded for.
+
+    at(path) answers the fake itself where <path> resolves to its toplevel,
+    else a view of the fake bound to the checkout root <path> resolves to:
+    one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
+    reads the same through the root and any directory <checkouts> maps to
+    it."""
 
     def __init__(
         self,
@@ -1256,16 +1293,29 @@ class FakeGit:
         self.config_read_fails: Set[str] = set(config_read_fails or ())
         self.branches: Dict[str, Optional[str]] = dict(branches or {})
         self._answers: Dict[Tuple[Any, ...], Any] = {}
+        # The checkout root this fake's seeded answers are keyed by: None for
+        # the fake itself, a view's root for a view.
+        self._key_root: Optional[str] = None
+
+    def at(self, path: str) -> FakeGit:
+        """This fake bound to <path>, joined onto its toplevel when relative,
+        as Git.at joins it: the fake itself where <path> resolves, through
+        <checkouts>, to its own toplevel."""
+        bound = _bound_path(self.root, path)
+        root = self.checkouts.get(bound, bound)
+        if root == self.root:
+            return self
+        return _FakeGitView(self, root, self.checkouts.get(bound))
 
     def seed(self, name: str, *args: Any, answer: Any) -> None:
         """Seeds operation <name>'s answer to <args>: <answer>, replacing any
         seeded before."""
         if name not in COULD_NOT:
             raise ValueError("FakeGit has no seeded operation %r" % name)
-        self._answers[_call_key(name, args)] = answer
+        self._answers[_call_key(self._key_root, name, args)] = answer
 
     def _answer(self, name: str, *args: Any) -> Any:
-        answer = self._answers.get(_call_key(name, args), COULD_NOT[name])
+        answer = self._answers.get(_call_key(self._key_root, name, args), COULD_NOT[name])
         return list(answer) if isinstance(answer, list) else answer
 
     def origin_url(self) -> Optional[str]:
@@ -1273,9 +1323,6 @@ class FakeGit:
 
     def toplevel(self) -> Optional[str]:
         return self.root
-
-    def toplevel_at(self, path: Optional[str]) -> Optional[str]:
-        return self.root if path is None else self.checkouts.get(path)
 
     def changed_paths(self, base: str, paths: Sequence[str]) -> Optional[Set[str]]:
         if self.diff_fails or self.head is None or base not in self.commits:
@@ -1359,8 +1406,8 @@ class FakeGit:
     def is_branch_name(self, name: str) -> bool:
         return self._answer("is_branch_name", name)
 
-    def dirty_paths_at(self, path: str) -> Union[List[str], str]:
-        return self._answer("dirty_paths_at", path)
+    def dirty_paths(self) -> Union[List[str], str]:
+        return self._answer("dirty_paths")
 
     def tree_state(self) -> Optional[str]:
         return self._answer("tree_state")
@@ -1379,7 +1426,8 @@ class FakeGit:
         for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
-        seeded = self._answers.get(_call_key("config_value", (key,)), _UNSEEDED)
+        seeded = self._answers.get(_call_key(self._key_root, "config_value", (key,)),
+                                   _UNSEEDED)
         if seeded is not _UNSEEDED:
             return seeded
         for scope in ("local", "global"):
@@ -1394,42 +1442,32 @@ class FakeGit:
     def worktree_list(self) -> Optional[List[Worktree]]:
         return self._answer("worktree_list")
 
-    def branch_at(self, path: str) -> Optional[str]:
-        return self._answer("branch_at", path)
+    def absolute_git_dir(self) -> Optional[str]:
+        return self._answer("absolute_git_dir")
 
-    def absolute_git_dir_at(self, path: str) -> Optional[str]:
-        return self._answer("absolute_git_dir_at", path)
+    def guard_probe(self) -> Tuple[bool, Optional[str]]:
+        return self._answer("guard_probe")
 
-    def guard_probe_at(self, path: str) -> Tuple[bool, Optional[str]]:
-        return self._answer("guard_probe_at", path)
+    def bare(self) -> Optional[bool]:
+        return self._answer("bare")
 
-    def bare_at(self, path: str) -> Optional[bool]:
-        return self._answer("bare_at", path)
+    def worktree_remove(self, path: str) -> Optional[GitFailure]:
+        return self._answer("worktree_remove", path)
 
-    def absolute_git_common_dir_at(self, path: str) -> Optional[str]:
-        return self._answer("absolute_git_common_dir_at", path)
+    def worktree_add_detached(self, path: str, ref: str) -> Optional[GitFailure]:
+        return self._answer("worktree_add_detached", path, ref)
 
-    def worktree_remove(self, checkout: str, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_remove", checkout, path)
+    def toplevel_read(self) -> Union[str, GitFailure]:
+        return self._answer("toplevel_read")
 
-    def fetch_branch_at(self, checkout: str, branch: str) -> Optional[GitFailure]:
-        return self._answer("fetch_branch_at", checkout, branch)
+    def show(self, spec: str) -> Union[bytes, GitFailure]:
+        return self._answer("show", spec)
 
-    def worktree_add_detached_at(self, checkout: str, path: str, ref: str
-                                 ) -> Optional[GitFailure]:
-        return self._answer("worktree_add_detached_at", checkout, path, ref)
+    def worktree_force_remove(self, path: str) -> Optional[GitFailure]:
+        return self._answer("worktree_force_remove", path)
 
-    def toplevel_read_at(self, path: str) -> Union[str, GitFailure]:
-        return self._answer("toplevel_read_at", path)
-
-    def show_at(self, checkout: str, spec: str) -> Union[bytes, GitFailure]:
-        return self._answer("show_at", checkout, spec)
-
-    def worktree_force_remove_at(self, checkout: str, path: str) -> Optional[GitFailure]:
-        return self._answer("worktree_force_remove_at", checkout, path)
-
-    def worktree_prune_at(self, checkout: str) -> Optional[GitFailure]:
-        return self._answer("worktree_prune_at", checkout)
+    def worktree_prune(self) -> Optional[GitFailure]:
+        return self._answer("worktree_prune")
 
     def worktree_add(self, path: str, branch: str) -> Optional[GitFailure]:
         return self._answer("worktree_add", path, branch)
@@ -1437,20 +1475,20 @@ class FakeGit:
     def init_with_origin(self, path: str, url: str) -> Optional[GitFailure]:
         return self._answer("init_with_origin", path, url)
 
-    def rebase_at(self, path: str, onto: str) -> Optional[GitFailure]:
-        return self._answer("rebase_at", path, onto)
+    def rebase(self, onto: str) -> Optional[GitFailure]:
+        return self._answer("rebase", onto)
 
-    def rebase_abort_at(self, path: str) -> Optional[GitFailure]:
-        return self._answer("rebase_abort_at", path)
+    def rebase_abort(self) -> Optional[GitFailure]:
+        return self._answer("rebase_abort")
 
-    def unmerged_paths_at(self, path: str) -> List[str]:
-        return self._answer("unmerged_paths_at", path)
+    def unmerged_paths(self) -> List[str]:
+        return self._answer("unmerged_paths")
 
-    def merge_ff_only_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_ff_only_at", path, ref)
+    def merge_ff_only(self, ref: str) -> Optional[GitFailure]:
+        return self._answer("merge_ff_only", ref)
 
-    def merge_no_edit_at(self, path: str, ref: str) -> Optional[GitFailure]:
-        return self._answer("merge_no_edit_at", path, ref)
+    def merge_no_edit(self, ref: str) -> Optional[GitFailure]:
+        return self._answer("merge_no_edit", ref)
 
     def newest_merge_commit(self, rev: str, exclude: str) -> Optional[str]:
         return self._answer("newest_merge_commit", rev, exclude)
@@ -1458,26 +1496,26 @@ class FakeGit:
     def second_parent(self, commit: str) -> Optional[str]:
         return self._answer("second_parent", commit)
 
-    def status_at(self, path: str) -> Union[str, GitFailure]:
-        return self._answer("status_at", path)
+    def status(self) -> Union[str, GitFailure]:
+        return self._answer("status")
 
-    def dirty_file_hashes(self, root: str) -> Optional[List[Tuple[str, str]]]:
-        return self._answer("dirty_file_hashes", root)
+    def dirty_file_hashes(self) -> Optional[List[Tuple[str, str]]]:
+        return self._answer("dirty_file_hashes")
 
-    def short_head_at(self, path: str) -> Optional[str]:
-        return self._answer("short_head_at", path)
+    def short_head(self) -> Optional[str]:
+        return self._answer("short_head")
 
-    def merge_in_progress_at(self, path: str) -> bool:
-        return self._answer("merge_in_progress_at", path)
+    def merge_in_progress(self) -> bool:
+        return self._answer("merge_in_progress")
 
-    def merge_abort_at(self, path: str) -> Optional[GitFailure]:
-        return self._answer("merge_abort_at", path)
+    def merge_abort(self) -> Optional[GitFailure]:
+        return self._answer("merge_abort")
 
-    def reset_hard_at(self, path: str) -> Optional[GitFailure]:
-        return self._answer("reset_hard_at", path)
+    def reset_hard(self) -> Optional[GitFailure]:
+        return self._answer("reset_hard")
 
-    def clean_at(self, path: str) -> Optional[GitFailure]:
-        return self._answer("clean_at", path)
+    def clean(self) -> Optional[GitFailure]:
+        return self._answer("clean")
 
     def git_common_dir(self) -> Optional[str]:
         return self._answer("git_common_dir")
@@ -1598,6 +1636,38 @@ class FakeGit:
         return None
 
 
+class _FakeGitView(FakeGit):
+    """What FakeGit.at answers for a checkout other than the fake's own: the
+    fake, its every piece of state shared - read and written through to it -
+    but its seeded answers, read and written, keyed by the view's <root>, and
+    its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
+    path it does not map."""
+
+    def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
+        # Its own attributes, set past __setattr__, which hands every other
+        # write to the fake.
+        object.__setattr__(self, "_fake", fake)
+        object.__setattr__(self, "_key_root", root)
+        object.__setattr__(self, "_toplevel", toplevel)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._fake, name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        setattr(self._fake, name, value)
+
+    def at(self, path: str) -> FakeGit:
+        """The fake bound to <path>, joined onto this view's root when
+        relative: this view itself for an empty <path>, which binds
+        nothing."""
+        if not path:
+            return self
+        return self._fake.at(_bound_path(self._key_root, path))
+
+    def toplevel(self) -> Optional[str]:
+        return self._toplevel
+
+
 # The config file FakeGit's blocked write names in git's lock refusal, and its
 # unreadable config in git's read refusal, per scope.
 _FAKE_CONFIG_FILES = {"local": ".git/config", "global": "~/.gitconfig"}
@@ -1620,10 +1690,11 @@ def _fake_lock_refusal(scope: str) -> GitFailure:
 _UNSEEDED = object()
 
 
-def _call_key(name: str, args: Sequence[Any]) -> Tuple[Any, ...]:
-    """A call's key among the seeded answers: a list argument, such as a
-    sequence of line ranges, keyed as the tuple of its items."""
-    return (name,) + tuple(_frozen(arg) for arg in args)
+def _call_key(root: Optional[str], name: str, args: Sequence[Any]) -> Tuple[Any, ...]:
+    """A call's key among the seeded answers: the checkout <root> it is made
+    at (None at the fake's own toplevel), then the call, a list argument,
+    such as a sequence of line ranges, keyed as the tuple of its items."""
+    return (root, name) + tuple(_frozen(arg) for arg in args)
 
 
 def _frozen(value: Any) -> Any:

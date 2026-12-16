@@ -4,7 +4,8 @@ into the main checkout's archive and then the worktree is removed, a refused
 removal kept and warned of with exit 0 (ADR-0037). Then the archive concept
 the noun owns, archive_flow and archive_root called directly: the home
 resolved when none is given, the archive directory and the move. Run
-in-process from the checkout, against real repositories under tmp_path, since
+in-process from the checkout - or, for a handed checkout, from another
+repository's directory - against real repositories under tmp_path, since
 git's worktree semantics are git's; only the failed checkout reads run
 against FakeGit.
 Every expected text is a literal of the noun's output, byte for byte."""
@@ -14,7 +15,7 @@ import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, archived_clash,
                       block_archive, died_of, done_flow, files_under, fresh_loaded, hold_flow,
-                      refuse, run_git, side_checkout, worktree_add)
+                      move_elsewhere, refuse, run_git, side_checkout, worktree_add)
 from orch import archive
 from orch.archive import archive_flow, archive_root
 from orch.git import FakeGit, Git
@@ -44,6 +45,19 @@ def test_archive_in_the_main_checkout_moves_the_flow_in_place(main, monkeypatch,
         "handoff", "state.json"]
     assert sorted(p.name for p in (main / ".orchestrator").iterdir()) == [
         "archive", "review-pass"]
+
+
+def test_archive_from_another_directory_moves_the_handed_checkout_s_flow_in_place(
+        main, monkeypatch, capsys, tmp_path):
+    # The process's repository lists no worktree but its own, so the handed
+    # checkout would be found in no checkout there.
+    done_flow(main, "my-feature")
+    move_elsewhere(tmp_path, monkeypatch)
+
+    assert archive.run([], str(main), git=Git(), env={}, clock=archive_clock) == 0
+    assert capsys.readouterr() == (".orchestrator/archive/%s-my-feature\n" % ARCHIVE_STAMP, "")
+    assert sorted(p.name for p in archived(main, "my-feature").iterdir()) == [
+        "handoff", "state.json"]
 
 
 def test_archive_refuses_while_a_ticket_worktree_is_left(main, monkeypatch, capsys):

@@ -216,7 +216,7 @@ def files_findings(
     def repo_top(directory: bytes) -> Optional[bytes]:
         """The physical root of the repo holding <directory>, a physical
         directory; None when it is in no repo. Cached for this call."""
-        repo = reader.toplevel_at(os.fsdecode(directory))
+        repo = reader.at(os.fsdecode(directory)).toplevel()
         return None if repo is None else _physical(os.fsencode(repo))
 
     findings: List[bytes] = []

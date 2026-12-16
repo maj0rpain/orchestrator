@@ -172,14 +172,18 @@ def run(
 ) -> int:
     """`orch.sh archive` in the checkout root <root> cli.main resolved: the
     real git adapter and the process's environment unless a test hands in
-    others, the archive directory stamped by <clock>."""
+    others, the archive directory stamped by <clock>. Every git read runs
+    through the adapter bound at <root> once, here, wherever the process
+    runs: the checkout's kind, the main checkout, the ticket-worktree
+    refusal and the removal."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
+    checkout = git.at(root)
     require_state_exists(flow_state_file(root), env)
-    home = archive_root(git, root)
+    home = archive_root(checkout, root)
     # Only a side checkout archives anywhere but in place.
     if home == root:
-        stdout_write(archive_flow(git, root, root, clock, home=home) + "\n")
+        stdout_write(archive_flow(checkout, root, root, clock, home=home) + "\n")
         return 0
     # Deferred: orch.side_checkout imports this module at its top for the
     # archive, so a top-level import here would be an import-time cycle.
@@ -188,5 +192,6 @@ def run(
     # note's test of whether the session's working directory is gone.
     here = os.path.realpath(os.getcwd())
     # A refused removal is kept and warned of: the archive has still succeeded.
-    side_checkout_archive_and_remove_or_exit(git, root, home, here, "warn", root, clock)
+    side_checkout_archive_and_remove_or_exit(checkout, root, home, here, "warn", root,
+                                              clock)
     return 0

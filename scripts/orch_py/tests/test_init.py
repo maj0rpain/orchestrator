@@ -2,7 +2,7 @@
 unreadable-git-config and planning-allowlist refusals, the adoption gate, the
 trust warning, the seed and the folders it makes run in-process against
 FakeGit and the gh fake, the dirty list faked through FakeGit's
-dirty_paths_at, an unreadable config through its config_read_fails; the
+dirty_paths, an unreadable config through its config_read_fails; the
 archive of a done flow and the git exclude run against real repositories under
 tmp_path, since git's worktree semantics are git's. Every expected message is
 the exact text init prints."""
@@ -13,8 +13,9 @@ import json
 import pytest
 
 from conftest import (ARCHIVE_STAMP, CLAUDE_DETECTED, GH_502, GITHUB_ORIGIN, PINNED_CLOCK, archived,
-                      committed, done_flow, git_repo, hold_flow, labels_doc, orch_review_pass,
-                      run_git, side_checkout, snapshot, state_json, write_labels_doc)
+                      committed, done_flow, fake, git_repo, hold_flow, labels_doc,
+                      orch_review_pass, outcome, run_git, side_checkout, snapshot, state_json,
+                      write_labels_doc)
 from orch import init
 from orch.gh_fake import FakeGh
 from orch.git import FakeGit, Git
@@ -28,7 +29,7 @@ def checkout_git(root, dirty=(), base="main"):
     status finds changed, <root>/.git its common directory, and <base> its
     orchestrator.base setting when one is given."""
     git = FakeGit(GITHUB_ORIGIN, toplevel=str(root))
-    git.seed("dirty_paths_at", str(root), answer=list(dirty))
+    git.at(str(root)).seed("dirty_paths", answer=list(dirty))
     git.seed("git_common_dir", answer=str(root / ".git"))
     if base is not None:
         git.seed("config_value", "orchestrator.base", answer=base)
@@ -163,7 +164,7 @@ def test_only_allowlisted_changes_let_init_start(root, seed, capsys):
 
 def test_a_git_status_that_cannot_run_refuses_with_git_s_own_error_line(root, seed, capsys):
     git = checkout_git(root)
-    git.seed("dirty_paths_at", str(root), answer="fatal: index file corrupt")
+    git.at(str(root)).seed("dirty_paths", answer="fatal: index file corrupt")
 
     assert orch_init(seed, git, "feat") == 1
     assert capsys.readouterr() == (
@@ -187,7 +188,7 @@ def test_a_flow_mid_pipeline_refuses_exit_3_before_the_allowlist_check(root, see
 
 def test_a_plugin_made_branch_with_no_pr_refuses_exit_3(root, seed, capsys):
     git = checkout_git(root, ["stray.sh"])
-    git.seed("branch_at", str(root), answer="quick/3-running")
+    git.at(str(root)).seed("current_branch", answer="quick/3-running")
     git.config_set("local", "branch.quick/3-running.orchestrator-base", "main")
 
     assert orch_init(seed, git, "beside") == 3
@@ -407,6 +408,23 @@ def test_an_exclude_file_s_lines_are_kept_and_its_last_line_ended_first(
     assert run_git(fresh, "status", "--porcelain") == ""
 
 
+# --- from another process directory -------------------------------------------
+
+
+def test_init_from_another_directory_seeds_and_excludes_in_the_handed_checkout(
+        fresh, seed, capsys, elsewhere):
+    # The process's repository sets no base and has no origin, so a read
+    # there would seed main and write its own exclude file.
+    run_git(fresh, "config", "orchestrator.base", "uat")
+    before = exclude_of(fresh).read_text()
+
+    assert outcome(capsys, lambda: init.run(
+        ["feat"], str(fresh), gh=fake(seed), git=Git(), env=dict(CLAUDE_DETECTED),
+        clock=lambda: PINNED_CLOCK)) == (0, "feat\n", "")
+    assert (json.loads(state_json(fresh).read_text())["base"], exclude_of(fresh).read_text()) == (
+        "uat", before + ".orchestrator/\n.scratch/\n")
+
+
 # --- failures ------------------------------------------------------------------
 
 
@@ -439,7 +457,7 @@ def test_an_exclude_write_that_fails_dies_keeping_the_done_flow_s_archive(main, 
 
     assert capsys.readouterr() == (
         "", "orch: cannot add .orchestrator/, .scratch/ to the git exclude file"
-            " .git/info/exclude\n")
+            " %s\n" % (main / ".git" / "info" / "exclude"))
     archive = archived(main, "first")
     assert archived_slug(archive) == "first"
     assert not state_json(main).exists()

@@ -1,6 +1,7 @@
 """`orch.sh base set|show|clear` and the noun's dispatch, called in-process
-through the base module's run, against FakeGit, the gh fake and a tmp_path
-state.json: the checkout's base branch setting, the base note, a flow's own
+through the base module's run, against FakeGit - or, for a handed checkout
+read from another repository's directory, a real repository - the gh fake and
+a tmp_path state.json: the checkout's base branch setting, the base note, a flow's own
 base (`base set --flow`) and the active-flow note. Each expected message,
 exit code and order of checks is the noun's contract, verbatim."""
 from __future__ import annotations
@@ -241,6 +242,19 @@ def test_set_on_a_truncated_state_json_dies_leaving_orchestrator_base_unchanged(
 
     assert orch(capsys, seed, git, "set", "uat") == (1, "", UNREADABLE)
     assert setting(git) == "keep"
+
+
+def test_set_from_another_directory_sets_the_handed_checkout_s_base_beside_its_flow(
+        tmp_path, seed, capsys, elsewhere):
+    # The process's repository has no origin to ask and no flow.
+    root, _ = origin_main_clone(tmp_path, {"a.txt": "a\n"})
+    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
+    hold_flow(root, slug="flowbase", phase="spec", issue=7, base="main")
+
+    assert outcome(capsys, lambda: module.run(["set", "uat"], str(root), gh=fake(seed),
+                                              git=Git(), env={})) == (
+        0, "uat (set)\nnote: the active flow flowbase keeps its own base branch: main\n", "")
+    assert run_git(root, "config", "orchestrator.base") == "uat"
 
 
 # --- set --flow ------------------------------------------------------------------------

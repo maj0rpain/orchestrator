@@ -1072,4 +1072,7 @@ def run(
         return audit_file(argv[1:], gh, git)
     if op == "report":
         return audit_report(argv[1:])
-    return audit_begin(argv[1:], git, root, clock)
+    # begin reads the checkout at root - its HEAD and exclude file - beside
+    # the run directory it makes there: through the adapter bound at root
+    # once, wherever the process runs.
+    return audit_begin(argv[1:], git.at(root), root, clock)

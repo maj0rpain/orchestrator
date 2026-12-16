@@ -152,20 +152,24 @@ def run(
 ) -> int:
     """`orch.sh init <slug> [--issue N]` in the checkout root <root> cli.main
     resolved: the real adapters, the process's environment and the real
-    clock unless a test hands in others."""
+    clock unless a test hands in others. Every git read and write runs
+    through the adapter bound at <root> once, here, wherever the process
+    runs: the busy and dirty-tree refusals, the branch record, the base
+    lookup, the archive and the exclude write."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
     raw_slug, issue = parse_args(argv)
     slug = normalize_slug(raw_slug)
+    checkout = git.at(root)
     # A busy checkout - a flow mid-pipeline, or a branch the plugin made with
     # no PR yet, as a quick implementation still running here leaves -
     # refuses with exit 3. Dirty paths are not a busy signal here: they get
     # the planning-allowlist check's own exit-1 refusal after it, so a stray
     # edit is not taken into a side checkout. A done flow does not hold the
     # checkout: init archives it below and proceeds.
-    refuse_busy_checkout(git, root, env, "flow", "branch")
-    require_clean_outside_allowlist(git, root)
-    adapters = LookupAdapters.of(gh, git, env, pin)
+    refuse_busy_checkout(checkout, root, env, "flow", "branch")
+    require_clean_outside_allowlist(checkout, root)
+    adapters = LookupAdapters.of(gh, checkout, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
@@ -185,9 +189,9 @@ def run(
     state_file = flow_state_file(root)
     archive_note = ""
     if os.path.isfile(state_file):
-        archive_note = archive_flow(git, root, root, clock)
+        archive_note = archive_flow(checkout, root, root, clock)
     make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
-    exclude_orch_dirs(git)
+    exclude_orch_dirs(checkout)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)
     if archive_note:

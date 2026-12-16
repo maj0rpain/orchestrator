@@ -94,12 +94,12 @@ def check_file_in(root: str, file: str, shellcheck: Shellcheck) -> str:
 
 def check_file(file: str, git: Git, shellcheck: Shellcheck) -> str:
     """The Edit path's check: check_file_in's findings for <file>, judged by
-    its own repo root, which one lookup (<git>'s toplevel_at of the file's
-    directory) gives; "" for a file that is not a regular .md or .sh file,
+    its own repo root, which one lookup (the toplevel of <git> bound at the
+    file's directory) gives; "" for a file that is not a regular .md or .sh file,
     or is outside a repo, which costs no lookup when it is not one."""
     if not _checkable(file):
         return ""
-    root = git.toplevel_at(os.path.dirname(file) or ".")
+    root = git.at(os.path.dirname(file) or ".").toplevel()
     if not root:
         return ""
     return check_file_in(root, file, shellcheck)
@@ -128,10 +128,10 @@ def _snapshot(snap: str, cwd: str, git: Git) -> None:
     """PreToolUse: the dirty files of the checkout holding <cwd>, recorded at
     <snap>. A listing that fails, or a snapshot that cannot be written,
     leaves none."""
-    root = git.toplevel_at(cwd) if cwd else None
+    root = git.at(cwd).toplevel() if cwd else None
     if not root:
         return
-    listing = git.dirty_file_hashes(root)
+    listing = git.at(root).dirty_file_hashes()
     if listing is None:
         return
     try:
@@ -153,9 +153,9 @@ def _changed(snap: str, cwd: str, git: Git, shellcheck: Shellcheck) -> str:
     if not cwd or not head.startswith(b"root\t"):
         return ""
     root = os.fsdecode(head[len(b"root\t"):])
-    if not os.path.isdir(root) or git.toplevel_at(cwd) != root:
+    if not os.path.isdir(root) or git.at(cwd).toplevel() != root:
         return ""
-    listing = git.dirty_file_hashes(root)
+    listing = git.at(root).dirty_file_hashes()
     if listing is None:
         return ""
     before = set(recorded.split(b"\n"))

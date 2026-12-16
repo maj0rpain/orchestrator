@@ -49,14 +49,14 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     # an unguarded session's edit pays for no adapter import.
     from orch.git import Git
 
-    git = Git(env=env)
+    git = Git(env=env).at(directory)
     try:
-        inside, top = git.guard_probe_at(directory)
+        inside, top = git.guard_probe()
         if not inside:
             return top
-        if git.bare_at(directory) is not False:
+        if git.bare() is not False:
             return None
-        common_gitdir = git.absolute_git_common_dir_at(directory)
+        common_gitdir = git.git_common_dir()
         if common_gitdir is None:
             return None
         if common_gitdir.endswith("/.git"):
@@ -64,7 +64,7 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
         elif "/.git/" in common_gitdir:
             outer_gitdir = common_gitdir.split("/.git/", 1)[0] + "/.git"
         else:
-            return git.toplevel_at(common_gitdir.rpartition("/")[0])
+            return git.at(common_gitdir.rpartition("/")[0]).toplevel()
     except OSError:
         # git cannot start in <env>: every rev-parse above fails alike.
         return None

@@ -295,7 +295,7 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     inside <path>, tells the human to close the session. A refusal, naming
     the first line of git's stderr, dies under the `die` <policy>; under
     `warn` it warns and gives False."""
-    refused = git.worktree_remove(main_root, path)
+    refused = git.at(main_root).worktree_remove(path)
     if refused is not None:
         reason = refused.stderr.split("\n", 1)[0]
         message = ("could not remove side checkout %s: %s - left as it stands. Commit or"
@@ -610,16 +610,16 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
         if os.path.exists(path):
             die("side checkout %s already exists" % path)
         exclude_orch_dirs(git)
-        if git_failed(git.fetch_branch_at(main_root, base)):
+        main = git.at(main_root)
+        if git_failed(main.fetch_branch(base)):
             die("could not fetch base branch %s from origin - no side checkout was made" % base)
-        if git_failed(git.worktree_add_detached_at(main_root, path,
-                                                   "refs/remotes/origin/" + base)):
+        if git_failed(main.worktree_add_detached(path, "refs/remotes/origin/" + base)):
             die("could not add side checkout " + path)
-        gitdir = git.absolute_git_dir_at(path)
+        gitdir = git.at(path).absolute_git_dir()
         if gitdir is None or not _marker_written(gitdir, issue):
             # A freshly added worktree holds nothing of anyone's, so no force
             # is needed.
-            git.worktree_remove(main_root, path)
+            main.worktree_remove(path)
             die("could not write the side-checkout marker - removed %s again" % path)
     stdout_write(path + "\n")
     return path
@@ -697,7 +697,7 @@ def remove_verb(argv: Sequence[str], git, root: str, clock: Callable[[], float])
     slug = normalize_slug(argv[0])
     main_root = main_checkout_or_die(git)
     path = "%s/%s" % (side_checkouts_dir(main_root), slug)
-    if git.toplevel_at(path) != path:
+    if git.at(path).toplevel() != path:
         die("no side checkout %s at %s" % (slug, path))
     if side_checkout_marker(git, path) is None:
         die("%s carries no side-checkout marker - it is not the plugin's to remove, so it is left"

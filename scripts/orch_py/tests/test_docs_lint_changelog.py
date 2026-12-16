@@ -347,15 +347,15 @@ def test_with_no_version_bump_no_parent_lookup_runs(well_named, gh, seed):
 
 
 def unshowable(monkeypatch, *specs):
-    """Git.show_at failing for the <specs> (<rev>:<path>) alone, every other
+    """Git.show failing for the <specs> (<rev>:<path>) alone, every other
     spec shown as git shows it."""
-    show_at = Git.show_at
+    show = Git.show
 
-    def shown(git, checkout, asked):
+    def shown(git, asked):
         if asked in specs:
             return GitFailure(128, "fatal: unreadable\n")
-        return show_at(git, checkout, asked)
-    monkeypatch.setattr(Git, "show_at", shown)
+        return show(git, asked)
+    monkeypatch.setattr(Git, "show", shown)
 
 
 def could_not_show(path, where, what):

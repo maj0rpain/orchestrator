@@ -49,7 +49,7 @@ class Clone(SideCheckouts):
         super().__init__(tmp_path, clone_git(tmp_path, **git_kwargs))
         self.seed = seed
         seed.default_branch("main\n")
-        self.git.seed("branch_at", str(tmp_path), answer="main")
+        self.git.at(str(tmp_path)).seed("current_branch", answer="main")
         self.git.seed("main_checkout", answer=str(tmp_path))
 
     @property
@@ -58,7 +58,7 @@ class Clone(SideCheckouts):
 
     def add(self, name, branch, sha=None, marker="7\n"):
         path = super().add(name, branch, sha, marker)
-        self.git.seed("worktree_remove", self.main, path, answer=None)
+        self.git.at(self.main).seed("worktree_remove", path, answer=None)
         self.git.branches[branch] = None
         return path
 
@@ -173,7 +173,7 @@ def test_the_sweep_archives_removes_and_deletes_each_finished_checkout_and_repor
     qk = clone.quick("qk", 7, 42)
     op = clone.quick("op", 8, 43, state="open")
     dt = clone.quick("dt", 9, 44)
-    clone.git.seed("status_at", dt, answer="?? wip.txt\n")
+    clone.git.at(dt).seed("status", answer="?? wip.txt\n")
     nd = clone.flow("nd", 46, phase="implement")
     po = clone.flow("po", 61)
     clone.seed.pr(61, "open", "orch/po-flow", "main")
@@ -211,8 +211,8 @@ def test_a_checkout_whose_verdict_cannot_be_read_stops_the_sweep_before_anything
         capsys, clone):
     fin = clone.quick("fin", 20, 60)
     broken = clone.quick("broken", 21, 61)
-    clone.git.seed("status_at", broken,
-                   answer=GitFailure(128, "fatal: index file corrupt\nmore"))
+    clone.git.at(broken).seed("status",
+                              answer=GitFailure(128, "fatal: index file corrupt\nmore"))
     bad = clone.add("bad", "orch/bad-flow")
     (Path(bad) / ".orchestrator").mkdir()
     (Path(bad) / ".orchestrator" / "state.json").write_text('{"phase": "do')
@@ -511,7 +511,7 @@ def test_add_dies_on_a_base_setting_git_cannot_read_before_its_sweep_or_any_work
 
 def test_a_refused_removal_keeps_its_archive_and_branch_and_the_sweep_moves_on(capsys, clone):
     lk = clone.flow("lk", 47)
-    clone.git.seed("worktree_remove", clone.main, lk, answer=GitFailure(
+    clone.git.at(clone.main).seed("worktree_remove", lk, answer=GitFailure(
         128, "fatal: cannot remove a locked working tree\n"))
     q2 = clone.quick("q2", 10, 48)
 
@@ -584,7 +584,7 @@ def test_a_main_checkout_flow_that_cannot_be_archived_is_warned_of_with_one_pref
 def test_a_detached_main_checkout_s_in_place_archive_names_an_empty_branch(capsys, clone):
     hold_flow(clone.tmp_path, slug="main-flow", phase="done", branch="orch/main-flow", pr="56")
     clone.seed.pr(56, "merged", "orch/main-flow", "main")
-    clone.git.seed("branch_at", clone.main, answer=None)
+    clone.git.at(clone.main).seed("current_branch", answer=None)
 
     code, out, _ = prune(capsys, clone)
     assert (code, out.splitlines()[-1]) == (
@@ -696,10 +696,10 @@ class Adding(Clone):
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / "git-dir" / "worktrees" / name
-        self.git.seed("fetch_branch_at", self.main, base, answer=None)
-        self.git.seed("worktree_add_detached_at", self.main, path, "refs/remotes/origin/" + base,
-                      answer=None)
-        self.git.seed("absolute_git_dir_at", path, answer=str(gitdir))
+        main = self.git.at(self.main)
+        main.seed("fetch_branch", base, answer=None)
+        main.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
+        self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path, gitdir / "orchestrator-side-checkout"
 
@@ -779,8 +779,9 @@ def test_add_refuses_a_path_that_exists(capsys, adding):
 def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
         capsys, adding):
     path, _ = adding.addable("nofetch")
-    adding.git.seed("fetch_branch_at", adding.main, "main",
-                    answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
+    adding.git.at(adding.main).seed(
+        "fetch_branch", "main",
+        answer=GitFailure(128, "fatal: couldn't find remote ref refs/heads/main\n"))
 
     code, out, err = add(capsys, adding, "nofetch")
     assert (code, out) == (1, "")
@@ -792,8 +793,8 @@ def test_add_dies_when_the_base_branch_cannot_be_fetched_passing_git_s_error_on(
 
 def test_add_dies_when_git_refuses_the_worktree_passing_git_s_error_on(capsys, adding):
     path, _ = adding.addable("refused")
-    adding.git.seed("worktree_add_detached_at", adding.main, path, "refs/remotes/origin/main",
-                    answer=GitFailure(128, "fatal: invalid reference\n"))
+    adding.git.at(adding.main).seed("worktree_add_detached", path, "refs/remotes/origin/main",
+                                    answer=GitFailure(128, "fatal: invalid reference\n"))
 
     code, out, err = add(capsys, adding, "refused")
     assert (code, out) == (1, "")
@@ -807,9 +808,9 @@ class RecordingGit(FakeGit):
         super().__init__(*args, **kwargs)
         self.removed = []
 
-    def worktree_remove(self, checkout, path):
+    def worktree_remove(self, path):
         self.removed.append(path)
-        return super().worktree_remove(checkout, path)
+        return super().worktree_remove(path)
 
 
 @pytest.mark.parametrize("breaks", ["no-git-folder", "unwritable"])
@@ -818,7 +819,7 @@ def test_a_marker_that_cannot_be_written_takes_the_fresh_worktree_back_out(
     recording = Adding(tmp_path, seed, cls=RecordingGit)
     path, marker = recording.addable("nomarker")
     if breaks == "no-git-folder":
-        recording.git.seed("absolute_git_dir_at", path, answer=None)
+        recording.git.at(path).seed("absolute_git_dir", answer=None)
     else:
         marker.mkdir()
 
