@@ -138,8 +138,9 @@ def test_a_pgrep_or_pkill_word_in_a_double_quoted_substitution_is_denied(command
 
 
 # bash pairs `$$` as the PID, so inside double quotes or an unquoted heredoc
-# body a `$(` opens a substitution only after an odd run of `$`, counted from
-# the end of the last backslash escape: `"$$("` opens none, `"\$$("` one.
+# body a `$(` opens a substitution only when its `$` ends an odd run of `$`,
+# counted from the end of the last backslash escape: `"$$("` opens none,
+# `"\$$("` one.
 @pytest.mark.parametrize("command", [
     'echo "$$(x"; pgrep y', 'echo "\\$$(pkill x)"', "cat <<EOF\n\\$$(pkill x)\nEOF",
     'echo "$$$(pkill x)"',

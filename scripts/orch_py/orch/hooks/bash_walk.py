@@ -29,26 +29,25 @@ quotes and in an unquoted heredoc body `$'` is plain text.
 An unescaped backtick inside double quotes, `${...}` included, opens a
 substitution frame, and so does a `$(` (and so a `$((`) there when the run of
 `$` ending the part, counted as for `$'` from the end of its last backslash
-escape, has odd length with that `$(`'s own `$` counted: `"$$("` is the PID
-and plain text, while `"$$$("` and `"\\$$("` open a frame. A frame is
-closed by its matching `)` or the next unescaped backtick, after which the
-double quote resumes (#5077); a `)` that ends a case pattern - one that
-follows a word on its line while a `case` is the innermost open compound -
-closes no frame. A compound opened inside a
-frame and still open when the frame closes closes with it. The frame's
-characters go into the unquoted text, its backticks as `$( ` and ` ) ` and each
-newline as `;`, while a quoted span inside it is replaced by a space, its own
-substitutions walked in turn. A frame splits no part, and inside it `#`, `<<`
-and `|` are plain characters, so a heredoc body or a comment inside a
-substitution inside double quotes or an unquoted heredoc body (see below) is
-read as code: an accepted false deny. Two accepted false negatives beside it.
-A `)` in such a comment or heredoc body closes the frame early, so the double
-quote or the heredoc body text resumes and the code after it reads as quoted
-text or body text (`echo "$(echo a # )` newline `pgrep x)"`). And a `case`
-in command position there - a body line starting `case`, or one after a `;`
-in a comment - makes a later `)` that follows a word on its line end a case
-pattern, so the frame stays open and the rest of the command can be read
-inside it (`x="$(a # b; case c in d)"` newline `pgrep x`).
+escape, has odd length with that `$(`'s own `$` counted: `"$$("` is the PID and
+plain text, while `"$$$("` and `"\\$$("` open a frame. A frame is closed by its
+matching `)` or the next unescaped backtick, after which the double quote
+resumes (#5077); a `)` that ends a case pattern - one that follows a word on
+its line while a `case` is the innermost open compound - closes no frame. A
+compound opened inside a frame and still open when the frame closes closes with
+it. The frame's characters go into the unquoted text, its backticks as `$( `
+and ` ) ` and each newline as `;`, while a quoted span inside it is replaced by
+a space, its own substitutions walked in turn. A frame splits no part, and
+inside it `#`, `<<` and `|` are plain characters, so a heredoc body or a
+comment inside a substitution inside double quotes or an unquoted heredoc body
+(see below) is read as code: an accepted false deny. Two accepted false
+negatives beside it. A `)` in such a comment or heredoc body closes the frame
+early, so the double quote or the heredoc body text resumes and the code after
+it reads as quoted text or body text (`echo "$(echo a # )` newline
+`pgrep x)"`). And a `case` in command position there - a body line starting
+`case`, or one after a `;` in a comment - makes a later `)` that follows a word
+on its line end a case pattern, so the frame stays open and the rest of the
+command can be read inside it (`x="$(a # b; case c in d)"` newline `pgrep x`).
 
 The walker carries the open compounds across its part splits (#3049): they
 open at `{`, `(`, `if`, `while`, `until`, `for`, `select` and `case` and close
@@ -79,29 +78,29 @@ is read: after `<<-` strips the tabs of its first physical line and, in an
 unquoted body, after each physical line ending in an unescaped backslash is
 joined to the next, as bash joins them. A quoted body is skipped whole, as
 bash expands nothing in it. An unquoted body is read like double-quoted text
-in which `"` is a plain character: a backslash escapes, and a `$(` (after an
-odd run of `$`, as inside double quotes) or backtick opens a substitution
-frame, its code kept as a double-quoted substitution's is, each newline in it
-written as `;`; the frame carries across body lines, and the terminator
-closes any frame still open. Body text outside a substitution stays out of
-the unquoted text, so no body line is ever a part or a head. The body's code joins the unquoted text of the part holding the
-`<<`, never its text, so that part's test call waits for its last body's
-terminator, and every later part of its line is held with it, so the test
-calls keep their order on the line; each part's open-compound and arithmetic
-bookkeeping is still done at its split. A trailing `|` carries the part past
-the terminator: the body starts on the next line, as bash starts it there. A
-backslash continuation, or a quote or double-quoted substitution opened after
-the `<<` and still open at the line's end, delays the body instead, until the
-`<<`'s command line ends - the first line that ends unjoined with no frame open
-deeper than at the `<<` (none, since a `<<` inside a frame is a plain
-character) - so the lines between are read as code of the part holding the
-`<<`, as bash runs them. An unquoted `$(` or backtick delays nothing: it is no
-frame (its `(` is an open compound, a backtick plain text), so after a `<<`
-line that ends inside one opened after the `<<` the body starts on the next
-line, though bash reads it only after the substitution closes - an accepted
-false negative, beside the multi-line command substitution one above. The
-walk's end is the terminator of every body still open, as bash reads
-end-of-file.
+in which `"` is a plain character: a backslash escapes, and a `$(` (whose `$`
+ends an odd run of `$`, as inside double quotes) or backtick opens a
+substitution frame, its code kept as a double-quoted substitution's is, each
+newline in it written as `;`; the frame carries across body lines, and the
+terminator closes any frame still open. Body text outside a substitution stays
+out of the unquoted text, so no body line is ever a part or a head. The body's
+code joins the unquoted text of the part holding the `<<`, never its text, so
+that part's test call waits for its last body's terminator, and every later
+part of its line is held with it, so the test calls keep their order on the
+line; each part's open-compound and arithmetic bookkeeping is still done at its
+split. A trailing `|` carries the part past the terminator: the body starts on
+the next line, as bash starts it there. A backslash continuation, or a quote or
+double-quoted substitution opened after the `<<` and still open at the line's
+end, delays the body instead, until the `<<`'s command line ends - the first
+line that ends unjoined with no frame open deeper than at the `<<` (none, since
+a `<<` inside a frame is a plain character) - so the lines between are read as
+code of the part holding the `<<`, as bash runs them. An unquoted `$(` or
+backtick delays nothing: it is no frame (its `(` is an open compound, a
+backtick plain text), so after a `<<` line that ends inside one opened after
+the `<<` the body starts on the next line, though bash reads it only after the
+substitution closes - an accepted false negative, beside the multi-line command
+substitution one above. The walk's end is the terminator of every body still
+open, as bash reads end-of-file.
 
 The walker began as a port of the bash walker, character by character, and
 now also reads double-quoted substitutions (#5077) and unquoted heredoc
