@@ -663,7 +663,7 @@ def no_entry_pattern(monkeypatch):
     from orch.hooks import core
 
     def refuse(names, exact=None):
-        raise AssertionError("entry pattern built for %s" % names)
+        raise AssertionError("entry pattern built for %r" % (names,))
 
     monkeypatch.setattr(core, "entry_pattern", refuse)
 

@@ -268,10 +268,10 @@ def context(event: str, text: str, host: str = "") -> str:
     })
 
 
-def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
+def entry_pattern(names: Sequence[str], exact: Optional[str] = None) -> Pattern[str]:
     """The pattern of a "/" or "$" reference to an entry point, standing as
     its own word: "$grill-me x" matches, "$grilling-notes" and prose do not.
-    <names> is an alternation of names, each matched under any scope;
+    <names> is a sequence of names, each matched under any scope;
     <exact>, when given, is one more alternative matched only as written,
     for a command such as orchestrator:interview, because a bare /interview
     is not ours. One grammar for the grilling trigger, the orch-interview
@@ -283,7 +283,7 @@ def entry_pattern(names: str, exact: Optional[str] = None) -> Pattern[str]:
 
     from orch.space_class import SPACE_CLASS
 
-    alt = "([a-z-]+:)?(%s)" % names
+    alt = "([a-z-]+:)?(%s)" % "|".join(names)
     if exact:
         alt += "|" + exact
     return re.compile(r"(\A|%s)[/$](%s)(%s|\Z)" % (SPACE_CLASS, alt, SPACE_CLASS))
@@ -295,12 +295,12 @@ def holds_entry_name(text: str, names: Sequence[str], exact: Optional[str] = Non
     return any(name in text for name in names) or bool(exact and exact in text)
 
 
-def names_entry_point(prompt: str, pattern: Callable[[], Pattern[str]],
+def names_entry_point(prompt: str, build_pattern: Callable[[], Pattern[str]],
                       names: Sequence[str], exact: Optional[str] = None) -> bool:
     """Whether <prompt> names one of <names>, or <exact>, as an entry point:
-    <pattern>, the getter of their entry_pattern, is called and searched
-    only once the prompt holds a name, so most prompts build none."""
-    return holds_entry_name(prompt, names, exact) and bool(pattern().search(prompt))
+    <build_pattern>, the getter of their entry_pattern, is called and
+    searched only once the prompt holds a name, so most prompts build none."""
+    return holds_entry_name(prompt, names, exact) and bool(build_pattern().search(prompt))
 
 
 # The tool each host asks the human a question with, by read_payload's host
