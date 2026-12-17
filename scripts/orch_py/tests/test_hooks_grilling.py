@@ -282,7 +282,7 @@ def test_a_junie_prompt_not_holding_orch_interview_points_at_closing_unsearched(
     build = core.entry_pattern
 
     def refuse_orch_interview(names, exact=None):
-        if (names, exact) == ("orch-interview", None):
+        if (tuple(names), exact) == (("orch-interview",), None):
             raise AssertionError("orch-interview pattern built")
         return build(names, exact)
 
