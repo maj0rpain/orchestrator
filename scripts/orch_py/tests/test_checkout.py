@@ -72,14 +72,19 @@ def main(tmp_path):
 @pytest.fixture(scope="module")
 def walked(tmp_path_factory):
     """A <main> of its own, built once for this file and only read, with every
-    kind of checkout beside it: (main, its checkouts by name)."""
+    kind of checkout beside it: (main, its checkouts by name). Its side
+    checkouts' markers are empty (alpha), 012 (padded) and 7 and 8 on two
+    lines (two); ticket worktree t9 carries a copied marker 9."""
     base = tmp_path_factory.mktemp("walked").resolve()
     main = feature_repo(base)
     worktrees = main / ".orchestrator" / "worktrees"
-    side = worktree_add(main, main / ".orchestrator" / "checkouts" / "alpha", "-b", "side-branch")
+    sides = main / ".orchestrator" / "checkouts"
+    side = worktree_add(main, sides / "alpha", "-b", "side-branch")
     mark_side(side)
     made = {
         "side": side,
+        "padded": worktree_add(main, sides / "padded", "-b", "padded"),
+        "two": worktree_add(main, sides / "two", "-b", "two"),
         "t7": worktree_add(main, worktrees / "t7", "-b", "orch/1-feature--t7"),
         "t3": worktree_add(main, side / ".orchestrator" / "worktrees" / "t3",
                            "-b", "side-branch--t3"),
@@ -92,7 +97,9 @@ def walked(tmp_path_factory):
     }
     for name in ("t0", "t01", "tfoo", "t9"):
         made[name] = worktree_add(main, worktrees / name, "--detach")
-    mark_side(made["t9"])
+    mark_side(made["padded"], "012\n")
+    mark_side(made["two"], "7\n8\n")
+    mark_side(made["t9"], "9\n")
     for name in ("t8", "gone"):
         shutil.rmtree(str(made[name]))
     hold_flow(made["flowed"])
@@ -103,7 +110,7 @@ def by_path(scan):
     return sorted(scan, key=lambda checkout: checkout.path)
 
 
-def test_the_scan_classifies_every_checkout_the_main_checkout_first(walked):
+def test_the_scan_classifies_every_checkout_the_main_checkout_first_with_its_marker_issue(walked):
     main, made = walked
     p = {name: str(path) for name, path in made.items()}
 
@@ -112,6 +119,8 @@ def test_the_scan_classifies_every_checkout_the_main_checkout_first(walked):
     assert scan[0] == Checkout("main", False, "orch/1-feature", str(main))
     assert by_path(scan[1:]) == by_path([
         Checkout("side", False, "side-branch", p["side"]),
+        Checkout("side", False, "padded", p["padded"], "12"),
+        Checkout("side", False, "two", p["two"]),
         Checkout("ticket", False, "orch/1-feature--t7", p["t7"]),
         Checkout("ticket", False, "side-branch--t3", p["t3"]),
         Checkout("ticket", False, "orch/1-feature--t8", p["t8"]),
@@ -125,39 +134,6 @@ def test_the_scan_classifies_every_checkout_the_main_checkout_first(walked):
         Checkout("hand-made", False, None, p["tfoo"]),
         Checkout("ticket", False, None, p["t9"]),
     ])
-
-
-@pytest.fixture(scope="module")
-def marked(tmp_path_factory):
-    """A <main> of its own, built once for this file and only read, with
-    side checkouts padded (marker 012) and two (marker of two lines), ticket
-    worktree t4 carrying a copied marker 4, and a hand-made worktree beside
-    it: (main, base, the scan of them all by path)."""
-    base = tmp_path_factory.mktemp("marked").resolve()
-    main = feature_repo(base)
-    sides = main / ".orchestrator" / "checkouts"
-    mark_side(worktree_add(main, sides / "padded", "-b", "padded"), "012\n")
-    mark_side(worktree_add(main, sides / "two", "-b", "two"), "7\n8\n")
-    ticket = worktree_add(main, main / ".orchestrator" / "worktrees" / "t4",
-                          "-b", "orch/1-feature--t4")
-    mark_side(ticket, "4\n")
-    worktree_add(main, base / "hand", "-b", "hand")
-    scan = {checkout.path: checkout for checkout in checkouts(Git(cwd=str(main)))}
-    return main, base, scan
-
-
-def test_the_scan_carries_a_side_checkout_s_marker_issue_in_canonical_form(marked):
-    main, _, scan = marked
-
-    assert scan[str(main / ".orchestrator" / "checkouts" / "padded")].issue == "12"
-
-
-def test_the_scan_carries_no_issue_for_a_marker_of_no_plain_number_or_any_other_kind(marked):
-    main, base, scan = marked
-    others = (main, main / ".orchestrator" / "checkouts" / "two",
-              main / ".orchestrator" / "worktrees" / "t4", base / "hand")
-
-    assert [scan[str(path)].issue for path in others] == [None, None, None, None]
 
 
 def test_the_scan_outside_a_repository_fails_and_checkouts_or_die_names_it(tmp_path, capsys):
