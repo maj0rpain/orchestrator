@@ -87,7 +87,8 @@ ORCH_INTERVIEW_COMMAND = "orchestrator:interview"
 
 def trigger() -> Pattern[str]:
     """The pattern of a prompt naming a planning entry point, built by core
-    when called."""
+    from ENTRY_NAMES and ORCH_INTERVIEW_COMMAND each time it is called, with
+    no cache."""
     return core.entry_pattern(ENTRY_NAMES, ORCH_INTERVIEW_COMMAND)
 
 
@@ -99,7 +100,7 @@ def _names_trigger(prompt: str) -> bool:
 
 def orch_interview() -> Pattern[str]:
     """The pattern of a prompt naming the orch-interview skill, built by core
-    when called."""
+    from (ORCH_INTERVIEW_SKILL,) each time it is called, with no cache."""
     return core.entry_pattern((ORCH_INTERVIEW_SKILL,))
 
 
