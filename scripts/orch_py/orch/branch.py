@@ -445,7 +445,7 @@ def sync_verb(argv: List[str], cmd: _Run) -> int:
             die("no merge commit on the first-parent chain of %s - nothing to finish; nothing"
                 " was synced" % branch)
         tip = git.second_parent(merge)
-        if not on_origin_base(git, tip, base):
+        if tip is None or not git.is_ancestor(tip, origin_base):
             die("the second parent of the newest merge on %s is not on origin/%s - nothing to"
                 " finish; nothing was synced" % (branch, base))
     else:
