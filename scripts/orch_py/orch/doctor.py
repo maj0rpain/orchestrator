@@ -21,17 +21,20 @@ answer per run: the probe reads gh's auth status (which doubles as the
 reachability probe) and the repo's default branch, and every check takes
 those answers. Local answers are read once per run as well: the run object
 keeps each, filled on first use (the worktree list and the checkout scan of
-it, the expected triage labels, and whether the flow's branch exists), so
-every check that needs one takes the kept answer and a scope that needs none
-costs nothing; the host check reads both marks of the capabilities reference
-in one pass. A fill that raises keeps no answer, so each check reading it
-meets the failure and reports as it would alone.
+it, each side checkout's marker issue with it, the expected triage labels,
+whether the flow's branch exists, the local default branch, the base
+setting, origin's URL, kept on the repo pin, and each command's PATH
+lookup), so every check that needs one takes the kept answer and a scope
+that needs none costs nothing; the host check reads both marks of the
+capabilities reference in one pass. A fill that raises keeps no answer, so
+each check reading it meets the failure and reports as it would alone.
 
 run(argv, root) takes the arguments after `doctor`, as orch.sh hands them on; it
 returns the exit code, and a usage error dies through orch.common.die, exit 1.
 """
 from __future__ import annotations
 
+import functools
 import os
 import re
 import shutil
@@ -90,10 +93,6 @@ PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.dirname(os.path.abspath(__file__)))))
 SETUP_REMEDY = "see docs/repo-setup.md under the plugin root"
 
-# A memo not yet filled, where None is an answer of its own.
-UNASKED = object()
-
-
 class Doctor:
     """One run's reporter, its counters, and the probe's answers. <env> is
     the environment the tools are looked for on (its PATH); <git> the
@@ -125,16 +124,51 @@ class Doctor:
         # The flow's values (FLOW_KEYS, the budget after its fallback) from
         # the one state read, when state.json is exactly one JSON object.
         self.flow: Optional[Dict[str, str]] = None
-        self._issue: Optional[Tuple[Optional[Standing], str]] = None
-        self._pr: Optional[PrRead] = None
-        # The checkout memos; UNASKED until first used, as None is an answer.
-        self._worktrees: object = UNASKED
-        self._checkouts: object = UNASKED
-        # The flow branch memo: whether the flow's recorded branch exists
-        # locally, UNASKED until first used.
-        self._branch_exists: object = UNASKED
-        # The labels memo: the root's expected labels, UNASKED until first used.
-        self._labels: object = UNASKED
+        # The flow memos.
+        # The flow issue's Standing and "", or None and gh's reason where the
+        # read fails (standing_read), read from GitHub at most once per run:
+        # every check that needs the issue's state or labels takes that one
+        # answer. Call only after gh_gate has opened. The recorded issue goes
+        # to gh through recorded_number.
+        self.issue_read: Callable[[], Tuple[Optional[Standing], str]] = functools.cache(
+            lambda: standing_read(self.gh, recorded_number(self.flow["issue"])))
+        # The flow PR's state and draft flag, read once, as issue_read.
+        self.pr_read: Callable[[], PrRead] = functools.cache(
+            lambda: flow_pr_read(self.gh, self.flow["pr"]))
+        # Whether the flow's recorded branch exists locally, a branch alone
+        # and never a tag, asked of git at most once per run: the flow-branch
+        # and flow-upstream checks take that one answer.
+        self.flow_branch_exists: Callable[[], bool] = functools.cache(
+            lambda: self.git.branch_exists(self.flow["branch"]))
+        # The local memos.
+        # The labels the root is expected to carry, as expected_labels
+        # answers them, read and parsed at most once per run: the labels-doc
+        # and labels-exist checks take that one answer.
+        self.labels: Callable[[], List[str]] = functools.cache(lambda: expected_labels(self.root))
+        # The clone's worktree list as the git adapter's worktree_list
+        # answers it, None where it fails, read at most once per run: every
+        # check that needs the checkouts takes that one answer.
+        self.worktrees: Callable[[], Optional[List[Worktree]]] = functools.cache(
+            lambda: self.git.worktree_list())
+        # The checkout scan of the kept worktree list, each checkout
+        # classified once per run, as orch.checkout's checkouts answers it;
+        # None where the list failed.
+        self.checkouts: Callable[[], Optional[List[Checkout]]] = functools.cache(
+            lambda: checkouts_listed(self.git, self.worktrees()))
+        # The local default branch, default_branch_local's name, read at most
+        # once per run: the default-branch warn, the base check and the
+        # finished check take that one answer.
+        self.local_default: Callable[[], str] = functools.cache(
+            lambda: default_branch_local(self.git).name)
+        # The raw base setting, base_setting's answer, read at most once per
+        # run: the base check and the finished check take that one answer.
+        self.base_setting: Callable[[], str] = functools.cache(lambda: base_setting(self.git))
+        # Whether a command is an executable on the PATH doctor runs with,
+        # looked up at most once per command per run: the gh probe, the tool
+        # checks, the gh-repo check and the verification check take that one
+        # answer.
+        self.installed: Callable[[str], bool] = functools.cache(
+            lambda command: shutil.which(command, path=env.get("PATH")) is not None)
 
     # --- the reporter ---
 
@@ -190,11 +224,6 @@ class Doctor:
 
     # --- the probe ---
 
-    def installed(self, command: str) -> bool:
-        """Whether <command> is an executable on the PATH doctor runs
-        with."""
-        return shutil.which(command, path=self.env.get("PATH")) is not None
-
     @property
     def gh(self):
         return self._gh_of()
@@ -249,66 +278,6 @@ class Doctor:
         stderr_write(err)
         return answer
 
-    # --- the flow memos ---
-
-    def issue_read(self) -> Tuple[Optional[Standing], str]:
-        """The flow issue's Standing and "", or None and gh's reason where
-        the read fails (standing_read), read from GitHub at most once per
-        run: every check that needs the issue's state or labels takes that
-        one answer. Call only after gh_gate has opened. The recorded issue
-        goes to gh through recorded_number."""
-        if self._issue is None:
-            self._issue = standing_read(self.gh, recorded_number(self.flow["issue"]))
-        return self._issue
-
-    def pr_read(self) -> "PrRead":
-        """The flow PR's state and draft flag, read once, as issue_read."""
-        if self._pr is None:
-            try:
-                state, draft = self.gh.pr_state_draft(recorded_number(self.flow["pr"]))
-                self._pr = PrRead(state, draft, "")
-            except GhFailed as failed:
-                self._pr = PrRead("", False, failed.stderr)
-        return self._pr
-
-    def flow_branch_exists(self) -> bool:
-        """Whether the flow's recorded branch exists locally, a branch alone
-        and never a tag, asked of git at most once per run: the flow-branch
-        and flow-upstream checks take that one answer. A read that raises
-        keeps nothing, so each reader meets the failure."""
-        if self._branch_exists is UNASKED:
-            self._branch_exists = self.git.branch_exists(self.flow["branch"])
-        return self._branch_exists
-
-    # --- the local memos ---
-
-    def labels(self) -> List[str]:
-        """The labels the root is expected to carry, as expected_labels
-        answers them, read and parsed at most once per run: the labels-doc
-        and labels-exist checks take that one answer. A read that raises
-        keeps nothing, so each reader meets the failure."""
-        if self._labels is UNASKED:
-            self._labels = expected_labels(self.root)
-        return self._labels
-
-    def worktrees(self) -> Optional[List[Worktree]]:
-        """The clone's worktree list as the git adapter's worktree_list
-        answers it, None where it fails, read at most once per run: every
-        check that needs the checkouts takes that one answer. A read that
-        raises keeps nothing."""
-        if self._worktrees is UNASKED:
-            self._worktrees = self.git.worktree_list()
-        return self._worktrees
-
-    def checkouts(self) -> Optional[List[Checkout]]:
-        """The checkout scan of the kept worktree list, each checkout
-        classified once per run, as orch.checkout's checkouts answers it;
-        None where the list failed."""
-        if self._checkouts is UNASKED:
-            worktrees = self.worktrees()
-            self._checkouts = None if worktrees is None else checkouts_of(self.git, worktrees)
-        return self._checkouts
-
     def probe(self, scope: str) -> None:
         """The answers the checks share, read once. A state file holding
         anything but exactly one JSON object leaves self.flow None, which
@@ -339,7 +308,26 @@ class Doctor:
     def default_known(self) -> str:
         """The default branch as doctor already holds it: GitHub's answer from
         the probe, else the local fallback - never a GitHub read of its own."""
-        return self.repo_branch or default_branch_local(self.git).name
+        return self.repo_branch or self.local_default()
+
+
+def flow_pr_read(gh, recorded: str) -> "PrRead":
+    """The flow PR's state and draft flag, the PR <recorded> in state.json
+    read once through <gh>; gh's stderr in place of both where it does not
+    answer."""
+    try:
+        state, draft = gh.pr_state_draft(recorded_number(recorded))
+    except GhFailed as failed:
+        return PrRead("", False, failed.stderr)
+    return PrRead(state, draft, "")
+
+
+def checkouts_listed(git, worktrees: Optional[List[Worktree]]) -> Optional[List[Checkout]]:
+    """The checkout scan of <worktrees> through <git>, as checkouts_of
+    answers it; None where the worktree list failed (None)."""
+    if worktrees is None:
+        return None
+    return checkouts_of(git, worktrees)
 
 
 # The state keys the flow checks read, in the probe's one read.
@@ -516,8 +504,7 @@ def check_default_branch(d: Doctor) -> None:
     if d.repo_branch:
         d.ok("default branch: %s (from GitHub)" % d.repo_branch)
         return
-    d.warn("default branch not resolved from GitHub - falling back to %s."
-           % default_branch_local(d.git).name)
+    d.warn("default branch not resolved from GitHub - falling back to %s." % d.local_default())
     d.remedy("git remote set-head origin --auto")
 
 
@@ -858,7 +845,7 @@ def check_base_branch(d: Doctor) -> None:
     default reuses the branch GitHub answered in the probe, else the local
     fallback, with no second ask. A config git cannot read is the check's
     one FAIL (answer_or_fail), never the default branch."""
-    branch = d.answer_or_fail(lambda: base_setting(d.git))
+    branch = d.answer_or_fail(d.base_setting)
     if branch is None:
         return
     if not branch:
@@ -1032,8 +1019,9 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     GitHub, so the gate - and a skip with GitHub unreachable - only counts
     once one exists. The test's default branch is the probe's answer:
     doctor asks GitHub for it only in its probe. Every test shares one
-    VerdictReads (verdict_reads), so the branch records and the base setting
-    are read at most once per check. A test that dies is this check's one
+    VerdictReads (verdict_reads), so the branch records are read at most
+    once per check, over the run's kept base setting. A test that dies is
+    this check's one
     FAIL: every side checkout's record lives in the one local config, so the
     first death stops the loop."""
     found = d.checkouts()
@@ -1044,7 +1032,7 @@ def check_side_checkouts_finished(d: Doctor) -> None:
     sides = [checkout for checkout in found if checkout.kind == "side"]
     if not sides or not d.gh_gate():
         return
-    reads = verdict_reads(d.git, d.default_known)
+    reads = verdict_reads(d.git, d.default_known, d.base_setting)
     for side in sides:
         path = side.path
         name = os.path.basename(path)

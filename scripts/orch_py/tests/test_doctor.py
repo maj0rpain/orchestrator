@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import shutil
 import socket
 import subprocess
 import time
@@ -2255,7 +2256,7 @@ def test_the_finished_check_reads_the_records_and_base_setting_once_for_all_its_
     none, one, several = (flow_less_reads(capsys, seed, tmp_path, n) for n in (0, 1, 3))
 
     assert several == one
-    assert (one[0] - none[0], one[1] - none[1] <= 1) == (1, True)
+    assert (one[0] - none[0], none[1], one[1]) == (1, 1, 1)
 
 
 def test_a_base_setting_git_cannot_read_is_one_more_fail_from_the_finished_check(
@@ -2816,6 +2817,60 @@ def test_a_bare_run_with_gh_repo_reads_origin_s_url_once_through_the_pin(
 
     assert "ok    origin: " + ORIGIN + "\n" in run.out
     assert (pin.origin_url(), counting.by_method["origin_url"]) == (ORIGIN, 1)
+
+
+def test_with_github_giving_no_default_branch_the_local_fallback_is_asked_once_per_run(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    seed.default_branch("\n")
+    sides = SideCheckouts(tmp_path, checkout_git(tmp_path, origin_head="develop"))
+    sides.add("first", "quick/20-first")
+    sides.add("second", "quick/21-second")
+    counting = CountingGit(sides.git)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
+
+    assert counting.by_method["origin_head_branch"] == 1
+    assert ("warn  default branch not resolved from GitHub - falling back to develop.\n"
+            in run.out)
+    assert "ok    base branch: develop (default)\n" in run.out
+
+
+def path_lookups(monkeypatch):
+    """A Counter of the PATH lookups made from here on, by command, as
+    shutil.which is called."""
+    tally = Counter()
+    real_which = shutil.which
+
+    def counted(command, *args, **kwargs):
+        tally[command] += 1
+        return real_which(command, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "which", counted)
+    return tally
+
+
+def test_a_bare_run_looks_gh_up_on_path_once(capsys, seed, tmp_path, monkeypatch):
+    healthy(seed)
+    lookups = path_lookups(monkeypatch)
+
+    run = orch_doctor(capsys, seed, tmp_path, env=flow_env(tmp_path))
+
+    assert lookups["gh"] == 1
+    assert "ok    gh present\n" in run.out
+
+
+def test_a_verification_command_word_is_looked_up_on_path_once_per_run(
+        capsys, seed, tmp_path, monkeypatch):
+    lookups = path_lookups(monkeypatch)
+
+    report = verification(capsys, seed, tmp_path, {
+        "CLAUDE.md": "Full verification: git status\nTicket verification: vctool quick\n",
+        "AGENTS.md": "Branch verification: vctool all\n"}, "vctool")
+
+    assert (lookups["git"], lookups["vctool"]) == (1, 1)
+    assert ("ok    Full verification command: git\n" in report,
+            report.count("verification command: vctool\n")) == (True, 2)
 
 
 def boom(*_args):

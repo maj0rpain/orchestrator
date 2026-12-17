@@ -29,7 +29,7 @@ from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Seq
                     Tuple)
 
 from orch.archive import archive_flow, archive_refuse_ticket_worktrees
-from orch.base import LookupAdapters, base_in_effect, base_of_record, default_branch
+from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
@@ -216,10 +216,11 @@ class VerdictReads(NamedTuple):
     records: Callable[[], BranchRecords]
 
 
-def verdict_reads(git, default: Callable[[], str]) -> VerdictReads:
-    """One sweep's VerdictReads through the git adapter <git>, <default>
-    answering the default branch: the one place the base memo is made."""
-    return VerdictReads(default, functools.cache(lambda: base_in_effect(git, default)),
+def verdict_reads(git, default: Callable[[], str], setting: Callable[[], str]) -> VerdictReads:
+    """One sweep's VerdictReads through the git adapter <git>, which reads
+    the branch records, <default> answering the default branch and <setting>
+    the base setting: the one place the base memo is made."""
+    return VerdictReads(default, functools.cache(lambda: base_in_effect(setting, default)),
                         functools.cache(lambda: branch_records(git)))
 
 
@@ -485,7 +486,8 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
     if reads is None:
-        reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
+        reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name,
+                              lambda: base_setting(git))
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -596,7 +598,8 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     # The base is read before the sweep, so the sweep shares its one ask of
     # GitHub for the default branch, kept on the run's carrier, and its one
     # read of the base setting.
-    reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
+    reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name,
+                          lambda: base_setting(git))
     base = reads.base()
     finished_sweep(side_run, " with add", reads)
     with _in_main_checkout(main_root):
