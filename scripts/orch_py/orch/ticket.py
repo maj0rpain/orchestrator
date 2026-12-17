@@ -370,13 +370,17 @@ def ticket_exists(gh, parent: str) -> Optional[str]:
     return ticket_breakdown(gh, parent)[0]
 
 
-def ticket_edge_preconditions(gh, n: str, by: Sequence[int], parent: Optional[str] = None,
+def ticket_edge_preconditions(gh, n: str, by: Sequence[int], *, parent: Optional[str] = None,
                               listing: Optional[Sequence[SubIssue]] = None) -> None:
     """Dies, before any write, unless ticket <n> is a sub-issue, is open,
     and every <by> issue is its sibling - checked in that order, against
     one sub-issue listing of <n>'s parent. A caller holding that listing
     hands <parent> and <listing>, and no GitHub read is made; else two
-    are: <n>'s parent, then its listing. A closed blocker is allowed."""
+    are: <n>'s parent, then its listing. A closed blocker is allowed. The
+    pair is checked here: one without the other is a ValueError, raised
+    before any GitHub read."""
+    if (parent is None) != (listing is None):
+        raise ValueError("ticket_edge_preconditions takes parent and listing both or neither")
     no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
     if listing is None:
         found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
@@ -408,16 +412,15 @@ def ticket_edges_change(gh, verb: str, n: str, by_text: str, *, parent: Optional
     edges verified twice against the wanted set, and the `## Blocked by`
     rewrite. Either re-run is idempotent. A caller that already holds <n>'s
     parent and its sub-issue listing hands both, as <parent> and <listing>,
-    and the preconditions are checked against them; one without the other
-    is a ValueError, raised before any GitHub read."""
-    if (parent is None) != (listing is None):
-        raise ValueError("ticket_edges_change takes parent and listing both or neither")
+    and the preconditions are checked against them; ticket_edge_preconditions
+    checks the pair, and one without the other is its ValueError, raised
+    before any GitHub read."""
     if not plain_number(n):
         die("not a plain issue number: " + n)
     if not by_text:
         die("--by must be plain issue numbers, got nothing")
     by = issue_number_list("--by", by_text)
-    ticket_edge_preconditions(gh, n, by, parent, listing)
+    ticket_edge_preconditions(gh, n, by, parent=parent, listing=listing)
     before = ticket_blockers(gh, n)
     block = verb == "block"
     for b in by:
