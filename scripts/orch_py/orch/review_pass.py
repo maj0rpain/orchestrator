@@ -160,9 +160,8 @@ def known_items(argv: List[str], gh, git) -> int:
     deviations = declined = rulings = ""
     pr = current_open_pr(gh, git, code=1)
     if pr is not None:
-        body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr).replace("\r", "")
-        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr),
-                                 kind="pr").replace("\r", "")
+        body = gh_or_die("read the body of PR #%d" % pr, gh.pr_body, pr)
+        text = comments.rendered(gh, "read the comments of PR #%d" % pr, str(pr), kind="pr")
         if not devfile:
             deviations += section_entries_append(body, "## Deviations")
         declined += section_entries_append(body, "## Review", "declined")
