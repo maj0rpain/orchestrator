@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.255
+
+A `spec-review apply` run whose ticket answer retires the breakdown now lists the spec issue's sub-issues once: the retire is handed the listing the run already read, on a first run and on a resumed one, where before it listed them again. `ticket retire <parent>` and redo's retire keep reading their own listing. In the same module, the autopilot run kind's local is named `autopilot_run`, one helper owns the `<option> needs a value` refusal for the apply's options and `--resume --round`, and the run mode is passed by keyword, with no change in behaviour.
+
 ## 7.3.254
 
 Bind git adapters at a checkout root the same way everywhere (#5702)
