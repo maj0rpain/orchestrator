@@ -633,7 +633,7 @@ def run_where_git_cannot_start(tmp_path, monkeypatch, capfd, path):
     stdout, err = capfd.readouterr()
 
     assert not out.exists()
-    assert sorted(path.name for path in (tmp_path / "plain").iterdir()) == ["dev"]
+    assert sorted(entry.name for entry in (tmp_path / "plain").iterdir()) == ["dev"]
     return status, stdout, err
 
 
