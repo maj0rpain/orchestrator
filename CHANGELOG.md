@@ -1,5 +1,16 @@
 # Changelog
 
+## 7.3.244
+
+The docs linter's shell scanner and the Bash guard's command walker now pair
+`$$` as the PID, as bash does: a `$` opens `$'`, `$(`, `$((` or `${` only when
+it ends an odd run of unescaped `$`. The scanner no longer reads `$$'...'`, `$$(` or
+`$${` as opening a quote, substitution or expansion, so the width and
+early-exit-pipe rules get the right top-level verdict on the lines after them,
+and the guard now splits `echo "$$(x"; pgrep y` into two parts and tests
+`pgrep y`. In the scanner, the queued heredoc's fields are read by name, and a
+heredoc body line resets the continuation flag plainly.
+
 ## 7.3.243
 
 The spec-review apply verb now lives whole in its own module, `spec_review_apply.py`, behind one entry: its usage line, one option table (each value option declared once, with whether its value is a file the saved answer copies), the argument parse and checks, the `--resume` re-parse and the run. The spec-review noun hands apply off in one line, the options record is finished before the run reads it, and a run checks its round directory and builds its Round once. No message, exit code or order of checks changes.
