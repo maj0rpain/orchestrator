@@ -44,14 +44,19 @@ def branches(*names):
     return git
 
 
+def fake_gh(seed, pin, make=FakeGh):
+    """A gh fake of class <make> over <seed>'s store, pinned to <pin>,
+    with a sleep that waits for nothing."""
+    return make(seed.store, {}, pin=pin, sleep=lambda _: None)
+
+
 def counted(seed, *names, head=None):
     """A counting checkout with the acme/widgets origin, each of <names> a
     valid branch name and origin/HEAD naming <head>, and the counting gh fake
     over <seed>'s store pinned to its origin."""
     git = CountingGit(branches(*names))
     git.seed("origin_head_branch", answer=head)
-    gh = CountingGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
-    return gh, git
+    return fake_gh(seed, RepoPin({}, git), make=CountingGh), git
 
 
 def carrier(gh, git):
@@ -170,7 +175,7 @@ def two_checkouts():
 def test_a_rebound_carrier_reads_at_the_root_with_the_handed_gh_and_pin(seed):
     git = two_checkouts()
     pin = RepoPin({}, git)
-    gh = FakeGh(seed.store, {}, pin=pin, sleep=lambda _: None)
+    gh = fake_gh(seed, pin)
 
     rebound = LookupAdapters.of(gh, git, {}, pin).at(OTHER)
 
@@ -206,7 +211,7 @@ def test_a_bare_carrier_rebinds_with_a_fresh_pin_under_an_empty_environment():
 
 def test_a_carrier_handed_a_gh_alone_keeps_it_with_a_fresh_pin_on_the_root(seed):
     git = two_checkouts()
-    gh = FakeGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
+    gh = fake_gh(seed, RepoPin({}, git))
     adapters = LookupAdapters.of(gh, git, {})
 
     rebound = adapters.at(OTHER)

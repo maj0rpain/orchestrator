@@ -1,5 +1,21 @@
 # Changelog
 
+## 7.3.282
+
+The Bash guard's `$$`-pairing hook tests are tidied: the parametrized deny test is renamed to cover both its paired and its unpaired dollar runs, and the heredoc `$$(pkill x)` pass case is a row of the parametrized pass test rather than a one-case test of its own. No change in behaviour.
+
+## 7.3.281
+
+The CHANGELOG's 7.3.262 entry now names `review-pass known-items`, not `review known-items`, as the command that stopped stripping CRs from the PR body and comments itself.
+
+## 7.3.280
+
+The default-branch lookup's carrier now names the environment, handed gh
+adapter and handed repo pin its rebinding uses as keyword-only constructor
+parameters, which `of()` passes in, and its docstrings no longer claim only a
+test hands in the gh adapter and pin. The base module's tests build every gh
+fake through one shared helper. No behaviour changes.
+
 ## 7.3.279
 
 The retire check in the spec-review apply tickets tests is now an assertion
@@ -92,7 +108,7 @@ The completed close reason is now named once, as `COMPLETED` in the gh adapter (
 
 ## 7.3.262
 
-Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
+Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review-pass known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
 
 ## 7.3.261
 

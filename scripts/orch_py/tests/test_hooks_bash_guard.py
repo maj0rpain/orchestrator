@@ -178,12 +178,8 @@ def test_a_pgrep_or_pkill_word_in_a_double_quoted_substitution_is_denied(command
     'echo "$$(x"; pgrep y', 'echo "\\$$(pkill x)"', "cat <<EOF\n\\$$(pkill x)\nEOF",
     'echo "$$$(pkill x)"',
 ], ids=shown)
-def test_a_pgrep_or_pkill_word_after_an_unpaired_quoted_dollar_paren_is_denied(command):
+def test_a_pgrep_or_pkill_word_is_denied_however_a_quoted_dollar_run_before_a_paren_pairs(command):
     assert decision(guard(command)) == "deny"
-
-
-def test_a_paired_dollar_before_a_paren_in_a_heredoc_body_opens_no_substitution():
-    assert guard("cat <<EOF\n$$(pkill x)\nEOF") == ("", "", 0)
 
 
 # A substitution nested in another, either way round, is code too, bare or
@@ -204,8 +200,8 @@ def test_the_poll_deny_gives_the_whole_reason_in_both_hosts_shapes():
 
 
 @pytest.mark.parametrize("command", [
-    'grep "pgrep -f" file', "cat <<EOF\npgrep x\nEOF", "ls -l", "killall x", "bash -c 'pgrep x'",
-    "sleep 5 # pgrep",
+    'grep "pgrep -f" file', "cat <<EOF\npgrep x\nEOF", "cat <<EOF\n$$(pkill x)\nEOF", "ls -l",
+    "killall x", "bash -c 'pgrep x'", "sleep 5 # pgrep",
     "ps aux |\n# pgrep\ngrep x", "ls|# pgrep", "true &# pgrep", "(# pgrep\ntrue)",
     "(true)# pgrep", 'echo "a \\$(pgrep x)"', "echo \"$(echo 'pgrep')\"", 'echo "$(echo "pgrep")"',
     "git commit -m $'Don\\'t poll with pgrep'", "echo $'$(pgrep x)'", "echo $'`pgrep x`'",
