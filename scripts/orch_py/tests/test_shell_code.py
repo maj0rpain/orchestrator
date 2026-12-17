@@ -41,6 +41,8 @@ def views(*lines):
     (("x=$(cat <<EOF", "body", "EOF", ")", "echo after"),
      ["x=$(cat q", "", "q", ")", "echo after"]),
     (("cat <<EOF |", "  head -1", "EOF", "echo after"), ["cat q |", "", "q", "echo after"]),
+    (("echo $$'a'",), ["echo $$q"]),
+    (('echo "$$"',), ["echo q"]),
 ], ids=[
     "single-quoted", "ansi-c-quoted", "parameter-expansion", "substitution-in-double-quotes",
     "arithmetic", "backticks", "escaped-and-comment", "continuation", "here-string",
@@ -49,7 +51,8 @@ def views(*lines):
     "backslash-ending-backticks-on-a-body-line-continues-nothing",
     "continuation-delays-the-heredoc-body", "open-double-quote-delays-the-heredoc-body",
     "open-substitution-delays-the-heredoc-body", "heredoc-inside-a-substitution",
-    "trailing-pipe-starts-the-heredoc-body",
+    "trailing-pipe-starts-the-heredoc-body", "pid-kept-before-a-plain-quote",
+    "pid-in-double-quotes-adds-nothing",
 ])
 def test_words_views_collapse_strings_and_comments_and_keep_code(lines, expected):
     assert views(*lines) == expected
@@ -95,6 +98,15 @@ def flags(*lines):
     (("cat <<EOF $(", "echo x) | head -1", "body", "EOF", "echo after"), "10001"),
     (("x=$(cat <<EOF", "body", "EOF", ")", "echo after"), "10001"),
     (("cat <<EOF |", "  head -1", "EOF", "echo after"), "1001"),
+    (("echo $$'a\\'", "echo b"), "11"),
+    (("echo $$(x", "echo b"), "11"),
+    (("echo $${x", "echo b"), "11"),
+    (("echo $(echo $$'a\\')", "echo b"), "11"),
+    (('echo "$$(x"', "echo b"), "11"),
+    (('echo "$${x"', "echo b"), "11"),
+    (("echo $$$'a\\'b'", "echo b"), "11"),
+    (("echo \\$'a", "echo b"), "10"),
+    (("echo \\$$'a\\'b'", "echo b"), "11"),
 ], ids=[
     "single-quote", "double-quote", "ansi-c-quote-escaped-quote", "braces-in-parameter",
     "arithmetic-in-substitution", "backticks", "arithmetic-command",
@@ -107,6 +119,11 @@ def flags(*lines):
     "subshell-in-substitution", "continuation-delays-the-heredoc-body",
     "open-double-quote-delays-the-heredoc-body", "open-substitution-delays-the-heredoc-body",
     "heredoc-inside-a-substitution", "trailing-pipe-starts-the-heredoc-body",
+    "pid-before-a-quote-opens-a-plain-quote", "pid-before-a-paren-opens-no-substitution",
+    "pid-before-a-brace-opens-no-expansion", "pid-before-a-quote-in-a-substitution",
+    "pid-before-a-paren-in-double-quotes", "pid-before-a-brace-in-double-quotes",
+    "odd-run-of-dollars-opens-an-ansi-c-quote", "escaped-dollar-opens-a-plain-quote",
+    "escaped-dollar-then-dollar-opens-an-ansi-c-quote",
 ])
 def test_top_level_flags_each_line_starting_outside_any_open_construct(lines, expected):
     assert flags(*lines) == expected
