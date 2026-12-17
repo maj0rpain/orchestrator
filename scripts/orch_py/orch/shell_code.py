@@ -338,11 +338,11 @@ class _Scanner:
                     self.depth[-1] -= 1
                     out += c
                 elif c2 == b"))":
-                    self.pop()
+                    self.close()
                     out += c2
                     i += 1
                 else:
-                    self.pop()
+                    self.close()
                     out += c
             elif m == SUBST and c == b"(":
                 self.depth[-1] += 1
@@ -351,7 +351,7 @@ class _Scanner:
                 if self.depth[-1]:
                     self.depth[-1] -= 1
                 else:
-                    self.pop()
+                    self.close()
                 out += c
             elif line[i:i + 3] == b"<<<":
                 out += b"<<<"
