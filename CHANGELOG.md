@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.274
+
+The Bash hook's command walker reads backtick backslash removal through clearer names, with no change in which commands it denies or passes. The escape function is now `_escape_at`, returning an `_Escape` record of the characters it takes, the code bash reads of them and whether the removal drops the backslash, with each outcome named at its return. The characters the removal drops a backslash before are named removal targets, the odd-backtick test has one spelling, the extra `_QUOTE_KINDS` constant is gone, and a `$` run is counted from the positions of the backslashes the removal dropped, recorded as they are read. Four new deny cases pin `$` runs built from several dropped backslashes and the escape outcomes no case reached.
+
 ## 7.3.273
 
 The merged-PR backstop for a finished checkout checks for a recorded PR once, through `close_missed_finish_read`, which returns the default branch and the merged PRs that may close the issue. Its three recorded-PR failed-read tests are one parametrized test, and a new test proves a flow-less checkout closes only through a merge whose head is exactly its branch. No change in behaviour.
