@@ -9,11 +9,10 @@ import pytest
 
 from orch.base import LookupAdapters, base_branch_into, default_branch, recorded_base_into
 from orch.flow_state import flow_base_fallback_into
-from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
-from conftest import GH_502, GITHUB_ORIGIN, CountingGh, CountingGit, died_of
+from conftest import GH_502, GITHUB_ORIGIN, CountingGh, CountingGit, died_of, fake
 
 BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
@@ -44,19 +43,13 @@ def branches(*names):
     return git
 
 
-def fake_gh(seed, pin, make=FakeGh):
-    """A gh fake of class <make> over <seed>'s store, pinned to <pin>,
-    with a sleep that waits for nothing."""
-    return make(seed.store, {}, pin=pin, sleep=lambda _: None)
-
-
 def counted(seed, *names, head=None):
     """A counting checkout with the acme/widgets origin, each of <names> a
     valid branch name and origin/HEAD naming <head>, and the counting gh fake
     over <seed>'s store pinned to its origin."""
     git = CountingGit(branches(*names))
     git.seed("origin_head_branch", answer=head)
-    return fake_gh(seed, RepoPin({}, git), make=CountingGh), git
+    return CountingGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None), git
 
 
 def carrier(gh, git):
@@ -175,7 +168,7 @@ def two_checkouts():
 def test_a_rebound_carrier_reads_at_the_root_with_the_handed_gh_and_pin(seed):
     git = two_checkouts()
     pin = RepoPin({}, git)
-    gh = fake_gh(seed, pin)
+    gh = fake(seed)
 
     rebound = LookupAdapters.of(gh, git, {}, pin).at(OTHER)
 
@@ -211,7 +204,7 @@ def test_a_bare_carrier_rebinds_with_a_fresh_pin_under_an_empty_environment():
 
 def test_a_carrier_handed_a_gh_alone_keeps_it_with_a_fresh_pin_on_the_root(seed):
     git = two_checkouts()
-    gh = fake_gh(seed, RepoPin({}, git))
+    gh = fake(seed)
     adapters = LookupAdapters.of(gh, git, {})
 
     rebound = adapters.at(OTHER)
