@@ -24,13 +24,14 @@ def test_the_reader_reads_every_field_a_hook_reads():
     read = core.read_payload(payload(
         session_id="abc123", project_path="/p", cwd="/c", hook_event_name="PostToolUse",
         tool_name="Skill", tool_input={"skill": "mattpocock-skills:grilling", "file_path": "/f"},
-        transcript_path="/t.jsonl", stop_hook_active=True, source="clear", prompt="hi"))
+        transcript_path="/t.jsonl", stop_hook_active=True, source="clear", prompt="hi",
+        agent_type="orchestrator:orch-fixer", permission_mode="default"))
 
     assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
             read.tool_path, read.transcript, read.stop_active, read.start_source,
-            read.prompt) == (
+            read.prompt, read.agent_type, read.permission_mode) == (
         "abc123", "/p", "junie", "PostToolUse", "Skill", "mattpocock-skills:grilling", "/f",
-        "/t.jsonl", True, "clear", "hi")
+        "/t.jsonl", True, "clear", "hi", "orchestrator:orch-fixer", "default")
 
 
 def test_every_absent_field_reads_empty():
@@ -38,15 +39,17 @@ def test_every_absent_field_reads_empty():
 
     assert (read.session, read.cwd, read.host, read.event, read.tool, read.skill,
             read.tool_path, read.transcript, read.stop_active, read.start_source,
-            read.prompt) == (
-        "", os.getcwd(), "claude", "", "", "", "", "", False, "", "")
+            read.prompt, read.agent_type, read.permission_mode) == (
+        "", os.getcwd(), "claude", "", "", "", "", "", False, "", "", "", "")
 
 
 def test_null_fields_read_empty():
     read = core.read_payload(payload(session_id=None, tool_input={"skill": None}, prompt=None,
-                                     transcript_path=None))
+                                     transcript_path=None, agent_type=None,
+                                     permission_mode=None))
 
-    assert (read.session, read.skill, read.prompt, read.transcript) == ("", "", "", "")
+    assert (read.session, read.skill, read.prompt, read.transcript, read.agent_type,
+            read.permission_mode) == ("", "", "", "", "", "")
 
 
 @pytest.mark.parametrize("tool_input, expected", [
@@ -97,23 +100,6 @@ def test_the_reader_reads_claude_code_s_agent_type_and_permission_mode():
 
     assert (read.host, read.agent_type, read.permission_mode) == (
         "claude", "orch-implementer", "bypassPermissions")
-
-
-def test_the_reader_reads_junie_s_agent_type_and_permission_mode():
-    read = core.read_payload(payload(project_path="/p", agent_type="orchestrator:orch-fixer",
-                                     permission_mode="default"))
-
-    assert (read.host, read.agent_type, read.permission_mode) == (
-        "junie", "orchestrator:orch-fixer", "default")
-
-
-@pytest.mark.parametrize("text", [payload(cwd="/c"),
-                                  payload(cwd="/c", agent_type=None, permission_mode=None)],
-                         ids=["missing", "null"])
-def test_a_missing_or_null_agent_type_and_permission_mode_read_empty(text):
-    read = core.read_payload(text)
-
-    assert (read.agent_type, read.permission_mode) == ("", "")
 
 
 @pytest.mark.parametrize("value, expected", [
