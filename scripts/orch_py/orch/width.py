@@ -27,7 +27,11 @@ splits them, every pattern matched on bytes with [[:space:]] the C locale's
 class, and columns are the line's bytes less its UTF-8 continuation bytes, the
 awk's LC_ALL=C count. A repo-development tool,
 not an orch.sh noun. It exits 0 with or without findings; a bad argument
-prints the usage line and exits 2.
+prints the usage line and exits 2. In the per-file form without --root, a git
+that cannot start is refused once, before any finding is printed:
+"width.py: git could not be started (<reason>) - install git and put it on
+PATH" on stderr, nothing on stdout, exit 1; any other failed root read is "in
+no repo". The --root forms look up no root and need no git.
 """
 from __future__ import annotations
 
@@ -39,7 +43,7 @@ import re
 from typing import List, Optional, Sequence, Union
 
 from orch.common import SPACE, byte_lines, join_lines, read_bytes, stderr_write, stdout_write
-from orch.git import Git
+from orch.git import CANNOT_START, Git, GitFailure, cannot_start_refusal
 from orch.markdown import fenced, frontmatter_end
 from orch.shell_code import top_level
 
@@ -62,6 +66,11 @@ _SHELLCHECK = re.compile(b"^#[" + _SPACE + b"]*shellcheck")
 _HEADING_MARKS = re.compile(b"^#+[" + _SPACE + b"]*")
 _LIST_MARKER = re.compile(b"^([-*+]|[0-9]+[.)])[" + _SPACE + b"]+")
 _CONTINUATION = re.compile(b"[\x80-\xbf]")
+
+
+class _CannotStart(Exception):
+    """git could not be started for a root read: its message is the refusal
+    line, cannot_start_refusal's, that main writes."""
 
 
 def covered(rel: bytes) -> bool:
@@ -208,16 +217,23 @@ def files_findings(
     as git reads it; a file that is not a regular file, lies outside its root
     or is not covered gives none. Given <root>, it looks up no repo root;
     without one, it looks up each distinct physical directory's root once per
-    call, a directory in no repo included."""
+    call, a directory in no repo included, and raises _CannotStart, holding
+    the refusal line, at the first read that finds git cannot start."""
     given = None if root is None else _physical(os.fsencode(root))
     reader = Git()
 
     @functools.cache
     def repo_top(directory: bytes) -> Optional[bytes]:
         """The physical root of the repo holding <directory>, a physical
-        directory; None when it is in no repo. Cached for this call."""
-        repo = reader.at(os.fsdecode(directory)).toplevel()
-        return None if repo is None else _physical(os.fsencode(repo))
+        directory; None when it is in no repo, as any failed read but one
+        reads. Raises _CannotStart when git cannot start. Cached for this
+        call."""
+        read = reader.at(os.fsdecode(directory)).toplevel_read()
+        if not isinstance(read, GitFailure):
+            return _physical(os.fsencode(read))
+        if read.code == CANNOT_START:
+            raise _CannotStart(cannot_start_refusal(read))
+        return None
 
     findings: List[bytes] = []
     for file in files:
@@ -239,7 +255,8 @@ def files_findings(
 
 def main(argv: Sequence[str]) -> int:
     """Runs the rule on <argv>, the arguments after the program name: the
-    exit status, 0 with or without findings, 2 on a bad argument."""
+    exit status, 0 with or without findings, 1 when git cannot start in the
+    per-file form without --root, 2 on a bad argument."""
     root: Optional[str] = None
     files: List[str] = []
     args = list(argv)
@@ -256,7 +273,11 @@ def main(argv: Sequence[str]) -> int:
         else:
             files.append(arg)
     if files:
-        findings = files_findings(files, root)
+        try:
+            findings = files_findings(files, root)
+        except _CannotStart as refusal:
+            stderr_write("width.py: %s\n" % refusal)
+            return 1
     elif root is not None:
         findings = root_findings(_physical(os.fsencode(root)))
     else:

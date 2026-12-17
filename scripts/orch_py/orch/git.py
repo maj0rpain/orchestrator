@@ -6,13 +6,13 @@ Each operation is named for what its callers need, as the gh adapter's are
 - origin_url: the repo pin (orch.repo), its one caller, which keeps the URL
   it read; doctor reads origin through the pin;
 - toplevel, the checkout a directory is in: root resolution's
-  outside-a-checkout remedy (orch.root), the hooks, the width reader, the
-  dev width hook, the checkout scan's kind (orch.checkout), side-checkout
-  remove, the ticket worktree's facts, the verification noun's
-  checkout_named and the triage labels of finding triage, the issue noun
-  and audit's two readiness reads;
+  outside-a-checkout remedy (orch.root), the hooks, the dev width hook, the
+  checkout scan's kind (orch.checkout), side-checkout remove, the ticket
+  worktree's facts, the verification noun's checkout_named and the triage
+  labels of finding triage, the issue noun and audit's two readiness reads;
 - toplevel_read, the checkout a directory is in with git's refusal kept:
-  root resolution (orch.root) and the lens bench (orch.lens_bench);
+  root resolution (orch.root), the lens bench (orch.lens_bench) and the
+  width reader's per-file form without --root (orch.width);
 - worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
 - changed_paths and has_head_commit: an audit body's drift line;
@@ -894,8 +894,10 @@ class Git:
         git's status and stderr."""
         return self._failure(["worktree", "add", "-q", "--detach", path, ref])
 
-    # The lens bench's operations (orch.lens_bench), and the changelog
-    # fragment rule's show (orch.docs_lint).
+    # The root read with git's refusal kept - root resolution's (orch.root),
+    # the lens bench's (orch.lens_bench) and the width reader's (orch.width)
+    # - the lens bench's other operations, and the changelog fragment rule's
+    # show (orch.docs_lint).
 
     def toplevel_read(self) -> Union[str, GitFailure]:
         """The checkout's root, as `git rev-parse --show-toplevel` reads it;
