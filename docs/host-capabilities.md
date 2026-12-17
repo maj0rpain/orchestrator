@@ -227,15 +227,25 @@ Take the first tier that fits, in this order:
    Take this tier only when the tool starts the same agent the skill names -
    the plugin's agent itself, with the skill's prompt, the agent's tool
    restrictions and its agent setting - and returns each report as it
-   finishes. **Unverified**: nobody has confirmed that `delegate_task` can
-   start one of the plugin's agents. If it cannot, take the next tier.
+   finishes. `delegate_task` does not fit (#5708): it takes a task text and a
+   provider, model and options, but no agent type, so each child is a
+   general-purpose session with every tool, carrying the parent's effort
+   option. A child can start the plugin's agent in its own foreground Agent
+   call, and the report comes back, but that wrapper is not the same agent
+   and runs two sessions for each subagent. Take the next tier.
 2. **Foreground batches.** Where the host runs several foreground subagents
    started in one response, start up to the pool's size in one response and
    wait for all of them, then start the next batch. Order the subagents by the
    size hint the skill names, largest first, so subagents of similar expected
    size share a batch. A skill that names no size hint keeps its own order. On
    Junie, whether several foreground subagents run from one response is
-   unverified: try it, and take the next tier if they do not.
+   unverified: try it, and take the next tier if they do not. Through T3
+   Code, a foreground Agent call sometimes comes back as a background launch
+   ("Async agent launched") rather than its report (#5708). That subagent
+   did start: never start it again, and read its report from its completion
+   notice. While any of the batch came back so, start the next subagent on
+   each completion notice instead of after the whole batch, with at most the
+   pool's size in flight, as the row's own mechanism does.
 3. **One at a time.** Each subagent in the foreground, its report read before
    the next starts. This is the rule the **Start a fresh subagent** fallback
    already gives for several agents started at once.
