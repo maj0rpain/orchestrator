@@ -215,8 +215,9 @@ from typing import Callable, Dict, Iterator, List, Mapping, Optional, Sequence, 
 from orch import gh as real
 from orch.common import (canonical_number, file_lines, file_write, plain_number, read_raw,
                          read_text, rm_f_or_raise, rm_rf_or_raise, stderr_write, trim)
-from orch.gh import (Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow, LabelledBody, Limits, ListedPr,
-                     MergedPr, MergedPrHead, OpenPr, OpenPrBody, StateRow, Unparsed)
+from orch.gh import (COMPLETED, Authorship, CandidateRow, Check, Checks, GhFailed, IssueRow,
+                     LabelledBody, Limits, ListedPr, MergedPr, MergedPrHead, OpenPr, OpenPrBody,
+                     StateRow, Unparsed)
 from orch.git import Git
 
 # The author and timestamp of every comment the fake's own operations write.
@@ -1209,7 +1210,7 @@ class FakeGh:
             _reason_write(self.store, n, "duplicate")
             _duplicate_of_write(self.store, n, duplicate_of)
         else:
-            _reason_write(self.store, n, reason or "completed")
+            _reason_write(self.store, n, reason or COMPLETED)
 
     def issue_reopen(self, n: int) -> None:
         """The stored issue OPEN again, its close reason and duplicate gone."""

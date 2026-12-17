@@ -70,7 +70,8 @@ from orch.common import (canonical_number, die, file_write_atomic, first_line, i
 from orch.flow_state import (STATE_UNREADABLE_MSG, StateUnreadable, flow_base_fallback_into,
                              flow_holding_phase, flow_state_file, recorded_number,
                              require_state_read, require_value, state_write_many)
-from orch.gh import GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason, label_listed
+from orch.gh import (COMPLETED, GhFailed, MergedPr, OpenPr, Unparsed, gh_or_die, gh_reason,
+                     label_listed)
 from orch.git import Git, git_failed, git_push_reason
 from orch.markdown import unfenced_lines
 from orch.repo import REPO_REMEDY
@@ -201,7 +202,7 @@ def pr_close_missed(gh, issue: str, merged: MergedPr, default: str, now: float) 
     if int(now) - merged_epoch < PR_CLOSE_GRACE:
         return 3
     try:
-        gh.issue_close(int(issue), reason="completed",
+        gh.issue_close(int(issue), reason=COMPLETED,
                        comment="Closed by the orchestrator: PR #%d merged into `%s` with"
                                " `Closes #%s`, but GitHub did not close this issue."
                                % (merged.number, default, issue))

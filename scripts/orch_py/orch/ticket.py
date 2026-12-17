@@ -61,7 +61,7 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
                          lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
                          rm_f_or_die, state_word, stdout_write, subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
-from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
+from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import NO_GIT_REASON, Git, git_failed
 from orch.git_helpers import require_clean_tree
@@ -87,10 +87,6 @@ BLOCKED_BY_HEADING = "## Blocked by"
 
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
-
-# The close reason `ticket close` and `ticket reclaim` name, spelt alike in
-# gh's --reason and GitHub's state_reason: the one close `ticket reset` undoes.
-COMPLETED = "completed"
 
 # A line that is a `#` or `##` heading: what ends a section.
 _SECTION_END = re.compile(r"##?([ \t]|$)")
