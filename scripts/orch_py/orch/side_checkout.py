@@ -45,10 +45,12 @@ from orch.git_helpers import exclude_orch_dirs, require_clean_tree, tree_status
 from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
-# SIDE_CHECKOUT_MARKER, side_checkout_marked, side_checkout_marker and the
-# marker-content rule (side_checkout_marker_issue_in) are defined in
-# orch.checkout and re-exported here so checkout_classify does not import this
-# module.
+# SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
+# defined in orch.checkout and re-exported here, so the checkout scan
+# (checkouts_of, through checkout_classify_marked) does not import this module.
+# The marker-content rule, side_checkout_marker_issue_in, is defined there too,
+# since the scan reads each side checkout's issue with it; this module imports
+# it to build side_checkout_marker_issue.
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
     """The issue the ownership marker of the worktree at <path> records, as
