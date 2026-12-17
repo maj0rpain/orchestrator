@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.272
+
+The autopilot tick tests read files through the shared `read_raw` and build their unsyncable done issues in one `done_prs_unsyncable` helper.
+
 ## 7.3.271
 
 The autopilot up tests drop duplicated and vacuous coverage, read a recorded call's compose verb in one place, and `Up.project` names the build's `fresh` flag. No change in behaviour.
