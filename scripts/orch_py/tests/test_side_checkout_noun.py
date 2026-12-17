@@ -16,7 +16,8 @@ import os
 import pytest
 
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive, done_flow,
-                      has_branch, hold_flow, mark_side, outcome, run_git, side_checkout, worktree_add)
+                      has_branch, hold_flow, mark_side, opens_tally, outcome, run_git, side_checkout,
+                      worktree_add)
 from orch import side_checkout as module
 from orch.git import FakeGit, Git
 
@@ -78,6 +79,17 @@ def test_list_appends_no_issue_for_a_marker_recording_none(capsys, monkeypatch, 
     mark_side(alpha, "4x\n")
 
     assert orch(capsys, monkeypatch, main, "list") == (0, "alpha %s branch alpha\n" % alpha, "")
+
+
+def test_list_opens_each_side_checkout_s_git_pointer_once(capsys, monkeypatch, main):
+    alpha = side_checkout(main, "alpha")
+    mark_side(alpha, "5\n")
+    beta = side_checkout(main, "beta")
+    opened = opens_tally(monkeypatch)
+
+    orch(capsys, monkeypatch, main, "list")
+
+    assert [opened[str(path / ".git")] for path in (alpha, beta)] == [1, 1]
 
 
 def test_list_dies_when_the_checkouts_cannot_be_read(capsys, monkeypatch, tmp_path):

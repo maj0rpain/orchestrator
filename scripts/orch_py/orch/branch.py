@@ -18,7 +18,7 @@ base-sha and retire read the repository where the adapter runs.
 from __future__ import annotations
 
 import os
-from typing import Any, List, Mapping, NamedTuple, Optional
+from typing import List, Mapping, NamedTuple, Optional
 
 from orch.base import LookupAdapters, base_branch_into, base_of_record
 from orch.branch_record import branch_record, branch_record_key, branch_record_set
@@ -181,15 +181,12 @@ class _Run(NamedTuple):
     """One branch command's context, the one argument every verb but retire
     takes after its own arguments: adapters, the default-branch lookup's
     (LookupAdapters) - the gh adapter's maker, the git adapter and the repo
-    pin; root, the checkout root cli.main resolved; env, the environment;
-    and gh and pin, the gh adapter and repo pin a test handed in (None for
-    none), which bound rebuilds the adapters from."""
+    pin; root, the checkout root cli.main resolved; and env, the
+    environment."""
 
     adapters: LookupAdapters
     root: str
     env: Mapping[str, str]
-    gh: Any
-    pin: Any
 
     @property
     def git(self):
@@ -199,10 +196,9 @@ class _Run(NamedTuple):
     def bound(self) -> "_Run":
         """This command with its git adapter bound at root, so a verb that
         reads the checkout there reads every fact of it there, wherever the
-        process runs: the lookup's adapters rebuilt around the bound
-        adapter, the repo pin on it unless a test handed one in."""
-        git = self.git.at(self.root)
-        return self._replace(adapters=LookupAdapters.of(self.gh, git, self.env, self.pin))
+        process runs: the lookup's adapters rebound there (LookupAdapters.at),
+        the repo pin on the bound adapter unless a test handed one in."""
+        return self._replace(adapters=self.adapters.at(self.root))
 
 
 def run(argv: List[str], root: str, gh=None, git=None,
@@ -213,7 +209,7 @@ def run(argv: List[str], root: str, gh=None, git=None,
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
-    cmd = _Run(LookupAdapters.of(gh, git, env, pin), root, env, gh, pin)
+    cmd = _Run(LookupAdapters.of(gh, git, env, pin), root, env)
     if op == "busy":
         return busy_verb(rest, cmd)
     if op == "base-sha":

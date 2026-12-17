@@ -45,9 +45,9 @@ class Picker(Ticker):
         path."""
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = Path(self.main) / "git-dir" / "worktrees" / name
-        main = self.git.at(self.main)
-        main.seed("fetch_branch", "main", answer=None)
-        main.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
+        main_git = self.git.at(self.main)
+        main_git.seed("fetch_branch", "main", answer=None)
+        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/main", answer=None)
         self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         (gitdir / "HEAD").write_text("ref: refs/heads/main\n")

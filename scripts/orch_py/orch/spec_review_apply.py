@@ -176,6 +176,14 @@ def _changelog(result, reasons: Dict[int, str], round_arg: str, unattended: bool
     return out.rstrip("\n")
 
 
+def _option_value(args: List[str], i: int) -> str:
+    """The value after the option at <args>[<i>]; dies `<option> needs a
+    value (<usage>)` when none, or an empty one, follows it."""
+    if i + 1 >= len(args) or not args[i + 1]:
+        die("%s needs a value (%s)" % (args[i], _USAGE))
+    return args[i + 1]
+
+
 def _parse(args: List[str]) -> _Options:
     """apply's arguments as given, refusing a missing value, an unknown
     option and a third positional argument."""
@@ -187,9 +195,7 @@ def _parse(args: List[str]) -> _Options:
     while i < len(args):
         arg = args[i]
         if arg in _VALUE_OPTIONS:
-            if i + 1 >= len(args) or not args[i + 1]:
-                die("%s needs a value (%s)" % (arg, _USAGE))
-            value = args[i + 1]
+            value = _option_value(args, i)
             saved += [arg, value]
             values[_VALUE_OPTIONS[arg].attribute] = value
             i += 2
@@ -267,9 +273,7 @@ def _resume_args(given: List[str]) -> Tuple[Round, str, List[str]]:
     while i < len(given):
         arg = given[i]
         if arg == "--round":
-            if i + 1 >= len(given) or not given[i + 1]:
-                die("--round needs a value (%s)" % _USAGE)
-            round_arg = given[i + 1]
+            round_arg = _option_value(given, i)
             i += 2
         elif arg.startswith("-"):
             die("--resume takes only <dir> and --round <k>/<n>, got: %s (%s)" % (arg, _USAGE))
@@ -358,9 +362,9 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     # An autopilot round's two runs (orch/spec_round.py's Round.hold): the
     # first holds the fundamental items back and writes nothing else, the run
     # after the reply, finding fundamental.md, applies the whole batch.
-    run = ""
+    autopilot_run = ""
     if autopilot_active(env):
-        run = "resume" if this_round.held() else "hold"
+        autopilot_run = "resume" if this_round.held() else "hold"
     hosts = _hosts(options.hosts_file) if options.hosts_file else ""
     flow = not issue
     if flow:
@@ -389,11 +393,11 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     # Every anchor checked against the fetched copy, and every accepted one
     # applied to it; the first problem refuses the batch.
     result = validate(this_round, this_round.path(this_round.fetched_file(ROUND_SPEC)),
-                      Violations(collect=False), env, options.answer, run)
+                      Violations(collect=False), env, options.answer, autopilot_run)
     if result.problems:
         die(result.problems[0] + " - nothing applied, nothing written")
     batch = result.batch
-    if run == "hold" and any(item.fundamental for item in batch.items):
+    if autopilot_run == "hold" and any(item.fundamental for item in batch.items):
         this_round.hold(_held_blocks(result))
         return 0
     reasons = reasons_read("--reasons", options.reasons, [item.n for item in batch.items],
@@ -406,8 +410,8 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     tickets_section = TICKETS_NO_EDIT
     kind, breakdown = "", changed
     # The breakdown's one sub-issue listing this run reads: the ticket-item
-    # checks and every edge write check against it. None when no breakdown
-    # check ran.
+    # checks and every edge write check against it, and the retire retires
+    # the tickets it holds. None when no breakdown check ran.
     listing = None
     copies: Dict[str, object] = {}
     ticket_items = None
@@ -484,7 +488,8 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
         this_round.write("the body of issue #" + issue,
                          lambda: issues.update([issue, spec_file]))
     if ticket_items is not None and taken.retire:
-        this_round.write(label_retire(issue), lambda: ticket.ticket_retire(gh_of(), issue, root))
+        this_round.write(label_retire(issue), lambda: ticket.ticket_retire(
+            gh_of(), issue, root, listing=listing))
     this_round.write(label_changelog(issue),
                      lambda: issues.comment([issue, changelog_file]))
     this_round.complete(log)
@@ -505,10 +510,12 @@ def apply(argv: List[str], gh_of: Callable[[], object], git, env: Mapping[str, s
     if not resume:
         options = _checked(_parse(given))
         this_round = Round.given(options.directory)
-        return _run(options, this_round, False, gh_of, git, env, root)
+        return _run(options, this_round, resume=False, gh_of=gh_of, git=git, env=env,
+                    root=root)
     this_round, resumed_round, saved = _resume_args(given)
     parsed = _parse([this_round.directory] + saved)
     if resumed_round != parsed.round:
         die("--resume --round %s: the saved answer in %s is for round %s"
             % (resumed_round, this_round.directory, parsed.round))
-    return _run(_checked(parsed), this_round, True, gh_of, git, env, root)
+    return _run(_checked(parsed), this_round, resume=True, gh_of=gh_of, git=git, env=env,
+                root=root)

@@ -9,8 +9,8 @@ import os
 import pytest
 
 from orch.git import FakeGit
-from orch.repo import REPO_REMEDY, RepoPin
-from conftest import GH_502, GITHUB_ORIGIN, PlantedPrComments, lines, orch_review_pass
+from orch.repo import REPO_REMEDY
+from conftest import GH_502, GITHUB_ORIGIN, lines, orch_review_pass
 
 BRANCH = "quick/21-foo"
 USAGE = "usage: orch.sh review-pass known-items <issue> <path> [--deviations <file>]"
@@ -273,10 +273,9 @@ def test_a_gh_failure_at_each_read_stops_the_run(seed, git, pr, kept, capsys, op
 
 
 def test_pr_comments_that_do_not_parse_stop_the_run(seed, git, pr, kept, capsys):
-    gh = PlantedPrComments(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None,
-                           answer='{"comments": 3}')
+    seed.lag("adapter_pr_comments", 1, '{"comments": 3}')
 
-    assert orch_review_pass(seed, git, "known-items", "21", str(kept), gh=gh) == 1
+    assert known_items(seed, git, "21", str(kept)) == 1
     assert capsys.readouterr() == (
         "", "orch: could not read the comments of PR #57: its comments did not parse\n")
     assert_left_as_it_was(kept)
