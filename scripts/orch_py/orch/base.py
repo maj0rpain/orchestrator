@@ -60,31 +60,30 @@ class LookupAdapters:
     memo too: through kept_default it keeps the DefaultBranch its first
     default_branch call answered, empty when made, and every later call on
     it answers that. It also records what at() rebinds it from: the
-    environment, and the gh adapter and repo pin a test handed in - None and
-    None under an empty environment from the bare constructor, what was
-    handed from of()."""
+    environment <env>, and the gh adapter <handed_gh> and repo pin
+    <handed_pin> it was handed - None and None under an empty environment
+    from the bare constructor, what was handed from of()."""
 
-    def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
+    def __init__(self, gh_of: Callable[[], Any], git, pin, *,
+                 env: Optional[Mapping[str, str]] = None,
+                 handed_gh: Any = None, handed_pin: Any = None) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
         self._default: Optional[DefaultBranch] = None
-        self._env: Mapping[str, str] = {}
-        self._handed_gh: Any = None
-        self._handed_pin: Any = None
+        self._env: Mapping[str, str] = {} if env is None else env
+        self._handed_gh = handed_gh
+        self._handed_pin = handed_pin
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
-        """A noun's carrier: the gh adapter <gh> when a test handed one in,
+        """A noun's carrier: the gh adapter <gh> when one was handed in,
         else one made from <env> at the first gh() call (adapter_of); the git
         adapter <git>; the repo pin <pin>, else one on <git>'s origin under
         <env>."""
         made_pin = RepoPin(env, git) if pin is None else pin
-        adapters = cls(adapter_of(gh, env, made_pin), git, made_pin)
-        adapters._env = env
-        adapters._handed_gh = gh
-        adapters._handed_pin = pin
-        return adapters
+        return cls(adapter_of(gh, env, made_pin), git, made_pin,
+                   env=env, handed_gh=gh, handed_pin=pin)
 
     def at(self, root: str) -> "LookupAdapters":
         """This carrier rebound at the checkout root <root>: a fresh one, its
