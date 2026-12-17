@@ -527,7 +527,9 @@ def fresh_loaded(code, *argv, watched):
 
 # Process-local templates for fresh git init repositories (keyed by
 # (bare, object_format, branch)), copied with shutil.copytree to avoid spawning
-# `git init` hundreds of times across tests. Cleaned up at worker exit.
+# `git init` hundreds of times across tests, git's background maintenance off
+# in each so no repository built from one is still being written to while a
+# test copies it. Cleaned up at worker exit.
 _GIT_TEMPLATES: dict = {}
 _GIT_TEMPLATE_ROOT: str | None = None
 
@@ -559,6 +561,7 @@ def _git_template(bare: bool = False, object_format=None, branch=None) -> str:
     if not bare:
         with open(os.path.join(git_root, "config"), "a", encoding="utf-8") as fh:
             fh.write("\n[core]\n\ttrustctime = false\n\tcheckStat = minimal\n")
+    maintenance_off(dest)
     _GIT_TEMPLATES[key] = dest
     return dest
 
@@ -844,10 +847,7 @@ def origin_clone(origin, root, branch=None):
     origin_path = Path(origin)
     tpl = _git_template(bare=True, branch=branch)
     shutil.copytree(tpl, str(origin_path), symlinks=True, dirs_exist_ok=True)
-    adapter = git_repo(root, str(origin_path))
-    maintenance_off(origin_path)
-    maintenance_off(root)
-    return adapter
+    return git_repo(root, str(origin_path))
 
 
 def origin_main_clone(tmp_path, files):
