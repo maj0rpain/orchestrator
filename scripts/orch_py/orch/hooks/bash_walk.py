@@ -711,18 +711,21 @@ class _Walk:
         self.part += text
         self.unquoted += text
 
-    def take_escape(self, text: str, dropped: bool) -> None:
-        """Adds <text>, what a backslash's escape takes, to the part: a
-        <dropped> backslash, which backtick backslash removal drops, has its
-        position recorded; any other escape ends the part's last escape,
-        clearing the positions recorded before it."""
+    def take_escape(self, line: str, i: int) -> _Escape:
+        """Adds to the part what the backslash at <i> of <line> takes, as
+        _escape_at says under the removal targets read now, and returns that
+        escape: a dropped backslash, which backtick backslash removal drops,
+        has its position recorded; any other escape ends the part's last
+        escape, clearing the positions recorded before it."""
+        escape = _escape_at(line, i, self.removal_targets())
         start = len(self.part)
-        self.part += text
-        if dropped:
+        self.part += line[i:i + escape.length]
+        if escape.dropped:
             self.dropped_at.append(start)
         else:
             self.escape_end = len(self.part)
             self.dropped_at.clear()
+        return escape
 
     def open_frame(self, kind: str, text: str, code: str) -> None:
         """Opens a frame of <kind>, adding its opener <text> to the part and
@@ -765,9 +768,7 @@ class _Walk:
         character, such as a `$` that opens none."""
         c = line[i]
         if c == "\\" and kind in _ESCAPING:
-            escape = _escape_at(line, i, self.removal_targets())
-            self.take_escape(line[i:i + escape.length], escape.dropped)
-            return i + escape.length
+            return i + self.take_escape(line, i).length
         if c == _TEXT_CLOSER[kind]:
             self.close_frame(c, "")
         elif c == _BACKTICK and kind == '"' and self.quoted_backtick(len(self.frames) - 2):
@@ -914,8 +915,7 @@ class _Walk:
                 if i + 1 >= n:
                     continued = True
                     break
-                escape = _escape_at(line, i, self.removal_targets())
-                self.take_escape(line[i:i + escape.length], escape.dropped)
+                escape = self.take_escape(line, i)
                 self.unquoted += escape.code
                 i += escape.length
                 continue
