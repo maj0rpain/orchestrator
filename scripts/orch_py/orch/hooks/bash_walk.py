@@ -623,16 +623,16 @@ class _Walk:
     substitution code of the heredoc bodies it opened that have ended, where
     the part's last backslash escape ended and the positions in the part of
     the backslashes backtick backslash removal dropped since, the count of
-    unescaped backticks its unquoted text holds read in no frame and whether
-    the part starts inside unquoted backtick text an earlier part opened (see
-    count_backticks), the arithmetic depth and the open compounds carried
-    across parts, how much of the part's unquoted text the open compounds
-    have read, whether the part starts inside an open compound, the frames
-    open, innermost last - quotes, ANSI-C quotes, a body reader's heredoc
-    body, and the substitutions inside double quotes or a body - each a
-    _Frame, whether the line before ended in a backslash continuation, the
-    heredocs opened whose bodies have not ended, in order, and the held test
-    calls, in order."""
+    unescaped backticks its unquoted text holds read in no frame or closing
+    unquoted backtick text and whether the part starts inside unquoted
+    backtick text an earlier part opened (see count_backticks), the
+    arithmetic depth and the open compounds carried across parts, how much of
+    the part's unquoted text the open compounds have read, whether the part
+    starts inside an open compound, the frames open, innermost last - quotes,
+    ANSI-C quotes, a body reader's heredoc body, and the substitutions inside
+    double quotes or a body - each a _Frame, whether the line before ended in
+    a backslash continuation, the heredocs opened whose bodies have not
+    ended, in order, and the held test calls, in order."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -749,9 +749,14 @@ class _Walk:
         if escape.dropped:
             self.dropped_at.append(start)
         else:
-            self.escape_end = len(self.part)
-            self.dropped_at.clear()
+            self.end_escape()
         return escape
+
+    def end_escape(self) -> None:
+        """Ends the part's last escape where the part now ends, clearing the
+        positions of the dropped backslashes recorded before it."""
+        self.escape_end = len(self.part)
+        self.dropped_at.clear()
 
     def open_frame(self, kind: str, text: str, code: str) -> None:
         """Opens a frame of <kind>, adding its opener <text> to the part and
@@ -801,8 +806,7 @@ class _Walk:
         if (c == "\\" and kind == "'" and line[i + 1:i + 2] in (_BACKTICK, "\\")
                 and self.in_backtick_text()):
             self.part += line[i:i + 2]
-            self.escape_end = len(self.part)
-            self.dropped_at.clear()
+            self.end_escape()
             return i + 2
         if c == _TEXT_CLOSER[kind]:
             self.close_frame(c, "")
