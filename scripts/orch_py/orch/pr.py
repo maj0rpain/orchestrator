@@ -319,6 +319,22 @@ def close_missed_issues(issues: Sequence[str], gh=None, git=None,
 FINISH_USAGE = "usage: close_missed_finish <issue> <pr> <branch>"
 
 
+def close_missed_finish_read(cmd: _Run, skip: str, issue: str, number: str,
+                             branch: str) -> Optional[Tuple[str, List[MergedPr]]]:
+    """The finished checkout's read for the backstop: the default branch,
+    then the merged PRs that may close <issue> - recorded PR <number> as
+    pr_merged_recorded reads it, or, with no <number>, the listing read's
+    merges whose head is exactly <branch>. None after the read's warning
+    ending in <skip>, the caller's words for what it gives up."""
+    if number:
+        return pr_merged_recorded(cmd, skip, issue, number)
+    read = pr_merged_closing_read(cmd, skip, issue)
+    if read is None:
+        return None
+    default, prs = read
+    return default, [merged for merged in prs if merged.head == branch]
+
+
 def close_missed_finish(
     args: List[str],
     adapters: LookupAdapters,
@@ -342,14 +358,10 @@ def close_missed_finish(
     issue, number, branch = args
     cmd = _Run(adapters, os.environ if env is None else env)
     skip = "no merged-PR close for issue #" + issue
-    if number:
-        read = pr_merged_recorded(cmd, skip, issue, number)
-    else:
-        read = pr_merged_closing_read(cmd, skip, issue)
+    read = close_missed_finish_read(cmd, skip, issue, number, branch)
     if read is None:
         return
-    default, prs = read
-    picked = prs if number else [merged for merged in prs if merged.head == branch]
+    default, picked = read
     status, closed = pr_close_newest(cmd.gh(), issue, default, picked, now())
     if status == 3:
         warn("issue #%s is still open: PR #%d merged less than %d minutes ago - GitHub may yet"

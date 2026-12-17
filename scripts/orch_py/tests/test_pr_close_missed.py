@@ -312,6 +312,18 @@ def recorded_pr_open(seed, issue):
     seed.pr(100 + issue, "open", "orch/%d-widget" % issue, "main")
 
 
+def recorded_pr_read_failing(seed):
+    """Issue 617 and its PR #717 merged an hour ago, whose read fails."""
+    merged(seed, 617, HOUR_AGO, n=717)
+    seed.fail("adapter_pr_merged_closing", GH_502)
+
+
+def recorded_pr_answer_malformed(seed):
+    """Issue 617 and its PR #717 merged an hour ago, its closing answer x."""
+    merged(seed, 617, HOUR_AGO, n=717)
+    seed.pr_closing(717, "x")
+
+
 @pytest.mark.parametrize("plant", [
     lambda seed: merged(seed, 614, HOUR_AGO, base="release"),
     lambda seed: recorded_pr_open(seed, 614),
@@ -347,39 +359,22 @@ def test_a_recorded_fork_pr_is_dropped_and_closes_nothing(github, capsys):
     assert github.state_of(616) == "OPEN"
 
 
-def test_a_failed_recorded_pr_read_warns_closes_nothing_and_exits_0(github, capsys):
-    merged(github, 617, HOUR_AGO, n=717)
-    github.fail("adapter_pr_merged_closing", GH_502)
+@pytest.mark.parametrize("plant,warning", [
+    (recorded_pr_read_failing, "could not read PR #717: HTTP 502: Bad Gateway"),
+    (lambda seed: seed.issue(617, "open", "orch:done"),
+     "could not read PR #717: GraphQL: Could not resolve to a PullRequest with the number of"
+     " 717. (repository.pullRequest)"),
+    (recorded_pr_answer_malformed, "PR #717 could not be read: a malformed line"),
+], ids=["failed", "missing", "malformed"])
+def test_a_failed_recorded_pr_read_warns_closes_nothing_and_exits_0(
+        github, capsys, plant, warning):
+    plant(github)
 
     assert finish(github, "617", "717", "orch/617-widget") == 0
 
     assert capsys.readouterr() == (
-        "", "orch: could not read PR #717: HTTP 502: Bad Gateway - no merged-PR close for"
-            " issue #617\n")
+        "", "orch: %s - no merged-PR close for issue #617\n" % warning)
     assert github.state_of(617) == "OPEN"
-
-
-def test_a_recorded_pr_the_repo_does_not_hold_warns_closes_nothing_and_exits_0(github, capsys):
-    github.issue(619, "open", "orch:done")
-
-    assert finish(github, "619", "719", "orch/619-widget") == 0
-
-    assert capsys.readouterr() == (
-        "", "orch: could not read PR #719: GraphQL: Could not resolve to a PullRequest with the"
-            " number of 719. (repository.pullRequest) - no merged-PR close for issue #619\n")
-    assert github.state_of(619) == "OPEN"
-
-
-def test_a_malformed_recorded_pr_answer_warns_closes_nothing_and_exits_0(github, capsys):
-    merged(github, 618, HOUR_AGO, n=718)
-    github.pr_closing(718, "x")
-
-    assert finish(github, "618", "718", "orch/618-widget") == 0
-
-    assert capsys.readouterr() == (
-        "", "orch: PR #718 could not be read: a malformed line - no merged-PR close for"
-            " issue #618\n")
-    assert github.state_of(618) == "OPEN"
 
 
 def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its_branch(
@@ -393,6 +388,17 @@ def test_a_flow_less_checkout_closes_its_issue_through_the_newest_merge_from_its
 
     assert capsys.readouterr() == ("", "")
     assert github.comments_of(602) == [CLOSE_COMMENT % (802, 602)]
+
+
+def test_a_flow_less_checkout_never_closes_through_a_branch_extending_its_own(github, capsys):
+    merged(github, 604, HOUR_AGO, n=704, head="quick/604-fq")
+    # Newer, and from a branch whose name starts with the checkout's own.
+    merged(github, 604, "2026-06-01T11:30:00Z", n=804, head="quick/604-fq-2")
+
+    assert finish(github, "604", "", "quick/604-fq") == 0
+
+    assert capsys.readouterr() == ("", "")
+    assert github.comments_of(604) == [CLOSE_COMMENT % (704, 604)]
 
 
 def test_a_merge_inside_the_grace_period_warns_and_leaves_the_issue_open(github, capsys):
