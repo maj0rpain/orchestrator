@@ -18,10 +18,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (SideCheckouts, hold_flow, iso, main_checkout_lookups, marker_of,
+from conftest import (SideCheckouts, fake, hold_flow, iso, main_checkout_lookups, marker_of,
                       orch_autopilot)
 from orch import autopilot
-from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from test_autopilot import ORIGIN, plan_comment
 
@@ -91,8 +90,8 @@ class Starter:
     stop` child writes <stop_err> to its stderr and exits <stop_exit>.
     Every start is kept in <calls>: (argv, cwd, env)."""
 
-    def __init__(self, store):
-        self.gh = FakeGh(store, {})
+    def __init__(self, seed):
+        self.gh = fake(seed)
         self.calls = []
         self.out = ""
         self.exit = 0
@@ -127,9 +126,8 @@ class Wrapper:
     main checkout tmp_path: the issue open at orch:spec, ready-for-agent and
     orch:running, its claim held, the permission mode acceptEdits."""
 
-    def __init__(self, tmp_path, store, seed):
+    def __init__(self, tmp_path, seed):
         self.main = str(tmp_path)
-        self.store = str(store)
         self.seed = seed
         self.config = {"orchestrator.autopilot.permission-mode": "acceptEdits"}
         self.git = FakeGit({"origin": ORIGIN}, toplevel=self.main, local_config=self.config)
@@ -140,7 +138,7 @@ class Wrapper:
         seed.claim(7)
         self.env = {"ORCHESTRATOR_HOST": "claude", "ORCH_AUTOPILOT_LAUNCHER": LAUNCHER,
                     "ORCH_GH_LIMIT_WAIT": "0"}
-        self.starter = Starter(self.store)
+        self.starter = Starter(seed)
         self.clock = lambda: NOW
 
     def state(self, **state):
@@ -189,8 +187,8 @@ def file_text(path):
 
 
 @pytest.fixture
-def w(tmp_path, store, seed):
-    return Wrapper(tmp_path, store, seed)
+def w(tmp_path, seed):
+    return Wrapper(tmp_path, seed)
 
 
 # --- the session ----------------------------------------------------------------
@@ -731,7 +729,7 @@ def test_the_next_phase_s_claim_taken_by_the_session_is_released(w):
 
 
 def test_no_claim_before_the_session_but_one_after_is_held(w):
-    FakeGh(w.store, {}).claim_delete(7)
+    fake(w.seed).claim_delete(7)
     w.starter.effect = lambda env: w.seed.claim(7)
 
     ended(w, ndjson_with("Claude AI usage limit reached|%d" % R2))
