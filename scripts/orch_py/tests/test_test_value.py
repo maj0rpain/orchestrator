@@ -86,7 +86,7 @@ def test_a_measured_function_that_ran_no_production_line_has_zero_coverage():
         False, ["zero_prod_coverage"], True)
 
 
-def test_without_a_dynamic_pass_no_function_is_unmeasured_and_smells_list_it():
+def test_without_a_dynamic_pass_no_function_is_unmeasured_and_static_smells_still_make_a_candidate():
     by_func = scored_by_func(
         [record("test_smelly", smells=("bash_fossil",))], {})
     smelly = by_func["test_smelly"]
@@ -112,12 +112,6 @@ def test_a_strict_subset_of_a_function_in_another_file_is_cross_file_subsumed():
     assert "cross_file_subsumed" in by_func["test_small"]["reasons"]
 
 
-NOT_MEASURED_LINE = (
-    "Not measured: 2 test functions had no traced run (skipped, errored in"
-    " setup, or lost with a worker), so they get no coverage signal and are"
-    " not candidates")
-
-
 def report_lines(static_records, dynamic_items, capsys, min_score=40):
     scored, meta = analyzer.score_tests(static_records, dynamic_items,
                                         min_score)
@@ -131,7 +125,10 @@ def test_the_report_counts_every_unmeasured_function_whatever_its_score(capsys):
          record("test_skipped_smelly", smells=("bash_fossil",)),
          record("test_skipped_clean")],
         {"tests/test_a.py::test_ran": item(lines=(1,))}, capsys)
-    assert NOT_MEASURED_LINE in lines
+    assert (
+        "Not measured: 2 test functions had no traced run (skipped, errored in"
+        " setup, or lost with a worker), so they get no coverage signal and are"
+        " not candidates") in lines
 
 
 def test_a_report_without_a_dynamic_pass_has_no_not_measured_line(capsys):
@@ -141,6 +138,8 @@ def test_a_report_without_a_dynamic_pass_has_no_not_measured_line(capsys):
 
 
 SAMPLE_TESTS = '''
+import unittest
+
 import pytest
 
 
@@ -178,6 +177,19 @@ def test_fixture_errored(broken):
 @pytest.mark.xfail(reason="expected failure")
 def test_xfails():
     assert False
+
+
+def test_xfails_in_its_body():
+    pytest.xfail("expected failure in the body")
+
+
+@pytest.mark.xfail(reason="expected failure")
+def test_skips_in_its_body_under_xfail():
+    pytest.skip("skipped in the body")
+
+
+def test_raises_unittest_skiptest_in_its_body():
+    raise unittest.SkipTest("skipped by unittest in the body")
 '''
 
 
@@ -186,7 +198,10 @@ def test_the_runner_records_only_the_tests_whose_call_ran(tmp_path,
     monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
     sample = tmp_path / "test_sample.py"
     sample.write_text(SAMPLE_TESTS)
-    items, _failed, _rc, _out, _err = analyzer.run_dynamic_analysis(
+    items, failed, _rc, _out, _err = analyzer.run_dynamic_analysis(
         [str(sample)], "0")
-    assert sorted(nodeid.rsplit("::", 1)[-1] for nodeid in items) == [
-        "test_passes", "test_xfails"]
+    names = sorted(nodeid.rsplit("::", 1)[-1] for nodeid in items)
+    failed_names = [nodeid.rsplit("::", 1)[-1] for nodeid in failed]
+    assert (names, failed_names) == (
+        ["test_passes", "test_xfails", "test_xfails_in_its_body"],
+        ["test_fixture_errored"])
