@@ -157,6 +157,32 @@ def test_a_pkill_quoted_in_backtick_text_read_after_bash_s_backslash_removal_pas
     assert guard(command) == ("", "", 0)
 
 
+# bash ends backtick text at its first unescaped backtick, whatever quote or
+# substitution is open inside it, and runs the rest of the line (#5798).
+@pytest.mark.parametrize("command", [
+    "x=\"`echo 'a`\"; pkill x", "x=\"`echo $'a`\"; pkill x",
+    "x=\"$(echo `echo \"a`)\"; pkill x", "x=\"$(echo `echo 'a`)\"; pkill x",
+    "x=`echo 'a`; pkill x", "x=`echo \\$'a`; pkill x", "x=$(echo `echo 'a`); pkill x",
+    "x=`:; echo 'a`; pkill x", "x=\"`echo $(echo 'a`)\"; pkill x",
+    "x=\"`echo $(echo $'a`)\"; pkill x", "x=\"$(echo `echo $'a`)\"; pkill x",
+    "x=`echo \"a`; pkill x", "x=`echo \"$(echo 'a`; pkill x",
+    "x=\"`echo \"$(echo 'a`\"; pkill x", "x=$(echo `echo \"$(echo 'a`); pkill x",
+    "x=`:&& echo 'a`; pkill x", "x=`:|| echo 'a`; pkill x", "x=`:\necho 'a`; pkill x",
+    "x=`echo 'a\\\\`; pkill x", "x=`:; printf \\$'it\\'s'`; pgrep x",
+    "x=`echo 'a\\'; pkill x`",
+], ids=shown)
+def test_a_pkill_after_a_quote_left_open_in_backtick_text_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "x=`echo 'a\\`; pkill x'`", "x=`echo $'a\\`; pkill x'`", "x=\"`echo 'a\\`; pkill x'`\"",
+    "x=\"$(echo `echo 'a\\`; pkill x'`)\"", "x=`:; echo 'a\\`; pkill x'`",
+], ids=shown)
+def test_a_pkill_quoted_behind_an_escaped_backtick_in_backtick_text_passes(command):
+    assert guard(command) == ("", "", 0)
+
+
 # A substitution inside double quotes is run as code, so its pgrep or pkill
 # word counts as unquoted (#5077).
 @pytest.mark.parametrize("command", [

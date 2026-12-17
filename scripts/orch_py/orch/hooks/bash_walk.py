@@ -22,10 +22,10 @@ an ANSI-C quote when the run of `$` ending the part, counted from the end of
 its last backslash escape, has odd length: bash pairs `$$` as the PID, and an
 escaped `$` is literal, so outside backtick text (see below) `$$'` and `\\$'`
 open a plain single quote and `\\$$'` an ANSI-C one. Inside it a backslash
-takes the next character, the newline at a line's end included, and only an
-unescaped `'` closes it; no substitution opens in it, as bash runs none in
-ANSI-C text. Inside double quotes and in an unquoted heredoc body `$'` is
-plain text.
+takes the next character, the newline at a line's end included, and an
+unescaped `'` closes it, as does a backtick in backtick text (see the end rule
+below); no substitution opens in it, as bash runs none in ANSI-C text. Inside
+double quotes and in an unquoted heredoc body `$'` is plain text.
 
 Backtick text - a backtick frame, unquoted backtick text (read in no frame
 while the part's unquoted text holds an odd count of unescaped backticks, a
@@ -40,24 +40,38 @@ character after a dropped backslash is read as if it stood there unescaped,
 and the dropped backslash stays out of the unquoted text, so in backtick text
 `\\$'` opens an ANSI-C quote, `\\\\$'` a plain single quote, `\\\\'` none,
 and `\\\\(` is an escaped `(`, and in a backtick frame inside double quotes
-`\\"` opens or closes a double quote of the inner command; a backtick inside
-that inner double quote closes it and the backtick frame together, as bash
-ends a backtick substitution at its first unescaped backtick. A `\\`` keeps its reading as an escape, its text read as code. An
-accepted false negative: a `;`, `&&`, `||` or newline inside unquoted backtick
-text splits the part, and the next part reads the text up to the closing
-backtick with no backslash removal, so there a `\\$'` opens a plain single
-quote (`x=` backtick `:; printf \\$'it\\'s'` backtick `; pgrep x`). That
-closing backtick is not counted, so the text after it is read as after any
-closed backtick text.
+`\\"` opens or closes a double quote of the inner command. A `\\`` keeps its
+reading as an escape, its text read as code.
+Backtick text ends at its first unescaped backtick, as bash ends it whatever
+is open inside it (#5798). For this end rule and the `\\`` and `\\\\` rule
+below, backtick text also takes in unquoted backtick text an earlier part
+opened, up to its closing backtick, though that text still gets no backslash
+removal (see the false negative below). A backtick read in any frame opened
+in backtick text closes every frame back to and including the innermost
+backtick frame, or, with none open, every frame, being then the closing
+backtick of the unquoted backtick text. So a quote or `$(` left open there closes at that
+backtick, and the code after it is read as after any closed backtick text. A
+`\\`` or `\\\\` there closes nothing, in every frame, a single quote included,
+as bash's backtick-end scan pairs them; in a single quote a backslash before
+any other character is text, so `\\'` still closes it.
+An accepted false negative: a `;`, `&&`, `||` or newline inside unquoted
+backtick text splits the part, and the next part reads the text up to the
+closing backtick with no backslash removal, so there a `\\\\'` is an escaped
+backslash and a quote that hides the code after it up to that backtick,
+though bash removes a backslash and runs that code (`x=` backtick
+`:; echo \\\\'; pkill x` backtick). That closing backtick is not counted, so
+the text after it is read as after any closed backtick text.
 
 An unescaped backtick inside double quotes, `${...}` included, opens a
-substitution frame, and so does a `$(` (and so a `$((`) there when the run of
-`$` ending the part, counted as for `$'` from the end of its last backslash
-escape, has odd length with that `$(`'s own `$` counted: `"$$("` is the PID and
-plain text, while `"$$$("` and `"\\$$("` open a frame. A frame is closed by its
-matching `)` or the next unescaped backtick, after which the double quote
-resumes (#5077); a `)` that ends a case pattern - one that follows a word on
-its line while a `case` is the innermost open compound - closes no frame. A
+substitution frame, save in backtick text, where it ends that text (see the end
+rule above), and so does a `$(` (and so a `$((`) there when the run of `$`
+ending the part, counted as for `$'` from the end of its last backslash escape,
+has odd length with that `$(`'s own `$` counted: `"$$("` is the PID and plain
+text, while `"$$$("` and `"\\$$("` open a frame. A `$(` frame is closed by its
+matching `)` and a backtick frame by its next unescaped backtick, after which
+the double quote resumes (#5077), while a frame opened in backtick text closes
+by the end rule above; a `)` that ends a case pattern - one that follows a word
+on its line while a `case` is the innermost open compound - closes no frame. A
 compound opened inside a frame and still open when the frame closes closes with
 it. The frame's characters go into the unquoted text, its backticks as `$( `
 and ` ) ` and each newline as `;`, while a quoted span inside it is replaced by
@@ -168,8 +182,9 @@ _QUOTES = ("'", '"')
 _QUOTE_OPENERS = frozenset(("'", '"'))
 # The ANSI-C quote frame: a `$'...'` span, opened by a `'` after a run of `$`
 # of odd length, counted from the end of the part's last backslash escape (see
-# the module docstring), in which a backslash escapes and only an unescaped
-# `'` closes it. Its characters stay out of the unquoted text too.
+# the module docstring), in which a backslash escapes and an unescaped `'`
+# closes it, as does a backtick in backtick text (see end_backtick_text). Its
+# characters stay out of the unquoted text too.
 _ANSI_C = "$'"
 # The substitution frames, opened inside double quotes: a `(` for a `$(` and
 # for each `(` inside it, a backtick for a backtick substitution. Their
@@ -181,6 +196,11 @@ _BACKTICK = "`"
 # neighbouring parenthesis into a `((` or `))`, which reads as arithmetic.
 _BACKTICK_OPENER = "$( "
 _BACKTICK_CLOSER = " ) "
+# What a frame opened inside backtick text writes to the unquoted text when the
+# backtick ending that text closes it (see end_backtick_text): a `(` frame a
+# closer padded as the backtick frame's is, so no two closers join into a
+# `))`; a quote frame nothing.
+_FORCED_CLOSER = {_PAREN: _BACKTICK_CLOSER}
 # The frame an unquoted heredoc body is read in: text, read like double-quoted
 # text except that `"` is a plain character, which no character closes.
 _BODY = "<<"
@@ -191,7 +211,8 @@ _TEXT_FRAMES = frozenset(_QUOTES + (_ANSI_C, _BODY))
 _TEXT_CLOSER = {"'": "'", '"': '"', _ANSI_C: "'", _BODY: None}
 # The text frames in which a backslash escapes the character after it.
 _ESCAPING = frozenset(('"', _ANSI_C, _BODY))
-# The text frames in which a `$(` or backtick opens a substitution frame.
+# The text frames in which a `$(` or backtick opens a substitution frame,
+# save a backtick in backtick text, which ends it (see end_backtick_text).
 _SUBSTITUTING = frozenset(('"', _BODY))
 # The characters before which bash removes a backslash in backtick text before
 # it parses the inner command: `$` and `\` in any backtick text, and `"` too
@@ -203,12 +224,16 @@ _REMOVAL_TARGETS_IN_QUOTES = _REMOVAL_TARGETS + '"'
 
 # The run of characters each frame takes whole: unquoted (no frame), inside
 # single quotes, inside double quotes, inside ANSI-C quotes, inside a `$(`,
-# inside backticks and in an unquoted heredoc body.
+# inside backticks and in an unquoted heredoc body. Every frame's run but the
+# unquoted one stops at a backtick and at a backslash, a single or ANSI-C
+# quote's included, so the per-character readers decide whether a backtick in
+# backtick text ends that text and whether a backslash escapes (see
+# end_backtick_text); outside backtick text a single quote takes both as text.
 _RUNS = {
     "": re.compile(r"""[^'"\\#;&|<]+"""),
-    "'": re.compile(r"[^']+"),
+    "'": re.compile(r"[^'\\`]+"),
     '"': re.compile(r'[^"\\$`]+'),
-    _ANSI_C: re.compile(r"[^\\']+"),
+    _ANSI_C: re.compile(r"[^\\'`]+"),
     _PAREN: re.compile(r"""[^'"\\`()]+"""),
     _BACKTICK: re.compile(r"""[^'"\\`]+"""),
     _BODY: re.compile(r"[^\\$`]+"),
@@ -598,16 +623,16 @@ class _Walk:
     substitution code of the heredoc bodies it opened that have ended, where
     the part's last backslash escape ended and the positions in the part of
     the backslashes backtick backslash removal dropped since, the count of
-    unescaped backticks its unquoted text holds read in no frame and whether
-    the part starts inside unquoted backtick text an earlier part opened (see
-    count_backticks), the arithmetic depth and the open compounds carried
-    across parts, how much of the part's unquoted text the open compounds
-    have read, whether the part starts inside an open compound, the frames
-    open, innermost last - quotes, ANSI-C quotes, a body reader's heredoc
-    body, and the substitutions inside double quotes or a body - each a
-    _Frame, whether the line before ended in a backslash continuation, the
-    heredocs opened whose bodies have not ended, in order, and the held test
-    calls, in order."""
+    unescaped backticks its unquoted text holds read in no frame or closing
+    unquoted backtick text and whether the part starts inside unquoted
+    backtick text an earlier part opened (see count_backticks), the
+    arithmetic depth and the open compounds carried across parts, how much of
+    the part's unquoted text the open compounds have read, whether the part
+    starts inside an open compound, the frames open, innermost last - quotes,
+    ANSI-C quotes, a body reader's heredoc body, and the substitutions inside
+    double quotes or a body - each a _Frame, whether the line before ended in
+    a backslash continuation, the heredocs opened whose bodies have not
+    ended, in order, and the held test calls, in order."""
 
     def __init__(self, test: Test):
         self.test = test
@@ -724,9 +749,14 @@ class _Walk:
         if escape.dropped:
             self.dropped_at.append(start)
         else:
-            self.escape_end = len(self.part)
-            self.dropped_at.clear()
+            self.end_escape()
         return escape
+
+    def end_escape(self) -> None:
+        """Ends the part's last escape where the part now ends, clearing the
+        positions of the dropped backslashes recorded before it."""
+        self.escape_end = len(self.part)
+        self.dropped_at.clear()
 
     def open_frame(self, kind: str, text: str, code: str) -> None:
         """Opens a frame of <kind>, adding its opener <text> to the part and
@@ -760,21 +790,28 @@ class _Walk:
         innermost frame, a text frame of <kind>, and returns the index after
         what it took: a backslash inside double or ANSI-C quotes or a heredoc
         body, with what _escape_at says it takes, all but a dropped backslash
-        ending the part's last escape;
-        the closing quote; a backtick inside double quotes opened in a
-        backtick frame inside double quotes, which closes that quote and the
-        backtick frame together; a backtick inside double quotes or a heredoc
-        body, or a `$(` there whose `$` ends a run of `$` of odd length (see
-        dollar_run), which opens a substitution frame; or any other
-        character, such as a `$` that opens none."""
+        ending the part's last escape; a backslash inside single quotes in
+        backtick text with the backtick or backslash after it, as bash's
+        backtick-end scan pairs them, so neither ends the text, the pair
+        ending the part's last escape; the closing quote; a backtick in
+        backtick text, which ends it (see end_backtick_text); a backtick
+        inside double quotes or a heredoc body, or a `$(` there whose `$` ends
+        a run of `$` of odd length (see dollar_run), which opens a
+        substitution frame; or any other character, such as a `$` that opens
+        none, or a backslash or backtick inside single quotes that none of
+        these took."""
         c = line[i]
         if c == "\\" and kind in _ESCAPING:
             return i + self.take_escape(line, i).length
+        if (c == "\\" and kind == "'" and line[i + 1:i + 2] in (_BACKTICK, "\\")
+                and self.in_backtick_text()):
+            self.part += line[i:i + 2]
+            self.end_escape()
+            return i + 2
         if c == _TEXT_CLOSER[kind]:
             self.close_frame(c, "")
-        elif c == _BACKTICK and kind == '"' and self.quoted_backtick(len(self.frames) - 2):
-            self.close_frame("", "")
-            self.close_frame(c, _BACKTICK_CLOSER)
+        elif c == _BACKTICK and self.in_backtick_text():
+            self.end_backtick_text(c)
         elif (kind in _SUBSTITUTING and line.startswith("$(", i)
               and self.dollar_run() % 2 == 0):
             self.open_frame(_PAREN, "$(", "$(")
@@ -787,14 +824,15 @@ class _Walk:
 
     def read_substitution(self, c: str, kind: str) -> None:
         """Reads <c>, a character that no run took inside the innermost frame,
-        a substitution frame of <kind>: a backtick closes a backtick frame, or
-        opens one inside a `$(`, written to the unquoted text as ` ) ` and
-        `$( `; a `(` inside a `(` frame opens another; a `)` closes a `(`
-        frame, unless it ends a case pattern, the word before it finished
-        first; any other character, a `(` or `)` in a backtick frame among
-        them, is code."""
-        if c == _BACKTICK and kind == _BACKTICK:
-            self.close_frame(c, _BACKTICK_CLOSER)
+        a substitution frame of <kind>: a backtick in backtick text ends it
+        (see end_backtick_text), closing a backtick frame or a `$(` opened in
+        that text, else opens a backtick frame inside a `$(`, written to the
+        unquoted text as `$( `; a `(` inside a `(` frame opens another; a `)`
+        closes a `(` frame, unless it ends a case pattern, the word before it
+        finished first; any other character, a `(` or `)` in a backtick frame
+        among them, is code."""
+        if c == _BACKTICK and self.in_backtick_text():
+            self.end_backtick_text(c)
         elif c == _BACKTICK:
             self.open_frame(_BACKTICK, c, _BACKTICK_OPENER)
         elif c == "(" and kind == _PAREN:
@@ -816,20 +854,58 @@ class _Walk:
         when it is inside double quotes, else _REMOVAL_TARGETS; with no
         backtick frame open, _REMOVAL_TARGETS in unquoted backtick text - while
         the part's unquoted text holds an odd count of unescaped backticks, as
-        count_backticks counts them - else ""."""
-        for k in range(len(self.frames) - 1, -1, -1):
-            if self.frames[k].kind == _BACKTICK:
-                if self.quoted_backtick(k):
-                    return _REMOVAL_TARGETS_IN_QUOTES
-                return _REMOVAL_TARGETS
+        count_backticks counts them, but not in text an earlier part opened -
+        else ""."""
+        k = self.backtick_frame()
+        if k >= 0:
+            if self.quoted_backtick(k):
+                return _REMOVAL_TARGETS_IN_QUOTES
+            return _REMOVAL_TARGETS
         return _REMOVAL_TARGETS if self.backticks % 2 == 1 else ""
 
+    def backtick_frame(self) -> int:
+        """The index of the innermost open backtick frame, -1 when none is
+        open."""
+        for k in range(len(self.frames) - 1, -1, -1):
+            if self.frames[k].kind == _BACKTICK:
+                return k
+        return -1
+
+    def in_backtick_text(self) -> bool:
+        """Whether a character read now is in backtick text: a backtick frame
+        is open, or unquoted backtick text is - the part's unquoted text holds
+        an odd count of unescaped backticks, as count_backticks counts them,
+        or the part starts inside text an earlier part opened and its closing
+        backtick is still to come. A frame open with no backtick frame was
+        opened in unquoted backtick text when it is open, since the count
+        changes only in no frame."""
+        return self.backtick_frame() >= 0 or self.backticks % 2 == 1 or self.backtick_carried
+
+    def end_backtick_text(self, c: str) -> None:
+        """Ends backtick text at <c>, an unescaped backtick read in it, as
+        bash ends backtick text at its first unescaped backtick whatever is
+        open inside it: closes every frame opened inside the innermost
+        backtick frame, each writing its _FORCED_CLOSER, then that frame,
+        writing <c> to the part and _BACKTICK_CLOSER to the unquoted text.
+        With no backtick frame open, it closes every frame, and <c> is the
+        closing backtick of the unquoted backtick text, written and counted
+        as count_backticks counts it."""
+        k = self.backtick_frame()
+        while len(self.frames) > k + 1:
+            self.close_frame("", _FORCED_CLOSER.get(self.frames[-1].kind, ""))
+        if k >= 0:
+            self.close_frame(c, _BACKTICK_CLOSER)
+        else:
+            self.add(c)
+            self.count_backticks(c)
+
     def count_backticks(self, text: str) -> None:
-        """Counts the unescaped backticks of <text>, read in no frame. When
-        the part starts inside unquoted backtick text an earlier part opened,
-        its first backtick closes that text and is not counted, so the text
-        before it is read with no backslash removal and the text after it as
-        after any closed backtick text."""
+        """Counts the unescaped backticks of <text>, read in no frame or
+        closing unquoted backtick text. When the part starts inside unquoted
+        backtick text an earlier part opened, its first backtick closes that
+        text and is not counted, so the text before it is read with no
+        backslash removal and the text after it as after any closed backtick
+        text."""
         count = text.count(_BACKTICK)
         if count and self.backtick_carried:
             self.backtick_carried = False
@@ -844,11 +920,13 @@ class _Walk:
 
     def dollar_run(self) -> int:
         """The length of the run of `$` ending the part, counted from the end
-        of its last backslash escape, since an escaped `$` is literal. bash
-        pairs `$$` as the PID, so a `$` read next opens a construct only when
-        this run is even (with it, odd), and a `'` after the run opens an
-        ANSI-C quote only when the run is odd. The backslashes backtick
-        backslash removal dropped are left out, as bash never reads them."""
+        of its last backslash escape, since an escaped `$` is literal - the
+        pair a backslash inside single quotes in backtick text takes among
+        them (see read_quoted). bash pairs `$$` as the PID, so a `$` read
+        next opens a construct only when this run is even (with it, odd),
+        and a `'` after the run opens an ANSI-C quote only when the run is
+        odd. The backslashes backtick backslash removal dropped are left out,
+        as bash never reads them."""
         start = self.escape_end or 0
         dropped_at = self.dropped_at
         tail = self.part[start:]
