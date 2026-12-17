@@ -15,7 +15,6 @@ import pytest
 from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, block_archive, fake,
                       hold_flow, linked_worktree, opens_tally, outcome, sha_of)
 from orch import side_checkout
-from orch.base import LookupAdapters
 from orch.branch_record import branch_record_key
 from orch.git import FakeGit, GitFailure, Worktree
 
@@ -107,9 +106,9 @@ def side_run(clone, root, gh=None, here=None):
     """The run object for a verb run on <clone>'s git from the checkout at
     <root> (and in <here>, <root> when None), at NOW, the gh fake on the
     clone's store unless <gh>."""
-    adapters = LookupAdapters.of(fake(clone.seed) if gh is None else gh, clone.git, {})
-    return side_checkout.SideCheckoutRun(adapters, {}, root, lambda: NOW,
-                                         root if here is None else here)
+    return side_checkout.SideCheckoutRun.of(fake(clone.seed) if gh is None else gh, clone.git,
+                                            {}, root, lambda: NOW,
+                                            here=root if here is None else here)
 
 
 def prune(capsys, clone, *argv, gh=None):
