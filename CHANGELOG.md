@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.271
+
+The autopilot up tests drop duplicated and vacuous coverage, read a recorded call's compose verb in one place, and `Up.project` names the build's `fresh` flag. No change in behaviour.
+
+The real gh adapter's contract tests now name each value once and write each assertion one way, with no change in behaviour: the two start-failure reasons are `MISSING_REASON` and `NOT_EXECUTABLE_REASON`, every listing-unparsed refusal asserts through the test-local `LISTING_UNPARSED`, the single-record refusal test carries its own `answer` parametrization in place of a one-user module-level mark, and the null-merge-time test is named for the null GitHub sends.
+
+The duplicated session-start hook entry tests and payload reader tests are folded into the tests they repeat.
+
 ## 7.3.270
 
 The doctor tests read more plainly, with no change to doctor: the finished-check read-count test asserts the record reads and base-setting reads it adds as two named values, one helper writes the canonical triage-labels doc and returns its path, another gives the capabilities reference's path, and the once-per-run branch-existence test no longer asserts again the report lines another test pins.
