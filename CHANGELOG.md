@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.270
+
+The doctor tests read more plainly, with no change to doctor: the finished-check read-count test asserts the record reads and base-setting reads it adds as two named values, one helper writes the canonical triage-labels doc and returns its path, another gives the capabilities reference's path, and the once-per-run branch-existence test no longer asserts again the report lines another test pins.
+
 ## 7.3.269
 
 The spec-review modules now name `batch.md` and `tickets.md` in their messages and parser labels through the Round directory module's `ROUND_BATCH` and `ROUND_TICKETS`, so renaming either round file is a one-line change; every message stays byte for byte the same. The spec-review noun reaches the Round directory module in one import shape, the apply verb names the fetched spec copy's path before validating it, the Round directory module's docstring states the rule for round-file checks that do not refuse through `Round.require` in place of a single exception, and a test duplicating another is gone.
