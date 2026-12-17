@@ -270,7 +270,7 @@ class Up:
         existing = self.docker.has_containers(compose)
         # Read before the build, which retags the image.
         old_ids = self.image_ids(compose)
-        if not self.docker.build(compose, self.fresh):
+        if not self.docker.build(compose, fresh=self.fresh):
             summary_line("failed", self.baked)
             return False
         # Read after the build, which can run for minutes while the old
