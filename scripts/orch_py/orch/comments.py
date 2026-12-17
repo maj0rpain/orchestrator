@@ -23,6 +23,9 @@ from orch.jq import jq_tostring
 
 # The kinds of thing a comment read reads the comments of.
 KINDS = ("issue", "pr")
+# The one reason given wherever a comments read fails with no gh reason: an
+# answer that does not parse, a body that is no text included.
+UNPARSED = "its comments did not parse"
 # The marker line opening each rendered comment, as split() recognises it.
 _MARKER = re.compile(r"<!-- comment @[^ ]* [^ ]* -->")
 
@@ -89,7 +92,7 @@ def trusted(gh, what: str, n: str, hint: str = "", kind: str = "issue",
     parse, a body that is no text included, as "could not <what>: its
     comments did not parse", never hinted. Its ValueError on an unknown <kind> is raised as it is."""
     return gh_or_die(what, trusted_or_raise, gh, n, kind, hint=hint, code=code,
-                     unparsed="could not %s: its comments did not parse" % what)
+                     unparsed="could not %s: %s" % (what, UNPARSED))
 
 
 def render(comments: List[dict]) -> str:
