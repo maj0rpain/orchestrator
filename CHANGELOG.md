@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.251
+
+`orch.sh branch sync --finish` now asks once whether the local origin/<base> resolves: its guard is the one check, and the newest merge's second parent is then checked for ancestry against the origin/<base> ref the guard already resolved, in place of the shared "on origin's base" helper, which built and checked that ref a second time. A second parent git cannot read is still refused with the same "not on origin/<base>" line. No message, exit code or output changes.
+
+Renamed the liveness helper `stop_ready` to `stop_record_make`, so the autopilot tick's stop shows that the call makes the run directory and the issue's stop record. No change in behaviour.
+
 ## 7.3.250
 
 The temp-file helper `temp_text_file` now defaults its maker parameter to
