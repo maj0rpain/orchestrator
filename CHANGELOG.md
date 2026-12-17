@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.269
+
+The spec-review modules now name `batch.md` and `tickets.md` in their messages and parser labels through the Round directory module's `ROUND_BATCH` and `ROUND_TICKETS`, so renaming either round file is a one-line change; every message stays byte for byte the same. The spec-review noun reaches the Round directory module in one import shape, the apply verb names the fetched spec copy's path before validating it, the Round directory module's docstring states the rule for round-file checks that do not refuse through `Round.require` in place of a single exception, and a test duplicating another is gone.
+
 ## 7.3.268
 
 The default-branch lookup's carrier now keeps its answer through its own `kept_default` method, so no code outside `LookupAdapters` touches its memo, with no change in behaviour. In the tests, one `CountingGit` serves the suite: doctor's per-method wrapper moves to the shared fixtures and the base tests read their counts through it. The base tests' helpers build each checkout and gh fake once, and two lookup tests that repeated the carrier tests go, their no-output check kept on the carrier test of a failed GitHub read.
