@@ -26,11 +26,15 @@ newline at a line's end included, and only an unescaped `'` closes it; no
 substitution opens in it, as bash runs none in ANSI-C text. Inside double
 quotes and in an unquoted heredoc body `$'` is plain text.
 
-An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
-included, opens a substitution frame, closed by its matching `)` or the next
-unescaped backtick, after which the double quote resumes (#5077); a `)` that
-ends a case pattern - one that follows a word on its line while a `case` is
-the innermost open compound - closes no frame. A compound opened inside a
+An unescaped backtick inside double quotes, `${...}` included, opens a
+substitution frame, and so does a `$(` (and so a `$((`) there when the run of
+`$` ending the part, counted as for `$'` from the end of its last backslash
+escape, has odd length with that `$(`'s own `$` counted: `"$$("` is the PID
+and plain text, while `"$$$("` and `"\\$$("` open a frame. A frame is
+closed by its matching `)` or the next unescaped backtick, after which the
+double quote resumes (#5077); a `)` that ends a case pattern - one that
+follows a word on its line while a `case` is the innermost open compound -
+closes no frame. A compound opened inside a
 frame and still open when the frame closes closes with it. The frame's
 characters go into the unquoted text, its backticks as `$( ` and ` ) ` and each
 newline as `;`, while a quoted span inside it is replaced by a space, its own
@@ -75,12 +79,12 @@ is read: after `<<-` strips the tabs of its first physical line and, in an
 unquoted body, after each physical line ending in an unescaped backslash is
 joined to the next, as bash joins them. A quoted body is skipped whole, as
 bash expands nothing in it. An unquoted body is read like double-quoted text
-in which `"` is a plain character: a backslash escapes, and a `$(` or backtick
-opens a substitution frame, its code kept as a double-quoted substitution's
-is, each newline in it written as `;`; the frame carries across body lines,
-and the terminator closes any frame still open. Body text outside a
-substitution stays out of the unquoted text, so no body line is ever a part
-or a head. The body's code joins the unquoted text of the part holding the
+in which `"` is a plain character: a backslash escapes, and a `$(` (after an
+odd run of `$`, as inside double quotes) or backtick opens a substitution
+frame, its code kept as a double-quoted substitution's is, each newline in it
+written as `;`; the frame carries across body lines, and the terminator
+closes any frame still open. Body text outside a substitution stays out of
+the unquoted text, so no body line is ever a part or a head. The body's code joins the unquoted text of the part holding the
 `<<`, never its text, so that part's test call waits for its last body's
 terminator, and every later part of its line is held with it, so the test
 calls keep their order on the line; each part's open-compound and arithmetic
@@ -659,16 +663,20 @@ class _Walk:
         """Reads the character at <i> of <line> that no run took inside the
         innermost frame, a text frame of <kind>, and returns the index after
         what it took: a backslash escape inside double or ANSI-C quotes or a
-        heredoc body, the closing quote, a `$(` or backtick inside double
-        quotes or a heredoc body, which opens a substitution frame, or any
-        other character, such as a `$` that opens none."""
+        heredoc body, which ends the part's last escape, the closing quote, a
+        backtick inside double quotes or a heredoc body, or a `$(` there whose
+        `$` ends a run of `$` of odd length (see dollar_run), each of which
+        opens a substitution frame, or any other character, such as a `$`
+        that opens none."""
         c = line[i]
         if c == "\\" and kind != "'":
             self.part += line[i:i + 2]
+            self.escape_end = len(self.part)
             return i + 2
         if c == _QUOTE_CLOSER.get(kind):
             self.close_frame(c, "")
-        elif kind in _SUBSTITUTING and line.startswith("$(", i):
+        elif (kind in _SUBSTITUTING and line.startswith("$(", i)
+              and self.dollar_run() % 2 == 0):
             self.open_frame(_PAREN, "$(", "$(")
             return i + 2
         elif kind in _SUBSTITUTING and c == _BACKTICK:
@@ -700,16 +708,22 @@ class _Walk:
         else:
             self.add(c)
 
+    def dollar_run(self) -> int:
+        """The length of the run of `$` ending the part, counted from the end
+        of its last backslash escape, since an escaped `$` is literal. bash
+        pairs `$$` as the PID, so a `$` read next opens a construct only when
+        this run is even (with it, odd), and a `'` after the run opens an
+        ANSI-C quote only when the run is odd."""
+        tail = self.part[self.escape_end or 0:]
+        return len(tail) - len(tail.rstrip("$"))
+
     def quote_kind(self, c: str) -> str:
         """The kind of quote frame an unquoted quote <c> read now opens:
-        _ANSI_C for a `'` after a run of `$` of odd length, counted from the
-        end of the part's last backslash escape, since bash pairs `$$` and
-        an escaped `$` is literal; else <c>."""
+        _ANSI_C for a `'` after a run of `$` of odd length (see dollar_run);
+        else <c>."""
         if c != "'":
             return c
-        tail = self.part[self.escape_end or 0:]
-        dollars = len(tail) - len(tail.rstrip("$"))
-        return _ANSI_C if dollars % 2 else c
+        return _ANSI_C if self.dollar_run() % 2 else c
 
     def ends_case_pattern(self) -> bool:
         """Whether a `)` read now inside a `(` frame, the word before it
