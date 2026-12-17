@@ -50,24 +50,20 @@ def repo_root(env: Mapping[str, str], directory: str) -> Optional[str]:
     from orch.git import Git
 
     git = Git(env=env).at(directory)
-    try:
-        inside, top = git.guard_probe()
-        if not inside:
-            return top
-        if git.bare() is not False:
-            return None
-        common_gitdir = git.git_common_dir()
-        if common_gitdir is None:
-            return None
-        if common_gitdir.endswith("/.git"):
-            outer_gitdir = common_gitdir
-        elif "/.git/" in common_gitdir:
-            outer_gitdir = common_gitdir.split("/.git/", 1)[0] + "/.git"
-        else:
-            return git.at(common_gitdir.rpartition("/")[0]).toplevel()
-    except OSError:
-        # git cannot start in <env>: every rev-parse above fails alike.
+    inside, top = git.guard_probe()
+    if not inside:
+        return top
+    if git.bare() is not False:
         return None
+    common_gitdir = git.git_common_dir()
+    if common_gitdir is None:
+        return None
+    if common_gitdir.endswith("/.git"):
+        outer_gitdir = common_gitdir
+    elif "/.git/" in common_gitdir:
+        outer_gitdir = common_gitdir.split("/.git/", 1)[0] + "/.git"
+    else:
+        return git.at(common_gitdir.rpartition("/")[0]).toplevel()
     parent = outer_gitdir.rpartition("/")[0]
     # As `cd "$parent" && pwd -P`, which fails on an empty name.
     if not parent or not os.path.isdir(parent) or not os.access(parent, os.X_OK):

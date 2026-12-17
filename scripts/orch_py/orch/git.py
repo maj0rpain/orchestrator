@@ -5,13 +5,15 @@ Each operation is named for what its callers need, as the gh adapter's are
 
 - origin_url: the repo pin (orch.repo), its one caller, which keeps the URL
   it read; doctor reads origin through the pin;
-- toplevel, the checkout a directory is in: root resolution and its
+- toplevel, the checkout a directory is in: root resolution's
   outside-a-checkout remedy (orch.root), the hooks, the width reader, the
   dev width hook, the checkout scan's kind (orch.checkout), side-checkout
   remove, the ticket worktree's facts, the verification noun's
-  checkout_named and finding triage's labels;
-- toplevel_read, the checkout a directory is in with git's refusal kept,
-  worktree_force_remove and worktree_prune: the lens bench
+  checkout_named and the triage labels of finding triage, the issue noun
+  and audit's two readiness reads;
+- toplevel_read, the checkout a directory is in with git's refusal kept:
+  root resolution (orch.root) and the lens bench (orch.lens_bench);
+- worktree_force_remove and worktree_prune: the lens bench
   (orch.lens_bench);
 - changed_paths and has_head_commit: an audit body's drift line;
 - has_commit: an audit body's drift line, a side checkout's finished
@@ -31,8 +33,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - path_exists_at: Lines fate and the lens bench;
 - merge_base: Lines fate, branch base-sha and the docs linter's changelog
   fragment rule;
-- is_ancestor: Lines fate, branch sync and ticket-worktree remove's merged
-  check;
+- is_ancestor: Lines fate, branch sync and the ticket nouns' merged check
+  (ticket-worktree remove, ticket close and ticket reclaim);
 - origin_head_branch: the default-branch lookup (orch.base);
 - is_branch_name: the default-branch lookup, base set --flow's name check
   and doctor's default-branch check;
@@ -126,7 +128,9 @@ cannot read, a GitFailure, from an unset key, None, so no caller takes one
 for the other; orch.git_helpers' config_value_or_die dies on the failure.
 Each operation's COULD_NOT entry holds its "could not" value, what FakeGit
 answers for a call nothing was seeded for: a command's "could not" value is
-GitFailure(1, ""), a read's is the value its entry holds.
+GitFailure(1, ""), a read's is the value its entry holds. Two reads fall back
+first: config_value to the fake's stored config, toplevel_read to the fake's
+or the view's toplevel, each answering its entry only when that has none.
 """
 from __future__ import annotations
 
@@ -182,7 +186,9 @@ FileDiff.__doc__ = (
 NO_GIT_REASON = "git gave no reason"
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
-# nothing was seeded for. A read's is what it answers on a git failure, save
+# nothing was seeded for, save config_value and toplevel_read, which answer
+# theirs only when the fake's stored config, or its toplevel, has none. A
+# read's is what it answers on a git failure, save
 # the reads that hand git's own failure on - toplevel_read, show and
 # status, whose real failure carries git's status and stderr,
 # dirty_paths, whose carries git's first stderr line when it printed one,
@@ -294,6 +300,27 @@ _CONFIG_KEY_NOT_SET = 5
 _CONFIG_GET_UNSET = 1
 # `git -C <path>`'s exit status when it cannot change to <path>.
 _CANNOT_CHANGE_DIRECTORY = 128
+# The status a `git` that cannot start answers: the shell's "command not
+# found", as the docker adapter's run answers for a docker that cannot start.
+CANNOT_START = 127
+# What the stderr line a `git` that cannot start answers holds before and
+# after the operating system's reason.
+_COULD_NOT_START_OPENING = "git could not be started ("
+_COULD_NOT_START_CLOSING = ")"
+
+
+def could_not_start(reason: str) -> str:
+    """The stderr line, its newline aside, a `git` that cannot start answers:
+    `git could not be started (<reason>)`, <reason> the operating system's."""
+    return _COULD_NOT_START_OPENING + reason + _COULD_NOT_START_CLOSING
+
+
+def could_not_start_reason(line: str) -> Optional[str]:
+    """The operating system's reason in <line> when it is the line
+    could_not_start writes; None when it is any other line."""
+    if line.startswith(_COULD_NOT_START_OPENING) and line.endswith(_COULD_NOT_START_CLOSING):
+        return line[len(_COULD_NOT_START_OPENING):-len(_COULD_NOT_START_CLOSING)]
+    return None
 
 
 def _check_config_scope(scope: str) -> None:
@@ -381,8 +408,9 @@ class Git:
         """A `git` run, reading <data> on stdin, or nothing when None. In a
         directory it cannot change to - missing, not a directory, or not
         enterable - the failed run `git -C` answers there: status 128 and
-        git's `cannot change to` line. A `git` that cannot start raises
-        OSError."""
+        git's `cannot change to` line. A `git` that cannot start answers a
+        failed run too, never an exception: status 127, empty stdout and the
+        stderr `git could not be started (<reason>)`."""
         import subprocess
 
         source = {"stdin": subprocess.DEVNULL} if data is None else {"input": data}
@@ -397,14 +425,16 @@ class Git:
                 **source,
             )
         except OSError as error:
-            # Only the directory's refusal is git's answer; any other error
-            # names the git that could not start, and is raised.
-            if where is None or error.filename != where:
-                raise
-            refusal = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            # The directory's refusal is git's own answer; any other error
+            # names the git that could not start.
+            if where is not None and error.filename == where:
+                status = _CANNOT_CHANGE_DIRECTORY
+                stderr = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
+            else:
+                status = CANNOT_START
+                stderr = could_not_start(error.strerror or str(error)) + "\n"
             return subprocess.CompletedProcess(
-                ["git", *args], _CANNOT_CHANGE_DIRECTORY, b"",
-                refusal.encode("utf-8", "surrogateescape"))
+                ["git", *args], status, b"", stderr.encode("utf-8", "surrogateescape"))
 
     def _output(self, args: List[str]) -> Optional[str]:
         """The one line a `git` run prints, its newline stripped; None when
@@ -1254,14 +1284,17 @@ class FakeGit:
 
     The operations COULD_NOT names answer what seed() set for their
     arguments, and their "could not" value for a call nothing was seeded
-    for - a GitFailure with no stderr for those answering one. config_value
-    alone reads the config entries for a key nothing was seeded for.
+    for - a GitFailure with no stderr for those answering one. Two fall back
+    first for a call nothing was seeded for: config_value reads the config
+    entries, and toplevel_read answers the toplevel, the fake's or the
+    view's, each giving its "could not" value only when there is none.
 
     at(path) answers the fake itself where <path> resolves to its toplevel,
     else a view of the fake bound to the checkout root <path> resolves to:
     one git fact is seeded once per checkout, `fake.at(path).seed(...)`, and
     reads the same through the root and any directory <checkouts> maps to
-    it."""
+    it. A view runs the fake's own class's operations, so a subclass's
+    overrides apply through it as they do on the fake."""
 
     def __init__(
         self,
@@ -1300,12 +1333,13 @@ class FakeGit:
     def at(self, path: str) -> FakeGit:
         """This fake bound to <path>, joined onto its toplevel when relative,
         as Git.at joins it: the fake itself where <path> resolves, through
-        <checkouts>, to its own toplevel."""
+        <checkouts>, to its own toplevel, else a view of it that runs this
+        fake's own class's operations - a subclass's overrides included."""
         bound = _bound_path(self.root, path)
         root = self.checkouts.get(bound, bound)
         if root == self.root:
             return self
-        return _FakeGitView(self, root, self.checkouts.get(bound))
+        return _view_class(type(self))(self, root, self.checkouts.get(bound))
 
     def seed(self, name: str, *args: Any, answer: Any) -> None:
         """Seeds operation <name>'s answer to <args>: <answer>, replacing any
@@ -1314,8 +1348,14 @@ class FakeGit:
             raise ValueError("FakeGit has no seeded operation %r" % name)
         self._answers[_call_key(self._key_root, name, args)] = answer
 
+    def _seeded(self, name: str, *args: Any) -> Any:
+        """Operation <name>'s seeded answer to <args>, else _UNSEEDED."""
+        return self._answers.get(_call_key(self._key_root, name, args), _UNSEEDED)
+
     def _answer(self, name: str, *args: Any) -> Any:
-        answer = self._answers.get(_call_key(self._key_root, name, args), COULD_NOT[name])
+        answer = self._seeded(name, *args)
+        if answer is _UNSEEDED:
+            answer = COULD_NOT[name]
         return list(answer) if isinstance(answer, list) else answer
 
     def origin_url(self) -> Optional[str]:
@@ -1426,8 +1466,7 @@ class FakeGit:
         for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
-        seeded = self._answers.get(_call_key(self._key_root, "config_value", (key,)),
-                                   _UNSEEDED)
+        seeded = self._seeded("config_value", key)
         if seeded is not _UNSEEDED:
             return seeded
         for scope in ("local", "global"):
@@ -1458,7 +1497,13 @@ class FakeGit:
         return self._answer("worktree_add_detached", path, ref)
 
     def toplevel_read(self) -> Union[str, GitFailure]:
-        return self._answer("toplevel_read")
+        """What seed() set; unseeded, the toplevel when there is one, else
+        the "could not" value."""
+        seeded = self._seeded("toplevel_read")
+        if seeded is not _UNSEEDED:
+            return seeded
+        root = self.toplevel()
+        return COULD_NOT["toplevel_read"] if root is None else root
 
     def show(self, spec: str) -> Union[bytes, GitFailure]:
         return self._answer("show", spec)
@@ -1641,7 +1686,11 @@ class _FakeGitView(FakeGit):
     fake, its every piece of state shared - read and written through to it -
     but its seeded answers, read and written, keyed by the view's <root>, and
     its toplevel <toplevel>, the root <checkouts> maps its path to, None for a
-    path it does not map."""
+    path it does not map. A view runs the fake's own class's operations: for
+    a FakeGit subclass, at() answers a view of _view_class's making, which
+    derives from this class and then the subclass, so this class's at,
+    toplevel, __init__ and read- and write-through win and the subclass's
+    overrides answer every other operation."""
 
     def __init__(self, fake: FakeGit, root: str, toplevel: Optional[str]) -> None:
         # Its own attributes, set past __setattr__, which hands every other
@@ -1666,6 +1715,21 @@ class _FakeGitView(FakeGit):
 
     def toplevel(self) -> Optional[str]:
         return self._toplevel
+
+
+# The view class of each fake class at() has bound a view of, made once.
+_VIEW_CLASSES: Dict[type, type] = {FakeGit: _FakeGitView}
+
+
+def _view_class(fake_class: type) -> type:
+    """The class of a view of a <fake_class> fake: _FakeGitView for FakeGit,
+    else a class deriving from _FakeGitView and then <fake_class>, made on the
+    first ask and kept for every later one."""
+    view_class = _VIEW_CLASSES.get(fake_class)
+    if view_class is None:
+        view_class = type("%sView" % fake_class.__name__, (_FakeGitView, fake_class), {})
+        _VIEW_CLASSES[fake_class] = view_class
+    return view_class
 
 
 # The config file FakeGit's blocked write names in git's lock refusal, and its

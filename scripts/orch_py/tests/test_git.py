@@ -10,9 +10,9 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, committed, conflict_edits, copied_origin, git_identity,
-                      git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
-                      worktree_add, write_staged)
+from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
+                      copied_origin, git_identity, git_repo, origin_clone, run_git,
+                      run_git_failing, ticket_t5, tip, worktree_add, write_staged)
 from orch.git import COULD_NOT, FakeGit, Git, GitFailure, Worktree, git_push_reason
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -785,9 +785,14 @@ def blob(root, path):
     return run_git(root, "hash-object", "--", path)
 
 
-def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(edited, tmp_path):
-    # A rename is listed under its new path; a deleted file is left out.
-    answer = alike(Git(cwd=str(tmp_path)).at(str(edited)), "dirty_file_hashes")
+def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(
+        edited, tmp_path, monkeypatch):
+    # A rename is listed under its new path; a deleted file is left out. The
+    # process runs from another directory, so the bound checkout's root wins.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    answer = alike(Git().at(str(edited)), "dirty_file_hashes")
 
     assert answer == [
         (blob(edited, "kept.md"), "kept.md"),
@@ -1761,15 +1766,7 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(l
     committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
 
     assert (unmerged, alike(git, "newest_merge_commit", "HEAD", before)) == (None, merge)
-
-
-def test_a_merge_at_or_below_the_excluded_ref_is_passed_over(landing):
-    main, _ = landing
-    git = Git(cwd=str(main))
-    run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
-    merge = run_git(main, "rev-parse", "HEAD")
-    committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
-
+    # A merge at or below the excluded ref is passed over.
     assert alike(git, "newest_merge_commit", "HEAD", merge) is None
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
 
@@ -1875,31 +1872,24 @@ def test_a_top_level_operation_bound_to_a_subdirectory_runs_at_its_checkout_s_to
     assert git.name_status("HEAD~1", "HEAD", "sub") == [("M", "sub/a.txt")]
 
 
-def test_a_bound_adapter_whose_git_cannot_start_still_raises(bound, tmp_path):
-    checkout, _ = bound
+def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(tmp_path):
     nowhere = tmp_path / "no-git"
     nowhere.mkdir()
-    git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(checkout))
+    git = Git(env=dict(os.environ, PATH=str(nowhere))).at(str(tmp_path))
+    failed = git.branch_create("b", "HEAD")
 
-    with pytest.raises(OSError):
-        git.current_branch()
+    assert git.current_branch() is None
+    assert failed.code == 127 and failed.stderr.startswith("git could not be started (")
 
 
-def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_directory(
-        edited, tmp_path, monkeypatch):
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    want = [
-        (blob(edited, "kept.md"), "kept.md"),
-        (blob(edited, "moved.md"), "moved.md"),
-        (blob(edited, "new/deep/n.md"), "new/deep/n.md"),
-    ]
-    fake = FakeGit(toplevel=str(tmp_path))
-    fake.at(str(edited)).seed("dirty_file_hashes", answer=want)
+def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(tmp_path):
+    shadow = tmp_path / "shadow"
+    shadow.mkdir()
+    (shadow / "git").write_text("#!/bin/sh\n")
+    git = Git(env=dict(os.environ, PATH=str(shadow))).at(str(tmp_path))
+    failed = git.branch_create("b", "HEAD")
 
-    assert Git().at(str(edited)).dirty_file_hashes() == want
-    assert fake.at(str(edited)).dirty_file_hashes() == want
+    assert failed.code == 127 and "Permission denied" in failed.stderr
 
 
 # --- FakeGit.at: one seeded answer per checkout -------------------------------
@@ -1907,11 +1897,11 @@ def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_
 # with /other/sub in it; /nowhere is in no checkout.
 
 
-def bound_fake(**state):
-    """A FakeGit at /top, whose checkouts map /top/sub to it and /other/sub to
-    /other, with <state> besides."""
-    return FakeGit(toplevel="/top", checkouts={"/top/sub": "/top", "/other/sub": "/other"},
-                   **state)
+def bound_fake(cls=FakeGit, **state):
+    """A FakeGit - an instance of <cls> - at /top, whose checkouts map /top/sub
+    to it and /other/sub to /other, with <state> besides."""
+    return cls(toplevel="/top", checkouts={"/top/sub": "/top", "/other/sub": "/other"},
+               **state)
 
 
 def test_the_fake_s_own_toplevel_and_a_directory_in_it_bind_the_fake_itself():
@@ -1968,6 +1958,24 @@ def test_a_view_s_toplevel_is_its_root_or_none_in_no_checkout():
             fake.at("/top/sub").toplevel()) == ("/other", None, "/top")
 
 
+def test_an_unseeded_root_read_answers_the_toplevel_else_the_could_not_failure():
+    fake = bound_fake()
+
+    assert (fake.toplevel_read(), fake.at("/nowhere").toplevel_read(),
+            FakeGit().toplevel_read()) == ("/top", GitFailure(1, ""), GitFailure(1, ""))
+
+
+def test_an_unseeded_view_s_root_read_answers_its_own_checkout_s_root():
+    assert bound_fake().at("/other/sub").toplevel_read() == "/other"
+
+
+def test_a_seeded_root_read_wins_over_the_toplevel():
+    fake = bound_fake()
+    fake.seed("toplevel_read", answer=GitFailure(127, "git could not be started (x)\n"))
+
+    assert fake.toplevel_read() == GitFailure(127, "git could not be started (x)\n")
+
+
 def test_a_view_binds_through_the_fake():
     fake = bound_fake()
     view = fake.at("/other")
@@ -1985,6 +1993,68 @@ def test_a_relative_bind_joins_onto_the_view_s_root_or_the_fake_s_toplevel():
 
     assert fake.at("/other").at("sub").current_branch() == "side"
     assert (fake.at("sub"), fake.at("elsewhere").current_branch()) == (fake, "away")
+
+
+class OnTrunk(FakeGit):
+    """FakeGit whose current_branch answers trunk, whatever was seeded."""
+
+    def current_branch(self):
+        return "trunk"
+
+
+class BranchReadsCounted(FakeGit):
+    """FakeGit counting its current_branch reads in branch_reads, whichever
+    checkout they are bound to."""
+
+    def __init__(self, **state):
+        super().__init__(**state)
+        self.branch_reads = 0
+
+    def current_branch(self):
+        self.branch_reads += 1
+        return super().current_branch()
+
+
+def test_a_subclass_s_override_answers_through_another_checkout_s_view():
+    fake = bound_fake(cls=OnTrunk)
+    fake.at("/other").seed("current_branch", answer="side")
+
+    assert fake.at("/other/sub").current_branch() == "trunk"
+
+
+def test_a_count_an_override_keeps_through_a_view_lands_on_the_fake():
+    fake = bound_fake(cls=BranchReadsCounted)
+    fake.at("/other").current_branch()
+    fake.at("/nowhere").current_branch()
+    fake.current_branch()
+
+    assert fake.branch_reads == 3
+
+
+def test_a_subclass_s_view_answers_and_binds_for_its_own_checkout():
+    fake = bound_fake(cls=BranchReadsCounted)
+    view = fake.at("/other/sub")
+    view.seed("current_branch", answer="side")
+
+    assert (view.toplevel(), fake.at("/nowhere").toplevel(), view.at("/top") is fake,
+            view.at("/other/sub").current_branch(), view.at("").current_branch(),
+            fake.current_branch()) == ("/other", None, True, "side", "side", None)
+
+
+def test_binding_a_view_runs_no_subclass_s_init():
+    fake = bound_fake(cls=BranchReadsCounted)
+    fake.current_branch()
+    fake.at("/other")
+
+    assert (fake.branch_reads, fake.root) == (1, "/top")
+
+
+def test_a_subclass_wrapping_the_parent_s_at_sees_its_wrapping_apply_through_a_view():
+    fake = bound_fake(cls=ReadCountingGit)
+    fake.at("/other").at("/other/sub").current_branch()
+    fake.at("/other").current_branch()
+
+    assert fake.branch_reads == 2
 
 
 def test_no_operation_names_a_location_but_path_exists_at_s_revision():

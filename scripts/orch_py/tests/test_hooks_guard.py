@@ -391,6 +391,13 @@ def test_a_file_in_no_git_repo_is_allowed(repo, hook_env, tmp_path):
     assert judged(hook_env, tmp_path / "nogit/x.ts", repo) is None
 
 
+def test_an_edit_in_a_repo_with_no_git_on_the_hook_s_path_is_allowed(repo, hook_env, tmp_path):
+    empty = tmp_path / "nobin"
+    empty.mkdir()
+
+    assert judged(dict(hook_env, PATH=str(empty)), repo / "src/main.ts", repo) is None
+
+
 def test_a_file_under_a_missing_top_level_directory_is_allowed(hook_env):
     arm(hook_env, "s1")
 

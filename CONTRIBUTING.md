@@ -340,7 +340,9 @@ add, list and remove, and the verification noun's run and stop.
   their "could not" value for a call nothing was seeded for - a command's
   `GitFailure(1, "")`, a read's the value its entry holds - but for
   `config_value`, which falls back to the fake's stored local, then global,
-  config before giving None, so what `config_set` writes reads back. While
+  config before giving None, so what `config_set` writes reads back, and
+  `toplevel_read`, which answers the fake's toplevel, or a view's checkout
+  root, and its `GitFailure(1, "")` only when that is None. While
   the fake's `config_read_fails` names any scope, `config_value` answers
   git's read refusal, a `GitFailure`, over any seeded answer. A bound
   operation is seeded through `at(path)`, `fake.at(path).seed(<operation>,
