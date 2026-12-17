@@ -376,7 +376,7 @@ def test_a_hand_labelled_issue_gets_a_side_checkout_its_flow_and_the_minimal_pla
     assert p.recorded(side) == "spec"
     plan = p.seed.comments_of(7)[-1]
     assert plan.startswith("<!-- orch:handoff 01-plan -->\n")
-    assert "Rounds: 2\nBudget: 3\n" in plan
+    assert "## Autopilot\n\nRounds: 2\nBudget: 3\n" in plan
     assert "This issue was adopted to be reviewed as it stands: no spec was written for it." in plan
     assert p.labels(7) == ["orch:running", "orch:spec", "ready-for-agent"]
     assert p.runs() == ["7"]
