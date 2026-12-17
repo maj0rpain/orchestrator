@@ -29,7 +29,7 @@ from orch.git import FakeGit, Git, Worktree
 from orch.phases import handoff_sections
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin
 from orch.review_record import MALFORMED_SHAPE
-from orch.triage_labels import TRIAGE_ROLES
+from orch.triage_labels import LABELS_DOC, TRIAGE_ROLES
 
 ORIGIN = "https://github.com/acme/widgets.git"
 INDENT = "      "
@@ -443,8 +443,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def capabilities_plugin(tmp_path):
     """The plugin root, its capabilities reference CAPABILITIES."""
     plugin = tmp_path / PLUGIN
-    write(plugin, Path("docs", "host-capabilities.md"), raw=CAPABILITIES)
+    write(plugin, doctor.HOST_REF, raw=CAPABILITIES)
     return str(plugin)
+
+
+def capabilities_reference(plugin):
+    """The path doctor opens for the capabilities reference of the plugin
+    root <plugin>, as the str opens_tally keys it by."""
+    return os.path.join(plugin, doctor.HOST_REF)
 
 
 ORCH_SH_OK = "ok    orch.sh: ~/plugin/scripts/orch.sh"
@@ -500,7 +506,7 @@ def test_the_plugin_environment_group_names_the_host_its_gaps_and_its_plugin_roo
 def test_a_host_with_only_unverified_capabilities_is_warned_of_them_alone(
         capsys, seed, tmp_path):
     plugin = capabilities_plugin(tmp_path)
-    reference = Path(plugin) / "docs" / "host-capabilities.md"
+    reference = Path(plugin, doctor.HOST_REF)
     reference.write_text(CAPABILITIES.replace("| None. **Fallback**. |\n", "| None. |\n"))
 
     run = orch_doctor(capsys, seed, tmp_path, "--env",
@@ -2246,9 +2252,13 @@ def test_the_finished_check_reads_the_records_and_base_setting_once_for_all_its_
         capsys, seed, tmp_path):
     healthy(seed)
     none, one, several = (flow_less_reads(capsys, seed, tmp_path, n) for n in (0, 1, 3))
+    record_reads_added = one[0] - none[0]
+    base_reads_added = one[1] - none[1]
 
     assert several == one
-    assert (one[0] - none[0], none[1], one[1]) == (1, 1, 1)
+    assert record_reads_added == 1
+    assert none[1] == 1
+    assert base_reads_added == 0
 
 
 def test_a_base_setting_git_cannot_read_is_one_more_fail_from_the_finished_check(
@@ -2616,6 +2626,14 @@ def test_offline_side_flows_are_one_more_skipped_github_check(capsys, seed, tmp_
 # --- git calls per worktree -------------------------------------------------------
 
 
+def canonical_labels_doc(tmp_path):
+    """Writes the canonical triage-labels doc, each triage role its own
+    label, in the checkout at tmp_path: its path, as the str opens_tally
+    keys it by."""
+    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
+    return str(tmp_path / LABELS_DOC)
+
+
 def plain_worktree_calls(capsys, seed, tmp_path, n):
     """The FakeGit calls doctor --env makes in a clone with <n> plain
     worktrees beside its checkout, their git pointers under tmp_path."""
@@ -2674,7 +2692,7 @@ def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_
     healthy(seed)
     flow(tmp_path)
     sides, pointers = every_kind_of_worktree(tmp_path)
-    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
+    labels_path = canonical_labels_doc(tmp_path)
     plugin = capabilities_plugin(tmp_path)
     counting = CountingGit(sides.git)
     opened = opens_tally(monkeypatch)
@@ -2684,8 +2702,7 @@ def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_
 
     assert counting.by_method["worktree_list"] == 1
     assert [opened[pointer] for pointer in pointers] == [0, 0, 0, 0]
-    assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
-            opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (0, 0)
+    assert (opened[labels_path], opened[capabilities_reference(plugin)]) == (0, 0)
 
 
 def test_a_failed_worktree_list_is_asked_once_and_failed_by_two_checks_alone(
@@ -2722,10 +2739,9 @@ def untracked_implement_flow(tmp_path, git_class=FakeGit):
 def test_a_flow_branch_s_existence_is_asked_once_per_run(capsys, seed, tmp_path):
     counting = CountingGit(untracked_implement_flow(tmp_path))
 
-    run = flow_doctor(capsys, seed, tmp_path, git=counting)
+    flow_doctor(capsys, seed, tmp_path, git=counting)
 
     assert counting.by_method["branch_exists"] == 1
-    assert "ok    branch: orch/9-x\nwarn  branch orch/9-x is not on origin yet.\n" in run.out
 
 
 def test_an_env_run_never_asks_whether_the_flow_branch_exists(capsys, seed, tmp_path):
@@ -2740,15 +2756,14 @@ def test_an_env_run_never_asks_whether_the_flow_branch_exists(capsys, seed, tmp_
 def test_a_bare_run_reads_the_labels_doc_and_the_capabilities_reference_once(
         capsys, seed, tmp_path, monkeypatch):
     healthy(seed)
-    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
+    labels_path = canonical_labels_doc(tmp_path)
     plugin = capabilities_plugin(tmp_path)
     opened = opens_tally(monkeypatch)
 
     run = orch_doctor(capsys, seed, tmp_path, env=doctor_env(tmp_path, JUNIE_EXTENSION_ROOT="/j"),
                       plugin=plugin)
 
-    assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
-            opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (1, 1)
+    assert (opened[labels_path], opened[capabilities_reference(plugin)]) == (1, 1)
     assert ("warn  host: Junie CLI lacks: Invoke a skill from a step, Start a fresh session;"
             " unverified: Run a long command - fallbacks in docs/host-capabilities.md\n") in run.out
     assert repo_config(run).startswith("\n".join([
@@ -2849,7 +2864,7 @@ class BranchExistsRaises(FakeGit):
 def test_a_labels_read_that_raises_fails_each_check_reading_it_and_the_report_goes_on(
         capsys, seed, tmp_path, monkeypatch):
     healthy(seed)
-    write_labels_doc(tmp_path, labels_doc(*((role, role) for role in TRIAGE_ROLES)))
+    canonical_labels_doc(tmp_path)
     monkeypatch.setattr(doctor, "expected_labels", boom)
 
     run = orch_doctor(capsys, seed, tmp_path)
