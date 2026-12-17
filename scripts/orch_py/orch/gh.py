@@ -409,17 +409,22 @@ LISTING_UNPARSED = "gh answered a listing that does not parse"
 
 def issue_list_limit(env: Mapping[str, str]) -> int:
     """ORCH_ISSUE_LIST_LIMIT, a test's knob, else 1000: the --limit a listing
-    asks gh for. A search listing's, and a paged GraphQL listing's,
-    effective limit is the lesser of this value and GitHub's search cap,
-    ISSUE_SEARCH_CAP."""
+    asks gh for."""
     return int(env.get("ORCH_ISSUE_LIST_LIMIT", "") or 1000)
+
+
+def effective_issue_list_limit(env: Mapping[str, str]) -> int:
+    """A search listing's, and a paged GraphQL listing's, effective limit:
+    the lesser of the issue-list limit and GitHub's search cap,
+    ISSUE_SEARCH_CAP."""
+    return min(issue_list_limit(env), ISSUE_SEARCH_CAP)
 
 
 def issue_list_limit_warn(env: Mapping[str, str], count: int, what: str) -> None:
     """Warns when a listing of <what> returned <count> rows, reaching its
     effective limit - the lesser of the issue-list limit and GitHub's search
     cap - naming that limit."""
-    limit = min(issue_list_limit(env), ISSUE_SEARCH_CAP)
+    limit = effective_issue_list_limit(env)
     if count >= limit:
         warn("%s reached the issue-list limit of %d - the newest past it are missing from this"
              " list" % (what, limit))
@@ -1185,19 +1190,31 @@ class Gh:
              "--jq", "[.title, [.labels[].name]] | tojson"]
         ), field_labels)
 
+    def _paged_graphql_rows(self, query: str, jq: str, build: Callable[[object], T],
+                            variables: Sequence[str],
+                            warner: Callable[[int], None]) -> List[T]:
+        """The rows <build> makes of the paged GraphQL read of <query>,
+        filtered by <jq>, with the owner and name variables and the raw (-f)
+        <variables> before the query; oldest first and cut at the effective
+        issue-list limit, the newest dropped, <warner> called with the cut
+        row count."""
+        rows = json_rows(self._gh(
+            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
+             *variables, "-f", "query=" + query, "--jq", jq]
+        ), build)
+        rows = rows[:effective_issue_list_limit(self.env)]
+        warner(len(rows))
+        return rows
+
     def issues_titled_rows(self, label: str) -> List[IssueRow]:
         """The open issues carrying <label>, oldest first and cut at the
         issue-list limit - the lesser of it and GitHub's search cap, the
         newest dropped - each with its parent, in one paged GraphQL read;
         warns, naming the label, when the cut is reached. The label goes in
         raw (-f), so gh neither converts it nor reads an @-label as a file."""
-        rows = json_rows(self._gh(
-            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             "-f", "label=" + label, "-f", "query=" + TITLED_ROWS_QUERY, "--jq", TITLED_ROWS_JQ]
-        ), issue_row)
-        rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
-        labelled_limit_warn(self.env, len(rows), label)
-        return rows
+        return self._paged_graphql_rows(
+            TITLED_ROWS_QUERY, TITLED_ROWS_JQ, issue_row, ["-f", "label=" + label],
+            lambda count: labelled_limit_warn(self.env, count, label))
 
     def _state_rows(self, labels: Sequence[str], search: str = "") -> List[StateRow]:
         """The open issues carrying every one of <labels> - every open issue
@@ -1221,13 +1238,9 @@ class Gh:
         GraphQL read; warns when the cut is reached. A GraphQL listing has no
         search cap of its own: the cut keeps the listed issues the ones the
         old search listing gave."""
-        rows = json_rows(self._gh(
-            ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
-             "-f", "query=" + CANDIDATE_ROWS_QUERY, "--jq", CANDIDATE_ROWS_JQ]
-        ), candidate_row)
-        rows = rows[:min(issue_list_limit(self.env), ISSUE_SEARCH_CAP)]
-        issue_list_limit_warn(self.env, len(rows), "the open issues")
-        return rows
+        return self._paged_graphql_rows(
+            CANDIDATE_ROWS_QUERY, CANDIDATE_ROWS_JQ, candidate_row, [],
+            lambda count: issue_list_limit_warn(self.env, count, "the open issues"))
 
     def issues_labelled_rows(self, *labels: str) -> List[StateRow]:
         """The open issues carrying every label named, oldest first and cut

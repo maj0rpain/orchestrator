@@ -23,3 +23,22 @@ def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
 
     with pytest.raises(GhFailed):
         FakeGh(seed.store, {}).issue_open_blockers(163)
+
+
+def test_a_labelled_listing_is_cut_at_the_search_cap_below_the_list_limit(seed, monkeypatch):
+    monkeypatch.setattr("orch.gh.ISSUE_SEARCH_CAP", 2)
+    for n in (162, 163, 164):
+        seed.issue(n, "open", "ready-for-agent")
+
+    rows = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "5"}).issues_labelled_rows(
+        "ready-for-agent")
+    assert [row.number for row in rows] == [162, 163]
+
+
+def test_a_labelled_listing_is_cut_at_the_list_limit_below_the_search_cap(seed):
+    for n in (162, 163, 164):
+        seed.issue(n, "open", "ready-for-agent")
+
+    rows = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"}).issues_labelled_rows(
+        "ready-for-agent")
+    assert [row.number for row in rows] == [162, 163]

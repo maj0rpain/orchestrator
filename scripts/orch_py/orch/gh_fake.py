@@ -977,7 +977,7 @@ class FakeGh:
     def _labelled_open(self, *labels: str, match: Callable[..., bool] = all) -> List[int]:
         """The open issues carrying every label - with <match> any, any of
         them - cut at the search limit as a labelled listing is."""
-        limit = min(real.issue_list_limit(self.env), real.ISSUE_SEARCH_CAP)
+        limit = real.effective_issue_list_limit(self.env)
         return [n for n in self._open_numbers()
                 if match(real.label_listed(_labels(self.store, n), label)
                          for label in labels)][:limit]
