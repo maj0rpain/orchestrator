@@ -37,7 +37,6 @@ from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, 
                   review_pass, spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
-from orch.gh import parse_comments
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1476,18 +1475,6 @@ def comments_answer(*bodies, association="OWNER"):
             comment["body"] = body
         raw.append(comment)
     return json.dumps({"comments": raw})
-
-
-class PlantedPrComments(FakeGh):
-    """The gh fake, its PR comments read from <answer>, gh's raw answer
-    (comments_answer's shape), as the issue comments read a lagged one."""
-
-    def __init__(self, *args, answer, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.answer = answer
-
-    def pr_comments(self, n):
-        return parse_comments(self.answer)
 
 
 def answered(capsys, code):

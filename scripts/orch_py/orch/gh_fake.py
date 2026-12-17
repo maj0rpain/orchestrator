@@ -1623,6 +1623,9 @@ class FakeGh:
 
     def pr_comments(self, n: int) -> List[dict]:
         self._failing("adapter_pr_comments")
+        stale = self._lagging("adapter_pr_comments")
+        if stale is not None:
+            return real.parse_comments(stale)
         self._pr_known(n)
         return _comments(n, _pr_comments_path(self.store, n))
 
