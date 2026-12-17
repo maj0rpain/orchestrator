@@ -57,8 +57,9 @@ class LookupAdapters:
     every reader on it: the gh adapter's maker <gh_of>, memoised, so it makes
     the adapter at the first gh() call and answers that one from then on, the
     git adapter <git> and the repo pin <pin>. The carrier is the lookup's
-    memo too: it keeps the DefaultBranch its first default_branch call
-    answered, empty when made, and every later call on it answers that."""
+    memo too: through kept_default it keeps the DefaultBranch its first
+    default_branch call answered, empty when made, and every later call on
+    it answers that."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
@@ -80,6 +81,13 @@ class LookupAdapters:
         first call, the same one at every later call."""
         return self._gh_of()
 
+    def kept_default(self, work: Callable[[], DefaultBranch]) -> DefaultBranch:
+        """The kept default branch: <work>'s answer, <work> called only
+        while none is kept, and kept from then on."""
+        if self._default is None:
+            self._default = work()
+        return self._default
+
 
 def default_branch(adapters: LookupAdapters) -> DefaultBranch:
     """The default branch: GitHub's answer, asked only when the repo pin
@@ -88,9 +96,7 @@ def default_branch(adapters: LookupAdapters) -> DefaultBranch:
     reads; else main, all read through <adapters>. Never fails: a failed gh
     call falls through, silently. Worked out once per carrier: the carrier
     <adapters> keeps the answer, and every later call on it answers that."""
-    if adapters._default is None:
-        adapters._default = _looked_up(adapters)
-    return adapters._default
+    return adapters.kept_default(lambda: _looked_up(adapters))
 
 
 def _looked_up(adapters: LookupAdapters) -> DefaultBranch:
