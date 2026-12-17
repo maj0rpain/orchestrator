@@ -61,11 +61,12 @@ from orch.common import (ORCH_DIR_NAME, canonical_number, die, file_write_atomic
                          lines_print, mkdir_p_or_die, nonempty_file, plain_number, read_raw,
                          rm_f_or_die, state_word, stdout_write, subshell, without_cr)
 from orch.flow_state import flow_state_file, require_state_read
-from orch.gh import (GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
+from orch.gh import (COMPLETED, GhFailed, SubIssue, adapter_of, gh_die, gh_or_die,
                      verify_twice)
 from orch.git import NO_GIT_REASON, Git, git_failed
 from orch.git_helpers import require_clean_tree
-from orch.markdown import fenced, unfenced_lines
+from orch.handoff import section_count
+from orch.markdown import fenced
 from orch.repo import REPO_REMEDY, RepoPin
 from orch.temp_file import temp_text_file
 from orch.ticket_worktree import (NONE, TICKET_TEARDOWN_BRANCH_FAILED, WORKTREE, TicketFacts,
@@ -87,10 +88,6 @@ BLOCKED_BY_HEADING = "## Blocked by"
 
 # The refusal of a parent that is no plain issue number, the parent appended.
 PARENT_NOT_PLAIN = "parent must be a plain issue number, got: "
-
-# The close reason `ticket close` and `ticket reclaim` name, spelt alike in
-# gh's --reason and GitHub's state_reason: the one close `ticket reset` undoes.
-COMPLETED = "completed"
 
 # A line that is a `#` or `##` heading: what ends a section.
 _SECTION_END = re.compile(r"##?([ \t]|$)")
@@ -130,16 +127,10 @@ def ticket_listing_state(listing: Sequence[SubIssue], n: str) -> str:
     return ""
 
 
-def _body_lines(body: str) -> List[str]:
-    """<body>'s lines with their trailing CR dropped: the lines-only half of
-    _read, which has_ticket_heading reads without fence states (#5258)."""
-    return [without_cr(line) for line in lines_of(body)]
-
-
 def _read(body: str):
-    """<body>'s lines with their trailing CR dropped (_body_lines), and the
-    fence state of each."""
-    lines = _body_lines(body)
+    """<body>'s lines with their trailing CR dropped, and the fence state of
+    each."""
+    lines = [without_cr(line) for line in lines_of(body)]
     return lines, fenced(lines)
 
 
@@ -147,7 +138,7 @@ def has_ticket_heading(body: str) -> bool:
     """Whether <body> has a line that is exactly TICKET_HEADING outside a
     code fence - the test `ticket exists` uses, and the line
     strip_ticket_sections cuts from."""
-    return any(line == TICKET_HEADING for _, line in unfenced_lines(_body_lines(body)))
+    return section_count(body, TICKET_HEADING) > 0
 
 
 def strip_ticket_sections(body: str) -> str:
@@ -370,13 +361,17 @@ def ticket_exists(gh, parent: str) -> Optional[str]:
     return ticket_breakdown(gh, parent)[0]
 
 
-def ticket_edge_preconditions(gh, n: str, by: Sequence[int], parent: Optional[str] = None,
+def ticket_edge_preconditions(gh, n: str, by: Sequence[int], *, parent: Optional[str] = None,
                               listing: Optional[Sequence[SubIssue]] = None) -> None:
     """Dies, before any write, unless ticket <n> is a sub-issue, is open,
     and every <by> issue is its sibling - checked in that order, against
     one sub-issue listing of <n>'s parent. A caller holding that listing
     hands <parent> and <listing>, and no GitHub read is made; else two
-    are: <n>'s parent, then its listing. A closed blocker is allowed."""
+    are: <n>'s parent, then its listing. A closed blocker is allowed. The
+    pair is checked here: one without the other is a ValueError, raised
+    before any GitHub read."""
+    if (parent is None) != (listing is None):
+        raise ValueError("ticket_edge_preconditions takes parent and listing both or neither")
     no_ticket = "#%s is not a sub-issue, so it is no ticket of a breakdown" % n
     if listing is None:
         found = gh_or_die("read issue #%s's parent" % n, gh.issue_parent, int(n))
@@ -408,16 +403,15 @@ def ticket_edges_change(gh, verb: str, n: str, by_text: str, *, parent: Optional
     edges verified twice against the wanted set, and the `## Blocked by`
     rewrite. Either re-run is idempotent. A caller that already holds <n>'s
     parent and its sub-issue listing hands both, as <parent> and <listing>,
-    and the preconditions are checked against them; one without the other
-    is a ValueError, raised before any GitHub read."""
-    if (parent is None) != (listing is None):
-        raise ValueError("ticket_edges_change takes parent and listing both or neither")
+    and the preconditions are checked against them; ticket_edge_preconditions
+    checks the pair, and one without the other is its ValueError, raised
+    before any GitHub read."""
     if not plain_number(n):
         die("not a plain issue number: " + n)
     if not by_text:
         die("--by must be plain issue numbers, got nothing")
     by = issue_number_list("--by", by_text)
-    ticket_edge_preconditions(gh, n, by, parent, listing)
+    ticket_edge_preconditions(gh, n, by, parent=parent, listing=listing)
     before = ticket_blockers(gh, n)
     block = verb == "block"
     for b in by:

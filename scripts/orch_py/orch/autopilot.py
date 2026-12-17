@@ -55,8 +55,9 @@ from orch.gh import (CandidateRow, GhFailed, OpenPr, Pool, Unparsed, adapter_of,
                      gh_reason, label_listed, pools_parse)
 from orch.git import Git
 from orch.git_helpers import config_scope_read_or_die
-from orch.handoff import (autopilot_block_values, handoff_check, handoff_comment_missing,
-                          handoff_comment_post, handoff_required, recorded_issue)
+from orch.handoff import (AUTOPILOT_HEADING, autopilot_block_values, handoff_check,
+                          handoff_comment_missing, handoff_comment_post, handoff_required,
+                          recorded_issue)
 from orch.host import CLAUDE, host_detect, plugin_cmd
 from orch.issue_timeline import (timeline_answers, timeline_body, timeline_handoff,
                                  timeline_question, timeline_read_or_die, timeline_reentered,
@@ -298,7 +299,8 @@ def plan_number(ap: Autopilot, gh, root: str, key: str) -> int:
         handoff_comment_missing(issue, "01-plan")
     values = autopilot_block_values(timeline_body(entries, index), key)
     if len(values) != 1 or not is_positive_int(values[0]):
-        die("issue #%s's plan comment has no valid ## Autopilot %s line" % (issue, key))
+        die("issue #%s's plan comment has no valid %s %s line"
+            % (issue, AUTOPILOT_HEADING, key))
     return int(values[0])
 
 
@@ -1174,7 +1176,7 @@ def minimal_plan(ap: Autopilot) -> str:
     for heading in handoff_required("01-plan.md", flow_state_file(ap.root)):
         text += "%s\n\n%s\n\n" % (
             heading, MINIMAL_PLAN_DECISION if heading == "## Decisions" else "None")
-    return text + "## Autopilot\n\nRounds: %s\nBudget: %s\n" % (rounds, budget)
+    return text + "%s\n\nRounds: %s\nBudget: %s\n" % (AUTOPILOT_HEADING, rounds, budget)
 
 
 def post_minimal_plan(tick_run: TickRun, issue: str) -> None:
