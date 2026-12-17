@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.3.285
+
+The gh fake's own labelled-listing cut tests are one parametrized test, every plain gh fake in the suite is built by conftest's `fake(seed)`, and CONTRIBUTING's Develop section and the `seed` fixture no longer name gh fake layout tests that do not exist.
+
+The Review record's mid-redo fallback reads more plainly: its redo count is bound with a conditional expression, so it only ever holds a redo count or None. Its tests define the `state_reads` fixture above its first user and pin that an empty flow state handed over counts as no redo in progress, and redo's malformed-record refusal test states each row's budget in its own column. No change in behaviour.
+
 ## 7.3.284
 
 The hooks' entry-pattern helpers `entry_pattern` and `holds_entry_name` now refuse a bare string given as entry names with a `TypeError`, rather than reading it as one name per character and building a pattern that matches almost any prompt; `names_entry_point` is refused through `holds_entry_name`. The grilling hook's `trigger` and `orch_interview` getters are documented in the same words as the quick-implementation hook's `lift_trigger`, and the test conftest's `no_entry_pattern` fixture no longer shadows the file-level `refuse` helper.
