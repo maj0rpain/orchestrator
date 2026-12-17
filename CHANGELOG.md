@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.283
+
+The lens bench's `run` no longer reports a git that cannot start as a bench directory outside a git repo. Where git cannot start (status 127), it refuses with one line, `lens-bench.py: git could not be started (<reason>) - install git and put it on PATH`, the refusal orch.sh dies with, and passes none of git's stderr through. The refusal and its reason parse now live once, in the git adapter's `cannot_start_refusal`, which the checkout-root resolution and the lens bench both use; orch.sh's own death line is unchanged.
+
 ## 7.3.282
 
 The Bash guard's `$$`-pairing hook tests are tidied: the parametrized deny test is renamed to cover both its paired and its unpaired dollar runs, and the heredoc `$$(pkill x)` pass case is a row of the parametrized pass test rather than a one-case test of its own. No change in behaviour.
