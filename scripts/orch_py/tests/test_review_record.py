@@ -63,20 +63,6 @@ def test_review_terminal_answers_unreadable_for_a_review_directory_it_cannot_mak
     assert (terminal.word, terminal.detail, terminal.record) == ("unreadable", message, "")
 
 
-def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path,
-                                                                      state_reads):
-    root = tmp_path / "repo"
-    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
-    retired = record(root, 2, raw="## Terminal state\nstop - CI is red\n", under="pre-redo-1")
-
-    assert review_terminal(str(root), "2", "5") == ("stop", "CI is red", str(retired))
-    assert len(state_reads) == 1
-
-    flat = record(root, 2, raw="## Terminal state\nready\n")
-    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
-    assert len(state_reads) == 1
-
-
 @pytest.fixture
 def state_reads(monkeypatch):
     """The Review record module's own flow state reads, counted: a list
@@ -89,6 +75,20 @@ def state_reads(monkeypatch):
         return real(*args)
     monkeypatch.setattr(review_record, "flow_state_get_many", counted)
     return reads
+
+
+def test_the_terminal_record_is_the_flat_one_else_falls_back_mid_redo(tmp_path,
+                                                                      state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
+    retired = record(root, 2, raw="## Terminal state\nstop - CI is red\n", under="pre-redo-1")
+
+    assert review_terminal(str(root), "2", "5") == ("stop", "CI is red", str(retired))
+    assert len(state_reads) == 1
+
+    flat = record(root, 2, raw="## Terminal state\nready\n")
+    assert review_terminal(str(root), "2", "5") == ("ready", "", str(flat))
+    assert len(state_reads) == 1
 
 
 def test_a_state_handed_over_is_used_without_reading_flow_state(tmp_path, state_reads):
@@ -110,6 +110,16 @@ def test_a_failed_state_read_counts_as_no_redo_in_progress(tmp_path, state_reads
 
     assert review_terminal(str(root), "2", "5") == ("pending", "", str(flat))
     assert len(state_reads) == 1
+
+
+def test_an_empty_state_handed_over_counts_as_no_redo_in_progress(tmp_path, state_reads):
+    root = tmp_path / "repo"
+    hold_flow(root, slug="x", phase="review", issue=7, branch="orch/7-x-redo-1", redo_count=1)
+    record(root, 2, raw="## Terminal state\nready\n", under="pre-redo-1")
+    flat = root / ".orchestrator" / "review" / "iteration-02.md"
+
+    assert review_terminal(str(root), "2", "5", {}) == ("pending", "", str(flat))
+    assert state_reads == []
 
 
 def test_a_redo_is_midway_while_the_branch_is_its_count_s_redo_name():
