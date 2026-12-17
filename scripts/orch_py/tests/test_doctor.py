@@ -2025,7 +2025,7 @@ def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, t
     run = orch_doctor(capsys, seed, tmp_path, "--flow", git=git, env=flow_env(tmp_path))
 
     assert flow_lines(run)[-2:] == leftover(tmp_path)
-    assert "t13" not in run.out
+    assert "/elsewhere" not in run.out
     assert run.code == 1
 
 
