@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.275
+
+`orch.sh base show`, `base clear` and plain `base set` read the checkout's base setting once per run, after any write, and hand that one value to the base note and the active-flow note, rather than reading it again for each. Nothing they print, refuse or exit with changes (#5802).
+
 ## 7.3.274
 
 The Bash hook's command walker reads backtick backslash removal through clearer names, with no change in which commands it denies or passes. The escape function is now `_escape_at`, returning an `_Escape` record of the characters it takes, the code bash reads of them and whether the removal drops the backslash, with each outcome named at its return. The characters the removal drops a backslash before are named removal targets, the odd-backtick test has one spelling, the extra `_QUOTE_KINDS` constant is gone, and a `$` run is counted from the positions of the backslashes the removal dropped, recorded as they are read. Four new deny cases pin `$` runs built from several dropped backslashes and the escape outcomes no case reached.
