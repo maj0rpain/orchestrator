@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.253
+
+A doctor run now reads each local answer once: each side checkout's git pointer, the local default-branch fallback, the base setting, origin's URL and each command's PATH lookup are each asked once per run, where some were asked two or three times. The checkout scan now carries each side checkout's marker issue, so `side-checkout list` and the autopilot side-checkout lookup no longer re-read the marker. The repo pin keeps the origin URL it read, and doctor's origin check reads it from the pin. Every Doctor memo is now made one way, with `functools.cache`, and the module docstring lists every kept answer. Doctor's report and exit code are unchanged.
+
 ## 7.3.252
 
 The Bash hook's command walker now reads the quoting inside backtick text the way bash reads it after its backslash removal: a backslash before `$` or `\`, and before `"` in backticks inside double quotes, is dropped before the inner command's quoting is read. So a `pgrep` or `pkill` that bash runs after backtick text such as `` x=`printf \$'it\'s'` `` is now denied, where it was hidden before, and a `pkill` inside an ANSI-C span that `` `echo \$'...'` `` opens is no longer a false deny. `$(` frames, a heredoc body's backtick `\"` and a `` \` `` keep their reading. In the same module, each text frame kind's properties are now lookups by kind, the quote opener characters have their own constant, one odd-run helper serves the ANSI-C opener and the line continuation check, and the heredoc record's always-zero frame depth is gone, with no change in behaviour.
