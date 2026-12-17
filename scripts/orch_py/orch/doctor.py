@@ -63,8 +63,7 @@ from orch.phases import PHASES, handoffs_due, phases_from
 from orch.planning_allowlist import dirty_outside_allowlist
 from orch.repo import REPO_CAUSE, REPO_MISSING, RepoPin, owner_name
 from orch.review_record import review_budget_fallback, review_terminal
-from orch.side_checkout import (FINISHED, UNREAD, side_checkout_finished,
-                                side_checkout_marker_issue, verdict_reads)
+from orch.side_checkout import FINISHED, UNREAD, side_checkout_finished, verdict_reads
 from orch.standards import standards_resolution
 from orch.standing import (claims_read, host_id, label_verdict, live_phase, phase_label,
                            redo_phase, Standing, standing_read)
@@ -1108,7 +1107,8 @@ def check_autopilot_side_flows(d: Doctor) -> None:
     """check_flow_autopilot_label's check for each autopilot flow living in
     a side checkout other than this one: the watcher makes those, so a plain
     doctor in the main checkout is where a label that disagrees with a side
-    checkout's recorded phase is seen. One whose marker records no issue,
+    checkout's recorded phase is seen, its issue the one the checkout scan
+    read from its marker. One whose marker records no issue,
     with no flow, or whose state file is not exactly one JSON object is
     passed over, and so is one whose issue cannot be read."""
     found = d.checkouts()
@@ -1116,7 +1116,7 @@ def check_autopilot_side_flows(d: Doctor) -> None:
     for checkout in found or ():
         if checkout.kind != "side" or checkout.path == here:
             continue
-        issue = side_checkout_marker_issue(d.git, checkout.path)
+        issue = checkout.issue
         if issue is None:
             continue
         state = flow_state_get_many(flow_state_file(checkout.path), ("phase",))

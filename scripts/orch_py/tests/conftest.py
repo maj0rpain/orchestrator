@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import ast
 import atexit
+import builtins
 import calendar
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -1255,6 +1258,22 @@ def linked_worktree(tmp_path, path, marker=None):
     path.mkdir(parents=True)
     (path / ".git").write_text("gitdir: %s\n" % gitdir)
     return str(path)
+
+
+def opens_tally(monkeypatch):
+    """A Counter of the files opened from here on, by path, as open and
+    io.open are called."""
+    tally = Counter()
+    real_open = io.open
+
+    def counted(file, *args, **kwargs):
+        if isinstance(file, (str, os.PathLike)):
+            tally[os.fspath(file)] += 1
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counted)
+    monkeypatch.setattr(io, "open", counted)
+    return tally
 
 
 class SideCheckouts:

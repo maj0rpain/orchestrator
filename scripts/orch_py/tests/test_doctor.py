@@ -6,8 +6,6 @@ checkout a FakeGit - or, for a handed checkout read from another repository's
 directory, a real one - and GitHub the gh fake on its store."""
 from __future__ import annotations
 
-import builtins
-import io
 import os
 import platform
 import re
@@ -21,7 +19,8 @@ import pytest
 
 from conftest import (GH_502, SideCheckouts, VerdictReadCounting, comments_answer, died_of,
                       exclude_orchestrator, git_repo, hold_flow, labels_doc, linked_worktree,
-                      record, run_git, sha_of, unreadable, write, write_files, write_labels_doc)
+                      opens_tally, record, run_git, sha_of, unreadable, write, write_files,
+                      write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -2654,22 +2653,6 @@ class CountingGit:
         return counted
 
 
-def opens_tally(monkeypatch):
-    """A Counter of the files opened from here on, by path, as open and
-    io.open are called."""
-    tally = Counter()
-    real_open = io.open
-
-    def counted(file, *args, **kwargs):
-        if isinstance(file, (str, os.PathLike)):
-            tally[os.fspath(file)] += 1
-        return real_open(file, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "open", counted)
-    monkeypatch.setattr(io, "open", counted)
-    return tally
-
-
 def plain_worktree_calls(capsys, seed, tmp_path, n):
     """The FakeGit calls doctor --env makes in a clone with <n> plain
     worktrees beside its checkout, their git pointers under tmp_path."""
@@ -2694,14 +2677,15 @@ def test_five_plain_worktrees_cost_doctor_as_many_git_calls_as_two(capsys, seed,
 
 
 def every_kind_of_worktree(tmp_path):
-    """checkout_git's checkout beside a side checkout, ticket worktree 12
-    and two hand-made worktrees: its SideCheckouts, and each hand-made
-    worktree's git pointer."""
+    """checkout_git's checkout beside two side checkouts (one recording
+    issue 20, one no issue), ticket worktree 12 and two hand-made
+    worktrees: its SideCheckouts, and each side and hand-made worktree's
+    git pointer."""
     sides = SideCheckouts(tmp_path, checkout_git(tmp_path))
-    sides.add("dside", "quick/20-dside")
+    pointers = [os.path.join(sides.add("dside", "quick/20-dside", marker="20\n"), ".git"),
+                os.path.join(sides.add("eside", "eside", marker=""), ".git")]
     sides.worktrees.append(
         Worktree(str(tmp_path / ".orchestrator" / "worktrees" / "t12"), "main--t12"))
-    pointers = []
     for name in ("w0", "w1"):
         path = linked_worktree(tmp_path, tmp_path / "plain" / name)
         sides.worktrees.append(Worktree(path, "pw-" + name))
@@ -2719,7 +2703,7 @@ def test_a_bare_run_lists_the_worktrees_once_and_classifies_each_checkout_once(
     orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
 
     assert (counting.by_method["worktree_list"], counting.by_method["main_checkout"]) == (1, 0)
-    assert [opened[pointer] for pointer in pointers] == [1, 1]
+    assert [opened[pointer] for pointer in pointers] == [1, 1, 1, 1]
 
 
 def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_reference(
@@ -2736,7 +2720,7 @@ def test_a_flow_run_lists_the_worktrees_once_and_reads_no_pointer_labels_doc_or_
                 env=flow_env(tmp_path, JUNIE_EXTENSION_ROOT="/j"), plugin=plugin)
 
     assert counting.by_method["worktree_list"] == 1
-    assert [opened[pointer] for pointer in pointers] == [0, 0]
+    assert [opened[pointer] for pointer in pointers] == [0, 0, 0, 0]
     assert (opened[str(tmp_path / "docs" / "agents" / "triage-labels.md")],
             opened[os.path.join(plugin, "docs", "host-capabilities.md")]) == (0, 0)
 
