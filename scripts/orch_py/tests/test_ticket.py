@@ -486,6 +486,20 @@ def test_a_retire_github_fails_dies_naming_the_step(seed, capsys, retiring, oper
         1, "", "orch: %s\n" % message)
 
 
+def test_a_retire_handed_the_listing_lists_nothing_and_retires_every_ticket_in_it(
+        seed, retiring):
+    seed.fail("adapter_sub_issues", GH_502)
+    handed = [SubIssue(20, "OPEN", 0, ""), SubIssue(21, "CLOSED", 0, "completed"),
+              SubIssue(22, "CLOSED", 0, "not planned")]
+
+    ticket_retire(fake(seed), "14", str(retiring), listing=handed)
+
+    assert (seed.state_of(20), seed.reason_of(20)) == ("CLOSED", "not planned")
+    assert seed.comments_of(21) == [RETIRED + "\n"]
+    assert seed.sub_issues_of(14) == []
+    assert seed.body_of(14) == "# Spec\n\nBody.\n"
+
+
 # --- ticket reset -----------------------------------------------------------------------
 
 

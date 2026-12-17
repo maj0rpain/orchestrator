@@ -498,14 +498,17 @@ RETIRED_BY_REDO = ("This ticket was retired by an orchestrator redo: its spec, #
                    " redone and will be broken down into tickets again.")
 
 
-def ticket_retire(gh, parent: str, root: str) -> None:
+def ticket_retire(gh, parent: str, root: str, *,
+                  listing: Optional[Sequence[SubIssue]] = None) -> None:
     """`ticket retire <parent>`: every sub-issue of <parent> closed as not
     planned with the retirement comment, a closed one commented on unless it
     carries either wording, its saved report dropped and it unlinked; then the
     parent's own saved report dropped, every `## Ticket` section cut from its
-    body and its breakdown save point removed. A breakdown already retired
-    writes nothing. Any GitHub failure dies."""
-    subs = ticket_sub_issues(gh, parent)
+    body and its breakdown save point removed. A caller holding <parent>'s
+    sub-issue listing hands it in as <listing>, and no listing is read; else
+    the retire reads its own. A breakdown already retired writes nothing. Any
+    GitHub failure dies."""
+    subs = ticket_sub_issues(gh, parent) if listing is None else listing
     parent = canonical_number(parent)
     message, old_message = RETIRED % parent, RETIRED_BY_REDO % parent
     for row in subs:

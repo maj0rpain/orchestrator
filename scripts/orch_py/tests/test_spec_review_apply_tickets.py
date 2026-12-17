@@ -577,6 +577,64 @@ def test_an_edge_run_lists_the_sub_issues_once_and_reads_no_edge_precondition(ro
     assert read_raw(str(d / "applied.log")) == WRITES
 
 
+RETIRE_WRITES = ("the body of issue #14\nthe retire of #14's ticket breakdown\n"
+                 "the changelog comment on issue #14\n")
+
+
+def retired(seed):
+    """#14's breakdown retired: no ticket linked, #20 and #21 closed as not
+    planned."""
+    return (seed.sub_issues_of(14), [(seed.state_of(n), seed.reason_of(n)) for n in (20, 21)]) == (
+        [], [("CLOSED", "not planned")] * 2)
+
+
+@pytest.mark.parametrize("how", ["retire", "recommended"])
+def test_a_retire_run_lists_the_sub_issues_once(root, seed, how):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    if how == "recommended":
+        edit(d / "tickets.md", "@@ recommend apply", "@@ recommend retire")
+    seed.fail_after("adapter_sub_issues", 1)
+
+    assert apply(root, seed, d, "recommended", "--tickets", how) == 0
+    assert retired(seed)
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+
+
+def test_a_collapsed_retire_run_lists_once_and_cuts_the_ticket_section(root, seed):
+    d = collapsed_dir(root, seed)
+    seed.fail_after("adapter_sub_issues", 1)
+
+    assert apply(root, seed, d, "recommended", "--tickets", "retire") == 0
+    assert seed.body_of(14) == CLEAN
+
+
+def test_a_resume_whose_retire_was_pending_lists_the_sub_issues_once(root, seed):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    seed.fail("adapter_issue_body_edit")
+    assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
+    seed.unfail()
+    seed.fail_after("adapter_sub_issues", 1)
+
+    assert resume(root, seed, d) == 0
+    assert retired(seed)
+    assert read_raw(str(d / "applied.log")) == RETIRE_WRITES
+
+
+def test_a_resume_after_a_retire_died_part_way_lists_once_and_retires_the_rest(root, seed):
+    d = tickets_dir(root, seed)
+    fetch(d)
+    seed.fail_after("adapter_issue_close", 1)
+    assert apply(root, seed, d, "recommended", "--tickets", "retire") == 1
+    seed.unfail()
+    assert seed.sub_issues_of(14) == [21, 22]
+    seed.fail_after("adapter_sub_issues", 1)
+
+    assert resume(root, seed, d) == 0
+    assert retired(seed)
+
+
 def test_tickets_follow_with_no_listing_lists_once_and_refuses_an_item_naming_no_sub_issue(
         root, seed, capsys):
     d = tickets_dir(root, seed, tickets="@@ recommend apply\n@@ item 1 block 20 by 21 apply\n"
