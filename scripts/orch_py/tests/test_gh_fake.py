@@ -15,7 +15,7 @@ def test_a_lagged_single_record_read_seeded_no_stale_answer_is_unparsed(seed):
     seed.lag("adapter_issue_title_labels", 1)
 
     with pytest.raises(Unparsed) as failed:
-        FakeGh(seed.store, {}).issue_title_labels(162)
+        fake(seed).issue_title_labels(162)
     assert failed.value.stderr == "gh answered a listing that does not parse"
 
 
@@ -26,21 +26,16 @@ def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
         fake(seed).issue_open_blockers(163)
 
 
-def test_a_labelled_listing_is_cut_at_the_search_cap_below_the_list_limit(seed, monkeypatch):
-    monkeypatch.setattr("orch.gh.ISSUE_SEARCH_CAP", 2)
+@pytest.mark.parametrize("cap, limit", [(2, "5"), (None, "2")],
+                         ids=["search-cap-cuts", "list-limit-cuts"])
+def test_a_labelled_listing_is_cut_at_the_lower_of_the_search_cap_and_the_list_limit(
+        seed, monkeypatch, cap, limit):
+    if cap is not None:
+        monkeypatch.setattr("orch.gh.ISSUE_SEARCH_CAP", cap)
     for n in (162, 163, 164):
         seed.issue(n, "open", "ready-for-agent")
 
-    rows = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "5"}).issues_labelled_rows(
-        "ready-for-agent")
-    assert [row.number for row in rows] == [162, 163]
-
-
-def test_a_labelled_listing_is_cut_at_the_list_limit_below_the_search_cap(seed):
-    for n in (162, 163, 164):
-        seed.issue(n, "open", "ready-for-agent")
-
-    rows = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": "2"}).issues_labelled_rows(
+    rows = FakeGh(seed.store, {"ORCH_ISSUE_LIST_LIMIT": limit}).issues_labelled_rows(
         "ready-for-agent")
     assert [row.number for row in rows] == [162, 163]
 
