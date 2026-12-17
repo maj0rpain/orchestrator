@@ -161,16 +161,16 @@ def run(
     git = Git() if git is None else git
     raw_slug, issue = parse_args(argv)
     slug = normalize_slug(raw_slug)
-    checkout = git.at(root)
+    root_git = git.at(root)
     # A busy checkout - a flow mid-pipeline, or a branch the plugin made with
     # no PR yet, as a quick implementation still running here leaves -
     # refuses with exit 3. Dirty paths are not a busy signal here: they get
     # the planning-allowlist check's own exit-1 refusal after it, so a stray
     # edit is not taken into a side checkout. A done flow does not hold the
     # checkout: init archives it below and proceeds.
-    refuse_busy_checkout(checkout, root, env, "flow", "branch")
-    require_clean_outside_allowlist(checkout, root)
-    adapters = LookupAdapters.of(gh, checkout, env, pin)
+    refuse_busy_checkout(root_git, root, env, "flow", "branch")
+    require_clean_outside_allowlist(root_git, root)
+    adapters = LookupAdapters.of(gh, root_git, env, pin)
     # Adoption is validated before anything is written, and before a done
     # flow is archived, so a bad --issue leaves it untouched and re-runnable.
     if issue:
@@ -190,9 +190,9 @@ def run(
     state_file = flow_state_file(root)
     archive_note = ""
     if os.path.isfile(state_file):
-        archive_note = archive_flow(checkout, root, root, clock)
+        archive_note = archive_flow(root_git, root, root, clock)
     make_folders(handoff_dir(root), os.path.join(root, ORCH_DIR_NAME, "review"))
-    exclude_orch_dirs(checkout)
+    exclude_orch_dirs(root_git)
     if not flow_state_create(state_file, seed):
         die("could not write %s/state.json" % ORCH_DIR_NAME)
     if archive_note:

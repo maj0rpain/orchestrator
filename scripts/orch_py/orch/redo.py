@@ -263,14 +263,14 @@ def run(
     env = os.environ if env is None else env
     git = Git() if git is None else git
     op = argv[0] if argv else ""
-    checkout = git.at(root)
+    root_git = git.at(root)
     # The gh adapter, made at the first GitHub call, on a repo pin resolved
     # once.
-    gh_of = adapter_of(gh, env, RepoPin(env, checkout))
+    gh_of = adapter_of(gh, env, RepoPin(env, root_git))
     if op == "review":
-        review(argv[1:], root, checkout, gh_of, env, clock)
+        review(argv[1:], root, root_git, gh_of, env, clock)
     elif op == "spec":
-        spec(argv[1:], root, checkout, gh_of, env, clock)
+        spec(argv[1:], root, root_git, gh_of, env, clock)
     else:
         die("unknown redo op: %s (want %s)" % (op or "<none>", OPS))
     return 0

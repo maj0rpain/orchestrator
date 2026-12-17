@@ -549,6 +549,7 @@ import os
 import subprocess
 import sys
 import time
+import unittest
 
 import pytest
 
@@ -571,6 +572,9 @@ _last_line = {}
 _used_subprocess = False
 _used_py_subprocess = False
 _failed_items = []
+# pytest reports a unittest.SkipTest raised in a plain test body as a skip,
+# but the call wrapper's outcome still holds the raw unittest.SkipTest.
+_SKIP_EXCEPTIONS = (pytest.skip.Exception, unittest.SkipTest)
 
 _orig_popen_init = subprocess.Popen.__init__
 
@@ -744,10 +748,6 @@ def pytest_sessionstart(session):
 def pytest_runtest_logreport(report):
     if report.failed:
         _failed_items.append(report.nodeid)
-    # A call that stopped at a real skip ran none of its assertions, so the
-    # lines it ran first are no measurement; an xfail's body did run.
-    if report.when == "call" and report.skipped and not hasattr(report, "wasxfail"):
-        _results.pop(report.nodeid, None)
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -802,22 +802,29 @@ def pytest_runtest_call(item):
     if not USE_MONITORING:
         sys.settrace(_trace_fn)
     try:
-        yield
+        outcome = yield
     finally:
         if not USE_MONITORING:
             sys.settrace(None)
         dt_ms = (time.perf_counter() - t0) * 1000.0
         _active = False
-        _results[item.nodeid] = {
-            "prod_lines": sorted(_prod_lines | s_pl),
-            "prod_arcs": sorted(_prod_arcs | s_pa),
-            "call_prod_lines": len(_prod_lines),
-            "fake_lines": sorted(_fake_lines | s_fl),
-            "helper_lines": sorted(_helper_lines | s_hl),
-            "used_subprocess": _used_subprocess or s_subp,
-            "used_py_subprocess": _used_py_subprocess or s_pysubp,
-            "duration_ms": round(dt_ms + s_ms, 2),
-        }
+    # A call that stopped at a real skip ran none of its assertions, so the
+    # lines it ran first are no measurement. An xfail's body did run, and
+    # any xfail ends in no skip exception - a marker xfail in its body's own
+    # exception, or none when it passes, and pytest.xfail() in XFailed, which
+    # subclasses Failed - so it is recorded.
+    if outcome.excinfo is not None and issubclass(outcome.excinfo[0], _SKIP_EXCEPTIONS):
+        return
+    _results[item.nodeid] = {
+        "prod_lines": sorted(_prod_lines | s_pl),
+        "prod_arcs": sorted(_prod_arcs | s_pa),
+        "call_prod_lines": len(_prod_lines),
+        "fake_lines": sorted(_fake_lines | s_fl),
+        "helper_lines": sorted(_helper_lines | s_hl),
+        "used_subprocess": _used_subprocess or s_subp,
+        "used_py_subprocess": _used_py_subprocess or s_pysubp,
+        "duration_ms": round(dt_ms + s_ms, 2),
+    }
 
 
 def pytest_sessionfinish(session, exitstatus):
@@ -1163,7 +1170,7 @@ def score_tests(static_records, dynamic_items, min_score=40):
             if func_redundant_sessions[key]:
                 reasons.append("redundant_sessions")
                 score += 40
-            if not unmeasured and not pl and not py_subp and not rec["uses_mod_fixture"]:
+            if func_measured[key] and not pl and not py_subp and not rec["uses_mod_fixture"]:
                 if fl:
                     reasons.append("fake_only_coverage")
                     score += 45

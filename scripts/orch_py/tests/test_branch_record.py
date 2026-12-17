@@ -11,7 +11,7 @@ from orch.branch_record import (BranchRecord, branch_issue_of, branch_record, br
                                 branch_records)
 from orch.git import FakeGit
 
-from conftest import VerdictReadCounting, died_of
+from conftest import ReadCountingGit, died_of
 
 B = "orch/12-foo"
 
@@ -41,11 +41,14 @@ def test_a_branch_is_retired_only_when_its_record_says_true(value, retired):
     assert branch_record(recording(retired=value), B).retired is retired
 
 
-def test_a_config_that_cannot_be_read_dies_rather_than_read_as_an_empty_record(capsys):
+@pytest.mark.parametrize("read, args", [(branch_record, (B,)), (branch_records, ())],
+                         ids=["one-record", "every-record"])
+def test_a_config_that_cannot_be_read_dies_rather_than_read_as_an_empty_record(capsys, read,
+                                                                                args):
     git = FakeGit(local_config=[("branch.%s.orchestrator-base" % B, "main")],
                   config_read_fails=["local"])
 
-    assert died_of(capsys, lambda: branch_record(git, B)) == (
+    assert died_of(capsys, lambda: read(git, *args)) == (
         1, "", "orch: cannot read local git config\n")
 
 
@@ -68,7 +71,7 @@ def test_every_branch_s_record_comes_from_one_read_and_matches_its_own_read():
                ("branch.%s.orchestrator-pr" % B, "41"),
                ("branch.%s.orchestrator-ticket-parent" % other, B),
                ("branch.%s.orchestrator-retired" % other, "true")]
-    git = VerdictReadCounting(local_config=entries)
+    git = ReadCountingGit(local_config=entries)
 
     records = branch_records(git)
     picked = [records.of(name) for name in (B, other, "unrecorded")]
@@ -78,14 +81,6 @@ def test_every_branch_s_record_comes_from_one_read_and_matches_its_own_read():
                                     BranchRecord("unrecorded")], 1)
     assert picked == [branch_record(FakeGit(local_config=entries), name)
                       for name in (B, other, "unrecorded")]
-
-
-def test_a_read_of_every_record_dies_where_the_config_cannot_be_read(capsys):
-    git = FakeGit(local_config=[("branch.%s.orchestrator-base" % B, "main")],
-                  config_read_fails=["local"])
-
-    assert died_of(capsys, lambda: branch_records(git)) == (
-        1, "", "orch: cannot read local git config\n")
 
 
 # --- the write -------------------------------------------------------------------------
