@@ -1,5 +1,36 @@
 # Changelog
 
+## 7.3.257
+
+Internal tidy of the gh adapter's issue listings and their test fake, with no change in behaviour: one `effective_issue_list_limit` helper now gives the lesser of the issue-list limit and GitHub's search cap to the limit warning, both paged GraphQL listings and the fake's labelled-open listing, and both paged listings run through one private helper with their argv and warnings unchanged. `FakeGh.pr_comments` now lags as `FakeGh.issue_comments` does, so PR-comment test cases plant their answer through the fake store's lag and the per-test `PlantedPrComments` subclass is gone. The fake has its own test module, which pins its labelled-open cut, its PR comments lag and its open-blockers read failing on an issue the store does not hold, as gh does.
+
+## 7.3.256
+
+The side-checkout teardown site now gives only the refusal's error as its second return item - empty when the checkout is removed or git refuses the removal - so prune and the `remove` path's relayed `die` name it `error`; the archive output is still printed and no longer returned. `side_checkout_remove_worktree`'s docstring now claims only git's removal refusal and its remedy, and names the callers that word the teardown's other refusals. A `SideCheckoutRun.of` constructor builds every side-checkout run - autopilot's sweep and add, the side-checkout noun's add and prune - taking the environment once. No message or exit status of `side-checkout prune`, `remove`, `archive`, `/orchestrator:finish` or the autopilot sweep changes.
+
+## 7.3.255
+
+A `spec-review apply` run whose ticket answer retires the breakdown now lists the spec issue's sub-issues once: the retire is handed the listing the run already read, on a first run and on a resumed one, where before it listed them again. `ticket retire <parent>` and redo's retire keep reading their own listing. In the same module, the autopilot run kind's local is named `autopilot_run`, one helper owns the `<option> needs a value` refusal for the apply's options and `--resume --round`, and the run mode is passed by keyword, with no change in behaviour.
+
+## 7.3.254
+
+Bind git adapters at a checkout root the same way everywhere (#5702)
+
+The default-branch lookup's adapter carrier, `LookupAdapters`, gets a
+rebind method, `at(root)`, which returns a fresh carrier bound at `root`
+that keeps the handed gh adapter and repo pin. The branch and pr nouns'
+`_Run.bound` call it in place of rebuilding the carrier themselves, so the
+pr noun's merged-PR backstop can no longer drop a handed gh on rebinding
+(#5671). The discard sequence reads a merge in progress through the
+`merge_in_progress` wrapper, as it reads a rebase in progress (#5670), and
+locals holding a bound git adapter are named `<place>_git` - `root_git`,
+`path_git`, `main_git`, `worktree_git` - instead of `checkout`, `main` or
+`worktree` (#5672). No behaviour changes.
+
+## 7.3.253
+
+A doctor run now reads each local answer once: each side checkout's git pointer, the local default-branch fallback, the base setting, origin's URL and each command's PATH lookup are each asked once per run, where some were asked two or three times. The checkout scan now carries each side checkout's marker issue, so `side-checkout list` and the autopilot side-checkout lookup no longer re-read the marker. The repo pin keeps the origin URL it read, and doctor's origin check reads it from the pin. Every Doctor memo is now made one way, with `functools.cache`, and the module docstring lists every kept answer. Doctor's report and exit code are unchanged.
+
 ## 7.3.252
 
 The Bash hook's command walker now reads the quoting inside backtick text the way bash reads it after its backslash removal: a backslash before `$` or `\`, and before `"` in backticks inside double quotes, is dropped before the inner command's quoting is read. So a `pgrep` or `pkill` that bash runs after backtick text such as `` x=`printf \$'it\'s'` `` is now denied, where it was hidden before, and a `pkill` inside an ANSI-C span that `` `echo \$'...'` `` opens is no longer a false deny. `$(` frames, a heredoc body's backtick `\"` and a `` \` `` keep their reading. In the same module, each text frame kind's properties are now lookups by kind, the quote opener characters have their own constant, one odd-run helper serves the ANSI-C opener and the line continuation check, and the heredoc record's always-zero frame depth is gone, with no change in behaviour.

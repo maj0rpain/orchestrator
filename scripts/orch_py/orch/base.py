@@ -59,13 +59,19 @@ class LookupAdapters:
     git adapter <git> and the repo pin <pin>. The carrier is the lookup's
     memo too: through kept_default it keeps the DefaultBranch its first
     default_branch call answered, empty when made, and every later call on
-    it answers that."""
+    it answers that. It also records what at() rebinds it from: the
+    environment, and the gh adapter and repo pin a test handed in - None and
+    None under an empty environment from the bare constructor, what was
+    handed from of()."""
 
     def __init__(self, gh_of: Callable[[], Any], git, pin) -> None:
         self._gh_of = gh_of
         self.git = git
         self.pin = pin
         self._default: Optional[DefaultBranch] = None
+        self._env: Mapping[str, str] = {}
+        self._handed_gh: Any = None
+        self._handed_pin: Any = None
 
     @classmethod
     def of(cls, gh, git, env: Mapping[str, str], pin=None) -> "LookupAdapters":
@@ -73,8 +79,20 @@ class LookupAdapters:
         else one made from <env> at the first gh() call (adapter_of); the git
         adapter <git>; the repo pin <pin>, else one on <git>'s origin under
         <env>."""
-        pin = RepoPin(env, git) if pin is None else pin
-        return cls(adapter_of(gh, env, pin), git, pin)
+        made_pin = RepoPin(env, git) if pin is None else pin
+        adapters = cls(adapter_of(gh, env, made_pin), git, made_pin)
+        adapters._env = env
+        adapters._handed_gh = gh
+        adapters._handed_pin = pin
+        return adapters
+
+    def at(self, root: str) -> "LookupAdapters":
+        """This carrier rebound at the checkout root <root>: a fresh one, its
+        memo empty, made by of() from the gh adapter and repo pin this one was
+        handed, its git adapter bound at <root> and its environment - so a pin
+        not handed is a new one on the bound adapter."""
+        root_git = self.git.at(root)
+        return LookupAdapters.of(self._handed_gh, root_git, self._env, self._handed_pin)
 
     def gh(self) -> Any:
         """The gh adapter, as the memoised maker answers it: made at the
@@ -132,11 +150,12 @@ def base_setting(git) -> str:
     return config_value_or_die(git, "orchestrator.base") or ""
 
 
-def base_in_effect(git, default: Callable[[], str]) -> str:
-    """The base branch in effect now: the base setting, else the default
-    branch the callable <default> answers, asked only when the setting is
-    unset. The one home of that rule."""
-    return base_setting(git) or default()
+def base_in_effect(setting: Callable[[], str], default: Callable[[], str]) -> str:
+    """The base branch in effect now: the base setting the callable
+    <setting> answers, else the default branch the callable <default>
+    answers, asked only when the setting is unset. The one home of that
+    rule."""
+    return setting() or default()
 
 
 def base_branch_into(adapters: LookupAdapters) -> str:
@@ -145,7 +164,7 @@ def base_branch_into(adapters: LookupAdapters) -> str:
     gh adapter made only when the base setting is unset. Dies where git
     cannot read the config (base_setting); a failed default-branch read
     falls through to its fallback, never failing."""
-    return base_in_effect(adapters.git, lambda: default_branch(adapters).name)
+    return base_in_effect(lambda: base_setting(adapters.git), lambda: default_branch(adapters).name)
 
 
 def base_of_record(record: BranchRecord, in_effect: Callable[[], str]) -> str:
@@ -228,7 +247,7 @@ def base_note(git, default: Callable[[], str]) -> None:
     the config it dies instead, so `base set` and `base clear` keep their
     write and then refuse."""
     source = "set" if base_setting(git) else "default"
-    stdout_write("%s (%s)\n" % (base_in_effect(git, default), source))
+    stdout_write("%s (%s)\n" % (base_in_effect(lambda: base_setting(git), default), source))
 
 
 SET_USAGE = "usage: orch.sh base set <branch> [--flow]"
@@ -279,7 +298,7 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     if state["phase"] != "done":
         # The flow base fallback, over the run's one default-branch read.
         kept = state["base"] or found.name
-        if kept != base_in_effect(git, lambda: found.name):
+        if kept != base_in_effect(lambda: base_setting(git), lambda: found.name):
             stdout_write("note: the active flow %s keeps its own base branch: %s\n"
                          % (state["slug"], kept))
     return 0

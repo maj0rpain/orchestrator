@@ -11,6 +11,7 @@ user-set OWNER/REPO GH_REPO keeps the user's own GH_HOST, set or unset.
 """
 from __future__ import annotations
 
+import functools
 import os
 import subprocess
 from typing import Callable, Dict, List, Mapping, NamedTuple, Optional
@@ -117,8 +118,8 @@ def repo_from_url(url: str, lookup: Callable[[str], str] = ssh_host) -> Optional
 
 class RepoPin:
     """Resolves the repo once and memoises the answer, a failed resolution
-    too. <git> is the git adapter the origin is read through; <ssh_lookup>
-    translates an SSH form's host."""
+    too, and keeps origin's URL it read. <git> is the git adapter the origin
+    is read through; <ssh_lookup> translates an SSH form's host."""
 
     def __init__(
         self,
@@ -129,6 +130,9 @@ class RepoPin:
         self.env = env
         self.git = git
         self.ssh_lookup = ssh_lookup
+        # Origin's URL, None for no origin: read through <git> at most once,
+        # by the resolve or by a caller such as doctor's origin check.
+        self.origin_url = functools.cache(git.origin_url)
         self._resolved = False
         self._repo: Optional[Repo] = None
 
@@ -142,7 +146,7 @@ class RepoPin:
         preset = self.env.get("GH_REPO", "")
         if preset:
             return Repo(preset, "GH_REPO", repo_host(preset))
-        url = self.git.origin_url()
+        url = self.origin_url()
         if url is None:
             return None
         name = repo_from_url(url, self.ssh_lookup)

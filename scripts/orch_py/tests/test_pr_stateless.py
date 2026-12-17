@@ -7,14 +7,13 @@ the verbs that list the branch's PRs, and one case of each verb run once
 more under ORCH_AUTOPILOT=1 (release's cases in full)."""
 from __future__ import annotations
 
-import functools
 import os
 import tempfile
 
 import pytest
 
-from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, PlantedPrComments,
-                      comments_answer, orch_pr, snapshot)
+from conftest import (CLAUDE, GH_502, GITHUB_ORIGIN, CountingGh, comments_answer, orch_pr,
+                      snapshot)
 from orch.common import read_raw
 from orch.gh import json_rows, open_pr_body
 from orch.gh_fake import FakeGh
@@ -388,25 +387,26 @@ def test_comments_writes_the_trusted_comments_in_issue_comments_format(
         "<!-- comment @bot 2026-10-02T10:00:00Z -->\nLGTM\n")
 
 
-@pytest.mark.parametrize("fail, gh_class, line", [
-    (("adapter_prs_open", GH_502), FakeGh,
+@pytest.mark.parametrize("fail, lag, line", [
+    (("adapter_prs_open", GH_502), None,
      "gh could not list the open PRs from quick/12-foo: HTTP 502: Bad Gateway"),
-    (("adapter_pr_comments", GH_502), FakeGh,
+    (("adapter_pr_comments", GH_502), None,
      "gh could not read the comments of PR #57: HTTP 502: Bad Gateway"),
-    (None, functools.partial(PlantedPrComments, answer='{"comments": 3}'),
+    (None, '{"comments": 3}',
      "could not read the comments of PR #57: its comments did not parse"),
-    (None, functools.partial(PlantedPrComments, answer=comments_answer("Fine.", 5)),
+    (None, comments_answer("Fine.", 5),
      "could not read the comments of PR #57: its comments did not parse"),
 ], ids=["listing failed", "comments failed", "comments unparsed", "a body no text"])
 def test_comments_exits_2_when_github_cannot_be_read_leaving_the_file(
-        root, seed, capsys, pr_comments, fail, gh_class, line):
+        root, seed, capsys, pr_comments, fail, lag, line):
     seed.pr(57, "open", QUICK, "main")
     if fail:
         seed.fail(*fail)
+    if lag:
+        seed.lag("adapter_pr_comments", 1, lag)
     git = checkout_git(root, QUICK)
-    gh = gh_class(seed.store, CLAUDE, pin=RepoPin(CLAUDE, git), sleep=lambda _: None)
 
-    assert orch_pr(seed, git, "comments", str(pr_comments), gh=gh) == 2
+    assert orch_pr(seed, git, "comments", str(pr_comments)) == 2
     assert capsys.readouterr() == ("", "orch: %s\n" % line)
     assert pr_comments.read_text() == "known content\n"
 
