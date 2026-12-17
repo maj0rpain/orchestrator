@@ -294,8 +294,9 @@ def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
     (the directory the command ran in, read before the removal) was inside
     <path>, tells the human to close the session. It words git's removal
     refusal alone: the first line of git's stderr, with its remedy - commit
-    or discard the changes, then remove the side checkout by hand - and dies
-    with it under the `die` <policy>; under `warn` it warns and gives False.
+    or discard the changes, then run orch.sh side-checkout remove <name> -
+    and dies with it under the `die` <policy>; under `warn` it warns and
+    gives False.
     The teardown's other refusals, raised before this removal, are worded
     by side_checkout_archive_and_remove's callers: side_checkout_prune's
     `could not archive the flow in` and `could not remove side checkout ...
@@ -330,9 +331,11 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     refused with nothing removed, the worktree standing whatever the policy
     - the archive failed (partway, the entries it moved stay archived; see
     archive_flow), or ticket worktrees are left under a checkout holding no
-    flow, or the worktree list could not be read. The refusal's error is
-    the one printed on status 2, and "" on 0 and 1. A made archive is noted
-    here, before the removal, and never returned."""
+    flow, or the worktree list could not be read. The refusal's error, on
+    status 2, is the error the refused archive or ticket-worktree check
+    would have printed, held back for the caller to word; it is "" on 0
+    and 1. A made archive is noted here, before the removal, and never
+    returned."""
     if checkout_has_flow(path):
         archive_out, err, code = capture(
             lambda: archive_flow(git, path, here_root, clock, home=main_root))
