@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.281
+
+The CHANGELOG's 7.3.262 entry now names `review-pass known-items`, not `review known-items`, as the command that stopped stripping CRs from the PR body and comments itself.
+
 ## 7.3.280
 
 The default-branch lookup's carrier now names the environment, handed gh
