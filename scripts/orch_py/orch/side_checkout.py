@@ -382,6 +382,15 @@ class SideCheckoutRun(NamedTuple):
         return self.adapters.git
 
 
+def sweep_reads(side_run: SideCheckoutRun) -> VerdictReads:
+    """One sweep's VerdictReads off the run's carrier <side_run>: the default
+    branch through its lookup adapters, kept on the carrier, and the base
+    setting through its git adapter."""
+    git = side_run.git
+    return verdict_reads(git, lambda: default_branch(side_run.adapters).name,
+                         lambda: base_setting(git))
+
+
 PRUNE_USAGE = "usage: orch.sh side-checkout prune"
 ADD_USAGE = "usage: orch.sh side-checkout add <slug> [--issue N]"
 
@@ -486,8 +495,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
     if reads is None:
-        reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name,
-                              lambda: base_setting(git))
+        reads = sweep_reads(side_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -598,8 +606,7 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     # The base is read before the sweep, so the sweep shares its one ask of
     # GitHub for the default branch, kept on the run's carrier, and its one
     # read of the base setting.
-    reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name,
-                          lambda: base_setting(git))
+    reads = sweep_reads(side_run)
     base = reads.base()
     finished_sweep(side_run, " with add", reads)
     with _in_main_checkout(main_root):
