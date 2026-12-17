@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.250
+
+The temp-file helper `temp_text_file` now defaults its maker parameter to
+`tempfile.mkstemp` and calls it directly, the same shape as the other
+functions that take a temp-file maker, instead of defaulting to `None` and
+picking the real maker at each call. No caller changes, and every call behaves
+as before.
+
 ## 7.3.249
 
 The doctor's flow handoffs check, when an autopilot flow's handoff comments cannot be read and gh gave no reason, now prints `could not read issue #<n>'s handoff comments: its comments did not parse`, the reason the other comments reads that give one use (`comments.trusted`, finding-triage's member read). It used to say gh's output was not a comment list, which was wrong when the list was fine but one comment's body was no text. A gh failure still prints gh's own reason.
