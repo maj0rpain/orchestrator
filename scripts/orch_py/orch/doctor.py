@@ -1585,9 +1585,9 @@ def run(
     scope = SCOPES.get(flag)
     if scope is None:
         die("unknown doctor flag: %s (want --env or --flow)" % flag)
-    checkout = git.at(root)
-    pin = RepoPin(env, checkout) if pin is None else pin
-    d = Doctor(env, checkout, root, pin, adapter_of(gh, env, pin), plugin)
+    root_git = git.at(root)
+    pin = RepoPin(env, root_git) if pin is None else pin
+    d = Doctor(env, root_git, root, pin, adapter_of(gh, env, pin), plugin)
     d.probe(scope)
     if scope != "flow":
         d.run(ENV_CHECKS)

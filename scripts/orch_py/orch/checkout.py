@@ -301,14 +301,14 @@ def discard_work_in(git, path: str, who: str) -> None:
     progress is aborted, then the tree is reset and cleaned, through the git
     adapter <git>. Nothing to discard changes nothing. A failed step prints
     git's stderr, then dies "<who>: <git command> failed in <path>"."""
-    checkout = git.at(path)
-    if checkout.merge_in_progress() and git_failed(checkout.merge_abort()):
+    path_git = git.at(path)
+    if merge_in_progress(git, path) and git_failed(path_git.merge_abort()):
         die("%s: git merge --abort failed in %s" % (who, path))
-    if rebase_in_progress(git, path) and git_failed(checkout.rebase_abort()):
+    if rebase_in_progress(git, path) and git_failed(path_git.rebase_abort()):
         die("%s: git rebase --abort failed in %s" % (who, path))
-    if git_failed(checkout.reset_hard()):
+    if git_failed(path_git.reset_hard()):
         die("%s: git reset --hard failed in %s" % (who, path))
-    if git_failed(checkout.clean()):
+    if git_failed(path_git.clean()):
         die("%s: git clean failed in %s" % (who, path))
 
 

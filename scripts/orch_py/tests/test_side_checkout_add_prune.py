@@ -696,9 +696,9 @@ class Adding(Clone):
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / "git-dir" / "worktrees" / name
-        main = self.git.at(self.main)
-        main.seed("fetch_branch", base, answer=None)
-        main.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
+        main_git = self.git.at(self.main)
+        main_git.seed("fetch_branch", base, answer=None)
+        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
         self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path, gitdir / "orchestrator-side-checkout"
