@@ -1,5 +1,20 @@
 # Changelog
 
+## 7.3.254
+
+Bind git adapters at a checkout root the same way everywhere (#5702)
+
+The default-branch lookup's adapter carrier, `LookupAdapters`, gets a
+rebind method, `at(root)`, which returns a fresh carrier bound at `root`
+that keeps the handed gh adapter and repo pin. The branch and pr nouns'
+`_Run.bound` call it in place of rebuilding the carrier themselves, so the
+pr noun's merged-PR backstop can no longer drop a handed gh on rebinding
+(#5671). The discard sequence reads a merge in progress through the
+`merge_in_progress` wrapper, as it reads a rebase in progress (#5670), and
+locals holding a bound git adapter are named `<place>_git` - `root_git`,
+`path_git`, `main_git`, `worktree_git` - instead of `checkout`, `main` or
+`worktree` (#5672). No behaviour changes.
+
 ## 7.3.253
 
 A doctor run now reads each local answer once: each side checkout's git pointer, the local default-branch fallback, the base setting, origin's URL and each command's PATH lookup are each asked once per run, where some were asked two or three times. The checkout scan now carries each side checkout's marker issue, so `side-checkout list` and the autopilot side-checkout lookup no longer re-read the marker. The repo pin keeps the origin URL it read, and doctor's origin check reads it from the pin. Every Doctor memo is now made one way, with `functools.cache`, and the module docstring lists every kept answer. Doctor's report and exit code are unchanged.
