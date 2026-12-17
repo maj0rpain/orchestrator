@@ -1497,6 +1497,36 @@ def fake(seed):
     return FakeGh(seed.store, {}, sleep=lambda _: None)
 
 
+class CountingGit:
+    """<git>, a FakeGit, counting every method call made on it or on an
+    adapter bound from it: <calls> all of them, <by_method> each adapter
+    method's, one tally <by_method> shared with every adapter bound from
+    it."""
+
+    def __init__(self, git, by_method=None):
+        self._git = git
+        self.by_method = Counter() if by_method is None else by_method
+
+    @property
+    def calls(self):
+        return sum(self.by_method.values())
+
+    def at(self, path):
+        self.by_method["at"] += 1
+        return CountingGit(self._git.at(path), self.by_method)
+
+    def __getattr__(self, name):
+        attr = getattr(self._git, name)
+        if not callable(attr):
+            return attr
+
+        def counted(*args, **kwargs):
+            self.by_method[name] += 1
+            return attr(*args, **kwargs)
+
+        return counted
+
+
 class CountingGh(FakeGh):
     """The gh fake, keeping each repo it is asked the default branch of, in
     order, in default_asks."""

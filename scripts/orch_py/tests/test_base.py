@@ -13,16 +13,16 @@ from orch.gh_fake import FakeGh
 from orch.git import FakeGit
 from orch.repo import RepoPin
 
-from conftest import GH_502, GITHUB_ORIGIN, CountingGh, died_of
+from conftest import GH_502, GITHUB_ORIGIN, CountingGh, CountingGit, died_of
 
 BANNER = "mise ~/.config/mise/config.toml tools: gh@2.102.0\ntrunk"
 
 
-def lookup(seed, git):
-    """The lookup on the gh fake over <seed>'s store, its repo pinned to
-    <git>'s origin."""
-    gh = FakeGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
-    return default_branch(carrier(gh, git))
+def lookup(seed, *names, head=None):
+    """The lookup on a carrier over counted's checkout and gh fake: each of
+    <names> a valid branch name, origin/HEAD naming <head>, GitHub answering
+    from <seed>'s store."""
+    return default_branch(carrier(*counted(seed, *names, head=head)))
 
 
 def unmade(git):
@@ -44,57 +44,11 @@ def branches(*names):
     return git
 
 
-@pytest.mark.parametrize("answer", ["not a branch", BANNER + "\n", "\n"],
-                         ids=["not-a-branch", "banner", "empty"])
-def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed, answer):
-    seed.default_branch(answer)
-    git = branches("trunk", "develop")
-    git.seed("origin_head_branch", answer="develop")
-
-    assert lookup(seed, git) == ("develop", "origin-head")
-
-
-def test_a_failed_github_read_falls_through_with_no_death_or_warning(seed, capsys):
-    seed.default_branch("trunk")
-    seed.fail("adapter_repo_default_branch", GH_502)
-    git = branches("trunk", "develop")
-    git.seed("origin_head_branch", answer="develop")
-
-    assert lookup(seed, git) == ("develop", "origin-head")
-    assert capsys.readouterr() == ("", "")
-
-
-def test_main_is_the_guess_when_origin_head_is_invalid_or_missing(seed):
-    git = branches()
-    git.seed("origin_head_branch", answer="not a branch")
-    assert lookup(seed, git) == ("main", "fallback")
-    assert lookup(seed, branches("main")) == ("main", "fallback")
-
-
-class CountingGit(FakeGit):
-    """FakeGit counting the git work the lookup can make: name_checks, its
-    is_branch_name calls, and head_reads, its origin_head_branch reads."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.name_checks = self.head_reads = 0
-
-    def is_branch_name(self, name):
-        self.name_checks += 1
-        return super().is_branch_name(name)
-
-    def origin_head_branch(self):
-        self.head_reads += 1
-        return super().origin_head_branch()
-
-
 def counted(seed, *names, head=None):
     """A counting checkout with the acme/widgets origin, each of <names> a
     valid branch name and origin/HEAD naming <head>, and the counting gh fake
     over <seed>'s store pinned to its origin."""
-    git = CountingGit(GITHUB_ORIGIN)
-    for name in names:
-        git.seed("is_branch_name", name, answer=True)
+    git = CountingGit(branches(*names))
     git.seed("origin_head_branch", answer=head)
     gh = CountingGh(seed.store, {}, pin=RepoPin({}, git), sleep=lambda _: None)
     return gh, git
@@ -110,21 +64,34 @@ def twice(adapters):
     return [default_branch(adapters), default_branch(adapters)]
 
 
+@pytest.mark.parametrize("answer", [BANNER + "\n", "\n"], ids=["banner", "empty"])
+def test_an_answer_that_names_no_branch_falls_through_to_origin_head(seed, answer):
+    seed.default_branch(answer)
+
+    assert lookup(seed, "trunk", "develop", head="develop") == ("develop", "origin-head")
+
+
+def test_main_is_the_guess_when_origin_head_is_invalid_or_missing(seed):
+    assert lookup(seed, head="not a branch") == ("main", "fallback")
+    assert lookup(seed, "main") == ("main", "fallback")
+
+
 def test_two_lookups_on_one_carrier_ask_github_and_check_the_name_once(seed):
     seed.default_branch("trunk")
     gh, git = counted(seed, "trunk", "main", head="main")
 
     assert twice(carrier(gh, git)) == [("trunk", "github")] * 2
-    assert (len(gh.default_asks), git.name_checks) == (1, 1)
+    assert (len(gh.default_asks), git.by_method["is_branch_name"]) == (1, 1)
 
 
-def test_a_failed_github_read_is_tried_once_and_its_fallback_kept(seed):
+def test_a_failed_github_read_is_tried_once_and_its_fallback_kept(seed, capsys):
     seed.default_branch("trunk")
     seed.fail("adapter_repo_default_branch", GH_502)
     gh, git = counted(seed, "trunk", "develop", head="develop")
 
     assert twice(carrier(gh, git)) == [("develop", "origin-head")] * 2
-    assert (len(gh.default_asks), git.head_reads) == (1, 1)
+    assert (len(gh.default_asks), git.by_method["origin_head_branch"]) == (1, 1)
+    assert capsys.readouterr() == ("", "")
 
 
 def test_an_answer_naming_no_branch_is_asked_once_and_its_fallback_kept(seed):
@@ -140,16 +107,16 @@ def test_main_is_kept_when_github_fails_and_no_origin_head_names_a_branch(seed):
     gh, git = counted(seed)
 
     assert twice(carrier(gh, git)) == [("main", "fallback")] * 2
-    assert (len(gh.default_asks), git.head_reads) == (1, 1)
+    assert (len(gh.default_asks), git.by_method["origin_head_branch"]) == (1, 1)
 
 
 def test_a_carrier_with_no_repo_keeps_its_local_answer_with_no_gh_adapter_made():
-    git = CountingGit()
+    git = CountingGit(FakeGit())
     git.seed("is_branch_name", "develop", answer=True)
     git.seed("origin_head_branch", answer="develop")
 
     assert twice(unmade(git)) == [("develop", "origin-head")] * 2
-    assert git.head_reads == 1
+    assert git.by_method["origin_head_branch"] == 1
 
 
 def test_each_carrier_asks_github_for_itself(seed):
