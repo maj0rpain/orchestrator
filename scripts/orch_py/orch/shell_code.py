@@ -1,4 +1,4 @@
-"""shell_code: the rule of what counts as code in a shell file - its
+r"""shell_code: the rule of what counts as code in a shell file - its
 top-level tracking, for the width rule, and its words view, for the docs
 linter's early-exit-pipe rule: for each line of a shell file, whether it
 starts outside any open quote, substitution, arithmetic or heredoc, and its
@@ -24,6 +24,20 @@ a shift and opens no heredoc: the arithmetic frame is its own, apart from the
 $( frame, opened by $(( wherever $( is read as code, or by an unquoted
 adjacent ((, and closed by its matching )); $( ( and ( ( stay a substitution
 and a subshell, and let x=1<<n is still a heredoc.
+
+Backtick text ends at its first unescaped backtick, as bash ends it, whatever
+is open inside it: while a backtick frame is anywhere on the stack, a backtick
+read in any frame opened inside the innermost backtick frame - a quote, ${...},
+$(...), arithmetic - closes every frame back to and including that backtick
+frame, each writing to the words view what its own close writes. In every
+frame in backtick text, a single quote included, \` and \\ close nothing, as
+bash's backtick-end scan pairs them; in a single quote a backslash before any
+other character is text, so \' still closes it. Backslash removal in backtick
+text is not applied. While a backtick frame is on the stack, a # comment ends
+at the next unescaped backtick on its line, which then ends the backtick text,
+or at the line's end when none follows; and a << queues no heredoc and reads
+no delimiter word: it is written as << in the words view, and what follows it
+is read as code.
 """
 from __future__ import annotations
 
@@ -48,11 +62,25 @@ _DELIMITER_END = b" \t;&|<>()"
 # The characters a backslash escapes inside a double-quoted delimiter; `in`
 # finds the empty slice too, so a backslash ending the line is one.
 _DQ_ESCAPED = b"\\$`\""
+# The characters a backslash pairs with in a single quote in backtick text.
+_BACKTICK_ESCAPED = (b"`", b"\\")
 # Fast-path chunk scanners for plain runs within each frame kind.
-_RUN_SINGLE = re.compile(b"[^']+")
-_RUN_ANSI = re.compile(b"[^\\\\']+")
+_RUN_SINGLE = re.compile(b"[^'\\\\`]+")
+_RUN_ANSI = re.compile(b"[^\\\\'`]+")
 _RUN_QUOTED = re.compile(b'[^\\\\$`"\'{}]+')
 _RUN_CODE = re.compile(b'[^\\\\#$\'"()`<]+')
+
+
+def _backtick_after(line: bytes, i: int) -> int:
+    """The index of the first unescaped backtick in <line> from index <i>, a
+    backslash pairing with the character after it, or -1 when none follows."""
+    n = len(line)
+    while i < n:
+        c = line[i:i + 1]
+        if c == b"`":
+            return i
+        i += 2 if c == b"\\" else 1
+    return -1
 
 
 class _QueuedHeredoc(NamedTuple):
@@ -87,6 +115,30 @@ class _Scanner:
     def pop(self) -> None:
         self.stack.pop()
         self.depth.pop()
+
+    def in_backtick_text(self) -> bool:
+        """Whether a backtick frame is anywhere on the stack."""
+        return BACKTICK in self.stack
+
+    def close(self) -> None:
+        """Pops the top frame, writing what its close writes to the words
+        view: a space for a backtick, a q for a quote and for a ${...} outside
+        a double quote or heredoc, and nothing for a $(...) or arithmetic, whose
+        callers write the parentheses they read."""
+        frame = self.stack[-1]
+        self.pop()
+        if frame == BACKTICK:
+            self.out += b" "
+        elif frame in (SINGLE, ANSI, DOUBLE) or (
+                frame == PARAM and self.stack[-1] not in (DOUBLE, HEREDOC)):
+            self.out += b"q"
+
+    def end_backtick(self) -> None:
+        """Ends the innermost backtick text at an unescaped backtick, as bash
+        does: closes every frame opened inside it, then the backtick frame."""
+        while self.stack[-1] != BACKTICK:
+            self.close()
+        self.close()
 
     def open_subst(self, line: bytes, i: int) -> int:
         """Opens the $(( or $( at index i, adding it to the words view;
@@ -144,7 +196,8 @@ class _Scanner:
 
     def scan(self, line: bytes) -> None:
         """Walks <line> from the stack's state, building its words view in
-        self.out: a comment ends the walk, a heredoc opened on it is queued,
+        self.out: a comment ends the walk, unless a backtick ending the
+        backtick text it is in follows it, a heredoc opened on it is queued,
         and a continuation backslash in code sets self.cont and keeps the
         character before it."""
         n = len(line)
@@ -161,9 +214,16 @@ class _Scanner:
                     i = run.end()
                     prev = line[i - 1:i]
                     continue
-                self.pop()
-                out += b"q"
-                prev = b"'"
+                c = line[i:i + 1]
+                if c == b"'":
+                    self.close()
+                elif c == b"`" and self.in_backtick_text():
+                    self.end_backtick()
+                elif (c == b"\\" and line[i + 1:i + 2] in _BACKTICK_ESCAPED
+                        and self.in_backtick_text()):
+                    # bash's backtick-end scan pairs \` and \\
+                    i += 1
+                prev = c
                 i += 1
                 continue
             if m == ANSI:
@@ -176,8 +236,9 @@ class _Scanner:
                 if c == b"\\":
                     i += 1
                 elif c == b"'":
-                    self.pop()
-                    out += b"q"
+                    self.close()
+                elif c == b"`" and self.in_backtick_text():
+                    self.end_backtick()
                 prev = c
                 i += 1
                 continue
@@ -199,12 +260,13 @@ class _Scanner:
                 elif c2 == b"${":
                     self.push(PARAM)
                     i += 1
+                elif c == b"`" and self.in_backtick_text():
+                    self.end_backtick()
                 elif c == b"`":
                     self.push(BACKTICK)
                     out += b"`"
                 elif m == DOUBLE and c == b'"':
-                    self.pop()
-                    out += b"q"
+                    self.close()
                 elif m == PARAM and c == b'"':
                     self.push(DOUBLE)
                 elif m == PARAM and c == b"'" and self.stack[-2] != DOUBLE:
@@ -215,9 +277,7 @@ class _Scanner:
                     if self.depth[-1]:
                         self.depth[-1] -= 1
                     else:
-                        self.pop()
-                        if self.stack[-1] not in (DOUBLE, HEREDOC):
-                            out += b"q"
+                        self.close()
                 prev = c
                 i += 1
                 continue
@@ -239,7 +299,12 @@ class _Scanner:
                     out += b"qq"
                 i += 1
             elif c == b"#" and (prev == b"" or prev in _COMMENT_AFTER):
-                return
+                end = _backtick_after(line, i + 1) if self.in_backtick_text() else -1
+                if end < 0:
+                    return
+                # the comment ends at that backtick, which ends the text
+                i = end
+                continue
             elif c2 == b"$$":
                 # the PID, kept in the words view: its second $ opens nothing
                 out += c2
@@ -260,13 +325,11 @@ class _Scanner:
             elif c2 == b"${":
                 self.push(PARAM)
                 i += 1
+            elif c == b"`" and self.in_backtick_text():
+                self.end_backtick()
             elif c == b"`":
-                if m == BACKTICK:
-                    self.pop()
-                    out += b" "
-                else:
-                    self.push(BACKTICK)
-                    out += b"`"
+                self.push(BACKTICK)
+                out += b"`"
             elif m == ARITH and c == b"(":
                 self.depth[-1] += 1
                 out += c
@@ -293,6 +356,10 @@ class _Scanner:
             elif line[i:i + 3] == b"<<<":
                 out += b"<<<"
                 i += 2
+            elif c2 == b"<<" and self.in_backtick_text():
+                # no heredoc: what follows is read as code
+                out += c2
+                i += 1
             elif c2 == b"<<" and m != ARITH:
                 i = self.heredoc(line, i)
                 out += b"q"
