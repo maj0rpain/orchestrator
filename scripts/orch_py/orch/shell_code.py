@@ -28,7 +28,7 @@ and a subshell, and let x=1<<n is still a heredoc.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Tuple
+from typing import Iterable, List, NamedTuple
 
 # The frames of the quoting stack.
 CODE = b"N"          # the bottom frame: code
@@ -55,19 +55,27 @@ _RUN_QUOTED = re.compile(b'[^\\\\$`"\'{}]+')
 _RUN_CODE = re.compile(b'[^\\\\#$\'"()`<]+')
 
 
+class _QueuedHeredoc(NamedTuple):
+    """A heredoc queued by its <<, its body still to come."""
+
+    word: bytes    # its terminator word
+    quoted: bool   # whether its delimiter had any quoting
+    strip: bool    # whether it is <<-
+    depth: int     # the quoting stack's depth at its <<
+
+
 class _Scanner:
     """The scanner's state across one file's lines."""
 
     def __init__(self) -> None:
         self.stack: List[bytes] = [CODE]
         self.depth: List[int] = [0]
-        # Each queued heredoc: its terminator word, whether quoted, whether
-        # <<-, and the quoting stack's depth at its <<.
-        self.heredocs: List[Tuple[bytes, bool, bool, int]] = []
+        self.heredocs: List[_QueuedHeredoc] = []
         self.current = 0      # the 1-based queued heredoc being read, 0 none
         self.prev = b""       # the character before a continuation backslash
         # Whether the last code line ended in a continuation backslash; a
-        # heredoc body line is no code line and leaves it as it was.
+        # heredoc body line is no code line and sets it to False, the value
+        # it always holds there.
         self.cont = False
         self.out = bytearray()  # the words view of the line being scanned
         self.words = b""      # the last line's words view
@@ -130,7 +138,7 @@ class _Scanner:
                 word += dc
             k += 1
         if k > j:
-            self.heredocs.append((word, quoted, strip, len(self.stack)))
+            self.heredocs.append(_QueuedHeredoc(word, quoted, strip, len(self.stack)))
             return k - 1
         return i + 1
 
@@ -298,7 +306,7 @@ class _Scanner:
         the first queued heredoc's <<, so the queued bodies start on the next
         line: it did not end in a continuation, and its stack is no deeper
         than at that <<."""
-        return not self.cont and len(self.stack) <= self.heredocs[0][3]
+        return not self.cont and len(self.stack) <= self.heredocs[0].depth
 
     def step(self, line: bytes) -> bool:
         """<line>'s top-level flag, stepping the state past it and leaving
@@ -308,26 +316,28 @@ class _Scanner:
         open, delays them."""
         if self.current:
             self.words = b"q"
-            word, quoted, strip, _ = self.heredocs[self.current - 1]
-            end = line.lstrip(b"\t") if strip else line
-            if end == word:
+            heredoc = self.heredocs[self.current - 1]
+            end = line.lstrip(b"\t") if heredoc.strip else line
+            if end == heredoc.word:
                 self.current = self.current + 1 if self.current < len(self.heredocs) else 0
                 if not self.current:
                     self.heredocs = []
-            elif not quoted:
+            elif not heredoc.quoted:
                 # The body line is scanned for its $(...) and backticks, then
-                # the stack, the heredoc queue and the continuation flag are
-                # put back and the previous character cleared: a << or a
-                # trailing \ inside them ends with the line, as bash reads it.
+                # the stack and the heredoc queue are put back and the
+                # previous character cleared: a << inside them ends with the
+                # line, as bash reads it.
                 base = len(self.stack)
                 queued = len(self.heredocs)
-                cont = self.cont
                 self.push(HEREDOC)
                 self.scan(line)
                 del self.stack[base:], self.depth[base:]
                 del self.heredocs[queued:]
                 self.prev = b""
-                self.cont = cont
+                # A body starts only after a line that ended with no
+                # continuation, so the flag is False on every body line; a
+                # trailing \ inside the body's substitutions continues nothing.
+                self.cont = False
                 self.words = bytes(self.out)
             return False
         top = len(self.stack) == 1
