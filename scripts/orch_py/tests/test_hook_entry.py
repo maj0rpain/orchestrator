@@ -69,22 +69,14 @@ def test_the_quick_implement_line_deletes_the_grilling_marker(tmp_path):
     assert (answer, grilling.exists()) == (("", "", 0), False)
 
 
-def test_the_session_start_line_deletes_both_markers(tmp_path):
-    markers = both_markers(tmp_path, "e2")
-    payload = start_event("clear", "e2")
-
-    answer = run_line(command_of("session_start"), payload, tmp_path)
-
-    assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
-
-
-def test_with_pythonsafepath_set_the_session_start_line_still_deletes_both_markers(tmp_path):
+@pytest.mark.parametrize("env", [None, {"PYTHONSAFEPATH": "1"}],
+                         ids=["plain", "pythonsafepath"])
+def test_the_session_start_line_deletes_both_markers(tmp_path, env):
     markers = both_markers(tmp_path, "e2")
     plant_raising_modules(tmp_path)
     payload = start_event("clear", "e2")
 
-    answer = run_line(command_of("session_start"), payload, tmp_path,
-                      env={"PYTHONSAFEPATH": "1"})
+    answer = run_line(command_of("session_start"), payload, tmp_path, env=env)
 
     assert (answer, [marker.exists() for marker in markers]) == (("", "", 0), [False, False])
 
