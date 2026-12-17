@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 
+from conftest import fake
 from orch.gh import GhFailed, Unparsed
 from orch.gh_fake import FakeGh
 
@@ -22,7 +23,7 @@ def test_the_open_blockers_read_of_an_unstored_issue_fails_as_gh_does(seed):
     seed.issue(162, "open")
 
     with pytest.raises(GhFailed):
-        FakeGh(seed.store, {}).issue_open_blockers(163)
+        fake(seed).issue_open_blockers(163)
 
 
 def test_a_labelled_listing_is_cut_at_the_search_cap_below_the_list_limit(seed, monkeypatch):
@@ -51,7 +52,7 @@ def test_a_lagged_pr_comments_read_answers_the_stale_answer_then_the_stored_comm
     seed.pr(57, "open", "feature", "main")
     seed.pr_comment(57, "ann", "2026-02-01T00:00:00Z", "Stored.")
     seed.lag("adapter_pr_comments", 1, STALE_PR_COMMENTS)
-    gh = FakeGh(seed.store, {})
+    gh = fake(seed)
 
     reads = [[c["body"] for c in gh.pr_comments(57)] for _ in range(2)]
     assert (reads, seed.comment_reads()) == ([["Stale."], ["Stored."]], 0)
@@ -61,7 +62,7 @@ def test_a_failed_pr_comments_read_spends_no_lag(seed):
     seed.pr(57, "open", "feature", "main")
     seed.fail_times("adapter_pr_comments", 1, "gh: down")
     seed.lag("adapter_pr_comments", 1, STALE_PR_COMMENTS)
-    gh = FakeGh(seed.store, {}, sleep=lambda _: None)
+    gh = fake(seed)
 
     with pytest.raises(GhFailed):
         gh.pr_comments(57)

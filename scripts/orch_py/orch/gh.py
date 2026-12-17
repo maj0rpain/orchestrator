@@ -1201,8 +1201,7 @@ class Gh:
         rows = json_rows(self._gh(
             ["api", "graphql", "--paginate", "-F", "owner={owner}", "-F", "name={repo}",
              *variables, "-f", "query=" + query, "--jq", jq]
-        ), build)
-        rows = rows[:effective_issue_list_limit(self.env)]
+        ), build)[:effective_issue_list_limit(self.env)]
         warner(len(rows))
         return rows
 
