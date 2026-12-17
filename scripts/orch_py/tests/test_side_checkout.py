@@ -9,13 +9,15 @@ import os
 
 import pytest
 
-from conftest import (archive_clock, archive_main, archived, block_archive, committed, died_of,
-                      done_flow, fake, origin_clone, run_git, side_checkout)
+from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
+                      committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
+                      worktree_add)
 from orch.base import LookupAdapters
 from orch.git import Git
 from orch.side_checkout import (
     SideCheckoutRun,
     side_checkout_add,
+    side_checkout_archive_and_remove,
     side_checkout_archive_and_remove_or_exit,
     side_checkout_for_issue,
     side_checkout_prune,
@@ -69,6 +71,43 @@ def test_a_side_checkout_whose_archive_cannot_be_made_keeps_the_worktree(main, c
         "orch: could not create the archive directory %s - nothing was archived\n"
         % archived(main, "second")))
     assert (sc / ".orchestrator" / "state.json").is_file()
+
+
+def archive_and_remove(main, path, policy):
+    """side_checkout_archive_and_remove on the side checkout at <path>, run
+    from the main checkout: its (status, error)."""
+    return side_checkout_archive_and_remove(
+        Git(cwd=str(main)), str(path), str(main), str(main), policy, str(main), archive_clock)
+
+
+def test_the_teardown_site_archives_the_flow_removes_the_checkout_and_gives_no_error(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "alpha-flow")
+
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr()) == ((0, ""), (
+        ".orchestrator/archive/%s-alpha-flow\nremoved side checkout %s\n" % (ARCHIVE_STAMP, sc),
+        ""))
+
+
+def test_the_teardown_site_whose_removal_git_refuses_under_warn_gives_no_error(main, capsys):
+    sc = side_checkout(main, "alpha")
+    done_flow(sc, "alpha-flow")
+    (sc / "wip.txt").write_text("wip\n")
+
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr()) == ((1, ""), (
+        ".orchestrator/archive/%s-alpha-flow\n" % ARCHIVE_STAMP, refusal(sc)))
+
+
+def test_the_teardown_site_gives_the_ticket_worktree_refusal_for_a_checkout_with_no_flow(
+        main, capsys):
+    sc = side_checkout(main, "alpha")
+    ticket = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "alpha--t7")
+
+    assert (archive_and_remove(main, sc, "warn"), sc.exists()) == ((2, (
+        "orch: ticket worktrees are left under %s - moving them would break git's record of"
+        " them:\n       %s (orch.sh ticket-worktree remove 7)\n"
+        "     Remove each with orch.sh ticket-worktree remove <n> first." % (sc, ticket))), True)
 
 
 @pytest.fixture

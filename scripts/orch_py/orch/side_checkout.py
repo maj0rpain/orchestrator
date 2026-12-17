@@ -290,12 +290,17 @@ def side_checkout_close_note(path: str, here: str) -> None:
 def side_checkout_remove_worktree(git, path: str, main_root: str, here: str,
                                   policy: str) -> bool:
     """Removes the side checkout at <path>, through the main checkout at
-    <main_root>, never with force - the one site of a side checkout's
-    teardown and of its refusal message. Then notes the removal and, when
-    <here> (the directory the command ran in, read before the removal) was
-    inside <path>, tells the human to close the session. A refusal, naming
-    the first line of git's stderr, dies under the `die` <policy>; under
-    `warn` it warns and gives False."""
+    <main_root>, never with force. Then notes the removal and, when <here>
+    (the directory the command ran in, read before the removal) was inside
+    <path>, tells the human to close the session. It words git's removal
+    refusal alone: the first line of git's stderr, with its remedy - commit
+    or discard the changes, then remove the side checkout by hand - and dies
+    with it under the `die` <policy>; under `warn` it warns and gives False.
+    The teardown's other refusals, raised before this removal, are worded
+    by side_checkout_archive_and_remove's callers: side_checkout_prune's
+    `could not archive the flow in` and `could not remove side checkout ...
+    - left as it stands`, and side_checkout_archive_and_remove_or_exit's
+    relayed die."""
     refused = git.at(main_root).worktree_remove(path)
     if refused is not None:
         reason = refused.stderr.split("\n", 1)[0]
@@ -321,12 +326,13 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     <policy>). A side checkout with ticket worktrees left under it is never
     torn down: archive_flow refuses them when it holds a flow, and this site
     refuses them, before anything moves, when it holds none. Gives (status,
-    archive output): 0 removed, 1 removal refused under `warn`, 2 refused
-    with nothing removed, the worktree standing whatever the policy - the
-    archive failed (partway, the entries it moved stay archived; see
+    the refusal's error): 0 removed, 1 removal refused under `warn`, 2
+    refused with nothing removed, the worktree standing whatever the policy
+    - the archive failed (partway, the entries it moved stay archived; see
     archive_flow), or ticket worktrees are left under a checkout holding no
-    flow, or the worktree list could not be read - the output then the
-    refusal's error as printed. A made archive is noted."""
+    flow, or the worktree list could not be read. The refusal's error is
+    the one printed on status 2, and "" on 0 and 1. A made archive is noted
+    here, before the removal, and never returned."""
     if checkout_has_flow(path):
         archive_out, err, code = capture(
             lambda: archive_flow(git, path, here_root, clock, home=main_root))
@@ -338,20 +344,21 @@ def side_checkout_archive_and_remove(git, path: str, main_root: str, here: str, 
     if archive_out:
         stdout_write(archive_out + "\n")
     removed = side_checkout_remove_worktree(git, path, main_root, here, policy)
-    return (0 if removed else 1), archive_out
+    return (0 if removed else 1), ""
 
 
 def side_checkout_archive_and_remove_or_exit(git, path: str, main_root: str, here: str,
                                              policy: str, here_root: str,
                                              clock: Callable[[], float] = time.time) -> int:
     """The CLI callers' shape of side_checkout_archive_and_remove - a
-    teardown refused with nothing removed relays its error through die,
-    everything through its first `orch: ` dropped so it carries one prefix;
-    otherwise its status (0 removed, 1 removal refused under `warn`)."""
-    status, archive_out = side_checkout_archive_and_remove(
+    teardown refused with nothing removed relays the refusal's error through
+    die, everything through its first `orch: ` dropped so it carries one
+    prefix; otherwise its status (0 removed, 1 removal refused under
+    `warn`)."""
+    status, error = side_checkout_archive_and_remove(
         git, path, main_root, here, policy, here_root, clock)
     if status == 2:
-        head, found, rest = archive_out.partition("orch: ")
+        head, found, rest = error.partition("orch: ")
         die(rest if found else head)
     return status
 
@@ -526,13 +533,13 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
             if path == main_root:
                 failed = not _archive_main_in_place(git, main_root, root, clock) or failed
                 continue
-            status, archive_out = side_checkout_archive_and_remove(
+            status, error = side_checkout_archive_and_remove(
                 git, path, main_root, here, "warn", root, clock)
             if status == 2:
                 failure = ("could not archive the flow in" if checkout_has_flow(path)
                            else "could not remove")
                 warn("%s side checkout %s: %s - left as it stands"
-                     % (failure, path, err_line(archive_out)))
+                     % (failure, path, err_line(error)))
             if status != 0:
                 failed = True
                 continue
