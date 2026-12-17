@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.282
+
+The Bash guard's `$$`-pairing hook tests are tidied: the parametrized deny test is renamed to cover both its paired and its unpaired dollar runs, and the heredoc `$$(pkill x)` pass case is a row of the parametrized pass test rather than a one-case test of its own. No change in behaviour.
+
 ## 7.3.281
 
 The CHANGELOG's 7.3.262 entry now names `review-pass known-items`, not `review known-items`, as the command that stopped stripping CRs from the PR body and comments itself.
