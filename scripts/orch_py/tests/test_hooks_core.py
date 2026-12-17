@@ -1,6 +1,6 @@
 """Tests for orch.hooks.core, what every hook shares: the payload reader, the
-output shapes each host reads, marker paths, the tool-path handling and the
-plugin root."""
+output shapes each host reads, marker paths, the tool-path handling, the
+plugin root and the entry-name helpers."""
 from __future__ import annotations
 
 import json
