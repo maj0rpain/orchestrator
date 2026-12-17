@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.252
+
+The Bash hook's command walker now reads the quoting inside backtick text the way bash reads it after its backslash removal: a backslash before `$` or `\`, and before `"` in backticks inside double quotes, is dropped before the inner command's quoting is read. So a `pgrep` or `pkill` that bash runs after backtick text such as `` x=`printf \$'it\'s'` `` is now denied, where it was hidden before, and a `pkill` inside an ANSI-C span that `` `echo \$'...'` `` opens is no longer a false deny. `$(` frames, a heredoc body's backtick `\"` and a `` \` `` keep their reading. In the same module, each text frame kind's properties are now lookups by kind, the quote opener characters have their own constant, one odd-run helper serves the ANSI-C opener and the line continuation check, and the heredoc record's always-zero frame depth is gone, with no change in behaviour.
+
 ## 7.3.251
 
 `orch.sh branch sync --finish` now asks once whether the local origin/<base> resolves: its guard is the one check, and the newest merge's second parent is then checked for ancestry against the origin/<base> ref the guard already resolved, in place of the shared "on origin's base" helper, which built and checked that ref a second time. A second parent git cannot read is still refused with the same "not on origin/<base>" line. No message, exit code or output changes.
