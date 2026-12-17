@@ -143,6 +143,8 @@ def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     "x=`echo a`; y=`:; echo b` \\$'a\\'; pkill x; echo 'b'",
     "x=`echo \"$(printf \\$'it\\'s')\"; pkill x`; echo 'b'",
     "x=\"`echo \\\"$(printf \\$'it\\'s')\\\"; pkill x`\"; echo 'b'",
+    "x=`printf \\$\\$\\$'it\\'s'`; pkill x", "x=`printf \\$\\$'a\\'`; pkill x",
+    "x=`echo \\\\\\$'a\\'`; pkill x", "x=`echo \\\\` \\$'a\\'; pkill x; echo 'b'",
 ], ids=shown)
 def test_a_pkill_after_backtick_text_read_after_bash_s_backslash_removal_is_denied(command):
     assert decision(guard(command)) == "deny"
