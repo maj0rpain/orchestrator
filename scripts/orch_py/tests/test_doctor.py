@@ -443,14 +443,14 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def capabilities_plugin(tmp_path):
     """The plugin root, its capabilities reference CAPABILITIES."""
     plugin = tmp_path / PLUGIN
-    write(plugin, Path("docs", "host-capabilities.md"), raw=CAPABILITIES)
+    write(plugin, doctor.HOST_REF, raw=CAPABILITIES)
     return str(plugin)
 
 
 def capabilities_reference(plugin):
     """The path doctor opens for the capabilities reference of the plugin
     root <plugin>, as the str opens_tally keys it by."""
-    return os.path.join(plugin, "docs", "host-capabilities.md")
+    return os.path.join(plugin, doctor.HOST_REF)
 
 
 ORCH_SH_OK = "ok    orch.sh: ~/plugin/scripts/orch.sh"
@@ -506,7 +506,7 @@ def test_the_plugin_environment_group_names_the_host_its_gaps_and_its_plugin_roo
 def test_a_host_with_only_unverified_capabilities_is_warned_of_them_alone(
         capsys, seed, tmp_path):
     plugin = capabilities_plugin(tmp_path)
-    reference = Path(plugin) / "docs" / "host-capabilities.md"
+    reference = Path(plugin, doctor.HOST_REF)
     reference.write_text(CAPABILITIES.replace("| None. **Fallback**. |\n", "| None. |\n"))
 
     run = orch_doctor(capsys, seed, tmp_path, "--env",
