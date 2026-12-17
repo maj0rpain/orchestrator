@@ -901,8 +901,8 @@ class Git:
 
     def toplevel_read(self) -> Union[str, GitFailure]:
         """The checkout's root, as `git rev-parse --show-toplevel` reads it;
-        else git's status and stderr, for a caller that lets them through as
-        a command substitution did."""
+        else git's status and stderr, for a caller that acts on the status or
+        lets them through as a command substitution did."""
         output = self._output_or_failure(["rev-parse", "--show-toplevel"])
         if isinstance(output, GitFailure):
             return output
