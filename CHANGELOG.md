@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.246
+
+The host capabilities reference's subagent pool fallback now records what a
+quick autopilot run through T3 Code found. `delegate_task` cannot start one of
+the plugin's agents, so its first tier does not fit, and a pool takes
+foreground batches. A foreground Agent call that comes back as a background
+launch is never started again: the pool reads its report from the completion
+notice and starts the next subagent in its slot.
+
 ## 7.3.245
 
 Archiving a flow - with `archive`, by `init` over a done flow, or by a side checkout's teardown or sweep - no longer half archives it when the checkout's `.orchestrator/` cannot be listed. The archive used to treat a failed listing as empty, move `state.json` alone and report success, leaving the handoffs and other entries stranded. It now dies with `orch: could not list <orch> - nothing was archived` before any archive directory is made or any entry moves, so the flow stays whole and a rerun archives it.
