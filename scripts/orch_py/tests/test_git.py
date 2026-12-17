@@ -13,7 +13,8 @@ import pytest
 from conftest import (GLOBAL_CONFIG, ReadCountingGit, committed, conflict_edits,
                       copied_origin, git_identity, git_repo, origin_clone, run_git,
                       run_git_failing, ticket_t5, tip, worktree_add, write_staged)
-from orch.git import COULD_NOT, FakeGit, Git, GitFailure, Worktree, git_push_reason
+from orch.git import (COULD_NOT, FakeGit, Git, GitFailure, Worktree, cannot_start_refusal,
+                      git_push_reason)
 
 ORIGIN = "https://github.com/fork/widgets.git"
 
@@ -1880,6 +1881,25 @@ def test_a_bound_adapter_whose_git_is_not_on_path_answers_its_failure_values(tmp
 
     assert git.current_branch() is None
     assert failed.code == 127 and failed.stderr.startswith("git could not be started (")
+
+
+def test_the_cannot_start_refusal_names_the_reason_in_the_adapter_s_own_line():
+    failure = GitFailure(127, "git could not be started (No such file or directory)\n")
+
+    assert cannot_start_refusal(failure) == (
+        "git could not be started (No such file or directory) - install git and put it on PATH")
+
+
+def test_the_cannot_start_refusal_names_a_shim_s_first_non_empty_stderr_line():
+    failure = GitFailure(127, "\n  shim: broken  \nsecond line\n")
+
+    assert cannot_start_refusal(failure) == (
+        "git could not be started (shim: broken) - install git and put it on PATH")
+
+
+def test_the_cannot_start_refusal_names_the_exit_status_when_stderr_is_empty():
+    assert cannot_start_refusal(GitFailure(127, "")) == (
+        "git could not be started (exit status 127) - install git and put it on PATH")
 
 
 def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(tmp_path):

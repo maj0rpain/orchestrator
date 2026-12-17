@@ -158,7 +158,7 @@ def test_outside_a_checkout_every_noun_dies_before_it_runs(capsys, argv):
 
 
 # The line every noun dies with when git cannot start, its reason to fill in.
-COULD_NOT_START = "orch: git could not be started (%s) - install git and put it on PATH\n"
+COULD_NOT_START_DEATH = "orch: git could not be started (%s) - install git and put it on PATH\n"
 
 
 def git_failing_root_read(code, stderr, **state):
@@ -175,7 +175,7 @@ def test_a_git_that_cannot_start_dies_naming_its_reason_and_the_install_remedy(c
                                 toplevel="/the/checkout")
 
     assert died_of(capsys, lambda: cli.main(list(argv), git=git, env={})) == (
-        1, "", COULD_NOT_START % "No such file or directory")
+        1, "", COULD_NOT_START_DEATH % "No such file or directory")
 
 
 @pytest.mark.parametrize("stderr, reason", [
@@ -187,7 +187,7 @@ def test_a_git_exiting_127_on_its_own_dies_naming_its_first_line_or_its_status(
     git = git_failing_root_read(127, stderr)
 
     assert died_of(capsys, lambda: cli.main(["help"], git=git, env={})) == (
-        1, "", COULD_NOT_START % reason)
+        1, "", COULD_NOT_START_DEATH % reason)
 
 
 def test_a_root_read_refused_outside_a_checkout_keeps_the_line_and_oldpwd_remedy(capsys):
@@ -202,7 +202,7 @@ def test_the_real_adapter_with_no_git_on_path_dies_naming_the_reason(capsys, tmp
     git = Git(env=dict(os.environ, PATH=str(tmp_path)))
 
     assert died_of(capsys, lambda: cli.main(["help"], git=git, env={})) == (
-        1, "", COULD_NOT_START % "No such file or directory")
+        1, "", COULD_NOT_START_DEATH % "No such file or directory")
 
 
 def removed_directory(monkeypatch, tmp_path):

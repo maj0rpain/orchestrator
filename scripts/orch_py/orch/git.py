@@ -323,6 +323,26 @@ def could_not_start_reason(line: str) -> Optional[str]:
     return None
 
 
+def cannot_start_refusal(failure: GitFailure) -> str:
+    """The refusal for a `git` that cannot start, from its status-127
+    <failure>: `git could not be started (<reason>) - install git and put it
+    on PATH`, with no prefix and no newline, the line every caller of the
+    root read refuses with."""
+    return could_not_start(_start_reason(failure.stderr)) + " - install git and put it on PATH"
+
+
+def _start_reason(stderr: str) -> str:
+    """Why git could not start, from a status-127 run's <stderr>: the reason
+    in the adapter's could-not-start line; else its first non-empty line,
+    stripped, as a shim that started and exited 127 wrote it; else its
+    status."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    if not lines:
+        return "exit status %d" % CANNOT_START
+    reason = could_not_start_reason(lines[0])
+    return lines[0] if reason is None else reason
+
+
 def _check_config_scope(scope: str) -> None:
     if scope not in _CONFIG_SCOPES:
         raise ValueError("git config scope must be 'local' or 'global', got %r" % scope)
