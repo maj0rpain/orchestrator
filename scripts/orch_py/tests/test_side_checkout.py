@@ -103,10 +103,11 @@ def test_the_teardown_site_gives_the_ticket_worktree_refusal_for_a_checkout_with
     sc = side_checkout(main, "alpha")
     ticket = worktree_add(sc, sc / ".orchestrator" / "worktrees" / "t7", "-b", "alpha--t7")
 
-    assert (archive_and_remove(main, sc, "warn"), sc.exists()) == ((2, (
+    assert (archive_and_remove(main, sc, "warn"), capsys.readouterr(), sc.exists()) == ((2, (
         "orch: ticket worktrees are left under %s - moving them would break git's record of"
         " them:\n       %s (orch.sh ticket-worktree remove 7)\n"
-        "     Remove each with orch.sh ticket-worktree remove <n> first." % (sc, ticket))), True)
+        "     Remove each with orch.sh ticket-worktree remove <n> first." % (sc, ticket))),
+        ("", ""), True)
 
 
 @pytest.fixture
