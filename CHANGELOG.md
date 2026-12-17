@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.3.279
+
+The retire check in the spec-review apply tickets tests is now an assertion
+helper, `assert_retired`, with one assert per check, so a failing retire test
+reports which check failed: a sub-issue left linked on the spec issue, or which
+ticket was not closed as not planned. No change in behaviour.
+
 ## 7.3.278
 
 The `gh` adapter's paged GraphQL helper now takes its GraphQL variables as bare `name=value` strings and passes each one raw (`-f`) itself, and names its parse and its cut at the issue-list limit as separate steps. The gh calls behind `issue next` and the quick autopilot's candidate listing are unchanged.
