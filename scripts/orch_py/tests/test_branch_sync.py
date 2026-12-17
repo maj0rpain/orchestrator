@@ -17,8 +17,8 @@ import pytest
 
 from conftest import (base_sha_of, commit_of, committed, copied_origin,
                       exclude_orchestrator, fake, git_identity, git_of, hold_flow,
-                      maintenance_off, orch_from_elsewhere, origin_main_clone, outcome,
-                      record_base, run_git, state_json, tip)
+                      maintenance_off, orch_branch_from_elsewhere, origin_main_clone,
+                      outcome, record_base, run_git, state_json, tip)
 from orch import branch as module
 from orch.branch_record import branch_record
 from orch.git import FakeGit, Git
@@ -592,7 +592,8 @@ def test_a_sync_from_another_directory_merges_origin_s_tip_into_the_handed_check
     before = commit_of(repo.root)
     new_tip = advance(repo, "elsewhere.txt", "elsewhere\n")
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (0, synced(FLOW, new_tip), "")
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (
+        0, synced(FLOW, new_tip), "")
     assert (commit_of(repo.root, "HEAD^1"), commit_of(repo.root, "HEAD^2")) == (before, new_tip)
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (new_tip, new_tip)
 
@@ -601,7 +602,7 @@ def test_finish_from_another_directory_records_the_handed_checkout_s_merge_and_p
         repo, seed, capsys, elsewhere):
     merge, theirs = resolved(capsys, repo, seed)
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (
         0, synced(FLOW, theirs), "")
     assert (base_sha_of(repo.root, FLOW), state_sha(repo.root)) == (theirs, theirs)
     assert origin_tip(repo, FLOW) == merge
@@ -617,7 +618,7 @@ def test_a_held_flow_recording_no_base_syncs_from_another_directory_with_the_che
     hold_flow(repo.root, slug="bsync", issue=11, phase="implement", base="", branch=FLOW,
               base_sha="")
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (
         0, "%s synced with origin/uat at %s\n" % (FLOW, uat_tip), "")
     assert commit_of(repo.root, "HEAD^2") == uat_tip
 
@@ -628,7 +629,7 @@ def test_a_dirty_handed_checkout_is_refused_from_another_directory(
     advance(repo, "refused.txt", "refused\n")
     (repo.root / "a.txt").write_text("dirty\n")
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (1, "", (
         "orch: the working tree is dirty - commit or discard its changes first; nothing was"
         " synced\n"))
     assert commit_of(repo.root) == before
@@ -644,7 +645,7 @@ def test_a_merge_in_progress_in_the_handed_checkout_is_refused_from_another_dire
     committed(repo.root, {"other.txt": "mine\n"}, "mine")
     git_of(repo.root, "merge", "-q", "--no-edit", "refs/heads/other")
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", *argv) == (1, "", refusal)
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", *argv) == (1, "", refusal)
     assert merging(repo.root)
 
 
@@ -654,7 +655,7 @@ def test_a_conflict_from_another_directory_leaves_the_merge_in_progress_in_the_h
     before, sha_before = commit_of(repo.root), base_sha_of(repo.root, FLOW)
     advance(repo, "clash.txt", "theirs\n")
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync") == (3, "", CONFLICT)
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync") == (3, "", CONFLICT)
     assert merging(repo.root)
     assert (commit_of(repo.root), base_sha_of(repo.root, FLOW)) == (before, sha_before)
 
@@ -667,7 +668,7 @@ def test_finish_from_another_directory_refuses_the_handed_checkout_s_stale_origi
     run_git(repo.root, "update-ref", "refs/remotes/origin/main", theirs + "^")
     sha_before = base_sha_of(repo.root, FLOW)
 
-    assert orch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (1, "", (
+    assert orch_branch_from_elsewhere(capsys, seed, repo.root, "sync", "--finish") == (1, "", (
         "orch: the second parent of the newest merge on %s is not on origin/main - nothing to"
         " finish; nothing was synced\n" % FLOW))
     assert base_sha_of(repo.root, FLOW) == sha_before

@@ -1568,10 +1568,10 @@ def test_a_root_read_of_a_missing_directory_gives_git_s_cannot_change_to(tmp_pat
 
 
 def test_a_file_is_shown_at_a_revision_as_bytes_the_same_from_both(forking, tmp_path):
-    bound = Git(cwd=str(tmp_path)).at(str(forking))
+    bound_git = Git(cwd=str(tmp_path)).at(str(forking))
 
-    assert alike(bound, "show", "HEAD:a.txt") == b"a\n"
-    failed = bound.show("HEAD:nope.txt")
+    assert alike(bound_git, "show", "HEAD:a.txt") == b"a\n"
+    failed = bound_git.show("HEAD:nope.txt")
     assert failed.code == 128 and failed.stderr.startswith("fatal: ")
     assert FakeGit().at(str(forking)).show("HEAD:nope.txt") == GitFailure(1, "")
 
@@ -1580,13 +1580,13 @@ def test_a_dirty_worktree_is_force_removed_then_pruned_the_same_from_both(forkin
     path = tmp_path / "spare"
     run_git(forking, "worktree", "add", "-q", "--detach", str(path), "HEAD")
     (path / "a.txt").write_text("changed\n")
-    bound = Git().at(str(forking))
+    bound_git = Git().at(str(forking))
 
-    assert alike(bound, "worktree_force_remove", str(path)) is None
+    assert alike(bound_git, "worktree_force_remove", str(path)) is None
     assert not path.exists()
-    assert command_fails_alike(bound, "worktree_force_remove",
+    assert command_fails_alike(bound_git, "worktree_force_remove",
                                str(path)).stderr.startswith("fatal: ")
-    assert alike(bound, "worktree_prune") is None
+    assert alike(bound_git, "worktree_prune") is None
     assert run_git(forking, "worktree", "list").count("\n") == 0
     assert command_fails_alike(Git().at(str(tmp_path / "nowhere")),
                                "worktree_prune").stderr.startswith("fatal: ")

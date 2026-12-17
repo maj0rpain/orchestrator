@@ -528,9 +528,9 @@ def test_open_from_another_directory_pushes_and_records_in_the_handed_checkout(
     assert outcome(capsys, lambda: pr.run(
         ["open", "Title", body_file(tmp_path)], str(root), gh=fake(github), git=Git(),
         env=CLAUDE)) == (0, "23\n", "")
-    recorded = run_git(root, "config", "branch.%s.orchestrator-pr" % FLOW_BRANCH)
+    recorded_pr_number = run_git(root, "config", "branch.%s.orchestrator-pr" % FLOW_BRANCH)
     pushed = run_git(root, "ls-remote", "origin", FLOW_BRANCH) != ""
-    assert (seed.pr_base_of(23), recorded, pushed) == ("uat", "23", True)
+    assert (seed.pr_base_of(23), recorded_pr_number, pushed) == ("uat", "23", True)
 
 
 # --- pr open: the open-tickets refusal (#1734) --------------------------------------

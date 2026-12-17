@@ -2657,17 +2657,17 @@ class CountingGit:
 def opens_tally(monkeypatch):
     """A Counter of the files opened from here on, by path, as open and
     io.open are called."""
-    tally = Counter()
+    opens = Counter()
     real_open = io.open
 
     def counted(file, *args, **kwargs):
         if isinstance(file, (str, os.PathLike)):
-            tally[os.fspath(file)] += 1
+            opens[os.fspath(file)] += 1
         return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", counted)
     monkeypatch.setattr(io, "open", counted)
-    return tally
+    return opens
 
 
 def plain_worktree_calls(capsys, seed, tmp_path, n):
