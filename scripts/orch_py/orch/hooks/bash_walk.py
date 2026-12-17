@@ -30,17 +30,19 @@ plain text.
 Backtick text - a backtick frame, unquoted backtick text (read in no frame
 while the part's unquoted text holds an odd count of unescaped backticks, a
 closing backtick of text an earlier part opened aside (see below), an
-unquoted backtick being plain text and no frame) and a quote frame opened in
-either - is read after bash's backslash removal, which drops a backslash
-before `$` or `\\`, and before `"` in a backtick frame inside double quotes
-(not one inside a `$(` frame or a heredoc body), before the inner command is
-parsed (#5680). The character after a dropped backslash is read as if it
-stood there unescaped, so in backtick text `\\$'` opens an ANSI-C quote,
-`\\\\$'` a plain single quote, `\\\\'` none, and in a backtick frame
-inside double quotes `\\"` opens or closes a double quote of the inner
-command; a backtick inside that inner double quote closes it and the backtick
-frame together, as bash ends a backtick substitution at its first unescaped
-backtick. A `\\`` keeps its reading as an escape, its text read as code. An
+unquoted backtick being plain text and no frame) and any frame opened in
+either, a `$(` frame in a quote included - is read after bash's backslash
+removal, which drops a backslash before `$` or `\\`, and before `"` in a
+backtick frame inside double quotes (not one inside a `$(` frame or a heredoc
+body), before the inner command is parsed (#5680); the innermost backtick
+frame open, else unquoted backtick text, decides which characters. The
+character after a dropped backslash is read as if it stood there unescaped,
+and the dropped backslash stays out of the unquoted text, so in backtick text
+`\\$'` opens an ANSI-C quote, `\\\\$'` a plain single quote, `\\\\'` none,
+and `\\\\(` is an escaped `(`, and in a backtick frame inside double quotes
+`\\"` opens or closes a double quote of the inner command; a backtick inside
+that inner double quote closes it and the backtick frame together, as bash
+ends a backtick substitution at its first unescaped backtick. A `\\`` keeps its reading as an escape, its text read as code. An
 accepted false negative: a `;`, `&&`, `||` or newline inside unquoted backtick
 text splits the part, and the next part reads the text up to the closing
 backtick with no backslash removal, so there a `\\$'` opens a plain single
@@ -557,28 +559,31 @@ def _continues(line: str) -> bool:
     return _ends_in_odd_run(line, "\\")
 
 
-def _backtick_escape(line: str, i: int, removed: str) -> int:
+def _backtick_escape(line: str, i: int, removed: str) -> tuple[int, str]:
     """The count of characters of <line> the backslash at <i> takes, in text
     where bash's backtick backslash removal drops a backslash before each
-    character of <removed> ("" outside backtick text): 1 when it is dropped,
-    so the character after it is read as if it stood there unescaped; 2 for
-    an escape of the character after it. A dropped backslash before a `\\`
-    leaves one backslash, which escapes what follows: 3 to take the next
-    character too, 4 to take the next escape pair whole (one the removal
-    drops a backslash from, or a `\\``), and 2 to take nothing more before a
-    backtick, which bash's own pairing leaves unescaped, so it closes, or
-    before a line-ending backslash, which continues the line."""
+    character of <removed> ("" outside backtick text), and the code bash
+    reads of them once the removal has dropped its backslashes: 1 and ""
+    when it is dropped, so the character after it is read as if it stood
+    there unescaped; 2 and the pair for an escape of the character after it.
+    A dropped backslash before a `\\` leaves one backslash, which escapes what
+    follows: 3 to take the next character too, 4 to take the next escape pair
+    whole (one the removal drops a backslash from, or a `\\``), each read as
+    that backslash escaping the pair's last character, and 2 to take nothing
+    more, read as that backslash alone, before a backtick, which bash's own
+    pairing leaves unescaped, so it closes, or before a line-ending
+    backslash, which continues the line."""
     after = line[i + 1:i + 2]
     if not after or after not in removed:
-        return 2
+        return 2, line[i:i + 2]
     if after != "\\":
-        return 1
+        return 1, ""
     following = line[i + 2:i + 4]
     if following[:1] in ("", "`") or following == "\\":
-        return 2
+        return 2, "\\"
     if following[0] == "\\" and following[1] in removed + "`":
-        return 4
-    return 3
+        return 4, following
+    return 3, "\\" + following[0]
 
 
 class _Walk:
@@ -738,7 +743,7 @@ class _Walk:
         character, such as a `$` that opens none."""
         c = line[i]
         if c == "\\" and kind in _ESCAPING:
-            taken = _backtick_escape(line, i, self.removed())
+            taken, _ = _backtick_escape(line, i, self.removed())
             self.part += line[i:i + taken]
             return i + taken
         if c == _TEXT_CLOSER[kind]:
@@ -780,19 +785,17 @@ class _Walk:
 
     def removed(self) -> str:
         """The characters before which bash's backtick backslash removal
-        drops a backslash read now, in backtick text or a quote frame opened
-        in it: _REMOVED_IN_QUOTES in a backtick frame inside double quotes,
-        _REMOVED in another backtick frame and in unquoted backtick text - no
-        frame, while the part's unquoted text holds an odd count of unescaped
-        backticks, as count_backticks counts them - else ""."""
-        k = len(self.frames) - 1
-        if k >= 0 and self.frames[k].kind in _QUOTE_KINDS:
-            k -= 1
-        if k < 0:
-            return _REMOVED if self.backticks % 2 else ""
-        if self.frames[k].kind != _BACKTICK:
-            return ""
-        return _REMOVED_IN_QUOTES if self.quoted_backtick(k) else _REMOVED
+        drops a backslash read now, in backtick text or any frame opened in
+        it, since bash removes them from the whole backtick text before it
+        parses it: by the innermost backtick frame, _REMOVED_IN_QUOTES when it
+        is inside double quotes, else _REMOVED; with no backtick frame open,
+        _REMOVED in unquoted backtick text - while the part's unquoted text
+        holds an odd count of unescaped backticks, as count_backticks counts
+        them - else ""."""
+        for k in range(len(self.frames) - 1, -1, -1):
+            if self.frames[k].kind == _BACKTICK:
+                return _REMOVED_IN_QUOTES if self.quoted_backtick(k) else _REMOVED
+        return _REMOVED if self.backticks % 2 else ""
 
     def count_backticks(self, text: str) -> None:
         """Counts the unescaped backticks of <text>, read in no frame. When
@@ -879,8 +882,9 @@ class _Walk:
                 if i + 1 >= n:
                     continued = True
                     break
-                taken = _backtick_escape(line, i, self.removed())
-                self.add(line[i:i + taken])
+                taken, code = _backtick_escape(line, i, self.removed())
+                self.part += line[i:i + taken]
+                self.unquoted += code
                 if taken > 1:
                     self.escape_end = len(self.part)
                 i += taken

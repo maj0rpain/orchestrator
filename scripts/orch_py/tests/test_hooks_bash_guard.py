@@ -141,6 +141,8 @@ def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     "x=`:; echo a` \\$'a\\'; pkill x; echo 'b'", "x=`:\necho a` \\$'a\\'; pkill x; echo 'b'",
     "x=`: && echo a` \\$'a\\'; pkill x; echo 'b'", "x=`: || echo a` \\$'a\\'; pkill x; echo 'b'",
     "x=`echo a`; y=`:; echo b` \\$'a\\'; pkill x; echo 'b'",
+    "x=`echo \"$(printf \\$'it\\'s')\"; pkill x`; echo 'b'",
+    "x=\"`echo \\\"$(printf \\$'it\\'s')\\\"; pkill x`\"; echo 'b'",
 ], ids=shown)
 def test_a_pkill_after_backtick_text_read_after_bash_s_backslash_removal_is_denied(command):
     assert decision(guard(command)) == "deny"
@@ -351,6 +353,7 @@ def test_a_reader_inside_an_open_compound_passes(command):
     "if a; then b; elif c; then d; fi; cat", "case $x in a) echo 1 ;; esac; cat",
     "echo ${x}; cat", "echo if; cat", "echo \\(; cat", "cat | { read a; }",
     "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
+    "x=`echo \\\\( a`; cat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
