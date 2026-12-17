@@ -99,13 +99,13 @@ def run(argv: List[str], root: str, git=None, env: Optional[Mapping[str, str]] =
     branch."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout = git.at(root)
+    root_git = git.at(root)
     op, args = (argv[0], argv[1:]) if argv else ("", [])
     verb = _VERBS.get(op)
     if verb is None:
         die("unknown review op: %s (want %s)" % (op or "<none>", OPS))
-    gh_of = adapter_of(gh, env, pin=RepoPin(env, checkout))
-    return verb(args, ReviewCall(root, checkout, env, clock, gh_of, sleep)) or 0
+    gh_of = adapter_of(gh, env, pin=RepoPin(env, root_git))
+    return verb(args, ReviewCall(root, root_git, env, clock, gh_of, sleep)) or 0
 
 
 def _begin(args: List[str], call: ReviewCall) -> None:

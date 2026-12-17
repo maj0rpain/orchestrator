@@ -1241,19 +1241,13 @@ def _parse_json_stream(text: str) -> List[Any]:
 
 
 def _check_junie_session(
-    cache: ConfigCache,
     root: str,
     home: str,
-    logs: List[str],
     records: List[Tuple[str, str]],
-) -> Optional[List[str]]:
-    """Best-effort report of what each orch-* agent ran on in the newest Junie
-    session for <root>, read from <home>/.junie/sessions/index.jsonl with
-    stdlib json (no jq dependency) and the newest of <logs> naming it.
-    Returns the lines of the newest of <logs> when it searched them, so the
-    unrecognised-model check never reads that log again - none when that log
-    could not be read or there was none; None when it did not search the
-    logs."""
+) -> Optional[str]:
+    """The id of the newest Junie session for <root>, read best-effort from
+    <home>/.junie/sessions/index.jsonl with stdlib json (no jq dependency);
+    None, with a "cannot tell" record saying why, when no id is found."""
     index = _junie_path(home, "sessions", "index.jsonl")
     if not os.path.isfile(index):
         records.append(("ok", "junie session: cannot tell (no Junie session index)"))
@@ -1284,11 +1278,21 @@ def _check_junie_session(
     if raw_sid is None or raw_sid is False or raw_sid == "":
         records.append(("ok", "junie session: cannot tell (no session for this checkout)"))
         return None
-    sid = str(raw_sid)
-    log_lines, newest_lines = _junie_session_log(logs, sid)
+    return str(raw_sid)
+
+
+def _report_junie_session_runs(
+    cache: ConfigCache,
+    sid: str,
+    log_lines: Optional[List[str]],
+    records: List[Tuple[str, str]],
+) -> None:
+    """Best-effort report of what each orch-* agent ran on in Junie session
+    <sid>, from <log_lines>, the lines of the log naming it (None when no log
+    names it), against each role's Junie setting."""
     if log_lines is None:
         records.append(("ok", "junie session: cannot tell (no log names session %s)" % sid))
-        return newest_lines
+        return
     agents_ran: List[str] = []
     last_line: Dict[str, str] = {}
     for line in log_lines:
@@ -1303,14 +1307,14 @@ def _check_junie_session(
         last_line[agent_name] = line
     if not agents_ran:
         records.append(("ok", "junie session: cannot tell (the log holds no agent runs)"))
-        return newest_lines
+        return
     pending: List[Tuple[str, str]] = []
     for agent_name in agents_ran:
         line = last_line[agent_name]
         model = _junie_field(line, "model")
         if not model:
             records.append(("ok", "junie session: cannot tell (the log does not parse)"))
-            return newest_lines
+            return
         effort = "inherited"
         for word in ("effort", "reasoningEffort"):
             val = _junie_field(line, word)
@@ -1335,28 +1339,23 @@ def _check_junie_session(
             % (agent_name, model, effort, set_model, set_effort),
         ))
     records.extend(pending)
-    return newest_lines
 
 
 def _check_junie_unrecognized(
     cache: ConfigCache,
-    logs: List[str],
-    newest_lines: Optional[List[str]],
+    newest_lines: List[str],
     records: List[Tuple[str, str]],
 ) -> None:
-    """Best-effort FAIL on Junie's own Unrecognized 'model' value lines in the
-    newest of <logs> when the value is a role's effective Junie model. That
-    log's lines are <newest_lines> when the session check read them; else it
-    is read here."""
-    if not logs:
-        return
-    log_lines = _junie_read_log_lines(logs[0]) if newest_lines is None else newest_lines
+    """Best-effort FAIL on Junie's own Unrecognized 'model' value lines when
+    the value is a role's effective Junie model. <newest_lines> is a list,
+    never None: the lines of the newest Junie log, [] when there is no newest
+    log or it cannot be read. This check reads no log itself."""
     values: List[str] = []
     seen = set()
     # A line reports the value of its last occurrence, but each value's last
     # line is the last naming it anywhere: one line can name two values.
     last_line: Dict[str, str] = {}
-    for line in log_lines:
+    for line in newest_lines:
         occurrences = [m.group(1) for m in _JUNIE_UNRECOGNIZED_AT_RE.finditer(line)]
         if not occurrences:
             continue
@@ -1393,8 +1392,13 @@ def _check_junie_doctor(
     session's agent runs, then the models Junie did not recognise, both from
     one listing of its logs and reading each log at most once."""
     logs = _junie_logs(home)
-    newest_lines = _check_junie_session(cache, root, home, logs, records)
-    _check_junie_unrecognized(cache, logs, newest_lines, records)
+    sid = _check_junie_session(root, home, records)
+    if sid is None:
+        newest_lines = _junie_read_log_lines(logs[0]) if logs else []
+    else:
+        log_lines, newest_lines = _junie_session_log(logs, sid)
+        _report_junie_session_runs(cache, sid, log_lines, records)
+    _check_junie_unrecognized(cache, newest_lines, records)
 
 
 def _check_sync_drift(

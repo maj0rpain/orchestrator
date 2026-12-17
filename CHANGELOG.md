@@ -1,5 +1,73 @@
 # Changelog
 
+## 7.3.264
+
+Test-only readability fixes around the Branch record tests. The Branch record module's two unreadable-config death tests are now one test, parametrized over its one-record and every-record reads, each still asserting its own death. The shared read-counting FakeGit counts its base-setting reads with a plain `if`, and is renamed from `VerdictReadCounting` to `ReadCountingGit`, after the git reads it counts rather than the side checkout's finished verdict, which is now one of its users; CONTRIBUTING names it by its new name.
+
+## 7.3.263
+
+The completed close reason is now named once, as `COMPLETED` in the gh adapter (`orch/gh.py`), where it was the ticket module's own constant and a bare `"completed"` literal everywhere else: the ticket noun, finding triage, the issue noun's close, `pr`'s missed-close repair and the gh fake's default close reason all use it. `ticket_edge_preconditions` takes the parent and sub-issue listing keyword-only and holds the one check that it is handed both or neither, so a direct call handed half the pair raises before any GitHub read rather than wording a refusal as `#None`. The ticket landing tests' `reclaim` helper takes an optional gh, and the reclaim test that records closes calls it instead of copying its body. No command's behaviour, output or exit code changes.
+
+## 7.3.262
+
+Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
+
+## 7.3.261
+
+The hooks' entry-point helpers take their names in one shape: `entry_pattern` in `orch.hooks.core` now takes the entry names as a sequence and joins them itself, as `holds_entry_name` and `names_entry_point` already did, and `names_entry_point`'s getter parameter is named `build_pattern`. Each pattern getter is paired with the names it is built from in one private wrapper beside it - the grilling hook's `_names_trigger` and `_names_orch_interview`, and the quick-implementation hook's `_names_lift` - so no call site restates the pairing by hand. The grilling import-cost test is folded into the guard import-cost test, now named for any hook call that returns at once. No hook's behaviour or import cost changes.
+
+## 7.3.260
+
+The Review record module's mid-redo fallback read and its tests are tidied, with no change in behaviour: the fallback read's local for the flow state values it uses is now named `redo_state`, the terminal-record fallback test counts flow state reads in place of two tests that repeated its cases, and each flat/retired malformed-record pair in the doctor and redo tests is one parametrized test with its message written once.
+
+## 7.3.259
+
+The Junie doctor's checks are restructured, with no change in what `orch.sh doctor` prints or how often it reads each Junie log. The function that runs both checks now does their shared log read: the session check only finds the session id, a separate step reports the session's agent runs from the lines it is given, and the unrecognised-model check takes the newest log's lines as a list and reads no log itself, so its docstring no longer misstates when that log is read. The agent tests' Junie log reader patch is renamed `patch_junie_log_reader`, a name that covers both its jobs, and the unreadable-newest-log test now pins its read counts.
+
+## 7.3.258
+
+The test-value tool (`scripts/dev/test_value.py`) is plainer to read, and it
+records and scores exactly as before. Its tracing plugin's call wrapper now
+decides the call-phase skip rule on its own: a test body that raised pytest's
+skip exception or `unittest.SkipTest` writes no traced record, and an xfail
+keeps its record. The logreport hook only collects failed items. The scoring's
+zero-coverage guard tests whether the function was measured directly, instead
+of a double negative. In the tool's tests, one test is renamed to say what it
+asserts, and the count-2 `Not measured:` line is written inside its one test.
+A dynamic pass that loses an xdist worker's shard still does not fail: its
+functions are already reported as not measured and are never candidates.
+
+## 7.3.257
+
+Internal tidy of the gh adapter's issue listings and their test fake, with no change in behaviour: one `effective_issue_list_limit` helper now gives the lesser of the issue-list limit and GitHub's search cap to the limit warning, both paged GraphQL listings and the fake's labelled-open listing, and both paged listings run through one private helper with their argv and warnings unchanged. `FakeGh.pr_comments` now lags as `FakeGh.issue_comments` does, so PR-comment test cases plant their answer through the fake store's lag and the per-test `PlantedPrComments` subclass is gone. The fake has its own test module, which pins its labelled-open cut, its PR comments lag and its open-blockers read failing on an issue the store does not hold, as gh does.
+
+## 7.3.256
+
+The side-checkout teardown site now gives only the refusal's error as its second return item - empty when the checkout is removed or git refuses the removal - so prune and the `remove` path's relayed `die` name it `error`; the archive output is still printed and no longer returned. `side_checkout_remove_worktree`'s docstring now claims only git's removal refusal and its remedy, and names the callers that word the teardown's other refusals. A `SideCheckoutRun.of` constructor builds every side-checkout run - autopilot's sweep and add, the side-checkout noun's add and prune - taking the environment once. No message or exit status of `side-checkout prune`, `remove`, `archive`, `/orchestrator:finish` or the autopilot sweep changes.
+
+## 7.3.255
+
+A `spec-review apply` run whose ticket answer retires the breakdown now lists the spec issue's sub-issues once: the retire is handed the listing the run already read, on a first run and on a resumed one, where before it listed them again. `ticket retire <parent>` and redo's retire keep reading their own listing. In the same module, the autopilot run kind's local is named `autopilot_run`, one helper owns the `<option> needs a value` refusal for the apply's options and `--resume --round`, and the run mode is passed by keyword, with no change in behaviour.
+
+## 7.3.254
+
+Bind git adapters at a checkout root the same way everywhere (#5702)
+
+The default-branch lookup's adapter carrier, `LookupAdapters`, gets a
+rebind method, `at(root)`, which returns a fresh carrier bound at `root`
+that keeps the handed gh adapter and repo pin. The branch and pr nouns'
+`_Run.bound` call it in place of rebuilding the carrier themselves, so the
+pr noun's merged-PR backstop can no longer drop a handed gh on rebinding
+(#5671). The discard sequence reads a merge in progress through the
+`merge_in_progress` wrapper, as it reads a rebase in progress (#5670), and
+locals holding a bound git adapter are named `<place>_git` - `root_git`,
+`path_git`, `main_git`, `worktree_git` - instead of `checkout`, `main` or
+`worktree` (#5672). No behaviour changes.
+
+## 7.3.253
+
+A doctor run now reads each local answer once: each side checkout's git pointer, the local default-branch fallback, the base setting, origin's URL and each command's PATH lookup are each asked once per run, where some were asked two or three times. The checkout scan now carries each side checkout's marker issue, so `side-checkout list` and the autopilot side-checkout lookup no longer re-read the marker. The repo pin keeps the origin URL it read, and doctor's origin check reads it from the pin. Every Doctor memo is now made one way, with `functools.cache`, and the module docstring lists every kept answer. Doctor's report and exit code are unchanged.
+
 ## 7.3.252
 
 The Bash hook's command walker now reads the quoting inside backtick text the way bash reads it after its backslash removal: a backslash before `$` or `\`, and before `"` in backticks inside double quotes, is dropped before the inner command's quoting is read. So a `pgrep` or `pkill` that bash runs after backtick text such as `` x=`printf \$'it\'s'` `` is now denied, where it was hidden before, and a `pkill` inside an ANSI-C span that `` `echo \$'...'` `` opens is no longer a false deny. `$(` frames, a heredoc body's backtick `\"` and a `` \` `` keep their reading. In the same module, each text frame kind's properties are now lookups by kind, the quote opener characters have their own constant, one odd-run helper serves the ANSI-C opener and the line continuation check, and the heredoc record's always-zero frame depth is gone, with no change in behaviour.

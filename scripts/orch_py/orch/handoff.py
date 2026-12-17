@@ -20,8 +20,8 @@ fence-scans the lines once, collecting each `## ` heading's occurrence count
 and body lines. Every heading read here reads from one parse: the handoff
 report, which shares its parse with the `## Autopilot` block report, the
 block's value reader, `handoff section`, and section_body and section_count,
-thin readers over the parser that the review-pass noun and the review-record
-and known-items modules call. The comment copy (handoff_comment_write) stays
+thin readers over the parser that the review-pass and ticket nouns and the
+review-record and known-items modules call. The comment copy (handoff_comment_write) stays
 the comment's body byte for byte, CRs included: the CR rule lives in the
 reader alone.
 
@@ -114,7 +114,7 @@ def sections_of(text: str) -> Dict[str, Section]:
     return {heading: Section(counts[heading], bodies[heading]) for heading in counts}
 
 
-def section_of(sections: Mapping[str, Section], heading: str) -> Section:
+def heading_section(sections: Mapping[str, Section], heading: str) -> Section:
     """The Section of <heading> in the parse <sections>: none, with no body,
     when the heading does not stand in it."""
     return sections.get(heading, Section(0, []))
@@ -125,14 +125,14 @@ def section_body(text: str, heading: str) -> List[str]:
     next `## ` heading - every such section, in order, when the heading
     stands more than once. A thin reader over sections_of, so each line's
     one trailing CR is dropped."""
-    return section_of(sections_of(text), heading).body
+    return heading_section(sections_of(text), heading).body
 
 
 def section_count(text: str, heading: str) -> int:
     """The number of lines of <text> exactly equal to the `## ` <heading>
     outside any code fence, each line's one trailing CR dropped. A thin
     reader over sections_of."""
-    return section_of(sections_of(text), heading).count
+    return heading_section(sections_of(text), heading).count
 
 
 # The `## Autopilot` block's heading, and its keys in the order its report
@@ -166,22 +166,23 @@ def autopilot_block_report(sections: Mapping[str, Section]) -> Tuple[List[str], 
     `ok ## Autopilot`, or one FAIL line per problem with status 1. The block
     is `Rounds` and `Budget`, each one line holding a whole number of 1 or
     more."""
-    block = section_of(sections, AUTOPILOT_HEADING)
+    block = heading_section(sections, AUTOPILOT_HEADING)
     if block.count == 0:
         return ["FAIL missing section: " + AUTOPILOT_HEADING], 1
     lines = []
     for key in AUTOPILOT_BLOCK_KEYS:
         values = _block_values(block.body, key)
         if not values:
-            lines.append('FAIL ## Autopilot has no %s line (want "%s: <n>")' % (key, key))
+            lines.append('FAIL %s has no %s line (want "%s: <n>")'
+                         % (AUTOPILOT_HEADING, key, key))
         elif len(values) > 1:
-            lines.append("FAIL ## Autopilot repeats its %s line" % key)
+            lines.append("FAIL %s repeats its %s line" % (AUTOPILOT_HEADING, key))
         elif not is_positive_int(values[0]):
-            lines.append("FAIL ## Autopilot %s is %s - it must be a whole number of 1 or more"
-                         % (key, values[0]))
+            lines.append("FAIL %s %s is %s - it must be a whole number of 1 or more"
+                         % (AUTOPILOT_HEADING, key, values[0]))
     if lines:
         return lines, 1
-    return ["ok ## Autopilot"], 0
+    return ["ok " + AUTOPILOT_HEADING], 0
 
 
 def handoff_dir(root: str) -> str:
@@ -263,7 +264,7 @@ def handoff_report(path: str, state_file: str, env: Mapping[str, str], name: str
     sections = sections_of(text)
     lines = []
     for heading in required:
-        section = section_of(sections, heading)
+        section = heading_section(sections, heading)
         if section.count == 0:
             lines.append("FAIL missing section: " + heading)
         elif not trim("".join(section.body)):
@@ -799,7 +800,7 @@ def section_verb(argv: List[str]) -> int:
     heading = "## " + title
     if not os.path.isfile(path):
         die("handoff not found: " + path)
-    section = section_of(sections_of(read_existing_or_die(path)), heading)
+    section = heading_section(sections_of(read_existing_or_die(path)), heading)
     if section.count == 0:
         die("section not found: %s in %s" % (heading, path))
     # Two identical sections make a malformed handoff: the body would hold
