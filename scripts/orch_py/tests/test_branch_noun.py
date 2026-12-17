@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, VerdictReadCounting, commit_of, committed,
+from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, ReadCountingGit, commit_of, committed,
                       copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
                       orch_branch_from_elsewhere, origin_main_clone, outcome, record_base,
                       run_git, state_json, tip)
@@ -836,8 +836,8 @@ def test_with_neither_key_it_uses_the_base_setting_else_the_default_branch(
 
 def test_with_no_recorded_sha_the_fallback_reads_the_branch_s_record_once(capsys):
     merge_base = "c" * 40
-    git = VerdictReadCounting(toplevel=ROOT,
-                              local_config=[("branch.%s.orchestrator-base" % QUICK, "main")])
+    git = ReadCountingGit(toplevel=ROOT,
+                          local_config=[("branch.%s.orchestrator-base" % QUICK, "main")])
     git.seed("current_branch", answer=QUICK)
     git.seed("ref_exists", "refs/remotes/origin/main", answer=True)
     git.seed("merge_base", "HEAD", "refs/remotes/origin/main", answer=merge_base)
