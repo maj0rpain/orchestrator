@@ -127,12 +127,15 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     command runs in, when inside it, else in full. <home> is the caller's
     when it holds one; when None it is resolved first, by archive_root.
 
-    Refuses while ticket worktrees are left under <root>. A failed
-    archive-directory creation or move dies naming the path. state.json
-    moves last, so a move failing partway leaves the flow recognisable where
-    it stands - the entries already moved stay in the new archive directory,
-    the rest in place, the message naming both - and a rerun archives what
-    is left into a fresh directory. There is no rollback."""
+    Refuses while ticket worktrees are left under <root>. A failed listing
+    of <root>'s .orchestrator/ dies naming it before anything is made or
+    moved - a missing one too, since every caller archives only a flow whose
+    state.json it has seen. A failed archive-directory creation or move dies
+    naming the path. state.json moves last, so a move failing partway leaves
+    the flow recognisable where it stands - the entries already moved stay in
+    the new archive directory, the rest in place, the message naming both -
+    and a rerun archives what is left into a fresh directory. There is no
+    rollback."""
     home = archive_root(git, root) if home is None else home
     orch = os.path.join(root, ORCH_DIR_NAME)
     state_file = flow_state_file(root)
@@ -142,12 +145,12 @@ def archive_flow(git, root: str, here_root: str, clock: Callable[[], float] = ti
     # give.
     state = flow_state_get_many(state_file, ("slug",))
     slug = state["slug"] if state is not None else "unreadable"
-    dest = _make_archive_dir(
-        os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
     try:
         names = sorted(name for name in os.listdir(orch) if not name.startswith("."))
     except OSError:
-        names = []
+        die("could not list %s - nothing was archived" % orch)
+    dest = _make_archive_dir(
+        os.path.join(home, ORCH_DIR_NAME, "archive", dir_stamp(clock) + "-" + slug))
     entries = [
         os.path.join(orch, name) for name in names
         if name not in FLOW_LESS_ENTRIES and os.path.exists(os.path.join(orch, name))

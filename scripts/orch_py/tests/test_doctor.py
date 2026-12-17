@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, SideCheckouts, VerdictReadCounting, died_of, exclude_orchestrator,
-                      git_repo, hold_flow, labels_doc, linked_worktree, record, run_git, sha_of,
-                      unreadable, write, write_files, write_labels_doc)
+from conftest import (GH_502, SideCheckouts, VerdictReadCounting, comments_answer, died_of,
+                      exclude_orchestrator, git_repo, hold_flow, labels_doc, linked_worktree,
+                      record, run_git, sha_of, unreadable, write, write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -1908,8 +1908,10 @@ def test_an_autopilot_flow_with_no_issue_cannot_read_its_handoff_comments(
 @pytest.mark.parametrize("prepare, reason", [
     (lambda seed: seed.fail("adapter_issue_comments", "HTTP 502 comments"), "HTTP 502 comments"),
     (lambda seed: seed.lag("adapter_issue_comments", 1, "not json"),
-     "gh's output is not a comment list"),
-])
+     "its comments did not parse"),
+    (lambda seed: seed.lag("adapter_issue_comments", 1, comments_answer(False)),
+     "its comments did not parse"),
+], ids=["gh fails", "gh's output is not a comment list", "a comment body is no text"])
 def test_handoff_comments_that_cannot_be_read_are_one_fail_with_no_remedy(
         capsys, seed, tmp_path, prepare, reason):
     autopilot_flow(seed, tmp_path)
@@ -2025,7 +2027,7 @@ def test_a_leftover_ticket_worktree_of_this_checkout_alone_fails(capsys, seed, t
     run = orch_doctor(capsys, seed, tmp_path, "--flow", git=git, env=flow_env(tmp_path))
 
     assert flow_lines(run)[-2:] == leftover(tmp_path)
-    assert "t13" not in run.out
+    assert "/elsewhere" not in run.out
     assert run.code == 1
 
 

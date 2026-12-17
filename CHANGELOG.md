@@ -1,5 +1,62 @@
 # Changelog
 
+## 7.3.251
+
+`orch.sh branch sync --finish` now asks once whether the local origin/<base> resolves: its guard is the one check, and the newest merge's second parent is then checked for ancestry against the origin/<base> ref the guard already resolved, in place of the shared "on origin's base" helper, which built and checked that ref a second time. A second parent git cannot read is still refused with the same "not on origin/<base>" line. No message, exit code or output changes.
+
+Renamed the liveness helper `stop_ready` to `stop_record_make`, so the autopilot tick's stop shows that the call makes the run directory and the issue's stop record. No change in behaviour.
+
+## 7.3.250
+
+The temp-file helper `temp_text_file` now defaults its maker parameter to
+`tempfile.mkstemp` and calls it directly, the same shape as the other
+functions that take a temp-file maker, instead of defaulting to `None` and
+picking the real maker at each call. No caller changes, and every call behaves
+as before.
+
+## 7.3.249
+
+The doctor's flow handoffs check, when an autopilot flow's handoff comments cannot be read and gh gave no reason, now prints `could not read issue #<n>'s handoff comments: its comments did not parse`, the reason the other comments reads that give one use (`comments.trusted`, finding-triage's member read). It used to say gh's output was not a comment list, which was wrong when the list was fine but one comment's body was no text. A gh failure still prints gh's own reason.
+
+## 7.3.248
+
+The markdown code-fence rule's docstring (`fenced`, in `orch.markdown`) now
+ends its refused-opener exception with a full stop and opens the closing rule
+with "The fence closes only on a line that...", so the closer clause no longer
+reads as if it meant the refused text line. The docstring is rewrapped to 79
+characters. No behaviour changes.
+
+## 7.3.247
+
+The verification noun's test that `verification stop` stops the live runs of a
+checkout and its ticket worktrees now starts its runs through `side_runs` and
+checks its stop through `stop_outcome`, like the other stop tests, and sits
+beside them. What it checks is unchanged.
+
+## 7.3.246
+
+The host capabilities reference's subagent pool fallback now records what a
+quick autopilot run through T3 Code found. `delegate_task` cannot start one of
+the plugin's agents, so its first tier does not fit, and a pool takes
+foreground batches. A foreground Agent call that comes back as a background
+launch is never started again: the pool reads its report from the completion
+notice and starts the next subagent in its slot.
+
+## 7.3.245
+
+Archiving a flow - with `archive`, by `init` over a done flow, or by a side checkout's teardown or sweep - no longer half archives it when the checkout's `.orchestrator/` cannot be listed. The archive used to treat a failed listing as empty, move `state.json` alone and report success, leaving the handoffs and other entries stranded. It now dies with `orch: could not list <orch> - nothing was archived` before any archive directory is made or any entry moves, so the flow stays whole and a rerun archives it.
+
+## 7.3.244
+
+The docs linter's shell scanner and the Bash guard's command walker now pair
+`$$` as the PID, as bash does: a `$` opens `$'`, `$(`, `$((` or `${` only when
+it ends an odd run of unescaped `$`. The scanner no longer reads `$$'...'`, `$$(` or
+`$${` as opening a quote, substitution or expansion, so the width and
+early-exit-pipe rules get the right top-level verdict on the lines after them,
+and the guard now splits `echo "$$(x"; pgrep y` into two parts and tests
+`pgrep y`. In the scanner, the queued heredoc's fields are read by name, and a
+heredoc body line resets the continuation flag plainly.
+
 ## 7.3.243
 
 The spec-review apply verb now lives whole in its own module, `spec_review_apply.py`, behind one entry: its usage line, one option table (each value option declared once, with whether its value is a file the saved answer copies), the argument parse and checks, the `--resume` re-parse and the run. The spec-review noun hands apply off in one line, the options record is finished before the run reads it, and a run checks its round directory and builds its Round once. No message, exit code or order of checks changes.
