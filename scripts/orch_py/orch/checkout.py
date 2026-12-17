@@ -159,9 +159,11 @@ def checkouts_of(git, worktrees: List[Worktree]) -> List[Checkout]:
     return scan
 
 
-# The ownership marker's file name, in the worktree's own git folder; kept here
-# (and re-exported by orch.side_checkout) so checkout_classify does not pull in
-# orch.side_checkout's gh/shutil/base imports on every `orch.sh status`.
+# The ownership marker's file name, in the worktree's own git folder. It
+# (re-exported by orch.side_checkout) and the marker-content rule
+# (side_checkout_marker_issue_in) are kept here so the checkout scan
+# (checkouts_of, through checkout_classify_marked) does not import
+# orch.side_checkout.
 SIDE_CHECKOUT_MARKER = "orchestrator-side-checkout"
 
 
