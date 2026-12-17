@@ -28,7 +28,8 @@ ANSI-C text. Inside double quotes and in an unquoted heredoc body `$'` is
 plain text.
 
 Backtick text - a backtick frame, unquoted backtick text (read in no frame
-while the part's unquoted text holds an odd count of unescaped backticks, an
+while the part's unquoted text holds an odd count of unescaped backticks, a
+closing backtick of text an earlier part opened aside (see below), an
 unquoted backtick being plain text and no frame) and a quote frame opened in
 either - is read after bash's backslash removal, which drops a backslash
 before `$` or `\\`, and before `"` in a backtick frame inside double quotes
@@ -40,9 +41,12 @@ inside double quotes `\\"` opens or closes a double quote of the inner
 command; a backtick inside that inner double quote closes it and the backtick
 frame together, as bash ends a backtick substitution at its first unescaped
 backtick. A `\\`` keeps its reading as an escape, its text read as code. An
-accepted false negative: a `;` or newline inside unquoted backtick text splits
-the part, so after it no backtick is counted and a `\\$'` opens a plain single
-quote (`x=` backtick `:; printf \\$'it\\'s'` backtick `; pgrep x`).
+accepted false negative: a `;`, `&&`, `||` or newline inside unquoted backtick
+text splits the part, and the next part reads the text up to the closing
+backtick with no backslash removal, so there a `\\$'` opens a plain single
+quote (`x=` backtick `:; printf \\$'it\\'s'` backtick `; pgrep x`). That
+closing backtick is not counted, so the text after it is read as after any
+closed backtick text.
 
 An unescaped `$(` (and so a `$((`) or backtick inside double quotes, `${...}`
 included, opens a substitution frame, closed by its matching `)` or the next
@@ -581,7 +585,9 @@ class _Walk:
     """One walk's state: the part being read, its unquoted text and head, the
     substitution code of the heredoc bodies it opened that have ended, where
     the part's last backslash escape ended, the count of unescaped backticks
-    its unquoted text holds read in no frame, the arithmetic depth and the open
+    its unquoted text holds read in no frame and whether the part starts
+    inside unquoted backtick text an earlier part opened (see
+    count_backticks), the arithmetic depth and the open
     compounds carried across parts, how much of the part's unquoted text the
     open compounds have read, whether the part starts inside an open
     compound, the frames open, innermost last - quotes, ANSI-C quotes, a body
@@ -598,6 +604,7 @@ class _Walk:
         self.body_code = ""
         self.escape_end = None
         self.backticks = 0
+        self.backtick_carried = False
         self.arith = 0
         self.compounds = _Compounds()
         self.scanned = 0
@@ -623,7 +630,8 @@ class _Walk:
         one was set, else the whole part) and whether it starts inside an open
         compound, the open compounds having been updated from the whole part
         just before. Then clears the part and carries its arithmetic count
-        into the depth, stopped at 0."""
+        into the depth, stopped at 0, and carries whether unquoted backtick
+        text is still open into the next part."""
         head = self.part if self.head is None else self.head
         self.head = None
         self.scan()
@@ -634,6 +642,7 @@ class _Walk:
         self.part = self.unquoted = self.body_code = ""
         self.scanned = 0
         self.escape_end = None
+        self.backtick_carried = self.backtick_carried or self.backticks % 2 == 1
         self.backticks = 0
         return held
 
@@ -775,7 +784,7 @@ class _Walk:
         in it: _REMOVED_IN_QUOTES in a backtick frame inside double quotes,
         _REMOVED in another backtick frame and in unquoted backtick text - no
         frame, while the part's unquoted text holds an odd count of unescaped
-        backticks - else ""."""
+        backticks, as count_backticks counts them - else ""."""
         k = len(self.frames) - 1
         if k >= 0 and self.frames[k].kind in _QUOTE_KINDS:
             k -= 1
@@ -784,6 +793,18 @@ class _Walk:
         if self.frames[k].kind != _BACKTICK:
             return ""
         return _REMOVED_IN_QUOTES if self.quoted_backtick(k) else _REMOVED
+
+    def count_backticks(self, text: str) -> None:
+        """Counts the unescaped backticks of <text>, read in no frame. When
+        the part starts inside unquoted backtick text an earlier part opened,
+        its first backtick closes that text and is not counted, so the text
+        before it is read with no backslash removal and the text after it as
+        after any closed backtick text."""
+        count = text.count(_BACKTICK)
+        if count and self.backtick_carried:
+            self.backtick_carried = False
+            count -= 1
+        self.backticks += count
 
     def quoted_backtick(self, k: int) -> bool:
         """Whether frame <k> is a backtick frame inside double quotes: the
@@ -845,7 +866,7 @@ class _Walk:
                 if not is_text:
                     self.unquoted += chunk
                 if not kind:
-                    self.backticks += chunk.count(_BACKTICK)
+                    self.count_backticks(chunk)
                 i = run.end()
                 continue
             c = line[i]
