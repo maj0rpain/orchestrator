@@ -1,5 +1,14 @@
 # Changelog
 
+## 7.3.267
+
+Test locals that took the name of a helper or fixture defined in the same
+module are renamed, in the shared conftest, the doctor tests, the git adapter
+tests and the pr open publish tests, so none reads as a call to that helper.
+The shared test helper `orch_from_elsewhere` is now `orch_branch_from_elsewhere`,
+naming the `branch` noun it runs, as `orch_issue` and `orch_pr` name theirs.
+No behaviour changes.
+
 ## 7.3.266
 
 Every `orch.sh` noun run where `git` is missing from the PATH, or present but not executable, now ends in one line, `orch: git could not be started (<reason>) - install git and put it on PATH`, instead of a Python traceback. The git adapter no longer raises for a git that cannot start: every operation answers its ordinary failure value, a read its None and a command a status-127 failure. In the test fakes, a `FakeGit` subclass's overrides now apply through a view of another checkout bound with `at`, where they used to be silently lost. The git adapter's module docstring now names every caller of `toplevel` and `is_ancestor`, and two redundant adapter tests are folded into their neighbours.
