@@ -785,9 +785,14 @@ def blob(root, path):
     return run_git(root, "hash-object", "--", path)
 
 
-def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(edited, tmp_path):
-    # A rename is listed under its new path; a deleted file is left out.
-    answer = alike(Git(cwd=str(tmp_path)).at(str(edited)), "dirty_file_hashes")
+def test_the_dirty_file_hashes_read_the_same_from_a_real_repo_and_the_fake(
+        edited, tmp_path, monkeypatch):
+    # A rename is listed under its new path; a deleted file is left out. The
+    # process runs from another directory, so the bound checkout's root wins.
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    answer = alike(Git().at(str(edited)), "dirty_file_hashes")
 
     assert answer == [
         (blob(edited, "kept.md"), "kept.md"),
@@ -1761,15 +1766,7 @@ def test_the_newest_merge_on_the_first_parent_chain_is_found_under_fix_commits(l
     committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
 
     assert (unmerged, alike(git, "newest_merge_commit", "HEAD", before)) == (None, merge)
-
-
-def test_a_merge_at_or_below_the_excluded_ref_is_passed_over(landing):
-    main, _ = landing
-    git = Git(cwd=str(main))
-    run_git(main, "merge", "-q", "--no-edit", "refs/heads/" + TICKET)
-    merge = run_git(main, "rev-parse", "HEAD")
-    committed(main, {"fix.txt": "fix\n"}, "a fix above the merge")
-
+    # A merge at or below the excluded ref is passed over.
     assert alike(git, "newest_merge_commit", "HEAD", merge) is None
     assert alike(git, "newest_merge_commit", "HEAD", "HEAD") is None
 
@@ -1895,23 +1892,6 @@ def test_a_git_without_execute_permission_answers_status_127_naming_the_reason(b
     failed = git.branch_create("b", "HEAD")
 
     assert failed.code == 127 and "Permission denied" in failed.stderr
-
-
-def test_dirty_file_hashes_bound_to_a_checkout_root_list_its_files_from_another_directory(
-        edited, tmp_path, monkeypatch):
-    elsewhere = tmp_path / "elsewhere"
-    elsewhere.mkdir()
-    monkeypatch.chdir(elsewhere)
-    want = [
-        (blob(edited, "kept.md"), "kept.md"),
-        (blob(edited, "moved.md"), "moved.md"),
-        (blob(edited, "new/deep/n.md"), "new/deep/n.md"),
-    ]
-    fake = FakeGit(toplevel=str(tmp_path))
-    fake.at(str(edited)).seed("dirty_file_hashes", answer=want)
-
-    assert Git().at(str(edited)).dirty_file_hashes() == want
-    assert fake.at(str(edited)).dirty_file_hashes() == want
 
 
 # --- FakeGit.at: one seeded answer per checkout -------------------------------

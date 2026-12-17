@@ -8,7 +8,8 @@ Each operation is named for what its callers need, as the gh adapter's are
   outside-a-checkout remedy (orch.root), the hooks, the width reader, the
   dev width hook, the checkout scan's kind (orch.checkout), side-checkout
   remove, the ticket worktree's facts, the verification noun's
-  checkout_named and finding triage's labels;
+  checkout_named and the triage labels of finding triage, the issue noun
+  and audit's two readiness reads;
 - toplevel_read, the checkout a directory is in with git's refusal kept:
   root resolution (orch.root) and the lens bench (orch.lens_bench);
 - worktree_force_remove and worktree_prune: the lens bench
@@ -31,8 +32,8 @@ Each operation is named for what its callers need, as the gh adapter's are
 - path_exists_at: Lines fate and the lens bench;
 - merge_base: Lines fate, branch base-sha and the docs linter's changelog
   fragment rule;
-- is_ancestor: Lines fate, branch sync and ticket-worktree remove's merged
-  check;
+- is_ancestor: Lines fate, branch sync and the ticket nouns' merged check
+  (ticket-worktree remove, ticket close and ticket reclaim);
 - origin_head_branch: the default-branch lookup (orch.base);
 - is_branch_name: the default-branch lookup, base set --flow's name check
   and doctor's default-branch check;
