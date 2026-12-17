@@ -210,7 +210,7 @@ def test_an_issue_state_labels_body_read_that_does_not_parse_fails(fixture_gh, a
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issue_state_labels_body(5)
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 TITLE_LABELS = ["issue", "view", "5", "--json", "title,labels",
@@ -225,14 +225,11 @@ def test_issue_title_labels_reads_the_title_then_the_labels(fixture_gh):
 
 # Each two-field single-record read's refusals: an empty answer, two non-empty
 # lines, and a wrongly typed field, labels that are not a list.
-SINGLE_RECORD_UNPARSED = pytest.mark.parametrize("answer", [
+@pytest.mark.parametrize("answer", [
     "",
     '["OPEN",[]]\n["OPEN",[]]\n',
     '["OPEN","bug"]\n',
 ], ids=["empty", "two lines", "labels not a list"])
-
-
-@SINGLE_RECORD_UNPARSED
 @pytest.mark.parametrize("argv, read", [
     (state_labels_argv(5), lambda gh: gh.issue_state_labels(5)),
     (TITLE_LABELS, lambda gh: gh.issue_title_labels(5)),
@@ -242,7 +239,7 @@ def test_a_single_record_read_that_does_not_parse_fails(fixture_gh, answer, argv
 
     with pytest.raises(Unparsed) as failed:
         read(real_gh(fixture_gh))
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 TITLED_ROWS_QUERY = (
@@ -289,7 +286,7 @@ def test_a_titled_listing_that_does_not_parse_fails(fixture_gh, answer):
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_titled_rows("ready-for-agent")
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def titled_lines(*numbers):
@@ -380,7 +377,7 @@ def test_a_candidate_listing_that_does_not_parse_fails(fixture_gh, answer):
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_candidate_rows()
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def test_a_single_record_read_answers_its_one_line_s_record():
@@ -399,7 +396,7 @@ def test_a_single_record_read_answers_its_one_line_s_record():
 def test_json_record_refuses_an_answer_that_is_not_one_record(answer):
     with pytest.raises(Unparsed) as failed:
         json_record(answer, candidate_row)
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 LIMIT_WARNING = ("orch: the open issues reached the issue-list limit of %d"
@@ -468,7 +465,7 @@ def test_a_state_listing_that_does_not_parse_fails(fixture_gh, answer, argv, lis
 
     with pytest.raises(Unparsed) as failed:
         listing(real_gh(fixture_gh))
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def test_issues_any_labelled_rows_lists_the_issues_carrying_any_label_named(fixture_gh, capsys):
@@ -550,7 +547,7 @@ def test_a_bodies_listing_that_does_not_parse_fails(fixture_gh, answer):
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_labelled_bodies("review:nit")
-    assert failed.value.stderr == "gh answered a listing that does not parse"
+    assert failed.value.stderr == LISTING_UNPARSED
 
 
 def test_a_bodies_listing_at_the_issue_list_limit_warns_naming_every_label(fixture_gh, capsys):
@@ -653,7 +650,7 @@ def test_a_blocker_listing_that_does_not_parse_fails(fixture_gh):
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).blockers(5)
-    assert failed.value.stderr == "gh answered a listing that does not parse: null"
+    assert failed.value.stderr == LISTING_UNPARSED + ": null"
 
 
 def api_id_argv(number):
@@ -708,7 +705,7 @@ def test_an_open_titles_listing_that_does_not_parse_fails(fixture_gh):
 
     with pytest.raises(Unparsed) as failed:
         real_gh(fixture_gh).issues_open_titles()
-    assert failed.value.stderr == "gh answered a listing that does not parse: x\tOdd"
+    assert failed.value.stderr == LISTING_UNPARSED + ": x\tOdd"
 
 
 AUTHORSHIP = [
@@ -1304,7 +1301,7 @@ def test_prs_merged_closing_lists_the_prs_merged_into_the_base_since_a_time(fixt
     ]
 
 
-def test_prs_merged_closing_reads_a_merge_time_gh_sends_as_null_as_empty(fixture_gh):
+def test_prs_merged_closing_reads_a_merge_time_github_sends_as_null_as_empty(fixture_gh):
     assert merged_closing(fixture_gh, '[9,"orch/5-x","",[5],false]\n') == [
         MergedPr(9, "orch/5-x", "", (5,), False)]
 
@@ -1793,11 +1790,12 @@ def non_executable_gh(tmp_path):
     return directory
 
 
-NO_GH = "gh could not be started (No such file or directory); run orch.sh doctor"
+MISSING_REASON = "gh could not be started (No such file or directory); run orch.sh doctor"
+NOT_EXECUTABLE_REASON = "gh could not be started (Permission denied); run orch.sh doctor"
 
 UNSTARTABLE = pytest.mark.parametrize("gh_dir, reason", [
-    (no_gh, NO_GH),
-    (non_executable_gh, "gh could not be started (Permission denied); run orch.sh doctor"),
+    (no_gh, MISSING_REASON),
+    (non_executable_gh, NOT_EXECUTABLE_REASON),
 ], ids=["missing", "not-executable"])
 
 
@@ -1825,13 +1823,13 @@ def test_gh_or_reason_hands_back_a_gh_that_cannot_be_started_as_its_reason(
         fixture_gh, tmp_path):
     gh = real_gh(fixture_gh, path=no_gh(tmp_path))
 
-    assert gh_or_reason(gh.issue_body, 5) == (None, NO_GH)
+    assert gh_or_reason(gh.issue_body, 5) == (None, MISSING_REASON)
 
 
 def test_the_unpinned_token_owner_read_with_no_gh_raises_the_reason(fixture_gh, tmp_path):
     with pytest.raises(GhFailed) as failed:
         real_gh(fixture_gh, origin=None, path=no_gh(tmp_path)).api_user()
-    assert failed.value.stderr == NO_GH
+    assert failed.value.stderr == MISSING_REASON
 
 
 # --- the one unparsed-answer path ---------------------------------------------
