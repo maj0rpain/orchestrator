@@ -453,11 +453,11 @@ def labels_doc(*rows):
 def checkout(tmp_path, doc=None):
     """A checkout rooted at tmp_path/repo, holding <doc> as its triage-labels
     doc when one is given: its git adapter, a FakeGit."""
-    root = tmp_path / "repo"
-    root.mkdir()
+    repo = tmp_path / "repo"
+    repo.mkdir()
     if doc is not None:
-        write_labels_doc(root, doc)
-    return FakeGit(toplevel=str(root))
+        write_labels_doc(repo, doc)
+    return FakeGit(toplevel=str(repo))
 
 
 # Skips a test that reads the standard library's module names, which Python
@@ -708,9 +708,9 @@ def both_markers(directory, session):
 def hook_repo(tmp_path):
     """A fresh git repository at tmp_path/repo, physical, as a hook resolves
     a repo root: its Path."""
-    root = tmp_path / "repo"
-    git_repo(root)
-    return root.resolve()
+    repo = tmp_path / "repo"
+    git_repo(repo)
+    return repo.resolve()
 
 
 def skill_event(skill, session, cwd=None):
@@ -854,14 +854,14 @@ def origin_main_clone(tmp_path, files):
     """A clone at <tmp_path>/repo of a bare origin at <tmp_path>/origin.git,
     on main with one commit writing <files>, pushed as origin's main and
     fetched, origin/HEAD naming it: (the clone's root, that commit)."""
-    root = tmp_path / "repo"
-    origin_clone(tmp_path / "origin.git", root, "main")
-    run_git(root, "checkout", "-qb", "main")
-    first = committed(root, files, "one")
-    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/main")
-    run_git(root, "fetch", "-q", "origin")
-    run_git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    return root, first
+    clone = tmp_path / "repo"
+    origin_clone(tmp_path / "origin.git", clone, "main")
+    run_git(clone, "checkout", "-qb", "main")
+    first = committed(clone, files, "one")
+    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/main")
+    run_git(clone, "fetch", "-q", "origin")
+    run_git(clone, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+    return clone, first
 
 
 def uat_default_clone(tmp_path):
@@ -869,14 +869,14 @@ def uat_default_clone(tmp_path):
     on uat with one commit, pushed as origin's uat and fetched, origin/HEAD
     naming uat - a default branch other than the main a repository with no
     origin falls back to: the clone's root, resolved."""
-    root = tmp_path.resolve() / "repo"
-    origin_clone(tmp_path / "origin.git", root)
-    run_git(root, "checkout", "-qb", "uat")
-    committed(root, {"uat.txt": "uat\n"}, "uat")
-    run_git(root, "push", "-q", "origin", "HEAD:refs/heads/uat")
-    run_git(root, "fetch", "-q", "origin")
-    run_git(root, "remote", "set-head", "origin", "uat")
-    return root
+    clone = tmp_path.resolve() / "repo"
+    origin_clone(tmp_path / "origin.git", clone)
+    run_git(clone, "checkout", "-qb", "uat")
+    committed(clone, {"uat.txt": "uat\n"}, "uat")
+    run_git(clone, "push", "-q", "origin", "HEAD:refs/heads/uat")
+    run_git(clone, "fetch", "-q", "origin")
+    run_git(clone, "remote", "set-head", "origin", "uat")
+    return clone
 
 
 def copied_origin(template, tmp_path, *clones):
@@ -888,15 +888,15 @@ def copied_origin(template, tmp_path, *clones):
     old_origin = str(template / "origin.git")
     shutil.copytree(old_origin, str(origin), symlinks=True)
     for clone in clones:
-        root = tmp_path / clone
-        shutil.copytree(str(template / clone), str(root), symlinks=True)
-        cfg = root / ".git" / "config"
+        copied = tmp_path / clone
+        shutil.copytree(str(template / clone), str(copied), symlinks=True)
+        cfg = copied / ".git" / "config"
         text = cfg.read_text(encoding="utf-8", errors="surrogateescape")
         if old_origin in text:
             cfg.write_text(text.replace(old_origin, str(origin)),
                            encoding="utf-8", errors="surrogateescape")
         else:
-            run_git(root, "config", "remote.origin.url", str(origin))
+            run_git(copied, "config", "remote.origin.url", str(origin))
     return origin
 
 
@@ -1003,13 +1003,13 @@ def ticket_template(tmp_path_factory):
     identity set. It never gets a worktree, so its clone's one absolute path
     is its origin's URL."""
     base = tmp_path_factory.mktemp("ticket-template")
-    root = base.resolve() / "repo"
-    origin_clone(base / "origin.git", root)
-    git_identity(root)
-    committed(root, {"README.md": "# repo\n"}, "init")
-    run_git(root, "push", "-q", "origin", "HEAD")
-    run_git(root, "checkout", "-qb", TICKET_PARENT)
-    committed(root, {"feature.txt": "work\n"}, "feature")
+    clone = base.resolve() / "repo"
+    origin_clone(base / "origin.git", clone)
+    git_identity(clone)
+    committed(clone, {"README.md": "# repo\n"}, "init")
+    run_git(clone, "push", "-q", "origin", "HEAD")
+    run_git(clone, "checkout", "-qb", TICKET_PARENT)
+    committed(clone, {"feature.txt": "work\n"}, "feature")
     return base
 
 
@@ -1020,9 +1020,9 @@ def ticket_repo(ticket_template, tmp_path, monkeypatch):
     feature.txt commit of its own, git's identity set - a private copy of
     ticket_template; the process's working directory: its root, resolved."""
     copied_origin(ticket_template, tmp_path, "repo")
-    root = tmp_path.resolve() / "repo"
-    monkeypatch.chdir(root)
-    return root
+    repo = tmp_path.resolve() / "repo"
+    monkeypatch.chdir(repo)
+    return repo
 
 
 def conflicting(repo, n):
@@ -1184,11 +1184,11 @@ def side_checkout(main, name):
 def archive_main(tmp_path):
     """A repository at tmp_path/main with one commit, whose .orchestrator/
     git ignores, as init's exclude makes it: its root, resolved."""
-    root = tmp_path.resolve() / "main"
-    git_repo(root)
-    committed(root, {"a.txt": "a\n"}, "first")
-    exclude_orchestrator(root)
-    return root
+    repo = tmp_path.resolve() / "main"
+    git_repo(repo)
+    committed(repo, {"a.txt": "a\n"}, "first")
+    exclude_orchestrator(repo)
+    return repo
 
 
 # The pinned clock, 2026-01-02T03:04:05Z: the time the seed golden files
@@ -1292,17 +1292,17 @@ class CountingGit:
 def opens_tally(monkeypatch):
     """A Counter of the files opened from here on, by path, as open and
     io.open are called."""
-    tally = Counter()
+    opens = Counter()
     real_open = io.open
 
     def counted(file, *args, **kwargs):
         if isinstance(file, (str, os.PathLike)):
-            tally[os.fspath(file)] += 1
+            opens[os.fspath(file)] += 1
         return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", counted)
     monkeypatch.setattr(io, "open", counted)
-    return tally
+    return opens
 
 
 class SideCheckouts:
@@ -1614,7 +1614,7 @@ def outcome(capsys, call):
     return (0 if code is None else code), out, err
 
 
-def orch_from_elsewhere(capsys, seed, root, *argv):
+def orch_branch_from_elsewhere(capsys, seed, root, *argv):
     """`orch.sh branch <argv>` handed the checkout at <root>, its git adapter
     running where the process runs: (exit code, stdout, stderr)."""
     return outcome(capsys, lambda: branch.run(
@@ -1945,7 +1945,7 @@ class FixtureGh:
         gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
 
     def _save(self):
-        lines = []
+        script_lines = []
         for idx, reply in enumerate(self._replies):
             argv = reply["argv"]
             cond = ['[ "$#" -eq %d ]' % len(argv)]
@@ -1985,10 +1985,10 @@ class FixtureGh:
                     "%s"
                     "  esac\n" % (cnt, cnt, cnt, "".join(cases))
                 )
-            lines.append(head + body)
-        if lines:
-            lines.append("fi\n")
-        (self.root / "replies.sh").write_text("".join(lines), encoding="utf-8")
+            script_lines.append(head + body)
+        if script_lines:
+            script_lines.append("fi\n")
+        (self.root / "replies.sh").write_text("".join(script_lines), encoding="utf-8")
 
     def reply(self, argv, stdout="", stderr="", exit=0, then=()):
         """Registers the answer to <argv>, then each answer in <then>, a
@@ -2027,9 +2027,9 @@ class FixtureGh:
 
 @pytest.fixture
 def fixture_gh(tmp_path):
-    root = tmp_path / "fixture-gh"
-    root.mkdir()
-    return FixtureGh(root)
+    fixture_dir = tmp_path / "fixture-gh"
+    fixture_dir.mkdir()
+    return FixtureGh(fixture_dir)
 
 # git's own repository overrides: a test started from a git hook inherits them.
 REPOSITORY_OVERRIDES = (
@@ -2076,10 +2076,10 @@ def repository_overrides_unset():
 @pytest.fixture(scope="session")
 def real_gh_guard(tmp_path_factory):
     """The guard's directory: bin/gh, and calls.log, one line per call."""
-    root = tmp_path_factory.mktemp("real-gh-guard")
-    (root / "bin").mkdir()
-    log = root / "calls.log"
-    gh = root / "bin" / "gh"
+    guard_dir = tmp_path_factory.mktemp("real-gh-guard")
+    (guard_dir / "bin").mkdir()
+    log = guard_dir / "calls.log"
+    gh = guard_dir / "bin" / "gh"
     gh.write_text(
         "#!/bin/sh\n"
         'printf "gh %%s\\n" "$*" >>"%s"\n'
@@ -2087,7 +2087,7 @@ def real_gh_guard(tmp_path_factory):
         "exit 1\n" % log
     )
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
-    return root
+    return guard_dir
 
 
 @pytest.fixture(scope="session", autouse=True)

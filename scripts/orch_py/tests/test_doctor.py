@@ -2801,15 +2801,15 @@ def test_with_github_giving_no_default_branch_the_local_fallback_is_asked_once_p
 def path_lookups(monkeypatch):
     """A Counter of the PATH lookups made from here on, by command, as
     shutil.which is called."""
-    tally = Counter()
+    lookups = Counter()
     real_which = shutil.which
 
     def counted(command, *args, **kwargs):
-        tally[command] += 1
+        lookups[command] += 1
         return real_which(command, *args, **kwargs)
 
     monkeypatch.setattr(shutil, "which", counted)
-    return tally
+    return lookups
 
 
 def test_a_bare_run_looks_gh_up_on_path_once(capsys, seed, tmp_path, monkeypatch):

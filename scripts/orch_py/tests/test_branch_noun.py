@@ -18,8 +18,8 @@ import pytest
 
 from conftest import (AUTOPILOT_ONLY, GITHUB_ORIGIN, ReadCountingGit, commit_of, committed,
                       copied_origin, exclude_orchestrator, fake, git_of, hold_flow,
-                      orch_from_elsewhere, origin_main_clone, outcome, record_base, run_git,
-                      state_json, tip)
+                      orch_branch_from_elsewhere, origin_main_clone, outcome, record_base,
+                      run_git, state_json, tip)
 from orch import branch as module
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.repo import RepoPin
@@ -292,7 +292,7 @@ def test_off_from_another_directory_forks_in_the_handed_checkout(
         off_repo, seed, capsys, elsewhere):
     root, origin_tip, _ = off_repo
 
-    assert orch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "off", NAME) == (0, NAME + "\n", "")
     assert repo_facts(root, NAME) == ("made", origin_tip, NAME, "")
 
 
@@ -691,7 +691,7 @@ def test_create_from_another_directory_forks_the_flow_s_branch_in_the_handed_che
     hold_flow(root, slug="feat", phase="implement", issue=11, branch=None, base="main")
     exclude_orchestrator(root)
 
-    assert orch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
+    assert orch_branch_from_elsewhere(capsys, seed, root, "create") == (0, FLOW + "\n", "")
     assert repo_facts(root, FLOW) == ("made", origin_tip, FLOW, "")
 
 
@@ -735,7 +735,7 @@ def test_busy_from_another_directory_reads_the_handed_checkout_s_branch_record(
     run_git(root, "checkout", "-qb", NAME)
     record_base(root, NAME, "main")
 
-    assert orch_from_elsewhere(capsys, seed, root, "busy") == (
+    assert orch_branch_from_elsewhere(capsys, seed, root, "busy") == (
         3, "busy: branch %s has no PR yet\n" % NAME, "")
 
 
