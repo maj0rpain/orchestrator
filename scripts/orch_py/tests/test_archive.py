@@ -213,6 +213,22 @@ def test_an_archive_directory_that_cannot_be_made_archives_nothing(main, capsys)
     assert (main / ".orchestrator" / "state.json").read_text() == before
 
 
+def test_an_orchestrator_directory_that_cannot_be_listed_archives_nothing(
+        main, monkeypatch, capsys):
+    done_flow(main, "first")
+    orch = main / ".orchestrator"
+    before = ((orch / "state.json").read_text(), (orch / "handoff" / "spec.md").read_text())
+    refuse(monkeypatch, "listdir", orch)
+
+    assert archive_in_place(main, capsys) == (
+        1, "", "orch: could not list %s - nothing was archived\n" % orch)
+    # The listing allowed again, so what is left can be read.
+    monkeypatch.undo()
+    assert sorted(p.name for p in orch.iterdir()) == ["handoff", "state.json"]
+    assert ((orch / "state.json").read_text(),
+            (orch / "handoff" / "spec.md").read_text()) == before
+
+
 def test_two_same_second_archives_of_one_slug_get_a_directory_each(main):
     sc = side_checkout(main, "alpha")
     hold_flow(main, slug="first", phase="done", issue=1)
