@@ -718,10 +718,15 @@ class _Walk:
     def read_quoted(self, line: str, i: int, kind: str) -> int:
         """Reads the character at <i> of <line> that no run took inside the
         innermost frame, a text frame of <kind>, and returns the index after
-        what it took: a backslash escape inside double or ANSI-C quotes or a
-        heredoc body, the closing quote, a `$(` or backtick inside double
-        quotes or a heredoc body, which opens a substitution frame, or any
-        other character, such as a `$` that opens none."""
+        what it took: a backslash inside double or ANSI-C quotes or a heredoc
+        body, with what _backtick_escape says it takes - an escape pair, the
+        backslash alone when backtick backslash removal drops it, or 3 or 4
+        characters when a dropped backslash leaves one that escapes what
+        follows; the closing quote; a backtick inside double quotes opened in
+        a backtick frame inside double quotes, which closes that quote and the
+        backtick frame together; a `$(` or backtick inside double quotes or a
+        heredoc body, which opens a substitution frame; or any other
+        character, such as a `$` that opens none."""
         c = line[i]
         if c == "\\" and kind in _ESCAPING:
             taken = _backtick_escape(line, i, self.removed())
