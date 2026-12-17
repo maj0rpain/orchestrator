@@ -809,8 +809,10 @@ def pytest_runtest_call(item):
         dt_ms = (time.perf_counter() - t0) * 1000.0
         _active = False
     # A call that stopped at a real skip ran none of its assertions, so the
-    # lines it ran first are no measurement. An xfail's body did run: its
-    # XFailed subclasses Failed, not a skip exception, so it is recorded.
+    # lines it ran first are no measurement. An xfail's body did run, and
+    # any xfail ends in no skip exception - a marker xfail in its body's own
+    # exception, or none when it passes, and pytest.xfail() in XFailed, which
+    # subclasses Failed - so it is recorded.
     if outcome.excinfo is not None and issubclass(outcome.excinfo[0], _SKIP_EXCEPTIONS):
         return
     _results[item.nodeid] = {
