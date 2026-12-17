@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.273
+
+The merged-PR backstop for a finished checkout checks for a recorded PR once, through `close_missed_finish_read`, which returns the default branch and the merged PRs that may close the issue. Its three recorded-PR failed-read tests are one parametrized test, and a new test proves a flow-less checkout closes only through a merge whose head is exactly its branch. No change in behaviour.
+
 ## 7.3.272
 
 The autopilot tick tests read files through the shared `read_raw` and build their unsyncable done issues in one `done_prs_unsyncable` helper.
