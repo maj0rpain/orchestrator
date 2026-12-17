@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.262
+
+Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
+
 ## 7.3.261
 
 The hooks' entry-point helpers take their names in one shape: `entry_pattern` in `orch.hooks.core` now takes the entry names as a sequence and joins them itself, as `holds_entry_name` and `names_entry_point` already did, and `names_entry_point`'s getter parameter is named `build_pattern`. Each pattern getter is paired with the names it is built from in one private wrapper beside it - the grilling hook's `_names_trigger` and `_names_orch_interview`, and the quick-implementation hook's `_names_lift` - so no call site restates the pairing by hand. The grilling import-cost test is folded into the guard import-cost test, now named for any hook call that returns at once. No hook's behaviour or import cost changes.
