@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.278
+
+The `gh` adapter's paged GraphQL helper now takes its GraphQL variables as bare `name=value` strings and passes each one raw (`-f`) itself, and names its parse and its cut at the issue-list limit as separate steps. The gh calls behind `issue next` and the quick autopilot's candidate listing are unchanged.
+
 ## 7.3.277
 
 The checkout scan's tests share one read-only repository: the module fixture `walked` now plants the side checkouts `padded` (marker `012`) and `two` (a marker of two lines) and gives ticket worktree t9 a copied marker `9`, and the classify test's expected rows assert each checkout's marker issue. The second repository the `marked` fixture built, and its two tests, are gone. No change in behaviour.
