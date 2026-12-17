@@ -567,7 +567,8 @@ _Escape.__doc__ = (
     """The escape a backslash starts: the count of characters of the line it
     takes, the code bash reads of them once backtick backslash removal has
     dropped its backslashes, and whether the removal drops the backslash
-    alone, so it ends no escape.""")
+    alone, so it ends no escape."""
+)
 
 
 def _escape_at(line: str, i: int, removal_targets: str) -> _Escape:
