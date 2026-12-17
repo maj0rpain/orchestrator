@@ -626,18 +626,18 @@ def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what):
     assert removed(up()[3]) == []
 
 
-@pytest.mark.parametrize("argv, probed, build, up_argv, killed", [
+@pytest.mark.parametrize("options, probed, build, up_argv, killed", [
     ((), (), "build", "up -d", ""),
     (("--fresh",), (), "build --pull --no-cache", "up -d", ""),
     (("--force",), ("1590 implement",), "build", "up -d --force-recreate",
      " forced: killed #1590 implement"),
 ], ids=["plain", "fresh", "force"])
 def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed(
-        up, rebuilt, argv, probed, build, up_argv, killed):
+        up, rebuilt, options, probed, build, up_argv, killed):
     rebuilt.running("default", "abc123")
     rebuilt.probe("default", *probed)
 
-    out, _, _, calls = up(*argv)
+    out, _, _, calls = up(*options)
 
     order = []
     for name in filter(None, map(step, argvs(calls))):
