@@ -118,18 +118,18 @@ class Run:
 
 
 def orch_doctor(capsys, seed, tmp_path, *argv, git=None, env=None, gh_class=FakeGh,
-                ssh_lookup=no_ssh_lookup, plugin=None, err=""):
+                ssh_lookup=no_ssh_lookup, plugin=None, pin=None, err=""):
     """`orch.sh doctor <argv>` in-process in the checkout <git> (checkout_git's
     when None), under <env> (doctor_env's when None), the gh fake of
-    <gh_class> on <seed>'s store pinned to the checkout's repo, run from the
-    plugin root <plugin> (tmp_path/PLUGIN when None), printing <err> on
-    stderr."""
+    <gh_class> on <seed>'s store pinned by <pin> (a pin on the checkout's
+    repo when None), run from the plugin root <plugin> (tmp_path/PLUGIN when
+    None), printing <err> on stderr."""
     git = checkout_git(tmp_path) if git is None else git
     env = doctor_env(tmp_path) if env is None else env
     if plugin is None:
         plugin = str(tmp_path / PLUGIN)
         os.makedirs(plugin, exist_ok=True)
-    pin = RepoPin(env, git, ssh_lookup=ssh_lookup)
+    pin = RepoPin(env, git, ssh_lookup=ssh_lookup) if pin is None else pin
     gh = gh_class(seed.store, env, pin=pin, sleep=lambda _: None)
     code = doctor.run(list(argv), git.toplevel(), gh=gh, git=git, env=env, pin=pin, plugin=plugin)
     out, printed = capsys.readouterr()
@@ -2809,6 +2809,29 @@ def test_a_bare_run_reads_the_labels_doc_and_the_capabilities_reference_once(
         "ok    5 triage labels documented in docs/agents/triage-labels.md",
         "ok    every triage label exists on the repo",
     ]) + "\n")
+
+
+def test_a_bare_run_without_gh_repo_reads_origin_s_url_once(capsys, seed, tmp_path):
+    healthy(seed)
+    counting = CountingGit(checkout_git(tmp_path))
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=flow_env(tmp_path))
+
+    assert counting.by_method["origin_url"] == 1
+    assert "ok    origin: " + ORIGIN + "\n" in run.out
+
+
+def test_a_bare_run_with_gh_repo_reads_origin_s_url_once_through_the_pin(
+        capsys, seed, tmp_path):
+    healthy(seed)
+    counting = CountingGit(checkout_git(tmp_path))
+    env = flow_env(tmp_path, GH_REPO="acme/widgets")
+    pin = RepoPin(env, counting, ssh_lookup=no_ssh_lookup)
+
+    run = orch_doctor(capsys, seed, tmp_path, git=counting, env=env, pin=pin)
+
+    assert "ok    origin: " + ORIGIN + "\n" in run.out
+    assert (pin.origin_url(), counting.by_method["origin_url"]) == (ORIGIN, 1)
 
 
 def boom(*_args):

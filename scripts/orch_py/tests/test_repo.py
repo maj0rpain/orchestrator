@@ -60,6 +60,27 @@ def test_a_preset_gh_repo_wins_over_origin_and_pins_its_own_host():
     assert RepoPin({}, FakeGit()).gh_env() is None
 
 
+class OriginCountingGit(FakeGit):
+    """FakeGit counting its origin_url reads in <origin_reads>."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.origin_reads = 0
+
+    def origin_url(self):
+        self.origin_reads += 1
+        return super().origin_url()
+
+
+def test_the_pin_reads_origin_once_across_its_resolve_and_a_later_origin_url_read():
+    git = OriginCountingGit({"origin": "https://github.com/fork/widgets.git"})
+    pin = RepoPin({}, git)
+
+    assert (pin.resolve().name, pin.origin_url()) == (
+        "fork/widgets", "https://github.com/fork/widgets.git")
+    assert git.origin_reads == 1
+
+
 def fixture_ssh(tmp_path, monkeypatch, script):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()

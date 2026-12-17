@@ -436,7 +436,9 @@ def check_python3(d: Doctor) -> None:
 
 
 def check_origin(d: Doctor) -> None:
-    url = d.git.origin_url()
+    """Origin's URL, read through the repo pin, which keeps it: the pin's
+    resolve has read it already unless GH_REPO is set."""
+    url = d.pin.origin_url()
     if url:
         d.ok("origin: " + url)
         return
