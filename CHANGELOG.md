@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.257
+
+Internal tidy of the gh adapter's issue listings and their test fake, with no change in behaviour: one `effective_issue_list_limit` helper now gives the lesser of the issue-list limit and GitHub's search cap to the limit warning, both paged GraphQL listings and the fake's labelled-open listing, and both paged listings run through one private helper with their argv and warnings unchanged. `FakeGh.pr_comments` now lags as `FakeGh.issue_comments` does, so PR-comment test cases plant their answer through the fake store's lag and the per-test `PlantedPrComments` subclass is gone. The fake has its own test module, which pins its labelled-open cut, its PR comments lag and its open-blockers read failing on an issue the store does not hold, as gh does.
+
 ## 7.3.256
 
 The side-checkout teardown site now gives only the refusal's error as its second return item - empty when the checkout is removed or git refuses the removal - so prune and the `remove` path's relayed `die` name it `error`; the archive output is still printed and no longer returned. `side_checkout_remove_worktree`'s docstring now claims only git's removal refusal and its remedy, and names the callers that word the teardown's other refusals. A `SideCheckoutRun.of` constructor builds every side-checkout run - autopilot's sweep and add, the side-checkout noun's add and prune - taking the environment once. No message or exit status of `side-checkout prune`, `remove`, `archive`, `/orchestrator:finish` or the autopilot sweep changes.
