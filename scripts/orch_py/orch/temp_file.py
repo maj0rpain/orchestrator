@@ -10,7 +10,7 @@ from orch.common import die, text_file_write
 
 TYPE_CHECKING = False
 if TYPE_CHECKING:
-    from typing import Callable, Iterator, Optional, Tuple
+    from typing import Callable, Iterator, Tuple
 
 
 @contextlib.contextmanager
@@ -18,7 +18,7 @@ def temp_text_file(
     text: str,
     unmade: str,
     unwritten: str,
-    mkstemp: Optional[Callable[[], Tuple[int, str]]] = None,
+    mkstemp: Callable[[], Tuple[int, str]] = tempfile.mkstemp,
 ) -> Iterator[str]:
     """Yields the path of a temporary file, made by <mkstemp>, holding
     <text> as UTF-8 - surrogateescape, so bytes read that way come back as
@@ -27,7 +27,7 @@ def temp_text_file(
     written. The removal is unguarded: a file already gone raises its
     OSError."""
     try:
-        fd, path = (mkstemp or tempfile.mkstemp)()
+        fd, path = mkstemp()
     except OSError:
         die(unmade)
     try:
