@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.284
+
+The hooks' entry-pattern helpers `entry_pattern` and `holds_entry_name` now refuse a bare string given as entry names with a `TypeError`, rather than reading it as one name per character and building a pattern that matches almost any prompt; `names_entry_point` is refused through `holds_entry_name`. The grilling hook's `trigger` and `orch_interview` getters are documented in the same words as the quick-implementation hook's `lift_trigger`, and the test conftest's `no_entry_pattern` fixture no longer shadows the file-level `refuse` helper.
+
 ## 7.3.283
 
 The lens bench's `run` no longer reports a git that cannot start as a bench directory outside a git repo. Where git cannot start (status 127), it refuses with one line, `lens-bench.py: git could not be started (<reason>) - install git and put it on PATH`, the refusal orch.sh dies with, and passes none of git's stderr through. The refusal and its reason parse now live once, in the git adapter's `cannot_start_refusal`, which the checkout-root resolution and the lens bench both use; orch.sh's own death line is unchanged.
