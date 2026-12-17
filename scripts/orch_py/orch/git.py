@@ -127,7 +127,9 @@ cannot read, a GitFailure, from an unset key, None, so no caller takes one
 for the other; orch.git_helpers' config_value_or_die dies on the failure.
 Each operation's COULD_NOT entry holds its "could not" value, what FakeGit
 answers for a call nothing was seeded for: a command's "could not" value is
-GitFailure(1, ""), a read's is the value its entry holds.
+GitFailure(1, ""), a read's is the value its entry holds. Two reads fall back
+first: config_value to the fake's stored config, toplevel_read to the fake's
+or the view's toplevel, each answering its entry only when that has none.
 """
 from __future__ import annotations
 
@@ -183,7 +185,9 @@ FileDiff.__doc__ = (
 NO_GIT_REASON = "git gave no reason"
 
 # Each seeded operation's "could not" value: what FakeGit answers for a call
-# nothing was seeded for. A read's is what it answers on a git failure, save
+# nothing was seeded for, save config_value and toplevel_read, which answer
+# theirs only when the fake's stored config, or its toplevel, has none. A
+# read's is what it answers on a git failure, save
 # the reads that hand git's own failure on - toplevel_read, show and
 # status, whose real failure carries git's status and stderr,
 # dirty_paths, whose carries git's first stderr line when it printed one,
@@ -298,9 +302,24 @@ _CANNOT_CHANGE_DIRECTORY = 128
 # The status a `git` that cannot start answers: the shell's "command not
 # found", as the docker adapter's run answers for a docker that cannot start.
 CANNOT_START = 127
-# The stderr line, its newline aside, a `git` that cannot start answers: the
-# operating system's reason in the parentheses.
-COULD_NOT_START = "git could not be started (%s)"
+# What the stderr line a `git` that cannot start answers holds before and
+# after the operating system's reason.
+_COULD_NOT_START_OPENING = "git could not be started ("
+_COULD_NOT_START_CLOSING = ")"
+
+
+def could_not_start(reason: str) -> str:
+    """The stderr line, its newline aside, a `git` that cannot start answers:
+    `git could not be started (<reason>)`, <reason> the operating system's."""
+    return _COULD_NOT_START_OPENING + reason + _COULD_NOT_START_CLOSING
+
+
+def could_not_start_reason(line: str) -> Optional[str]:
+    """The operating system's reason in <line> when it is the line
+    could_not_start writes; None when it is any other line."""
+    if line.startswith(_COULD_NOT_START_OPENING) and line.endswith(_COULD_NOT_START_CLOSING):
+        return line[len(_COULD_NOT_START_OPENING):-len(_COULD_NOT_START_CLOSING)]
+    return None
 
 
 def _check_config_scope(scope: str) -> None:
@@ -412,7 +431,7 @@ class Git:
                 stderr = "fatal: cannot change to '%s': %s\n" % (where, error.strerror)
             else:
                 status = CANNOT_START
-                stderr = COULD_NOT_START % (error.strerror or error) + "\n"
+                stderr = could_not_start(error.strerror or str(error)) + "\n"
             return subprocess.CompletedProcess(
                 ["git", *args], status, b"", stderr.encode("utf-8", "surrogateescape"))
 
@@ -1264,8 +1283,10 @@ class FakeGit:
 
     The operations COULD_NOT names answer what seed() set for their
     arguments, and their "could not" value for a call nothing was seeded
-    for - a GitFailure with no stderr for those answering one. config_value
-    alone reads the config entries for a key nothing was seeded for.
+    for - a GitFailure with no stderr for those answering one. Two fall back
+    first for a call nothing was seeded for: config_value reads the config
+    entries, and toplevel_read answers the toplevel, the fake's or the
+    view's, each giving its "could not" value only when there is none.
 
     at(path) answers the fake itself where <path> resolves to its toplevel,
     else a view of the fake bound to the checkout root <path> resolves to:

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from typing import Mapping
 
 from orch.common import die
-from orch.git import CANNOT_START, COULD_NOT_START, GitFailure
+from orch.git import CANNOT_START, GitFailure, could_not_start, could_not_start_reason
 
 GENERIC_TARGET = "the repo's checkout (its root or a worktree)"
 DELETED_DIRECTORY = "a deleted directory"
@@ -50,8 +50,8 @@ def checkout_root(git, env: Mapping[str, str]) -> str:
     if not isinstance(root, GitFailure):
         return root
     if root.code == CANNOT_START:
-        die((COULD_NOT_START + " - install git and put it on PATH")
-            % _start_reason(root.stderr))
+        die(could_not_start(_start_reason(root.stderr))
+            + " - install git and put it on PATH")
     target = GENERIC_TARGET
     came = env.get("OLDPWD", "")
     if came:
@@ -73,8 +73,5 @@ def _start_reason(stderr: str) -> str:
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     if not lines:
         return "exit status %d" % CANNOT_START
-    opening, _, closing = COULD_NOT_START.partition("%s")
-    line = lines[0]
-    if line.startswith(opening) and line.endswith(closing):
-        return line[len(opening):len(line) - len(closing)]
-    return line
+    reason = could_not_start_reason(lines[0])
+    return lines[0] if reason is None else reason
