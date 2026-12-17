@@ -5,10 +5,10 @@ imported every module. A call that returns before it looks up the repo root
 leaves the planning message's whole stack unloaded (#5083). And what every
 hook call loads before its hook says anything: hook.py run as a hook line
 runs it leaves the standard library's slow starters unloaded (#5224), and each
-guard call that allows at once leaves json and its own later branches' modules
-unloaded too, as orch.sh help leaves typing and dataclasses (#5222). A grilling
-call on Claude Code that names no entry point returns before it parses its
-payload, so it loads neither the slow starters nor json (#5498). And importing
+hook call that returns at once - a guard call that allows, or a grilling call
+on Claude Code that names no entry point and so returns before it parses its
+payload (#5498) - leaves json and its own later branches' modules unloaded
+too, as orch.sh help leaves typing and dataclasses (#5222). And importing
 the Autopilot session module, as the bash guard does in every autopilot
 session, leaves typing unloaded (#5508)."""
 from __future__ import annotations
@@ -104,7 +104,7 @@ def run_entry(entry, arg, payload, env, watched, cwd=None):
     return run.returncode, run.stdout, run.stderr
 
 
-# Each guard call that allows at once, with what it must leave unloaded: the
+# Each hook call that returns at once, with what it must leave unloaded: the
 # slow starters, json, and the modules only its later branches need.
 @pytest.mark.parametrize("hook, payload, extras", [
     pytest.param("bash_guard", bash_event("git status", agent=None), ("orch.hooks.bash_walk",),
@@ -116,22 +116,15 @@ def run_entry(entry, arg, payload, env, watched, cwd=None):
                  id="paste-guard-naming-no-transcript"),
     pytest.param("paste_stop_guard", json.dumps({"hook_event_name": "Stop"}), (),
                  id="paste-stop-guard-naming-no-transcript"),
+    pytest.param("grilling", skill_event("mattpocock-skills:tdd", "s1", "/"), (),
+                 id="claude-other-skill"),
+    pytest.param("grilling", claude_prompt_event("hello", "s1", "/"), (),
+                 id="claude-prompt-naming-no-entry-point"),
 ])
-def test_a_guard_call_that_allows_at_once_loads_only_what_it_needs(hook_env, hook, payload, extras):
+def test_a_hook_call_that_returns_at_once_loads_only_what_it_needs(hook_env, hook, payload, extras):
     watched = SLOW_STARTERS + ("json",) + extras
 
     assert run_entry("hook.py", hook, payload, hook_env, watched) == (0, "", "")
-
-
-@pytest.mark.parametrize("payload", [
-    pytest.param(skill_event("mattpocock-skills:tdd", "s1", "/"), id="claude-other-skill"),
-    pytest.param(claude_prompt_event("hello", "s1", "/"), id="claude-prompt-naming-no-entry-point"),
-])
-def test_a_grilling_call_on_claude_code_naming_no_entry_point_loads_neither_json_nor_re(
-        hook_env, payload):
-    watched = SLOW_STARTERS + ("json",)
-
-    assert run_entry("hook.py", "grilling", payload, hook_env, watched) == (0, "", "")
 
 
 def test_orch_sh_help_loads_neither_typing_nor_dataclasses(hook_env, hook_repo):

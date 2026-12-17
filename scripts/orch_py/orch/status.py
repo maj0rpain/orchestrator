@@ -97,14 +97,14 @@ def run(
     checkouts."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout = git.at(root)
+    root_git = git.at(root)
     state_file = flow_state_file(root)
     if os.path.isfile(state_file):
         from orch.base import LookupAdapters
 
-        adapters = LookupAdapters.of(gh, checkout, env, pin)
+        adapters = LookupAdapters.of(gh, root_git, env, pin)
         stdout_write(flow_lines(root, state_file, adapters, env))
     else:
         stdout_write("No active flow. Run %s from an approved plan.\n" % flow_cmd(env, "start"))
-    stdout_write(others(checkout, root))
+    stdout_write(others(root_git, root))
     return 0

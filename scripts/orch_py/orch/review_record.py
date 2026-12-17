@@ -106,10 +106,10 @@ def _terminal_record(root: str, i: str, state: Optional[Mapping[str, str]]) -> s
     in progress. Dies as review_record_path does."""
     flat = review_record_path(root, i)
     if not os.path.exists(flat):
-        keys = state if state is not None else flow_state_get_many(
+        redo_state = state if state is not None else flow_state_get_many(
             flow_state_file(root), FALLBACK_KEYS)
-        n = keys and redo_midway(keys["issue"], keys["slug"], keys["branch"],
-                                 keys["redo_count"])
+        n = redo_state and redo_midway(redo_state["issue"], redo_state["slug"],
+                                       redo_state["branch"], redo_state["redo_count"])
         if n:
             retired = "%s/pre-redo-%s/%s" % (review_dir(root), n, os.path.basename(flat))
             if os.path.exists(retired):
