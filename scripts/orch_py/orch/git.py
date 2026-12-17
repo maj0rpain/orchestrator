@@ -1347,8 +1347,14 @@ class FakeGit:
             raise ValueError("FakeGit has no seeded operation %r" % name)
         self._answers[_call_key(self._key_root, name, args)] = answer
 
+    def _seeded(self, name: str, *args: Any) -> Any:
+        """Operation <name>'s seeded answer to <args>, else _UNSEEDED."""
+        return self._answers.get(_call_key(self._key_root, name, args), _UNSEEDED)
+
     def _answer(self, name: str, *args: Any) -> Any:
-        answer = self._answers.get(_call_key(self._key_root, name, args), COULD_NOT[name])
+        answer = self._seeded(name, *args)
+        if answer is _UNSEEDED:
+            answer = COULD_NOT[name]
         return list(answer) if isinstance(answer, list) else answer
 
     def origin_url(self) -> Optional[str]:
@@ -1459,8 +1465,7 @@ class FakeGit:
         for scope in _CONFIG_READ_ORDER:
             if scope in self.config_read_fails:
                 return _fake_read_refusal(scope)
-        seeded = self._answers.get(_call_key(self._key_root, "config_value", (key,)),
-                                   _UNSEEDED)
+        seeded = self._seeded("config_value", key)
         if seeded is not _UNSEEDED:
             return seeded
         for scope in ("local", "global"):
@@ -1493,7 +1498,7 @@ class FakeGit:
     def toplevel_read(self) -> Union[str, GitFailure]:
         """What seed() set; unseeded, the toplevel when there is one, else
         the "could not" value."""
-        seeded = self._answers.get(_call_key(self._key_root, "toplevel_read", ()), _UNSEEDED)
+        seeded = self._seeded("toplevel_read")
         if seeded is not _UNSEEDED:
             return seeded
         root = self.toplevel()

@@ -10,9 +10,9 @@ import subprocess
 
 import pytest
 
-from conftest import (GLOBAL_CONFIG, committed, conflict_edits, copied_origin, git_identity,
-                      git_repo, origin_clone, run_git, run_git_failing, ticket_t5, tip,
-                      worktree_add, write_staged)
+from conftest import (GLOBAL_CONFIG, VerdictReadCounting, committed, conflict_edits,
+                      copied_origin, git_identity, git_repo, origin_clone, run_git,
+                      run_git_failing, ticket_t5, tip, worktree_add, write_staged)
 from orch.git import COULD_NOT, FakeGit, Git, GitFailure, Worktree, git_push_reason
 
 ORIGIN = "https://github.com/fork/widgets.git"
@@ -2049,41 +2049,12 @@ def test_binding_a_view_runs_no_subclass_s_init():
     assert (fake.branch_reads, fake.root) == (1, "/top")
 
 
-class BoundReadsCounted(FakeGit):
-    """FakeGit counting in bound_reads the current_branch reads of a checkout
-    bound with at, by wrapping what the parent's at answers, as the
-    verdict-read-counting fake counts its bound branch reads."""
-
-    def __init__(self, **state):
-        super().__init__(**state)
-        self.bound_reads = 0
-
-    def at(self, path):
-        return _ReadCounted(super().at(path), self)
-
-
-class _ReadCounted:
-    """<bound>, what BoundReadsCounted's at answered, each of its
-    current_branch reads counted in <counting>'s bound_reads."""
-
-    def __init__(self, bound, counting):
-        self._bound = bound
-        self._counting = counting
-
-    def __getattr__(self, name):
-        return getattr(self._bound, name)
-
-    def current_branch(self):
-        self._counting.bound_reads += 1
-        return self._bound.current_branch()
-
-
 def test_a_subclass_wrapping_the_parent_s_at_sees_its_wrapping_apply_through_a_view():
-    fake = bound_fake(cls=BoundReadsCounted)
+    fake = bound_fake(cls=VerdictReadCounting)
     fake.at("/other").at("/other/sub").current_branch()
     fake.at("/other").current_branch()
 
-    assert fake.bound_reads == 2
+    assert fake.branch_reads == 2
 
 
 def test_no_operation_names_a_location_but_path_exists_at_s_revision():
