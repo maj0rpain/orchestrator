@@ -90,8 +90,8 @@ class LookupAdapters:
         memo empty, made by of() from the gh adapter and repo pin this one was
         handed, its git adapter bound at <root> and its environment - so a pin
         not handed is a new one on the bound adapter."""
-        bound = self.git.at(root)
-        return LookupAdapters.of(self._handed_gh, bound, self._env, self._handed_pin)
+        root_git = self.git.at(root)
+        return LookupAdapters.of(self._handed_gh, root_git, self._env, self._handed_pin)
 
     def gh(self) -> Any:
         """The gh adapter, as the memoised maker answers it: made at the

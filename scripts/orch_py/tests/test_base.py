@@ -194,9 +194,9 @@ def two_checkouts():
     git = FakeGit(GITHUB_ORIGIN, toplevel="/repo", checkouts={OTHER: OTHER})
     git.seed("is_branch_name", "trunk", answer=True)
     git.seed("origin_head_branch", answer="trunk")
-    other = git.at(OTHER)
-    other.seed("is_branch_name", "develop", answer=True)
-    other.seed("origin_head_branch", answer="develop")
+    other_git = git.at(OTHER)
+    other_git.seed("is_branch_name", "develop", answer=True)
+    other_git.seed("origin_head_branch", answer="develop")
     return git
 
 
