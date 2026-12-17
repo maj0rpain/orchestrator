@@ -369,7 +369,7 @@ class _BatchParser(_BlockParser):
     """batch_parse's state while it reads the file."""
 
     def __init__(self, violations: Violations, autopilot: bool):
-        super().__init__(violations, "batch.md")
+        super().__init__(violations, ROUND_BATCH)
         self.autopilot = autopilot
         self.batch = Batch()
         self.item: Optional[Item] = None
@@ -610,8 +610,8 @@ class _BatchParser(_BlockParser):
             item_check(self.item, self.content)
         for name in SPEC_REVIEW_LENSES:
             if self.batch.lens(name) is None:
-                self.violations.stop("batch.md: no @@ lens line for %s - every lens in the table"
-                                     " has one" % name)
+                self.violations.stop("%s: no @@ lens line for %s - every lens in the table"
+                                     " has one" % (ROUND_BATCH, name))
         return self.batch
 
     # Each @@ keyword's reader; @@ replace and @@ end are the block
@@ -645,8 +645,8 @@ def lens_parse(this_round: Round, lens: str,
     path = this_round.path(name)
     text = read_raw(path)
     if text is None and not os.path.isfile(path):
-        violations.stop("%s not found in %s - lens %s is marked ran in batch.md"
-                        % (name, this_round.directory, lens))
+        violations.stop("%s not found in %s - lens %s is marked ran in %s"
+                        % (name, this_round.directory, lens, ROUND_BATCH))
     if text is None:
         violations.stop("could not read " + path)
     findings: List[List] = []
@@ -691,7 +691,7 @@ def findings_check(batch: Batch, this_round: Round, violations: Violations) -> N
     cites, naming every one at once (#1914)."""
     for item in batch.items:
         for finding in item.findings:
-            where = "batch.md line %d: " % finding.line
+            where = "%s line %d: " % (ROUND_BATCH, finding.line)
             if not lens_known(finding.lens):
                 violations.content(where + "unknown lens '%s'" % finding.lens)
                 continue
@@ -705,14 +705,15 @@ def findings_check(batch: Batch, this_round: Round, violations: Violations) -> N
                                       this_round.lens_file(finding.lens), count))
     for item in batch.items:
         if lens_known(item.group) and batch.lens(item.group).state != "ran":
-            violations.content("batch.md line %d: item %s is in group %s, which did not run"
-                               % (item.line, item.n, item.group))
+            violations.content("%s line %d: item %s is in group %s, which did not run"
+                               % (ROUND_BATCH, item.line, item.n, item.group))
     cited = {(f.lens, f.k) for item in batch.items for f in item.findings}
     uncited = ["%s %d" % (lens, k) for lens, k, _ in batch.lens_findings
                if (lens, str(k)) not in cited]
     if uncited:
-        violations.content("batch.md leaves findings uncited: %s - every lens finding goes in the"
-                           " batch, if only as a recommend-decline item" % ", ".join(uncited))
+        violations.content("%s leaves findings uncited: %s - every lens finding goes in the"
+                           " batch, if only as a recommend-decline item"
+                           % (ROUND_BATCH, ", ".join(uncited)))
 
 
 def lens_state_line(lens: Lens) -> str:
@@ -833,7 +834,7 @@ def answer_dispositions(batch: Batch, answer: str, run: str = "") -> Dict[int, D
             letter = letter.upper()
             index = next((i for i, item in enumerate(batch.items) if item.n == n), None)
             if index is None:
-                die("the answer names item %s, which batch.md does not have" % n)
+                die("the answer names item %s, which %s does not have" % (n, ROUND_BATCH))
             item = batch.items[index]
             if index in dispositions:
                 die("the answer names item %s twice" % n)
@@ -975,13 +976,15 @@ def validate(this_round: Round, body: str, violations: Violations, env, answer: 
             # An item reported as having no anchor block has nothing to visit.
             if item.edit is not None:
                 result.visit(disposition.disposition == "applied",
-                             "batch.md line %d: item %s" % (item.edit.line, item.n), item.edit)
+                             "%s line %d: item %s" % (ROUND_BATCH, item.edit.line, item.n),
+                             item.edit)
         elif item.rec == "decision":
             for option in item.options:
                 if option.edit is None:
                     continue
                 result.visit(disposition.disposition == "taken"
                              and disposition.taken == option.letter,
-                             "batch.md line %d: item %s option %s"
-                             % (option.edit.line, item.n, option.letter), option.edit)
+                             "%s line %d: item %s option %s"
+                             % (ROUND_BATCH, option.edit.line, item.n, option.letter),
+                             option.edit)
     return result

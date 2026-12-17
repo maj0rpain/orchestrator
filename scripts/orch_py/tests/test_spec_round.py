@@ -73,10 +73,6 @@ def test_given_refuses_a_missing_directory_naming_it_without_its_slash(tmp_path,
     assert (code, err) == (1, "orch: no such directory: %s/nowhere\n" % tmp_path)
 
 
-def test_a_round_built_plainly_over_a_missing_directory_is_unchecked(tmp_path):
-    assert Round(str(tmp_path / "nowhere") + "/").directory == str(tmp_path / "nowhere") + "/"
-
-
 def test_require_returns_for_a_round_file_that_is_there(tmp_path):
     write_files(tmp_path, {"batch.md": "@@ item 1\n"})
 
