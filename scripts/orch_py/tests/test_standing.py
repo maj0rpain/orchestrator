@@ -541,25 +541,20 @@ def test_the_third_limit_stop_in_a_row_is_a_needs_human_failure_stop(seed, chain
         " third in a row in the spec phase; log: log\n")
 
 
-def test_unreadable_comments_fail_a_limit_stop_writing_nothing(seed, store, capsys, chain_of):
+@pytest.mark.parametrize("prepare, reason", [
+    (lambda seed: seed.fail("adapter_issue_comments", "HTTP 500 comments"), "HTTP 500 comments"),
+    (lambda seed: seed.lag("adapter_issue_comments", 1, comments_answer(False)),
+     "its comments did not parse"),
+], ids=["gh fails", "a comment body is no text"])
+def test_comments_that_cannot_be_read_fail_a_limit_stop_writing_nothing(
+        seed, capsys, chain_of, prepare, reason):
     tr_seed(seed, 70, "orch:spec", "orch:running")
-    seed.fail("adapter_issue_comments", "HTTP 500 comments")
-    before = snapshot(store)
-
-    assert died_of(capsys, lambda: limit_stop(chain_of(70)))[2] == (
-        "orch: could not read issue #70's comments to count the stops in a row: HTTP 500"
-        " comments - writes that landed: none; the claim stays held\n")
-    assert snapshot(store) == before
-
-
-def test_comments_that_do_not_parse_fail_a_limit_stop_writing_nothing(seed, capsys, chain_of):
-    tr_seed(seed, 72, "orch:spec", "orch:running")
-    seed.lag("adapter_issue_comments", 1, comments_answer(False))
+    prepare(seed)
     before = seed.settled()
 
-    assert died_of(capsys, lambda: limit_stop(chain_of(72))) == (
-        1, "", "orch: could not read issue #72's comments to count the stops in a row: its"
-        " comments did not parse - writes that landed: none; the claim stays held\n")
+    assert died_of(capsys, lambda: limit_stop(chain_of(70))) == (
+        1, "", "orch: could not read issue #70's comments to count the stops in a row: "
+        + reason + " - writes that landed: none; the claim stays held\n")
     assert seed.settled() == before
 
 

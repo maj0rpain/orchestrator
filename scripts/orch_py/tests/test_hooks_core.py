@@ -360,23 +360,22 @@ def test_without_an_entry_the_plugin_root_is_the_package_s_own():
 
 # --- entry names --------------------------------------------------------------
 
-# The whole TypeError message a bare str given as entry names raises.
-BARE_NAMES = r"\Anames must be a sequence of names, not a str\Z"
+BARE_NAMES_REFUSAL = r"\Anames must be a sequence of names, not a str\Z"
 
 
 def test_an_entry_pattern_refuses_a_bare_string_as_its_names():
-    with pytest.raises(TypeError, match=BARE_NAMES):
+    with pytest.raises(TypeError, match=BARE_NAMES_REFUSAL):
         core.entry_pattern("orch-quick-implement")
 
 
 def test_the_entry_name_check_refuses_a_bare_string_as_its_names():
-    with pytest.raises(TypeError, match=BARE_NAMES):
+    with pytest.raises(TypeError, match=BARE_NAMES_REFUSAL):
         core.holds_entry_name("say hi", "orch-quick-implement")
 
 
 def test_the_entry_point_check_refuses_a_bare_string_as_its_names():
     name = "orch-quick-implement"
 
-    with pytest.raises(TypeError, match=BARE_NAMES):
+    with pytest.raises(TypeError, match=BARE_NAMES_REFUSAL):
         core.names_entry_point("/%s 1" % name,
                                lambda: core.entry_pattern((name,)), name)
