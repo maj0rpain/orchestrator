@@ -41,7 +41,6 @@ from orch import liveness
 from orch.agent import autopilot_setting_check, default_plugin_root
 from orch.autopilot_session import (LimitPause, autopilot_active, autopilot_dir, early_pause,
                                     epoch_iso, github_pause, iso_epoch, usage_pause)
-from orch.base import LookupAdapters
 from orch.branch import branch_name_flow
 from orch.checkout import checkout_has_flow, main_checkout_or_die
 from orch.common import (canonical_number, capture, comment_text_or_die, die, exit_status,
@@ -825,8 +824,7 @@ def side_run_of(tick_run: TickRun) -> SideCheckoutRun:
     adapter and repo pin: its default-branch answer shared within that sweep
     or add, and read afresh by the next."""
     ap = tick_run.ap
-    return SideCheckoutRun(LookupAdapters.of(tick_run.gh, ap.git, ap.env, ap.pin), ap.env,
-                           ap.root, ap.clock)
+    return SideCheckoutRun.of(tick_run.gh, ap.git, ap.env, ap.root, ap.clock, pin=ap.pin)
 
 
 def pause_until(tick_run: TickRun, pause: LimitPause) -> bool:
@@ -1822,8 +1820,8 @@ def run(
     settings and the checkouts."""
     env = os.environ if env is None else env
     git = Git() if git is None else git
-    checkout = git.at(root)
-    pin = RepoPin(env, checkout)
-    ap = Autopilot(root, checkout, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
+    root_git = git.at(root)
+    pin = RepoPin(env, root_git)
+    ap = Autopilot(root, root_git, env, pin, adapter_of(gh, env, pin), clock, starter, sleep,
                    wakeup)
     return dispatch(ap, argv[0] if argv else "", argv[1:])

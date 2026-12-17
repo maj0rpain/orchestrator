@@ -977,7 +977,7 @@ class FakeGh:
     def _labelled_open(self, *labels: str, match: Callable[..., bool] = all) -> List[int]:
         """The open issues carrying every label - with <match> any, any of
         them - cut at the search limit as a labelled listing is."""
-        limit = min(real.issue_list_limit(self.env), real.ISSUE_SEARCH_CAP)
+        limit = real.effective_issue_list_limit(self.env)
         return [n for n in self._open_numbers()
                 if match(real.label_listed(_labels(self.store, n), label)
                          for label in labels)][:limit]
@@ -1336,7 +1336,9 @@ class FakeGh:
 
     def issue_open_blockers(self, n: int) -> Optional[int]:
         """The count of stored blockers still open - None where
-        no_dependency_summary lists n."""
+        no_dependency_summary lists n. Fails as gh does where the store holds
+        no issue #n: the real read of the issue fails there, and a stand-in 0
+        would hide that."""
         self._failing("adapter_issue_open_blockers")
         self._known(n)
         if str(n) in file_lines(_store_path(self.store, "no_dependency_summary")):
@@ -1621,6 +1623,9 @@ class FakeGh:
 
     def pr_comments(self, n: int) -> List[dict]:
         self._failing("adapter_pr_comments")
+        stale = self._lagging("adapter_pr_comments")
+        if stale is not None:
+            return real.parse_comments(stale)
         self._pr_known(n)
         return _comments(n, _pr_comments_path(self.store, n))
 

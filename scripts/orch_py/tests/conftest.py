@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import ast
 import atexit
+import builtins
 import calendar
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -37,7 +40,6 @@ from orch import (audit, autopilot, branch, finding_triage, handoff, issue, pr, 
                   review_pass, spec_review, ticket_worktree, verification)
 from orch.branch_record import branch_record_key
 from orch.common import read_bytes_opt, read_raw
-from orch.gh import parse_comments
 from orch.gh_fake import FakeGh, FakeStore
 from orch.git import FakeGit, Git, GitFailure, Worktree
 from orch.lines_fate import lines_fate
@@ -1257,6 +1259,52 @@ def linked_worktree(tmp_path, path, marker=None):
     return str(path)
 
 
+class CountingGit:
+    """<git>, a FakeGit, counting every method call made on it or on an
+    adapter bound from it: <calls> all of them, <by_method> each adapter
+    method's, one tally <by_method> shared with every adapter bound from
+    it."""
+
+    def __init__(self, git, by_method=None):
+        self._git = git
+        self.by_method = Counter() if by_method is None else by_method
+
+    @property
+    def calls(self):
+        return sum(self.by_method.values())
+
+    def at(self, path):
+        self.by_method["at"] += 1
+        return CountingGit(self._git.at(path), self.by_method)
+
+    def __getattr__(self, name):
+        attr = getattr(self._git, name)
+        if not callable(attr):
+            return attr
+
+        def counted(*args, **kwargs):
+            self.by_method[name] += 1
+            return attr(*args, **kwargs)
+
+        return counted
+
+
+def opens_tally(monkeypatch):
+    """A Counter of the files opened from here on, by path, as open and
+    io.open are called."""
+    tally = Counter()
+    real_open = io.open
+
+    def counted(file, *args, **kwargs):
+        if isinstance(file, (str, os.PathLike)):
+            tally[os.fspath(file)] += 1
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counted)
+    monkeypatch.setattr(io, "open", counted)
+    return tally
+
+
 class SideCheckouts:
     """The checkout at tmp_path and its side checkouts, each added by add:
     <git>, a FakeGit rooted at tmp_path, listing them all, every tree clean,
@@ -1478,18 +1526,6 @@ def comments_answer(*bodies, association="OWNER"):
             comment["body"] = body
         raw.append(comment)
     return json.dumps({"comments": raw})
-
-
-class PlantedPrComments(FakeGh):
-    """The gh fake, its PR comments read from <answer>, gh's raw answer
-    (comments_answer's shape), as the issue comments read a lagged one."""
-
-    def __init__(self, *args, answer, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.answer = answer
-
-    def pr_comments(self, n):
-        return parse_comments(self.answer)
 
 
 def answered(capsys, code):

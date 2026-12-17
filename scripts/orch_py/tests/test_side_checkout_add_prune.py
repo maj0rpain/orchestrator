@@ -13,9 +13,8 @@ from pathlib import Path
 import pytest
 
 from conftest import (GITHUB_ORIGIN, CountingGh, ReadCountingGit, SideCheckouts, block_archive, fake,
-                      hold_flow, linked_worktree, outcome, sha_of)
+                      hold_flow, linked_worktree, opens_tally, outcome, sha_of)
 from orch import side_checkout
-from orch.base import LookupAdapters
 from orch.branch_record import branch_record_key
 from orch.git import FakeGit, GitFailure, Worktree
 
@@ -107,9 +106,9 @@ def side_run(clone, root, gh=None, here=None):
     """The run object for a verb run on <clone>'s git from the checkout at
     <root> (and in <here>, <root> when None), at NOW, the gh fake on the
     clone's store unless <gh>."""
-    adapters = LookupAdapters.of(fake(clone.seed) if gh is None else gh, clone.git, {})
-    return side_checkout.SideCheckoutRun(adapters, {}, root, lambda: NOW,
-                                         root if here is None else here)
+    return side_checkout.SideCheckoutRun.of(fake(clone.seed) if gh is None else gh, clone.git,
+                                            {}, root, lambda: NOW,
+                                            here=root if here is None else here)
 
 
 def prune(capsys, clone, *argv, gh=None):
@@ -696,9 +695,9 @@ class Adding(Clone):
     def addable(self, name, base="main"):
         path = "%s/.orchestrator/checkouts/%s" % (self.main, name)
         gitdir = self.tmp_path / "git-dir" / "worktrees" / name
-        main = self.git.at(self.main)
-        main.seed("fetch_branch", base, answer=None)
-        main.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
+        main_git = self.git.at(self.main)
+        main_git.seed("fetch_branch", base, answer=None)
+        main_git.seed("worktree_add_detached", path, "refs/remotes/origin/" + base, answer=None)
         self.git.at(path).seed("absolute_git_dir", answer=str(gitdir))
         gitdir.mkdir(parents=True, exist_ok=True)
         return path, gitdir / "orchestrator-side-checkout"
@@ -874,6 +873,16 @@ def test_the_side_checkout_for_an_issue_is_the_one_whose_marker_records_it(clone
     seven = clone.add("seven", "quick/7-seven", marker="7\n")
 
     assert side_checkout.side_checkout_for_issue(clone.git, "7") == seven
+
+
+def test_the_lookup_opens_each_side_checkout_s_git_pointer_once(clone, monkeypatch):
+    other = clone.add("other", "quick/8-other", marker="8\n")
+    seven = clone.add("seven", "quick/7-seven", marker="7\n")
+    opened = opens_tally(monkeypatch)
+
+    side_checkout.side_checkout_for_issue(clone.git, "7")
+
+    assert [opened[os.path.join(path, ".git")] for path in (other, seven)] == [1, 1]
 
 
 def test_no_side_checkout_records_an_absent_issue(clone):
