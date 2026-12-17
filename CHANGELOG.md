@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.265
+
+The test suite no longer fails at random with a `shutil.Error` on a missing `maintenance.lock`. Every repository the tests build from conftest's shared git templates now starts with git's background maintenance off (`maintenance.auto = false`, `gc.auto = 0`), so no background `git maintenance run --auto` is still writing in a repository while a fixture copies it. This covers the Verification, docs-lint changelog, lens bench and autopilot up fixtures, which copied a repository they had committed in without turning maintenance off; `origin_clone` no longer turns it off itself, since its repositories inherit the setting. Test-only: no command's behaviour changes.
+
 ## 7.3.264
 
 Test-only readability fixes around the Branch record tests. The Branch record module's two unreadable-config death tests are now one test, parametrized over its one-record and every-record reads, each still asserting its own death. The shared read-counting FakeGit counts its base-setting reads with a plain `if`, and is renamed from `VerdictReadCounting` to `ReadCountingGit`, after the git reads it counts rather than the side checkout's finished verdict, which is now one of its users; CONTRIBUTING names it by its new name.
