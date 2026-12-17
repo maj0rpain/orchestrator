@@ -376,13 +376,23 @@ class SideCheckoutRun(NamedTuple):
     merged-PR closes ask GitHub for it at most once - the environment, the
     root of the checkout the command runs in (an archive's directory is
     shown from it), the clock an archive is stamped by, and the directory
-    the command runs in - None reads the working directory."""
+    the command runs in - None reads the working directory. Every site that
+    builds one builds it through of."""
 
     adapters: LookupAdapters
     env: Mapping[str, str]
     root: str
     clock: Callable[[], float]
     here: Optional[str] = None
+
+    @classmethod
+    def of(cls, gh, git, env: Mapping[str, str], root: str, clock: Callable[[], float],
+           pin=None, here: Optional[str] = None) -> "SideCheckoutRun":
+        """The run every side-checkout run is built by: on a carrier of its
+        own, LookupAdapters.of over <gh>, <git>, <env> and <pin>, with
+        <env>, <root>, <clock> and <here> - the environment taken once, so
+        the carrier and the run hold the same one."""
+        return cls(LookupAdapters.of(gh, git, env, pin), env, root, clock, here)
 
     @property
     def gh(self):
@@ -728,16 +738,14 @@ def run(argv: List[str], root: str, gh=None, git=None,
     git = Git() if git is None else git
     op, rest = (argv[0], argv[1:]) if argv else ("", [])
     if op == "add":
-        side_checkout_add(rest, SideCheckoutRun(LookupAdapters.of(gh, git, env), env, root,
-                                                clock))
+        side_checkout_add(rest, SideCheckoutRun.of(gh, git, env, root, clock))
         return 0
     if op == "list":
         return list_verb(rest, git)
     if op == "remove":
         return remove_verb(rest, git, root, clock)
     if op == "prune":
-        return side_checkout_prune(rest, SideCheckoutRun(LookupAdapters.of(gh, git, env), env,
-                                                         root, clock))
+        return side_checkout_prune(rest, SideCheckoutRun.of(gh, git, env, root, clock))
     if op == "issue":
         return issue_verb(rest, git)
     die("unknown side-checkout op: %s (want %s)" % (op or "<none>", OPS))

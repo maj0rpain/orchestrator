@@ -12,7 +12,6 @@ import pytest
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
                       committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
                       worktree_add)
-from orch.base import LookupAdapters
 from orch.git import Git
 from orch.side_checkout import (
     SideCheckoutRun,
@@ -126,7 +125,24 @@ def cloned(tmp_path, seed):
 def run_on(seed, git, root):
     """The side-checkout run on the git adapter <git> from the checkout at
     <root>, the gh fake on <seed>'s store, stamped by archive_clock."""
-    return SideCheckoutRun(LookupAdapters.of(fake(seed), git, {}), {}, root, archive_clock)
+    return SideCheckoutRun.of(fake(seed), git, {}, root, archive_clock)
+
+
+def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_adapters(main):
+    gh, git, pin, env = object(), Git(cwd=str(main)), object(), {"GH_REPO": "o/r"}
+
+    side_run = SideCheckoutRun.of(gh, git, env, "/root", archive_clock, pin=pin, here="/here")
+
+    assert (side_run.env, side_run.root, side_run.clock, side_run.here, side_run.git,
+            side_run.adapters.pin, side_run.gh) == (env, "/root", archive_clock, "/here", git,
+                                                    pin, gh)
+
+
+def test_a_run_of_without_a_pin_pins_the_repo_over_the_environment_the_run_holds(main):
+    side_run = SideCheckoutRun.of(object(), Git(cwd=str(main)), {"GH_REPO": "o/r"}, "/root",
+                                  archive_clock)
+
+    assert side_run.adapters.pin.env is side_run.env
 
 
 def test_a_side_checkout_added_for_an_issue_is_found_for_it_then_swept_once_merged(
