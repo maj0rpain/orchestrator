@@ -12,7 +12,7 @@ import pytest
 from conftest import (ARCHIVE_STAMP, archive_clock, archive_main, archived, block_archive,
                       committed, died_of, done_flow, fake, origin_clone, run_git, side_checkout,
                       worktree_add)
-from orch.git import Git
+from orch.git import FakeGit, Git
 from orch.side_checkout import (
     SideCheckoutRun,
     side_checkout_add,
@@ -140,7 +140,7 @@ def test_a_run_of_holds_the_environment_root_clock_and_here_on_a_carrier_of_its_
 
 
 def test_a_run_of_without_a_pin_pins_the_repo_over_the_environment_the_run_holds():
-    side_run = SideCheckoutRun.of(object(), object(), {"GH_REPO": "o/r"}, "/root", archive_clock)
+    side_run = SideCheckoutRun.of(object(), FakeGit(), {"GH_REPO": "o/r"}, "/root", archive_clock)
 
     assert side_run.adapters.pin.env is side_run.env
 

@@ -155,6 +155,11 @@ class LabelledBody(NamedTuple):
     body: str
 
 
+# The completed close reason, spelt alike in gh's --reason and GitHub's
+# state_reason.
+COMPLETED = "completed"
+
+
 class SubIssue(NamedTuple):
     """One sub-issue of a parent: its number, OPEN or CLOSED, the count of
     its blockers still open - None where GitHub gave no dependency summary,

@@ -119,16 +119,15 @@ def test_with_an_open_pr_it_reads_its_body_and_earlier_passes_overwriting_the_fi
     assert capsys.readouterr() == ("", "")
 
 
-@pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["lf", "crlf"])
-def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue, ending):
+def test_a_pr_edited_on_the_web_reads_as_its_lf_twin(seed, git, files_dir, issue):
     seed.pr(57, "open", BRANCH, "main")
     seed.pr_body(57, lines(
         "Closes #21", "", "## Deviations", "", "- Kept the old cache, since #9 needs it",
-        "", "## Host fallbacks", "", "None (claude).").replace("\n", ending))
+        "", "## Host fallbacks", "", "None (claude).").replace("\n", "\r\n"))
     seed.pr_comment(57, "pat", "2026-10-04T09:00:00Z", lines(
         "## Review", "", "- `c.sh:7` - duplicated parser - needs a decision", "",
         "## Spec rulings", "", "- Should it retry? - Yes, once.", "", "## Host fallbacks", "",
-        "None (claude).").replace("\n", ending))
+        "None (claude).").replace("\n", "\r\n"))
 
     assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
     assert (files_dir / "known.md").read_text() == lines(
@@ -169,14 +168,20 @@ def test_a_fenced_heading_or_bullet_is_never_structure(seed, git, files_dir, pr)
     assert "- Kept a fence: ``` - not a new entry ```\n" in text
 
 
-def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(seed, git, files_dir, pr):
+@pytest.mark.parametrize("ending", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_a_pr_comment_quoting_a_comment_marker_line_is_split_there(
+        seed, git, files_dir, pr, ending):
     seed.pr_comment(57, "pat", "2026-10-07T09:00:00Z", lines(
-        "No pass of its own, but it quotes one:", "",
+        "No pass of its own, but it quotes one:", "", "## Review", "",
+        "- `outer.sh:1` - not a pass", "",
         "<!-- comment @someone 2026-01-01T00:00:00Z -->",
-        "## Review", "", "- `z.sh:1` - quoted pass", "", "## Host fallbacks", "", "None."))
+        "## Review", "", "- `z.sh:1` - quoted pass", "", "## Host fallbacks", "",
+        "None.").replace("\n", ending))
 
     assert known_items(seed, git, "21", str(files_dir / "known.md")) == 0
-    assert "- `z.sh:1` - quoted pass - declined\n" in (files_dir / "known.md").read_text()
+    text = (files_dir / "known.md").read_text()
+    assert "- `z.sh:1` - quoted pass - declined\n" in text
+    assert "outer.sh:1" not in text
 
 
 def test_with_no_entry_either_heading_reads_none(seed, git, files_dir, issue):

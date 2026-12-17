@@ -35,8 +35,15 @@ SKILL = "orch-quick-implement"
 
 
 def lift_trigger() -> Pattern[str]:
-    """The pattern of a prompt naming SKILL, built by core when called."""
-    return core.entry_pattern(SKILL)
+    """The pattern of a prompt naming SKILL, built by core from (SKILL,)
+    each time it is called, with no cache."""
+    return core.entry_pattern((SKILL,))
+
+
+def _names_lift(prompt: str) -> bool:
+    """Whether <prompt> names SKILL as an entry point: lift_trigger, searched
+    only once the prompt holds SKILL."""
+    return core.names_entry_point(prompt, lift_trigger, (SKILL,))
 
 
 def main(stdin_text: str, env: Mapping[str, str]) -> core.Result:
@@ -67,5 +74,5 @@ def _antigravity_lifts(payload: core.Payload, env: Mapping[str, str]) -> bool:
         return payload.tool == core.ANTIGRAVITY_READ_TOOL and \
             core.tool_path(payload) == core.own_skill_file(env, SKILL)
     if payload.event == "PreInvocation":
-        return core.names_entry_point(payload.prompt, lift_trigger, (SKILL,))
+        return _names_lift(payload.prompt)
     return False

@@ -1,5 +1,42 @@
 # Changelog
 
+## 7.3.264
+
+Test-only readability fixes around the Branch record tests. The Branch record module's two unreadable-config death tests are now one test, parametrized over its one-record and every-record reads, each still asserting its own death. The shared read-counting FakeGit counts its base-setting reads with a plain `if`, and is renamed from `VerdictReadCounting` to `ReadCountingGit`, after the git reads it counts rather than the side checkout's finished verdict, which is now one of its users; CONTRIBUTING names it by its new name.
+
+## 7.3.263
+
+The completed close reason is now named once, as `COMPLETED` in the gh adapter (`orch/gh.py`), where it was the ticket module's own constant and a bare `"completed"` literal everywhere else: the ticket noun, finding triage, the issue noun's close, `pr`'s missed-close repair and the gh fake's default close reason all use it. `ticket_edge_preconditions` takes the parent and sub-issue listing keyword-only and holds the one check that it is handed both or neither, so a direct call handed half the pair raises before any GitHub read rather than wording a refusal as `#None`. The ticket landing tests' `reclaim` helper takes an optional gh, and the reclaim test that records closes calls it instead of copying its body. No command's behaviour, output or exit code changes.
+
+## 7.3.262
+
+Internal cleanup of the handoff section parser, with no change in what any command prints. The parse lookup is renamed `heading_section`, so it no longer reads one letter away from the parser `sections_of`. Every `## Autopilot` line the code builds is spelled from one constant. The ticket module's `## Ticket` heading check now asks the parser's `section_count` instead of repeating its CR, fence and heading rule. `review known-items` no longer strips CRs from the PR body and comments itself, so the parser's rule (drop each line's trailing CR) is the only one on that read. Comment splitting stays CR-blind now that the strip is gone, so a CRLF comment still splits where its LF twin does.
+
+## 7.3.261
+
+The hooks' entry-point helpers take their names in one shape: `entry_pattern` in `orch.hooks.core` now takes the entry names as a sequence and joins them itself, as `holds_entry_name` and `names_entry_point` already did, and `names_entry_point`'s getter parameter is named `build_pattern`. Each pattern getter is paired with the names it is built from in one private wrapper beside it - the grilling hook's `_names_trigger` and `_names_orch_interview`, and the quick-implementation hook's `_names_lift` - so no call site restates the pairing by hand. The grilling import-cost test is folded into the guard import-cost test, now named for any hook call that returns at once. No hook's behaviour or import cost changes.
+
+## 7.3.260
+
+The Review record module's mid-redo fallback read and its tests are tidied, with no change in behaviour: the fallback read's local for the flow state values it uses is now named `redo_state`, the terminal-record fallback test counts flow state reads in place of two tests that repeated its cases, and each flat/retired malformed-record pair in the doctor and redo tests is one parametrized test with its message written once.
+
+## 7.3.259
+
+The Junie doctor's checks are restructured, with no change in what `orch.sh doctor` prints or how often it reads each Junie log. The function that runs both checks now does their shared log read: the session check only finds the session id, a separate step reports the session's agent runs from the lines it is given, and the unrecognised-model check takes the newest log's lines as a list and reads no log itself, so its docstring no longer misstates when that log is read. The agent tests' Junie log reader patch is renamed `patch_junie_log_reader`, a name that covers both its jobs, and the unreadable-newest-log test now pins its read counts.
+
+## 7.3.258
+
+The test-value tool (`scripts/dev/test_value.py`) is plainer to read, and it
+records and scores exactly as before. Its tracing plugin's call wrapper now
+decides the call-phase skip rule on its own: a test body that raised pytest's
+skip exception or `unittest.SkipTest` writes no traced record, and an xfail
+keeps its record. The logreport hook only collects failed items. The scoring's
+zero-coverage guard tests whether the function was measured directly, instead
+of a double negative. In the tool's tests, one test is renamed to say what it
+asserts, and the count-2 `Not measured:` line is written inside its one test.
+A dynamic pass that loses an xdist worker's shard still does not fail: its
+functions are already reported as not measured and are never candidates.
+
 ## 7.3.257
 
 Internal tidy of the gh adapter's issue listings and their test fake, with no change in behaviour: one `effective_issue_list_limit` helper now gives the lesser of the issue-list limit and GitHub's search cap to the limit warning, both paged GraphQL listings and the fake's labelled-open listing, and both paged listings run through one private helper with their argv and warnings unchanged. `FakeGh.pr_comments` now lags as `FakeGh.issue_comments` does, so PR-comment test cases plant their answer through the fake store's lag and the per-test `PlantedPrComments` subclass is gone. The fake has its own test module, which pins its labelled-open cut, its PR comments lag and its open-blockers read failing on an issue the store does not hold, as gh does.
