@@ -29,14 +29,14 @@ from typing import (Callable, Iterator, List, Mapping, NamedTuple, Optional, Seq
                     Tuple)
 
 from orch.archive import archive_flow, archive_refuse_ticket_worktrees
-from orch.base import LookupAdapters, base_in_effect, base_of_record, default_branch
+from orch.base import LookupAdapters, base_in_effect, base_of_record, base_setting, default_branch
 from orch.branch_record import BranchRecords, branch_issue_of, branch_records
 from orch.checkout import (SIDE_CHECKOUT_MARKER, Checkout, checkout_branch, checkout_has_flow,
                            checkout_holding, checkout_kind, checkouts, checkouts_or_die,
                            main_checkout_or_die, side_checkout_marked,
-                           side_checkout_marker)
+                           side_checkout_marker, side_checkout_marker_issue_in)
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line,
-                         file_write_atomic, first_line, plain_number, read_text, state_word,
+                         file_write_atomic, first_line, plain_number, state_word,
                          stdout_write, subshell, warn)
 from orch.flow_state import flow_state_file, flow_state_get_many, recorded_number
 from orch.gh import GhFailed, Unparsed, gh_reason
@@ -46,24 +46,19 @@ from orch.slug import normalize_slug
 from orch.trust import trust_filter_prs
 
 # SIDE_CHECKOUT_MARKER, side_checkout_marked and side_checkout_marker are
-# defined in orch.checkout and re-exported here so checkout_classify does not
-# import this module.
+# defined in orch.checkout and re-exported here, so the checkout scan
+# (checkouts_of, through checkout_classify_marked) does not import this module.
+# The marker-content rule, side_checkout_marker_issue_in, is defined there too,
+# since the scan reads each side checkout's issue with it; this module imports
+# it to build side_checkout_marker_issue.
 
 def side_checkout_marker_issue(git, path: str) -> Optional[str]:
-    """The issue the ownership marker of the worktree at <path> records, in
-    canonical form, so a marker an older version wrote zero-padded still
-    names the issue GitHub numbers; None when it carries no marker, or
-    the marker's content - the whole file, trailing newlines dropped, judged
-    as one value - is no plain issue number (a marker of more than one line
-    or holding a NUL byte included). For a readable git pointer it starts no
+    """The issue the ownership marker of the worktree at <path> records, as
+    side_checkout_marker_issue_in reads it; None when it carries no marker.
+    For a single path, with no scan: a reader over the checkout scan takes
+    its Checkout's issue instead. For a readable git pointer it starts no
     git process."""
-    marker = side_checkout_marker(git, path)
-    if marker is None:
-        return None
-    value = read_text(marker)
-    if value is None:
-        return None
-    return canonical_number(value) if plain_number(value) else None
+    return side_checkout_marker_issue_in(side_checkout_marker(git, path))
 
 
 def side_checkouts_dir(main_root: str) -> str:
@@ -73,12 +68,12 @@ def side_checkouts_dir(main_root: str) -> str:
 
 def side_checkout_for_issue(git, issue: str) -> Optional[str]:
     """The path of the side checkout whose marker records <issue>, read
-    through the git adapter <git>'s checkout scan, as bash
+    from the git adapter <git>'s checkout scan, as bash
     side_checkout_for_issue found it; None when there is none, the scan failing
     included."""
     found = checkouts(git)
     for checkout in found or ():
-        if checkout.kind == "side" and side_checkout_marker_issue(git, checkout.path) == issue:
+        if checkout.kind == "side" and checkout.issue == issue:
             return checkout.path
     return None
 
@@ -223,10 +218,11 @@ class VerdictReads(NamedTuple):
     records: Callable[[], BranchRecords]
 
 
-def verdict_reads(git, default: Callable[[], str]) -> VerdictReads:
-    """One sweep's VerdictReads through the git adapter <git>, <default>
-    answering the default branch: the one place the base memo is made."""
-    return VerdictReads(default, functools.cache(lambda: base_in_effect(git, default)),
+def verdict_reads(git, default: Callable[[], str], setting: Callable[[], str]) -> VerdictReads:
+    """One sweep's VerdictReads through the git adapter <git>, which reads
+    the branch records, <default> answering the default branch and <setting>
+    the base setting: the one place the base memo is made."""
+    return VerdictReads(default, functools.cache(lambda: base_in_effect(setting, default)),
                         functools.cache(lambda: branch_records(git)))
 
 
@@ -388,6 +384,15 @@ class SideCheckoutRun(NamedTuple):
         return self.adapters.git
 
 
+def sweep_reads(side_run: SideCheckoutRun) -> VerdictReads:
+    """One sweep's VerdictReads off the run's carrier <side_run>: the default
+    branch through its lookup adapters, kept on the carrier, and the base
+    setting through its git adapter."""
+    git = side_run.git
+    return verdict_reads(git, lambda: default_branch(side_run.adapters).name,
+                         lambda: base_setting(git))
+
+
 PRUNE_USAGE = "usage: orch.sh side-checkout prune"
 ADD_USAGE = "usage: orch.sh side-checkout add <slug> [--issue N]"
 
@@ -492,7 +497,7 @@ def side_checkout_prune(argv: Sequence[str], side_run: SideCheckoutRun,
         die("could not read the checkouts - nothing was removed")
     main_root = walk[0].path
     if reads is None:
-        reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
+        reads = sweep_reads(side_run)
     with _in_main_checkout(main_root):
         finished: List[Tuple[str, str]] = []
         unread = 0
@@ -603,7 +608,7 @@ def side_checkout_add(argv: Sequence[str], side_run: SideCheckoutRun) -> str:
     # The base is read before the sweep, so the sweep shares its one ask of
     # GitHub for the default branch, kept on the run's carrier, and its one
     # read of the base setting.
-    reads = verdict_reads(git, lambda: default_branch(side_run.adapters).name)
+    reads = sweep_reads(side_run)
     base = reads.base()
     finished_sweep(side_run, " with add", reads)
     with _in_main_checkout(main_root):
@@ -646,16 +651,16 @@ def list_verb(argv: Sequence[str], git) -> int:
     checkout - a worktree carrying the marker, and no other - in git's
     worktree order: <slug> <path>, what it holds, read from the scan's
     Checkout (checkout_holding), and " quick #<issue>" when its marker
-    records a plain issue number. Dies when the checkouts cannot be read."""
+    records a plain issue number, the issue read from the scan's Checkout
+    too. Dies when the checkouts cannot be read."""
     if argv:
         die(LIST_USAGE)
     for checkout in checkouts_or_die(git):
         if checkout.kind != "side":
             continue
-        issue = side_checkout_marker_issue(git, checkout.path)
         stdout_write("%s %s %s%s\n" % (
             os.path.basename(checkout.path), checkout.path, checkout_holding(checkout),
-            " quick #" + issue if issue is not None else ""))
+            " quick #" + checkout.issue if checkout.issue is not None else ""))
     return 0
 
 

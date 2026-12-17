@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import ast
 import atexit
+import builtins
 import calendar
 import contextlib
 import errno
 import hashlib
+import io
 import json
 import os
 import re
@@ -29,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -1255,6 +1258,52 @@ def linked_worktree(tmp_path, path, marker=None):
     path.mkdir(parents=True)
     (path / ".git").write_text("gitdir: %s\n" % gitdir)
     return str(path)
+
+
+class CountingGit:
+    """<git>, a FakeGit, counting every method call made on it or on an
+    adapter bound from it: <calls> all of them, <by_method> each adapter
+    method's, one tally <by_method> shared with every adapter bound from
+    it."""
+
+    def __init__(self, git, by_method=None):
+        self._git = git
+        self.by_method = Counter() if by_method is None else by_method
+
+    @property
+    def calls(self):
+        return sum(self.by_method.values())
+
+    def at(self, path):
+        self.by_method["at"] += 1
+        return CountingGit(self._git.at(path), self.by_method)
+
+    def __getattr__(self, name):
+        attr = getattr(self._git, name)
+        if not callable(attr):
+            return attr
+
+        def counted(*args, **kwargs):
+            self.by_method[name] += 1
+            return attr(*args, **kwargs)
+
+        return counted
+
+
+def opens_tally(monkeypatch):
+    """A Counter of the files opened from here on, by path, as open and
+    io.open are called."""
+    tally = Counter()
+    real_open = io.open
+
+    def counted(file, *args, **kwargs):
+        if isinstance(file, (str, os.PathLike)):
+            tally[os.fspath(file)] += 1
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", counted)
+    monkeypatch.setattr(io, "open", counted)
+    return tally
 
 
 class SideCheckouts:

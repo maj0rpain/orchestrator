@@ -126,11 +126,12 @@ def base_setting(git) -> str:
     return config_value_or_die(git, "orchestrator.base") or ""
 
 
-def base_in_effect(git, default: Callable[[], str]) -> str:
-    """The base branch in effect now: the base setting, else the default
-    branch the callable <default> answers, asked only when the setting is
-    unset. The one home of that rule."""
-    return base_setting(git) or default()
+def base_in_effect(setting: Callable[[], str], default: Callable[[], str]) -> str:
+    """The base branch in effect now: the base setting the callable
+    <setting> answers, else the default branch the callable <default>
+    answers, asked only when the setting is unset. The one home of that
+    rule."""
+    return setting() or default()
 
 
 def base_branch_into(adapters: LookupAdapters) -> str:
@@ -139,7 +140,7 @@ def base_branch_into(adapters: LookupAdapters) -> str:
     gh adapter made only when the base setting is unset. Dies where git
     cannot read the config (base_setting); a failed default-branch read
     falls through to its fallback, never failing."""
-    return base_in_effect(adapters.git, lambda: default_branch(adapters).name)
+    return base_in_effect(lambda: base_setting(adapters.git), lambda: default_branch(adapters).name)
 
 
 def base_of_record(record: BranchRecord, in_effect: Callable[[], str]) -> str:
@@ -222,7 +223,7 @@ def base_note(git, default: Callable[[], str]) -> None:
     the config it dies instead, so `base set` and `base clear` keep their
     write and then refuse."""
     source = "set" if base_setting(git) else "default"
-    stdout_write("%s (%s)\n" % (base_in_effect(git, default), source))
+    stdout_write("%s (%s)\n" % (base_in_effect(lambda: base_setting(git), default), source))
 
 
 SET_USAGE = "usage: orch.sh base set <branch> [--flow]"
@@ -273,7 +274,7 @@ def set_verb(argv: List[str], adapters: LookupAdapters, root: str,
     if state["phase"] != "done":
         # The flow base fallback, over the run's one default-branch read.
         kept = state["base"] or found.name
-        if kept != base_in_effect(git, lambda: found.name):
+        if kept != base_in_effect(lambda: base_setting(git), lambda: found.name):
             stdout_write("note: the active flow %s keeps its own base branch: %s\n"
                          % (state["slug"], kept))
     return 0

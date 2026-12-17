@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from conftest import (GITHUB_ORIGIN, CountingGh, SideCheckouts, VerdictReadCounting, block_archive, fake,
-                      hold_flow, linked_worktree, outcome, sha_of)
+                      hold_flow, linked_worktree, opens_tally, outcome, sha_of)
 from orch import side_checkout
 from orch.base import LookupAdapters
 from orch.branch_record import branch_record_key
@@ -874,6 +874,16 @@ def test_the_side_checkout_for_an_issue_is_the_one_whose_marker_records_it(clone
     seven = clone.add("seven", "quick/7-seven", marker="7\n")
 
     assert side_checkout.side_checkout_for_issue(clone.git, "7") == seven
+
+
+def test_the_lookup_opens_each_side_checkout_s_git_pointer_once(clone, monkeypatch):
+    other = clone.add("other", "quick/8-other", marker="8\n")
+    seven = clone.add("seven", "quick/7-seven", marker="7\n")
+    opened = opens_tally(monkeypatch)
+
+    side_checkout.side_checkout_for_issue(clone.git, "7")
+
+    assert [opened[os.path.join(path, ".git")] for path in (other, seven)] == [1, 1]
 
 
 def test_no_side_checkout_records_an_absent_issue(clone):

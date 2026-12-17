@@ -2,9 +2,10 @@
 a checkout's branch, the branch a rebase in progress is rebasing, the
 checkout a branch is checked out in, whether a path is a ticket worktree's
 and which of a list of paths are, the checkout scan (of a worktree list it
-reads or of one already read), one checkout's kind, what a checkout the scan
-found holds (read from its Checkout, never through the git adapter), whether a
-merge or a rebase is in progress, the ticket-worktree refusal, the
+reads or of one already read, each side checkout's marker issue with it),
+one checkout's kind, the side-checkout marker-content rule, what a checkout
+the scan found holds (read from its Checkout, never through the git adapter),
+whether a merge or a rebase is in progress, the ticket-worktree refusal, the
 busy-checkout refusal, and the discard rule's pieces (ADR-0054): the
 flow-branch proof, the work to discard, the discard sequence in a checkout
 and the flow-branch discard. All of it is
@@ -22,16 +23,20 @@ TYPE_CHECKING = False
 if TYPE_CHECKING:
     from typing import List, Mapping, Optional, Tuple
 
-from orch.common import ORCH_DIR_NAME, die, list_join, plain_positive_number, read_raw
+from orch.common import (ORCH_DIR_NAME, canonical_number, die, list_join, plain_number,
+                         plain_positive_number, read_raw, read_text)
 from orch.flow_state import flow_state_file, flow_state_get_many
 from orch.git import Worktree, git_failed
 
 
-Checkout = namedtuple("Checkout", ("kind", "flow", "branch", "path"))
+Checkout = namedtuple("Checkout", ("kind", "flow", "branch", "path", "issue"),
+                      defaults=(None,))
 Checkout.__doc__ = (
     """One checkout the scan found: its kind (main, ticket, side or
     hand-made), whether it holds a flow, git's own record of its branch
-    (None on a detached HEAD) and its path."""
+    (None on a detached HEAD), its path, and for a side checkout the issue
+    its ownership marker records, as side_checkout_marker_issue_in reads
+    it - None for any other kind, and by default."""
 )
 
 
@@ -123,8 +128,13 @@ def ticket_path(path: str, checkout: str) -> bool:
 def checkouts(git) -> Optional[List[Checkout]]:
     """The one walk over the clone's checkouts, through the git adapter
     <git>'s worktree list, the main checkout first, as bash checkouts was:
-    checkouts_of that list. None when the list fails."""
-    worktrees = git.worktree_list()
+    checkouts_listed of that list. None when the list fails."""
+    return checkouts_listed(git, git.worktree_list())
+
+
+def checkouts_listed(git, worktrees: Optional[List[Worktree]]) -> Optional[List[Checkout]]:
+    """The checkout scan of <worktrees> through <git>, as checkouts_of
+    answers it; None where the worktree list failed (None)."""
     if worktrees is None:
         return None
     return checkouts_of(git, worktrees)
@@ -136,19 +146,24 @@ def checkouts_of(git, worktrees: List[Worktree]) -> List[Checkout]:
     main for the first entry; ticket when its path is a ticket path under any
     listed checkout (whether or not it carries a side marker); side when it
     carries the side-checkout ownership marker; hand-made for anything else,
-    a worktree whose directory is gone included. Only a git pointer that
-    cannot be read asks the git adapter <git>."""
+    a worktree whose directory is gone included. A side checkout's marker
+    issue is read from the marker its classification found, so each
+    checkout's git pointer is read once. Only a git pointer that cannot be
+    read asks the git adapter <git>."""
     paths = [worktree.path for worktree in worktrees]
-    return [
-        Checkout(checkout_classify(git, i, paths), checkout_has_flow(worktree.path),
-                 worktree.branch, worktree.path)
-        for i, worktree in enumerate(worktrees)
-    ]
+    scan = []
+    for i, worktree in enumerate(worktrees):
+        kind, marker = checkout_classify_marked(git, i, paths)
+        scan.append(Checkout(kind, checkout_has_flow(worktree.path), worktree.branch,
+                             worktree.path, side_checkout_marker_issue_in(marker)))
+    return scan
 
 
-# The ownership marker's file name, in the worktree's own git folder; kept here
-# (and re-exported by orch.side_checkout) so checkout_classify does not pull in
-# orch.side_checkout's gh/shutil/base imports on every `orch.sh status`.
+# The ownership marker's file name, in the worktree's own git folder. It
+# (re-exported by orch.side_checkout) and the marker-content rule
+# (side_checkout_marker_issue_in) are kept here so the checkout scan
+# (checkouts_of, through checkout_classify_marked) does not import
+# orch.side_checkout.
 SIDE_CHECKOUT_MARKER = "orchestrator-side-checkout"
 
 
@@ -170,18 +185,40 @@ def side_checkout_marker(git, path: str) -> Optional[str]:
     return os.path.join(gitdir, SIDE_CHECKOUT_MARKER)
 
 
-def checkout_classify(git, index: int, paths: List[str]) -> str:
-    """The kind of entry <index> of <paths>: main, ticket, side or
-    hand-made, checked in that order, as bash checkout_classify was - the
-    one place the kind rule is spelled."""
+def side_checkout_marker_issue_in(marker: Optional[str]) -> Optional[str]:
+    """The issue the ownership marker at <marker> records, in canonical
+    form, so a marker an older version wrote zero-padded still names the
+    issue GitHub numbers; None when <marker> is None or cannot be read, or
+    its content - the whole file, trailing newlines dropped, judged as one
+    value - is no plain issue number (a marker of more than one line or
+    holding a NUL byte included). The one place the marker-content rule is
+    spelled."""
+    value = None if marker is None else read_text(marker)
+    if value is None or not plain_number(value):
+        return None
+    return canonical_number(value)
+
+
+def checkout_classify_marked(git, index: int, paths: List[str]) -> Tuple[str, Optional[str]]:
+    """The kind of entry <index> of <paths> - main, ticket, side or
+    hand-made, checked in that order, as bash checkout_classify was - and,
+    for a side checkout, its ownership marker's path (None for any other
+    kind): the one place the kind rule is spelled, the marker found as the
+    rule tests it."""
     path = paths[index]
     if index == 0:
-        return "main"
+        return "main", None
     if any(ticket_path(path, root) for root in paths):
-        return "ticket"
-    if side_checkout_marker(git, path) is not None:
-        return "side"
-    return "hand-made"
+        return "ticket", None
+    marker = side_checkout_marker(git, path)
+    if marker is not None:
+        return "side", marker
+    return "hand-made", None
+
+
+def checkout_classify(git, index: int, paths: List[str]) -> str:
+    """The kind checkout_classify_marked gives entry <index> of <paths>."""
+    return checkout_classify_marked(git, index, paths)[0]
 
 
 def checkout_kind(git, path: str) -> Optional[str]:
