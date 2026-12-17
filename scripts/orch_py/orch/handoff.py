@@ -20,8 +20,8 @@ fence-scans the lines once, collecting each `## ` heading's occurrence count
 and body lines. Every heading read here reads from one parse: the handoff
 report, which shares its parse with the `## Autopilot` block report, the
 block's value reader, `handoff section`, and section_body and section_count,
-thin readers over the parser that the review-pass noun and the review-record
-and known-items modules call. The comment copy (handoff_comment_write) stays
+thin readers over the parser that the review-pass and ticket nouns and the
+review-record and known-items modules call. The comment copy (handoff_comment_write) stays
 the comment's body byte for byte, CRs included: the CR rule lives in the
 reader alone.
 
