@@ -107,6 +107,11 @@ def ups(calls):
     return [argv for argv in argvs(calls) if step(argv) == "up"]
 
 
+def execs(calls):
+    """The argv of each `exec` call, in order: the busy probes run."""
+    return [argv for argv in argvs(calls) if step(argv) == "exec"]
+
+
 def has(calls, text):
     """Whether a call's argv holds <text>: its cwd and env file are left out,
     so a word in a directory's name never matches."""
@@ -281,9 +286,9 @@ def probe_sent(tmp_path, up, docker):
     docker.containers("side", "cid")
     docker.running("side", "cid")
     up()
-    execs = [call for call in docker.calls() if "exec" in call.argv]
-    assert len(execs) == 1
-    return execs[0]
+    probes = [call for call in docker.calls() if step(" ".join(call.argv)) == "exec"]
+    assert len(probes) == 1
+    return probes[0]
 
 
 def start_of(pid):
@@ -427,13 +432,13 @@ def test_a_failed_ps_skips_the_project_unless_forced(tmp_path, up, docker):
 
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  skipped  busy: unknown (ps failed)", ""], 0)
-    assert not has(calls, " exec ")
+    assert execs(calls) == []
     assert ups(calls) == []
     assert (forced.split("\n")[1:], forced_status) == (
         [".env          (default)  rebuilt  orchestrator %s @ %s forced: killed unknown "
          "(ps failed)" % (VERSION, commit), ""], 0)
     assert ups(forced_calls) == ["compose --env-file .env up -d --force-recreate"]
-    assert not has(forced_calls, " exec ")
+    assert execs(forced_calls) == []
 
 
 def test_a_container_not_running_is_not_probed_or_force_recreated(tmp_path, up, docker):
@@ -443,7 +448,7 @@ def test_a_container_not_running_is_not_probed_or_force_recreated(tmp_path, up, 
     out, _, _, calls = up()
     _, _, _, forced_calls = up("--force")
 
-    assert not has(calls, " exec ")
+    assert execs(calls) == []
     assert "rebuilt" in out
     assert not has(calls + forced_calls, "--force-recreate")
 
@@ -456,7 +461,7 @@ def test_an_idle_container_is_probed_and_rebuilt_with_nothing_killed(tmp_path, u
     out, _, _, calls = up()
     _, _, _, forced_calls = up("--force")
 
-    assert has(calls, " exec ")
+    assert execs(calls)
     assert out.endswith("rebuilt  orchestrator %s @ %s\n" % (VERSION, commit))
     assert ups(calls + forced_calls) == ["compose --env-file .env up -d"] * 2
 
@@ -487,7 +492,7 @@ def test_a_failed_build_reports_failed_and_runs_no_probe_and_no_up(tmp_path, up,
 
     assert (out.split("\n")[1:], status) == (
         [".env          (default)  failed   orchestrator %s @ %s" % (VERSION, commit), ""], 1)
-    assert not has(calls, " exec ")
+    assert execs(calls) == []
     assert ups(calls) == []
 
 
@@ -639,7 +644,7 @@ def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed
         if not order or order[-1] != name:
             order.append(name)
     assert order == ["image inspect", "build", "exec", "up", "image inspect", "image rm"]
-    assert [call for call in argvs(calls) if step(call) == "build"] == [
+    assert [argv for argv in argvs(calls) if step(argv) == "build"] == [
         "compose --env-file .env " + build]
     assert ups(calls) == ["compose --env-file .env " + up_argv]
     assert out.split("\n")[1].endswith(killed)
