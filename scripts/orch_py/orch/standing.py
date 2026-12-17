@@ -50,6 +50,7 @@ import tempfile
 import time
 from typing import (Callable, List, Mapping, NamedTuple, NoReturn, Optional, Sequence, Tuple)
 
+from orch import comments
 from orch.common import die, plain_number, read_raw, stdout_write, text_file_append
 from orch.flow_state import now, phase_write_try, recorded_number
 from orch.gh import ClaimRow, GhFailed, gh_or_die, gh_reason, label_listed
@@ -450,7 +451,7 @@ class Chain:
             if note is not None:
                 self.stop_note(*note)
             self.die("could not read issue #%s's comments to %s: %s"
-                     % (self.issue, purpose, reason or "the comments could not be read"))
+                     % (self.issue, purpose, reason or comments.UNPARSED))
         return entries
 
     def comment(self, name: str, what: str, text: str) -> None:

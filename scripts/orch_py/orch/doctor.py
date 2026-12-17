@@ -43,7 +43,7 @@ import time
 from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple, TypeVar,
                     Union)
 
-from orch import agent, glossary
+from orch import agent, comments, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
 from orch.checkout import (Checkout, checkouts_listed, checkouts_unreadable,
@@ -1390,7 +1390,7 @@ def check_flow_handoffs(d: Doctor) -> None:
             return
         if fetched == Fetch.COMMENTS_UNREAD:
             d.fail("could not read issue #%s's handoff comments: %s"
-                   % (issue, reason or "its comments did not parse"))
+                   % (issue, reason or comments.UNPARSED))
             return
     state_file = flow_state_file(d.root)
     for name in due:
