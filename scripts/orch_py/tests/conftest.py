@@ -287,13 +287,13 @@ def standards_docs(root):
 
 def snapshot(store):
     """Every file the store holds, with its contents - but the comment-read
-    counter and the lagged reads, which a read bumps or uses up."""
+    counter, which a read bumps."""
     files = {}
     for directory, _, names in os.walk(str(store)):
         for name in names:
             path = os.path.join(directory, name)
             relative = os.path.relpath(path, str(store))
-            if relative != "comment_reads" and not relative.startswith("lag" + os.sep):
+            if relative != "comment_reads":
                 with open(path, "rb") as f:
                     files[relative] = f.read()
     return files
