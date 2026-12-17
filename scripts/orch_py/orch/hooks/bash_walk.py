@@ -894,14 +894,17 @@ class _Walk:
 
     def dollar_run(self) -> int:
         """The length of the run of `$` ending the part, counted from the end
-        of its last backslash escape, since an escaped `$` is literal. bash
-        pairs `$$` as the PID, so a `$` read next opens a construct only when
-        this run is even (with it, odd), and a `'` after the run opens an
-        ANSI-C quote only when the run is odd. A backslash backtick text's
-        removal dropped is no part of the run: after the last escape, a
-        backslash in code, double quotes or a heredoc body is only ever such
-        a one, and one inside a quoted span is cut off from the run by its
-        closing quote."""
+        of its last backslash escape, since an escaped `$` is literal - the
+        pair a backslash inside single quotes in backtick text takes among
+        them (see read_quoted). bash pairs `$$` as the PID, so a `$` read
+        next opens a construct only when this run is even (with it, odd),
+        and a `'` after the run opens an ANSI-C quote only when the run is
+        odd. A backslash backtick text's removal dropped is no part of the
+        run: after the last escape, a backslash in code, double quotes or a
+        heredoc body is only ever such a one, and one inside a quoted span
+        is cut off from the run by the quote's closer - its closing quote,
+        or the backtick that ends the backtick text it opened in (see
+        end_backtick_text)."""
         tail = self.part[self.escape_end or 0:].replace("\\", "")
         return len(tail) - len(tail.rstrip("$"))
 
