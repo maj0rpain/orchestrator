@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.245
+
+Archiving a flow - with `archive`, by `init` over a done flow, or by a side checkout's teardown or sweep - no longer half archives it when the checkout's `.orchestrator/` cannot be listed. The archive used to treat a failed listing as empty, move `state.json` alone and report success, leaving the handoffs and other entries stranded. It now dies with `orch: could not list <orch> - nothing was archived` before any archive directory is made or any entry moves, so the flow stays whole and a rerun archives it.
+
 ## 7.3.244
 
 The docs linter's shell scanner and the Bash guard's command walker now pair
