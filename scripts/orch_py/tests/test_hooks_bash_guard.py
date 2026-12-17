@@ -124,6 +124,37 @@ def test_an_unquoted_pgrep_or_pkill_word_is_denied(command):
     assert decision(guard(command)) == "deny"
 
 
+# Inside backticks bash removes a backslash before `$` or `\`, and before `"`
+# in backticks inside double quotes, before it parses the inner command, so
+# the inner quoting is read after that removal (#5680); a `$(` frame, a
+# heredoc body's backtick `\"` and a `\`` keep their reading.
+@pytest.mark.parametrize("command", [
+    "x=`printf \\$'it\\'s'`; pkill x", "x=`echo \\\\$'a\\'`; pkill x; echo 'b'",
+    "x=`echo \\\\'`; pkill x", "x=`echo \"\\\\\"'\"`; pkill x",
+    "x=$(echo \\$'a\\'; pkill x)", "x=`echo a` \\$'a\\'; pkill x; echo 'b'",
+    "echo \\` \\$'a\\'; pkill x; echo 'b'", "x=`echo \\` a \\`; pkill x`",
+    "x=\"`printf \\$'it\\'s'`\"; pkill x", "cat <<EOF\n`printf \\$'it\\'s'; pkill x`\nEOF",
+    "x=\"`echo \\\\'`\"; pkill x", "x=\"`echo \\` a \\`; pkill x`\"",
+    "x=\"`echo \\\"'\\\"; pkill x`\"", "x=\"`echo \\\"`\"; pkill x",
+    "x=\"`echo \\\"`\"; echo \"a\"; pkill x",
+    "cat <<EOF\n`echo \\\"; pkill x`\nEOF",
+    "x=`:; echo a` \\$'a\\'; pkill x; echo 'b'", "x=`:\necho a` \\$'a\\'; pkill x; echo 'b'",
+    "x=`: && echo a` \\$'a\\'; pkill x; echo 'b'", "x=`: || echo a` \\$'a\\'; pkill x; echo 'b'",
+    "x=`echo a`; y=`:; echo b` \\$'a\\'; pkill x; echo 'b'",
+    "x=`echo \"$(printf \\$'it\\'s')\"; pkill x`; echo 'b'",
+    "x=\"`echo \\\"$(printf \\$'it\\'s')\\\"; pkill x`\"; echo 'b'",
+], ids=shown)
+def test_a_pkill_after_backtick_text_read_after_bash_s_backslash_removal_is_denied(command):
+    assert decision(guard(command)) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "x=`echo \\$'a\\'; pkill x'`", "x=\"$(echo `echo \\\"'\\\" ; pkill x ; \\\"'`)\"",
+], ids=shown)
+def test_a_pkill_quoted_in_backtick_text_read_after_bash_s_backslash_removal_passes(command):
+    assert guard(command) == ("", "", 0)
+
+
 # A substitution inside double quotes is run as code, so its pgrep or pkill
 # word counts as unquoted (#5077).
 @pytest.mark.parametrize("command", [
@@ -338,6 +369,7 @@ def test_a_reader_inside_an_open_compound_passes(command):
     "if a; then b; elif c; then d; fi; cat", "case $x in a) echo 1 ;; esac; cat",
     "echo ${x}; cat", "echo if; cat", "echo \\(; cat", "cat | { read a; }",
     "gh pr create --body \"$(cat <<'EOF'\nfor the record\nEOF\n)\"\ncat",
+    "x=`echo \\\\( a`; cat",
 ], ids=shown)
 def test_a_reader_after_every_compound_has_closed_is_still_denied(command):
     assert decision(guard(command)) == "deny"
