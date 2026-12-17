@@ -667,10 +667,10 @@ def no_entry_pattern(monkeypatch):
     a hook call that builds a pattern fails the test."""
     from orch.hooks import core
 
-    def refuse(names, exact=None):
+    def pattern_refused(names, exact=None):
         raise AssertionError("entry pattern built for %r" % (names,))
 
-    monkeypatch.setattr(core, "entry_pattern", refuse)
+    monkeypatch.setattr(core, "entry_pattern", pattern_refused)
 
 
 @contextlib.contextmanager

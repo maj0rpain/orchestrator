@@ -1,6 +1,6 @@
 """Tests for orch.hooks.core, what every hook shares: the payload reader, the
-output shapes each host reads, marker paths, the tool-path handling and the
-plugin root."""
+output shapes each host reads, marker paths, the tool-path handling, the
+plugin root and the entry-name helpers."""
 from __future__ import annotations
 
 import json
@@ -356,3 +356,27 @@ def test_a_relative_entry_is_taken_against_the_working_directory(tmp_path, monke
 
 def test_without_an_entry_the_plugin_root_is_the_package_s_own():
     assert core.plugin_root({}) == str(Path(__file__).resolve().parents[3])
+
+
+# --- entry names --------------------------------------------------------------
+
+# The whole TypeError message a bare str given as entry names raises.
+BARE_NAMES = r"\Anames must be a sequence of names, not a str\Z"
+
+
+def test_an_entry_pattern_refuses_a_bare_string_as_its_names():
+    with pytest.raises(TypeError, match=BARE_NAMES):
+        core.entry_pattern("orch-quick-implement")
+
+
+def test_the_entry_name_check_refuses_a_bare_string_as_its_names():
+    with pytest.raises(TypeError, match=BARE_NAMES):
+        core.holds_entry_name("say hi", "orch-quick-implement")
+
+
+def test_the_entry_point_check_refuses_a_bare_string_as_its_names():
+    name = "orch-quick-implement"
+
+    with pytest.raises(TypeError, match=BARE_NAMES):
+        core.names_entry_point("/%s 1" % name,
+                               lambda: core.entry_pattern((name,)), name)
