@@ -384,6 +384,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     this_round.require(ROUND_BATCH)
     spec_file = this_round.path(ROUND_SPEC)
     this_round.take_base(ROUND_SPEC)
+    fetched_spec_file = this_round.path(this_round.fetched_file(ROUND_SPEC))
     # Each ticket file's fetched copy, taken by the first run that finds the
     # file - the --tickets rerun, as the session fetches tickets after the
     # pause.
@@ -392,8 +393,8 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
 
     # Every anchor checked against the fetched copy, and every accepted one
     # applied to it; the first problem refuses the batch.
-    result = validate(this_round, this_round.path(this_round.fetched_file(ROUND_SPEC)),
-                      Violations(collect=False), env, options.answer, autopilot_run)
+    result = validate(this_round, fetched_spec_file, Violations(collect=False), env,
+                      options.answer, autopilot_run)
     if result.problems:
         die(result.problems[0] + " - nothing applied, nothing written")
     batch = result.batch
@@ -403,7 +404,7 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
     reasons = reasons_read("--reasons", options.reasons, [item.n for item in batch.items],
                            [result.dispositions[i].disposition == "declined"
                             for i in range(len(batch.items))],
-                           "item", "batch.md", "the answer")
+                           "item", ROUND_BATCH, "the answer")
 
     # The ticket step's entry: only an applied edit can leave a ticket behind.
     text, changed = result.text, result.text != result.fetched
@@ -439,15 +440,15 @@ def _run(options: _Options, this_round: Round, resume: bool, gh_of: Callable[[],
             return 3
         tickets_file = this_round.path(ROUND_TICKETS)
         if not os.path.isfile(tickets_file):
-            die("tickets.md not found in %s - --tickets answers the ticket items it holds"
-                % this_round.directory)
+            die("%s not found in %s - --tickets answers the ticket items it holds"
+                % (ROUND_TICKETS, this_round.directory))
         tickets_text = read_existing_or_die(tickets_file)
         ticket_items = tickets_parse(tickets_text, Violations(collect=False))
         taken = tickets_answer(ticket_items, ticket_answer)
         ticket_reasons = reasons_read(
             "--ticket-reasons", options.ticket_reasons, [item.n for item in ticket_items.items],
             [taken.dispositions.get(i) == "declined" for i in range(len(ticket_items.items))],
-            "ticket item", "tickets.md", "the --tickets answer")
+            "ticket item", ROUND_TICKETS, "the --tickets answer")
         followed = tickets_follow(gh_of(), ticket_items, taken, this_round, text, kind, issue,
                                   listing)
         text, copies = followed.body.text, followed.copies

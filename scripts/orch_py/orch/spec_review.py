@@ -47,7 +47,7 @@ import sys
 import time
 from typing import Callable, List, Mapping, Optional, Sequence
 
-from orch import spec_review_apply, spec_round
+from orch import spec_review_apply
 from orch.common import (ORCH_DIR_NAME, canonical_number, capture, die, err_line, lines_of,
                          lines_print, plain_number, read_existing_or_die, read_raw,
                          require_poll_knobs, rm_f_or_die, stdout_write, text_file_write, warn)
@@ -62,7 +62,8 @@ from orch.spec_review_batch import (SPEC_REVIEW_LENSES, TITLES, Edited, Violatio
                                     lens_state_line, validate)
 from orch.spec_review_tickets import Tickets, TicketsOffline, tickets_parse
 from orch.spec_round import (ROUND_BATCH, ROUND_COMMENTS, ROUND_GLOSSARY, ROUND_MAP, ROUND_SETTLED,
-                             ROUND_SPEC, ROUND_TICKETS, ROUND_VIEW, Round)
+                             ROUND_SPEC, ROUND_TICKETS, ROUND_VIEW, Round, dir_reset, in_flow,
+                             rounds_dir)
 from orch.wait import StoredTotal, still_running, wait_block
 
 # The verbs.
@@ -119,7 +120,7 @@ def begin(argv: List[str], env: Mapping[str, str], root: str) -> int:
     # Built from the validated number alone, so the wipe stays inside
     # spec-review/.
     directory = "%s/%s/spec-review/%s" % (root, ORCH_DIR_NAME, issue)
-    spec_round.dir_reset(directory, carry=carry)
+    dir_reset(directory, carry=carry)
     stdout_write(directory + "/\n")
     return 0
 
@@ -215,8 +216,8 @@ def prompt(argv: List[str], gh_of: Callable[[], object], env: Mapping[str, str],
         die("no comments file: %s does not exist - fetch it first" % comments_file)
     plan = ""
     if lens == "fidelity":
-        rounds = spec_round.rounds_dir(root)
-        if not spec_round.in_flow(directory, rounds):
+        rounds = rounds_dir(root)
+        if not in_flow(directory, rounds):
             die("the Fidelity lens runs only in a flow's spec review: %s is not under %s/"
                 % (directory, rounds))
         plan = plan_handoff(gh_of(), env, root)
@@ -466,11 +467,12 @@ def tickets_check(this_round: Round, unattended: bool, env: Mapping[str, str]) -
     if tickets.none_affected:
         rm_f_or_die(this_round.path(ROUND_VIEW), "could not remove " + view_path(this_round, env))
         stdout_write(view)
-        sys.stderr.write("tickets.md passes: no open ticket affected\n")
+        sys.stderr.write("%s passes: no open ticket affected\n" % ROUND_TICKETS)
         return 0
     return _passed(this_round, view,
-                   "tickets.md passes: %d items, %d anchors, each matching once, and the all"
-                   " answer applies cleanly" % (len(tickets.items), offline.anchors),
+                   "%s passes: %d items, %d anchors, each matching once, and the all"
+                   " answer applies cleanly"
+                   % (ROUND_TICKETS, len(tickets.items), offline.anchors),
                    unattended, env)
 
 
@@ -523,13 +525,14 @@ def check(argv: List[str], env: Mapping[str, str]) -> int:
     if full:
         for n in wanted:
             if batch.item(n) is None:
-                die("--full %s: batch.md has no item %s" % (n, n))
+                die("--full %s: %s has no item %s" % (n, ROUND_BATCH, n))
         view = "".join(item_view(batch, batch.item(n)) for n in wanted)
     else:
         view = batch_view(batch)
     return _passed(this_round, view,
-                   "batch.md passes: %d items, %d anchors, each matching once in %s, and the"
-                   " all answer applies cleanly" % (len(batch.items), result.anchors, body),
+                   "%s passes: %d items, %d anchors, each matching once in %s, and the"
+                   " all answer applies cleanly"
+                   % (ROUND_BATCH, len(batch.items), result.anchors, body),
                    unattended, env)
 
 

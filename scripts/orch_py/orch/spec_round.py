@@ -30,9 +30,11 @@ here alone, build no round-file path nor the fetched-copy rule themselves,
 and leave to it the reset and the carry of what a round hands the next. The
 module functions above still take a directory string - begin and `spec
 round-dir` reset theirs with dir_reset, the prompt's Fidelity check asks
-in_flow of its - and apply's --tickets check is the one round-file check
-that is not Round.require: it tests Round.path(ROUND_TICKETS) itself, since
-its refusal goes on to say what --tickets answers.
+in_flow of its. A round-file check that does not refuse with
+Round.require's `<name> not found in <dir>` - one that words its own
+refusal, or one that refuses nothing, such as a poll waiting for the file -
+tests Round.path itself; apply's --tickets check, whose refusal goes on to
+say what --tickets answers, is one.
 
 Every function keeps bash's messages and the order of its local steps. The
 golden round directories of tests/spec_round/ hold each state's files, read

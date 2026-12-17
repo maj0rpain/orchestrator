@@ -44,7 +44,7 @@ from orch.common import (canonical_number, die, is_at_line, lines_of, plain_numb
 from orch.gh import SubIssue
 from orch.spec_review_batch import (Block, Edit, Edited, Violations, _BlockParser,
                                     answer_tokens, at_line, decline_reason, one_line)
-from orch.spec_round import Round
+from orch.spec_round import ROUND_TICKETS, Round
 from orch.ticket import blocked_by_section_numbers, ticket_listing_state, ticket_sub_issues
 
 # The Tickets lines that report no ticket outcome.
@@ -111,7 +111,7 @@ class _TicketsParser(_BlockParser):
     """tickets_parse's state while it reads the file."""
 
     def __init__(self, violations: Violations):
-        super().__init__(violations, "tickets.md")
+        super().__init__(violations, ROUND_TICKETS)
         self.tickets = Tickets()
         self.item: Optional[TicketItem] = None
         self.seen = False
@@ -233,8 +233,8 @@ class _TicketsParser(_BlockParser):
         self.finish_blocks()
         self.item_done()
         if not self.seen:
-            die("tickets.md is empty - it holds @@ recommend and the ticket items, or"
-                " @@ none-affected")
+            die("%s is empty - it holds @@ recommend and the ticket items, or"
+                " @@ none-affected" % ROUND_TICKETS)
         return self.tickets
 
 
@@ -291,7 +291,7 @@ class TicketsOffline:
         own. An accepted edge is checked against its ticket's copy's
         `## Blocked by` as fetched. A problem names the item's `@@ anchor`
         line for a text item, else its header line."""
-        what = "tickets.md line %d: ticket item %s" % (item.line, item.n)
+        what = "%s line %d: ticket item %s" % (ROUND_TICKETS, item.line, item.n)
         if item.is_text_edit():
             # A text item reported as having no anchor block has nothing to
             # check.
@@ -307,8 +307,8 @@ class TicketsOffline:
                 target, label = self.body, "ticket item %s (## Ticket)" % item.n
             problem = target.edit(accepted, item.edit)
             if problem:
-                self.problems.append("tickets.md line %d: %s: %s"
-                                     % (item.edit.line, label, problem))
+                self.problems.append("%s line %d: %s: %s"
+                                     % (ROUND_TICKETS, item.edit.line, label, problem))
             return
         if not accepted:
             return
@@ -354,8 +354,8 @@ def tickets_answer(tickets: Tickets, answer: str) -> TicketAnswer:
                 die("the --tickets answer '%s' is not recommended, all, none, retire or a list such"
                     " as 1, 3 - '%s' is no ticket item" % (answer, token))
             if token not in numbers:
-                die("the --tickets answer names ticket item %s, which tickets.md does not have"
-                    % token)
+                die("the --tickets answer names ticket item %s, which %s does not have"
+                    % (token, ROUND_TICKETS))
             index = numbers.index(token)
             if index in taken.dispositions:
                 die("the --tickets answer names ticket item %s twice" % token)
@@ -415,7 +415,7 @@ def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, this_round: Round,
         if tickets.closed or any(item.kind != "section" for item in tickets.items):
             listing = ticket_sub_issues(gh, issue)
     for index, item in enumerate(tickets.items):
-        what = "tickets.md line %d: ticket item %s:" % (item.line, item.n)
+        what = "%s line %d: ticket item %s:" % (ROUND_TICKETS, item.line, item.n)
         if item.kind == "section":
             if kind != "collapsed":
                 die("%s: a ## Ticket item, but #%s's breakdown is %s - nothing written"
@@ -427,7 +427,8 @@ def tickets_follow(gh, tickets: Tickets, taken: TicketAnswer, this_round: Round,
             _named_check(what, item.b, "any", listing, issue)
         offline.visit(item, taken.applied(index))
     for closed in tickets.closed:
-        _named_check("tickets.md line %d:" % closed.line, closed.t, "CLOSED", listing, issue)
+        _named_check("%s line %d:" % (ROUND_TICKETS, closed.line), closed.t, "CLOSED", listing,
+                     issue)
     if offline.problems:
         die(offline.problems[0] + " - nothing written")
     return offline
