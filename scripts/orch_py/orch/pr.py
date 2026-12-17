@@ -138,7 +138,8 @@ class _Run:
         """This command with its git adapter bound at the checkout root
         <root>, so a verb that reads the checkout there reads every fact of
         it there, wherever the process runs: the lookup's adapters rebound
-        there (LookupAdapters.at), the repo pin on the bound adapter."""
+        there (LookupAdapters.at), the repo pin on the bound adapter unless
+        the carrier was handed one."""
         return _Run(self.adapters.at(root), self.env)
 
     @property
