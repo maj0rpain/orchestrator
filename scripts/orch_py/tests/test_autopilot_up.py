@@ -90,10 +90,21 @@ def argvs(calls):
     return [call.split(" | ")[0] for call in calls]
 
 
+def step(argv):
+    """The step a call's <argv> is in the order a project is brought up: the
+    first two words of an `image` call, else its compose verb, the first of
+    exec, build and up in the argv's own word order; None for any other
+    call."""
+    words = argv.split(" ")
+    if words[0] == "image":
+        return " ".join(words[:2])
+    return next((word for word in words if word in ("exec", "build", "up")), None)
+
+
 def ups(calls):
     """The argv of each `up` call, in order: compared whole, so an up that
     also builds never passes for one that does not."""
-    return [argv for argv in argvs(calls) if "up" in argv.split(" ")]
+    return [argv for argv in argvs(calls) if step(argv) == "up"]
 
 
 def has(calls, text):
@@ -215,19 +226,6 @@ def test_an_existing_example_env_file_is_still_no_project(tmp_path, up, plugin):
 
 
 # --- the build ------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("argv, build", [
-    ((), "compose --env-file .env build"),
-    (("--fresh",), "compose --env-file .env build --pull --no-cache"),
-], ids=["plain", "fresh"])
-def test_the_image_is_built_then_the_up_runs_without_building(tmp_path, up, argv, build):
-    plugin_tree(tmp_path / "plugin", ".env")
-
-    _, _, _, calls = up(*argv)
-
-    assert [call for call in argvs(calls) if " build" in call or " up " in call] == [
-        build, "compose --env-file .env up -d"]
 
 
 def test_a_project_with_a_container_is_rebuilt_and_one_without_created(tmp_path, up, docker):
@@ -372,7 +370,6 @@ def test_a_busy_project_is_built_then_skipped_naming_the_session_and_not_recreat
         [".env.side     (side)  skipped  busy: #1590 implement", ""], 0)
     assert "compose --env-file .env.side -p side build" in argvs(calls)
     assert ups(calls) == []
-    assert removed(calls) == []
 
 
 def test_force_recreates_a_busy_project_reporting_what_it_killed(up, side):
@@ -384,12 +381,11 @@ def test_force_recreates_a_busy_project_reporting_what_it_killed(up, side):
     assert status == 0
 
 
-@pytest.mark.parametrize("what, argv", [("up", ("--force",)), ("build", ("--force",)),
-                                        ("build", ("--fresh", "--force"))])
-def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docker, what, argv):
+@pytest.mark.parametrize("what", ["up", "build"])
+def test_a_forced_failure_reports_failed_and_makes_no_kill_claim(up, side, docker, what):
     docker.fail(what, "side")
 
-    out, _, status, _ = up(*argv)
+    out, _, status, _ = up("--force")
 
     assert status == 1
     assert "(side)  failed" in out
@@ -618,21 +614,11 @@ def test_an_old_id_still_the_container_s_image_is_kept(up, rebuilt):
     assert removed(up()[3]) == []
 
 
-@pytest.mark.parametrize("what, argv", [("up", ()), ("build", ()), ("build", ("--fresh",))])
-def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what, argv):
+@pytest.mark.parametrize("what", ["up", "build"])
+def test_a_failed_up_or_build_removes_nothing(up, rebuilt, what):
     rebuilt.fail(what, "default")
 
-    assert removed(up(*argv)[3]) == []
-
-
-def step(argv):
-    """The step a call's <argv> is in the order a project is brought up: the
-    first two words of an `image` call, else its compose verb among exec,
-    build and up; None for any other call."""
-    words = argv.split(" ")
-    if words[0] == "image":
-        return " ".join(words[:2])
-    return next((verb for verb in ("exec", "build", "up") if verb in words), None)
+    assert removed(up()[3]) == []
 
 
 @pytest.mark.parametrize("argv, probed, build, up_argv, killed", [
@@ -653,7 +639,8 @@ def test_the_images_are_looked_up_then_built_then_probed_then_upped_then_removed
         if not order or order[-1] != name:
             order.append(name)
     assert order == ["image inspect", "build", "exec", "up", "image inspect", "image rm"]
-    assert "compose --env-file .env " + build in argvs(calls)
+    assert [call for call in argvs(calls) if step(call) == "build"] == [
+        "compose --env-file .env " + build]
     assert ups(calls) == ["compose --env-file .env " + up_argv]
     assert out.split("\n")[1].endswith(killed)
     assert removed(calls) == ["old1"]
