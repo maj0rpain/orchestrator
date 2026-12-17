@@ -46,7 +46,7 @@ from typing import (Callable, Dict, List, Mapping, NamedTuple, Optional, Sequenc
 from orch import agent, glossary
 from orch.autopilot_session import autopilot_active, iso_epoch
 from orch.base import base_setting, default_branch_local
-from orch.checkout import (Checkout, checkouts_of, checkouts_unreadable,
+from orch.checkout import (Checkout, checkouts_listed, checkouts_unreadable,
                            ticket_worktrees_among)
 from orch.ci import VERDICT_FAILING, VERDICT_GREEN, VERDICT_NONE, VERDICT_PENDING, ci_probe
 from orch.common import (ORCH_DIR_NAME, capture, die, err_line, file_lines, int_as_test_reads,
@@ -168,7 +168,7 @@ class Doctor:
         # checks, the gh-repo check and the verification check take that one
         # answer.
         self.installed: Callable[[str], bool] = functools.cache(
-            lambda command: shutil.which(command, path=env.get("PATH")) is not None)
+            lambda command: shutil.which(command, path=self.env.get("PATH")) is not None)
 
     # --- the reporter ---
 
@@ -322,14 +322,6 @@ def flow_pr_read(gh, recorded: str) -> "PrRead":
     return PrRead(state, draft, "")
 
 
-def checkouts_listed(git, worktrees: Optional[List[Worktree]]) -> Optional[List[Checkout]]:
-    """The checkout scan of <worktrees> through <git>, as checkouts_of
-    answers it; None where the worktree list failed (None)."""
-    if worktrees is None:
-        return None
-    return checkouts_of(git, worktrees)
-
-
 # The state keys the flow checks read, in the probe's one read.
 FLOW_KEYS = ("phase", "issue", "branch", "pr", "iteration", "budget")
 
@@ -423,8 +415,8 @@ def check_python3(d: Doctor) -> None:
 
 
 def check_origin(d: Doctor) -> None:
-    """Origin's URL, read through the repo pin, which keeps it: the pin's
-    resolve has read it already unless GH_REPO is set."""
+    """Origin's URL, read through the repo pin, which reads it at most once
+    per run, whichever of this check and the pin's resolve asks first."""
     url = d.pin.origin_url()
     if url:
         d.ok("origin: " + url)

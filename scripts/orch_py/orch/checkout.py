@@ -128,8 +128,13 @@ def ticket_path(path: str, checkout: str) -> bool:
 def checkouts(git) -> Optional[List[Checkout]]:
     """The one walk over the clone's checkouts, through the git adapter
     <git>'s worktree list, the main checkout first, as bash checkouts was:
-    checkouts_of that list. None when the list fails."""
-    worktrees = git.worktree_list()
+    checkouts_listed of that list. None when the list fails."""
+    return checkouts_listed(git, git.worktree_list())
+
+
+def checkouts_listed(git, worktrees: Optional[List[Worktree]]) -> Optional[List[Checkout]]:
+    """The checkout scan of <worktrees> through <git>, as checkouts_of
+    answers it; None where the worktree list failed (None)."""
     if worktrees is None:
         return None
     return checkouts_of(git, worktrees)

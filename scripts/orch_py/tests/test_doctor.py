@@ -18,10 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import (GH_502, SideCheckouts, VerdictReadCounting, comments_answer, died_of,
-                      exclude_orchestrator, git_repo, hold_flow, labels_doc, linked_worktree,
-                      opens_tally, record, run_git, sha_of, unreadable, write, write_files,
-                      write_labels_doc)
+from conftest import (GH_502, CountingGit, SideCheckouts, VerdictReadCounting, comments_answer,
+                      died_of, exclude_orchestrator, git_repo, hold_flow, labels_doc,
+                      linked_worktree, opens_tally, record, run_git, sha_of, unreadable, write,
+                      write_files, write_labels_doc)
 from orch import doctor
 from orch.autopilot_session import epoch_iso
 from orch.gh_fake import FakeGh
@@ -2622,36 +2622,6 @@ def test_offline_side_flows_are_one_more_skipped_github_check(capsys, seed, tmp_
 
 
 # --- git calls per worktree -------------------------------------------------------
-
-
-class CountingGit:
-    """<git>, a FakeGit, counting every method call made on it or on an
-    adapter bound from it: <calls> all of them, <by_method> each adapter
-    method's, one tally <by_method> shared with every adapter bound from
-    it."""
-
-    def __init__(self, git, by_method=None):
-        self._git = git
-        self.by_method = Counter() if by_method is None else by_method
-
-    @property
-    def calls(self):
-        return sum(self.by_method.values())
-
-    def at(self, path):
-        self.by_method["at"] += 1
-        return CountingGit(self._git.at(path), self.by_method)
-
-    def __getattr__(self, name):
-        attr = getattr(self._git, name)
-        if not callable(attr):
-            return attr
-
-        def counted(*args, **kwargs):
-            self.by_method[name] += 1
-            return attr(*args, **kwargs)
-
-        return counted
 
 
 def plain_worktree_calls(capsys, seed, tmp_path, n):
