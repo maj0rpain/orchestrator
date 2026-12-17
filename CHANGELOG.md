@@ -1,5 +1,13 @@
 # Changelog
 
+## 7.3.280
+
+The default-branch lookup's carrier now names the environment, handed gh
+adapter and handed repo pin its rebinding uses as keyword-only constructor
+parameters, which `of()` passes in, and its docstrings no longer claim only a
+test hands in the gh adapter and pin. The base module's tests build every gh
+fake through one shared helper. No behaviour changes.
+
 ## 7.3.279
 
 The retire check in the spec-review apply tickets tests is now an assertion
